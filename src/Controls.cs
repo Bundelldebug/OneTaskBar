@@ -517,14 +517,22 @@ namespace OneTaskBar
         {
             if(Reshape!=null)Reshape.Finish();
             ++motion;Surface.BeginAnimation(UIElement.OpacityProperty,null);Surface.Opacity=1;
-            bool dexOpen=Dex.Enabled&&Motion.Enabled&&PanelMorph.Opens(this)&&!IsVisible;
+            // Every panel, in every style, keeps the last picture it drew and needs its heavy first layout after Show, so
+            // each one stays cloaked until it has drawn frames of the new opening (only the Dex panels did before).
+            bool opening=Motion.Enabled&&PanelMorph.Opens(this)&&!IsVisible;
+            bool dexOpen=Dex.Enabled&&opening;
             Width=width; Height=height;
             new WindowInteropHelper(this).EnsureHandle(); Native.Place(this,screen,x,y,width,height);
             deferReveal=dexOpen;
-            bool cloaked=dexOpen&&FirstFrameCloak.Hide(this);
+            poppedHidden=false;
+            bool cloaked=opening&&FirstFrameCloak.Hide(this);
             try{Show();}finally{deferReveal=false;}
             if(dexOpen){Surface.Opacity=0;Native.BlurOpacity(this,0);}
-            if(cloaked)FirstFrameCloak.RevealAfterFrame(this);
+            // The blur is its own window and is not cloaked with this one: it stays clear until the panel is shown,
+            // or an empty sheet of glass shows for the whole first layout (seen on search, 2026-11-27).
+            else if(cloaked)Native.BlurOpacity(this,0);
+            // The Dex morph holds its own clock until the window is shown; the other openings are started again.
+            if(cloaked)FirstFrameCloak.RevealAfterFrame(this,dexOpen?null:(Action)RestartOpening);
             Native.Place(this,screen,x,y,width,height);UpdateLayout(); Native.Round(this,Radius);
         }
         public new void Show()
@@ -532,7 +540,7 @@ namespace OneTaskBar
             if(!IsVisible)PrepareRim();
             if(bud!=null)bud.Cancel();
             bool resume=StableSurface&&!UnifiedFade&&IsVisible&&hiding;++motion;hiding=false;CompleteDismissal(false);if(UnifiedFade)ResetFade();Surface.IsHitTestVisible=true;Surface.BeginAnimation(UIElement.OpacityProperty,null);Surface.Opacity=deferReveal?0:1;Surface.RenderTransform=Transform.Identity;
-            if(deferReveal)Native.BlurOpacity(this,0);else if(!IsVisible&&Dex.Enabled&&PanelMorph.Opens(this))Native.BlurOpacity(this,1);
+            if(deferReveal)Native.BlurOpacity(this,0);else if(!IsVisible&&PanelMorph.Opens(this))Native.BlurOpacity(this,1);
             if(StableSurface&&TransitionContent!=null){if(resume&&Motion.Enabled){if(SmoothLauncher)LauncherMotion.Run(TransitionContent,true,PopFromTop,true);else Motion.Launcher(TransitionContent,true,PopFromTop);}else{if(SmoothLauncher)LauncherMotion.Cancel(TransitionContent);TransitionContent.BeginAnimation(OpacityProperty,null);TransitionContent.Opacity=1;TransitionContent.RenderTransform=Transform.Identity;}}
             base.Show();
             ShellWindowPolicy.Apply(this);
@@ -540,8 +548,22 @@ namespace OneTaskBar
         // The Fluid flare shared with the notification: a glow at the point the panel grows from.
         internal void Flare(Point anchor){if(lens!=null)lens.Flare(anchor);}
         internal string FlareState {get{return lens==null?"no lens":"active="+lens.Active+" flaring="+lens.Flaring;}}
+        bool poppedHidden;
+        // The opening animation started while the window was still cloaked has mostly run unseen; it starts again at
+        // the moment the window can be seen. Morphs and the Fluid bud keep their own timing and are left alone.
+        void RestartOpening()
+        {
+            if(closed)return;
+            Native.BlurOpacity(this,1);
+            if(!IsVisible||hiding||!poppedHidden||Reshape!=null||BudActive)return;
+            // The launcher motion continues from the state it finds, so a plain Pop would carry on from the nearly
+            // finished hidden run; clear it first so the opening starts from its beginning.
+            if(SmoothLauncher&&TransitionContent!=null)LauncherMotion.Cancel(TransitionContent);
+            Pop();
+        }
         public void Pop()
         {
+            if(FirstFrameCloak.Holding(this))poppedHidden=true;
             if(TransitionContent==null)TransitionContent=Surface.Child as FrameworkElement;
             if(!Motion.Enabled){if(SmoothLauncher)LauncherMotion.Cancel(TransitionContent);return;}
             if(Dex.Enabled&&PanelMorph.Opens(this)){++motion;Surface.RenderTransform=Transform.Identity;Surface.Opacity=1;PanelMorph.Open(this);return;}
@@ -587,7 +609,7 @@ namespace OneTaskBar
         // A hidden Dex panel keeps a see-through picture, so its next show cannot flash the old full panel (issue 30).
         void ClearHiddenPicture()
         {
-            if(IsVisible||!Dex.Enabled||!PanelMorph.Opens(this))return;
+            if(IsVisible||!PanelMorph.Opens(this))return;
             Surface.Opacity=0;
             Native.BlurOpacity(this,0);
         }

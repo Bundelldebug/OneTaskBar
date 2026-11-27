@@ -32,10 +32,13 @@ namespace OneTaskBar
             return DwmSetWindowAttribute(handle,Cloak,ref on,4)==0;
         }
 
-        internal static void RevealAfterFrame(Window window)
+        // restart: an opening animation that ran while the window was cloaked is started again here, and the window is
+        // shown only once a couple of frames of that fresh start have been drawn, so the whole animation is seen.
+        internal static void RevealAfterFrame(Window window,Action restart=null)
         {
             holding.Add(window);
             int ticks=0;
+            bool restarted=restart==null;
             var watch=Stopwatch.StartNew();
             EventHandler tick=null;
             DispatcherTimer safety=new DispatcherTimer(DispatcherPriority.Normal,window.Dispatcher) {Interval=TimeSpan.FromMilliseconds(Safety+150)};
@@ -49,7 +52,17 @@ namespace OneTaskBar
             tick=(s,e)=>
             {
                 ticks++;
-                if(ticks>=Ticks&&watch.ElapsedMilliseconds>=Milliseconds)reveal();
+                if(!restarted)
+                {
+                    if(ticks<Ticks||watch.ElapsedMilliseconds<Milliseconds)return;
+                    restarted=true;
+                    ticks=0;
+                    watch.Restart();
+                    try{restart();}catch(Exception error){AppLog.Once("cloak-restart",error.GetType().Name);}
+                    return;
+                }
+                if(restart!=null&&ticks>=2&&watch.ElapsedMilliseconds>=20){reveal();return;}
+                if(restart==null&&ticks>=Ticks&&watch.ElapsedMilliseconds>=Milliseconds)reveal();
             };
             safety.Tick+=(s,e)=>reveal();
             safety.Start();
