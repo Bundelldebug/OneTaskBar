@@ -52,6 +52,17 @@ std::wstring ExecutableOf(DWORD process) {
     return result;
 }
 
+unsigned long long StartedOf(DWORD process) {
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) return 0;
+    FILETIME created{}, exited{}, kernel{}, user{};
+    unsigned long long result = 0;
+    if (GetProcessTimes(handle, &created, &exited, &kernel, &user))
+        result = (unsigned long long)created.dwHighDateTime << 32 | created.dwLowDateTime;
+    CloseHandle(handle);
+    return result;
+}
+
 // Packaged apps often keep their AppUserModelID on the process rather than on the window.
 std::wstring ProcessAppId(DWORD process) {
     HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
@@ -108,6 +119,7 @@ std::vector<AppWindow> ListAppWindows() {
             item.appId = AppIdOf(window);
             if (item.appId.empty()) item.appId = ProcessAppId(process);
             item.executable = ExecutableOf(process);
+            item.started = StartedOf(process);
             list->push_back(std::move(item));
             return TRUE;
         },

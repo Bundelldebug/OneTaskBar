@@ -14,6 +14,11 @@ class Text {
 public:
     static IDWriteTextFormat* Format(float size, DWRITE_FONT_WEIGHT weight, Align align);
     static IDWriteTextFormat* Symbols(float size);
+    // The system message font (NONCLIENTMETRICS lfMessageFont: "맑은 고딕" on Korean Windows), which the C# app's
+    // TextBlocks use through SystemFonts.MessageFontFamily. `top` aligns the line to the top of the box instead of
+    // centring it, as WPF's DrawText at a point.
+    static IDWriteTextFormat* Message(float size, DWRITE_FONT_WEIGHT weight, Align align, bool top = false);
+    static const wchar_t* MessageFamily();
     static void Draw(ID2D1DeviceContext* context, const std::wstring& text, IDWriteTextFormat* format, const D2D1_RECT_F& box,
                      ID2D1Brush* brush);
 };

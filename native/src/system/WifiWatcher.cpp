@@ -1,5 +1,9 @@
 #include "system/WifiWatcher.h"
 
+#include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
 #include <wlanapi.h>
 
 #include "core/Log.h"
@@ -54,6 +58,17 @@ WifiWatcher::State WifiWatcher::Read() const {
                                    reinterpret_cast<void**>(&connection), nullptr) == ERROR_SUCCESS && connection) {
                 state.connected = true;
                 state.quality = int(connection->wlanAssociationAttributes.wlanSignalQuality);
+                int phy = int(connection->wlanAssociationAttributes.dot11PhyType);
+                state.generation = phy == 7 ? 4 : phy == 8 ? 5 : phy == 10 ? 6 : phy == 11 ? 7 : 0;
+                NET_LUID luid{};
+                if (ConvertInterfaceGuidToLuid(&first.InterfaceGuid, &luid) == NO_ERROR) {
+                    MIB_IF_ROW2 row{};
+                    row.InterfaceLuid = luid;
+                    if (GetIfEntry2(&row) == NO_ERROR) {
+                        state.sent = (long long)row.OutOctets;
+                        state.received = (long long)row.InOctets;
+                    }
+                }
                 const auto& ssid = connection->wlanAssociationAttributes.dot11Ssid;
                 state.network = Widen(std::string(reinterpret_cast<const char*>(ssid.ucSSID), ssid.uSSIDLength));
                 WlanFreeMemory(connection);

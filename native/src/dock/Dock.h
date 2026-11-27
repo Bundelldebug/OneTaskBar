@@ -8,6 +8,7 @@
 #include "shell/AppWindows.h"
 #include "shell/Pins.h"
 #include "system/WifiWatcher.h"
+#include "ui/Motion.h"
 
 namespace otb {
 
@@ -27,6 +28,7 @@ public:
         Pin pin;
         std::vector<HWND> windows;
         bool pinned = true;
+        unsigned long long started = 0;  // earliest process start of its windows
     };
     const std::vector<Item>& Items() const { return items; }
     HWND AppsWindow() const { return apps.Handle(); }
@@ -41,6 +43,14 @@ private:
     bool StartMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitItem(int x) const;
+    float ItemX(size_t index) const;
+    int HitStatus(int x) const;
+    void ClickStatus(int part);
+    void ReadWifi();
+    std::wstring PressKey(int index) const;
+    const DockPress* PressOf(int index) const;
+    void AnimateApps();
+    void AnimateStart();
     void Click(int index);
     void ScheduleClock();
     void Reserve(int heightPixels);
@@ -53,8 +63,11 @@ private:
     std::vector<Pin> pins;
     std::vector<Item> items;
     HWND foreground = nullptr;
-    int hover = -1;
-    bool tracking = false;
+    int hover = -1, statusHover = -1;
+    bool tracking = false, statusTracking = false, startHover = false, startTracking = false;
+    // Traffic arrows as the C# dock: bit 1 = bytes sent since the previous read, bit 2 = received; -1 before two reads.
+    int traffic = -1;
+    long long lastSent = -1, lastReceived = -1;
     UINT shellHook = 0;
     int volume = 0;
     bool muted = false;
@@ -63,6 +76,15 @@ private:
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
     std::map<std::wstring, unsigned long long> launching;
     std::string loggedOrder;
+    // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
+    // their process start, so starting another app never moves them.
+    std::vector<std::wstring> runtimeOrder;
+    // Motion.Dock state per button (apps by key, "#search" for the search button), and the start piece's own.
+    std::map<std::wstring, DockPress> presses;
+    DockPress startPress;
+    Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
+    int pressed = -1;
+    bool startDown = false;
 };
 
 }  // namespace otb

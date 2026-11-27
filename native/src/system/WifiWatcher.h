@@ -14,6 +14,10 @@ public:
     struct State {
         bool present = false, connected = false;
         int quality = 0;
+        // Wi-Fi 4..7 from the PHY type as the C# WifiLink.GenerationFor, 0 when unknown (no badge).
+        int generation = 0;
+        // Byte counters of the interface, -1 when unknown; the dock compares two reads for the traffic arrows.
+        long long sent = -1, received = -1;
         std::wstring network;
     };
 

@@ -33,8 +33,8 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 | --- | --- |
 | `src/core` | `Com` (COM pointer), `Log`, `Json` (reads the C# data files) |
 | `src/gfx` | `Graphics` (D3D11, Direct2D 1.1, DirectWrite, WIC), `WinComp` (Windows.UI.Composition from C++), `Surface` (no-redirection Win32 window: live blur clipped to a squircle + a Direct2D layer), `FrameClock` / `FramePacer` (frames only while something moves, paced by the compositor clock) |
-| `src/ui` | `Spring`, `Shapes` (squircle, exponent 5, same curve as the C# island), `Text` (DirectWrite formats, Segoe UI Variable / Fluent Icons) |
-| `src/system` | `AudioWatcher` (Core Audio callbacks, default-device changes) |
+| `src/ui` | `Spring`, `Motion` (SpringEase, KeySpline, Motion.Dock press), `Glyphs` (the C# Paint.Icon line icons), `Shapes` (squircle, exponent 5, same curve as the C# island), `Text` (DirectWrite formats, Segoe UI Variable / Fluent Icons) |
+| `src/system` | `AudioWatcher` (Core Audio callbacks, default-device changes), `WifiWatcher` (WLAN notices, Wi-Fi generation, byte counters), `MediaSession` (Windows.Media.Control) |
 | `src/shell` | `Pins` (dock pins and order from the C# data), `Icons` (shell image factory -> Direct2D bitmaps), `AppWindows` (taskbar windows, AppUserModelIDs, activate/launch) |
 | `src/island`, `src/dock` | The components |
 
@@ -59,9 +59,9 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 ## Status
 
 Done: devices, glass, frame pacing, island (idle pill, volume and charge feedback, media pill and card with
-previous / play-pause / next through `system/MediaSession`), dock preview (start piece, search button, pins in the C#
-order with shell icons, running indicators, launch / bring forward / minimise / cycle, double-launch guard, Wi-Fi,
-volume, battery, clock). Media was verified only with no session playing (manager connects, state "none"); a playing
+previous / play-pause / next through `system/MediaSession`), dock preview matching the C# dock's sizes, glass, glyphs, battery capsule, clock and button motion (start piece,
+search button, pins in the C# order, divider and unpinned running apps, running dots, launch / bring forward / minimise /
+cycle, double-launch guard, Wi-Fi, volume, battery, show desktop, clock with seconds). Media was verified only with no session playing (manager connects, state "none"); a playing
 track, its cover and the card controls have not been seen on screen yet. Not yet: island notifications, tray, Start, search, all-apps, quick settings, notification centre, Now Bar,
 banners, Dex top bar, widgets, settings, accessibility (UI Automation), drag to reorder, multi-monitor, appbar edge
 choice. See `docs/HANDOFF.md` for the latest state.

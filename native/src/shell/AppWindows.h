@@ -10,6 +10,7 @@ namespace otb {
 struct AppWindow {
     HWND handle = nullptr;
     std::wstring title, appId, executable;
+    unsigned long long started = 0;  // process creation time (FILETIME ticks), 0 when unknown
 };
 
 // The windows that belong on a taskbar, in z-order: visible, not cloaked (other virtual desktops, suspended apps),

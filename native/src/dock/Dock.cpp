@@ -7,19 +7,35 @@
 #include <cwctype>
 
 #include "core/Log.h"
+#include "gfx/FrameClock.h"
 #include "shell/Icons.h"
 #include "system/AudioWatcher.h"
 #include "system/WifiWatcher.h"
+#include "ui/Glyphs.h"
 #include "ui/Shapes.h"
 #include "ui/Text.h"
 
 namespace otb {
 
 namespace {
-// DIPs, from the C# 9.5 dock at 100 % size.
-constexpr float kHeight = 52, kItem = 46, kIcon = 30, kPad = 8, kGap = 8, kBottom = 6, kStartWidth = 52, kStatusWidth = 196;
-constexpr float kRadius = 18;
-constexpr UINT_PTR kClockTimer = 1;
+// DIPs, the C# dock's own numbers (DockLayout in Shell.cs, DockHost in Windows.cs):
+// - apps pill 44 high, items every 46 from x 52 (the search button is 42 wide at x 10), a 12 gap before running
+//   apps that are not pinned, width = 52 + 46 per item + 22, centred on the screen;
+// - icon 30 at y 5 (canvas 42 centred, icon margin 4), dot 4x4 at y 37 (12 wide and opaque for the front app);
+// - divider 1x24 at y 10, 6 after the last pin;
+// - start piece 40x40 at 2 below the pill's top, its right edge 12 left of the pill;
+// - status = StatusSize 282 + 24 per extra item (the owner has "desktop"), 12 from the right edge, columns
+//   7 | tray 32 | quick * | battery 58 | extra 24 each | clock 94 | 7;
+// - 12 above the screen edge, capsule corners (CornerRadius 22).
+constexpr float kHeight = 44, kItem = 46, kIcon = 30, kSearchX = 10, kSearchWidth = 42, kAppOffset = 52, kGroupGap = 12;
+constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12, kStatusWidth = 306;
+constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kPowerWidth = 58, kExtraWidth = 24, kClockWidth = 94;
+constexpr float kHoverScale = 1.08f;
+enum StatusPart { kTray, kQuick, kPower, kDesktop, kClock };
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2;
+// Column edges of the status pill.
+constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
+constexpr float kClockX = kStatusWidth - kStatusInset - kClockWidth, kDesktopX = kClockX - kExtraWidth, kPowerX = kDesktopX - kPowerWidth;
 constexpr int kSearchSlot = -2;
 constexpr UINT kRefreshMessage = WM_APP + 41;
 constexpr UINT kAppbarMessage = WM_APP + 42;
@@ -37,23 +53,95 @@ std::wstring IconSource(const Pin& pin) {
     return pin.executable;
 }
 
-// Glass background shared by the three pieces: a dark film over the live blur and a light rim.
+// Glass background shared by the three pieces, as the C# dock in UI 9.5 dark: PanelMaterial.Surface(dark, modern) =
+// rgb(18,23,32) at 30 % over the live blur, and GlassLens's .85 DIP rim (white 150 -> pale 53 -> clear -> shade 30)
+// with its resting light (.32, .12), i.e. a gradient from (.16, 0) to (.746, 1) of the piece.
 void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x161A22, .42f), brush.Put());
-    auto shape = Squircle(box, kRadius);
-    if (!shape) return;
-    context->FillGeometry(shape.Get(), brush.Get());
-    brush->SetColor(Ink(.16f));
-    context->DrawGeometry(shape.Get(), brush.Get(), 1.f);
+    context->CreateSolidColorBrush(D2D1::ColorF(18 / 255.f, 23 / 255.f, 32 / 255.f, 77 / 255.f), brush.Put());
+    float w = box.right - box.left, h = box.bottom - box.top;
+    float radius = std::min(kRadius, std::min(w, h) / 2);
+    context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
+    D2D1_GRADIENT_STOP stops[] = {
+        {0.f, D2D1::ColorF(1, 1, 1, 150 / 255.f)},
+        {.23f, D2D1::ColorF(236 / 255.f, 244 / 255.f, 1, 53 / 255.f)},
+        {.62f, D2D1::ColorF(1, 1, 1, 0)},
+        {1.f, D2D1::ColorF(90 / 255.f, 112 / 255.f, 146 / 255.f, 30 / 255.f)},
+    };
+    Com<ID2D1GradientStopCollection> collection;
+    if (FAILED(context->CreateGradientStopCollection(stops, 4, collection.Put()))) return;
+    Com<ID2D1LinearGradientBrush> rim;
+    auto line = D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + w * .16f, box.top),
+                                                    D2D1::Point2F(box.left + w * .746f, box.bottom));
+    if (FAILED(context->CreateLinearGradientBrush(line, collection.Get(), rim.Put()))) return;
+    auto inset = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
+    context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .55f, radius - .55f), rim.Get(), .85f);
 }
 
-int Battery(bool& charging) {
+int Battery(bool& connected) {
     SYSTEM_POWER_STATUS power{};
-    charging = false;
+    connected = false;
     if (!GetSystemPowerStatus(&power) || power.BatteryLifePercent > 100) return -1;
-    charging = power.ACLineStatus == 1;
+    connected = power.ACLineStatus == 1;
     return power.BatteryLifePercent;
+}
+
+bool OnBattery() {
+    SYSTEM_POWER_STATUS power{};
+    return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
+}
+
+D2D1_COLOR_F Hex(UINT32 argb) {
+    return D2D1::ColorF(((argb >> 16) & 255) / 255.f, ((argb >> 8) & 255) / 255.f, (argb & 255) / 255.f, (argb >> 24) / 255.f);
+}
+
+float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
+    Com<IDWriteTextLayout> layout;
+    if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, 1000, 100, layout.Put())))
+        return 0;
+    DWRITE_TEXT_METRICS metrics{};
+    layout->GetMetrics(&metrics);
+    return metrics.widthIncludingTrailingWhitespace;
+}
+
+// The C# BatteryPill at rest on the dock (52x23, centred in its 58 column): a capsule of #667B8581 filled from the
+// left to the level in #FF19221E (#FFB92835 at 20 % or less on battery), the level in white semibold at 61 % of the
+// height with a bolt (53 %) in front of it while the charger is connected.
+void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected) {
+    float height = rect.bottom - rect.top, width = rect.right - rect.left;
+    auto capsule = D2D1::RoundedRect(rect, height / 2, height / 2);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Hex(0x667B8581), brush.Put());
+    context->FillRoundedRectangle(capsule, brush.Get());
+    bool low = level >= 0 && level <= 20 && !connected;
+    float fill = width * std::max(0, level) / 100.f;
+    if (fill > 0) {
+        Com<ID2D1RoundedRectangleGeometry> outline;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(capsule, outline.Put());
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get()), nullptr);
+        brush->SetColor(Hex(low ? 0xFFB92835 : 0xFF19221E));
+        context->FillRectangle(D2D1::RectF(rect.left, rect.top, rect.left + fill, rect.bottom), brush.Get());
+        context->PopLayer();
+    }
+    std::wstring label = level >= 0 ? std::to_wstring(level) : L"–";
+    float size = height * .61f, glyph = height * .53f, gap = height * .055f;
+    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
+    float text = TextWidth(label, format);
+    float group = text + (connected ? glyph + gap : 0), x = rect.left + (width - group) / 2;
+    if (group > width - 8) {
+        size *= std::max(.5f, (width - 8) / group);
+        format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
+        text = TextWidth(label, format);
+        group = text + (connected ? glyph + gap : 0);
+        x = rect.left + (width - group) / 2;
+    }
+    if (connected) {
+        // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
+        glyphs::Draw(context, "bolt", Ink(), D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
+        x += glyph + gap;
+    }
+    brush->SetColor(Ink());
+    Text::Draw(context, label, format, D2D1::RectF(x, rect.top - 4, x + text + 2, rect.bottom + 4), brush.Get());
 }
 }  // namespace
 
@@ -71,7 +159,7 @@ Dock::Dock(bool replace)
     audio.reset(new AudioWatcher(status.Handle()));
     audio->Read(volume, muted);
     wifi.reset(new WifiWatcher(status.Handle()));
-    network = wifi->Read();
+    ReadWifi();
     Refresh();
     start.Show();
     apps.Show();
@@ -122,9 +210,27 @@ void Dock::Refresh() {
             owner = &next.back();
         }
         owner->windows.push_back(window.handle);
+        if (window.started && (!owner->started || window.started < owner->started)) owner->started = window.started;
     }
-    // The whole row follows the saved dock order, running apps included; unknown keys keep their place at the end.
+    // Pins follow the saved dock order (unknown keys keep their place at the end), then come the running apps that
+    // are not pinned, after the divider, in RuntimeDockOrder: kept slots first, newcomers by process start.
     std::stable_sort(next.begin(), next.end(), [](const Item& a, const Item& b) { return DockRank(a.pin.key) < DockRank(b.pin.key); });
+    auto middle = std::stable_partition(next.begin(), next.end(), [](const Item& item) { return item.pinned; });
+    std::vector<std::wstring> present;
+    for (auto it = middle; it != next.end(); ++it) present.push_back(Lower(it->pin.key));
+    runtimeOrder.erase(std::remove_if(runtimeOrder.begin(), runtimeOrder.end(),
+                                      [&](const std::wstring& key) { return std::find(present.begin(), present.end(), key) == present.end(); }),
+                       runtimeOrder.end());
+    std::vector<const Item*> newcomers;
+    for (auto it = middle; it != next.end(); ++it)
+        if (std::find(runtimeOrder.begin(), runtimeOrder.end(), Lower(it->pin.key)) == runtimeOrder.end()) newcomers.push_back(&*it);
+    std::stable_sort(newcomers.begin(), newcomers.end(), [](const Item* a, const Item* b) {
+        auto at = [](const Item* item) { return item->started ? item->started : ~0ull; };
+        return at(a) < at(b);
+    });
+    for (const auto* item : newcomers) runtimeOrder.push_back(Lower(item->pin.key));
+    auto slot = [&](const Item& item) { return std::find(runtimeOrder.begin(), runtimeOrder.end(), Lower(item.pin.key)) - runtimeOrder.begin(); };
+    std::stable_sort(middle, next.end(), [&](const Item& a, const Item& b) { return slot(a) < slot(b); });
     items = std::move(next);
     // The row as it now stands, logged when it changes (probes find items by name from it).
     std::string order;
@@ -142,22 +248,25 @@ void Dock::Layout() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float scale = apps.Scale();
-    // The search button leads the row, as on the C# dock.
-    appsWidth = kPad * 2 + kItem * float(items.size() + 1);
-    float total = kStartWidth + kGap + appsWidth;
+    appsWidth = kAppOffset + kItem * float(items.size()) + kTrailing;
+    float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
+    float statusX = screenWidth - kStatusWidth - 12;
+    // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
+    float x = std::max(66.f, std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
     int top = bottom - height;
-    int left = info.rcMonitor.left + (info.rcMonitor.right - info.rcMonitor.left - int(total * scale)) / 2;
+    auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace && !appbar) Reserve(height + int(kBottom * 2 * scale));
-    start.Place(left, top, int(kStartWidth * scale + .5f), height);
-    apps.Place(left + int((kStartWidth + kGap) * scale), top, int(appsWidth * scale + .5f), height);
-    status.Place(info.rcMonitor.right - int((kStatusWidth + 12) * scale), top, int(kStatusWidth * scale + .5f), height);
-    start.SetGlassShape(D2D1::RectF(0, 0, kStartWidth, kHeight), kRadius);
+    int startSize = int(kStartSize * scale + .5f);
+    start.Place(px(x - kStartGap - kStartSize), top + int(2 * scale + .5f), startSize, startSize);
+    apps.Place(px(x), top, int(appsWidth * scale + .5f), height);
+    status.Place(px(statusX), top, int(kStatusWidth * scale + .5f), height);
+    start.SetGlassShape(D2D1::RectF(0, 0, kStartSize, kStartSize), kStartSize / 2);
     apps.SetGlassShape(D2D1::RectF(0, 0, appsWidth, kHeight), kRadius);
     status.SetGlassShape(D2D1::RectF(0, 0, kStatusWidth, kHeight), kRadius);
     apps.SetInputArea(D2D1::RectF(0, 0, appsWidth, kHeight));
-    start.SetInputArea(D2D1::RectF(0, 0, kStartWidth, kHeight));
+    start.SetInputArea(D2D1::RectF(0, 0, kStartSize, kStartSize));
     status.SetInputArea(D2D1::RectF(0, 0, kStatusWidth, kHeight));
     DrawStart();
     DrawStatus();
@@ -183,11 +292,52 @@ void Dock::Reserve(int heightPixels) {
 
 void Dock::DrawStart() {
     start.Draw([&](ID2D1DeviceContext* context) {
-        Plate(context, D2D1::RectF(0, 0, kStartWidth, kHeight));
-        Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(Ink(), brush.Put());
-        // The apps grid glyph, as the C# start piece shows.
-        Text::Draw(context, L"", Text::Symbols(18), D2D1::RectF(0, 0, kStartWidth, kHeight), brush.Get());
+        Plate(context, D2D1::RectF(0, 0, kStartSize, kStartSize));
+        // The C# start piece: Glyph "apps" (3x3 dots) at 23; the whole button grows to 1.09 under the pointer and the
+        // glyph has its own Motion.Dock press (the glass itself does not scale here: WPF scaled only the button's content).
+        float size = 23 * startGrow.value * startPress.Scale();
+        glyphs::Draw(context, "apps", Ink(), D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * startGrow.value), size);
+    });
+}
+
+float Dock::ItemX(size_t index) const {
+    bool unpinned = index < items.size() && !items[index].pinned;
+    return kAppOffset + kItem * float(index) + (unpinned ? kGroupGap : 0);
+}
+
+std::wstring Dock::PressKey(int index) const {
+    if (index == kSearchSlot) return L"#search";
+    if (index < 0 || index >= int(items.size())) return {};
+    return Lower(items[index].pin.key);
+}
+
+const DockPress* Dock::PressOf(int index) const {
+    auto found = presses.find(PressKey(index));
+    return found == presses.end() ? nullptr : &found->second;
+}
+
+void Dock::AnimateApps() {
+    FrameClock::Instance().Run(&apps, [this](double seconds) {
+        std::wstring hovered = PressKey(hover);
+        bool moving = false;
+        for (auto it = presses.begin(); it != presses.end();) {
+            it->second.Step(seconds, !hovered.empty() && it->first == hovered);
+            moving = moving || it->second.Moving();
+            // A settled button at rest needs no state.
+            if (!it->second.Moving() && it->second.Scale() == 1.f && it->second.lift == 0) it = presses.erase(it);
+            else ++it;
+        }
+        DrawApps();
+        return moving;
+    });
+}
+
+void Dock::AnimateStart() {
+    FrameClock::Instance().Run(&start, [this](double seconds) {
+        startPress.Step(seconds, startHover);
+        startGrow.Step(seconds);
+        DrawStart();
+        return startPress.Moving() || startGrow.Moving();
     });
 }
 
@@ -197,35 +347,56 @@ void Dock::DrawApps() {
         Plate(context, D2D1::RectF(0, 0, appsWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
-        if (hover == kSearchSlot) {
-            brush->SetColor(Ink(.14f));
-            if (auto spot = Squircle(D2D1::RectF(kPad + 3, 5, kPad + kItem - 3, kHeight - 5), 12)) context->FillGeometry(spot.Get(), brush.Get());
-            brush->SetColor(Ink());
+        // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
+        const DockPress* search = PressOf(kSearchSlot);
+        glyphs::Draw(context, "dock-search", Ink(), D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0)),
+                     22 * (search ? search->Scale() : 1.f));
+        size_t pinned = 0;
+        for (const auto& item : items) pinned += item.pinned ? 1 : 0;
+        if (pinned > 0 && pinned < items.size()) {
+            float divider = kAppOffset + kItem * float(pinned) + kDividerGap;
+            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(divider, 10, divider + 1, 34), .5f, .5f), brush.Get());
         }
-        Text::Draw(context, L"", Text::Symbols(17), D2D1::RectF(kPad, 0, kPad + kItem, kHeight), brush.Get());
         for (size_t i = 0; i < items.size(); ++i) {
             const auto& item = items[i];
-            float x = kPad + kItem * float(i + 1);
-            if (int(i) == hover) {
-                brush->SetColor(Ink(.14f));
-                if (auto spot = Squircle(D2D1::RectF(x + 3, 5, x + kItem - 3, kHeight - 5), 12)) context->FillGeometry(spot.Get(), brush.Get());
-            }
-            D2D1_RECT_F box = D2D1::RectF(x + (kItem - kIcon) / 2, (kHeight - kIcon) / 2 - 2, x + (kItem + kIcon) / 2, (kHeight + kIcon) / 2 - 2);
-            if (auto* icon = Icons::Get(context, IconSource(item.pin), int(kIcon * scale + .5f))) {
-                context->DrawBitmap(icon, box, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            float x = ItemX(i);
+            float centre = x + kItem / 2;
+            // The icon grows from its centre under the pointer and bounces on a click (Motion.Dock).
+            const DockPress* motion = PressOf(int(i));
+            float icon = kIcon * (motion ? motion->Scale() : 1.f), middle = 20 + (motion ? motion->lift : 0);
+            D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
+            if (auto* bitmap = Icons::Get(context, IconSource(item.pin), int(kIcon * kHoverScale * scale + .5f))) {
+                context->DrawBitmap(bitmap, box, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
                 brush->SetColor(Ink(.3f));
                 if (auto blank = Squircle(box, 9)) context->FillGeometry(blank.Get(), brush.Get());
+                brush->SetColor(Ink());
             }
             if (!item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
-                float width = front ? 14 : 4;
-                brush->SetColor(Ink(front ? .95f : .6f));
-                D2D1_ROUNDED_RECT dot{D2D1::RectF(x + (kItem - width) / 2, kHeight - 7, x + (kItem + width) / 2, kHeight - 4), 1.5f, 1.5f};
+                float width = front ? 12 : 4;
+                brush->SetColor(Ink(front ? 1.f : .55f));
+                D2D1_ROUNDED_RECT dot{D2D1::RectF(centre - width / 2, 37, centre + width / 2, 41), 2, 2};
                 context->FillRoundedRectangle(dot, brush.Get());
+                brush->SetColor(Ink());
             }
         }
     });
+}
+
+void Dock::ReadWifi() {
+    network = wifi->Read();
+    // As the C# shell: an arrow is lit when its counter grew since the previous read.
+    if (network.connected && network.sent >= 0 && network.received >= 0) {
+        traffic = (lastSent >= 0 && network.sent > lastSent ? 1 : 0) | (lastReceived >= 0 && network.received > lastReceived ? 2 : 0);
+        lastSent = network.sent;
+        lastReceived = network.received;
+    } else {
+        traffic = -1;
+        lastSent = lastReceived = -1;
+    }
+    // RuntimeCadence.Wifi: every 10 s on AC, 30 s on battery.
+    SetTimer(status.Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
 }
 
 void Dock::DrawStatus() {
@@ -233,48 +404,89 @@ void Dock::DrawStatus() {
         Plate(context, D2D1::RectF(0, 0, kStatusWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
-        // Wi-Fi bars by signal quality; a faint full fan when there is no connection.
+        // Tray: Glyph "up" 15, centred in its 32 column.
+        glyphs::Draw(context, "up", Ink(), D2D1::Point2F(kTrayX + kTrayWidth / 2, kHeight / 2), 15);
+        // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
+        float quickWidth = kPowerX - kQuickX, group = 2 + 22 + 10 + 19, left = kQuickX + (quickWidth - group) / 2;
         if (network.present) {
-            const wchar_t* bars = !network.connected ? L"" : network.quality >= 75 ? L"" : network.quality >= 50 ? L""
-                                                                    : network.quality >= 25 ? L"" : L"";
-            brush->SetColor(Ink(network.connected ? 1.f : .35f));
-            Text::Draw(context, bars, Text::Symbols(15), D2D1::RectF(10, 0, 34, kHeight), brush.Get());
-            brush->SetColor(Ink());
+            std::string kind = network.connected ? "wifi" : "wifi-disconnected";
+            WifiMark mark;
+            int signal = network.quality;
+            mark.bars = signal < 0 ? 3 : signal >= 75 ? 3 : signal >= 40 ? 2 : signal > 0 ? 1 : 0;
+            mark.generation = network.generation;
+            mark.traffic = traffic;
+            glyphs::Draw(context, kind, Ink(network.connected ? 1.f : .55f), D2D1::Point2F(left + 2 + 11, kHeight / 2), 22, &mark);
         }
-        const wchar_t* sound = muted || volume == 0 ? L"" : volume < 34 ? L"" : volume < 67 ? L"" : L"";
-        Text::Draw(context, sound, Text::Symbols(15), D2D1::RectF(36, 0, 60, kHeight), brush.Get());
-        bool charging = false;
-        int battery = Battery(charging);
+        const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
+        glyphs::Draw(context, sound, Ink(), D2D1::Point2F(left + 2 + 22 + 10 + 9.5f, kHeight / 2), 19);
+        bool connected = false;
+        int battery = Battery(connected);
         if (battery >= 0) {
-            Text::Draw(context, charging ? L"" : L"", Text::Symbols(15), D2D1::RectF(62, 0, 86, kHeight), brush.Get());
-            Text::Draw(context, std::to_wstring(battery) + L"%", Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading),
-                       D2D1::RectF(88, 0, 124, kHeight), brush.Get());
+            float cx = kPowerX + kPowerWidth / 2;
+            DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected);
         }
+        // Show desktop: Glyph "show-desktop" 17 in a 24x24 button.
+        glyphs::Draw(context, "show-desktop", Ink(), D2D1::Point2F(kDesktopX + kExtraWidth / 2, kHeight / 2), 17);
+        // Clock (DockClock, time and date): the time 12.5 semibold over the date 10.5, centred together.
+        SYSTEMTIME now;
+        GetLocalTime(&now);
         wchar_t time[32] = L"", date[32] = L"";
-        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, nullptr, nullptr, time, ARRAYSIZE(time));
-        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, nullptr, L"M/d", date, ARRAYSIZE(date), nullptr);
-        Text::Draw(context, time, Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing), D2D1::RectF(120, 6, kStatusWidth - 12, 28),
-                   brush.Get());
-        brush->SetColor(Ink(.7f));
-        Text::Draw(context, date, Text::Format(11, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing), D2D1::RectF(120, 25, kStatusWidth - 12, 46),
-                   brush.Get());
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"tt h:mm:ss", time, ARRAYSIZE(time));
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
+        std::wstring text = std::wstring(time) + L"\n" + date;
+        Com<IDWriteTextLayout> layout;
+        auto* base = Text::Message(12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+        if (base && SUCCEEDED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), base, kClockWidth,
+                                                                             kHeight, layout.Put()))) {
+            DWRITE_TEXT_RANGE second{UINT32(wcslen(time) + 1), UINT32(wcslen(date))};
+            layout->SetFontSize(10.5f, second);
+            layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, second);
+            context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get());
+        }
     });
 }
 
 void Dock::ScheduleClock() {
-    // Wakes once at the next minute, then again each minute; nothing runs between.
+    // The clock shows seconds (the owner's setting), so it wakes just after each second; nothing runs between.
     SYSTEMTIME now;
     GetLocalTime(&now);
-    UINT wait = (60 - now.wSecond) * 1000 - now.wMilliseconds + 50;
-    SetTimer(status.Handle(), kClockTimer, wait, nullptr);
+    SetTimer(status.Handle(), kClockTimer, 1000 - now.wMilliseconds + 15, nullptr);
 }
 
 int Dock::HitItem(int x) const {
-    float dip = float(x) / apps.Scale() - kPad;
-    if (dip < 0) return -1;
-    int slot = int(dip / kItem);
-    if (slot == 0) return kSearchSlot;
-    return slot - 1 < int(items.size()) ? slot - 1 : -1;
+    float dip = float(x) / apps.Scale();
+    if (dip >= kSearchX && dip < kSearchX + kSearchWidth) return kSearchSlot;
+    for (size_t i = 0; i < items.size(); ++i) {
+        float left = ItemX(i);
+        if (dip >= left && dip < left + kItem) return int(i);
+    }
+    return -1;
+}
+
+int Dock::HitStatus(int x) const {
+    float dip = float(x) / status.Scale();
+    if (dip < kTrayX || dip >= kClockX + kClockWidth) return -1;
+    if (dip < kQuickX) return kTray;
+    if (dip < kPowerX) return kQuick;
+    if (dip < kDesktopX) return kPower;
+    if (dip < kClockX) return kDesktop;
+    return kClock;
+}
+
+void Dock::ClickStatus(int part) {
+    if (part == kDesktop) {
+        // DockStatusItems "desktop" -> ShellController.ShowDesktop, which toggles the desktop like Win+D.
+        INPUT keys[4]{};
+        for (auto& key : keys) key.type = INPUT_KEYBOARD;
+        keys[0].ki.wVk = VK_LWIN;
+        keys[1].ki.wVk = 'D';
+        keys[2].ki.wVk = 'D';
+        keys[2].ki.dwFlags = KEYEVENTF_KEYUP;
+        keys[3].ki.wVk = VK_LWIN;
+        keys[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(4, keys, sizeof(INPUT));
+    }
+    // Tray, quick settings and the notification centre come with their native panels.
 }
 
 void Dock::Click(int index) {
@@ -343,22 +555,46 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         int next = HitItem(GET_X_LPARAM(l));
         if (next != hover) {
+            // Motion.Dock: MouseLeave settles to 1, MouseEnter to 1.08; a held press keeps its own state.
+            if (hover != -1 && hover != pressed) presses[PressKey(hover)].Settle(1);
             hover = next;
-            DrawApps();
+            if (hover != -1 && hover != pressed) presses[PressKey(hover)].Settle(DockPress::kHover);
+            AnimateApps();
         }
         return true;
     }
     case WM_MOUSELEAVE:
         tracking = false;
         if (hover != -1) {
+            if (hover != pressed) presses[PressKey(hover)].Settle(1);
             hover = -1;
-            DrawApps();
+            AnimateApps();
         }
         return true;
-    case WM_LBUTTONUP:
-        Click(HitItem(GET_X_LPARAM(l)));
+    case WM_LBUTTONDOWN:
+        pressed = HitItem(GET_X_LPARAM(l));
+        if (pressed != -1) {
+            SetCapture(apps.Handle());
+            presses[PressKey(pressed)].Settle(DockPress::kDown);
+            AnimateApps();
+        }
         result = 0;
         return true;
+    case WM_LBUTTONUP: {
+        int was = pressed;
+        pressed = -1;
+        if (GetCapture() == apps.Handle()) ReleaseCapture();
+        int at = HitItem(GET_X_LPARAM(l));
+        if (was != -1) {
+            // Released on the same button: the click bounce; released elsewhere: back to rest or hover.
+            if (at == was) presses[PressKey(was)].Pulse(at == hover ? DockPress::kHover : 1);
+            else presses[PressKey(was)].Settle(was == hover ? DockPress::kHover : 1);
+            AnimateApps();
+        }
+        if (at != -1 && at == was) Click(at);
+        result = 0;
+        return true;
+    }
     case kAppbarMessage:
         if (w == ABN_POSCHANGED) Layout();
         return true;
@@ -374,7 +610,42 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
-    if (message == WM_LBUTTONUP) {
+    switch (message) {
+    case WM_MOUSEMOVE:
+        if (!startTracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, start.Handle(), 0};
+            TrackMouseEvent(&track);
+            startTracking = true;
+        }
+        if (!startHover) {
+            startHover = true;
+            startGrow.Start(1.09f, .22, 1);
+            if (!startDown) startPress.Settle(DockPress::kHover);
+            AnimateStart();
+        }
+        return true;
+    case WM_MOUSELEAVE:
+        startTracking = false;
+        if (startHover) {
+            startHover = false;
+            startGrow.Start(1, .22, 1);
+            if (!startDown) startPress.Settle(1);
+            AnimateStart();
+        }
+        return true;
+    case WM_LBUTTONDOWN:
+        startDown = true;
+        SetCapture(start.Handle());
+        startPress.Settle(DockPress::kDown);
+        AnimateStart();
+        return true;
+    case WM_LBUTTONUP: {
+        bool was = startDown;
+        startDown = false;
+        if (GetCapture() == start.Handle()) ReleaseCapture();
+        if (!was) return true;
+        startPress.Pulse(startHover ? DockPress::kHover : 1);
+        AnimateStart();
         // Until the native Start menu exists, the start piece opens the Windows one.
         INPUT keys[2]{};
         keys[0].type = keys[1].type = INPUT_KEYBOARD;
@@ -383,7 +654,9 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         SendInput(2, keys, sizeof(INPUT));
         return true;
     }
-    return false;
+    default:
+        return false;
+    }
 }
 
 bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
@@ -391,8 +664,27 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     case WM_TIMER:
         if (w == kClockTimer) {
             DrawStatus();
-            SetTimer(status.Handle(), kClockTimer, 60000, nullptr);
+            ScheduleClock();
+        } else if (w == kWifiTimer) {
+            ReadWifi();
+            DrawStatus();
         }
+        return true;
+    case WM_MOUSEMOVE: {
+        if (!statusTracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, status.Handle(), 0};
+            TrackMouseEvent(&track);
+            statusTracking = true;
+        }
+        statusHover = HitStatus(GET_X_LPARAM(l));
+        return true;
+    }
+    case WM_MOUSELEAVE:
+        statusTracking = false;
+        statusHover = -1;
+        return true;
+    case WM_LBUTTONUP:
+        ClickStatus(HitStatus(GET_X_LPARAM(l)));
         return true;
     case AudioWatcher::kVolumeMessage:
         volume = int(w);
@@ -405,7 +697,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     case WifiWatcher::kWifiMessage: {
         MSG pending;
         while (PeekMessageW(&pending, status.Handle(), WifiWatcher::kWifiMessage, WifiWatcher::kWifiMessage, PM_REMOVE)) {}
-        network = wifi->Read();
+        ReadWifi();
         DrawStatus();
         return true;
     }

@@ -1,0 +1,153 @@
+#include "ui/Glyphs.h"
+
+#include <initializer_list>
+#include <utility>
+
+#include "ui/Text.h"
+
+namespace otb {
+
+namespace {
+
+using P = D2D1_POINT_2F;
+inline P Pt(float x, float y) { return D2D1::Point2F(x, y); }
+
+ID2D1StrokeStyle* Round() {
+    static Com<ID2D1StrokeStyle> style = [] {
+        Com<ID2D1StrokeStyle> made;
+        auto properties = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                      D2D1_LINE_JOIN_ROUND);
+        Graphics::Instance().D2DFactory()->CreateStrokeStyle(properties, nullptr, 0, made.Put());
+        return made;
+    }();
+    return style.Get();
+}
+
+// One open or closed figure from points (lines), as Geometry.Parse("M.. L.. ..").
+Com<ID2D1PathGeometry> Poly(std::initializer_list<P> points, bool closed) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return {};
+    auto it = points.begin();
+    sink->BeginFigure(*it, closed ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+    for (++it; it != points.end(); ++it) sink->AddLine(*it);
+    sink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    return path;
+}
+
+Com<ID2D1PathGeometry> Curve(P start, P control1, P control2, P end) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return {};
+    sink->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddBezier(D2D1::BezierSegment(control1, control2, end));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    return path;
+}
+
+Com<ID2D1PathGeometry> Quad(P start, P control, P end) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return {};
+    sink->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(control, end));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    return path;
+}
+
+}  // namespace
+
+void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
+                  const WifiMark* wifi) {
+    float s = size - 2;
+    if (s <= 0) return;
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(s / 24, s / 24) *
+                          D2D1::Matrix3x2F::Translation(center.x - s / 2, center.y - s / 2) * outer);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    auto line = [&](float x, float y, float a, float b, float width = 1.8f) {
+        context->DrawLine(Pt(x, y), Pt(a, b), brush.Get(), width, Round());
+    };
+    auto stroke = [&](const Com<ID2D1PathGeometry>& path, float width) {
+        if (path) context->DrawGeometry(path.Get(), brush.Get(), width, Round());
+    };
+    auto fill = [&](const Com<ID2D1PathGeometry>& path) {
+        if (path) context->FillGeometry(path.Get(), brush.Get());
+    };
+    auto dot = [&](float x, float y, float r) { context->FillEllipse(D2D1::Ellipse(Pt(x, y), r, r), brush.Get()); };
+
+    if (kind == "wifi" || kind == "wifi-off" || kind == "wifi-disconnected") {
+        WifiMark mark = wifi ? *wifi : WifiMark{};
+        bool badge = kind == "wifi" && mark.generation >= 4 && mark.generation <= 7;
+        int bars = kind == "wifi" ? mark.bars : 0;
+        int traffic = kind == "wifi" ? mark.traffic : -1;
+        D2D1_MATRIX_3X2_F box;
+        context->GetTransform(&box);
+        if (!badge && traffic < 0) context->SetTransform(D2D1::Matrix3x2F::Translation(1.5f, 0) * box);
+        Com<ID2D1PathGeometry> waves[3] = {Curve(Pt(7.2f, 15.1f), Pt(8.9f, 13.4f), Pt(11.1f, 13.4f), Pt(12.8f, 15.1f)),
+                                           Curve(Pt(4.3f, 11.9f), Pt(7.6f, 8.7f), Pt(12.4f, 8.7f), Pt(15.7f, 11.9f)),
+                                           Curve(Pt(1.4f, 8.7f), Pt(6.2f, 3.9f), Pt(13.8f, 3.9f), Pt(18.6f, 8.7f))};
+        for (int i = 0; i < 3; ++i) {
+            brush->SetOpacity(bars > i ? 1.f : .2f);
+            stroke(waves[i], 2.f);
+        }
+        brush->SetOpacity(1);
+        dot(10, 18.9f, 1.35f);
+        context->SetTransform(box);
+        if (badge) {
+            std::wstring label = std::to_wstring(mark.generation);
+            Text::Draw(context, label, Text::Message(7.4f, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, true),
+                       D2D1::RectF(19, .2f, 40, 20), brush.Get());
+        }
+        if (traffic >= 0) {
+            brush->SetOpacity((traffic & 1) ? 1.f : .38f);
+            stroke(Poly({Pt(18.5f, 22), Pt(18.5f, 16)}, false), 1.25f);
+            stroke(Poly({Pt(16.8f, 17.7f), Pt(18.5f, 16), Pt(20.2f, 17.7f)}, false), 1.25f);
+            brush->SetOpacity((traffic & 2) ? 1.f : .38f);
+            stroke(Poly({Pt(22.5f, 16), Pt(22.5f, 22)}, false), 1.25f);
+            stroke(Poly({Pt(20.8f, 20.3f), Pt(22.5f, 22), Pt(24.2f, 20.3f)}, false), 1.25f);
+            brush->SetOpacity(1);
+        }
+        if (kind == "wifi-off") line(3, 3, 21, 21);
+        else if (kind == "wifi-disconnected") {
+            line(18, 15, 22, 19);
+            line(22, 15, 18, 19);
+        }
+    } else if (kind == "volume" || kind == "mute" || kind == "volume-low") {
+        auto body = Poly({Pt(3, 9), Pt(7, 9), Pt(12, 5), Pt(12, 19), Pt(7, 15), Pt(3, 15)}, true);
+        fill(body);
+        stroke(body, .6f);
+        if (kind == "mute") {
+            line(16, 9, 22, 15);
+            line(22, 9, 16, 15);
+        } else {
+            stroke(Quad(Pt(15.5f, 8), Pt(19.5f, 12), Pt(15.5f, 16)), 1.8f);
+            if (kind != "volume-low") stroke(Quad(Pt(18.5f, 4.5f), Pt(25, 12), Pt(18.5f, 19.5f)), 1.8f);
+        }
+    } else if (kind == "up") {
+        line(5, 15, 12, 8);
+        line(12, 8, 19, 15);
+    } else if (kind == "apps") {
+        for (int i = 0; i < 9; ++i) dot(5 + float(i % 3) * 7, 5 + float(i / 3) * 7, 1.5f);
+    } else if (kind == "dock-search") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(10.3f, 10.3f), 6.8f, 6.8f), brush.Get(), 1.9f, Round());
+        line(15.3f, 15.3f, 21, 21, 1.9f);
+    } else if (kind == "show-desktop") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 18), 2, 2), brush.Get(), 1.8f, Round());
+        line(12, 18, 12, 22);
+        line(8, 22, 16, 22);
+    } else if (kind == "bolt") {
+        fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
+    }
+    context->SetTransform(outer);
+}
+
+}  // namespace otb
