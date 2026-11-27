@@ -27,3 +27,5 @@ native-toast-lease.json
 native-notification-action-lease.json
 /.claude/
 CLAUDE.local.md
+/native/.build/
+/native/out/

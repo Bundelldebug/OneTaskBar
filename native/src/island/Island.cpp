@@ -1,0 +1,338 @@
+#include "island/Island.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "system/AudioWatcher.h"
+#include "ui/Shapes.h"
+#include "ui/Text.h"
+
+namespace otb {
+
+namespace {
+// DIPs. The host is as large as the open card; only the shape takes the pointer.
+constexpr float kHostWidth = 360, kHostHeight = 244, kTopInset = 2, kHeight = 22;
+constexpr float kIdleWidth = 44, kMediaWidth = 164, kWideWidth = 208, kCardWidth = 360, kCardHeight = 204;
+constexpr UINT_PTR kExpiry = 1;
+constexpr UINT kCollapseMessage = WM_APP + 51;
+Island* hooked = nullptr;
+
+D2D1_RECT_F Mix(const D2D1_RECT_F& a, const D2D1_RECT_F& b, float k) {
+    return D2D1::RectF(a.left + (b.left - a.left) * k, a.top + (b.top - a.top) * k, a.right + (b.right - a.right) * k,
+                       a.bottom + (b.bottom - a.bottom) * k);
+}
+
+D2D1_RECT_F Union(const D2D1_RECT_F& a, const D2D1_RECT_F& b) {
+    return D2D1::RectF(std::min(a.left, b.left), std::min(a.top, b.top), std::max(a.right, b.right), std::max(a.bottom, b.bottom));
+}
+
+bool Inside(const D2D1_RECT_F& box, float x, float y) { return x >= box.left && x < box.right && y >= box.top && y < box.bottom; }
+
+D2D1_COLOR_F Color(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
+
+int BatteryPercent() {
+    SYSTEM_POWER_STATUS status{};
+    if (!GetSystemPowerStatus(&status) || status.BatteryLifePercent > 100) return -1;
+    return status.BatteryLifePercent;
+}
+
+// Card controls, in card coordinates.
+D2D1_RECT_F PreviousBox(const D2D1_RECT_F& card) { float c = (card.left + card.right) / 2; return D2D1::RectF(c - 94, card.top + 122, c - 46, card.top + 170); }
+D2D1_RECT_F PlayBox(const D2D1_RECT_F& card) { float c = (card.left + card.right) / 2; return D2D1::RectF(c - 26, card.top + 120, c + 26, card.top + 172); }
+D2D1_RECT_F NextBox(const D2D1_RECT_F& card) { float c = (card.left + card.right) / 2; return D2D1::RectF(c + 46, card.top + 122, c + 94, card.top + 170); }
+
+// The cover cut to a squircle: a bitmap brush filling the squircle geometry.
+void DrawCover(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& box, float radius, float alpha) {
+    auto shape = Squircle(box, radius);
+    if (!shape) return;
+    if (!bitmap) {
+        Com<ID2D1SolidColorBrush> blank;
+        context->CreateSolidColorBrush(Color(0x3A3F4A, alpha), blank.Put());
+        context->FillGeometry(shape.Get(), blank.Get());
+        return;
+    }
+    auto size = bitmap->GetSize();
+    Com<ID2D1BitmapBrush> brush;
+    if (FAILED(context->CreateBitmapBrush(bitmap, brush.Put()))) return;
+    float sx = (box.right - box.left) / size.width, sy = (box.bottom - box.top) / size.height;
+    brush->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) * D2D1::Matrix3x2F::Translation(box.left, box.top));
+    brush->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    brush->SetOpacity(alpha);
+    context->FillGeometry(shape.Get(), brush.Get());
+}
+}  // namespace
+
+Island::Island() : surface(L"One TaskBar · Native island", false) {
+    spring.omega = 34;
+    spring.damping = .86;
+    spring.Reset(1);
+    PlaceHost();
+    current = from = to = TargetShape(Kind::Idle);
+    surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+    surface.SetInputArea(current);
+    surface.Show();
+    Render();
+    audio.reset(new AudioWatcher(surface.Handle()));
+    session.reset(new MediaSession(surface.Handle()));
+    power = RegisterPowerSettingNotification(surface.Handle(), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
+}
+
+Island::~Island() {
+    FrameClock::Instance().Stop(this);
+    if (outside) UnhookWindowsHookEx(outside);
+    hooked = nullptr;
+    if (power) UnregisterPowerSettingNotification(power);
+    session.reset();
+}
+
+void Island::PlaceHost() {
+    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float scale = surface.Scale();
+    int width = int(kHostWidth * scale + .5f), height = int(kHostHeight * scale + .5f);
+    int x = info.rcMonitor.left + (info.rcMonitor.right - info.rcMonitor.left - width) / 2;
+    surface.Place(x, info.rcMonitor.top, width, height);
+}
+
+D2D1_RECT_F Island::TargetShape(Kind kind) const {
+    float width = kind == Kind::Idle ? kIdleWidth : kind == Kind::Media ? kMediaWidth : kind == Kind::Card ? kCardWidth : kWideWidth;
+    float height = kind == Kind::Card ? kCardHeight : kHeight;
+    float left = (kHostWidth - width) / 2;
+    return D2D1::RectF(left, kTopInset, left + width, kTopInset + height);
+}
+
+Island::Content Island::Resting() const {
+    Content resting;
+    if (media.active && !media.title.empty()) resting.kind = Kind::Media;
+    return resting;
+}
+
+bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    switch (message) {
+    case AudioWatcher::kVolumeMessage:
+        ShowVolume(int(w), l != 0);
+        return true;
+    case AudioWatcher::kDeviceMessage:
+        if (audio) audio->Rebind();
+        return true;
+    case MediaSession::kMediaMessage: {
+        MSG pending;
+        while (PeekMessageW(&pending, surface.Handle(), MediaSession::kMediaMessage, MediaSession::kMediaMessage, PM_REMOVE)) {}
+        media = session->Read();
+        Log("media", std::string(media.active ? "active " : "none ") + Narrow(media.appId) + (media.playing ? " playing \"" : " \"") +
+                         Narrow(media.title) + "\"" + (media.cover ? " cover" : ""));
+        if (!media.active && content.kind == Kind::Card) SetExpanded(false);
+        // Only a resting island changes shape for the media; a moment of volume or charge keeps its place.
+        if (content.kind == Kind::Idle || content.kind == Kind::Media) Present(Resting(), 0);
+        else Render();
+        return true;
+    }
+    case WM_POWERBROADCAST:
+        if (w == PBT_POWERSETTINGCHANGE) {
+            auto* setting = reinterpret_cast<POWERBROADCAST_SETTING*>(l);
+            if (setting && setting->PowerSetting == GUID_ACDC_POWER_SOURCE && setting->DataLength >= sizeof(DWORD)) {
+                bool ac = *reinterpret_cast<DWORD*>(setting->Data) == 0;
+                // The first notice only reports the current source; a change to AC after it is a plug-in.
+                if (powerSeen && ac && !onAc) ShowCharge(BatteryPercent());
+                powerSeen = true;
+                onAc = ac;
+            }
+        }
+        result = TRUE;
+        return true;
+    case WM_TIMER:
+        if (w == kExpiry) {
+            KillTimer(surface.Handle(), kExpiry);
+            if (content.kind == Kind::Volume || content.kind == Kind::Charge) Present(Resting(), 0);
+        }
+        return true;
+    case WM_LBUTTONUP: {
+        float scale = surface.Scale();
+        Press(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
+        return true;
+    }
+    case kCollapseMessage:
+        SetExpanded(false);
+        return true;
+    case WM_DISPLAYCHANGE:
+        PlaceHost();
+        Render();
+        return false;
+    case WM_CLOSE:
+        PostQuitMessage(0);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void Island::ShowVolume(int volume, bool muted) {
+    if (content.kind == Kind::Card) return;  // the open card is not interrupted
+    Present(Content{Kind::Volume, std::clamp(volume, 0, 100), muted}, 1600);
+}
+
+void Island::ShowCharge(int percent) {
+    if (content.kind == Kind::Card) return;
+    Present(Content{Kind::Charge, percent, false}, 3000);
+}
+
+void Island::SetExpanded(bool expanded) {
+    if (expanded == (content.kind == Kind::Card)) return;
+    if (expanded && !media.active) return;
+    if (expanded) {
+        Present(Content{Kind::Card, 0, false}, 0);
+        // A press anywhere outside the card closes it; the hook lives only while the card is open.
+        hooked = this;
+        outside = SetWindowsHookExW(WH_MOUSE_LL, &Island::OutsideHook, GetModuleHandleW(nullptr), 0);
+    } else {
+        if (outside) UnhookWindowsHookEx(outside);
+        outside = nullptr;
+        hooked = nullptr;
+        Present(Resting(), 0);
+    }
+}
+
+LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+        auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
+        RECT window;
+        GetWindowRect(hooked->surface.Handle(), &window);
+        float scale = hooked->surface.Scale();
+        float x = (data->pt.x - window.left) / scale, y = (data->pt.y - window.top) / scale;
+        if (!Inside(hooked->to, x, y)) PostMessageW(hooked->surface.Handle(), kCollapseMessage, 0, 0);
+    }
+    return CallNextHookEx(nullptr, code, w, l);
+}
+
+void Island::Press(float x, float y) {
+    if (content.kind == Kind::Media) {
+        SetExpanded(true);
+        return;
+    }
+    if (content.kind != Kind::Card || !session) return;
+    if (Inside(PreviousBox(to), x, y)) session->Previous();
+    else if (Inside(PlayBox(to), x, y)) session->PlayPause();
+    else if (Inside(NextBox(to), x, y)) session->Next();
+    else if (y < to.top + 110) SetExpanded(false);  // the upper part of the card folds it back
+}
+
+void Island::Present(const Content& next, UINT holdMilliseconds) {
+    bool sameKind = next.kind == content.kind;
+    content = next;
+    if (holdMilliseconds) SetTimer(surface.Handle(), kExpiry, holdMilliseconds, nullptr);
+    if (!sameKind) {
+        // The words leave at once; the shape moves from wherever it is now.
+        contentAge = 0;
+        from = current;
+        to = TargetShape(next.kind);
+        spring.Reset(0);
+        spring.Target(1);
+        surface.SetInputArea(Union(from, to));
+        FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+    } else {
+        Render();
+    }
+}
+
+bool Island::Step(double seconds) {
+    spring.Step(seconds);
+    contentAge += seconds;
+    current = Mix(from, to, float(spring.Value()));
+    LARGE_INTEGER a, b, frequency;
+    QueryPerformanceCounter(&a);
+    Render();
+    QueryPerformanceCounter(&b);
+    QueryPerformanceFrequency(&frequency);
+    renderMs += double(b.QuadPart - a.QuadPart) * 1000 / double(frequency.QuadPart);
+    ++renderCount;
+    bool settled = spring.AtRest() && contentAge > 0.34;
+    if (settled) {
+        surface.SetInputArea(to);
+        Log("island", "motion frames=" + std::to_string(renderCount) + " avg render ms=" + std::to_string(renderMs / renderCount));
+        renderMs = 0;
+        renderCount = 0;
+    }
+    return !settled;
+}
+
+ID2D1Bitmap* Island::Cover(ID2D1DeviceContext* context) {
+    if (coverVersion != media.version) {
+        coverVersion = media.version;
+        cover.Reset();
+        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, cover.Put());
+    }
+    return cover.Get();
+}
+
+void Island::Render() {
+    surface.Draw([this](ID2D1DeviceContext* context) {
+        bool card = content.kind == Kind::Card;
+        float radius = card ? 34 : (current.bottom - current.top) / 2;
+        auto shape = Squircle(current, std::min(radius, (current.bottom - current.top) / 2));
+        if (!shape) return;
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(Color(0x000000), brush.Put());
+        context->FillGeometry(shape.Get(), brush.Get());
+        UINT rim = content.kind == Kind::Volume ? 0x3D8BFF : content.kind == Kind::Charge ? 0x34C759 : 0xFFFFFF;
+        float rimAlpha = content.kind == Kind::Idle ? .17f : content.kind == Kind::Media || card ? .3f : .56f;
+        brush->SetColor(Color(rim, rimAlpha));
+        context->DrawGeometry(shape.Get(), brush.Get(), 1.f);
+        if (content.kind == Kind::Idle) return;
+        // The content waits until the shape is most of the way there, then fades in (120 ms delay, 200 ms fade).
+        float alpha = float(std::clamp((contentAge - 0.12) / 0.2, 0.0, 1.0));
+        if (alpha <= 0) return;
+        if (card) DrawCard(context, alpha);
+        else DrawPill(context, alpha);
+    });
+}
+
+void Island::DrawPill(ID2D1DeviceContext* context, float alpha) {
+    float top = current.top, height = current.bottom - current.top;
+    D2D1_RECT_F tile = D2D1::RectF(current.left + 2, top + (height - 18) / 2, current.left + 20, top + (height + 18) / 2);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Color(0xFFFFFF, alpha), brush.Put());
+    if (content.kind == Kind::Media) {
+        DrawCover(context, Cover(context), tile, 9, alpha);
+        Text::Draw(context, media.title, Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading),
+                   D2D1::RectF(tile.right + 7, top, current.right - 10, current.bottom), brush.Get());
+        return;
+    }
+    auto tileShape = Squircle(tile, 9);
+    brush->SetColor(Color(content.kind == Kind::Volume ? 0x2F7CF6 : 0x2FB566, alpha));
+    if (tileShape) context->FillGeometry(tileShape.Get(), brush.Get());
+    const wchar_t* glyph = content.kind == Kind::Charge ? L"" : content.muted || content.value == 0 ? L"" : L"";
+    brush->SetColor(Color(0xFFFFFF, alpha));
+    Text::Draw(context, glyph, Text::Symbols(11), tile, brush.Get());
+    std::wstring label = content.kind == Kind::Charge ? L"충전 중" : L"음량";
+    Text::Draw(context, label, Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading),
+               D2D1::RectF(tile.right + 8, top, current.right - 50, current.bottom), brush.Get());
+    std::wstring value = content.value < 0 ? L"" : std::to_wstring(content.muted ? 0 : content.value) + L"%";
+    Text::Draw(context, value, Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing),
+               D2D1::RectF(current.right - 60, top, current.right - 10, current.bottom), brush.Get());
+}
+
+void Island::DrawCard(ID2D1DeviceContext* context, float alpha) {
+    const auto& card = current;
+    DrawCover(context, Cover(context), D2D1::RectF(card.left + 20, card.top + 22, card.left + 84, card.top + 86), 16, alpha);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Color(0xFFFFFF, alpha), brush.Put());
+    Text::Draw(context, media.title, Text::Format(16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading),
+               D2D1::RectF(card.left + 98, card.top + 28, card.right - 20, card.top + 54), brush.Get());
+    brush->SetColor(Color(0xFFFFFF, alpha * .68f));
+    Text::Draw(context, media.artist, Text::Format(13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading),
+               D2D1::RectF(card.left + 98, card.top + 54, card.right - 20, card.top + 76), brush.Get());
+    // Previous, play/pause on a light disc, next.
+    brush->SetColor(Color(0xFFFFFF, alpha * .16f));
+    auto play = PlayBox(card);
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F((play.left + play.right) / 2, (play.top + play.bottom) / 2), 26, 26), brush.Get());
+    brush->SetColor(Color(0xFFFFFF, alpha));
+    Text::Draw(context, L"", Text::Symbols(20), PreviousBox(card), brush.Get());
+    Text::Draw(context, media.playing ? L"" : L"", Text::Symbols(22), play, brush.Get());
+    Text::Draw(context, L"", Text::Symbols(20), NextBox(card), brush.Get());
+}
+
+}  // namespace otb

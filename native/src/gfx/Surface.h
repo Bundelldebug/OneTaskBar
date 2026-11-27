@@ -1,0 +1,69 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <string>
+
+#include "gfx/Graphics.h"
+#include "gfx/WinComp.h"
+
+namespace otb {
+
+// A top-level Win32 window with no redirection bitmap whose content is a Windows.UI.Composition visual tree:
+// optionally the system's live backdrop blur cut to a mask (glass), and over it a Direct2D-drawn layer. DWM composes
+// both directly; nothing is copied per frame and nothing stale is left when the window is shown again.
+// Coordinates on the public side are DIPs; surfaces are sized in device pixels for the window's DPI.
+class Surface {
+public:
+    using DrawFn = std::function<void(ID2D1DeviceContext*)>;
+    using MessageFn = std::function<bool(UINT, WPARAM, LPARAM, LRESULT&)>;
+
+    Surface(const wchar_t* title, bool clickThrough, bool glass = false);
+    ~Surface();
+    Surface(const Surface&) = delete;
+    Surface& operator=(const Surface&) = delete;
+
+    // Places the window in screen pixels and resizes the drawing surfaces when the size changes.
+    void Place(int x, int y, int width, int height);
+    void Show();
+    void Hide();
+    // Calls draw with a context already transformed to DIPs and cleared to transparent.
+    void Draw(const DrawFn& draw);
+    // Glass windows only: the live blur shows inside this squircle (DIPs), with anti-aliased edges.
+    void SetGlassShape(const D2D1_RECT_F& shape, float radius);
+    // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
+    void SetInputArea(const D2D1_RECT_F& area);
+    void OnMessage(MessageFn handler) { message = std::move(handler); }
+
+    HWND Handle() const { return window; }
+    float Scale() const { return scale; }
+    bool Visible() const { return shown; }
+    int PixelWidth() const { return pixelWidth; }
+    int PixelHeight() const { return pixelHeight; }
+
+private:
+    struct Layer {
+        Com<wc::C::ICompositionDrawingSurface> surface;
+        Com<wc::C::ICompositionBrush> brush;
+        Com<wc::C::ISpriteVisual> visual;
+    };
+    static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
+    void MakeLayer(Layer& layer);
+    void Resize(Layer& layer);
+    void Paint(Layer& layer, const DrawFn& draw);
+
+    HWND window = nullptr;
+    float scale = 1.f;
+    int pixelWidth = 0, pixelHeight = 0;
+    bool shown = false, glass = false;
+    RECT input{};
+    Com<wc::C::ICompositionTarget> target;
+    Com<wc::C::IContainerVisual> root;
+    Layer content;
+    Com<wc::C::ISpriteVisual> backdrop;
+    D2D1_RECT_F glassShape{};
+    float glassRadius = -1;
+    MessageFn message;
+};
+
+}  // namespace otb

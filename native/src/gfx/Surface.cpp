@@ -1,0 +1,181 @@
+#include "gfx/Surface.h"
+
+#include <dwmapi.h>
+
+#include "core/Log.h"
+#include "ui/Shapes.h"
+
+namespace otb {
+
+namespace {
+const wchar_t* kClass = L"OneTaskBar.Native.Surface";
+
+void RegisterOnce() {
+    static bool done = false;
+    if (done) return;
+    WNDCLASSEXW value{sizeof(value)};
+    value.lpfnWndProc = DefWindowProcW;
+    value.hInstance = GetModuleHandleW(nullptr);
+    value.lpszClassName = kClass;
+    value.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassExW(&value);
+    done = true;
+}
+
+template<class T>
+Com<wc::C::IVisual> AsVisual(const Com<T>& visual) { return visual.template As<wc::C::IVisual>(); }
+
+void AddChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
+    Com<wc::C::IVisualCollection> children;
+    if (SUCCEEDED(parent->get_Children(children.Put()))) children->InsertAtTop(child);
+}
+}  // namespace
+
+Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
+    RegisterOnce();
+    // No redirection bitmap, a tool window that is never activated by a click and stays above normal windows.
+    DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+    if (clickThrough) exStyle |= WS_EX_TRANSPARENT;
+    window = CreateWindowExW(exStyle, kClass, title, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) throw HrError{HRESULT_FROM_WIN32(GetLastError()), "CreateWindowEx"};
+    SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Surface::Procedure));
+    scale = GetDpiForWindow(window) / 96.f;
+    if (glass) {
+        // The host backdrop brush only has something to blur on a window that asks DWM for it.
+        BOOL use = TRUE;
+        DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
+    }
+    auto& comp = wc::Compositor::Instance();
+    Com<wc::ICompositorDesktopInterop> interop;
+    Check(comp.Get()->QueryInterface(wc::IID_CompositorDesktopInterop, interop.PutVoid()), "ICompositorDesktopInterop");
+    Com<IUnknown> raw;
+    Check(interop->CreateDesktopWindowTarget(window, TRUE, raw.Put()), "CreateDesktopWindowTarget");
+    Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
+    Check(comp.Get()->CreateContainerVisual(root.Put()), "CreateContainerVisual");
+    Check(target->put_Root(AsVisual(root).Get()), "put_Root");
+    if (glass) {
+        // The live blur sits on the visual itself (inside a mask brush it does not blur); its shape is a geometric clip.
+        auto blur = comp.HostBackdrop();
+        Check(comp.Get()->CreateSpriteVisual(backdrop.Put()), "backdrop visual");
+        if (blur) backdrop->put_Brush(blur.Get());
+        else Log("surface", "host backdrop unavailable; glass shows the tint only");
+        AddChild(root.Get(), AsVisual(backdrop).Get());
+    }
+    MakeLayer(content);
+    AddChild(root.Get(), AsVisual(content.visual).Get());
+}
+
+Surface::~Surface() {
+    content = Layer{};
+    backdrop.Reset();
+    root.Reset();
+    target.Reset();
+    if (window) DestroyWindow(window);
+}
+
+void Surface::MakeLayer(Layer& layer) {
+    auto& comp = wc::Compositor::Instance();
+    ABI::Windows::Foundation::Size size{1, 1};
+    Check(comp.Device()->CreateDrawingSurface(size, ABI::Windows::Graphics::DirectX::DirectXPixelFormat_B8G8R8A8UIntNormalized,
+                                              ABI::Windows::Graphics::DirectX::DirectXAlphaMode_Premultiplied, layer.surface.Put()),
+          "CreateDrawingSurface");
+    auto surface = layer.surface.As<wc::C::ICompositionSurface>();
+    Com<wc::C::ICompositionSurfaceBrush> brush;
+    Check(comp.Get()->CreateSurfaceBrushWithSurface(surface.Get(), brush.Put()), "CreateSurfaceBrush");
+    layer.brush = brush.As<wc::C::ICompositionBrush>();
+    Check(comp.Get()->CreateSpriteVisual(layer.visual.Put()), "CreateSpriteVisual");
+    layer.visual->put_Brush(layer.brush.Get());
+}
+
+LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self) {
+        LRESULT result = 0;
+        if (self->message && self->message(message, w, l, result)) return result;
+        if (message == WM_DPICHANGED) {
+            self->scale = HIWORD(w) / 96.f;
+            const RECT* suggested = reinterpret_cast<RECT*>(l);
+            self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
+            return 0;
+        }
+        if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    }
+    return DefWindowProcW(window, message, w, l);
+}
+
+void Surface::Resize(Layer& layer) {
+    if (!layer.surface) return;
+    auto interop = Com<IUnknown>();
+    Com<wc::ICompositionDrawingSurfaceInterop> drawing;
+    if (SUCCEEDED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid())))
+        drawing->Resize(SIZE{pixelWidth, pixelHeight});
+}
+
+void Surface::Place(int x, int y, int width, int height) {
+    SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+    if (width == pixelWidth && height == pixelHeight) return;
+    pixelWidth = width;
+    pixelHeight = height;
+    Resize(content);
+    wc::N::Vector2 size{float(width), float(height)};
+    if (content.visual) AsVisual(content.visual)->put_Size(size);
+    if (backdrop) AsVisual(backdrop)->put_Size(size);
+}
+
+void Surface::Show() {
+    if (shown) return;
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    shown = true;
+}
+
+void Surface::Hide() {
+    if (!shown) return;
+    ShowWindow(window, SW_HIDE);
+    shown = false;
+}
+
+void Surface::Paint(Layer& layer, const DrawFn& draw) {
+    if (!layer.surface || pixelWidth <= 0) return;
+    Com<wc::ICompositionDrawingSurfaceInterop> drawing;
+    if (FAILED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid()))) return;
+    Com<ID2D1DeviceContext> context;
+    POINT offset{};
+    HRESULT hr = drawing->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.PutVoid(), &offset);
+    if (FAILED(hr)) {
+        Log("surface", "BeginDraw failed " + std::to_string(long(hr)));
+        return;
+    }
+    // The surface may be part of an atlas, hence the offset; the drawing itself works in DIPs.
+    context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
+    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    draw(context.Get());
+    drawing->EndDraw();
+}
+
+void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }
+
+void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius) {
+    if (!glass || !backdrop) return;
+    if (radius == glassRadius && shape.left == glassShape.left && shape.top == glassShape.top && shape.right == glassShape.right &&
+        shape.bottom == glassShape.bottom)
+        return;
+    glassShape = shape;
+    glassRadius = radius;
+    // The clip lives in the visual's pixels.
+    auto outline = Squircle(D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale), radius * scale);
+    if (!outline) return;
+    auto clip = wc::Compositor::Instance().GeometryClip(outline.Get());
+    if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
+}
+
+void Surface::SetInputArea(const D2D1_RECT_F& area) {
+    RECT next{LONG(area.left * scale), LONG(area.top * scale), LONG(area.right * scale + 1), LONG(area.bottom * scale + 1)};
+    if (EqualRect(&next, &input)) return;
+    input = next;
+    // A rectangular region only decides where the pointer lands; the shape itself is drawn by the visuals.
+    HRGN region = CreateRectRgn(next.left, next.top, next.right, next.bottom);
+    if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
+}
+
+}  // namespace otb

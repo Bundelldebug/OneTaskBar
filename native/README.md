@@ -1,0 +1,67 @@
+# One TaskBar Native (C++ rewrite)
+
+The owner asked (2026-11-27) to recreate One TaskBar on Win32 with DirectX and chose a full C++ rewrite. The C# app
+(`../src`) stays the app in daily use until the native one reaches feature parity; the native app reads the C# app's
+data files and never writes them.
+
+## Build
+
+MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio needed.
+
+```powershell
+./native/Build-Native.ps1          # -> native/out/OneTaskBarNative.exe (static C++ runtime, system DLLs only)
+./native/Build-Native.ps1 -Clean
+```
+
+## Run
+
+| Arguments | What it does |
+| --- | --- |
+| (none) | Island at the top centre and the dock in **preview**: floating just above the C# dock's reserved band |
+| `--replace` | The dock reserves the bottom band itself (appbar), for when the C# app is stopped |
+| `--no-dock` | Island only |
+| `--stop` | Closes a running native instance |
+| `--probe` | Island and glass self-check on the real desktop; writes `%LOCALAPPDATA%\OneTaskBar\Native\native-probe.json` |
+| `--dock-probe` | Dock self-check (pins, running windows, on screen); writes `native-dock-probe.json` |
+| `--glass-demo` | Holds a glass panel on screen for five seconds |
+
+Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
+
+## Layout
+
+| Folder | Contents |
+| --- | --- |
+| `src/core` | `Com` (COM pointer), `Log`, `Json` (reads the C# data files) |
+| `src/gfx` | `Graphics` (D3D11, Direct2D 1.1, DirectWrite, WIC), `WinComp` (Windows.UI.Composition from C++), `Surface` (no-redirection Win32 window: live blur clipped to a squircle + a Direct2D layer), `FrameClock` / `FramePacer` (frames only while something moves, paced by the compositor clock) |
+| `src/ui` | `Spring`, `Shapes` (squircle, exponent 5, same curve as the C# island), `Text` (DirectWrite formats, Segoe UI Variable / Fluent Icons) |
+| `src/system` | `AudioWatcher` (Core Audio callbacks, default-device changes) |
+| `src/shell` | `Pins` (dock pins and order from the C# data), `Icons` (shell image factory -> Direct2D bitmaps), `AppWindows` (taskbar windows, AppUserModelIDs, activate/launch) |
+| `src/island`, `src/dock` | The components |
+
+## Things learned the hard way
+
+- MinGW's WinRT headers miss several Windows.UI.Composition interfaces; `gfx/WinComp.h` declares them. **Take IIDs and
+  slot orders from the system winmd** (`[Windows.UI.Composition.Compositor,Windows.UI,ContentType=WindowsRuntime]` in
+  Windows PowerShell 5.1); an IID typed from memory was wrong.
+- The host backdrop brush blurs only when it is a visual's own brush; inside a mask brush it shows the backdrop
+  unblurred. Shape the glass with a geometric clip from a Direct2D path instead.
+- `DwmFlush` returns at once when nothing is pending, which made the animation loop spin a core; pace on
+  `DCompositionWaitForCompositorClock`.
+- Release every COM object before `RoUninitialize` (static caches included) or the process faults on exit.
+- **Never declare a Windows-implemented COM/WinRT interface in an anonymous namespace.** GCC sees an abstract class
+  with internal linkage and no implementation in the file, decides no such object exists, and turns calls through it
+  into jumps to nowhere in optimised builds only (the media session crashed in Release, ran in Debug).
+- Parameterized WinRT IIDs (`IAsyncOperation<T>`, `TypedEventHandler<A,B>`) come from `tools/PinterfaceIid.ps1`, which
+  reproduces known values (`IVector<String>`, `IReference<Int32>`).
+- In MinGW `boolean` and `BYTE` are both `unsigned char`; `windows.foundation.h` then defines `IReference<unsigned char>`
+  twice. CMake defines the boolean copy's include guard.
+
+## Status
+
+Done: devices, glass, frame pacing, island (idle pill, volume and charge feedback, media pill and card with
+previous / play-pause / next through `system/MediaSession`), dock preview (start piece, search button, pins in the C#
+order with shell icons, running indicators, launch / bring forward / minimise / cycle, double-launch guard, Wi-Fi,
+volume, battery, clock). Media was verified only with no session playing (manager connects, state "none"); a playing
+track, its cover and the card controls have not been seen on screen yet. Not yet: island notifications, tray, Start, search, all-apps, quick settings, notification centre, Now Bar,
+banners, Dex top bar, widgets, settings, accessibility (UI Automation), drag to reorder, multi-monitor, appbar edge
+choice. See `docs/HANDOFF.md` for the latest state.

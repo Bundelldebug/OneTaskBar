@@ -1,0 +1,67 @@
+#include "system/WifiWatcher.h"
+
+#include <wlanapi.h>
+
+#include "core/Log.h"
+
+namespace otb {
+
+WifiWatcher::WifiWatcher(HWND target) : target(target) {
+    DWORD version = 0;
+    if (WlanOpenHandle(2, nullptr, &version, &client) != ERROR_SUCCESS) {
+        client = nullptr;
+        Log("wifi", "WLAN service unavailable");
+        return;
+    }
+    // Connection (ACM) and signal (MSM) notices only.
+    WlanRegisterNotification(client, WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM, TRUE,
+                             reinterpret_cast<WLAN_NOTIFICATION_CALLBACK>(&WifiWatcher::Notify), this, nullptr, nullptr);
+}
+
+WifiWatcher::~WifiWatcher() {
+    if (!client) return;
+    WlanRegisterNotification(client, WLAN_NOTIFICATION_SOURCE_NONE, TRUE, nullptr, nullptr, nullptr, nullptr);
+    WlanCloseHandle(client, nullptr);
+}
+
+void WINAPI WifiWatcher::Notify(void* data, void* context) {
+    auto* notice = static_cast<WLAN_NOTIFICATION_DATA*>(data);
+    auto* self = static_cast<WifiWatcher*>(context);
+    if (!notice || !self) return;
+    bool relevant = notice->NotificationSource == WLAN_NOTIFICATION_SOURCE_ACM
+                        ? (notice->NotificationCode == wlan_notification_acm_connection_complete ||
+                           notice->NotificationCode == wlan_notification_acm_disconnected ||
+                           notice->NotificationCode == wlan_notification_acm_interface_arrival ||
+                           notice->NotificationCode == wlan_notification_acm_interface_removal)
+                        : (notice->NotificationCode == wlan_notification_msm_signal_quality_change ||
+                           notice->NotificationCode == wlan_notification_msm_connected ||
+                           notice->NotificationCode == wlan_notification_msm_disconnected);
+    if (relevant) PostMessageW(self->target, kWifiMessage, 0, 0);
+}
+
+WifiWatcher::State WifiWatcher::Read() const {
+    State state;
+    if (!client) return state;
+    WLAN_INTERFACE_INFO_LIST* interfaces = nullptr;
+    if (WlanEnumInterfaces(client, nullptr, &interfaces) != ERROR_SUCCESS || !interfaces) return state;
+    if (interfaces->dwNumberOfItems > 0) {
+        state.present = true;
+        const auto& first = interfaces->InterfaceInfo[0];
+        if (first.isState == wlan_interface_state_connected) {
+            WLAN_CONNECTION_ATTRIBUTES* connection = nullptr;
+            DWORD size = 0;
+            if (WlanQueryInterface(client, &first.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
+                                   reinterpret_cast<void**>(&connection), nullptr) == ERROR_SUCCESS && connection) {
+                state.connected = true;
+                state.quality = int(connection->wlanAssociationAttributes.wlanSignalQuality);
+                const auto& ssid = connection->wlanAssociationAttributes.dot11Ssid;
+                state.network = Widen(std::string(reinterpret_cast<const char*>(ssid.ucSSID), ssid.uSSIDLength));
+                WlanFreeMemory(connection);
+            }
+        }
+    }
+    WlanFreeMemory(interfaces);
+    return state;
+}
+
+}  // namespace otb

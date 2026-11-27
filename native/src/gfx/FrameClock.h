@@ -1,0 +1,34 @@
+#pragma once
+#include <functional>
+#include <vector>
+
+namespace otb {
+
+// Runs animation steps once per composed frame, and nothing at all while nothing moves: the message loop blocks in
+// GetMessage when idle and paces itself with DwmFlush (one DWM composition) while something animates. That keeps a
+// laptop's CPU asleep at rest instead of ticking a timer.
+class FrameClock {
+public:
+    // Return false from the step when the animation has settled; it is then removed.
+    using Step = std::function<bool(double seconds)>;
+
+    static FrameClock& Instance();
+    // A key replaces an earlier step with the same key, so a retargeted animation never runs twice.
+    void Run(const void* key, Step step);
+    void Stop(const void* key);
+    bool Active() const { return !steps.empty(); }
+    // One frame: advances every step by the real time since the last frame.
+    void Tick();
+    int Frames() const { return frames; }
+
+private:
+    struct Entry { const void* key; Step step; };
+    std::vector<Entry> steps;
+    long long last = 0;
+    int frames = 0;
+};
+
+// The application's message loop. Exits when WM_QUIT arrives.
+int RunMessageLoop();
+
+}  // namespace otb

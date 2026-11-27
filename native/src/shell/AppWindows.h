@@ -1,0 +1,23 @@
+#pragma once
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+namespace otb {
+
+// A window the taskbar shows, with what identifies its app.
+struct AppWindow {
+    HWND handle = nullptr;
+    std::wstring title, appId, executable;
+};
+
+// The windows that belong on a taskbar, in z-order: visible, not cloaked (other virtual desktops, suspended apps),
+// unowned or marked WS_EX_APPWINDOW, not tool windows, titled, and not One TaskBar's own.
+std::vector<AppWindow> ListAppWindows();
+// Brings a window to the front, restoring it when minimised.
+void ActivateWindow(HWND window);
+// Opens an app the way Start does: an AppUserModelID through shell:AppsFolder, otherwise the target or executable.
+void LaunchApp(const std::wstring& appId, const std::wstring& target);
+
+}  // namespace otb

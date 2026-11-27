@@ -1,0 +1,259 @@
+#include <windows.h>
+#include <dwmapi.h>
+#include <objbase.h>
+#include <roapi.h>
+
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "gfx/FramePacer.h"
+#include "gfx/Graphics.h"
+#include "gfx/WinComp.h"
+#include "dock/Dock.h"
+#include "island/Island.h"
+#include "shell/Icons.h"
+#include "ui/Shapes.h"
+#include "ui/Text.h"
+
+using namespace otb;
+
+namespace {
+
+const wchar_t* kInstance = L"Local\\OneTaskBar.Native";
+const wchar_t* kIslandTitle = L"One TaskBar · Native island";
+
+double ProcessCpuMs() {
+    FILETIME created, exited, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    auto value = [](const FILETIME& f) { return (ULONGLONG(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 10000.0; };
+    return value(kernel) + value(user);
+}
+
+COLORREF ScreenPixel(int x, int y) {
+    HDC screen = GetDC(nullptr);
+    COLORREF color = GetPixel(screen, x, y);
+    ReleaseDC(nullptr, screen);
+    return color;
+}
+
+// Screen point of a DIP position inside the island window.
+POINT IslandPoint(const Island& island, float x, float y) {
+    RECT window;
+    GetWindowRect(island.Handle(), &window);
+    return POINT{window.left + LONG(x * island.Scale()), window.top + LONG(y * island.Scale())};
+}
+
+struct ProbeResult {
+    std::string text;
+    bool passed = true;
+    void Check(bool value, const std::string& name) {
+        if (!value) passed = false;
+        text += "\"" + name + "\":" + (value ? "true" : "false") + ",";
+    }
+};
+
+// A self-check of the native path on the real desktop: the island must actually be on screen in the expected
+// colours, and the process must stay asleep while nothing moves.
+void RunProbe(Island& island) {
+    ProbeResult result;
+    auto pump = [](DWORD milliseconds) {
+        DWORD until = GetTickCount() + milliseconds;
+        while (GetTickCount() < until) {
+            MSG message;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if (FrameClock::Instance().Active()) {
+                FrameClock::Instance().Tick();
+                FramePacer::Instance().Wait();
+            } else {
+                Sleep(5);
+            }
+        }
+    };
+    pump(400);
+    auto idle = island.Shape();
+    POINT middle = IslandPoint(island, (idle.left + idle.right) / 2, (idle.top + idle.bottom) / 2);
+    COLORREF idleColor = ScreenPixel(middle.x, middle.y);
+    result.Check(GetRValue(idleColor) < 30 && GetGValue(idleColor) < 30 && GetBValue(idleColor) < 30, "idlePillIsBlackOnScreen");
+    int framesBefore = FrameClock::Instance().Frames();
+    island.ShowVolume(42, false);
+    pump(700);
+    auto wide = island.Shape();
+    result.Check(wide.right - wide.left > 200, "volumeWidensThePill");
+    result.Check(FrameClock::Instance().Frames() - framesBefore >= 20, "animationRanFrames");
+    POINT tile = IslandPoint(island, wide.left + 11, (wide.top + wide.bottom) / 2 + 6);
+    COLORREF tileColor = ScreenPixel(tile.x, tile.y);
+    result.Check(GetBValue(tileColor) > 150 && GetRValue(tileColor) < 120, "volumeTileIsBlue");
+    island.ShowCharge(77);
+    pump(700);
+    auto charge = island.Shape();
+    tile = IslandPoint(island, charge.left + 11, (charge.top + charge.bottom) / 2 + 6);
+    tileColor = ScreenPixel(tile.x, tile.y);
+    result.Check(GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120, "chargeTileIsGreen");
+    pump(3400);
+    result.Check(island.Shape().right - island.Shape().left < 50, "returnsToIdle");
+    double cpu = ProcessCpuMs();
+    pump(3000);
+    double idleCpu = ProcessCpuMs() - cpu;
+    // The probe loop itself sleeps in 5 ms steps; anything near a scheduler tick or two is idle.
+    result.Check(idleCpu < 40, "idleCpuNearZero");
+    // Glass: a squircle of live backdrop blur under a light film, in the middle of the primary display.
+    {
+        HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(monitor, &info);
+        int cx = (info.rcWork.left + info.rcWork.right) / 2, cy = (info.rcWork.top + info.rcWork.bottom) / 2;
+        COLORREF before = ScreenPixel(cx, cy);
+        Surface glass(L"One TaskBar · Native glass probe", true, true);
+        float scale = glass.Scale();
+        int width = int(240 * scale), height = int(140 * scale);
+        glass.Place(cx - width / 2, cy - height / 2, width, height);
+        auto box = D2D1::RectF(0, 0, 240, 140);
+        glass.SetGlassShape(box, 28);
+        glass.Draw([&](ID2D1DeviceContext* context) {
+            Com<ID2D1SolidColorBrush> brush;
+            context->CreateSolidColorBrush(D2D1::ColorF(0x10141C, .55f), brush.Put());
+            auto shape = Squircle(box, 28);
+            if (shape) context->FillGeometry(shape.Get(), brush.Get());
+        });
+        glass.Show();
+        pump(600);
+        COLORREF after = ScreenPixel(cx, cy);
+        int change = abs(GetRValue(after) - GetRValue(before)) + abs(GetGValue(after) - GetGValue(before)) + abs(GetBValue(after) - GetBValue(before));
+        result.Check(change > 30, "glassPanelIsComposedOnScreen");
+        result.text += "\"glassChange\":" + std::to_string(change) + ",";
+        glass.Hide();
+    }
+    int frames = FrameClock::Instance().Frames();
+    // Three animations of well under a second each: a paced loop draws a few hundred frames even at 144 Hz, a spinning
+    // one draws thousands.
+    result.Check(frames < 900, "framesFollowTheDisplay");
+    std::string json = "{" + result.text + "\"idleCpuMs3s\":" + std::to_string(idleCpu) + ",\"frames\":" + std::to_string(frames) +
+                       ",\"pacer\":\"" + FramePacer::Instance().Method() + "\",\"passed\":" + (result.passed ? "true" : "false") + "}";
+    std::wstring path = DataFolder() + L"\\native-probe.json";
+    FILE* file = _wfopen(path.c_str(), L"wb");
+    if (file) {
+        std::fwrite(json.data(), 1, json.size(), file);
+        std::fclose(file);
+    }
+    Log("probe", json);
+}
+
+// The dock on the real desktop: pins read from the C# data, running windows matched to them, and the apps pill drawn
+// on screen over whatever is behind it.
+void RunDockProbe(Dock& dock) {
+    ProbeResult result;
+    DWORD until = GetTickCount() + 1500;
+    MSG message;
+    while (GetTickCount() < until) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        Sleep(10);
+    }
+    size_t pinned = 0, running = 0, windows = 0;
+    for (const auto& item : dock.Items()) {
+        if (item.pinned) ++pinned;
+        if (!item.windows.empty()) ++running;
+        windows += item.windows.size();
+    }
+    result.Check(pinned > 0, "pinsLoadedFromLegacyData");
+    result.Check(windows > 0, "runningWindowsFound");
+    RECT box;
+    GetWindowRect(dock.AppsWindow(), &box);
+    COLORREF middle = ScreenPixel(box.left + 4, (box.top + box.bottom) / 2);
+    // The film over the blur is dark, so the pill's edge is darker than a light page behind would be.
+    result.Check(IsWindowVisible(dock.AppsWindow()) && box.right - box.left > 100, "appsPillOnScreen");
+    std::string json = "{" + result.text + "\"pinned\":" + std::to_string(pinned) + ",\"runningItems\":" + std::to_string(running) +
+                       ",\"windows\":" + std::to_string(windows) + ",\"edgePixel\":" + std::to_string(unsigned(middle)) +
+                       ",\"passed\":" + (result.passed ? "true" : "false") + "}";
+    std::wstring path = DataFolder() + L"\\native-dock-probe.json";
+    FILE* file = _wfopen(path.c_str(), L"wb");
+    if (file) {
+        std::fwrite(json.data(), 1, json.size(), file);
+        std::fclose(file);
+    }
+    Log("dock-probe", json);
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
+    std::wstring arguments = commandLine ? commandLine : L"";
+    if (arguments.find(L"--stop") != std::wstring::npos) {
+        HWND running = FindWindowW(L"OneTaskBar.Native.Surface", kIslandTitle);
+        if (running) PostMessageW(running, WM_CLOSE, 0, 0);
+        return 0;
+    }
+    bool probe = arguments.find(L"--probe") != std::wstring::npos;
+    bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
+    HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        Log("app", "already running");
+        return 0;
+    }
+    // A single-threaded Windows Runtime apartment: COM, WinRT activation and the composition dispatcher queue.
+    RoInitialize(RO_INIT_SINGLETHREADED);
+    int code = 0;
+    try {
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        auto island = std::make_unique<Island>();
+        Log("app", "started");
+        if (probe) {
+            RunProbe(*island);
+        } else if (glassDemo) {
+            // A glass panel held on screen for five seconds, to look at the blur by eye or in a screenshot.
+            HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO info{sizeof(info)};
+            GetMonitorInfoW(monitor, &info);
+            Surface glass(L"One TaskBar · Native glass demo", true, true);
+            float scale = glass.Scale();
+            int width = int(380 * scale), height = int(240 * scale);
+            glass.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height);
+            auto box = D2D1::RectF(0, 0, 380, 240);
+            glass.SetGlassShape(box, 34);
+            glass.Draw([&](ID2D1DeviceContext* context) {
+                Com<ID2D1SolidColorBrush> brush;
+                context->CreateSolidColorBrush(D2D1::ColorF(0x1A1F29, .38f), brush.Put());
+                auto shape = Squircle(box, 34);
+                if (shape) context->FillGeometry(shape.Get(), brush.Get());
+                brush->SetColor(D2D1::ColorF(0xFFFFFF, .22f));
+                if (shape) context->DrawGeometry(shape.Get(), brush.Get(), 1.f);
+                brush->SetColor(D2D1::ColorF(0xFFFFFF, 1));
+                Text::Draw(context, L"네이티브 유리 · Direct2D + Composition", Text::Format(15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), box,
+                           brush.Get());
+            });
+            glass.Show();
+            DWORD until = GetTickCount() + 5000;
+            MSG message;
+            while (GetTickCount() < until) {
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+                Sleep(15);
+            }
+        } else {
+            std::unique_ptr<Dock> dock;
+            if (arguments.find(L"--no-dock") == std::wstring::npos) dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
+            if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
+                RunDockProbe(*dock);
+            } else {
+                code = RunMessageLoop();
+            }
+            dock.reset();
+        }
+        // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
+        island.reset();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+    } catch (const HrError& error) {
+        Log("app", std::string("failed: ") + error.what + " hr=" + std::to_string(long(error.hr)));
+        code = 1;
+    }
+    RoUninitialize();
+    if (single) CloseHandle(single);
+    return code;
+}
