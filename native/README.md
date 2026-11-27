@@ -38,7 +38,8 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 | `src/ui` | `Spring`, `Motion` (SpringEase, KeySpline, Motion.Dock press), `Glyphs` (the C# Paint.Icon line icons), `Shapes` (squircle, exponent 5, same curve as the C# island), `Text` (DirectWrite formats, Segoe UI Variable / Fluent Icons) |
 | `src/system` | `AudioWatcher` (Core Audio callbacks, default-device changes), `WifiWatcher` (WLAN notices, Wi-Fi generation, byte counters), `MediaSession` (Windows.Media.Control) |
 | `src/shell` | `Pins` (dock pins and order), `StartData` (Start pins, app screen, catalog names, recent documents), `PhoneCompanion` (Phone Link card), `PackageLogo`, `Icons` (shell icons, prefetch, thumbnails), `AppWindows` (taskbar windows, activate/launch) |
-| `src/launcher` | `LauncherPanel` (shared panel behaviour), `StartMenu`, `AppDrawer` |
+| `src/launcher` | `LauncherPanel` (shared panel behaviour), `LauncherField`, `StartMenu`, `AppDrawer`, `SearchPanel` |
+| `src/search` | `SearchText` (Korean matching), `SettingsCatalog`, `SearchData` (catalog, recommendations, history, file walk) |
 | `src/island`, `src/dock` | The components |
 
 ## Things learned the hard way
