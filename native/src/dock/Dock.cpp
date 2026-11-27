@@ -15,6 +15,7 @@
 #include "system/AudioWatcher.h"
 #include "system/WifiWatcher.h"
 #include "ui/Glyphs.h"
+#include "ui/Material.h"
 #include "ui/Shapes.h"
 #include "ui/Text.h"
 
@@ -62,30 +63,8 @@ std::wstring IconSource(const Pin& pin) {
     return pin.executable;
 }
 
-// Glass background shared by the three pieces, as the C# dock in UI 9.5 dark: PanelMaterial.Surface(dark, modern) =
-// rgb(18,23,32) at 30 % over the live blur, and GlassLens's .85 DIP rim (white 150 -> pale 53 -> clear -> shade 30)
-// with its resting light (.32, .12), i.e. a gradient from (.16, 0) to (.746, 1) of the piece.
-void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(18 / 255.f, 23 / 255.f, 32 / 255.f, 77 / 255.f), brush.Put());
-    float w = box.right - box.left, h = box.bottom - box.top;
-    float radius = std::min(kRadius, std::min(w, h) / 2);
-    context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
-    D2D1_GRADIENT_STOP stops[] = {
-        {0.f, D2D1::ColorF(1, 1, 1, 150 / 255.f)},
-        {.23f, D2D1::ColorF(236 / 255.f, 244 / 255.f, 1, 53 / 255.f)},
-        {.62f, D2D1::ColorF(1, 1, 1, 0)},
-        {1.f, D2D1::ColorF(90 / 255.f, 112 / 255.f, 146 / 255.f, 30 / 255.f)},
-    };
-    Com<ID2D1GradientStopCollection> collection;
-    if (FAILED(context->CreateGradientStopCollection(stops, 4, collection.Put()))) return;
-    Com<ID2D1LinearGradientBrush> rim;
-    auto line = D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + w * .16f, box.top),
-                                                    D2D1::Point2F(box.left + w * .746f, box.bottom));
-    if (FAILED(context->CreateLinearGradientBrush(line, collection.Get(), rim.Put()))) return;
-    auto inset = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
-    context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .55f, radius - .55f), rim.Get(), .85f);
-}
+// Glass background shared by the three pieces (capsule corners).
+void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::GlassPlate(context, box, kRadius); }
 
 int Battery(bool& connected) {
     SYSTEM_POWER_STATUS power{};
@@ -298,6 +277,11 @@ void Dock::Reserve(int heightPixels) {
     data.rc.top = data.rc.bottom - heightPixels;
     SHAppBarMessage(ABM_SETPOS, &data);
     appbar = true;
+}
+
+bool Dock::StartContains(POINT screen) const {
+    RECT box;
+    return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
 }
 
 void Dock::DrawStart() {
@@ -766,7 +750,10 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         if (!was) return true;
         startPress.Up(startHover, true);
         AnimateStart();
-        // Until the native Start menu exists, the start piece opens the Windows one.
+        if (startAction) {
+            startAction();
+            return true;
+        }
         INPUT keys[2]{};
         keys[0].type = keys[1].type = INPUT_KEYBOARD;
         keys[0].ki.wVk = keys[1].ki.wVk = VK_LWIN;

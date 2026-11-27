@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -33,6 +34,9 @@ public:
     const std::vector<Item>& Items() const { return items; }
     HWND AppsWindow() const { return apps.Handle(); }
     void Refresh();
+    // What the start piece does (the native Start menu); without it the piece opens the Windows Start menu.
+    void SetStartAction(std::function<void()> action) { startAction = std::move(action); }
+    bool StartContains(POINT screen) const;
 
 private:
     void Layout();
@@ -79,6 +83,7 @@ private:
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
     std::map<std::wstring, unsigned long long> launching;
     std::string loggedOrder;
+    std::function<void()> startAction;
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.
     std::vector<std::wstring> runtimeOrder;

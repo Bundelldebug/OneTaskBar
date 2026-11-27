@@ -15,7 +15,8 @@ struct WifiMark {
 
 namespace glyphs {
 // kind: "wifi", "wifi-disconnected", "wifi-off", "volume", "volume-low", "mute", "up", "apps", "dock-search",
-// "show-desktop", "bolt". Unknown kinds draw nothing.
+// "show-desktop", "bolt", "search", "close", "user", "folder", "phone", "home", "power", "back", "chevron".
+// Unknown kinds draw nothing.
 void Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
           const WifiMark* wifi = nullptr);
 }  // namespace glyphs

@@ -5,6 +5,9 @@
 #include <shobjidl.h>
 
 #include <map>
+#include <mutex>
+#include <set>
+#include <thread>
 
 #include "core/Log.h"
 
@@ -71,6 +74,66 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     return (cache[key] = bitmap).Get();
 }
 
-void Icons::Clear() { Cache().clear(); }
+namespace {
+struct Thumbs {
+    std::mutex gate;
+    std::map<std::wstring, Com<IWICBitmap>> ready;  // decoded on a worker, waiting for the UI thread
+    std::set<std::wstring> pending, failed;
+    std::map<std::wstring, Com<ID2D1Bitmap>> bitmaps;
+};
+Thumbs& ThumbState() {
+    static Thumbs state;
+    return state;
+}
+}  // namespace
+
+ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify, UINT message) {
+    if (path.empty()) return nullptr;
+    auto& state = ThumbState();
+    std::wstring key = path + L"|" + std::to_wstring(pixels);
+    auto found = state.bitmaps.find(key);
+    if (found != state.bitmaps.end()) return found->second.Get();
+    {
+        std::lock_guard<std::mutex> lock(state.gate);
+        auto decoded = state.ready.find(key);
+        if (decoded != state.ready.end()) {
+            auto bitmap = FromWic(context, decoded->second.Get());
+            state.ready.erase(decoded);
+            return (state.bitmaps[key] = bitmap).Get();
+        }
+        if (state.pending.count(key) || state.failed.count(key)) return nullptr;
+        state.pending.insert(key);
+    }
+    std::thread([key, path, pixels, notify, message] {
+        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        Com<IWICBitmap> bitmap;
+        Com<IShellItemImageFactory> factory;
+        HBITMAP handle = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
+            SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, &handle)) && handle) {
+            Graphics::Instance().Wic()->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
+            DeleteObject(handle);
+        }
+        factory = {};
+        {
+            auto& state = ThumbState();
+            std::lock_guard<std::mutex> lock(state.gate);
+            state.pending.erase(key);
+            if (bitmap) state.ready[key] = bitmap;
+            else state.failed.insert(key);
+        }
+        if (bitmap && notify) PostMessageW(notify, message, 0, 0);
+        if (SUCCEEDED(init)) CoUninitialize();
+    }).detach();
+    return nullptr;
+}
+
+void Icons::Clear() {
+    Cache().clear();
+    auto& state = ThumbState();
+    std::lock_guard<std::mutex> lock(state.gate);
+    state.ready.clear();
+    state.bitmaps.clear();
+}
 
 }  // namespace otb

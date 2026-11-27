@@ -11,6 +11,10 @@ namespace otb {
 class Icons {
 public:
     static ID2D1Bitmap* Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels);
+    // A file's shell thumbnail (pictures, video frames, document pages), for the launcher's recent items. Returns the
+    // cached bitmap, or null while it loads on a worker thread (or when the file has no thumbnail); a finished load
+    // posts `message` to `notify` so the owner can redraw. Same role as the C# RecentThumbnails worker.
+    static ID2D1Bitmap* Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify, UINT message);
     static void Clear();
 };
 

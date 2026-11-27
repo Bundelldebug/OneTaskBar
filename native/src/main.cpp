@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "launcher/StartMenu.h"
 #include "island/Island.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
@@ -236,12 +237,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             }
         } else {
             std::unique_ptr<Dock> dock;
-            if (arguments.find(L"--no-dock") == std::wstring::npos) dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
+            std::unique_ptr<StartMenu> start;
+            if (arguments.find(L"--no-dock") == std::wstring::npos) {
+                dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
+                start.reset(new StartMenu());
+                Dock* owner = dock.get();
+                StartMenu* menu = start.get();
+                dock->SetStartAction([menu] { menu->Toggle(); });
+                start->SetOwnedArea([owner](POINT point) { return owner->StartContains(point); });
+            }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else {
                 code = RunMessageLoop();
             }
+            start.reset();
             dock.reset();
         }
         // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.

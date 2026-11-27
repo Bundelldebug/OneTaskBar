@@ -1,5 +1,7 @@
 #include "ui/Glyphs.h"
 
+#include <cctype>
+#include <cstdlib>
 #include <initializer_list>
 #include <utility>
 
@@ -57,6 +59,83 @@ Com<ID2D1PathGeometry> Quad(P start, P control, P end) {
     sink->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
     sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(control, end));
     sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    return path;
+}
+
+// A WPF path string ("M2,7 L2,4 Q2,2 4,2 ... A9,8 0 0 1 21,20 Z"), absolute commands M L Q C A Z only, as the C#
+// Paint.Icon paths use. Figures are hollow unless closed with Z.
+Com<ID2D1PathGeometry> SvgPath(const char* text) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return {};
+    const char* at = text;
+    auto skip = [&] {
+        while (*at == ' ' || *at == ',') ++at;
+    };
+    auto number = [&] {
+        skip();
+        char* end = nullptr;
+        float value = std::strtof(at, &end);
+        at = end;
+        return value;
+    };
+    auto point = [&] {
+        float x = number();
+        float y = number();
+        return Pt(x, y);
+    };
+    auto numberNext = [&] {
+        skip();
+        return (*at >= '0' && *at <= '9') || *at == '-' || *at == '.';
+    };
+    char command = 0;
+    bool open = false;
+    auto finish = [&](bool closed) {
+        if (!open) return;
+        sink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+        open = false;
+    };
+    while (true) {
+        skip();
+        if (!*at) break;
+        if (std::isalpha(static_cast<unsigned char>(*at))) command = *at++;
+        else if (!numberNext()) break;
+        switch (command) {
+        case 'M': {
+            finish(false);
+            sink->BeginFigure(point(), D2D1_FIGURE_BEGIN_FILLED);
+            open = true;
+            command = 'L';  // further pairs are lines
+            break;
+        }
+        case 'L': sink->AddLine(point()); break;
+        case 'Q': {
+            P control = point();
+            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(control, point()));
+            break;
+        }
+        case 'C': {
+            P a = point();
+            P b = point();
+            sink->AddBezier(D2D1::BezierSegment(a, b, point()));
+            break;
+        }
+        case 'A': {
+            float rx = number(), ry = number(), rotation = number(), large = number(), sweep = number();
+            P end = point();
+            sink->AddArc(D2D1::ArcSegment(end, D2D1::SizeF(rx, ry), rotation,
+                                          sweep != 0 ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                                          large != 0 ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+            break;
+        }
+        case 'Z':
+        case 'z': finish(true); break;
+        default: ++at; break;
+        }
+    }
+    finish(false);
     sink->Close();
     return path;
 }
@@ -144,6 +223,31 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 18), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 18, 12, 22);
         line(8, 22, 16, 22);
+    } else if (kind == "search") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(10, 10), 6.5f, 6.5f), brush.Get(), 1.8f, Round());
+        line(15, 15, 22, 22);
+    } else if (kind == "close") {
+        line(6, 6, 18, 18);
+        line(18, 6, 6, 18);
+    } else if (kind == "user") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 7), 4, 4), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M3,22 L3,20 A9,8 0 0 1 21,20 L21,22"), 1.8f);
+    } else if (kind == "folder") {
+        stroke(SvgPath("M2,7 L2,4 Q2,2 4,2 L10,2 13,5 20,5 Q22,5 22,7 L22,20 Q22,22 20,22 L4,22 Q2,22 2,20 Z M2,9 L22,9"), 1.8f);
+    } else if (kind == "phone") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 1, 18, 23), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
+        line(10, 4, 14, 4);
+        line(10, 20, 14, 20);
+    } else if (kind == "home") {
+        stroke(SvgPath("M2,11 L12,2 22,11 M5,9 L5,21 10,21 10,14 14,14 14,21 19,21 19,9"), 1.8f);
+    } else if (kind == "power") {
+        stroke(SvgPath("M12,1 L12,12 M7,4 A9,9 0 1 0 17,4"), 1.8f);
+    } else if (kind == "back") {
+        line(15, 5, 8, 12);
+        line(8, 12, 15, 19);
+    } else if (kind == "chevron") {
+        line(8, 5, 15, 12);
+        line(15, 12, 8, 19);
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
     }
