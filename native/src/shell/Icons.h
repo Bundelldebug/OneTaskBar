@@ -1,5 +1,7 @@
 #pragma once
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gfx/Graphics.h"
 
@@ -15,6 +17,8 @@ public:
     // cached bitmap, or null while it loads on a worker thread (or when the file has no thumbnail); a finished load
     // posts `message` to `notify` so the owner can redraw. Same role as the C# RecentThumbnails worker.
     static ID2D1Bitmap* Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify, UINT message);
+    // Decodes these (source, pixel size) icons on a background thread so a later Get finds them ready.
+    static void Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted);
     static void Clear();
 };
 

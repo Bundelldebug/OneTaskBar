@@ -61,7 +61,62 @@ Com<ID2D1Bitmap> Load(ID2D1DeviceContext* context, const std::wstring& source, i
     if (!result && file) result = FromFileIcon(context, source, pixels);
     return result;
 }
+
+// The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
+Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) {
+    Com<IWICBitmap> bitmap;
+    bool file = source.rfind(L"shell:", 0) != 0;
+    Com<IShellItemImageFactory> factory;
+    HBITMAP handle = nullptr;
+    auto* wic = Graphics::Instance().Wic();
+    if (SUCCEEDED(SHCreateItemFromParsingName(source.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
+        SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &handle)) && handle) {
+        wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
+        DeleteObject(handle);
+    }
+    if (!bitmap && file) {
+        HICON icon = nullptr;
+        UINT id = 0;
+        if (PrivateExtractIconsW(source.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) == 1 && icon) {
+            wic->CreateBitmapFromHICON(icon, bitmap.Put());
+            DestroyIcon(icon);
+        }
+    }
+    return bitmap;
+}
+
+struct Prefetched {
+    std::mutex gate;
+    std::map<std::wstring, Com<IWICBitmap>> ready;
+};
+Prefetched& PrefetchState() {
+    static Prefetched state;
+    return state;
+}
 }  // namespace
+
+void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
+    if (wanted.empty()) return;
+    // One background worker, at idle priority, so the panels open with their icons already decoded (the C# catalog
+    // loads its icons ahead of time too).
+    std::thread([wanted] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        auto& state = PrefetchState();
+        for (const auto& [source, pixels] : wanted) {
+            if (source.empty()) continue;
+            std::wstring key = source + L"|" + std::to_wstring(pixels);
+            {
+                std::lock_guard<std::mutex> lock(state.gate);
+                if (state.ready.count(key)) continue;
+            }
+            auto bitmap = LoadWic(source, pixels);
+            std::lock_guard<std::mutex> lock(state.gate);
+            state.ready[key] = bitmap;
+        }
+        if (SUCCEEDED(init)) CoUninitialize();
+    }).detach();
+}
 
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels) {
     if (source.empty()) return nullptr;
@@ -69,6 +124,16 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     auto& cache = Cache();
     auto found = cache.find(key);
     if (found != cache.end()) return found->second.Get();
+    {
+        auto& state = PrefetchState();
+        std::lock_guard<std::mutex> lock(state.gate);
+        auto ready = state.ready.find(key);
+        if (ready != state.ready.end()) {
+            Com<ID2D1Bitmap> bitmap = ready->second ? FromWic(context, ready->second.Get()) : Com<ID2D1Bitmap>();
+            state.ready.erase(ready);
+            if (bitmap) return (cache[key] = bitmap).Get();
+        }
+    }
     auto bitmap = Load(context, source, pixels);
     if (!bitmap) Log("icons", "no icon for " + Narrow(source));
     return (cache[key] = bitmap).Get();
@@ -130,6 +195,11 @@ ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& p
 
 void Icons::Clear() {
     Cache().clear();
+    {
+        auto& prefetched = PrefetchState();
+        std::lock_guard<std::mutex> lock(prefetched.gate);
+        prefetched.ready.clear();
+    }
     auto& state = ThumbState();
     std::lock_guard<std::mutex> lock(state.gate);
     state.ready.clear();

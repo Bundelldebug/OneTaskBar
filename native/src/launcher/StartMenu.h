@@ -19,6 +19,8 @@ public:
     // "모든 앱  ›" and the search field hand over to these.
     void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
     void SetSearch(std::function<void()> action) { search = std::move(action); }
+    // Decodes the icons it will show on a background thread, so the first open does not wait for them.
+    void Warm();
 
 private:
     enum Hot : int {

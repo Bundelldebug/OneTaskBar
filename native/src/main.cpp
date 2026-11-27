@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/StartMenu.h"
 #include "shell/PhoneCompanion.h"
@@ -285,6 +286,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     menu->HideNow();
                     apps->Open();
                 });
+                start->Warm();
+                drawer->Warm();
                 // The start piece closes whichever launcher panel is open.
                 dock->SetStartAction([menu, apps] {
                     if (apps->Visible()) apps->Close();
@@ -293,6 +296,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
+            } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
+                RunPanelProbe(*start, *drawer);
             } else {
                 code = RunMessageLoop();
             }

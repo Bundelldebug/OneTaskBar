@@ -77,6 +77,19 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
 
 StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRadius) { account = AccountName(); }
 
+void StartMenu::Warm() {
+    float s = surface.Scale();
+    std::vector<std::pair<std::wstring, int>> wanted;
+    for (const auto& tile : LoadStartTiles()) {
+        if (!tile.Folder()) {
+            wanted.emplace_back(tile.IconSource(), int(40 * s + .5f));
+            continue;
+        }
+        for (const auto& child : tile.children) wanted.emplace_back(child.IconSource(), int(13 * s + .5f));
+    }
+    Icons::Prefetch(wanted);
+}
+
 void StartMenu::Load() {
     tiles = LoadStartTiles();
     names.clear();

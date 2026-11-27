@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "ui/Material.h"
 
@@ -56,6 +57,7 @@ void LauncherPanel::Place() {
 
 void LauncherPanel::Open() {
     if (surface.Visible() && !closing) return;
+    ULONGLONG began = GetTickCount64();
     bool reopening = surface.Visible() && closing;
     closing = false;
     if (!reopening) {
@@ -73,6 +75,7 @@ void LauncherPanel::Open() {
     surface.SetContentMotion(opacity.value, scale.value, .5f, 1, shift.value);
     surface.Show();
     SetForegroundWindow(surface.Handle());
+    Log("panel", "open " + std::to_string(GetTickCount64() - began) + " ms");
     hooked = this;
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &LauncherPanel::OutsideHook, GetModuleHandleW(nullptr), 0);
     Animate();

@@ -1,0 +1,71 @@
+#include "PanelProbe.h"
+
+#include <wincodec.h>
+
+#include <string>
+
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "gfx/Graphics.h"
+
+namespace otb {
+
+namespace {
+
+// Runs the message loop (and the frame clock) for a while.
+void Pump(DWORD milliseconds) {
+    DWORD until = GetTickCount() + milliseconds;
+    MSG message;
+    while (GetTickCount() < until) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+        Sleep(4);
+    }
+}
+
+// The primary screen as a PNG, for looking at the panels afterwards.
+bool SaveScreen(const std::wstring& path) {
+    int width = GetSystemMetrics(SM_CXSCREEN), height = GetSystemMetrics(SM_CYSCREEN);
+    HDC screen = GetDC(nullptr);
+    HDC memory = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+    HGDIOBJ old = SelectObject(memory, bitmap);
+    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+    SelectObject(memory, old);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    auto* wic = Graphics::Instance().Wic();
+    Com<IWICBitmap> source;
+    Com<IWICStream> stream;
+    Com<IWICBitmapEncoder> encoder;
+    Com<IWICBitmapFrameEncode> frame;
+    bool saved = SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, source.Put())) &&
+                 SUCCEEDED(wic->CreateStream(stream.Put())) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
+                 SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.Put())) &&
+                 SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(frame.Put(), nullptr)) &&
+                 SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->WriteSource(source.Get(), nullptr)) && SUCCEEDED(frame->Commit()) &&
+                 SUCCEEDED(encoder->Commit());
+    DeleteObject(bitmap);
+    return saved;
+}
+
+}  // namespace
+
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer) {
+    // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
+    // input is sent anywhere.
+    Pump(4000);  // the icon prefetch finishes first
+    std::wstring folder = DataFolder();
+    start.Open();
+    Pump(700);
+    bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
+    start.HideNow();
+    drawer.Open();
+    Pump(700);
+    bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
+    drawer.Close();
+    Pump(400);
+    Log("panel-probe", std::string("start shot ") + (startShot ? "saved" : "failed") + ", drawer shot " + (drawerShot ? "saved" : "failed"));
+}
+
+}  // namespace otb

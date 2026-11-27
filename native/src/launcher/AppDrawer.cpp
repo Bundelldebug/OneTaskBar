@@ -30,6 +30,23 @@ AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {}
 
 AppDrawer::~AppDrawer() { FrameClock::Instance().Stop(&offset); }
 
+void AppDrawer::Warm() {
+    float s = surface.Scale();
+    std::vector<std::pair<std::wstring, int>> wanted;
+    for (const auto& tile : LoadAppScreen()) {
+        if (!tile.Folder()) {
+            wanted.emplace_back(tile.IconSource(), int(48 * s + .5f));
+            continue;
+        }
+        // Category folders show nine at 16, hand-made ones four at round(13 x 64 / 40) = 21.
+        bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
+        size_t shown = category ? 9 : 4;
+        for (size_t i = 0; i < tile.children.size() && i < shown; ++i)
+            wanted.emplace_back(tile.children[i].IconSource(), int((category ? 16 : 21) * s + .5f));
+    }
+    Icons::Prefetch(wanted);
+}
+
 void AppDrawer::Load() {
     tiles = LoadAppScreen();
     names.clear();
