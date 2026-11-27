@@ -160,7 +160,7 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
         labelTop = icon.bottom - 1;
     } else {
         D2D1_RECT_F icon = D2D1::RectF(cx - 24, cell.top + 4 + 7, cx + 24, cell.top + 4 + 7 + 48);
-        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(48 * scale + .5f)))
+        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(48 * scale + .5f), tile.Identity()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         labelTop = icon.bottom + 7;
     }

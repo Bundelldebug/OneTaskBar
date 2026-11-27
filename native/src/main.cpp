@@ -203,6 +203,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         }
         for (const auto& item : ReadRecentItems(24)) report += L"recent " + item.path + L"\n";
         {
+            // The themed icons too (offscreen), so the theme decisions land in the log.
+            Com<ID2D1DeviceContext> offscreen;
+            if (Graphics::Instance().D2D() && SUCCEEDED(Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, offscreen.Put())))
+                for (const auto& tile : LoadStartTiles())
+                    if (!tile.Folder()) report += L"icon " + tile.IconSource() + (Icons::Get(offscreen.Get(), tile.IconSource(), 50) ? L" ok\n" : L" none\n");
+            Icons::Clear();
+        }
+        {
             PhoneSnapshot phone = ReadPhone(true);
             report += L"phone available=" + std::to_wstring(phone.available) + L" name=" + phone.name + L" status=" + phone.status +
                       L" battery=" + phone.battery + L" connected=" + std::to_wstring(phone.connected) + L" bluetooth=" +

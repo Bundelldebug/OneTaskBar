@@ -4,12 +4,17 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <set>
 #include <thread>
 
+#include "core/Json.h"
 #include "core/Log.h"
+#include "shell/PackageLogo.h"
+#include "shell/Pins.h"
+#include "ui/IconShape.h"
 
 namespace otb {
 
@@ -29,42 +34,29 @@ Com<ID2D1Bitmap> FromWic(ID2D1DeviceContext* context, IWICBitmapSource* source) 
     return result;
 }
 
-// Files whose shell thumbnail fails (some shortcuts and installers): the icon resource in the file itself.
-Com<ID2D1Bitmap> FromFileIcon(ID2D1DeviceContext* context, const std::wstring& path, int pixels) {
-    Com<ID2D1Bitmap> result;
-    HICON icon = nullptr;
-    UINT id = 0;
-    if (PrivateExtractIconsW(path.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) != 1 || !icon) {
-        SHFILEINFOW info{};
-        if (!SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON) || !info.hIcon) return result;
-        icon = info.hIcon;
-    }
-    Com<IWICBitmap> bitmap;
-    if (SUCCEEDED(Graphics::Instance().Wic()->CreateBitmapFromHICON(icon, bitmap.Put()))) result = FromWic(context, bitmap.Get());
-    DestroyIcon(icon);
-    return result;
-}
-
-Com<ID2D1Bitmap> Load(ID2D1DeviceContext* context, const std::wstring& source, int pixels) {
-    Com<ID2D1Bitmap> result;
-    bool file = source.rfind(L"shell:", 0) != 0;
-    Com<IShellItemImageFactory> factory;
-    HBITMAP handle = nullptr;
-    if (FAILED(SHCreateItemFromParsingName(source.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) ||
-        FAILED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &handle)) || !handle)
-        return file ? FromFileIcon(context, source, pixels) : result;
-    auto* wic = Graphics::Instance().Wic();
-    Com<IWICBitmap> bitmap;
-    // Shell images carry straight alpha; WIC premultiplies it for Direct2D.
-    if (SUCCEEDED(wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put()))) result = FromWic(context, bitmap.Get());
-    DeleteObject(handle);
-    if (!result && file) result = FromFileIcon(context, source, pixels);
-    return result;
-}
-
 // The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
 Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) {
     Com<IWICBitmap> bitmap;
+    // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
+        std::wstring logo = PackageLogoFile(source.substr(17));
+        Com<IWICBitmapDecoder> decoder;
+        Com<IWICBitmapFrameDecode> frame;
+        auto* factory = Graphics::Instance().Wic();
+        UINT w = 0, h = 0;
+        if (!logo.empty() &&
+            SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+            SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+            // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
+            Com<IWICBitmapScaler> scaler;
+            UINT sh = std::max(1u, UINT((unsigned long long)h * 160 / w));
+            if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
+                SUCCEEDED(scaler->Initialize(frame.Get(), 160, sh, WICBitmapInterpolationModeFant)) &&
+                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
+                return bitmap;
+        }
+        bitmap = {};
+    }
     bool file = source.rfind(L"shell:", 0) != 0;
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;
@@ -118,23 +110,30 @@ void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
     }).detach();
 }
 
-ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels) {
+ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity) {
     if (source.empty()) return nullptr;
     std::wstring key = source + L"|" + std::to_wstring(pixels);
     auto& cache = Cache();
     auto found = cache.find(key);
     if (found != cache.end()) return found->second.Get();
+    Com<IWICBitmap> raw;
     {
         auto& state = PrefetchState();
         std::lock_guard<std::mutex> lock(state.gate);
         auto ready = state.ready.find(key);
         if (ready != state.ready.end()) {
-            Com<ID2D1Bitmap> bitmap = ready->second ? FromWic(context, ready->second.Get()) : Com<ID2D1Bitmap>();
+            raw = ready->second;
             state.ready.erase(ready);
-            if (bitmap) return (cache[key] = bitmap).Get();
         }
     }
-    auto bitmap = Load(context, source, pixels);
+    if (!raw) raw = LoadWic(source, pixels);
+    Com<ID2D1Bitmap> bitmap;
+    if (raw) {
+        // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
+        static const bool squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(true);
+        std::wstring who = !identity.empty() ? identity : source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
+        bitmap = iconshape::Theme(context, raw.Get(), pixels, who, squircle);
+    }
     if (!bitmap) Log("icons", "no icon for " + Narrow(source));
     return (cache[key] = bitmap).Get();
 }
@@ -195,6 +194,7 @@ ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& p
 
 void Icons::Clear() {
     Cache().clear();
+    iconshape::Release();
     {
         auto& prefetched = PrefetchState();
         std::lock_guard<std::mutex> lock(prefetched.gate);

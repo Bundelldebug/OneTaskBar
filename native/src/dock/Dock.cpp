@@ -379,7 +379,7 @@ void Dock::DrawApps() {
             float cell = motion ? motion->cell.scale.value : 1.f, fade = motion ? motion->cell.opacity.value : 1.f;
             float icon = kIcon * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
             D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
-            if (auto* bitmap = Icons::Get(context, IconSource(item.pin), int(kIcon * kHoverScale * scale + .5f))) {
+            if (auto* bitmap = Icons::Get(context, IconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
                 brush->SetColor(Ink(.3f * fade));

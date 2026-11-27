@@ -9,6 +9,7 @@ namespace otb {
 struct Pin {
     std::wstring key, name, appId, target, executable;
     bool hidden = false;
+    std::wstring Identity() const { return !appId.empty() ? appId : !target.empty() ? target : executable; }
 };
 
 // The C# app's data folder: %LOCALAPPDATA%\OneTaskBar\Data. Read only; the native app never writes there yet.

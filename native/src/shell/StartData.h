@@ -15,6 +15,8 @@ struct StartTile {
     bool Folder() const { return !children.empty(); }
     // What the shell image factory takes for the icon.
     std::wstring IconSource() const;
+    // The C# AppIconTheme.Identity: AppID, else target, else executable.
+    std::wstring Identity() const { return !appId.empty() ? appId : !target.empty() ? target : executable; }
 };
 
 // True for ids that name an item in shell:AppsFolder (AppUserModelIDs and known-folder paths).

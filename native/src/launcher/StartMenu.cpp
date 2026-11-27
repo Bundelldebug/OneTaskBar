@@ -58,7 +58,7 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
         float cell = 54.f / 3, left = icon.left + 5, top = icon.top + 5;
         for (size_t i = 0; i < tile.children.size() && i < 9; ++i) {
             float cx = left + (i % 3) * cell + cell / 2, cy = top + (i / 3) * cell + cell / 2;
-            if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(16 * pixelScale + .5f)))
+            if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(16 * pixelScale + .5f), tile.children[i].Identity()))
                 context->DrawBitmap(bitmap, D2D1::RectF(cx - 8, cy - 8, cx + 8, cy + 8), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         }
         return;
@@ -69,7 +69,7 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
     float left = icon.left + (size - inner) / 2, top = icon.top + (size - inner) / 2, cell = inner / 2;
     for (size_t i = 0; i < tile.children.size() && i < 4; ++i) {
         float cx = left + (i % 2) * cell + cell / 2, cy = top + (i / 2) * cell + cell / 2;
-        if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(small * pixelScale + .5f)))
+        if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(small * pixelScale + .5f), tile.children[i].Identity()))
             context->DrawBitmap(bitmap, D2D1::RectF(cx - small / 2, cy - small / 2, cx + small / 2, cy + small / 2), 1,
                                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
@@ -261,7 +261,7 @@ void StartMenu::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     D2D1_RECT_F icon = D2D1::RectF(cx - 20, button.top + 7, cx + 20, button.top + 47);
     if (tile.Folder()) {
         DrawFolderIcon(context, tile, icon, surface.Scale());
-    } else if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(40 * surface.Scale() + .5f))) {
+    } else if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(40 * surface.Scale() + .5f), tile.Identity())) {
         context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     Label(context, NameOf(tile), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
