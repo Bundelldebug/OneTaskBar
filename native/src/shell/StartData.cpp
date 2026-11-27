@@ -87,6 +87,37 @@ std::wstring StartTile::IconSource() const {
     return appId;
 }
 
+namespace {
+std::vector<StartTile> LoadTree(const wchar_t* file) {
+    std::vector<StartTile> tiles;
+    // Keep the document alive for the loop: a range-for over a temporary's Items() would read freed memory.
+    Json document = Json::ReadFile(LegacyDataFolder() + L"\\" + file);
+    for (const auto& node : document.Items()) {
+        auto tile = ReadTile(node);
+        if (!tile.key.empty()) tiles.push_back(std::move(tile));
+    }
+    return tiles;
+}
+}  // namespace
+
+std::vector<StartTile> LoadAppScreen() { return LoadTree(L"apps-layout.json"); }
+
+std::map<std::wstring, std::wstring> LoadCatalogNames() {
+    std::map<std::wstring, std::wstring> names;
+    Json document = Json::ReadFile(LegacyDataFolder() + L"\\apps.json");
+    for (const auto& row : document.Items()) {
+        std::wstring id = row["AppID"].String(), name = row["Name"].String();
+        if (!id.empty() && !name.empty() && !names.count(Lower(id))) names[Lower(id)] = name;
+    }
+    return names;
+}
+
+std::wstring CatalogName(const std::map<std::wstring, std::wstring>& names, const StartTile& tile) {
+    auto found = names.find(Lower(tile.key));
+    if (found == names.end()) found = names.find(Lower(tile.appId));
+    return found != names.end() ? found->second : tile.name;
+}
+
 std::vector<StartTile> LoadStartTiles() {
     std::vector<StartTile> tiles;
     // Keep the document alive for the loop: a range-for over a temporary's Items() would read freed memory.

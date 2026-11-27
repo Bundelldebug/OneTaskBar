@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "launcher/AppDrawer.h"
 #include "launcher/StartMenu.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
@@ -269,19 +270,33 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         } else {
             std::unique_ptr<Dock> dock;
             std::unique_ptr<StartMenu> start;
+            std::unique_ptr<AppDrawer> drawer;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
                 Dock* owner = dock.get();
                 StartMenu* menu = start.get();
-                dock->SetStartAction([menu] { menu->Toggle(); });
                 start->SetOwnedArea([owner](POINT point) { return owner->StartContains(point); });
+                drawer.reset(new AppDrawer());
+                AppDrawer* apps = drawer.get();
+                drawer->SetOwnedArea([owner](POINT point) { return owner->StartContains(point); });
+                // "모든 앱" replaces Start at once with the all-apps screen (ToggleDrawer hides Start immediately).
+                start->SetAllApps([menu, apps] {
+                    menu->HideNow();
+                    apps->Open();
+                });
+                // The start piece closes whichever launcher panel is open.
+                dock->SetStartAction([menu, apps] {
+                    if (apps->Visible()) apps->Close();
+                    else menu->Toggle();
+                });
             }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else {
                 code = RunMessageLoop();
             }
+            drawer.reset();
             start.reset();
             dock.reset();
         }

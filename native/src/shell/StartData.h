@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,12 @@ struct StartTile {
 bool AppsFolderId(const std::wstring& id);
 
 std::vector<StartTile> LoadStartTiles();
+// The all-apps screen as the C# AppScreen store keeps it (Datapps-layout.json): apps and folders in the user's order.
+std::vector<StartTile> LoadAppScreen();
+// App names from the C# catalog (Datapps.json, what Get-StartApps returned), by AppID; the menus show these.
+std::map<std::wstring, std::wstring> LoadCatalogNames();
+// The name the C# menus show for a tile: the catalog's, by key or AppID, else the stored one.
+std::wstring CatalogName(const std::map<std::wstring, std::wstring>& names, const StartTile& tile);
 
 // A document Windows recorded in the user's Recent folder (StartRecentFeed in C#): the newest 24, documents only.
 struct RecentItem {

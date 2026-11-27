@@ -4,34 +4,24 @@
 #include <string>
 #include <vector>
 
-#include "gfx/Surface.h"
+#include "launcher/LauncherPanel.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
-#include "ui/Motion.h"
 
 namespace otb {
 
 // The native Start menu (the C# StartWindow): a 940-wide glass panel above the dock with the search field, the pinned
-// apps (six columns, eighteen to a page, folders), the recent documents and a footer (user folder, documents, phone,
-// settings, power). The phone pane on the right is the Phone Link column of the C# menu.
-// It opens with the C# LauncherMotion: the glass is there at once, the content rises 7 DIP from .985 and fades in from
-// 15 % (280 ms / 200 ms); it closes by sinking back and fading out in 160 ms.
-class StartMenu {
+// apps (six columns, eighteen to a page, folders), the recent documents, a footer (user folder, documents, phone,
+// settings, power) and on the right the Phone Link pane.
+class StartMenu : public LauncherPanel {
 public:
     StartMenu();
-    ~StartMenu();
-
-    void Toggle();
-    void Open();
-    void Close();
-    bool Visible() const { return surface.Visible() && !closing; }
-    HWND Handle() const { return surface.Handle(); }
-    // Points the owner treats as its own (the dock's start piece), so pressing them does not count as outside.
-    void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
+    // "모든 앱  ›" and the search field hand over to these.
+    void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
+    void SetSearch(std::function<void()> action) { search = std::move(action); }
 
 private:
     enum Hot : int {
-        kNone = -1,
         kSearch = 1,
         kAllApps = 2,
         kFolderBack = 3,
@@ -45,45 +35,38 @@ private:
         kTiles = 100,
         kRecent = 300,
     };
-    struct Spot {
-        D2D1_RECT_F rect;
-        int id;
-    };
 
-    void Load();
-    void Measure();
-    void Place();
-    void Render();
+    void Load() override;
+    D2D1_SIZE_F Preferred() override;
+    void Content(ID2D1DeviceContext* context) override;
+    void Pressed(int id) override;
+    bool Enabled(int id) const override;
+    bool Plain(int id) const override { return id == kSearch; }
+    bool Back() override;
+    void Wheel(int delta) override;
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+
     void DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& button);
     void DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button);
-    void DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane, const std::function<void(int, const D2D1_RECT_F&, const std::function<void()>&)>& withPress);
-    void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon);
-    void Pressed(int id);
-    int HitTest(float x, float y) const;
-    bool Enabled(int id) const;
-    void Animate();
-    bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    void DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane);
+    void PowerMenu();
     const std::vector<StartTile>& Current() const;
-    static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
+    const std::wstring& NameOf(const StartTile& tile) const;
 
-    Surface surface;
     std::vector<StartTile> tiles;
     std::vector<RecentItem> recent;
     std::map<std::wstring, std::wstring> names;  // shell display names by key
     std::wstring openFolder;
     int page = 0;
-    float width = 940, height = 620;
-    std::vector<Spot> spots;
-    std::map<int, ButtonPress> presses;
-    int hover = kNone, down = kNone;
-    bool tracking = false, closing = false;
-    // LauncherMotion of the content layer.
-    Tween opacity, scale, shift;
-    HHOOK outside = nullptr;
-    std::function<bool(POINT)> ownedArea;
+    float homeHeight = 620;
     std::wstring account;
     PhoneSnapshot phone;
     Com<ID2D1Bitmap> phoneImage;
+    std::function<void()> allApps, search;
 };
+
+// StartWindow.FolderIcon: a #32FFFFFF square (radius 11 at 40, scaled) with four apps in a 2x2 grid; category folders
+// (keys "folder:auto:...") use LargeFolderIcon: 64, radius 16, nine apps at 16 in a 54 grid.
+void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale);
 
 }  // namespace otb
