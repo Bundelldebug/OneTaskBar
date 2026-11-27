@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
@@ -18,7 +19,8 @@ public:
     StartMenu();
     // "모든 앱  ›" and the search field hand over to these.
     void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
-    void SetSearch(std::function<void()> action) { search = std::move(action); }
+    // The search field: an empty press opens the search window, typed text is handed over to it.
+    void SetSearch(std::function<void(const std::wstring&)> action) { search = std::move(action); }
     // Decodes the icons it will show on a background thread, so the first open does not wait for them.
     void Warm();
 
@@ -64,7 +66,9 @@ private:
     std::wstring account;
     PhoneSnapshot phone;
     Com<ID2D1Bitmap> phoneImage;
-    std::function<void()> allApps, search;
+    std::function<void()> allApps;
+    std::function<void(const std::wstring&)> search;
+    LauncherField searchField;
 };
 
 // StartWindow.FolderIcon: a #32FFFFFF square (radius 11 at 40, scaled) with four apps in a 2x2 grid; category folders

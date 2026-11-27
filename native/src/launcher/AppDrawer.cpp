@@ -26,7 +26,14 @@ constexpr float kCellHeight = 112;
 constexpr int kColumns = 6;
 }  // namespace
 
-AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {}
+AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {
+    searchField.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    searchField.handOver = [this](const std::wstring& text) {
+        if (search) search(text);
+    };
+}
 
 AppDrawer::~AppDrawer() { FrameClock::Instance().Stop(&offset); }
 
@@ -63,6 +70,7 @@ void AppDrawer::Load() {
         }
     }
     openFolder.clear();
+    searchField.Reset(surface.Handle());
     offset = Tween{};
     offset.value = 0;
     scrollTarget = 0;
@@ -109,14 +117,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     float searchWidth = std::max(200.f, std::min(kSearchWidth, width - 112));
     float searchTop = countTop - 8 - kSearchHeight;
     D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + kSearchHeight);
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x20 / 255.f), brush.Put());
-    context->FillRoundedRectangle(D2D1::RoundedRect(field, 22, 22), brush.Get());
-    brush->SetColor(D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
-    context->DrawRoundedRectangle(D2D1::RoundedRect(Inset(field, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
-    glyphs::Draw(context, "search", material::Text(), D2D1::Point2F(field.left + 14 + 13, searchTop + kSearchHeight / 2), 18);
-    Label(context, L"앱, 설정 및 파일 검색", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-          D2D1::RectF(field.left + 14 + 26 + 6, searchTop, field.right - 40, searchTop + kSearchHeight), material::Muted(), false);
+    searchField.Draw(context, field);
     Spot(kSearch, field);
 
     // The grid between the header and the search field; an open folder puts its heading (42, 8 below) on top.
@@ -222,7 +223,7 @@ void AppDrawer::Pressed(int id) {
         break;
     case kSearch:
         if (search) {
-            search();
+            search(L"");
         } else {
             Close();
             shell::WindowsKey('S');

@@ -37,6 +37,9 @@ public:
     // What the start piece does (the native Start menu); without it the piece opens the Windows Start menu.
     void SetStartAction(std::function<void()> action) { startAction = std::move(action); }
     bool StartContains(POINT screen) const;
+    // What the search button does (the native search); without it the button opens Windows search.
+    void SetSearchAction(std::function<void()> action) { searchAction = std::move(action); }
+    bool SearchContains(POINT screen) const;
 
 private:
     void Layout();
@@ -84,6 +87,7 @@ private:
     std::map<std::wstring, unsigned long long> launching;
     std::string loggedOrder;
     std::function<void()> startAction;
+    std::function<void()> searchAction;
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.
     std::vector<std::wstring> runtimeOrder;

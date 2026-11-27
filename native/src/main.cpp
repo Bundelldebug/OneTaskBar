@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
+#include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
@@ -280,6 +281,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<Dock> dock;
             std::unique_ptr<StartMenu> start;
             std::unique_ptr<AppDrawer> drawer;
+            std::unique_ptr<SearchPanel> search;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -289,26 +291,52 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 drawer.reset(new AppDrawer());
                 AppDrawer* apps = drawer.get();
                 drawer->SetOwnedArea([owner](POINT point) { return owner->StartContains(point); });
+                search.reset(new SearchPanel());
+                SearchPanel* finder = search.get();
+                search->SetOwnedArea([owner](POINT point) { return owner->SearchContains(point) || owner->StartContains(point); });
                 // "모든 앱" replaces Start at once with the all-apps screen (ToggleDrawer hides Start immediately).
-                start->SetAllApps([menu, apps] {
+                start->SetAllApps([menu, apps, finder] {
+                    menu->HideNow();
+                    finder->HideNow();
+                    apps->Open();
+                });
+                // ToggleSearch: the other launcher panels go at once and the search opens, with the typed text if any.
+                auto openSearch = [menu, apps, finder](const std::wstring& text) {
+                    menu->HideNow();
+                    apps->HideNow();
+                    finder->OpenWith(text);
+                };
+                start->SetSearch(openSearch);
+                drawer->SetSearch(openSearch);
+                search->SetAppScreen([menu, apps, finder] {
+                    finder->HideNow();
                     menu->HideNow();
                     apps->Open();
                 });
                 start->Warm();
                 drawer->Warm();
-                // The start piece closes whichever launcher panel is open.
-                dock->SetStartAction([menu, apps] {
-                    if (apps->Visible()) apps->Close();
-                    else menu->Toggle();
+                // The start piece closes whichever launcher panel is open; the search button toggles the search.
+                dock->SetStartAction([menu, apps, finder] {
+                    if (apps->Visible()) {
+                        apps->Close();
+                        return;
+                    }
+                    finder->HideNow();
+                    menu->Toggle();
+                });
+                dock->SetSearchAction([finder, openSearch] {
+                    if (finder->Visible()) finder->Close();
+                    else openSearch(L"");
                 });
             }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer);
+                RunPanelProbe(*start, *drawer, *search);
             } else {
                 code = RunMessageLoop();
             }
+            search.reset();
             drawer.reset();
             start.reset();
             dock.reset();

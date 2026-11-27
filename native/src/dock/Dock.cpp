@@ -279,6 +279,14 @@ void Dock::Reserve(int heightPixels) {
     appbar = true;
 }
 
+bool Dock::SearchContains(POINT screen) const {
+    RECT box;
+    if (!GetWindowRect(apps.Handle(), &box)) return false;
+    float s = apps.Scale();
+    RECT button{box.left + LONG(kSearchX * s), box.top, box.left + LONG((kSearchX + kSearchWidth) * s), box.bottom};
+    return PtInRect(&button, screen);
+}
+
 bool Dock::StartContains(POINT screen) const {
     RECT box;
     return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
@@ -596,7 +604,10 @@ void Dock::ClickStatus(int part) {
 
 void Dock::Click(int index) {
     if (index == kSearchSlot) {
-        // Until the native search exists, the search button opens Windows search (Win+S).
+        if (searchAction) {
+            searchAction();
+            return;
+        }
         INPUT keys[4]{};
         for (auto& key : keys) key.type = INPUT_KEYBOARD;
         keys[0].ki.wVk = VK_LWIN;

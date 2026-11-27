@@ -75,7 +75,15 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
     }
 }
 
-StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRadius) { account = AccountName(); }
+StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRadius) {
+    account = AccountName();
+    searchField.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    searchField.handOver = [this](const std::wstring& text) {
+        if (search) search(text);
+    };
+}
 
 void StartMenu::Warm() {
     float s = surface.Scale();
@@ -109,6 +117,7 @@ void StartMenu::Load() {
     recent = ReadRecentItems(24);
     phone = ReadPhone();
     phoneImage = {};
+    searchField.Reset(surface.Handle());
     openFolder.clear();
     page = 0;
 }
@@ -146,15 +155,9 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(material::Text(), brush.Put());
 
-    // Search field (LauncherSearchField): 44 high, radius 22, #20FFFFFF over a #507F8B9B stroke.
+    // The search field (LauncherSearchField with the keyboard in it).
     D2D1_RECT_F field = D2D1::RectF(kLeft, kTop, right, kTop + kSearchHeight);
-    brush->SetColor(D2D1::ColorF(1, 1, 1, 0x20 / 255.f));
-    context->FillRoundedRectangle(D2D1::RoundedRect(field, 22, 22), brush.Get());
-    brush->SetColor(D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
-    context->DrawRoundedRectangle(D2D1::RoundedRect(Inset(field, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
-    glyphs::Draw(context, "search", material::Text(), D2D1::Point2F(field.left + 14 + 13, kTop + kSearchHeight / 2), 18);
-    Label(context, L"앱, 설정 및 파일 검색", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-          D2D1::RectF(field.left + 14 + 26 + 6, kTop, right - 40, kTop + kSearchHeight), material::Muted(), false);
+    searchField.Draw(context, field);
     Spot(kSearch, field);
 
     float y = kTop + kSearchHeight + kSearchGap;
@@ -432,12 +435,12 @@ void StartMenu::Wheel(int delta) {
     Render();
 }
 
-bool StartMenu::Extra(UINT message, WPARAM, LPARAM, LRESULT&) {
+bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == kThumbMessage) {
         if (surface.Visible()) Render();
         return true;
     }
-    return false;
+    return searchField.Message(surface.Handle(), message, w, l, result);
 }
 
 void StartMenu::PowerMenu() {
@@ -507,7 +510,7 @@ void StartMenu::Pressed(int id) {
     switch (id) {
     case kSearch:
         if (search) {
-            search();
+            search(L"");
         } else {
             Close();
             shell::WindowsKey('S');

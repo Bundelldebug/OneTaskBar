@@ -1,0 +1,71 @@
+#pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "launcher/LauncherPanel.h"
+#include "search/SearchData.h"
+#include "search/SettingsCatalog.h"
+#include "ui/TextField.h"
+
+namespace otb {
+
+// The native search (the C# SearchWindow, non-Dex): "검색" with "앱 화면" and close at the top, the question field at
+// the bottom, and between them cards: with no question the recommended apps, recent searches and topic settings; with
+// one the matching apps, settings, files and pictures, and the web. Arrow keys move between results and Enter opens.
+class SearchPanel : public LauncherPanel {
+public:
+    SearchPanel();
+    ~SearchPanel() override;
+    // Opens with this question already typed (from Start or all apps), or empty.
+    void OpenWith(const std::wstring& query);
+    void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
+
+private:
+    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard };
+    struct Item {
+        Kind kind;
+        int id;  // hit-test id; 0 for decoration
+        D2D1_RECT_F rect;  // in content coordinates (before scrolling)
+        std::wstring text, detail;
+        int index = -1;  // into the lists below
+    };
+    enum Hot : int { kAppScreen = 10, kClose = 11, kField = 12, kBase = 1000 };
+
+    void Load() override;
+    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
+    void Content(ID2D1DeviceContext* context) override;
+    void Pressed(int id) override;
+    bool Plain(int id) const override { return id == kField; }
+    void Wheel(int delta) override;
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+
+    void Rebuild();
+    void LayoutCards(float width);
+    void OpenResult(int id);
+    void Launch(const std::function<void()>& action, const std::wstring& fallback);
+    void Navigate(WPARAM key);
+    void StartFileSearch();
+    void ScrollTo(float target);
+
+    TextField field;
+    std::vector<CatalogApp> catalog;
+    SearchHistory history;
+    std::vector<const CatalogApp*> apps;
+    std::vector<const SearchSetting*> settings;
+    std::vector<FoundFile> files;
+    bool filesReady = false, filesFailed = false;
+    std::wstring query;
+    std::vector<Item> items;
+    std::vector<int> navigation;  // ids in reading order
+    int selected = -1;
+    float contentHeight = 0, scroll = 0, scrollTarget = 0;
+    Tween offset;
+    std::function<void()> appScreen;
+    std::shared_ptr<std::atomic<bool>> fileCancel;
+    unsigned fileGeneration = 0;
+};
+
+}  // namespace otb

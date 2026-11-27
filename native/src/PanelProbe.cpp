@@ -51,7 +51,7 @@ bool SaveScreen(const std::wstring& path) {
 
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer) {
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     Pump(4000);  // the icon prefetch finishes first
@@ -63,9 +63,17 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer) {
     drawer.Open();
     Pump(700);
     bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
-    drawer.Close();
+    drawer.HideNow();
+    search.OpenWith(L"");
+    Pump(700);
+    bool searchShot = SaveScreen(folder + L"\\native-panel-search.png");
+    search.OpenWith(L"qmfkdnwj");
+    Pump(1800);  // the file search starts 260 ms after the question settles
+    bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
+    search.Close();
     Pump(400);
-    Log("panel-probe", std::string("start shot ") + (startShot ? "saved" : "failed") + ", drawer shot " + (drawerShot ? "saved" : "failed"));
+    Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
+                           (queryShot ? "query" : ""));
 }
 
 }  // namespace otb

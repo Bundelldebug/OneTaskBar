@@ -110,11 +110,12 @@ void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
     }).detach();
 }
 
-ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity) {
+ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity, bool themed) {
     if (source.empty()) return nullptr;
     std::wstring key = source + L"|" + std::to_wstring(pixels);
+    std::wstring cacheKey = themed ? key : key + L"|plain";
     auto& cache = Cache();
-    auto found = cache.find(key);
+    auto found = cache.find(cacheKey);
     if (found != cache.end()) return found->second.Get();
     Com<IWICBitmap> raw;
     {
@@ -132,10 +133,10 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
         static const bool squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(true);
         std::wstring who = !identity.empty() ? identity : source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
-        bitmap = iconshape::Theme(context, raw.Get(), pixels, who, squircle);
+        bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle) : FromWic(context, raw.Get());
     }
     if (!bitmap) Log("icons", "no icon for " + Narrow(source));
-    return (cache[key] = bitmap).Get();
+    return (cache[cacheKey] = bitmap).Get();
 }
 
 namespace {

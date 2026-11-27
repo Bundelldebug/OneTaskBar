@@ -13,7 +13,8 @@ namespace otb {
 class Icons {
 public:
     // `identity` is the C# AppIconTheme.Identity of the app (AppID, else target, else executable); empty means the source's.
-    static ID2D1Bitmap* Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity = L"");
+    static ID2D1Bitmap* Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity = L"",
+                            bool themed = true);
     // A file's shell thumbnail (pictures, video frames, document pages), for the launcher's recent items. Returns the
     // cached bitmap, or null while it loads on a worker thread (or when the file has no thumbnail); a finished load
     // posts `message` to `notify` so the owner can redraw. Same role as the C# RecentThumbnails worker.

@@ -1,6 +1,7 @@
 #include "ui/Glyphs.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <initializer_list>
 #include <utility>
@@ -275,6 +276,56 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         stroke(SvgPath("M3,19 L10,12 14,16 17,12 22,17"), 1.8f);
     } else if (kind == "send") {
         stroke(SvgPath("M2,3 L23,12 2,21 6,12 Z M6,12 L23,12"), 1.8f);
+    } else if (kind == "focus") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 10, 10), brush.Get(), 1.8f, Round());
+        fill(SvgPath("M12,3 L12,12 20,7 A9,9 0 0 0 12,3 Z"));
+    } else if (kind == "window") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 21), 2, 2), brush.Get(), 1.8f, Round());
+        line(2, 8, 22, 8);
+    } else if (kind == "keyboard") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 5, 23, 19), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 5; ++x) {
+                float left = 4 + x * 3.6f, top = 8 + y * 3.3f;
+                context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, top, left + 1.5f, top + 1.5f), .2f, .2f), brush.Get());
+            }
+        line(7, 16, 17, 16);
+    } else if (kind == "mouse") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 2, 18, 22), 6, 6), brush.Get(), 1.8f, Round());
+        line(12, 3, 12, 9);
+        line(7, 10, 17, 10);
+    } else if (kind == "brightness") {
+        dot(12, 12, 4.2f);
+        for (int i = 0; i < 8; ++i) {
+            float a = i * 3.14159265f / 4;
+            line(12 + 8 * std::cos(a), 12 + 8 * std::sin(a), 12 + 10.6f * std::cos(a), 12 + 10.6f * std::sin(a));
+        }
+    } else if (kind == "ethernet" || kind == "ethernet-off") {
+        stroke(SvgPath("M4,3 L20,3 Q21,3 21,4 L21,14 17,14 17,18 7,18 7,14 3,14 3,4 Q3,3 4,3 Z"), 1.8f);
+        for (int i = 0; i < 4; ++i) line(7.5f + i * 3, 6, 7.5f + i * 3, 9);
+        line(12, 18, 12, 22);
+        if (kind == "ethernet-off") line(4, 21, 21, 4);
+    } else if (kind == "settings") {
+        // Gear(8, 3.5): 48 points on radii 8.3 / 10.6, a round hole of 3.5, even-odd.
+        Com<ID2D1PathGeometry> gear;
+        Graphics::Instance().D2DFactory()->CreatePathGeometry(gear.Put());
+        Com<ID2D1GeometrySink> sink;
+        if (gear && SUCCEEDED(gear->Open(sink.Put()))) {
+            sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+            for (int i = 0; i < 48; ++i) {
+                float angle = i / 48.f * 2 * 3.14159265f - 3.14159265f / 2, radius = i % 6 == 0 || i % 6 == 5 ? 8.3f : 10.6f;
+                P point = Pt(12 + radius * std::cos(angle), 12 + radius * std::sin(angle));
+                if (i == 0) sink->BeginFigure(point, D2D1_FIGURE_BEGIN_FILLED);
+                else sink->AddLine(point);
+            }
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->BeginFigure(Pt(15.5f, 12), D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddArc(D2D1::ArcSegment(Pt(8.5f, 12), D2D1::SizeF(3.5f, 3.5f), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddArc(D2D1::ArcSegment(Pt(15.5f, 12), D2D1::SizeF(3.5f, 3.5f), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            fill(gear);
+        }
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
     }

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/StartData.h"
 
@@ -16,7 +17,7 @@ class AppDrawer : public LauncherPanel {
 public:
     AppDrawer();
     ~AppDrawer() override;
-    void SetSearch(std::function<void()> action) { search = std::move(action); }
+    void SetSearch(std::function<void(const std::wstring&)> action) { search = std::move(action); }
     // Decodes the icons it will show on a background thread, so the first open does not wait for them.
     void Warm();
 
@@ -35,6 +36,9 @@ private:
     bool Plain(int id) const override { return id == kSearch; }
     bool Back() override;
     void Wheel(int delta) override;
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override {
+        return searchField.Message(surface.Handle(), message, w, l, result);
+    }
 
     void DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& cell);
     const std::vector<StartTile>& Current() const;
@@ -45,7 +49,8 @@ private:
     std::vector<StartTile> tiles;
     std::map<std::wstring, std::wstring> names;
     std::wstring openFolder;
-    std::function<void()> search;
+    std::function<void(const std::wstring&)> search;
+    LauncherField searchField;
     // SmoothScrollViewer: the offset eases to its target over 135 ms; notches add up while it moves.
     Tween offset;
     float scrollTarget = 0, scrollMax = 0;
