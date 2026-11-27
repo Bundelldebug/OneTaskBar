@@ -24,6 +24,8 @@ MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio
 | `--probe` | Island and glass self-check on the real desktop; writes `%LOCALAPPDATA%\OneTaskBar\Native\native-probe.json` |
 | `--dock-probe` | Dock self-check (pins, running windows, on screen); writes `native-dock-probe.json` |
 | `--glass-demo` | Holds a glass panel on screen for five seconds |
+| `--panel-probe` | Opens Start and all apps by itself and saves native-panel-start.png / native-panel-drawer.png; sends no input |
+| `--start-data` | Writes what Start would show (pins, recent items, phone card, icon theme) to native-start-data.txt; nothing on screen |
 
 Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 
@@ -35,7 +37,8 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 | `src/gfx` | `Graphics` (D3D11, Direct2D 1.1, DirectWrite, WIC), `WinComp` (Windows.UI.Composition from C++), `Surface` (no-redirection Win32 window: live blur clipped to a squircle + a Direct2D layer), `FrameClock` / `FramePacer` (frames only while something moves, paced by the compositor clock) |
 | `src/ui` | `Spring`, `Motion` (SpringEase, KeySpline, Motion.Dock press), `Glyphs` (the C# Paint.Icon line icons), `Shapes` (squircle, exponent 5, same curve as the C# island), `Text` (DirectWrite formats, Segoe UI Variable / Fluent Icons) |
 | `src/system` | `AudioWatcher` (Core Audio callbacks, default-device changes), `WifiWatcher` (WLAN notices, Wi-Fi generation, byte counters), `MediaSession` (Windows.Media.Control) |
-| `src/shell` | `Pins` (dock pins and order from the C# data), `Icons` (shell image factory -> Direct2D bitmaps), `AppWindows` (taskbar windows, AppUserModelIDs, activate/launch) |
+| `src/shell` | `Pins` (dock pins and order), `StartData` (Start pins, app screen, catalog names, recent documents), `PhoneCompanion` (Phone Link card), `PackageLogo`, `Icons` (shell icons, prefetch, thumbnails), `AppWindows` (taskbar windows, activate/launch) |
+| `src/launcher` | `LauncherPanel` (shared panel behaviour), `StartMenu`, `AppDrawer` |
 | `src/island`, `src/dock` | The components |
 
 ## Things learned the hard way
@@ -47,6 +50,8 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
   unblurred. Shape the glass with a geometric clip from a Direct2D path instead.
 - `DwmFlush` returns at once when nothing is pending, which made the animation loop spin a core; pace on
   `DCompositionWaitForCompositorClock`.
+- **A range-for over `Json::ReadFile(...).Items()` reads freed memory**: the temporary document dies before the loop body. Keep the document in a variable first.
+- Build-Native.ps1 copies into `out/`; stop a running native app before building or the copy fails.
 - Release every COM object before `RoUninitialize` (static caches included) or the process faults on exit.
 - **Never declare a Windows-implemented COM/WinRT interface in an anonymous namespace.** GCC sees an abstract class
   with internal linkage and no implementation in the file, decides no such object exists, and turns calls through it
