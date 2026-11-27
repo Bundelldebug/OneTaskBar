@@ -15,6 +15,12 @@ void GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radiu
 // .65 DIP. Used for the C# Paint.Button cards with text (the "모든 앱  ›" pills).
 void Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);
 
+// The card face alone (QuickPanel.Card as a panel background, e.g. the phone pane).
+void Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);
+
+// The Glass95 rim alone (a button with its own face, or with none).
+void Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);
+
 // Glass95 light palette text colours: Text #F5F7FC, Muted #D1D9E7.
 D2D1_COLOR_F Text(float alpha = 1);
 D2D1_COLOR_F Muted(float alpha = 1);

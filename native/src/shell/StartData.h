@@ -16,6 +16,9 @@ struct StartTile {
     std::wstring IconSource() const;
 };
 
+// True for ids that name an item in shell:AppsFolder (AppUserModelIDs and known-folder paths).
+bool AppsFolderId(const std::wstring& id);
+
 std::vector<StartTile> LoadStartTiles();
 
 // A document Windows recorded in the user's Recent folder (StartRecentFeed in C#): the newest 24, documents only.

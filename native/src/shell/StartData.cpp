@@ -74,8 +74,14 @@ std::wstring ShortcutTarget(const std::wstring& link) {
 
 }  // namespace
 
+bool AppsFolderId(const std::wstring& id) {
+    // An AppUserModelID, or a known-folder path such as "{1AC14E77-...}\WindowsPowerShell\v1.0\powershell.exe": both
+    // name items in shell:AppsFolder. A drive path does not.
+    return !id.empty() && (id.find(L'\\') == std::wstring::npos || id.front() == L'{');
+}
+
 std::wstring StartTile::IconSource() const {
-    if (!appId.empty() && appId.find(L'\\') == std::wstring::npos) return L"shell:AppsFolder\\" + appId;
+    if (AppsFolderId(appId)) return L"shell:AppsFolder\\" + appId;
     if (!target.empty()) return target;
     if (!executable.empty()) return executable;
     return appId;
@@ -83,7 +89,9 @@ std::wstring StartTile::IconSource() const {
 
 std::vector<StartTile> LoadStartTiles() {
     std::vector<StartTile> tiles;
-    for (const auto& node : Json::ReadFile(LegacyDataFolder() + L"\\start-pins.json").Items()) {
+    // Keep the document alive for the loop: a range-for over a temporary's Items() would read freed memory.
+    Json document = Json::ReadFile(LegacyDataFolder() + L"\\start-pins.json");
+    for (const auto& node : document.Items()) {
         auto tile = ReadTile(node);
         if (!tile.key.empty()) tiles.push_back(std::move(tile));
     }

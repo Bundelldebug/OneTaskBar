@@ -54,7 +54,7 @@ std::wstring AccountName() {
     return L"";
 }
 
-bool Aumid(const std::wstring& id) { return !id.empty() && id.find(L'\\') == std::wstring::npos; }
+bool Aumid(const std::wstring& id) { return AppsFolderId(id); }
 
 void ShellOpen(const std::wstring& file) {
     if (file.empty()) return;
@@ -100,6 +100,18 @@ float TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight)
     return metrics.widthIncludingTrailingWhitespace;
 }
 
+float TextHeight(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight) {
+    Com<IDWriteTextLayout> layout;
+    auto* format = Text::Message(size, weight, Align::Center, true);
+    if (text.empty() || !format ||
+        FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, width, maxHeight, layout.Put())))
+        return 0;
+    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    DWRITE_TEXT_METRICS metrics{};
+    layout->GetMetrics(&metrics);
+    return std::min(maxHeight, metrics.height);
+}
+
 D2D1_RECT_F Inset(const D2D1_RECT_F& r, float x, float y) { return D2D1::RectF(r.left + x, r.top + y, r.right - x, r.bottom - y); }
 
 }  // namespace
@@ -138,6 +150,8 @@ void StartMenu::Load() {
     };
     resolve(tiles);
     recent = ReadRecentItems(24);
+    phone = ReadPhone();
+    phoneImage = {};
     openFolder.clear();
     page = 0;
 }
@@ -357,6 +371,18 @@ void StartMenu::Render() {
                       D2D1::RectF(kLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
         }
 
+        // The phone column (278 wide, 18 from the edges) when the menu is wide enough (830 DIP).
+        if (width >= 830) {
+            if (phone.image && !phoneImage) {
+                Com<IWICFormatConverter> converter;
+                if (SUCCEEDED(Graphics::Instance().Wic()->CreateFormatConverter(converter.Put())) &&
+                    SUCCEEDED(converter->Initialize(phone.image.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                                    WICBitmapPaletteTypeMedianCut)))
+                    context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, phoneImage.Put());
+            }
+            DrawPhone(context, D2D1::RectF(width - kPhoneWidth, 18, width - 18, height - 18), withPress);
+        }
+
         // Footer: the user's name (user glyph 20 + 9 + 12 pt) on the left, four 40x40 tools on the right.
         float footer = height - kBottomMargin - kFooterHeight;
         float nameWidth = std::min(240.f - 24 - 29, TextWidth(account, 12, DWRITE_FONT_WEIGHT_NORMAL));
@@ -375,6 +401,134 @@ void StartMenu::Render() {
             });
         }
     });
+}
+
+void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane,
+                          const std::function<void(int, const D2D1_RECT_F&, const std::function<void()>&)>& withPress) {
+    // PhonePane: radius 27, the card film, padding 16 15.
+    material::Film(context, pane, 27);
+    D2D1_RECT_F inner = D2D1::RectF(pane.left + 16, pane.top + 15, pane.right - 16, pane.bottom - 15);
+    float w = inner.right - inner.left, cx = (inner.left + inner.right) / 2;
+    // Heading: "Windows와 연결" (14 semibold) and a 29x29 reload key.
+    Label(context, L"Windows와 연결", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+          D2D1::RectF(inner.left, inner.top, inner.right - 30, inner.top + 30), material::Text(), false);
+    D2D1_RECT_F reload = D2D1::RectF(inner.right - 29, inner.top + .5f, inner.right, inner.top + 29.5f);
+    withPress(kPhoneReload, reload, [&] {
+        glyphs::Draw(context, "rotation", material::Text(), D2D1::Point2F((reload.left + reload.right) / 2, (reload.top + reload.bottom) / 2), 15);
+    });
+    // Footer, from the bottom: the open button (38 high, #18FFFFFF with the rim, 12 pt, left aligned), above it the
+    // last-received line (10 pt, 5 in, 8 above the button).
+    D2D1_RECT_F open = D2D1::RectF(inner.left, inner.bottom - 38, inner.right, inner.bottom);
+    std::wstring openText = phone.available ? L"휴대폰과 연결 열기  ›" : L"휴대폰 연결하기  ›";
+    withPress(kPhoneOpen, open, [&] {
+        Com<ID2D1SolidColorBrush> fill;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x18 / 255.f), fill.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(open, 19, 19), fill.Get());
+        material::Rim(context, open, 19);
+        Label(context, openText, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(open.left + 12, open.top, open.right - 12, open.bottom), material::Text(), false);
+    });
+    std::wstring updated = L"연결 후 기기 상태와 바로가기가 표시됩니다.";
+    if (phone.available) {
+        FILETIME local;
+        SYSTEMTIME when{};
+        FileTimeToLocalFileTime(&phone.updated, &local);
+        FileTimeToSystemTime(&local, &when);
+        wchar_t stamp[96];
+        swprintf(stamp, ARRAYSIZE(stamp), L"최근 수신 · %d-%d %d:%02d", when.wMonth, when.wDay, when.wHour, when.wMinute);
+        updated = stamp;
+        FILETIME now;
+        GetSystemTimeAsFileTime(&now);
+        ULARGE_INTEGER a, b;
+        a.LowPart = now.dwLowDateTime;
+        a.HighPart = now.dwHighDateTime;
+        b.LowPart = phone.updated.dwLowDateTime;
+        b.HighPart = phone.updated.dwHighDateTime;
+        if (a.QuadPart > b.QuadPart && (a.QuadPart - b.QuadPart) / 10000000ull > 180) updated += L"\n휴대폰과 연결에서 갱신할 수 있습니다.";
+    }
+    float updatedHeight = TextHeight(updated, 10, DWRITE_FONT_WEIGHT_NORMAL, w - 5, 200);
+    float footerTop = open.top - 8 - updatedHeight;
+    Label(context, updated, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(inner.left + 5, footerTop, inner.right, open.top - 8),
+          material::Muted(), true, true);
+    float limit = footerTop - 10;
+    context->PushAxisAlignedClip(D2D1::RectF(inner.left - 4, inner.top + 30, inner.right + 4, limit), D2D1_ANTIALIAS_MODE_ALIASED);
+
+    // Body: the phone (108 high, 18 above, 12 below), name, status, state icons, shortcuts, phone screen.
+    float y = inner.top + 30 + 18;
+    if (phoneImage) {
+        // A 52x108 frame (radius 9, #101713 with a 1.5 #65FFFFFF edge) around the 46x100 picture.
+        D2D1_RECT_F frame = D2D1::RectF(cx - 26, y, cx + 26, y + 108);
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0x10 / 255.f, 0x17 / 255.f, 0x13 / 255.f), brush.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(frame, 9, 9), brush.Get());
+        D2D1_RECT_F picture = D2D1::RectF(cx - 23, y + 4, cx + 23, y + 104);
+        auto size = phoneImage->GetSize();
+        float fill = std::max(46 / size.width, 100 / size.height);
+        float iw = size.width * fill, ih = size.height * fill;
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(picture, 6, 6), clip.Put());
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
+        context->DrawBitmap(phoneImage.Get(), D2D1::RectF(cx - iw / 2, y + 54 - ih / 2, cx + iw / 2, y + 54 + ih / 2), 1,
+                            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        context->PopLayer();
+        brush->SetColor(D2D1::ColorF(1, 1, 1, 0x65 / 255.f));
+        context->DrawRoundedRectangle(D2D1::RoundedRect(Inset(frame, .75f, .75f), 8.25f, 8.25f), brush.Get(), 1.5f);
+    } else {
+        glyphs::Draw(context, "phone", material::Text(), D2D1::Point2F(cx, y + 54), 76);
+    }
+    y += 108 + 12;
+    float nameHeight = TextHeight(phone.name, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 62);
+    Label(context, phone.name, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(inner.left, y, inner.right, y + nameHeight + 1),
+          material::Text(), true, true);
+    y += nameHeight + 9;
+    float statusHeight = TextHeight(phone.status, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 400);
+    Label(context, phone.status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(inner.left, y, inner.right, y + statusHeight + 1),
+          material::Muted(), true, true);
+    y += statusHeight + 8;
+    // State row, centred: connection (14), Bluetooth (15), battery icon (17) and level (12 pt).
+    if (phone.available) {
+        float batteryText = phone.battery.empty() ? 0 : TextWidth(phone.battery, 12, DWRITE_FONT_WEIGHT_NORMAL);
+        float row = 14 + 12 + (phone.bluetooth >= 0 ? 15 + 12 : 0) + (phone.battery.empty() ? 0 : 17 + 5 + batteryText);
+        float x = cx - row / 2, mid = y + 9;
+        D2D1_COLOR_F linked = phone.connected == 1 ? D2D1::ColorF(0x9B / 255.f, 0xE4 / 255.f, 0xC1 / 255.f) : material::Muted();
+        glyphs::Draw(context, "network", linked, D2D1::Point2F(x + 7, mid), 14);
+        x += 14 + 12;
+        if (phone.bluetooth >= 0) {
+            glyphs::Draw(context, "bluetooth", material::Text(phone.bluetooth == 1 ? 1.f : .4f), D2D1::Point2F(x + 7.5f, mid), 15);
+            x += 15 + 12;
+        }
+        if (!phone.battery.empty()) {
+            glyphs::Draw(context, phone.charging == 1 ? "battery" : "battery-plain", material::Text(), D2D1::Point2F(x + 8.5f, mid), 17);
+            x += 17 + 5;
+            Label(context, phone.battery, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x, mid - 9, x + batteryText + 2, mid + 9),
+                  material::Text(), false);
+        }
+        y += 18;
+    }
+    // Shortcuts (22 below): 43-high rows with a 20 glyph, 14 apart from the 13 pt label.
+    y += 22;
+    static const char* glyphNames[] = {"message", "call", "photo", "send"};
+    static const wchar_t* labels[] = {L"메시지", L"통화", L"사진", L"파일 보내기"};
+    for (int i = 0; i < 4; ++i) {
+        D2D1_RECT_F row = D2D1::RectF(inner.left, y, inner.right, y + 43);
+        float top = y;
+        withPress(kPhoneShortcut + i, row, [&] {
+            glyphs::Draw(context, glyphNames[i], material::Text(), D2D1::Point2F(inner.left + 12 + 10, top + 21.5f), 20);
+            Label(context, labels[i], 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(inner.left + 12 + 20 + 14, top, inner.right, top + 43), material::Text(), false);
+        });
+        y += 46;
+    }
+    if (phone.actions.count(L"screen")) {
+        // "휴대폰 화면  ›": 35 high, transparent with the rim, 12 pt, left aligned.
+        D2D1_RECT_F screen = D2D1::RectF(inner.left, y, inner.right, y + 35);
+        withPress(kPhoneScreen, screen, [&] {
+            material::Rim(context, screen, 17.5f);
+            Label(context, L"휴대폰 화면  ›", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(screen.left + 12, screen.top, screen.right - 12, screen.bottom), material::Text(), false);
+        });
+    }
+    context->PopAxisAlignedClip();
 }
 
 void StartMenu::DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon) {
@@ -441,6 +595,15 @@ void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, 
           false);
 }
 
+bool StartMenu::Enabled(int id) const {
+    if (id >= kPhoneShortcut && id < kPhoneShortcut + 4) {
+        static const wchar_t* routes[] = {L"messages", L"calling", L"photos", L"filetransfer"};
+        return phone.actions.count(routes[id - kPhoneShortcut]) > 0;
+    }
+    if (id == kRecentMore) return recent.size() > size_t(kRecentShown);
+    return true;
+}
+
 int StartMenu::HitTest(float x, float y) const {
     for (auto it = spots.rbegin(); it != spots.rend(); ++it)
         if (x >= it->rect.left && x < it->rect.right && y >= it->rect.top && y < it->rect.bottom) return it->id;
@@ -472,6 +635,14 @@ void StartMenu::Pressed(int id) {
         }
         return;
     }
+    if (id >= kPhoneShortcut && id < kPhoneShortcut + 4) {
+        static const wchar_t* routes[] = {L"messages", L"calling", L"photos", L"filetransfer"};
+        auto found = phone.actions.find(routes[id - kPhoneShortcut]);
+        if (found == phone.actions.end()) return;
+        Close();
+        ShellOpen(found->second);
+        return;
+    }
     switch (id) {
     case kFolderBack:
         openFolder.clear();
@@ -479,6 +650,18 @@ void StartMenu::Pressed(int id) {
         presses.clear();
         Render();
         break;
+    case kPhoneReload:
+        phone = ReadPhone(true);
+        phoneImage = {};
+        Render();
+        break;
+    case kPhoneScreen:
+    case kPhoneOpen: {
+        auto found = phone.actions.find(id == kPhoneScreen ? L"screen" : L"open");
+        Close();
+        ShellOpen(found != phone.actions.end() ? found->second : std::wstring(L"ms-settings:mobile-devices-addphone-direct"));
+        break;
+    }
     case kUser:
         Close();
         ShellOpen(KnownFolder(FOLDERID_Profile));
@@ -548,7 +731,7 @@ bool StartMenu::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             tracking = true;
         }
         int next = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s);
-        if (next == kSearch) next = kNone;  // the field is not a button
+        if (next == kSearch || !Enabled(next)) next = kNone;  // the field is not a button; disabled ones do not react
         if (next != hover) {
             if (hover != kNone) presses[hover].Leave();
             hover = next;
@@ -568,6 +751,7 @@ bool StartMenu::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_LBUTTONDOWN:
         if (closing) return true;
         down = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s);
+        if (!Enabled(down)) down = kNone;
         if (down != kNone) {
             SetCapture(surface.Handle());
             if (down != kSearch) {

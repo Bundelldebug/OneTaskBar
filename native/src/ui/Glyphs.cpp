@@ -248,6 +248,33 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "chevron") {
         line(8, 5, 15, 12);
         line(15, 12, 8, 19);
+    } else if (kind == "rotation") {
+        stroke(SvgPath("M3,11 A9,9 0 0 1 20,6 M17,3 L21,6 17,9 M21,13 A9,9 0 0 1 4,18 M7,15 L3,18 7,21"), 1.8f);
+    } else if (kind == "network" || kind == "network-off") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 3, 21, 15), 2, 2), brush.Get(), 1.8f, Round());
+        line(12, 15, 12, 21);
+        line(7, 21, 17, 21);
+        if (kind == "network-off") line(3, 22, 22, 2);
+    } else if (kind == "bluetooth") {
+        stroke(SvgPath("M6,6 L18,17 12,22 12,2 18,7 6,18"), 1.8f);
+    } else if (kind == "battery") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 6, 21, 18), 3, 3), brush.Get(), 1.8f, Round());
+        line(23, 10, 23, 14);
+        fill(SvgPath("M12,7 L7,13 11,13 10,17 17,10 13,10 Z"));
+    } else if (kind == "battery-plain") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 6, 21, 18), 3, 3), brush.Get(), 1.8f, Round());
+        line(23, 10, 23, 14);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(4, 9, 16, 15), 1, 1), brush.Get());
+    } else if (kind == "message") {
+        stroke(SvgPath("M5,3 L19,3 Q22,3 22,6 L22,15 Q22,18 19,18 L10,18 5,22 5,18 Q2,18 2,15 L2,6 Q2,3 5,3 Z M6,8 L18,8 M6,12 L14,12"), 1.8f);
+    } else if (kind == "call") {
+        stroke(SvgPath("M5,2 L9,6 7,10 Q9,15 14,17 L18,15 22,19 20,22 Q9,23 2,10 L2,5 Z"), 1.8f);
+    } else if (kind == "photo") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 2, 22, 22), 3, 3), brush.Get(), 1.8f, Round());
+        context->DrawEllipse(D2D1::Ellipse(Pt(8, 8), 2, 2), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M3,19 L10,12 14,16 17,12 22,17"), 1.8f);
+    } else if (kind == "send") {
+        stroke(SvgPath("M2,3 L23,12 2,21 6,12 Z M6,12 L23,12"), 1.8f);
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
     }

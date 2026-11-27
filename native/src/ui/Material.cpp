@@ -39,6 +39,11 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
 }
 
 void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    Film(context, box, radius, opacity);
+    Rim(context, box, radius, opacity);
+}
+
+void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     // Film: (.08, 0) -> (.4, 1): white 30 -> white 8 at .23 -> shade 16 at .58 -> shade 38.
@@ -50,6 +55,11 @@ void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
     };
     auto face = Gradient(context, film, 4, D2D1::Point2F(box.left + w * .08f, box.top), D2D1::Point2F(box.left + w * .4f, box.bottom), opacity);
     if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), face.Get());
+}
+
+void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    float w = box.right - box.left, h = box.bottom - box.top;
+    radius = std::min(radius, std::min(w, h) / 2);
     // Glass95.Edge(dark = true, lit = false): (.12, 0) -> (.84, 1): white 78 -> (221,232,249) 24 at .45 -> black 96.
     D2D1_GRADIENT_STOP edge[] = {
         {0.f, Argb(78, 255, 255, 255)},

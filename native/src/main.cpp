@@ -14,6 +14,8 @@
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
 #include "launcher/StartMenu.h"
+#include "shell/PhoneCompanion.h"
+#include "shell/StartData.h"
 #include "island/Island.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
@@ -189,6 +191,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         if (running) PostMessageW(running, WM_CLOSE, 0, 0);
         return 0;
     }
+    if (arguments.find(L"--start-data") != std::wstring::npos) {
+        // What the Start menu would show, written to native-start-data.txt; nothing appears on screen.
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        std::wstring report;
+        for (const auto& tile : LoadStartTiles()) {
+            report += L"tile [" + tile.key + L"] appId=" + std::to_wstring(tile.appId.size()) + L" " + tile.name + L" | " + tile.IconSource() + (tile.Folder() ? L" | folder " + std::to_wstring(tile.children.size()) : L"") + L"\n";
+        }
+        for (const auto& item : ReadRecentItems(24)) report += L"recent " + item.path + L"\n";
+        {
+            PhoneSnapshot phone = ReadPhone(true);
+            report += L"phone available=" + std::to_wstring(phone.available) + L" name=" + phone.name + L" status=" + phone.status +
+                      L" battery=" + phone.battery + L" connected=" + std::to_wstring(phone.connected) + L" bluetooth=" +
+                      std::to_wstring(phone.bluetooth) + L" charging=" + std::to_wstring(phone.charging) + L" image=" +
+                      std::to_wstring(phone.image ? 1 : 0) + L"\n";
+            for (const auto& [route, uri] : phone.actions) report += L"phone action " + route + L" -> " + uri + L"\n";
+        }
+        ClearPhone();
+        std::string utf8 = Narrow(report);
+        HANDLE file = CreateFileW((DataFolder() + L"\\native-start-data.txt").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(file, utf8.data(), DWORD(utf8.size()), &written, nullptr);
+            CloseHandle(file);
+        }
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
@@ -257,6 +288,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
         island.reset();
         Icons::Clear();
+        ClearPhone();
         wc::Compositor::Instance().Release();
         Graphics::Instance().Release();
     } catch (const HrError& error) {

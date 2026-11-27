@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "gfx/Surface.h"
+#include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
 #include "ui/Motion.h"
 
@@ -37,6 +38,10 @@ private:
         kRecentMore = 4,
         kUser = 10,
         kTools = 11,  // 11..14: documents, phone, settings, power
+        kPhoneReload = 20,
+        kPhoneShortcut = 21,  // 21..24: messages, calling, photos, file transfer
+        kPhoneScreen = 25,
+        kPhoneOpen = 26,
         kTiles = 100,
         kRecent = 300,
     };
@@ -51,9 +56,11 @@ private:
     void Render();
     void DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& button);
     void DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button);
+    void DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane, const std::function<void(int, const D2D1_RECT_F&, const std::function<void()>&)>& withPress);
     void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon);
     void Pressed(int id);
     int HitTest(float x, float y) const;
+    bool Enabled(int id) const;
     void Animate();
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     const std::vector<StartTile>& Current() const;
@@ -75,6 +82,8 @@ private:
     HHOOK outside = nullptr;
     std::function<bool(POINT)> ownedArea;
     std::wstring account;
+    PhoneSnapshot phone;
+    Com<ID2D1Bitmap> phoneImage;
 };
 
 }  // namespace otb

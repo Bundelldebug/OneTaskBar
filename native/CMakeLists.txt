@@ -21,4 +21,4 @@ target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall 
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)
 target_link_libraries(OneTaskBarNative PRIVATE secur32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof
-  runtimeobject coremessaging wlanapi iphlpapi shlwapi propsys)
+  runtimeobject coremessaging wlanapi iphlpapi shlwapi propsys crypt32)
