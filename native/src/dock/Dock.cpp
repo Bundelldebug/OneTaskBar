@@ -4,6 +4,8 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
+#include <thread>
 #include <cwctype>
 
 #include "core/Log.h"
@@ -32,7 +34,8 @@ constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kPowerWidth = 58, kExtraWidth = 24, kClockWidth = 94;
 constexpr float kHoverScale = 1.08f;
 enum StatusPart { kTray, kQuick, kPower, kDesktop, kClock };
-constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2;
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
+constexpr UINT kInkMessage = WM_APP + 43;
 // Column edges of the status pill.
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
 constexpr float kClockX = kStatusWidth - kStatusInset - kClockWidth, kDesktopX = kClockX - kExtraWidth, kPowerX = kDesktopX - kPowerWidth;
@@ -40,7 +43,12 @@ constexpr int kSearchSlot = -2;
 constexpr UINT kRefreshMessage = WM_APP + 41;
 constexpr UINT kAppbarMessage = WM_APP + 42;
 
-D2D1_COLOR_F Ink(float alpha = 1) { return D2D1::ColorF(0xFFFFFF, alpha); }
+// The ink of the piece being drawn: white, or the C# Paint.OnLight rgb(25,34,30) over a light backdrop (DockAdaptiveInk).
+bool inkDark = false;
+D2D1_COLOR_F Ink(float alpha = 1) {
+    return inkDark ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha) : D2D1::ColorF(0xFFFFFF, alpha);
+}
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(0xFFFFFF, alpha); }
 
 std::wstring Lower(std::wstring text) {
     std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
@@ -137,10 +145,10 @@ void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level
     }
     if (connected) {
         // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
-        glyphs::Draw(context, "bolt", Ink(), D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
+        glyphs::Draw(context, "bolt", White(), D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
         x += glyph + gap;
     }
-    brush->SetColor(Ink());
+    brush->SetColor(White());
     Text::Draw(context, label, format, D2D1::RectF(x, rect.top - 4, x + text + 2, rect.bottom + 4), brush.Get());
 }
 }  // namespace
@@ -165,6 +173,7 @@ Dock::Dock(bool replace)
     apps.Show();
     status.Show();
     ScheduleClock();
+    SampleInk();
 }
 
 Dock::~Dock() {
@@ -292,6 +301,7 @@ void Dock::Reserve(int heightPixels) {
 
 void Dock::DrawStart() {
     start.Draw([&](ID2D1DeviceContext* context) {
+        inkDark = darkInk[0];
         Plate(context, D2D1::RectF(0, 0, kStartSize, kStartSize));
         // The C# start piece: Glyph "apps" (3x3 dots) at 23; the whole button grows to 1.09 under the pointer and the
         // glyph has its own Motion.Dock press (the glass itself does not scale here: WPF scaled only the button's content).
@@ -344,6 +354,7 @@ void Dock::AnimateStart() {
 void Dock::DrawApps() {
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
+        inkDark = darkInk[1];
         Plate(context, D2D1::RectF(0, 0, appsWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
@@ -399,8 +410,74 @@ void Dock::ReadWifi() {
     SetTimer(status.Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
 }
 
+// LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
+static double SampleLuminance(RECT area) {
+    constexpr int kGrid = 8;
+    if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
+    HDC screen = GetDC(nullptr);
+    if (!screen) return -1;
+    HDC memory = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, kGrid, kGrid);
+    HGDIOBJ old = SelectObject(memory, bitmap);
+    double total = 0;
+    int count = 0;
+    SetStretchBltMode(memory, HALFTONE);
+    if (StretchBlt(memory, 0, 0, kGrid, kGrid, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
+        for (int y = 0; y < kGrid; ++y)
+            for (int x = 0; x < kGrid; ++x) {
+                COLORREF pixel = GetPixel(memory, x, y);
+                total += (.2126 * GetRValue(pixel) + .7152 * GetGValue(pixel) + .0722 * GetBValue(pixel)) / 255.0;
+                ++count;
+            }
+    }
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    return count == 0 ? -1 : total / count;
+}
+
+void Dock::SampleInk() {
+    // DockAdaptiveInk.RefreshInk: every second on AC, two on battery, read off the interface thread.
+    SetTimer(status.Handle(), kInkTimer, OnBattery() ? 2000 : 1000, nullptr);
+    if (inkBusy) return;
+    std::array<RECT, 3> areas{};
+    HWND windows[3] = {start.Handle(), apps.Handle(), status.Handle()};
+    for (int i = 0; i < 3; ++i)
+        if (!IsWindowVisible(windows[i]) || !GetWindowRect(windows[i], &areas[i])) areas[i] = RECT{};
+    inkBusy = true;
+    HWND target = status.Handle();
+    std::thread([areas, target] {
+        auto* values = new std::array<double, 3>;
+        for (int i = 0; i < 3; ++i) (*values)[i] = SampleLuminance(areas[i]);
+        if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(values))) delete values;
+    }).detach();
+}
+
+void Dock::UseInk(const double* values) {
+    inkBusy = false;
+    for (int piece = 0; piece < 3; ++piece) {
+        double sampled = values[piece];
+        if (sampled < 0) continue;
+        // The screen there is the picture behind plus the glass tint (30 % of a dark tint): take the tint back out.
+        double coverage = .3, own = .1;
+        double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
+        bool wasLight = !darkInk[piece];
+        // Two thresholds, so a value near the middle cannot make the text flip back and forth.
+        bool light = inkKnown[piece] ? (wasLight ? behind < .60 : behind < .50) : behind < .55;
+        bool changed = !inkKnown[piece] ? !light : light != wasLight;
+        inkKnown[piece] = true;
+        if (!changed) continue;
+        darkInk[piece] = !light;
+        if (piece == 0) DrawStart();
+        else if (piece == 1) DrawApps();
+        else DrawStatus();
+    }
+}
+
 void Dock::DrawStatus() {
     status.Draw([&](ID2D1DeviceContext* context) {
+        inkDark = darkInk[2];
         Plate(context, D2D1::RectF(0, 0, kStatusWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
@@ -668,6 +745,8 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         } else if (w == kWifiTimer) {
             ReadWifi();
             DrawStatus();
+        } else if (w == kInkTimer) {
+            SampleInk();
         }
         return true;
     case WM_MOUSEMOVE: {
@@ -686,6 +765,11 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     case WM_LBUTTONUP:
         ClickStatus(HitStatus(GET_X_LPARAM(l)));
         return true;
+    case kInkMessage: {
+        std::unique_ptr<std::array<double, 3>> values(reinterpret_cast<std::array<double, 3>*>(l));
+        UseInk(values->data());
+        return true;
+    }
     case AudioWatcher::kVolumeMessage:
         volume = int(w);
         muted = l != 0;

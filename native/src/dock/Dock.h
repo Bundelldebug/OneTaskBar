@@ -47,6 +47,8 @@ private:
     int HitStatus(int x) const;
     void ClickStatus(int part);
     void ReadWifi();
+    void SampleInk();
+    void UseInk(const double* values);
     std::wstring PressKey(int index) const;
     const DockPress* PressOf(int index) const;
     void AnimateApps();
@@ -85,6 +87,9 @@ private:
     Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
     int pressed = -1;
     bool startDown = false;
+    // DockAdaptiveInk: per piece (start, apps, status) dark text over a light backdrop; known after the first reading.
+    bool darkInk[3] = {false, false, false}, inkKnown[3] = {false, false, false};
+    bool inkBusy = false;
 };
 
 }  // namespace otb
