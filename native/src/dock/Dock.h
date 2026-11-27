@@ -53,6 +53,7 @@ private:
     const DockPress* PressOf(int index) const;
     void AnimateApps();
     void AnimateStart();
+    void AnimateStatus();
     void Click(int index);
     void ScheduleClock();
     void Reserve(int heightPixels);
@@ -86,6 +87,8 @@ private:
     DockPress startPress;
     Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
     int pressed = -1;
+    ButtonPress statusPress[5];  // tray, quick settings, battery, show desktop, clock
+    int statusDown = -1;
     bool startDown = false;
     // DockAdaptiveInk: per piece (start, apps, status) dark text over a light backdrop; known after the first reading.
     bool darkInk[3] = {false, false, false}, inkKnown[3] = {false, false, false};

@@ -123,6 +123,15 @@ void Surface::Place(int x, int y, int width, int height) {
     if (backdrop) AsVisual(backdrop)->put_Size(size);
 }
 
+void Surface::SetContentMotion(float opacity, float value, float originX, float originY, float shiftY) {
+    if (!content.visual) return;
+    auto visual = AsVisual(content.visual);
+    visual->put_Opacity(opacity);
+    visual->put_CenterPoint(wc::N::Vector3{pixelWidth * originX, pixelHeight * originY, 0});
+    visual->put_Scale(wc::N::Vector3{value, value, 1});
+    visual->put_Offset(wc::N::Vector3{0, shiftY * scale, 0});
+}
+
 void Surface::Show() {
     if (shown) return;
     ShowWindow(window, SW_SHOWNOACTIVATE);

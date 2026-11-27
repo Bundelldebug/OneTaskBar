@@ -33,6 +33,9 @@ public:
     void SetGlassShape(const D2D1_RECT_F& shape, float radius);
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area);
+    // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
+    // (originX, originY) as fractions of the window, and a vertical shift in DIPs. Used for the launcher motion.
+    void SetContentMotion(float opacity, float scale, float originX, float originY, float shiftY);
     void OnMessage(MessageFn handler) { message = std::move(handler); }
 
     HWND Handle() const { return window; }

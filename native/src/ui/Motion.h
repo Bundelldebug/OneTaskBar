@@ -51,12 +51,33 @@ struct Tween {
     }
 };
 
+// Motion.Button on any C# Paint.Button (src/Motion.cs): the whole button eases to 1.025 and 88 % opacity under the
+// pointer, to .955 and 78 % while pressed (scale: Press 150 + 90 ms on Snappy; opacity: 130 ms, Smooth).
+struct ButtonPress {
+    Tween scale, opacity;
+    void Apply(float targetScale, float targetOpacity) {
+        scale.Start(targetScale, .24, .86);
+        opacity.Start(targetOpacity, .13, 1);
+    }
+    void Enter() { Apply(1.025f, .88f); }
+    void Leave() { Apply(1, 1); }
+    void Down() { Apply(.955f, .78f); }
+    void Up(bool over) { Apply(over ? 1.025f : 1, over ? .88f : 1); }
+    bool Moving() const { return scale.Moving() || opacity.Moving(); }
+    bool AtRest() const { return !Moving() && scale.value == 1.f && opacity.value == 1.f; }
+    void Step(double seconds) {
+        scale.Step(seconds);
+        opacity.Step(seconds);
+    }
+};
+
 // Motion.Dock on one dock button (src/Motion.cs): the icon grows to 1.08 under the pointer, gives to .88 when
 // pressed, springs back (Press: 140 + 90 ms, Snappy), and on a click bounces from .88 (420 ms, Bouncy) while it lifts
 // 1.5 DIP and comes back down (0 -> -1.5 at 125 ms -> 0 at 360 ms on WPF key splines).
 struct DockPress {
     static constexpr float kHover = 1.08f, kDown = .88f;
     Tween scale;
+    ButtonPress cell;  // the button around the icon has Motion.Button as well
     float lift = 0;
     bool bouncing = false;
     double bounce = 0;
@@ -74,9 +95,29 @@ struct DockPress {
         scale.from = scale.to = target;
         scale.duration = scale.elapsed = 0;
     }
-    bool Moving() const { return bouncing || scale.Moving(); }
+    bool Moving() const { return bouncing || scale.Moving() || cell.Moving(); }
+    bool AtRest() const { return !Moving() && scale.value == 1.f && lift == 0 && cell.AtRest(); }
+    void Enter() {
+        Settle(kHover);
+        cell.Enter();
+    }
+    void Leave() {
+        Settle(1);
+        cell.Leave();
+    }
+    void Down() {
+        Settle(kDown);
+        cell.Down();
+    }
+    // Released over the button (a click) bounces; released elsewhere settles.
+    void Up(bool over, bool clicked) {
+        cell.Up(over);
+        if (clicked) Pulse(over ? kHover : 1);
+        else Settle(over ? kHover : 1);
+    }
     float Scale() const { return scale.value; }
     void Step(double seconds, bool hovered) {
+        cell.Step(seconds);
         if (bouncing) {
             bounce += seconds;
             double t = bounce * 1000;

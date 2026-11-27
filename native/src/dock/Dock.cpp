@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <thread>
 #include <cwctype>
 
@@ -305,8 +306,10 @@ void Dock::DrawStart() {
         Plate(context, D2D1::RectF(0, 0, kStartSize, kStartSize));
         // The C# start piece: Glyph "apps" (3x3 dots) at 23; the whole button grows to 1.09 under the pointer and the
         // glyph has its own Motion.Dock press (the glass itself does not scale here: WPF scaled only the button's content).
-        float size = 23 * startGrow.value * startPress.Scale();
-        glyphs::Draw(context, "apps", Ink(), D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * startGrow.value), size);
+        float grow = startGrow.value * startPress.cell.scale.value;
+        float size = 23 * grow * startPress.Scale();
+        glyphs::Draw(context, "apps", Ink(startPress.cell.opacity.value),
+                     D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
     });
 }
 
@@ -334,7 +337,7 @@ void Dock::AnimateApps() {
             it->second.Step(seconds, !hovered.empty() && it->first == hovered);
             moving = moving || it->second.Moving();
             // A settled button at rest needs no state.
-            if (!it->second.Moving() && it->second.Scale() == 1.f && it->second.lift == 0) it = presses.erase(it);
+            if (it->second.AtRest()) it = presses.erase(it);
             else ++it;
         }
         DrawApps();
@@ -351,6 +354,18 @@ void Dock::AnimateStart() {
     });
 }
 
+void Dock::AnimateStatus() {
+    FrameClock::Instance().Run(&status, [this](double seconds) {
+        bool moving = false;
+        for (auto& press : statusPress) {
+            press.Step(seconds);
+            moving = moving || press.Moving();
+        }
+        DrawStatus();
+        return moving;
+    });
+}
+
 void Dock::DrawApps() {
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
@@ -360,8 +375,10 @@ void Dock::DrawApps() {
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
         const DockPress* search = PressOf(kSearchSlot);
-        glyphs::Draw(context, "dock-search", Ink(), D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0)),
-                     22 * (search ? search->Scale() : 1.f));
+        float searchCell = search ? search->cell.scale.value : 1.f;
+        glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
+                     D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
+                     22 * searchCell * (search ? search->Scale() : 1.f));
         size_t pinned = 0;
         for (const auto& item : items) pinned += item.pinned ? 1 : 0;
         if (pinned > 0 && pinned < items.size()) {
@@ -374,20 +391,22 @@ void Dock::DrawApps() {
             float centre = x + kItem / 2;
             // The icon grows from its centre under the pointer and bounces on a click (Motion.Dock).
             const DockPress* motion = PressOf(int(i));
-            float icon = kIcon * (motion ? motion->Scale() : 1.f), middle = 20 + (motion ? motion->lift : 0);
+            // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
+            float cell = motion ? motion->cell.scale.value : 1.f, fade = motion ? motion->cell.opacity.value : 1.f;
+            float icon = kIcon * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
             D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
             if (auto* bitmap = Icons::Get(context, IconSource(item.pin), int(kIcon * kHoverScale * scale + .5f))) {
-                context->DrawBitmap(bitmap, box, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
-                brush->SetColor(Ink(.3f));
+                brush->SetColor(Ink(.3f * fade));
                 if (auto blank = Squircle(box, 9)) context->FillGeometry(blank.Get(), brush.Get());
                 brush->SetColor(Ink());
             }
             if (!item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
-                float width = front ? 12 : 4;
-                brush->SetColor(Ink(front ? 1.f : .55f));
-                D2D1_ROUNDED_RECT dot{D2D1::RectF(centre - width / 2, 37, centre + width / 2, 41), 2, 2};
+                float width = (front ? 12 : 4) * cell, dotY = 22 + 17 * cell, half = 2 * cell;
+                brush->SetColor(Ink((front ? 1.f : .55f) * fade));
+                D2D1_ROUNDED_RECT dot{D2D1::RectF(centre - width / 2, dotY - half, centre + width / 2, dotY + half), half, half};
                 context->FillRoundedRectangle(dot, brush.Get());
                 brush->SetColor(Ink());
             }
@@ -481,10 +500,30 @@ void Dock::DrawStatus() {
         Plate(context, D2D1::RectF(0, 0, kStatusWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
+        // Each button scales about its centre and fades with Motion.Button while the pointer is on it.
+        auto part = [&](int index, float centreX, const std::function<void()>& body) {
+            const ButtonPress& press = statusPress[index];
+            if (press.AtRest()) {
+                body();
+                return;
+            }
+            D2D1_MATRIX_3X2_F outer;
+            context->GetTransform(&outer);
+            float s = press.scale.value;
+            context->SetTransform(D2D1::Matrix3x2F::Scale(s, s, D2D1::Point2F(centreX, kHeight / 2)) * outer);
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                      D2D1::IdentityMatrix(), press.opacity.value),
+                               nullptr);
+            body();
+            context->PopLayer();
+            context->SetTransform(outer);
+        };
         // Tray: Glyph "up" 15, centred in its 32 column.
-        glyphs::Draw(context, "up", Ink(), D2D1::Point2F(kTrayX + kTrayWidth / 2, kHeight / 2), 15);
+        part(kTray, kTrayX + kTrayWidth / 2,
+             [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(kTrayX + kTrayWidth / 2, kHeight / 2), 15); });
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
         float quickWidth = kPowerX - kQuickX, group = 2 + 22 + 10 + 19, left = kQuickX + (quickWidth - group) / 2;
+        part(kQuick, kQuickX + quickWidth / 2, [&] {
         if (network.present) {
             std::string kind = network.connected ? "wifi" : "wifi-disconnected";
             WifiMark mark;
@@ -496,14 +535,19 @@ void Dock::DrawStatus() {
         }
         const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
         glyphs::Draw(context, sound, Ink(), D2D1::Point2F(left + 2 + 22 + 10 + 9.5f, kHeight / 2), 19);
+        });
         bool connected = false;
         int battery = Battery(connected);
         if (battery >= 0) {
             float cx = kPowerX + kPowerWidth / 2;
-            DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected);
+            part(kPower, cx, [&] {
+                DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected);
+            });
         }
         // Show desktop: Glyph "show-desktop" 17 in a 24x24 button.
-        glyphs::Draw(context, "show-desktop", Ink(), D2D1::Point2F(kDesktopX + kExtraWidth / 2, kHeight / 2), 17);
+        part(kDesktop, kDesktopX + kExtraWidth / 2, [&] {
+            glyphs::Draw(context, "show-desktop", Ink(), D2D1::Point2F(kDesktopX + kExtraWidth / 2, kHeight / 2), 17);
+        });
         // Clock (DockClock, time and date): the time 12.5 semibold over the date 10.5, centred together.
         SYSTEMTIME now;
         GetLocalTime(&now);
@@ -518,7 +562,7 @@ void Dock::DrawStatus() {
             DWRITE_TEXT_RANGE second{UINT32(wcslen(time) + 1), UINT32(wcslen(date))};
             layout->SetFontSize(10.5f, second);
             layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, second);
-            context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get());
+            part(kClock, kClockX + kClockWidth / 2, [&] { context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get()); });
         }
     });
 }
@@ -633,9 +677,9 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         int next = HitItem(GET_X_LPARAM(l));
         if (next != hover) {
             // Motion.Dock: MouseLeave settles to 1, MouseEnter to 1.08; a held press keeps its own state.
-            if (hover != -1 && hover != pressed) presses[PressKey(hover)].Settle(1);
+            if (hover != -1) presses[PressKey(hover)].Leave();
             hover = next;
-            if (hover != -1 && hover != pressed) presses[PressKey(hover)].Settle(DockPress::kHover);
+            if (hover != -1) presses[PressKey(hover)].Enter();
             AnimateApps();
         }
         return true;
@@ -643,7 +687,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_MOUSELEAVE:
         tracking = false;
         if (hover != -1) {
-            if (hover != pressed) presses[PressKey(hover)].Settle(1);
+            presses[PressKey(hover)].Leave();
             hover = -1;
             AnimateApps();
         }
@@ -652,7 +696,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         pressed = HitItem(GET_X_LPARAM(l));
         if (pressed != -1) {
             SetCapture(apps.Handle());
-            presses[PressKey(pressed)].Settle(DockPress::kDown);
+            presses[PressKey(pressed)].Down();
             AnimateApps();
         }
         result = 0;
@@ -664,8 +708,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         int at = HitItem(GET_X_LPARAM(l));
         if (was != -1) {
             // Released on the same button: the click bounce; released elsewhere: back to rest or hover.
-            if (at == was) presses[PressKey(was)].Pulse(at == hover ? DockPress::kHover : 1);
-            else presses[PressKey(was)].Settle(was == hover ? DockPress::kHover : 1);
+            presses[PressKey(was)].Up(was == hover, at == was);
             AnimateApps();
         }
         if (at != -1 && at == was) Click(at);
@@ -697,7 +740,7 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         if (!startHover) {
             startHover = true;
             startGrow.Start(1.09f, .22, 1);
-            if (!startDown) startPress.Settle(DockPress::kHover);
+            startPress.Enter();
             AnimateStart();
         }
         return true;
@@ -706,14 +749,14 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         if (startHover) {
             startHover = false;
             startGrow.Start(1, .22, 1);
-            if (!startDown) startPress.Settle(1);
+            startPress.Leave();
             AnimateStart();
         }
         return true;
     case WM_LBUTTONDOWN:
         startDown = true;
         SetCapture(start.Handle());
-        startPress.Settle(DockPress::kDown);
+        startPress.Down();
         AnimateStart();
         return true;
     case WM_LBUTTONUP: {
@@ -721,7 +764,7 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         startDown = false;
         if (GetCapture() == start.Handle()) ReleaseCapture();
         if (!was) return true;
-        startPress.Pulse(startHover ? DockPress::kHover : 1);
+        startPress.Up(startHover, true);
         AnimateStart();
         // Until the native Start menu exists, the start piece opens the Windows one.
         INPUT keys[2]{};
@@ -755,16 +798,42 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             TrackMouseEvent(&track);
             statusTracking = true;
         }
-        statusHover = HitStatus(GET_X_LPARAM(l));
+        int next = HitStatus(GET_X_LPARAM(l));
+        if (next != statusHover) {
+            if (statusHover >= 0) statusPress[statusHover].Leave();
+            statusHover = next;
+            if (statusHover >= 0) statusPress[statusHover].Enter();
+            AnimateStatus();
+        }
         return true;
     }
     case WM_MOUSELEAVE:
         statusTracking = false;
-        statusHover = -1;
+        if (statusHover >= 0) {
+            statusPress[statusHover].Leave();
+            statusHover = -1;
+            AnimateStatus();
+        }
         return true;
-    case WM_LBUTTONUP:
-        ClickStatus(HitStatus(GET_X_LPARAM(l)));
+    case WM_LBUTTONDOWN:
+        statusDown = HitStatus(GET_X_LPARAM(l));
+        if (statusDown >= 0) {
+            SetCapture(status.Handle());
+            statusPress[statusDown].Down();
+            AnimateStatus();
+        }
         return true;
+    case WM_LBUTTONUP: {
+        int was = statusDown, at = HitStatus(GET_X_LPARAM(l));
+        statusDown = -1;
+        if (GetCapture() == status.Handle()) ReleaseCapture();
+        if (was >= 0) {
+            statusPress[was].Up(was == at);
+            AnimateStatus();
+        }
+        if (was >= 0 && was == at) ClickStatus(at);
+        return true;
+    }
     case kInkMessage: {
         std::unique_ptr<std::array<double, 3>> values(reinterpret_cast<std::array<double, 3>*>(l));
         UseInk(values->data());
