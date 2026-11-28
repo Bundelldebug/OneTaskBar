@@ -16,6 +16,7 @@
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/DetailPanel.h"
+#include "launcher/NoticePanel.h"
 #include "shell/PackageIdentity.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
@@ -289,6 +290,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<SearchPanel> search;
             std::unique_ptr<QuickPanel> quick;
             std::unique_ptr<DetailPanel> detail;
+            std::unique_ptr<NoticePanel> notice;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -346,12 +348,32 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
                 quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
                 detail->back = [panel, page] { panel->OpenReplacing(*page); };
-                dock->SetQuickAction([menu, apps, finder, panel, page] {
+                // The notification centre from the dock clock (ToggleNotifications); its count is the clock's badge.
+                notice.reset(new NoticePanel());
+                NoticePanel* centre = notice.get();
+                notice->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
+                notice->countChanged = [owner](int count) { owner->SetNoticeCount(count); };
+                notice->openQuick = [panel, centre] { panel->OpenReplacing(*centre); };
+                notice->Start();
+                dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
+                    if (centre->Visible()) {
+                        centre->Close();
+                        return;
+                    }
+                    menu->HideNow();
+                    apps->HideNow();
+                    finder->HideNow();
+                    panel->HideNow();
+                    page->HideNow();
+                    centre->Open();
+                });
+                dock->SetQuickAction([menu, apps, finder, panel, page, centre] {
                     if (panel->Visible() || page->Visible()) {
                         panel->Close();
                         page->Close();
                         return;
                     }
+                    centre->HideNow();
                     menu->HideNow();
                     apps->HideNow();
                     finder->HideNow();
@@ -361,10 +383,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search, *quick, *detail);
+                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice);
             } else {
                 code = RunMessageLoop();
             }
+            notice.reset();
             detail.reset();
             quick.reset();
             search.reset();

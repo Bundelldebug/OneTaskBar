@@ -15,6 +15,7 @@
 #include "system/AudioWatcher.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
+#include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Shapes.h"
@@ -526,6 +527,18 @@ void Dock::DrawStatus() {
             layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, second);
             part(kClock, kClockX + kClockWidth / 2, [&] { context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get()); });
         }
+        // The notification badge (DockHost.noticeDot): a red #EF4C4C dot 15 across (20 for "9+") at the clock'"'"'s top right,
+        // 2 down, with the count in bold 9 white; hidden while the notification centre is open.
+        if (noticeCount > 0) {
+            std::wstring count = noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount);
+            float w = noticeCount > 9 ? 20.f : 15.f;
+            D2D1_RECT_F dot = D2D1::RectF(kClockX + kClockWidth - w, 2, kClockX + kClockWidth, 17);
+            Com<ID2D1SolidColorBrush> red;
+            context->CreateSolidColorBrush(D2D1::ColorF(0xEF / 255.f, 0x4C / 255.f, 0x4C / 255.f), red.Put());
+            context->FillRoundedRectangle(D2D1::RoundedRect(dot, 7.5f, 7.5f), red.Get());
+            red->SetColor(D2D1::ColorF(1, 1, 1));
+            draw::Label(context, count, 9, DWRITE_FONT_WEIGHT_BOLD, Align::Center, dot, D2D1::ColorF(1, 1, 1), false);
+        }
     });
 }
 
@@ -559,6 +572,10 @@ int Dock::HitStatus(int x) const {
 void Dock::ClickStatus(int part) {
     if ((part == kQuick || part == kPower) && quickAction) {
         quickAction();
+        return;
+    }
+    if (part == kClock && noticeAction) {
+        noticeAction();
         return;
     }
     if (part == kDesktop) {
@@ -832,6 +849,16 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     default:
         return false;
     }
+}
+
+}  // namespace otb
+
+namespace otb {
+
+void Dock::SetNoticeCount(int count) {
+    if (count == noticeCount) return;
+    noticeCount = count;
+    DrawStatus();
 }
 
 }  // namespace otb

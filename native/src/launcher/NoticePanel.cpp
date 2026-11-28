@@ -1,0 +1,467 @@
+#include "launcher/NoticePanel.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <map>
+
+#include "core/Log.h"
+#include "shell/AppWindows.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextHeight;
+using draw::TextWidth;
+
+namespace {
+
+constexpr float kWidth = 394, kHeight = 584, kRadius = 30;
+constexpr float kLeft = 20, kTop = 22, kRight = 20, kBottom = 16;
+constexpr UINT_PTR kClockTimer = 101;
+
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
+// NotificationStyle (light): the card, its ink and muted ink.
+D2D1_COLOR_F CardFace() { return Argb(0xBD, 0xF7, 0xFF, 0xF9); }
+D2D1_COLOR_F CardInk() { return Argb(0xFF, 0x14, 0x20, 0x1C); }
+D2D1_COLOR_F CardMuted() { return Argb(0xFF, 0x3D, 0x4B, 0x45); }
+
+std::wstring Time(INT64 created, bool twelveHour = false) {
+    FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local;
+    SYSTEMTIME at{};
+    FileTimeToLocalFileTime(&utc, &local);
+    FileTimeToSystemTime(&local, &at);
+    wchar_t text[16];
+    if (twelveHour) swprintf(text, 16, L"%d:%02d", at.wHour % 12 == 0 ? 12 : at.wHour % 12, at.wMinute);
+    else swprintf(text, 16, L"%d:%02d", at.wHour, at.wMinute);
+    return text;
+}
+
+std::wstring AppKey(const NotificationFeed::Item& item) {
+    // NotificationStack.AppKey: the app id, else the app's name, else the item itself.
+    if (!item.appId.empty()) return L"id:" + item.appId;
+    if (!item.app.empty()) return L"name:" + item.app;
+    return L"unknown:" + std::to_wstring(item.id);
+}
+
+}  // namespace
+
+NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · Native notifications", kRadius, Style::Appear) {}
+
+NoticePanel::~NoticePanel() = default;
+
+void NoticePanel::Start() {
+    HWND window = surface.Handle();
+    if (!feed) feed.reset(new NotificationFeed(window));
+    if (!disturb) disturb.reset(new DoNotDisturb(window));
+    feed->Refresh();
+}
+
+void NoticePanel::ProbeSample(bool unfold) {
+    probe = true;
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    INT64 ticks = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime, minute = 600000000LL;
+    auto entry = [&](UINT32 id, const wchar_t* app, const wchar_t* title, int age) {
+        NotificationFeed::Item item;
+        item.id = id;
+        item.appId = app;
+        item.app = std::wstring(app) == L"browser" ? L"브라우저" : L"One TaskBar";
+        item.title = title;
+        item.body = L"같은 앱의 알림을 펼쳐 확인할 수 있습니다.";
+        item.created = ticks - age * minute;
+        return item;
+    };
+    notices = NotificationFeed::State();
+    notices.access = NotificationFeed::Access::Allowed;
+    expanded.clear();
+    if (unfold) expanded.insert(L"id:browser");
+    notices.items = {entry(3, L"browser", L"새 글을 확인해 보세요.", 0), entry(4, L"one", L"업데이트를 적용했습니다.", 1),
+                     entry(2, L"browser", L"새로운 답글이 있습니다.", 2), entry(1, L"browser", L"댓글이 달렸습니다.", 4)};
+}
+
+void NoticePanel::Load() {
+    Start();
+    if (!probe) notices = feed->Read();
+    quiet = disturb->Read();
+    disturb->Refresh();
+    feed->Refresh();
+    scroll = 0;
+    if (!probe) expanded.clear();
+    SetTimer(surface.Handle(), kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
+}
+
+D2D1_SIZE_F NoticePanel::Preferred() {
+    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
+    return D2D1::SizeF(kWidth, std::min(kHeight, std::max(320.f, sh - 100)));
+}
+
+D2D1_POINT_2F NoticePanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
+    // DockGeometry.Popup, as quick settings.
+    float x = sw - w - 12, y = sh - h - 76;
+    return D2D1::Point2F(std::max(12.f, std::min(sw - w - 12, x)), std::max(12.f, std::min(sh - h - 12, y)));
+}
+
+std::vector<NoticePanel::Group> NoticePanel::Groups() const {
+    // NotificationStack.Group: by app, each newest first, the groups by their newest item.
+    std::vector<Group> groups;
+    std::map<std::wstring, size_t> index;
+    for (size_t i = 0; i < notices.items.size(); ++i) {
+        std::wstring key = AppKey(notices.items[i]);
+        auto found = index.find(key);
+        if (found == index.end()) {
+            index[key] = groups.size();
+            groups.push_back(Group{key, {}});
+            found = index.find(key);
+        }
+        groups[found->second].items.push_back(int(i));
+    }
+    return groups;  // the feed is newest first, so the groups and their items are already in order
+}
+
+ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item) {
+    if (!item.logo) return nullptr;
+    if (logoContext != context) {
+        logos.clear();
+        logoContext = context;
+    }
+    auto found = logos.find(item.logo.Get());
+    if (found != logos.end()) return found->second.Get();
+    Com<ID2D1Bitmap> bitmap;
+    context->CreateBitmapFromWicBitmap(item.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(bitmap.Put()));
+    ID2D1Bitmap* raw = bitmap.Get();
+    logos[item.logo.Get()] = bitmap;
+    return raw;
+}
+
+float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw) {
+    // NotificationStackView.Capsule (non-Dex): padding 16 17 (17 or 39) 17, at least 80 high; the icon (42) in a 53
+    // column, the title (14 semibold) with the time (10) at its right, two lines of body (12), the group's count (18)
+    // at the right. The card is a pill (radius up to 64).
+    const auto& item = notices.items[group.items.front()];
+    bool grouped = group.items.size() > 1;
+    float left = kLeft, right = width - kRight;
+    ID2D1Bitmap* logo = draw ? Logo(context, item) : (item.logo ? reinterpret_cast<ID2D1Bitmap*>(1) : nullptr);
+    float iconColumn = logo ? 53.f : 0.f, rightColumn = grouped ? 28.f : 12.f;
+    float textLeft = left + 16 + iconColumn, textRight = right - (grouped ? 17 : 39) - rightColumn;
+    std::wstring time = Time(item.created);
+    float timeWidth = TextWidth(time, 10, DWRITE_FONT_WEIGHT_NORMAL) + 1;
+    float titleHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+    float bodyHeight = item.body.empty() ? 0 : std::min(38.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, textRight - textLeft), 200));
+    float content = titleHeight + (item.body.empty() ? 0 : 3 + bodyHeight);
+    float height = std::max(80.f, content + 34);
+    if (!draw) return 4 + height + 7;
+    D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
+    hits.emplace_back(card, kGroups + index);
+    Press(context, kGroups + index, card, [&] {
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(CardFace(), brush.Put());
+        float r = std::min(64.f, height / 2);
+        context->FillRoundedRectangle(D2D1::RoundedRect(card, r, r), brush.Get());
+        float mid = (card.top + card.bottom) / 2, y = mid - content / 2;
+        if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 16, mid - 21, left + 16 + 42, mid + 21), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        Label(context, time, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(textRight - timeWidth, y + 1, textRight, y + 1 + titleHeight), CardMuted(), false, true);
+        Label(context, item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(textLeft, y, textRight - timeWidth - 8, y + titleHeight), CardInk(), false, true);
+        if (!item.body.empty())
+            Label(context, item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, y + titleHeight + 3, textRight, y + titleHeight + 3 + bodyHeight), CardInk(), true, true);
+        if (grouped)
+            Label(context, std::to_wstring(group.items.size()), 18, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(right - 17 - rightColumn - 5, card.top, right - 17, card.bottom),
+                  CardMuted(), false);
+    });
+    return 4 + height + 7;
+}
+
+float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw) {
+    // An unfolded group: "App  ·  N개" with a chevron (11, 28 high, 13 in), then a card per item: the time (10), the
+    // title (14 semibold, up to 44 high) and the body (12, up to 90 high), the icon (32) in a 40 column; radius 28.
+    const auto& first = notices.items[group.items.front()];
+    float left = kLeft, right = width - kRight;
+    std::vector<float> heights;
+    float total = 8 + 28;
+    for (int itemIndex : group.items) {
+        const auto& item = notices.items[itemIndex];
+        float textLeft = left + 13 + (item.logo ? 40.f : 0.f), textRight = right - 38;
+        float w = std::max(1.f, textRight - textLeft);
+        float h = 8 + TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40) + 7 + std::min(44.f, TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 200)) + 4 +
+                  (item.body.empty() ? 0 : std::min(90.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 400))) + 31;
+        heights.push_back(h);
+        total += h;
+    }
+    if (!draw) return 4 + total + 7;
+    D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + total);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(CardFace(), brush.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
+    std::wstring heading = first.app + L"  ·  " + std::to_wstring(group.items.size()) + L"개";
+    D2D1_RECT_F header = D2D1::RectF(left + 13, card.top + 8, right - 38, card.top + 36);
+    Press(context, kHeaders + index, header, [&] {
+        float w = TextWidth(heading, 11, DWRITE_FONT_WEIGHT_NORMAL);
+        Label(context, heading, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, header, CardMuted(), false);
+        D2D1_MATRIX_3X2_F before;
+        context->GetTransform(&before);
+        D2D1_POINT_2F at = D2D1::Point2F(header.left + w + 7 + 6.5f, (header.top + header.bottom) / 2);
+        context->SetTransform(D2D1::Matrix3x2F::Rotation(-90, at) * before);
+        glyphs::Draw(context, "chevron", CardMuted(), at, 13);
+        context->SetTransform(before);
+    });
+    float y = card.top + 36;
+    for (size_t i = 0; i < group.items.size(); ++i) {
+        const auto& item = notices.items[group.items[i]];
+        D2D1_RECT_F row = D2D1::RectF(left, y, right, y + heights[i]);
+        int id = kItems + group.items[i];
+        hits.emplace_back(row, id);
+        Press(context, id, row, [&] {
+            ID2D1Bitmap* logo = Logo(context, item);
+            float textLeft = left + 13 + (logo ? 40.f : 0.f), textRight = right - 38, w = std::max(1.f, textRight - textLeft);
+            float cy = row.top + 8;
+            if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 13, cy + 3, left + 13 + 32, cy + 35), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            float timeHeight = TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+            Label(context, Time(item.created), 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + timeHeight), CardMuted(), false, true);
+            cy += timeHeight + 7;
+            float titleHeight = std::min(44.f, TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 200));
+            Label(context, item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + titleHeight), CardInk(), true, true);
+            cy += titleHeight + 4;
+            if (!item.body.empty())
+                Label(context, item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(textLeft, cy, textRight, cy + std::min(90.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 400))), CardInk(), true, true);
+        });
+        y += heights[i];
+    }
+    return 4 + total + 7;
+}
+
+void NoticePanel::Content(ID2D1DeviceContext* context) {
+    hits.clear();
+    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    float left = kLeft, right = width - kRight;
+    // The header (79 with 13 under it, 5 / 3 in): the time and the date, centred together; do not disturb (42) at the right.
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    wchar_t time[32], date[64], day[32] = L"";
+    swprintf(time, 32, L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
+    GetDateFormatEx(L"ko-KR", 0, &now, L"dddd", day, ARRAYSIZE(day), nullptr);
+    swprintf(date, 64, L"%d월 %d일 %ls", now.wMonth, now.wDay, day);
+    float headerTop = kTop, headerHeight = 79 - 13;
+    float clockHeight = TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), dateHeight = TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float blockTop = headerTop + (headerHeight - clockHeight - dateHeight) / 2;
+    Label(context, time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 5, blockTop, right - 50, blockTop + clockHeight), ink, false, true);
+    Label(context, date, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, blockTop + clockHeight, right - 50, blockTop + clockHeight + dateHeight), soft, false, true);
+    float dx = right - 3 - 21, dy = headerTop + headerHeight / 2;
+    D2D1_RECT_F dnd = D2D1::RectF(dx - 21, dy - 21, dx + 21, dy + 21);
+    Press(context, kDisturb, dnd, [&] {
+        if (quiet.enabled) {
+            Com<ID2D1SolidColorBrush> white;
+            context->CreateSolidColorBrush(ControlWhite(), white.Put());
+            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx, dy), 21, 21), white.Get());
+        } else {
+            material::Film(context, dnd, 21);
+        }
+        glyphs::Draw(context, "dnd", quiet.enabled ? OnLight() : ink, D2D1::Point2F(dx, dy), 20);
+    });
+
+    // "알림  N" (17 semibold) and "모두 지우기" (11, padding 12 7) on a 39 row, 6 / 3 in, 7 above the list.
+    bool allowed = notices.access == NotificationFeed::Access::Allowed;
+    int count = allowed ? int(notices.items.size()) : 0;
+    float rowTop = kTop + 79;
+    std::wstring countText = count > 0 ? L"알림  " + std::to_wstring(count) : L"알림";
+    Label(context, countText, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 6, rowTop, right - 120, rowTop + 39), ink, false);
+    std::wstring clearText = L"모두 지우기";
+    float clearWidth = TextWidth(clearText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+    D2D1_RECT_F clear = D2D1::RectF(right - 3 - clearWidth, rowTop, right - 3, rowTop + 39);
+    Press(context, kClear, clear, [&] {
+        float alpha = count > 0 ? 1 : .4f;
+        material::Card(context, clear, 19.5f, alpha);
+        Label(context, clearText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
+    });
+
+    // The bottom keys: "Windows 알림 연결" (40) at the very bottom while access is missing, "빠른 설정  ›" (36) above.
+    float bottom = height - kBottom;
+    if (!allowed && notices.access != NotificationFeed::Access::Unavailable) {
+        D2D1_RECT_F access = D2D1::RectF(left, bottom - 40, right, bottom);
+        Press(context, kAccess, access, [&] {
+            material::Card(context, access, 20);
+            Label(context, L"Windows 알림 연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, access, ink, false);
+        });
+        bottom -= 48;
+    }
+    D2D1_RECT_F quick = D2D1::RectF(left, bottom - 36, right, bottom);
+    Press(context, kQuick, quick, [&] {
+        material::Card(context, quick, 18);
+        Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
+    });
+
+    // The list, scrolled between the row and the bottom keys.
+    float listTop = rowTop + 39 + 7, listBottom = quick.top - 8;
+    viewHeight = listBottom - listTop;
+    auto groups = allowed ? Groups() : std::vector<Group>{};
+    float total = 0;
+    for (size_t i = 0; i < groups.size(); ++i)
+        total += expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false) : DrawCapsule(context, groups[i], int(i), 0, false);
+    listHeight = total;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
+    context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    if (groups.empty()) {
+        // The empty state: "알림이 없습니다." or "Windows 알림 연결" (15 semibold) with why (12), 32 under the row.
+        std::wstring message = allowed ? L"알림이 없습니다." : L"Windows 알림 연결";
+        std::wstring why = notices.access == NotificationFeed::Access::Unavailable ? L"이 실행 파일에는 One TaskBar 알림 연결이 없습니다."
+                           : notices.access == NotificationFeed::Access::Denied ? L"Windows 설정에서 알림 접근이 꺼져 있습니다."
+                           : allowed                                            ? L""
+                                                                                : L"알림을 읽으려면 Windows의 허용이 필요합니다.";
+        float y = listTop + 4 + 32;
+        float messageHeight = TextHeight(message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, right - left - 40, 60);
+        Label(context, message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(left + 20, y, right - 20, y + messageHeight), ink, false, true);
+        if (!why.empty())
+            Label(context, why, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + 20, y + messageHeight + 9, right - 20, y + messageHeight + 9 + 60), soft, true, true);
+    } else {
+        float y = listTop - scroll;
+        for (size_t i = 0; i < groups.size(); ++i) {
+            bool open = expanded.count(groups[i].key) && groups[i].items.size() > 1;
+            float h = open ? DrawExpanded(context, groups[i], int(i), y, false) : DrawCapsule(context, groups[i], int(i), y, false);
+            if (y + h >= listTop && y <= listBottom) {
+                if (open) DrawExpanded(context, groups[i], int(i), y, true);
+                else DrawCapsule(context, groups[i], int(i), y, true);
+            }
+            y += h;
+        }
+    }
+    context->PopAxisAlignedClip();
+}
+
+void NoticePanel::OpenItem(const NotificationFeed::Item& item) {
+    // C# opens the original notification's own action; the native app starts the app that sent it for now.
+    Close();
+    if (!item.appId.empty()) LaunchApp(item.appId, L"");
+}
+
+void NoticePanel::Menu(int id) {
+    // Right click: a single notification can be deleted; a folded group offers "이 앱의 알림 모두 지우기".
+    auto groups = Groups();
+    std::vector<UINT32> targets;
+    const wchar_t* label = L"삭제";
+    if (id >= kItems) {
+        size_t index = id - kItems;
+        if (index < notices.items.size()) targets.push_back(notices.items[index].id);
+    } else if (id >= kGroups && id < kHeaders) {
+        size_t index = id - kGroups;
+        if (index >= groups.size()) return;
+        for (int item : groups[index].items) targets.push_back(notices.items[item].id);
+        if (targets.size() > 1) label = L"이 앱의 알림 모두 지우기";
+    }
+    if (targets.empty()) return;
+    HMENU popup = CreatePopupMenu();
+    AppendMenuW(popup, MF_STRING, 1, label);
+    POINT at;
+    GetCursorPos(&at);
+    int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, surface.Handle(), nullptr);
+    DestroyMenu(popup);
+    if (choice != 1) return;
+    for (UINT32 target : targets) feed->Remove(target);
+}
+
+void NoticePanel::Pressed(int id) {
+    auto groups = Groups();
+    if (id >= kItems) {
+        size_t index = id - kItems;
+        if (index < notices.items.size()) OpenItem(notices.items[index]);
+        return;
+    }
+    if (id >= kHeaders) {
+        size_t index = id - kHeaders;
+        if (index < groups.size()) expanded.erase(groups[index].key);
+        ResetPresses();
+        Render();
+        return;
+    }
+    if (id >= kGroups) {
+        size_t index = id - kGroups;
+        if (index >= groups.size()) return;
+        // A folded group unfolds; a single notification opens.
+        if (groups[index].items.size() > 1) {
+            expanded.insert(groups[index].key);
+            ResetPresses();
+            Render();
+        } else {
+            OpenItem(notices.items[groups[index].items.front()]);
+        }
+        return;
+    }
+    switch (id) {
+    case kDisturb:
+        if (disturb) disturb->Toggle();
+        break;
+    case kClear:
+        if (feed && !notices.items.empty()) feed->Clear();
+        break;
+    case kAccess:
+        if (feed) feed->RequestAccess();
+        break;
+    case kQuick:
+        if (openQuick) openQuick();
+        break;
+    default:
+        break;
+    }
+}
+
+void NoticePanel::Wheel(int delta) {
+    scroll = std::clamp(scroll - delta / 120.f * 48, 0.f, std::max(0.f, listHeight - viewHeight));
+    Render();
+}
+
+bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    switch (message) {
+    case WM_TIMER:
+        if (w != kClockTimer) return false;
+        if (!surface.Visible()) {
+            KillTimer(surface.Handle(), kClockTimer);
+            return true;
+        }
+        SetTimer(surface.Handle(), kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
+        if (disturb) disturb->Refresh();
+        Render();
+        return true;
+    case NotificationFeed::kNotificationMessage: {
+        if (feed && !probe) notices = feed->Read();
+        int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
+        if (count != lastCount) {
+            lastCount = count;
+            Log("notifications", "count " + std::to_string(count));
+            if (countChanged) countChanged(surface.Visible() ? 0 : count);
+        }
+        if (surface.Visible()) {
+            ResetPresses();
+            Render();
+        }
+        return true;
+    }
+    case WM_SHOWWINDOW:
+        // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
+        if (countChanged) countChanged(w ? 0 : std::max(0, lastCount));
+        return false;
+    case DoNotDisturb::kDisturbMessage:
+        if (disturb) quiet = disturb->Read();
+        if (surface.Visible()) Render();
+        return true;
+    case WM_RBUTTONUP: {
+        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s - originY;
+        for (const auto& [rect, id] : hits)
+            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
+                Menu(id);
+                return true;
+            }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
+}  // namespace otb

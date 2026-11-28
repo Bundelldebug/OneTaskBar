@@ -1,0 +1,67 @@
+#pragma once
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "launcher/LauncherPanel.h"
+#include "system/DoNotDisturb.h"
+#include "system/NotificationFeed.h"
+
+namespace otb {
+
+// The notification centre (C# NotificationWindow, UI 9.5, non-Dex): a 394 x 584 glass panel above the status pill with
+// the time (28 semibold) and date and the do-not-disturb key, "알림  N" and "모두 지우기", the Windows notifications
+// grouped by app as light capsules (NotificationStackView: icon, title and time, two lines of body, the group's count;
+// a group unfolds into its items), "빠른 설정  ›", and "Windows 알림 연결" while access is missing.
+class NoticePanel : public LauncherPanel {
+public:
+    NoticePanel();
+    ~NoticePanel() override;
+    // "빠른 설정  ›" (ShellController.QuickFromNotifications).
+    std::function<void()> openQuick;
+    // The number of notifications changed (the dock clock's badge).
+    std::function<void(int)> countChanged;
+    // Starts reading notifications (after the windows exist).
+    void Start();
+    // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.
+    void ProbeSample(bool unfold);
+
+private:
+    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kGroups = 100, kHeaders = 400, kItems = 1000 };
+    struct Group {
+        std::wstring key;
+        std::vector<int> items;  // indices into feed items, newest first
+    };
+
+    void Load() override;
+    D2D1_SIZE_F Preferred() override;
+    D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
+    void Content(ID2D1DeviceContext* context) override;
+    void Pressed(int id) override;
+    void Wheel(int delta) override;
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+
+    std::vector<Group> Groups() const;
+    float DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
+    float DrawExpanded(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
+    ID2D1Bitmap* Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item);
+    void OpenItem(const NotificationFeed::Item& item);
+    void Menu(int id);
+
+    std::unique_ptr<NotificationFeed> feed;
+    std::unique_ptr<DoNotDisturb> disturb;
+    NotificationFeed::State notices;
+    DoNotDisturb::State quiet;
+    std::set<std::wstring> expanded;
+    std::map<IWICBitmapSource*, Com<ID2D1Bitmap>> logos;
+    ID2D1DeviceContext* logoContext = nullptr;
+    std::vector<std::pair<D2D1_RECT_F, int>> hits;  // card areas for the right-click menu
+    float scroll = 0, listHeight = 0, viewHeight = 0;
+    int lastCount = -1;
+    bool probe = false;
+};
+
+}  // namespace otb

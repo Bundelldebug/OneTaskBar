@@ -42,6 +42,10 @@ public:
     bool SearchContains(POINT screen) const;
     // What the status pill's quick settings and battery parts open (the native quick settings).
     void SetQuickAction(std::function<void()> action) { quickAction = std::move(action); }
+    // The clock opens the notification centre (DockStatusItems "clock" -> ToggleNotifications).
+    void SetNoticeAction(std::function<void()> action) { noticeAction = std::move(action); }
+    // The badge on the clock: 0 hides it.
+    void SetNoticeCount(int count);
     bool StatusContains(POINT screen) const;
 
 private:
@@ -91,7 +95,8 @@ private:
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;
-    std::function<void()> quickAction;
+    std::function<void()> quickAction, noticeAction;
+    int noticeCount = 0;
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.
     std::vector<std::wstring> runtimeOrder;
