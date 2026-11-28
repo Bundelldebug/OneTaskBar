@@ -8,19 +8,26 @@
 
 namespace otb {
 
-// What the C# launcher panels (Start, all apps, search) share: a glass window placed by LauncherPlacement.Fit above the
-// dock, opened and closed with LauncherMotion (the glass is there at once; the content rises 7 DIP from .985 and fades
-// in from 15 % over 280 / 200 ms, and sinks back out in 160 ms), Motion.Button on its buttons, dismissal by a press
-// outside, by losing activation or by Escape.
+// What the C# glass panels share: a glass window above the dock, Motion.Button on its buttons, dismissal by a press
+// outside, by losing activation or by Escape. The glass (blur, tint, rim) is its own layer, so it stays where it is
+// while the content moves, as the WPF Surface stays while its child animates.
+// Two ways in and out, as GlassWindow.Pop / Hide:
+// - Launcher (Start, all apps, search): LauncherMotion: the glass is there at once; the content rises 7 DIP from .985
+//   and fades in from 15 % over 280 / 200 ms, and sinks back out in 160 ms.
+// - Appear (quick settings and the notification centre in UI 9.5): PanelMorph.Appear: the glass grows from 3 % in at
+//   the sides and 8 % lower at the top to its place in 230 ms (spring .88) while it fades in (to full at 70 %), and the
+//   content fades in from 5 % growing from .975; out it is Motion.Launcher: the content shrinks to .985, sinks 12 DIP
+//   and fades in 145 ms, then the window goes.
 class LauncherPanel {
 public:
-    LauncherPanel(const wchar_t* title, float radius);
+    enum class Style { Launcher, Appear };
+    LauncherPanel(const wchar_t* title, float radius, Style style = Style::Launcher);
     virtual ~LauncherPanel();
 
     void Toggle();
     void Open();
     void Close();
-    // Gone at once, without the closing motion (another launcher panel takes its place).
+    // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
     bool Visible() const { return surface.Visible() && !closing; }
     HWND Handle() const { return surface.Handle(); }
@@ -32,8 +39,11 @@ protected:
 
     // Called before opening: read what the panel shows.
     virtual void Load() {}
-    // The preferred size in DIPs; Place clamps it to the work area.
+    // The preferred size in DIPs; the placement clamps it to the screen.
     virtual D2D1_SIZE_F Preferred() = 0;
+    // Where the panel goes, in DIPs of the monitor, given its size: by default LauncherPlacement.Fit (centred above
+    // the dock band). `work` is the monitor's work area in the same DIPs.
+    virtual D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work);
     // Draws the content over the glass. Buttons go through Press so they react to the pointer.
     virtual void Content(ID2D1DeviceContext* context) = 0;
     // A button was clicked.
@@ -45,6 +55,8 @@ protected:
     virtual bool Back() { return false; }
     virtual void Wheel(int) {}
     virtual bool Extra(UINT, WPARAM, LPARAM, LRESULT&) { return false; }
+    // Pointer messages (DIPs in the window) before the buttons see them; true when the panel used it (a slider drag).
+    virtual bool Pointer(UINT, float, float) { return false; }
 
     void Render();
     // A button: registered for hit testing and drawn with its Motion.Button scale and opacity.
@@ -52,6 +64,8 @@ protected:
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
+    // Size and place again (the content's height changed).
+    void Replace();
 
     Surface surface;
     float width = 0, height = 0, radius;
@@ -62,16 +76,22 @@ private:
         int id;
     };
     void Place();
+    void DrawGlass(const D2D1_RECT_F& shape);
     void Animate();
+    bool StepMotion(double seconds);
     int HitTest(float x, float y) const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
+    Style style;
     std::vector<SpotRect> spots;
     std::map<int, ButtonPress> presses;
     int hover = kNone, down = kNone;
     bool tracking = false, closing = false;
+    // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
+    double appear = 1;  // 0..1 through the opening (Appear)
+    double leave = -1;  // 0..1 through the closing (Appear); -1 when not closing
     HHOOK outside = nullptr;
     std::function<bool(POINT)> ownedArea;
 };

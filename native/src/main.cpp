@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
+#include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
 #include "shell/PhoneCompanion.h"
@@ -120,7 +121,7 @@ void RunProbe(Island& island) {
         int width = int(240 * scale), height = int(140 * scale);
         glass.Place(cx - width / 2, cy - height / 2, width, height);
         auto box = D2D1::RectF(0, 0, 240, 140);
-        glass.SetGlassShape(box, 28);
+        glass.SetGlassShape(box, 28, true);
         glass.Draw([&](ID2D1DeviceContext* context) {
             Com<ID2D1SolidColorBrush> brush;
             context->CreateSolidColorBrush(D2D1::ColorF(0x10141C, .55f), brush.Put());
@@ -258,7 +259,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             int width = int(380 * scale), height = int(240 * scale);
             glass.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height);
             auto box = D2D1::RectF(0, 0, 380, 240);
-            glass.SetGlassShape(box, 34);
+            glass.SetGlassShape(box, 34, true);
             glass.Draw([&](ID2D1DeviceContext* context) {
                 Com<ID2D1SolidColorBrush> brush;
                 context->CreateSolidColorBrush(D2D1::ColorF(0x1A1F29, .38f), brush.Put());
@@ -282,6 +283,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<StartMenu> start;
             std::unique_ptr<AppDrawer> drawer;
             std::unique_ptr<SearchPanel> search;
+            std::unique_ptr<QuickPanel> quick;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -328,14 +330,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (finder->Visible()) finder->Close();
                     else openSearch(L"");
                 });
+                // Quick settings from the status pill (TogglePanel): the launcher panels go at once.
+                quick.reset(new QuickPanel());
+                QuickPanel* panel = quick.get();
+                quick->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
+                dock->SetQuickAction([menu, apps, finder, panel] {
+                    if (panel->Visible()) {
+                        panel->Close();
+                        return;
+                    }
+                    menu->HideNow();
+                    apps->HideNow();
+                    finder->HideNow();
+                    panel->Open();
+                });
             }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search);
+                RunPanelProbe(*start, *drawer, *search, *quick);
             } else {
                 code = RunMessageLoop();
             }
+            quick.reset();
             search.reset();
             drawer.reset();
             start.reset();

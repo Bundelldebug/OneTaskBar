@@ -14,6 +14,7 @@
 #include "shell/Icons.h"
 #include "system/AudioWatcher.h"
 #include "system/WifiWatcher.h"
+#include "ui/BatteryPill.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Shapes.h"
@@ -92,44 +93,8 @@ float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
     return metrics.widthIncludingTrailingWhitespace;
 }
 
-// The C# BatteryPill at rest on the dock (52x23, centred in its 58 column): a capsule of #667B8581 filled from the
-// left to the level in #FF19221E (#FFB92835 at 20 % or less on battery), the level in white semibold at 61 % of the
-// height with a bolt (53 %) in front of it while the charger is connected.
 void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected) {
-    float height = rect.bottom - rect.top, width = rect.right - rect.left;
-    auto capsule = D2D1::RoundedRect(rect, height / 2, height / 2);
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Hex(0x667B8581), brush.Put());
-    context->FillRoundedRectangle(capsule, brush.Get());
-    bool low = level >= 0 && level <= 20 && !connected;
-    float fill = width * std::max(0, level) / 100.f;
-    if (fill > 0) {
-        Com<ID2D1RoundedRectangleGeometry> outline;
-        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(capsule, outline.Put());
-        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get()), nullptr);
-        brush->SetColor(Hex(low ? 0xFFB92835 : 0xFF19221E));
-        context->FillRectangle(D2D1::RectF(rect.left, rect.top, rect.left + fill, rect.bottom), brush.Get());
-        context->PopLayer();
-    }
-    std::wstring label = level >= 0 ? std::to_wstring(level) : L"–";
-    float size = height * .61f, glyph = height * .53f, gap = height * .055f;
-    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
-    float text = TextWidth(label, format);
-    float group = text + (connected ? glyph + gap : 0), x = rect.left + (width - group) / 2;
-    if (group > width - 8) {
-        size *= std::max(.5f, (width - 8) / group);
-        format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
-        text = TextWidth(label, format);
-        group = text + (connected ? glyph + gap : 0);
-        x = rect.left + (width - group) / 2;
-    }
-    if (connected) {
-        // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
-        glyphs::Draw(context, "bolt", White(), D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
-        x += glyph + gap;
-    }
-    brush->SetColor(White());
-    Text::Draw(context, label, format, D2D1::RectF(x, rect.top - 4, x + text + 2, rect.bottom + 4), brush.Get());
+    DrawBatteryPill(context, rect, level, connected);
 }
 }  // namespace
 
@@ -285,6 +250,11 @@ bool Dock::SearchContains(POINT screen) const {
     float s = apps.Scale();
     RECT button{box.left + LONG(kSearchX * s), box.top, box.left + LONG((kSearchX + kSearchWidth) * s), box.bottom};
     return PtInRect(&button, screen);
+}
+
+bool Dock::StatusContains(POINT screen) const {
+    RECT box;
+    return GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
 }
 
 bool Dock::StartContains(POINT screen) const {
@@ -587,6 +557,10 @@ int Dock::HitStatus(int x) const {
 }
 
 void Dock::ClickStatus(int part) {
+    if ((part == kQuick || part == kPower) && quickAction) {
+        quickAction();
+        return;
+    }
     if (part == kDesktop) {
         // DockStatusItems "desktop" -> ShellController.ShowDesktop, which toggles the desktop like Win+D.
         INPUT keys[4]{};

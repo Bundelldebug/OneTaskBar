@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <string>
 
 namespace otb {
 
@@ -18,6 +19,11 @@ public:
     void Rebind();
     // The current level, read directly (for the first presentation).
     bool Read(int& volume, bool& muted) const;
+    // Sets the default output's level (0..100) and mute; the callback reports the change back.
+    void SetVolume(int volume);
+    void SetMuted(bool muted);
+    // The default output device's friendly name ("헤드폰 (Galaxy Buds4 Pro)").
+    std::wstring DeviceName() const;
 
 private:
     struct Impl;

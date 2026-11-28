@@ -29,8 +29,13 @@ public:
     void Hide();
     // Calls draw with a context already transformed to DIPs and cleared to transparent.
     void Draw(const DrawFn& draw);
-    // Glass windows only: the live blur shows inside this squircle (DIPs), with anti-aliased edges.
-    void SetGlassShape(const D2D1_RECT_F& shape, float radius);
+    // Glass windows only: the live blur shows inside this rounded rectangle (DIPs; WPF CornerRadius), or a squircle.
+    void SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle = false);
+    // Glass windows only: a drawn layer between the blur and the content, for the tint and rim, so the content can move
+    // (SetContentMotion) while the glass stays.
+    void DrawPlate(const DrawFn& draw);
+    void SetPlateOpacity(float opacity);
+    void SetBackdropOpacity(float opacity);
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area);
     // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
@@ -62,7 +67,7 @@ private:
     RECT input{};
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root;
-    Layer content;
+    Layer content, plate;
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};
     float glassRadius = -1;

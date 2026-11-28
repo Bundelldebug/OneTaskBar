@@ -305,23 +305,60 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         for (int i = 0; i < 4; ++i) line(7.5f + i * 3, 6, 7.5f + i * 3, 9);
         line(12, 18, 12, 22);
         if (kind == "ethernet-off") line(4, 21, 21, 4);
-    } else if (kind == "settings") {
-        // Gear(8, 3.5): 48 points on radii 8.3 / 10.6, a round hole of 3.5, even-odd.
+    } else if (kind == "moon") {
+        fill(SvgPath("M16,2 A10,10 0 1 0 22,17 A10,10 0 0 1 16,2 Z"));
+    } else if (kind == "dnd") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 9, 9), brush.Get(), 1.8f, Round());
+        line(7, 12, 17, 12);
+    } else if (kind == "leaf") {
+        stroke(SvgPath("M4,17 Q1,5 21,3 Q23,22 9,21 Q5,20 4,17 M3,23 L17,9"), 1.8f);
+    } else if (kind == "devices") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(7, 3, 17, 21), 2, 2), brush.Get(), 1.8f, Round());
+        line(10, 18, 14, 18);
+        stroke(SvgPath("M3,8 L1,12 3,16 M21,8 L23,12 21,16"), 1.8f);
+    } else if (kind == "screenshot") {
+        stroke(SvgPath("M8,3 L3,3 3,8 M16,3 L21,3 21,8 M21,16 L21,21 16,21 M8,21 L3,21 3,16"), 1.8f);
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(7, 7, 17, 17), 2, 2), brush.Get(), 1.8f, Round());
+    } else if (kind == "play") {
+        fill(SvgPath("M6,3 L22,12 6,21 Z"));
+    } else if (kind == "pause") {
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(5, 3, 10, 21), 1.5f, 1.5f), brush.Get());
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(14, 3, 19, 21), 1.5f, 1.5f), brush.Get());
+    } else if (kind == "audio-output") {
+        fill(SvgPath("M3,6 L12,12 3,18 Z"));
+        stroke(SvgPath("M14,6 A7,7 0 0 1 14,18 M17,2 A11,11 0 0 1 17,22"), 1.8f);
+    } else if (kind == "headphones") {
+        stroke(SvgPath("M4,16 L4,10 A8,8 0 0 1 20,10 L20,16"), 1.8f);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 12, 7, 21), 2, 2), brush.Get());
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(17, 12, 22, 21), 2, 2), brush.Get());
+    } else if (kind == "next" || kind == "previous") {
+        D2D1_MATRIX_3X2_F before;
+        context->GetTransform(&before);
+        if (kind == "previous") context->SetTransform(D2D1::Matrix3x2F::Scale(-1, 1, Pt(12, 12)) * before);
+        fill(SvgPath("M4,4 L17,12 4,20 Z"));
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(18, 4, 21, 20), 1, 1), brush.Get());
+        context->SetTransform(before);
+    } else if (kind == "shuffle") {
+        stroke(SvgPath("M3,6 L6,6 C10,6 14,18 18,18 L22,18 M18,14 L22,18 18,22 M3,18 L6,18 C10,18 14,6 18,6 L22,6 M18,2 L22,6 18,10"), 1.8f);
+    } else if (kind == "settings" || kind == "windows-settings") {
+        // Gear(8, 3.5) / Gear(6, 4.2): points on radii 8.3 / 10.6, a round hole, even-odd.
         Com<ID2D1PathGeometry> gear;
         Graphics::Instance().D2DFactory()->CreatePathGeometry(gear.Put());
         Com<ID2D1GeometrySink> sink;
         if (gear && SUCCEEDED(gear->Open(sink.Put()))) {
             sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
-            for (int i = 0; i < 48; ++i) {
-                float angle = i / 48.f * 2 * 3.14159265f - 3.14159265f / 2, radius = i % 6 == 0 || i % 6 == 5 ? 8.3f : 10.6f;
+            int teeth = kind == "windows-settings" ? 6 : 8;
+            float hole = kind == "windows-settings" ? 4.2f : 3.5f;
+            for (int i = 0; i < teeth * 6; ++i) {
+                float angle = i / (teeth * 6.f) * 2 * 3.14159265f - 3.14159265f / 2, radius = i % 6 == 0 || i % 6 == 5 ? 8.3f : 10.6f;
                 P point = Pt(12 + radius * std::cos(angle), 12 + radius * std::sin(angle));
                 if (i == 0) sink->BeginFigure(point, D2D1_FIGURE_BEGIN_FILLED);
                 else sink->AddLine(point);
             }
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->BeginFigure(Pt(15.5f, 12), D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddArc(D2D1::ArcSegment(Pt(8.5f, 12), D2D1::SizeF(3.5f, 3.5f), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-            sink->AddArc(D2D1::ArcSegment(Pt(15.5f, 12), D2D1::SizeF(3.5f, 3.5f), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->BeginFigure(Pt(12 + hole, 12), D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddArc(D2D1::ArcSegment(Pt(12 - hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->AddArc(D2D1::ArcSegment(Pt(12 + hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
             sink->Close();
             fill(gear);

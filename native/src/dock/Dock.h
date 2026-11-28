@@ -40,6 +40,9 @@ public:
     // What the search button does (the native search); without it the button opens Windows search.
     void SetSearchAction(std::function<void()> action) { searchAction = std::move(action); }
     bool SearchContains(POINT screen) const;
+    // What the status pill's quick settings and battery parts open (the native quick settings).
+    void SetQuickAction(std::function<void()> action) { quickAction = std::move(action); }
+    bool StatusContains(POINT screen) const;
 
 private:
     void Layout();
@@ -88,6 +91,7 @@ private:
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;
+    std::function<void()> quickAction;
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.
     std::vector<std::wstring> runtimeOrder;

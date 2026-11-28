@@ -2,7 +2,10 @@
 
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <propvarutil.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 
@@ -121,6 +124,29 @@ bool AudioWatcher::Read(int& volume, bool& muted) const {
     volume = int(std::lround(level * 100));
     muted = mute != FALSE;
     return true;
+}
+
+void AudioWatcher::SetVolume(int volume) {
+    if (!impl->endpoint) return;
+    impl->endpoint->SetMasterVolumeLevelScalar(std::clamp(volume, 0, 100) / 100.f, nullptr);
+}
+
+void AudioWatcher::SetMuted(bool muted) {
+    if (impl->endpoint) impl->endpoint->SetMute(muted, nullptr);
+}
+
+std::wstring AudioWatcher::DeviceName() const {
+    if (!impl->devices) return {};
+    Com<IMMDevice> device;
+    if (FAILED(impl->devices->GetDefaultAudioEndpoint(eRender, eMultimedia, device.Put()))) return {};
+    Com<IPropertyStore> store;
+    if (FAILED(device->OpenPropertyStore(STGM_READ, store.Put()))) return {};
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    std::wstring name;
+    if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR && value.pwszVal) name = value.pwszVal;
+    PropVariantClear(&value);
+    return name;
 }
 
 }  // namespace otb

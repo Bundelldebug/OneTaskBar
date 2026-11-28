@@ -2,6 +2,8 @@
 
 #include <dwmapi.h>
 
+#include <algorithm>
+
 #include "core/Log.h"
 #include "ui/Shapes.h"
 
@@ -62,12 +64,17 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
         else Log("surface", "host backdrop unavailable; glass shows the tint only");
         AddChild(root.Get(), AsVisual(backdrop).Get());
     }
+    if (glass) {
+        MakeLayer(plate);
+        AddChild(root.Get(), AsVisual(plate.visual).Get());
+    }
     MakeLayer(content);
     AddChild(root.Get(), AsVisual(content.visual).Get());
 }
 
 Surface::~Surface() {
     content = Layer{};
+    plate = Layer{};
     backdrop.Reset();
     root.Reset();
     target.Reset();
@@ -118,8 +125,10 @@ void Surface::Place(int x, int y, int width, int height) {
     pixelWidth = width;
     pixelHeight = height;
     Resize(content);
+    Resize(plate);
     wc::N::Vector2 size{float(width), float(height)};
     if (content.visual) AsVisual(content.visual)->put_Size(size);
+    if (plate.visual) AsVisual(plate.visual)->put_Size(size);
     if (backdrop) AsVisual(backdrop)->put_Size(size);
 }
 
@@ -164,7 +173,17 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
 
 void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }
 
-void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius) {
+void Surface::DrawPlate(const DrawFn& draw) { Paint(plate, draw); }
+
+void Surface::SetPlateOpacity(float opacity) {
+    if (plate.visual) AsVisual(plate.visual)->put_Opacity(opacity);
+}
+
+void Surface::SetBackdropOpacity(float opacity) {
+    if (backdrop) AsVisual(backdrop)->put_Opacity(opacity);
+}
+
+void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle) {
     if (!glass || !backdrop) return;
     if (radius == glassRadius && shape.left == glassShape.left && shape.top == glassShape.top && shape.right == glassShape.right &&
         shape.bottom == glassShape.bottom)
@@ -172,7 +191,17 @@ void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius) {
     glassShape = shape;
     glassRadius = radius;
     // The clip lives in the visual's pixels.
-    auto outline = Squircle(D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale), radius * scale);
+    D2D1_RECT_F pixels = D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale);
+    Com<ID2D1Geometry> outline;
+    if (squircle) {
+        auto path = Squircle(pixels, radius * scale);
+        if (path) outline = path.As<ID2D1Geometry>();
+    } else {
+        float r = std::min(radius * scale, std::min(pixels.right - pixels.left, pixels.bottom - pixels.top) / 2);
+        Com<ID2D1RoundedRectangleGeometry> rounded;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(pixels, r, r), rounded.Put());
+        if (rounded) outline = rounded.As<ID2D1Geometry>();
+    }
     if (!outline) return;
     auto clip = wc::Compositor::Instance().GeometryClip(outline.Get());
     if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
