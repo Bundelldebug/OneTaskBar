@@ -1,0 +1,31 @@
+#pragma once
+#include <windows.h>
+
+#include <memory>
+
+namespace otb {
+
+// Windows do-not-disturb (the shell's quiet hours settings, as C# DoNotDisturb): whether it is on, and switching it.
+// The shell object is used on a worker thread; results are posted to the owner window as kDisturbMessage and Read()
+// returns them. Refresh() is asked for while quick settings shows (C# re-reads it every second while it is shown).
+class DoNotDisturb {
+public:
+    static constexpr UINT kDisturbMessage = WM_APP + 73;
+
+    struct State {
+        bool available = false, enabled = false;
+    };
+
+    explicit DoNotDisturb(HWND target);
+    ~DoNotDisturb();
+    State Read() const;
+    void Refresh();
+    void Toggle();
+
+    struct Shared;
+
+private:
+    std::shared_ptr<Shared> shared;
+};
+
+}  // namespace otb

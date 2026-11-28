@@ -4,7 +4,9 @@
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "system/DoNotDisturb.h"
 #include "system/MediaSession.h"
+#include "system/Radios.h"
 #include "system/WifiWatcher.h"
 
 namespace otb {
@@ -87,6 +89,10 @@ private:
     std::unique_ptr<Brightness> brightness;
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<WifiWatcher> wifi;
+    std::unique_ptr<Radios> radios;
+    std::unique_ptr<DoNotDisturb> disturb;
+    Radios::State radio;
+    DoNotDisturb::State quiet;
     MediaSession::State media;
     WifiWatcher::State network;
     int volume = 0, light = -1;

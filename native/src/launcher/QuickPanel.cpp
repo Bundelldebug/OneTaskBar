@@ -13,6 +13,8 @@
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
 #include "system/Brightness.h"
+#include "system/DoNotDisturb.h"
+#include "system/Radios.h"
 #include "system/PowerMode.h"
 #include "shell/Icons.h"
 #include "ui/ArtworkPalette.h"
@@ -145,6 +147,11 @@ void QuickPanel::Load() {
     }
     if (!wifi) wifi.reset(new WifiWatcher(window));
     network = wifi->Read();
+    if (!radios) radios.reset(new Radios(window));
+    radio = radios->Read();
+    if (!disturb) disturb.reset(new DoNotDisturb(window));
+    quiet = disturb->Read();
+    disturb->Refresh();
     // The Samsung settings key shows only when the app is installed (QuickGridState: samsung.Visibility).
     samsungSettings.clear();
     for (const auto& app : LoadCatalog())
@@ -173,7 +180,9 @@ D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D
 bool QuickPanel::On(const std::wstring& key) const {
     if (key == L"mute") return muted;
     if (key == L"efficiency") return powermode::Efficient();
-    if (key == L"wifi") return network.connected;
+    if (key == L"wifi") return radio.known ? radio.wifiOn : network.connected;
+    if (key == L"bluetooth") return radio.known && radio.bluetoothOn;
+    if (key == L"dnd") return quiet.enabled;
     return false;
 }
 
@@ -276,8 +285,11 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int ind
     float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
     bool on = On(slot.key);
     std::wstring title = spec->title, caption;
-    if (slot.key == L"wifi") caption = !network.present ? L"" : network.connected ? network.network : L"연결 안 됨";
-    else if (slot.key == L"bluetooth") caption = L"연결 설정";
+    // QuickGridState: the network's name, else "연결 안 됨" while on and "꺼짐" while off; Bluetooth "연결 안 됨" / "꺼짐"
+    // once its radio is known (the Buds caption is not native yet), else "연결 설정".
+    bool wifiOn = radio.known ? radio.wifiOn : network.present;
+    if (slot.key == L"wifi") caption = network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
+    else if (slot.key == L"bluetooth") caption = !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
     if (!solo) {
         Press(context, kTiles + index, rect, [&] {
             float wordsLeft = rect.left + size + 18, wordsRight = rect.right - 8;
@@ -650,12 +662,13 @@ void QuickPanel::Toggle(const std::wstring& key) {
     } else if (key == L"efficiency") {
         if (!powermode::SetEfficient(!powermode::Efficient())) Log("quick", "power mode did not change");
         Render();
-    } else if (key == L"wifi") {
-        shell::Open(L"ms-settings:network-wifi");
-    } else if (key == L"bluetooth") {
-        shell::Open(L"ms-settings:bluetooth");
+    } else if (key == L"wifi" || key == L"bluetooth") {
+        // C# ToggleRadio: the radio itself; without one (or before the list is read) Windows settings opens.
+        bool isWifi = key == L"wifi";
+        if (radios && radio.known && (isWifi ? radio.wifiPresent : radio.bluetoothPresent)) radios->Toggle(isWifi);
+        else shell::Open(isWifi ? L"ms-settings:network-wifi" : L"ms-settings:bluetooth");
     } else if (key == L"dnd") {
-        shell::Open(L"ms-settings:notifications");
+        if (disturb) disturb->Toggle();
     } else {
         Shortcut(key);
     }
@@ -887,6 +900,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
                 return true;
             }
             SetTimer(surface.Handle(), kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
+            if (disturb) disturb->Refresh();  // C# re-reads it every second while shown
             Render();
             return true;
         }
@@ -916,6 +930,14 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         if (surface.Visible()) {
             Replace();
         }
+        return true;
+    case Radios::kRadioMessage:
+        if (radios) radio = radios->Read();
+        if (surface.Visible()) Render();
+        return true;
+    case DoNotDisturb::kDisturbMessage:
+        if (disturb) quiet = disturb->Read();
+        if (surface.Visible()) Render();
         return true;
     case WifiWatcher::kWifiMessage:
         if (wifi) network = wifi->Read();

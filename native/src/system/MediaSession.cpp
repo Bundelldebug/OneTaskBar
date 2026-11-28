@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "core/Log.h"
+#include "system/WinRt.h"
 
 namespace otb {
 
@@ -18,6 +19,9 @@ namespace otb {
 // never instantiated and turned the calls into jumps to nowhere in optimised builds (2026-11-27). Windows
 // implements these interfaces, so they must have external linkage.
 namespace media {
+
+using winrt::EventToken;
+using winrt::IAsyncOperation;
 
 // Interfaces of Windows.Media.Control and Windows.Storage.Streams that MinGW does not declare. IIDs and slot orders
 // were read from the system winmd with Windows PowerShell 5.1; the parameterized ones (IAsyncOperation<T>,
@@ -31,15 +35,6 @@ const IID IID_PropertiesChangedHandler = {0x0F2CE2B7, 0xAFA7, 0x5ED0, {0x8C, 0xB
 const IID IID_PlaybackChangedHandler = {0x2BDF1426, 0xD41F, 0x5896, {0x89, 0x7F, 0xEF, 0xC0, 0xB0, 0xFA, 0x73, 0x92}};
 // TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs>
 const IID IID_TimelineChangedHandler = {0xE8BF62AF, 0xFAC1, 0x5FFF, {0x90, 0x53, 0x0B, 0xF1, 0x91, 0xAE, 0x77, 0x7E}};
-const IID IID_Agile = {0x94EA2B94, 0xE9CC, 0x49E0, {0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90}};
-
-struct EventToken { INT64 value; };
-
-struct IAsyncOperation : IInspectable {
-    virtual HRESULT STDMETHODCALLTYPE put_Completed(IUnknown* handler) = 0;
-    virtual HRESULT STDMETHODCALLTYPE get_Completed(IUnknown** handler) = 0;
-    virtual HRESULT STDMETHODCALLTYPE GetResults(IInspectable** result) = 0;
-};
 struct IManagerStatics : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE RequestAsync(IAsyncOperation** operation) = 0;
 };
@@ -132,95 +127,7 @@ struct IStreamReference : IInspectable {
 }  // namespace media
 
 using namespace media;
-
-namespace {
-
-std::wstring Text(HSTRING value) {
-    UINT32 length = 0;
-    const wchar_t* raw = WindowsGetStringRawBuffer(value, &length);
-    std::wstring result(raw ? raw : L"", length);
-    WindowsDeleteString(value);
-    return result;
-}
-
-// A WinRT delegate: AsyncOperationCompletedHandler<T> (Invoke(operation, status)) or TypedEventHandler<A,B>
-// (Invoke(sender, args)). Both are IUnknown with one Invoke of two arguments; the IID decides which it is. Agile, as
-// the callbacks come on system threads.
-class Delegate : public IUnknown {
-public:
-    using Fn = std::function<void(IInspectable*, IInspectable*)>;
-    Delegate(const IID& iid, Fn fn) : iid(iid), fn(std::move(fn)) {}
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID wanted, void** result) override {
-        if (wanted == __uuidof(IUnknown) || wanted == iid || wanted == IID_Agile) {
-            *result = this;
-            AddRef();
-            return S_OK;
-        }
-        *result = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&references); }
-    ULONG STDMETHODCALLTYPE Release() override {
-        ULONG left = InterlockedDecrement(&references);
-        if (left == 0) delete this;
-        return left;
-    }
-    // Slot 3. The second argument is an enum (status) for completion handlers; only pointers are read here.
-    virtual HRESULT STDMETHODCALLTYPE Invoke(IInspectable* first, IInspectable* second) {
-        if (fn) fn(first, second);
-        return S_OK;
-    }
-
-private:
-    IID iid;
-    Fn fn;
-    LONG references = 1;
-};
-
-// Completion handler: status arrives as a 32-bit enum in the second argument register.
-class Completion : public IUnknown {
-public:
-    using Fn = std::function<void(IAsyncOperation*, int)>;
-    Completion(const IID& iid, Fn fn) : iid(iid), fn(std::move(fn)) {}
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID wanted, void** result) override {
-        if (wanted == __uuidof(IUnknown) || wanted == iid || wanted == IID_Agile) {
-            *result = this;
-            AddRef();
-            return S_OK;
-        }
-        *result = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&references); }
-    ULONG STDMETHODCALLTYPE Release() override {
-        ULONG left = InterlockedDecrement(&references);
-        if (left == 0) delete this;
-        return left;
-    }
-    virtual HRESULT STDMETHODCALLTYPE Invoke(IAsyncOperation* operation, int status) {
-        if (fn) fn(operation, status);
-        return S_OK;
-    }
-
-private:
-    IID iid;
-    Fn fn;
-    LONG references = 1;
-};
-
-constexpr int kCompleted = 1;
-
-void Await(IAsyncOperation* operation, const IID& handler, std::function<void(IInspectable*)> done) {
-    if (!operation) return;
-    Com<IUnknown> completion(new Completion(handler, [done](IAsyncOperation* op, int status) {
-        Com<IInspectable> result;
-        if (status == kCompleted && op && SUCCEEDED(op->GetResults(result.Put()))) done(result.Get());
-        else done(nullptr);
-    }));
-    operation->put_Completed(completion.Get());
-}
-
-}  // namespace
+using namespace winrt;
 
 struct MediaSession::Shared {
     HWND target;
