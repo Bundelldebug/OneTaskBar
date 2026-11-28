@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
+#include "launcher/DetailPanel.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
@@ -284,6 +285,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<AppDrawer> drawer;
             std::unique_ptr<SearchPanel> search;
             std::unique_ptr<QuickPanel> quick;
+            std::unique_ptr<DetailPanel> detail;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -334,9 +336,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 quick.reset(new QuickPanel());
                 QuickPanel* panel = quick.get();
                 quick->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
-                dock->SetQuickAction([menu, apps, finder, panel] {
-                    if (panel->Visible()) {
+                // ShowDetail: a quick settings page takes the panel's place; its back key brings quick settings again.
+                detail.reset(new DetailPanel());
+                DetailPanel* page = detail.get();
+                detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
+                quick->showDetail = [panel, page](const std::wstring& name) {
+                    panel->HideNow();
+                    page->OpenPage(name);
+                };
+                detail->back = [panel] { panel->Open(); };
+                dock->SetQuickAction([menu, apps, finder, panel, page] {
+                    if (panel->Visible() || page->Visible()) {
                         panel->Close();
+                        page->Close();
                         return;
                     }
                     menu->HideNow();
@@ -348,10 +360,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search, *quick);
+                RunPanelProbe(*start, *drawer, *search, *quick, *detail);
             } else {
                 code = RunMessageLoop();
             }
+            detail.reset();
             quick.reset();
             search.reset();
             drawer.reset();

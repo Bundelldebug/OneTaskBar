@@ -1,0 +1,704 @@
+#include "launcher/DetailPanel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <thread>
+
+#include "core/Log.h"
+#include "search/SearchData.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+#include "ui/PillSlider.h"
+#include "shell/AppWindows.h"
+#include "system/AudioWatcher.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextHeight;
+
+namespace {
+
+constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
+constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76;
+// AudioOutputView colours.
+D2D1_COLOR_F OutputInk() { return D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
+D2D1_COLOR_F OutputMuted() { return D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
+constexpr UINT_PTR kSpinTimer = 91, kReloadTimer = 92, kBlinkTimer = 93;
+
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
+
+// ScanIndicator: "M6,6 A8,8 0 1 1 4,15 M6,2 L6,7 11,7" on a 24 grid, 1.8 round strokes, a turn every 850 ms.
+void DrawScanIndicator(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float size, float angle) {
+    auto* factory = Graphics::Instance().D2DFactory();
+    Com<ID2D1PathGeometry> path;
+    Com<ID2D1GeometrySink> sink;
+    if (FAILED(factory->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return;
+    sink->BeginFigure(D2D1::Point2F(6, 6), D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(4, 15), D2D1::SizeF(8, 8), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->BeginFigure(D2D1::Point2F(6, 2), D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddLine(D2D1::Point2F(6, 7));
+    sink->AddLine(D2D1::Point2F(11, 7));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    D2D1_STROKE_STYLE_PROPERTIES style = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+    Com<ID2D1StrokeStyle> stroke;
+    factory->CreateStrokeStyle(style, nullptr, 0, stroke.Put());
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(ControlWhite(), brush.Put());
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    float scale = size / 24;
+    context->SetTransform(D2D1::Matrix3x2F::Translation(-12, -12) * D2D1::Matrix3x2F::Rotation(angle) * D2D1::Matrix3x2F::Scale(scale, scale) *
+                          D2D1::Matrix3x2F::Translation(centre.x, centre.y) * before);
+    context->DrawGeometry(path.Get(), brush.Get(), 1.8f, stroke.Get());
+    context->SetTransform(before);
+}
+
+}  // namespace
+
+struct DetailPanel::Scan {
+    std::atomic<bool> cancel{false};
+    WifiSnapshot result;
+};
+
+DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · Native detail", kRadius, Style::Appear) {
+    password.masked = true;
+    password.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    password.changed = [this] {
+        if (surface.Visible()) Render();
+    };
+}
+
+DetailPanel::~DetailPanel() {
+    if (scan) scan->cancel = true;
+}
+
+void DetailPanel::OpenPage(const std::wstring& name) {
+    page = name;
+    if (Visible()) HideNow();
+    Open();
+}
+
+std::wstring DetailPanel::Title() const {
+    // DetailWindow.PageName.
+    if (page == L"wifi") return L"Wi-Fi";
+    if (page == L"bluetooth") return L"블루투스";
+    if (page == L"sound") return L"소리 및 출력";
+    if (page == L"power") return L"배터리 및 전원";
+    if (page == L"focus") return L"집중 타이머";
+    return L"디스플레이";
+}
+
+void DetailPanel::Load() {
+    scroll = 0;
+    asking = -1;
+    password.Clear();
+    status.clear();
+    networks.clear();
+    HWND window = surface.Handle();
+    if (!radios) radios.reset(new Radios(window));
+    radio = radios->Read();
+    hotspot = false;
+    if (page == L"wifi")
+        for (const auto& app : LoadCatalog())
+            if (app.appId.rfind(L"Microsoft.YourPhone_", 0) == 0) hotspot = true;
+    // Opening a wireless page scans (DetailWindow.IsVisibleChanged -> Reload).
+    if (Wireless()) Rescan();
+    if (page == L"sound") {
+        if (!audio) audio.reset(new AudioWatcher(window));
+        audio->Read(volume, muted);
+        if (!session) session.reset(new MediaSession(window));
+        media = session->Read();
+        switching = false;
+        LoadOutputs();
+    }
+}
+
+D2D1_SIZE_F DetailPanel::Preferred() {
+    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
+    return D2D1::SizeF(kWidth, std::min(kHeight, std::max(320.f, sh - 100)));
+}
+
+D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
+    // DockGeometry.Popup, as quick settings.
+    float x = sw - w - 12, y = sh - h - 76;
+    return D2D1::Point2F(std::max(12.f, std::min(sw - w - 12, x)), std::max(12.f, std::min(sh - h - 12, y)));
+}
+
+void DetailPanel::Rescan() {
+    // DetailWindow.ReloadWireless: one scan at a time, the older one cancelled; the rows stay until the new list comes.
+    if (page != L"wifi") return;
+    if (scan) scan->cancel = true;
+    auto current = std::make_shared<Scan>();
+    scan = current;
+    scanning = true;
+    spinStart = GetTickCount64();
+    status = L"Wi-Fi 네트워크를 다시 검색하는 중…";
+    HWND window = surface.Handle();
+    SetTimer(window, kSpinTimer, 16, nullptr);
+    std::thread([current, window] {
+        current->result = ScanWifi(current->cancel);
+        PostMessageW(window, kScanMessage, 0, reinterpret_cast<LPARAM>(current.get()));
+    }).detach();
+}
+
+void DetailPanel::Select(int index) {
+    // DetailWindow.SelectNetwork: a connected, open or saved network goes at once; a new secured one asks its password.
+    if (index < 0 || index >= int(networks.size())) return;
+    const auto& network = networks[index];
+    if (network.connected || !network.secure || !network.profile.empty()) {
+        Connect(index, L"");
+        return;
+    }
+    asking = index;
+    password.Clear();
+    password.Focus(surface.Handle(), true);
+    SetTimer(surface.Handle(), kBlinkTimer, TextField::BlinkMilliseconds(), nullptr);
+    ResetPresses();
+    Render();
+}
+
+void DetailPanel::Connect(int index, const std::wstring& key) {
+    if (index < 0 || index >= int(networks.size())) return;
+    WifiNetwork network = networks[index];
+    status = network.connected ? L"연결 해제 중…" : L"연결 중…";
+    asking = -1;
+    password.Focus(surface.Handle(), false);
+    password.Clear();
+    KillTimer(surface.Handle(), kBlinkTimer);
+    ResetPresses();
+    Render();
+    HWND window = surface.Handle();
+    std::wstring secret = key;
+    std::thread([network, secret, window]() mutable {
+        auto* error = new std::wstring(ConnectWifi(network, secret));
+        SecureZeroMemory(secret.data(), secret.size() * sizeof(wchar_t));
+        if (!PostMessageW(window, kConnectMessage, 0, reinterpret_cast<LPARAM>(error))) delete error;
+    }).detach();
+}
+
+void DetailPanel::ToggleRadio() {
+    bool isWifi = page == L"wifi";
+    if (!radios || !radio.known || !(isWifi ? radio.wifiPresent : radio.bluetoothPresent)) {
+        status = L"Windows가 무선 장치 제어를 허용하지 않았습니다.";
+        Render();
+        return;
+    }
+    radios->Toggle(isWifi);
+}
+
+std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
+    // The rows with their margins, as the C# StackPanel lays them out.
+    std::vector<Line> lines;
+    float actionHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 24;
+    auto add = [&](Row kind, const std::wstring& text, int index, float height, float before, float after) {
+        Line line;
+        line.kind = kind;
+        line.text = text;
+        line.index = index;
+        line.height = height;
+        line.before = before;
+        line.after = after;
+        lines.push_back(line);
+    };
+    if (page == L"wifi") {
+        float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        if (hotspot) add(Row::Hotspot, L"인스턴트 핫스팟", -1, std::max(28.f, nameHeight + detailHeight) + 24, 4, 7);
+        bool on = radio.known ? radio.wifiOn : true;
+        add(Row::Action, on ? L"Wi-Fi 끄기" : L"Wi-Fi 켜기", -1, actionHeight, 5, 5);
+        for (size_t i = 0; i < networks.size(); ++i) {
+            if (int(i) == asking) {
+                // The password card under the radio key (body.Insert(1)): the name, a 15 pt box (padding 8, 10 apart),
+                // and "연결".
+                float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
+                Line card;
+                card.kind = Row::Password;
+                card.text = networks[i].name + L" 비밀번호";
+                card.index = int(i);
+                card.height = 26 + labelHeight + 20 + boxHeight + actionHeight;
+                card.before = card.after = 5;
+                lines.insert(lines.begin() + (hotspot ? 2 : 1), card);
+            }
+        }
+        for (size_t i = 0; i < networks.size(); ++i) add(Row::Network, networks[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+    } else if (page == L"sound") {
+        // AudioOutputView: what plays (34 cover or the volume glyph, title and artist, play key; 4 in, 18 under it),
+        // then the outputs with the current one first on its own #303236 card (82 high: name, then the volume bar
+        // and mute key), the others as rows of at least 56 with a separator; then "앱별 음량  ›".
+        float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), artistHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        if (media.active) add(Row::Media, media.title.empty() ? L"미디어" : media.title, -1, std::max(34.f, titleHeight + artistHeight), 0, 18);
+        std::vector<int> order;
+        for (size_t i = 0; i < outputs.size(); ++i)
+            if (outputs[i].current) order.push_back(int(i));
+        for (size_t i = 0; i < outputs.size(); ++i)
+            if (!outputs[i].current) order.push_back(int(i));
+        for (int i : order) {
+            float label = std::min(38.f, TextHeight(outputs[i].name, 13, outputs[i].current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, inner - 5 - 42 - 12, 38));
+            float height = outputs[i].current ? std::max(82.f, 9 + label + 9 + 22 + 1 + 9) : std::max(56.f, label + 18);
+            add(Row::Output, outputs[i].name, i, height, 2, outputs[i].current ? 2 : 2.7f);
+        }
+        if (outputs.empty()) add(Row::Text, L"사용 가능한 출력 장치가 없습니다", -1, TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 0);
+        add(Row::Action, L"앱별 음량  ›", kAppVolumes, actionHeight, 5, 5);
+    } else {
+        add(Row::Text, L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", -1, TextHeight(L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + 20, 0, 0);
+    }
+    float y = 0;
+    for (auto& line : lines) {
+        y += line.before;
+        line.top = y;
+        y += line.height + line.after;
+    }
+    return lines;
+}
+
+void DetailPanel::Content(ID2D1DeviceContext* context) {
+    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    float left = kMargin, right = width - kMargin, inner = right - left;
+    if (page == L"sound") DrawWash(context);
+    // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
+    float headerTop = kMargin, cy = headerTop + kHeader / 2;
+    D2D1_RECT_F backKey = D2D1::RectF(left, cy - 17, left + 34, cy + 17);
+    Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, cy), 18); });
+    Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
+    D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, cy - 17, right, cy + 17);
+    float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
+    Press(context, kRescan, rescanKey, [&] { DrawScanIndicator(context, D2D1::Point2F(right - 17, cy), 20, angle); });
+
+    // The status line at the bottom (12, muted, wrapped; 10 above it, 5 in from the sides).
+    float statusHeight = status.empty() ? 0 : TextHeight(status, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120);
+    float statusTop = height - kMargin - statusHeight;
+    if (!status.empty()) Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true);
+
+    float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
+    auto lines = Lines(inner);
+    listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
+    viewHeight = listBottom - listTop;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
+    context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    for (const auto& line : lines) {
+        float top = listTop + line.top - scroll;
+        D2D1_RECT_F box = D2D1::RectF(left, top, right, top + line.height);
+        if (box.bottom < listTop || box.top > listBottom) continue;
+        switch (line.kind) {
+        case Row::Action:
+            // Paint.Action: a pill card (Glass95 card and rim), 13 pt words 13 in.
+            Press(context, line.index >= 0 ? line.index : kRadio, box, [&] {
+                material::Card(context, box, line.height / 2);
+                Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom), ink, false);
+            });
+            break;
+        case Row::Media: {
+            D2D1_RECT_F inside = D2D1::RectF(box.left + 4, box.top, box.right - 4, box.bottom);
+            float mid = (inside.top + inside.bottom) / 2;
+            if (coverBitmap) {
+                draw::Cover(context, coverBitmap.Get(), D2D1::RectF(inside.left, mid - 17, inside.left + 34, mid + 17), 9);
+            } else {
+                glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(inside.left + 17, mid), 25);
+            }
+            D2D1_RECT_F words = D2D1::RectF(inside.left + 43, inside.top, inside.right - 38, inside.bottom);
+            Press(context, kMediaApp, words, [&] {
+                float titleHeight = TextHeight(line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+                float artistHeight = media.artist.empty() ? 0 : TextHeight(media.artist, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float top = mid - (titleHeight + artistHeight) / 2;
+                Label(context, line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(words.left, top, words.right, top + titleHeight), OutputInk(), false, true);
+                if (!media.artist.empty())
+                    Label(context, media.artist, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(words.left, top + titleHeight, words.right, top + titleHeight + artistHeight),
+                          OutputMuted(), false, true);
+            });
+            D2D1_RECT_F play = D2D1::RectF(inside.right - 36, mid - 17, inside.right - 2, mid + 17);
+            Press(context, kMediaPlay, play, [&] { glyphs::Draw(context, media.playing ? "pause" : "play", OutputInk(), D2D1::Point2F(play.left + 17, mid), 19); });
+            break;
+        }
+        case Row::Output: {
+            const auto& output = outputs[line.index];
+            bool current = output.current;
+            // OutputIcons.Kind: earbuds and headphones get the headphones glyph, displays the computer, others volume.
+            std::wstring lower = output.name;
+            for (auto& c : lower) c = towlower(c);
+            auto has = [&](const wchar_t* word) { return lower.find(word) != std::wstring::npos; };
+            const char* kind = has(L"buds") || has(L"airpods") || has(L"earphone") || has(L"이어") || has(L"버즈") || has(L"headphone") || has(L"headset") ||
+                                       has(L"헤드")
+                                   ? "headphones"
+                                   : "volume";
+            auto weight = current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+            float textLeft = box.left + 5 + 42, textRight = box.right - 12;
+            float label = std::min(38.f, TextHeight(output.name, 13, weight, textRight - textLeft, 38));
+            if (current) {
+                Com<ID2D1SolidColorBrush> card;
+                context->CreateSolidColorBrush(Argb(255, 0x30, 0x32, 0x36), card.Put());
+                context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
+                float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
+                glyphs::Draw(context, kind, OutputInk(), D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2), 23);
+                Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputInk(), true, true);
+                volumeRect = D2D1::RectF(textLeft, top + label + 9, textRight - 34, top + label + 9 + 22);
+                Spot(kVolume, volumeRect);
+                DrawGlassSlider(context, volumeRect, muted ? 0 : volume, nullptr);
+                D2D1_RECT_F mute = D2D1::RectF(box.right - 2 - 30, box.bottom - 7 - 30, box.right - 2, box.bottom - 7);
+                Press(context, kMute, mute, [&] { glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), D2D1::Point2F(mute.left + 15, mute.top + 15), 17); });
+            } else {
+                Press(context, kOutputs + line.index, box, [&] {
+                    glyphs::Draw(context, kind, OutputMuted(), D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2), 23);
+                    float top = (box.top + box.bottom - label) / 2;
+                    Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
+                });
+                Com<ID2D1SolidColorBrush> line;
+                context->CreateSolidColorBrush(Argb(255, 0x38, 0x3B, 0x40), line.Put());
+                context->FillRectangle(D2D1::RectF(box.left + 47, box.bottom + 2, box.right - 8, box.bottom + 2.7f), line.Get());
+            }
+            break;
+        }
+        case Row::Text:
+            Label(context, line.text, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top + 10, box.right - 5, box.bottom - 10), soft, true, true);
+            break;
+        case Row::Hotspot:
+            // RadioAction's Instant Hotspot row: the phone glyph (28) in a 42 column, the name (14) and "Windows에서 기기
+            // 선택 · 연결" (11).
+            Press(context, kHotspot, box, [&] {
+                material::Film(context, box, 18);
+                float mid = (box.top + box.bottom) / 2;
+                glyphs::Draw(context, "phone", ink, D2D1::Point2F(box.left + 13 + 14, mid), 28);
+                float nameHeight = TextHeight(line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float wordsTop = mid - (nameHeight + detailHeight) / 2;
+                Label(context, line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 55, wordsTop, box.right - 13, wordsTop + nameHeight), ink, false, true);
+                Label(context, L"Windows에서 기기 선택 · 연결", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
+            });
+            break;
+        case Row::Network: {
+            // WifiNetworkView: a 39 badge (white while connected) with the Wi-Fi glyph (29, generation and signal) in a 49
+            // column, padding 12 10 14 10; the name (14, semibold when connected) over "연결됨 · Wi-Fi 6 · 보안" (11).
+            const auto& network = networks[line.index];
+            Press(context, kRows + line.index, box, [&] {
+                material::Film(context, box, 18);
+                float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
+                if (network.connected) {
+                    Com<ID2D1SolidColorBrush> white;
+                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
+                }
+                WifiMark mark;
+                mark.bars = network.signal >= 75 ? 3 : network.signal >= 40 ? 2 : network.signal > 0 ? 1 : 0;
+                mark.generation = network.generation;
+                glyphs::Draw(context, "wifi", network.connected ? OnLight() : ink, D2D1::Point2F(bx, mid), 29, &mark);
+                std::wstring state = std::wstring(network.connected ? L"연결됨 · " : L"") +
+                                     (network.generation >= 4 ? L"Wi-Fi " + std::to_wstring(network.generation) : L"Wi-Fi") + L" · " +
+                                     (network.secure ? L"보안" : L"공개");
+                auto weight = network.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+                float nameHeight = TextHeight(network.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
+                Label(context, network.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
+                Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
+            });
+            break;
+        }
+        case Row::Password: {
+            // DetailWindow.Card (radius 22, padding 13) with the name, the password box and "연결".
+            material::Film(context, box, 22);
+            float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+            float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
+            float x0 = box.left + 13, x1 = box.right - 13, y = box.top + 13;
+            Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x0, y, x1, y + labelHeight), ink, false, true);
+            y += labelHeight + 10;
+            // The WPF PasswordBox: white with a grey border, dark text.
+            D2D1_RECT_F field = D2D1::RectF(x0, y, x1, y + boxHeight);
+            Spot(kPasswordBox, field);
+            Com<ID2D1SolidColorBrush> brush;
+            context->CreateSolidColorBrush(Argb(255, 255, 255, 255), brush.Put());
+            context->FillRectangle(field, brush.Get());
+            brush->SetColor(password.Focused() ? Argb(255, 0x00, 0x78, 0xD4) : Argb(255, 0xAB, 0xAD, 0xB3));
+            context->DrawRectangle(draw::Inset(field, .5f, .5f), brush.Get(), 1);
+            password.Draw(context, D2D1::RectF(field.left + 9, field.top + 1, field.right - 9, field.bottom - 1), 15, Argb(255, 0, 0, 0), L"", Argb(255, 120, 120, 120));
+            y += boxHeight + 10;
+            float actionHeight = box.bottom - 13 - y;
+            D2D1_RECT_F connect = D2D1::RectF(x0, y, x1, box.bottom - 13);
+            Press(context, kPasswordConnect, connect, [&] {
+                material::Card(context, connect, actionHeight / 2);
+                Label(context, L"연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, connect, ink, false);
+            });
+            break;
+        }
+        }
+    }
+    context->PopAxisAlignedClip();
+}
+
+void DetailPanel::LoadOutputs() {
+    outputs = AudioOutputs();
+    ResetPresses();
+}
+
+void DetailPanel::ChooseOutput(int index) {
+    // AudioOutputView: one switch at a time, with "출력 장치를 전환하는 중…" until Windows has taken it.
+    if (switching || index < 0 || index >= int(outputs.size())) return;
+    switching = true;
+    status = L"출력 장치를 전환하는 중…";
+    Render();
+    std::wstring id = outputs[index].id;
+    HWND window = surface.Handle();
+    std::thread([id, window] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        bool done = SetAudioOutput(id);
+        CoUninitialize();
+        PostMessageW(window, kOutputMessage, done ? 1 : 0, 0);
+    }).detach();
+}
+
+void DetailPanel::VolumeAt(float x) {
+    float w = volumeRect.right - volumeRect.left;
+    if (w <= 0 || !audio) return;
+    volume = int(std::lround(std::clamp((x - volumeRect.left) / w, 0.f, 1.f) * 100));
+    audio->SetVolume(volume);
+    if (muted && volume > 0) audio->SetMuted(false);
+    Render();
+}
+
+void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
+    // The sound page's top: ArtworkPalette.OutputSurface (the cover blurred, radius 16 on 96 px) at .45, 260 high,
+    // fading from 170/255 to nothing downwards, inside the panel's corners.
+    if (coverSource.Get() != media.cover.Get() || coverContext != context) {
+        coverSource = media.cover;
+        coverContext = context;
+        coverBitmap.Reset();
+        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
+    }
+    if (!media.active || !coverBitmap) return;
+    static const CLSID kGaussianBlur = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
+    Com<ID2D1Effect> blur;
+    if (FAILED(context->CreateEffect(kGaussianBlur, blur.Put()))) return;
+    D2D1_SIZE_F size = coverBitmap->GetSize();
+    float deviation = 16.f / 3 * std::max(size.width, size.height) / 96;
+    blur->SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, reinterpret_cast<const BYTE*>(&deviation), sizeof(deviation));
+    UINT32 hard = 1;  // D2D1_BORDER_MODE_HARD: the edges stay opaque
+    blur->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
+    blur->SetInput(0, coverBitmap.Get());
+    D2D1_RECT_F area = D2D1::RectF(0, 0, width, std::min(height, 260.f));
+    Com<ID2D1RoundedRectangleGeometry> corners;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(0, 0, width, height), kRadius, kRadius), corners.Put());
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(170, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1LinearGradientBrush> fade;
+    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, area.bottom)), collection.Get(), fade.Put());
+    context->PushLayer(D2D1::LayerParameters1(area, corners.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f, fade.Get()), nullptr);
+    float scale = std::max(area.right / size.width, area.bottom / size.height);
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) *
+                          D2D1::Matrix3x2F::Translation((area.right - size.width * scale) / 2, (area.bottom - size.height * scale) / 2) * before);
+    context->DrawImage(blur.Get(), D2D1_INTERPOLATION_MODE_LINEAR);
+    context->SetTransform(before);
+    context->PopLayer();
+}
+
+bool DetailPanel::Pointer(UINT message, float x, float y) {
+    if (message == WM_LBUTTONDOWN) {
+        if (page == L"sound" && x >= volumeRect.left && x < volumeRect.right && y >= volumeRect.top && y < volumeRect.bottom) {
+            dragging = true;
+            SetCapture(surface.Handle());
+            VolumeAt(x);
+            return true;
+        }
+        return false;
+    }
+    if (!dragging) return false;
+    if (message == WM_MOUSEMOVE) {
+        VolumeAt(x);
+        return true;
+    }
+    if (message == WM_LBUTTONUP) {
+        VolumeAt(x);
+        dragging = false;
+        if (GetCapture() == surface.Handle()) ReleaseCapture();
+        return true;
+    }
+    return false;
+}
+
+void DetailPanel::Pressed(int id) {
+    if (id >= kOutputs) {
+        ChooseOutput(id - kOutputs);
+        return;
+    }
+    if (id >= kRows) {
+        Select(id - kRows);
+        return;
+    }
+    switch (id) {
+    case kBack:
+        HideNow();
+        if (back) back();
+        break;
+    case kRescan:
+        if (page == L"sound") LoadOutputs();
+        else Rescan();
+        Render();
+        break;
+    case kRadio:
+        ToggleRadio();
+        break;
+    case kHotspot:
+        Close();
+        shell::Open(L"ms-availablenetworks:");
+        break;
+    case kPasswordBox:
+        password.Focus(surface.Handle(), true);
+        Render();
+        break;
+    case kMediaPlay:
+        if (session) session->PlayPause();
+        break;
+    case kMediaApp:
+        if (!media.appId.empty()) {
+            Close();
+            LaunchApp(media.appId, L"");
+        }
+        break;
+    case kMute:
+        if (audio) audio->SetMuted(!muted);
+        break;
+    case kAppVolumes:
+        // The per-app volume page is not native yet; Windows' own volume mixer stands in.
+        Close();
+        shell::Open(L"ms-settings:apps-volume");
+        break;
+    case kPasswordConnect:
+        Connect(asking, password.Committed());
+        break;
+    default:
+        break;
+    }
+}
+
+bool DetailPanel::Back() {
+    // Escape closes the password card first.
+    if (asking >= 0) {
+        asking = -1;
+        password.Focus(surface.Handle(), false);
+        password.Clear();
+        ResetPresses();
+        Render();
+        return true;
+    }
+    return false;
+}
+
+void DetailPanel::Wheel(int delta) {
+    scroll = std::clamp(scroll - delta / 120.f * 48, 0.f, std::max(0.f, listHeight - viewHeight));
+    Render();
+}
+
+bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    switch (message) {
+    case WM_SHOWWINDOW:
+        if (!w && scan) {
+            // DetailWindow: hiding the page stops its scan.
+            scan->cancel = true;
+            scanning = false;
+            KillTimer(surface.Handle(), kSpinTimer);
+        }
+        return false;
+    case WM_TIMER:
+        if (w == kSpinTimer) {
+            if (!scanning || !surface.Visible()) KillTimer(surface.Handle(), kSpinTimer);
+            else Render();
+            return true;
+        }
+        if (w == kReloadTimer) {
+            KillTimer(surface.Handle(), kReloadTimer);
+            if (surface.Visible()) Rescan();
+            return true;
+        }
+        if (w == kBlinkTimer) {
+            if (!password.Focused() || !surface.Visible()) KillTimer(surface.Handle(), kBlinkTimer);
+            else Render();
+            return true;
+        }
+        return false;
+    case kScanMessage: {
+        if (!scan || reinterpret_cast<Scan*>(l) != scan.get()) return true;  // an older scan
+        auto done = scan;
+        scan.reset();
+        scanning = false;
+        KillTimer(surface.Handle(), kSpinTimer);
+        if (done->cancel) return true;
+        networks = std::move(done->result.networks);
+        if (asking >= int(networks.size())) asking = -1;
+        status = !done->result.notice.empty() ? done->result.notice
+                 : networks.empty()           ? L"사용 가능한 네트워크가 없습니다. Wi-Fi 상태를 확인해 주세요."
+                                              : L"저장된 네트워크는 바로 연결합니다. 새 네트워크는 비밀번호를 입력해 연결할 수 있습니다.";
+        ResetPresses();
+        Render();
+        return true;
+    }
+    case kConnectMessage: {
+        std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(l));
+        if (error && !error->empty()) {
+            status = *error;
+            Render();
+            return true;
+        }
+        // DetailWindow.Connect: the list comes again 1.5 s later.
+        SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
+        return true;
+    }
+    case kOutputMessage:
+        switching = false;
+        status = w ? L"" : L"출력 장치를 바꾸지 못했습니다.";
+        if (audio) audio->Rebind();
+        if (audio) audio->Read(volume, muted);
+        LoadOutputs();
+        if (surface.Visible()) Render();
+        return true;
+    case AudioWatcher::kVolumeMessage:
+        if (!dragging) {
+            volume = int(w);
+            muted = l != 0;
+        }
+        if (surface.Visible() && !dragging) Render();
+        return true;
+    case AudioWatcher::kDeviceMessage:
+        if (audio) audio->Rebind();
+        if (page == L"sound" && surface.Visible() && !switching) {
+            LoadOutputs();
+            Render();
+        }
+        return true;
+    case MediaSession::kMediaMessage:
+        if (session) media = session->Read();
+        if (surface.Visible() && page == L"sound") {
+            ResetPresses();
+            Render();
+        }
+        return true;
+    case Radios::kRadioMessage:
+        if (radios) radio = radios->Read();
+        if (surface.Visible()) {
+            Render();
+            if (page == L"wifi" && radio.wifiOn) SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
+        }
+        return true;
+    case WM_KEYDOWN:
+        if (asking >= 0 && password.Focused() && w == VK_RETURN && !password.Composing()) {
+            Connect(asking, password.Committed());
+            return true;
+        }
+        [[fallthrough]];
+    default:
+        if (asking >= 0 && password.Focused()) return password.Message(surface.Handle(), message, w, l, result);
+        return false;
+    }
+}
+
+}  // namespace otb

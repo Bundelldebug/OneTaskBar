@@ -1,0 +1,93 @@
+#pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "launcher/LauncherPanel.h"
+#include "system/AudioOutputs.h"
+#include "system/MediaSession.h"
+#include "system/Radios.h"
+#include "system/WifiScan.h"
+#include "ui/TextField.h"
+
+namespace otb {
+
+// The quick settings pages (C# DetailWindow, UI 9.5 non-Dex): a 380 x 540 glass panel where quick settings was, with
+// a back key, the page's name (21 semibold) and the re-scan key over a scrolled list, and a status line under it.
+// Wi-Fi: Instant Hotspot (with Phone Link), "Wi-Fi 끄기 / 켜기", the scanned networks (connect, disconnect, or a
+// password card for a new secured one).
+class AudioWatcher;
+
+class DetailPanel : public LauncherPanel {
+public:
+    DetailPanel();
+    ~DetailPanel() override;
+    void OpenPage(const std::wstring& page);
+    // The back key: quick settings comes back.
+    std::function<void()> back;
+
+private:
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kRows = 100, kOutputs = 300 };
+    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output };
+    struct Line {
+        Row kind;
+        std::wstring text;
+        int index = -1;  // the network
+        float top = 0, height = 0, before = 0, after = 0;
+    };
+
+    void Load() override;
+    D2D1_SIZE_F Preferred() override;
+    D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
+    void Content(ID2D1DeviceContext* context) override;
+    void Pressed(int id) override;
+    bool Plain(int id) const override { return id == kPasswordBox || id == kVolume; }
+    bool Pointer(UINT message, float x, float y) override;
+    bool Back() override;
+    void Wheel(int delta) override;
+    bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+
+    std::wstring Title() const;
+    std::vector<Line> Lines(float inner) const;
+    void Rescan();
+    void Select(int index);
+    void Connect(int index, const std::wstring& password);
+    void ToggleRadio();
+    void LoadOutputs();
+    void ChooseOutput(int index);
+    void DrawWash(ID2D1DeviceContext* context);
+    void VolumeAt(float x);
+    bool Wireless() const { return page == L"wifi" || page == L"bluetooth"; }
+
+    std::wstring page;
+    std::wstring status;
+    std::unique_ptr<Radios> radios;
+    Radios::State radio;
+    bool hotspot = false;  // Phone Link is installed
+
+    // Scans run on a worker; a newer scan or hiding the panel cancels the older one.
+    struct Scan;
+    std::shared_ptr<Scan> scan;
+    bool scanning = false;
+    ULONGLONG spinStart = 0;
+    std::vector<WifiNetwork> networks;
+    int asking = -1;  // the network whose password card is open
+    TextField password{64};
+    float scroll = 0, listHeight = 0, viewHeight = 0;
+    // The sound page: the outputs, the current one's volume, what plays (and its cover, blurred behind the top).
+    std::vector<OutputDevice> outputs;
+    bool switching = false, dragging = false;
+    std::unique_ptr<AudioWatcher> audio;
+    std::unique_ptr<MediaSession> session;
+    MediaSession::State media;
+    int volume = 0;
+    bool muted = false;
+    D2D1_RECT_F volumeRect{};
+    Com<ID2D1Bitmap> coverBitmap;
+    Com<IWICBitmapSource> coverSource;
+    ID2D1DeviceContext* coverContext = nullptr;
+};
+
+}  // namespace otb

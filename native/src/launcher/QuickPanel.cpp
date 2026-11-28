@@ -22,6 +22,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/PillSlider.h"
 
 namespace otb {
 
@@ -352,53 +353,12 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
 }
 
 void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& rect) {
-    // PillSlider.DrawGlass (LinearFill): the card film capsule, white fill from the left to the value, the soft glass
-    // optics, the icon at the left end (44 % of the height) in Text over the track and #35413B over the fill.
     bool isVolume = key == L"volume";
     int value = isVolume ? (muted ? 0 : volume) : std::max(0, light);
     sliderRects[isVolume ? 1 : 0] = rect;
     Spot(isVolume ? kVolume : kBrightness, rect);
-    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
-    material::Film(context, rect, radius);
-    Com<ID2D1RoundedRectangleGeometry> track;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, radius, radius), track.Put());
-    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), track.Get()), nullptr);
-    float fillWidth = w * std::clamp(value, 0, 100) / 100.f;
-    D2D1_RECT_F filled = D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
-    float fillRadius = std::min(fillWidth, h) / 2;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(ControlWhite(), brush.Put());
-    if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
-    // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
-    D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
-    D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
-    Com<ID2D1GradientStopCollection> depthCollection;
-    Com<ID2D1LinearGradientBrush> depth;
-    context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
-    if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
-    if (depth) context->FillRectangle(box, depth.Get());
-    D2D1_GRADIENT_STOP rimStops[] = {{0.f, Argb(180, 255, 255, 255)}, {.18f, Argb(92, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(58, 84, 108, 142)}};
-    Com<ID2D1GradientStopCollection> rimCollection;
-    Com<ID2D1LinearGradientBrush> rim;
-    context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
-    float bw = box.right - box.left, bh = box.bottom - box.top;
-    if (rimCollection)
-        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom)),
-                                           rimCollection.Get(), rim.Put());
-    float r = std::min(bw, bh) / 2;
-    if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, r, r), rim.Get(), .65f);
-    std::string glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-    D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
-    float icon = h * .44f + 2;
-    glyphs::Draw(context, glyph, material::Text(), centre, icon);
-    if (fillWidth > 0) {
-        Com<ID2D1RoundedRectangleGeometry> clip;
-        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
-        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-        glyphs::Draw(context, glyph, Argb(0xFF, 0x35, 0x41, 0x3B), centre, icon);
-        context->PopLayer();
-    }
-    context->PopLayer();
+    const char* glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
+    DrawGlassSlider(context, rect, value, glyph);
 }
 
 static std::wstring Clock(double seconds) {
@@ -677,6 +637,11 @@ void QuickPanel::Toggle(const std::wstring& key) {
 void QuickPanel::Shortcut(const std::wstring& key) {
     // QuickActionCatalog.Invoke for the shortcuts; the panels the C# app opens for some of them are not native yet,
     // so those open the matching Windows page.
+    // The pages that are native already open in place of the panel (Shell.ShowDetail).
+    if (key == L"wifi" && showDetail) {
+        showDetail(key);
+        return;
+    }
     std::wstring target;
     if (key == L"windows") target = L"ms-settings:";
     else if (key == L"capture") target = L"ms-screenclip:";
@@ -813,6 +778,10 @@ void QuickPanel::Pressed(int id) {
         if (session) session->PlayPause();
         break;
     case kMediaOutput:
+        if (showDetail) {
+            showDetail(L"sound");
+            break;
+        }
         Close();
         shell::Open(L"ms-settings:sound");
         break;
@@ -853,6 +822,11 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
             const auto& r = sliderRects[i];
             if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && r.right > r.left) {
                 if (i == 0 && light < 0) return true;  // no software brightness on this display
+                // PillSlider.WithOutputAction: the volume bar's icon end (a square of its height) opens the sound page.
+                if (i == 1 && showDetail && x < r.left + (r.bottom - r.top)) {
+                    showDetail(L"sound");
+                    return true;
+                }
                 dragging = i;
                 SetCapture(surface.Handle());
                 SliderAt(i, x);

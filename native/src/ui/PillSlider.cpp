@@ -1,0 +1,63 @@
+#include "ui/PillSlider.h"
+
+#include <algorithm>
+#include <string>
+
+#include "core/Com.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+
+namespace otb {
+
+namespace {
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+}  // namespace
+
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
+    material::Film(context, rect, radius);
+    Com<ID2D1RoundedRectangleGeometry> track;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, radius, radius), track.Put());
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), track.Get()), nullptr);
+    float fillWidth = w * std::clamp(value, 0, 100) / 100.f;
+    D2D1_RECT_F filled = D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
+    float fillRadius = std::min(fillWidth, h) / 2;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(ControlWhite(), brush.Put());
+    if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
+    // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
+    D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
+    D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
+    Com<ID2D1GradientStopCollection> depthCollection;
+    Com<ID2D1LinearGradientBrush> depth;
+    context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
+    if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
+    if (depth) context->FillRectangle(box, depth.Get());
+    D2D1_GRADIENT_STOP rimStops[] = {{0.f, Argb(180, 255, 255, 255)}, {.18f, Argb(92, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(58, 84, 108, 142)}};
+    Com<ID2D1GradientStopCollection> rimCollection;
+    Com<ID2D1LinearGradientBrush> rim;
+    context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
+    float bw = box.right - box.left, bh = box.bottom - box.top;
+    if (rimCollection)
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom)),
+                                           rimCollection.Get(), rim.Put());
+    float r = std::min(bw, bh) / 2;
+    if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, r, r), rim.Get(), .65f);
+    if (glyph) {
+        D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
+        float icon = h * .44f + 2;
+        glyphs::Draw(context, glyph, material::Text(), centre, icon);
+        if (fillWidth > 0) {
+            Com<ID2D1RoundedRectangleGeometry> clip;
+            Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
+            glyphs::Draw(context, glyph, Argb(0xFF, 0x35, 0x41, 0x3B), centre, icon);
+            context->PopLayer();
+        }
+    }
+    context->PopLayer();
+}
+
+}  // namespace otb

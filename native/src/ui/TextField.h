@@ -20,6 +20,8 @@ public:
     std::function<void()> changed;
     // Called when the caret should be redrawn (blink, move).
     std::function<void()> redraw;
+    // Shows bullets instead of the text and refuses to copy it (the C# PasswordBox).
+    bool masked = false;
 
     bool Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result);
     // Draws the text (or the placeholder when empty) in `box`, with the caret when focused. `origin` is where `box`

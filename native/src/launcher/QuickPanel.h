@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@ public:
     // --panel-probe: shows the C# media9 check's sample track (a pink cover, 1:43 of 3:34, playing) instead of the
     // system's session until the app ends.
     void ProbeMedia();
+    // ShowDetail: the owner swaps quick settings for one of its pages ("wifi", ...).
+    std::function<void(const std::wstring&)> showDetail;
 
 private:
     struct Slot {

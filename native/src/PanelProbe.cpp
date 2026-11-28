@@ -51,7 +51,7 @@ bool SaveScreen(const std::wstring& path) {
 
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick) {
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     Pump(4000);  // the icon prefetch finishes first
@@ -83,8 +83,20 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
     quick.Close();
     Pump(400);
+    // The Wi-Fi page after its scan (it reads the list; nothing is connected).
+    detail.OpenPage(L"wifi");
+    Pump(6000);  // the scan waits up to 4.5 s
+    bool wifiShot = SaveScreen(folder + L"\\native-panel-wifi.png");
+    detail.HideNow();
+    Pump(300);
+    // The sound page (it reads the outputs; nothing is switched).
+    detail.OpenPage(L"sound");
+    Pump(900);
+    bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
+    detail.HideNow();
+    Pump(300);
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
-                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media" : ""));
+                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound" : ""));
 }
 
 }  // namespace otb

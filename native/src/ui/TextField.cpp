@@ -72,7 +72,7 @@ void TextField::Insert(const std::wstring& value) {
 }
 
 void TextField::Copy(HWND window, bool cut) {
-    if (!HasSelection()) return;
+    if (!HasSelection() || masked) return;  // a password is never copied
     size_t from = std::min(caret, anchor), to = std::max(caret, anchor);
     std::wstring part = text.substr(from, to - from);
     if (OpenClipboard(window)) {
@@ -238,6 +238,7 @@ void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float 
     auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading);
     if (!format) return;
     std::wstring shown = Shown();
+    if (masked) shown.assign(shown.size(), wchar_t(0x25CF));  // PasswordBox bullets
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(ink, brush.Put());
     context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);

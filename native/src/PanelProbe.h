@@ -1,5 +1,6 @@
 #pragma once
 #include "launcher/AppDrawer.h"
+#include "launcher/DetailPanel.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
@@ -8,7 +9,9 @@ namespace otb {
 
 // --panel-probe: opens Start and then all apps by itself and saves a screenshot of each to the data folder
 // (native-panel-start.png, native-panel-drawer.png), then the search empty and with "qmfkdnwj" typed
-// (native-panel-search.png, native-panel-query.png) and quick settings (native-panel-quick.png). It sends no input.
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick);
+// (native-panel-search.png, native-panel-query.png), quick settings (native-panel-quick.png, with a sample track
+// native-panel-quick-media.png) and the Wi-Fi page after its scan (native-panel-wifi.png). It sends no input and connects
+// nothing.
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail);
 
 }  // namespace otb
