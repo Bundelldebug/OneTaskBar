@@ -13,7 +13,8 @@ namespace otb {
 // Windows notifications (C# NotificationService, Windows.UI.Notifications.Management.UserNotificationListener by
 // hand-declared ABI): whether this process may read them (it needs the app's package identity and the user's consent),
 // the toast notifications in Windows' history with their app, logo, title and body, and removing them. Changes come as
-// listener events; the snapshot is read on a system thread and posted to the owner as kNotificationMessage.
+// listener events; the snapshot is read on a system thread and posted to the owner as kNotificationMessage (wParam 0).
+// wParam 1 asks the owner to call Refresh on its own thread (the listener is bound to the thread that created it).
 class NotificationFeed {
 public:
     static constexpr UINT kNotificationMessage = WM_APP + 79;

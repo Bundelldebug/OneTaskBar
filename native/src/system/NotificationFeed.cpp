@@ -104,6 +104,10 @@ struct NotificationFeed::Shared {
     void Post() {
         if (alive) PostMessageW(target, kNotificationMessage, 0, 0);
     }
+    // The listener belongs to the owner's thread (it is not agile): other threads ask the owner to read again.
+    void Again() {
+        if (alive) PostMessageW(target, kNotificationMessage, 1, 0);
+    }
 };
 
 namespace {
@@ -138,15 +142,25 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
         shared->logos[appId] = Com<IWICBitmapSource>();
     }
     Com<IInspectable> reference;
-    if (FAILED(display->GetLogo(SizeF{48, 48}, reference.Put())) || !reference) return;
+    HRESULT got = display->GetLogo(SizeF{48, 48}, reference.Put());
+    if (FAILED(got) || !reference) {
+        return;
+    }
     Com<IAsyncOperation> opening;
-    if (FAILED(reinterpret_cast<IStreamReference*>(reference.Get())->OpenReadAsync(opening.Put()))) return;
+    HRESULT opened = reinterpret_cast<IStreamReference*>(reference.Get())->OpenReadAsync(opening.Put());
+    if (FAILED(opened)) {
+        Log("notifications", "logo stream refused (" + std::to_string(opened) + ")");
+        return;
+    }
     std::weak_ptr<NotificationFeed::Shared> weak = shared;
     winrt::Await(opening.Get(), IID_StreamHandler, [weak, appId](IInspectable* stream) {
         auto s = weak.lock();
         if (!s) return;
         auto logo = DecodeStream(stream);
-        if (!logo) return;
+        if (!logo) {
+            Log("notifications", std::string("logo not decoded") + (stream ? "" : " (no stream)"));
+            return;
+        }
         std::lock_guard<std::mutex> lock(s->gate);
         s->logos[appId] = logo;
         for (auto& item : s->state.items)
@@ -175,7 +189,7 @@ void Finish(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector
         shared->again = false;
         shared->Post();
     }
-    if (again) ReadAll(shared);
+    if (again) shared->Again();
 }
 
 // GetNotificationsAsync(Toast): every item's app, time and text (the ToastGeneric binding: the first text is the
@@ -280,7 +294,7 @@ NotificationFeed::NotificationFeed(HWND target) : shared(std::make_shared<Shared
     shared->listener = Com<IListener>(reinterpret_cast<IListener*>(current.Get()));
     std::weak_ptr<Shared> weak = shared;
     Com<IUnknown> changed(new winrt::Delegate(IID_ChangedHandler, [weak](IInspectable*, IInspectable*) {
-        if (auto s = weak.lock()) ReadAll(s);
+        if (auto s = weak.lock()) s->Again();
     }));
     // Adding the handler fails while access is not granted; Refresh after the consent adds it again.
     if (FAILED(shared->listener->add_NotificationChanged(changed.Get(), &shared->changedToken))) shared->changedToken.value = 0;
@@ -304,7 +318,7 @@ void NotificationFeed::Refresh() {
     if (shared->listener && !shared->changedToken.value) {
         std::weak_ptr<Shared> weak = shared;
         Com<IUnknown> changed(new winrt::Delegate(IID_ChangedHandler, [weak](IInspectable*, IInspectable*) {
-            if (auto s = weak.lock()) ReadAll(s);
+            if (auto s = weak.lock()) s->Again();
         }));
         if (FAILED(shared->listener->add_NotificationChanged(changed.Get(), &shared->changedToken))) shared->changedToken.value = 0;
     }
@@ -318,7 +332,7 @@ void NotificationFeed::RequestAccess() {
     // The answer is an enum; read the status again when Windows is done.
     std::weak_ptr<Shared> weak = shared;
     Com<IUnknown> done(new winrt::Completion(IID_AccessHandler, [weak](IAsyncOperation*, int) {
-        if (auto s = weak.lock()) ReadAll(s);
+        if (auto s = weak.lock()) s->Again();
     }));
     asking->put_Completed(done.Get());
 }

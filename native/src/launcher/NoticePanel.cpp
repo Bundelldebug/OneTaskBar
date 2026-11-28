@@ -7,6 +7,7 @@
 
 #include "core/Log.h"
 #include "shell/AppWindows.h"
+#include "shell/Icons.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -128,7 +129,8 @@ std::vector<NoticePanel::Group> NoticePanel::Groups() const {
 }
 
 ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item) {
-    if (!item.logo) return nullptr;
+    // Windows' logo for the sender; without one (desktop apps) the installed app's icon, as C# NotificationService does.
+    if (!item.logo) return item.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + item.appId, int(42 * surface.Scale() + .5f));
     if (logoContext != context) {
         logos.clear();
         logoContext = context;
@@ -149,7 +151,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     const auto& item = notices.items[group.items.front()];
     bool grouped = group.items.size() > 1;
     float left = kLeft, right = width - kRight;
-    ID2D1Bitmap* logo = draw ? Logo(context, item) : (item.logo ? reinterpret_cast<ID2D1Bitmap*>(1) : nullptr);
+    ID2D1Bitmap* logo = Logo(context, item);
     float iconColumn = logo ? 53.f : 0.f, rightColumn = grouped ? 28.f : 12.f;
     float textLeft = left + 16 + iconColumn, textRight = right - (grouped ? 17 : 39) - rightColumn;
     std::wstring time = Time(item.created);
@@ -188,7 +190,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
     float total = 8 + 28;
     for (int itemIndex : group.items) {
         const auto& item = notices.items[itemIndex];
-        float textLeft = left + 13 + (item.logo ? 40.f : 0.f), textRight = right - 38;
+        float textLeft = left + 13 + (Logo(context, item) ? 40.f : 0.f), textRight = right - 38;
         float w = std::max(1.f, textRight - textLeft);
         float h = 8 + TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40) + 7 + std::min(44.f, TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 200)) + 4 +
                   (item.body.empty() ? 0 : std::min(90.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 400))) + 31;
@@ -429,6 +431,10 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         Render();
         return true;
     case NotificationFeed::kNotificationMessage: {
+        if (w == 1) {
+            if (feed) feed->Refresh();
+            return true;
+        }
         if (feed && !probe) notices = feed->Read();
         int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
         if (count != lastCount) {
