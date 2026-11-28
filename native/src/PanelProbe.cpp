@@ -76,8 +76,15 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
     quick.Close();
     Pump(400);
+    // The media card with the C# media9 check's sample track (no real playback is touched).
+    quick.ProbeMedia();
+    quick.Open();
+    Pump(900);
+    bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
+    quick.Close();
+    Pump(400);
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
-                           (queryShot ? "query " : "") + (quickShot ? "quick" : ""));
+                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media" : ""));
 }
 
 }  // namespace otb

@@ -14,6 +14,8 @@
 #include "system/AudioWatcher.h"
 #include "system/Brightness.h"
 #include "system/PowerMode.h"
+#include "shell/Icons.h"
+#include "ui/ArtworkPalette.h"
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -31,7 +33,8 @@ constexpr float kWidth = 380, kHeight = 650, kRadius = 30;
 constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
 constexpr float kHeader = 47, kHeaderGap = 12, kFooter = 31, kFooterGap = 9;
 constexpr float kGap = 10, kControl = 60;
-constexpr UINT_PTR kClockTimer = 81;
+constexpr UINT_PTR kClockTimer = 81, kWaveTimer = 82;
+constexpr double kPi = 3.14159265358979323846;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), ControlWhite / OnLight (an on one).
@@ -132,7 +135,14 @@ void QuickPanel::Load() {
     brightness->Refresh();
     light = brightness->Last();
     if (!session) session.reset(new MediaSession(window));
-    media = session->Read();
+    if (!probeMedia) media = session->Read();
+    // The wave starts flat each time the panel opens and grows in once it shows (the first timer tick).
+    waveStrength = waveFrom = waveTarget = 0;
+    if (media.active && media.playing && !waveRunning) {
+        waveStart = GetTickCount64();
+        SetTimer(window, kWaveTimer, 33, nullptr);
+        waveRunning = true;
+    }
     if (!wifi) wifi.reset(new WifiWatcher(window));
     network = wifi->Read();
     // The Samsung settings key shows only when the app is installed (QuickGridState: samsung.Visibility).
@@ -379,7 +389,240 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const std::wstring& key
     context->PopLayer();
 }
 
+static std::wstring Clock(double seconds) {
+    // NowBar.Clock: m:ss, h:mm:ss from an hour.
+    long long total = std::max(0LL, (long long)std::floor(seconds));
+    wchar_t text[32];
+    if (total >= 3600) swprintf(text, ARRAYSIZE(text), L"%lld:%02lld:%02lld", total / 3600, total / 60 % 60, total % 60);
+    else swprintf(text, ARRAYSIZE(text), L"%lld:%02lld", total / 60, total % 60);
+    return text;
+}
+
+double QuickPanel::SeekValue() const {
+    // 0..1: the dragged value, held for a second after a seek, else the track's moving position.
+    if (dragging == 2 || GetTickCount64() < seekUntil) return seekShown;
+    return media.duration > 0 ? media.Current() / media.duration : 0;
+}
+
+void QuickPanel::UpdateWave() {
+    // PillSlider.UpdateWaveClock: the wave grows in over .26 s when playback starts and settles when it stops; a 33 ms
+    // timer (the quick card's WaveInterval) redraws while it moves, which also moves the elapsed time on.
+    double now = GetTickCount64() / 1000.0;
+    bool playing = surface.Visible() && media.active && media.playing && media.duration > 0;
+    double target = playing ? 1 : 0;
+    if (target != waveTarget) {
+        waveFrom = waveStrength;
+        waveTarget = target;
+        waveAt = now;
+    }
+    bool needed = playing || waveStrength > .001;
+    if (needed && !waveRunning) {
+        if (!waveStart) waveStart = GetTickCount64();
+        SetTimer(surface.Handle(), kWaveTimer, 33, nullptr);
+        waveRunning = true;
+    } else if (!needed && waveRunning) {
+        KillTimer(surface.Handle(), kWaveTimer);
+        waveRunning = false;
+    }
+}
+
+namespace {
+
+// MediaWave.Height: a sine bump (sin^2 envelope) carrying a travelling ripple, and its slope for the cubic handles.
+double WaveHeight(double t, double phase, int layer, double& slope) {
+    double angle = kPi * t, frequency = kPi * (4.2 + layer * .6);
+    double oscillation = frequency * t - phase * (1 + layer * .12) + layer * 1.8;
+    double envelope = std::sin(angle), level = .71 + .29 * std::sin(oscillation);
+    slope = kPi * std::sin(2 * angle) * level + envelope * envelope * .29 * frequency * std::cos(oscillation);
+    return envelope * envelope * level;
+}
+
+// MediaWave.Shape: the filled wave over the elapsed part, from `left` along `length`, resting on `baseline`.
+Com<ID2D1PathGeometry> WaveShape(float left, double length, double baseline, double amplitude, double phase, int layer) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return path;
+    int samples = std::max(16, std::min(64, int(std::ceil(length / 20))));
+    double step = 1.0 / samples, previousSlope;
+    WaveHeight(0, phase, layer, previousSlope);
+    D2D1_POINT_2F previous = D2D1::Point2F(left, float(baseline));
+    sink->BeginFigure(previous, D2D1_FIGURE_BEGIN_FILLED);
+    for (int i = 1; i <= samples; ++i) {
+        double t = i * step, slope, level = WaveHeight(t, phase, layer, slope);
+        D2D1_POINT_2F next = D2D1::Point2F(float(left + length * t), float(baseline - amplitude * level));
+        double firstY = std::clamp(previous.y - amplitude * previousSlope * step / 3, baseline - amplitude, baseline);
+        double secondY = std::clamp(next.y + amplitude * slope * step / 3, baseline - amplitude, baseline);
+        sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(float(previous.x + length * step / 3), float(firstY)),
+                                            D2D1::Point2F(float(next.x - length * step / 3), float(secondY)), next));
+        previous = next;
+        previousSlope = slope;
+    }
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    sink->Close();
+    return path;
+}
+
+D2D1_COLOR_F WithAlpha(D2D1_COLOR_F color, float alpha) {
+    color.a = alpha;
+    return color;
+}
+
+}  // namespace
+
+void QuickPanel::DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled) {
+    // PillSlider.DrawWave: a 3.2 track (#608E9695) 12 in from both ends, the elapsed part in the progress colour (3.6)
+    // with three wave layers above it while playing, and the dot (three glow rings, white 6, colour 4.4).
+    constexpr float kInset = 12;
+    float width = bar.right - bar.left, height = bar.bottom - bar.top;
+    float y = bar.top + std::max(6.f, height - 7), span = std::max(0.f, width - 2 * kInset);
+    float length = span * float(std::clamp(value, 0.0, 1.0)), x = bar.left + kInset + length;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Argb(0x60, 0x8E, 0x96, 0x95), brush.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.6f, bar.left + kInset + span, y + 1.6f), 1.6f, 1.6f), brush.Get());
+    D2D1_COLOR_F accent = progressColor;
+    if (waveStrength > .001 && length > 0) {
+        double phase = (GetTickCount64() - waveStart) / 1000.0 * 2.7;
+        D2D1_COLOR_F light = D2D1::ColorF((accent.r + 1) / 2, (accent.g + 1) / 2, (accent.b + 1) / 2, 112 / 255.f);
+        D2D1_COLOR_F layers[] = {light, Argb(144, 255, 255, 255), WithAlpha(accent, 144 / 255.f)};
+        for (int layer = 0; layer < 3; ++layer) {
+            auto shape = WaveShape(bar.left + kInset, length, y, std::max(0.f, y - bar.top - 3) * (1 - layer * .14) * waveStrength, phase, layer);
+            brush->SetColor(layers[layer]);
+            if (shape) context->FillGeometry(shape.Get(), brush.Get());
+        }
+    }
+    if (length > 0) {
+        brush->SetColor(accent);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left + kInset, y - 1.8f, bar.left + kInset + length, y + 1.8f), 1.8f, 1.8f), brush.Get());
+    }
+    if (!enabled) return;
+    const float glow[] = {15, 36, 64};
+    for (int i = 0; i < 3; ++i) {
+        brush->SetColor(WithAlpha(accent, glow[i] / 255.f));
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), 10.f - i * 2, 10.f - i * 2), brush.Get());
+    }
+    brush->SetColor(ControlWhite());
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), 6, 6), brush.Get());
+    brush->SetColor(accent);
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), 4.4f, 4.4f), brush.Get());
+}
+
+void QuickPanel::DrawPlayer(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner) {
+    // The modern dense MediaPlayerView (MediaPlayerModern, CompactMedia, no poster) in the 4 x 2 widget: margin 14 8;
+    // rows {16, 24, 30, 28} plus a share of the height over 98 (.125, 0, .375, .5): the output route, the centred
+    // "title · artist", the wave timeline with times under it, and shuffle at the left of previous / play / next.
+    // Behind it the cover fills the card under a tone made from it (ArtworkPalette.PlayerSurface, .94).
+    float w = rect.right - rect.left, h = rect.bottom - rect.top;
+    if (coverSource.Get() != media.cover.Get() || coverContext != context) {
+        coverSource = media.cover;
+        coverContext = context;
+        coverBitmap.Reset();
+        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
+        ArtworkPalette palette = ArtworkPalette::Read(media.cover.Get());
+        progressColor = palette.progress;
+        toneColor = palette.background;
+    }
+    if (coverBitmap) {
+        Com<ID2D1RoundedRectangleGeometry> shape;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, corner, corner), shape.Put());
+        context->PushLayer(D2D1::LayerParameters1(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .94f), nullptr);
+        D2D1_SIZE_F size = coverBitmap->GetSize();
+        float scale = std::max(w / size.width, h / size.height);
+        float sw = w / scale, sh = h / scale;
+        D2D1_RECT_F source = D2D1::RectF((size.width - sw) / 2, (size.height - sh) / 2, (size.width + sw) / 2, (size.height + sh) / 2);
+        context->DrawBitmap(coverBitmap.Get(), rect, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
+        D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneColor.r * 255 * .2f) / 255, std::round(toneColor.g * 255 * .2f) / 255, std::round(toneColor.b * 255 * .2f) / 255);
+        D2D1_GRADIENT_STOP stops[] = {{0.f, WithAlpha(tone, 176 / 255.f)}, {1.f, WithAlpha(tone, 196 / 255.f)}};
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> tint;
+        context->CreateGradientStopCollection(stops, 2, collection.Put());
+        if (collection)
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
+        if (tint) context->FillRectangle(rect, tint.Get());
+        context->PopLayer();
+    }
+    D2D1_COLOR_F ink = ControlWhite();
+    float contentHeight = std::max(98.f, std::min(196.f, h - 16)), extra = std::max(0.f, contentHeight - 98);
+    float rows[] = {16 + extra * .125f, 24, 30 + extra * .375f, 28 + extra * .5f};
+    float left = rect.left + 14, right = rect.right - 14, width = right - left;
+    float y0 = rect.top + 8 + (h - 16 - contentHeight) / 2, y1 = y0 + rows[0], y2 = y1 + rows[1], y3 = y2 + rows[2];
+
+    // The route: device glyph (14) in a 22 column, the output's name (10, semibold), the output key (28, glyph 19) in 36.
+    std::wstring output = audio ? audio->DeviceName() : L"";
+    if (output.empty()) output = L"오디오 출력";
+    bool phones = output.find(L"Buds") != std::wstring::npos || output.find(L"buds") != std::wstring::npos || output.find(L"헤드") != std::wstring::npos ||
+                  output.find(L"이어") != std::wstring::npos;
+    float routeY = y0 + rows[0] / 2;
+    glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14);
+    Label(context, output, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
+    D2D1_RECT_F outputKey = D2D1::RectF(right - 32, routeY - 14, right - 4, routeY + 14);
+    Press(context, kMediaOutput, outputKey, [&] { glyphs::Draw(context, "audio-output", ink, D2D1::Point2F(right - 18, routeY), 19); });
+
+    // The title line: the source app's logo (font + 5 wide, 4 before the words) and "title · artist", centred, 13 semibold.
+    std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
+    if (media.title.empty()) title = L"미디어";
+    float room = std::max(1.f, width - 8), symbol = 0;
+    ID2D1Bitmap* logo = media.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + media.appId, int(std::lround(14 * surface.Scale())));
+    if (logo) symbol = 13 + 5;
+    float titleWidth = std::min(TextWidth(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
+    float lineLeft = left + (width - symbol - titleWidth) / 2, titleY = y1 + rows[1] / 2;
+    if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, y1, lineLeft + symbol + titleWidth, y1 + rows[1]), ink, false);
+
+    // The timeline: the wave bar (the row less 2 above and the 10-high times), the times under it (10, white).
+    float times = 10, barHeight = std::max(16.f, rows[2] - times - 2);
+    seekRect = D2D1::RectF(left, y2 + 2, right, y2 + 2 + barHeight);
+    bool seekable = media.canSeek && media.duration > 0;
+    if (seekable) Spot(kMediaSeek, seekRect);
+    double value = SeekValue();
+    DrawWave(context, seekRect, value, seekable);
+    std::wstring elapsed = media.duration > 0 ? Clock(value * media.duration) : L"실시간";
+    std::wstring total = media.duration > 0 ? Clock(media.duration) : L"";
+    float timesTop = y2 + rows[2] - times;
+    Label(context, elapsed, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, timesTop - 1, left + width / 2, timesTop + 14), ink, false, true);
+    if (!total.empty())
+        Label(context, total, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(left + width / 2, timesTop - 1, right, timesTop + 14), ink, false, true);
+
+    // The transport: previous 28, play 32 and next 28 (#24FFFFFF circles, 16 apart) centred; shuffle (18 to 26, glyph
+    // 18) at the left, #54FFFFFF while shuffling; a key the app does not allow at .35.
+    float cy = y3 + rows[3] / 2, small = 28, big = 32, gap = 16;
+    if (h < 128) {
+        small = 24;
+        big = 26;
+    }
+    float shuffle = std::max(18.f, std::min(26.f, (width - (small * 2 + big + gap * 2)) / 2));
+    float mid = (left + right) / 2;
+    Com<ID2D1SolidColorBrush> face;
+    context->CreateSolidColorBrush(Argb(0x24, 255, 255, 255), face.Put());
+    auto key = [&](int id, const char* glyph, float cx, float size, float glyphSize, bool allowed, bool selected, bool round) {
+        D2D1_RECT_F box = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+        Press(context, id, box, [&] {
+            float alpha = allowed ? 1 : .35f;
+            if (round) {
+                face->SetColor(Argb(0x24, 255, 255, 255));
+                face->SetOpacity(alpha);
+                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), face.Get());
+            } else if (selected) {
+                face->SetColor(Argb(0x54, 255, 255, 255));
+                face->SetOpacity(alpha);
+                context->FillRoundedRectangle(D2D1::RoundedRect(box, 13, 13), face.Get());
+            }
+            face->SetOpacity(1);
+            glyphs::Draw(context, glyph, WithAlpha(ink, alpha), D2D1::Point2F(cx, cy), glyphSize);
+        });
+    };
+    key(kMediaShuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false);
+    key(kMediaPrevious, "previous", mid - big / 2 - gap - small / 2, small, 18, media.canPrevious, false, true);
+    key(kMediaPlay, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true);
+    key(kMediaNext, "next", mid + big / 2 + gap + small / 2, small, 18, media.canNext, false, true);
+}
+
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
+    if (media.active && rect.bottom - rect.top > 90) {
+        float w = rect.right - rect.left, h = rect.bottom - rect.top;
+        DrawPlayer(context, rect, std::min(32.f, std::min(w, h) / 2));
+        return;
+    }
     // The one-row media widget (miniMedia, margin 10 5 8 5): a 36 cover (radius 10) in a 46 column, the title at 12 pt,
     // play/pause (35) while something plays, and the output key (28) when the widget is three columns or more.
     float cy = (rect.top + rect.bottom) / 2, left = rect.left + 10, rightEdge = rect.right - 8;
@@ -467,6 +710,49 @@ void QuickPanel::PowerMenu() {
     }
 }
 
+void QuickPanel::ProbeMedia() {
+    probeMedia = true;
+    MediaSession::State sample;
+    sample.active = sample.playing = sample.canPlay = sample.canPrevious = sample.canNext = sample.canSeek = sample.canShuffle = true;
+    sample.title = L"中央に表示する曲名";
+    sample.artist = L"아티스트";
+    sample.duration = 214;
+    sample.position = 103;
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    sample.sampled = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+    // ArtworkPalette.Sample(rgb(210, 38, 144)): a 16 px square of one colour.
+    std::vector<BYTE> pixels(16 * 16 * 4);
+    for (size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = 144;
+        pixels[i + 1] = 38;
+        pixels[i + 2] = 210;
+        pixels[i + 3] = 255;
+    }
+    Com<IWICBitmap> cover;
+    if (SUCCEEDED(Graphics::Instance().Wic()->CreateBitmapFromMemory(16, 16, GUID_WICPixelFormat32bppPBGRA, 64, UINT(pixels.size()), pixels.data(), cover.Put()))) {
+        sample.cover = Com<IWICBitmapSource>(cover.Get());
+        cover->AddRef();
+    }
+    media = sample;
+}
+
+bool QuickPanel::Enabled(int id) const {
+    // MediaPlayerView: the keys follow what the playing app allows.
+    switch (id) {
+    case kMediaPlay:
+        return !media.active || media.canPlay;
+    case kMediaPrevious:
+        return media.canPrevious;
+    case kMediaNext:
+        return media.canNext;
+    case kMediaShuffle:
+        return media.canShuffle;
+    default:
+        return true;
+    }
+}
+
 void QuickPanel::Pressed(int id) {
     auto shown = Presented();
     if (id >= kToggles) {
@@ -501,6 +787,15 @@ void QuickPanel::Pressed(int id) {
         Close();
         shell::Open(L"ms-settings:batterysaver");
         break;
+    case kMediaPrevious:
+        if (session) session->Previous();
+        break;
+    case kMediaNext:
+        if (session) session->Next();
+        break;
+    case kMediaShuffle:
+        if (session) session->Shuffle();
+        break;
     case kMediaPlay:
         if (session) session->PlayPause();
         break;
@@ -515,6 +810,13 @@ void QuickPanel::Pressed(int id) {
 }
 
 void QuickPanel::SliderAt(int which, float x) {
+    if (which == 2) {
+        // The media position: PillSlider.PositionValue over the wave's span (12 in from both ends).
+        float span = std::max(1.f, seekRect.right - seekRect.left - 24);
+        seekShown = std::clamp((x - seekRect.left - 12) / span, 0.f, 1.f);
+        Render();
+        return;
+    }
     const D2D1_RECT_F& rect = sliderRects[which];
     float w = rect.right - rect.left;
     if (w <= 0) return;
@@ -544,6 +846,12 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
                 return true;
             }
         }
+        if (media.active && media.canSeek && media.duration > 0 && x >= seekRect.left && x < seekRect.right && y >= seekRect.top && y < seekRect.bottom) {
+            dragging = 2;
+            SetCapture(surface.Handle());
+            SliderAt(2, x);
+            return true;
+        }
         return false;
     }
     if (dragging < 0) return false;
@@ -553,6 +861,11 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
     }
     if (message == WM_LBUTTONUP) {
         SliderAt(dragging, x);
+        if (dragging == 2) {
+            // MediaPlayerView.Seek: the bar keeps the chosen place for a second while the app catches up.
+            seekUntil = GetTickCount64() + 1000;
+            if (session) session->Seek(seekShown);
+        }
         dragging = -1;
         if (GetCapture() == surface.Handle()) ReleaseCapture();
         return true;
@@ -577,6 +890,13 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             Render();
             return true;
         }
+        if (w == kWaveTimer) {
+            UpdateWave();
+            double t = std::min(1.0, (GetTickCount64() / 1000.0 - waveAt) / .26);
+            waveStrength = waveFrom + (waveTarget - waveFrom) * t * t * (3 - 2 * t);
+            if (surface.Visible() && media.active) Render();
+            return true;
+        }
         return false;
     case AudioWatcher::kVolumeMessage:
         volume = int(w);
@@ -591,7 +911,8 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         if (surface.Visible() && dragging != 0) Render();
         return true;
     case MediaSession::kMediaMessage:
-        if (session) media = session->Read();
+        if (session && !probeMedia) media = session->Read();
+        UpdateWave();
         if (surface.Visible()) {
             Replace();
         }

@@ -5,6 +5,8 @@
 #include <shcore.h>
 #include <winstring.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 
@@ -27,6 +29,8 @@ const IID IID_AsyncStreamHandler = {0x3DDDECF4, 0x1D39, 0x58E8, {0x83, 0xB1, 0xD
 const IID IID_CurrentChangedHandler = {0x228BD0ED, 0x1FA2, 0x5E9B, {0xA6, 0xEC, 0x42, 0x56, 0x61, 0x73, 0x10, 0x3B}};
 const IID IID_PropertiesChangedHandler = {0x0F2CE2B7, 0xAFA7, 0x5ED0, {0x8C, 0xB6, 0x8C, 0x40, 0xCF, 0x9B, 0x3A, 0x5F}};
 const IID IID_PlaybackChangedHandler = {0x2BDF1426, 0xD41F, 0x5896, {0x89, 0x7F, 0xEF, 0xC0, 0xB0, 0xFA, 0x73, 0x92}};
+// TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs>
+const IID IID_TimelineChangedHandler = {0xE8BF62AF, 0xFAC1, 0x5FFF, {0x90, 0x53, 0x0B, 0xF1, 0x91, 0xAE, 0x77, 0x7E}};
 const IID IID_Agile = {0x94EA2B94, 0xE9CC, 0x49E0, {0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90}};
 
 struct EventToken { INT64 value; };
@@ -61,10 +65,10 @@ struct ISession : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE TryChangeChannelUpAsync(IAsyncOperation**) = 0;
     virtual HRESULT STDMETHODCALLTYPE TryChangeChannelDownAsync(IAsyncOperation**) = 0;
     virtual HRESULT STDMETHODCALLTYPE TryTogglePlayPauseAsync(IAsyncOperation**) = 0;
-    virtual HRESULT STDMETHODCALLTYPE Slot21() = 0;
-    virtual HRESULT STDMETHODCALLTYPE Slot22() = 0;
-    virtual HRESULT STDMETHODCALLTYPE Slot23() = 0;
-    virtual HRESULT STDMETHODCALLTYPE Slot24() = 0;
+    virtual HRESULT STDMETHODCALLTYPE TryChangeAutoRepeatModeAsync(INT32, IAsyncOperation**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE TryChangePlaybackRateAsync(double, IAsyncOperation**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE TryChangeShuffleActiveAsync(boolean, IAsyncOperation**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE TryChangePlaybackPositionAsync(INT64, IAsyncOperation**) = 0;
     virtual HRESULT STDMETHODCALLTYPE add_TimelinePropertiesChanged(IUnknown*, EventToken*) = 0;
     virtual HRESULT STDMETHODCALLTYPE remove_TimelinePropertiesChanged(EventToken) = 0;
     virtual HRESULT STDMETHODCALLTYPE add_PlaybackInfoChanged(IUnknown*, EventToken*) = 0;
@@ -87,6 +91,39 @@ struct IProperties : IInspectable {
 struct IPlaybackInfo : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_Controls(IInspectable**) = 0;
     virtual HRESULT STDMETHODCALLTYPE get_PlaybackStatus(INT32*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_PlaybackType(IInspectable**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_AutoRepeatMode(IInspectable**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_PlaybackRate(IInspectable**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsShuffleActive(IInspectable**) = 0;  // IReference<boolean>
+};
+struct IPlaybackControls : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_IsPlayEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsPauseEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsStopEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsRecordEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsFastForwardEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsRewindEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsNextEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsPreviousEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsChannelUpEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsChannelDownEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsPlayPauseToggleEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsShuffleEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsRepeatEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsPlaybackRateEnabled(boolean*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_IsPlaybackPositionEnabled(boolean*) = 0;
+};
+// TimeSpan and DateTime are 100 ns counts (DateTime: since 1601, as FILETIME).
+struct ITimelineProperties : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_StartTime(INT64*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_EndTime(INT64*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_MinSeekTime(INT64*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_MaxSeekTime(INT64*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Position(INT64*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_LastUpdatedTime(INT64*) = 0;
+};
+struct IReferenceBoolean : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_Value(boolean*) = 0;
 };
 struct IStreamReference : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE OpenReadAsync(IAsyncOperation** operation) = 0;
@@ -192,7 +229,8 @@ struct MediaSession::Shared {
     bool alive = true;
     Com<IManager> manager;
     Com<ISession> session;
-    EventToken currentToken{}, propertiesToken{}, playbackToken{};
+    EventToken currentToken{}, propertiesToken{}, playbackToken{}, timelineToken{};
+    INT64 start = 0, end = 0;  // the timeline's ends, for seeking
     unsigned request = 0;  // the newest property read; older completions are dropped
 
     void Post() {
@@ -238,23 +276,73 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
         std::lock_guard<std::mutex> lock(shared->gate);
         session = shared->session;
     }
-    bool playing = false;
+    // C# SystemServices.Refresh: status (4 playing, 5 paused), the controls the app allows, shuffle and the timeline.
+    MediaSession::State next;
+    INT64 start = 0, end = 0;
     if (session) {
         Com<IInspectable> info;
-        Com<IPlaybackInfo> playback;
-        INT32 status = 0;
-        if (SUCCEEDED(session->GetPlaybackInfo(info.Put())) && info) {
-            playback = Com<IPlaybackInfo>(reinterpret_cast<IPlaybackInfo*>(info.Get()));
-            info->AddRef();
-            if (SUCCEEDED(playback->get_PlaybackStatus(&status))) playing = status == 4;
+        auto* playback = SUCCEEDED(session->GetPlaybackInfo(info.Put())) && info ? reinterpret_cast<IPlaybackInfo*>(info.Get()) : nullptr;
+        if (playback) {
+            INT32 status = 0;
+            if (SUCCEEDED(playback->get_PlaybackStatus(&status))) {
+                next.playing = status == 4;
+                next.active = status == 4 || status == 5;
+            }
+            Com<IInspectable> controlsObject;
+            if (SUCCEEDED(playback->get_Controls(controlsObject.Put())) && controlsObject) {
+                auto* controls = reinterpret_cast<IPlaybackControls*>(controlsObject.Get());
+                boolean value = 0;
+                if (SUCCEEDED(controls->get_IsPlayPauseToggleEnabled(&value))) next.canPlay = value;
+                if (SUCCEEDED(controls->get_IsNextEnabled(&value))) next.canNext = value;
+                if (SUCCEEDED(controls->get_IsPreviousEnabled(&value))) next.canPrevious = value;
+                if (SUCCEEDED(controls->get_IsShuffleEnabled(&value))) next.canShuffle = value;
+                if (SUCCEEDED(controls->get_IsPlaybackPositionEnabled(&value))) next.canSeek = value;
+            }
+            Com<IInspectable> shuffle;
+            boolean on = 0;
+            if (SUCCEEDED(playback->get_IsShuffleActive(shuffle.Put())) && shuffle &&
+                SUCCEEDED(reinterpret_cast<IReferenceBoolean*>(shuffle.Get())->get_Value(&on)))
+                next.shuffling = on;
         }
+        Com<IInspectable> timelineObject;
+        if (SUCCEEDED(session->GetTimelineProperties(timelineObject.Put())) && timelineObject) {
+            auto* timeline = reinterpret_cast<ITimelineProperties*>(timelineObject.Get());
+            INT64 position = 0, updated = 0;
+            timeline->get_StartTime(&start);
+            timeline->get_EndTime(&end);
+            timeline->get_Position(&position);
+            timeline->get_LastUpdatedTime(&updated);
+            next.duration = std::max(0.0, (end - start) / 1e7);
+            next.position = std::max(0.0, (position - start) / 1e7);
+            FILETIME now;
+            GetSystemTimeAsFileTime(&now);
+            INT64 nowTicks = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+            // A date more than a day off is the app's clock being wrong; count from now instead (as C#).
+            next.sampled = updated > 0 && std::llabs(nowTicks - updated) < 864000000000LL ? updated : nowTicks;
+        }
+        next.canSeek = next.canSeek && next.duration > 0;
     }
     std::lock_guard<std::mutex> lock(shared->gate);
-    if (shared->state.playing != playing) {
-        shared->state.playing = playing;
-        ++shared->state.version;
-        shared->Post();
-    }
+    auto& state = shared->state;
+    shared->start = start;
+    shared->end = end;
+    bool same = state.playing == next.playing && state.active == next.active && state.canPlay == next.canPlay && state.canNext == next.canNext &&
+                state.canPrevious == next.canPrevious && state.canShuffle == next.canShuffle && state.shuffling == next.shuffling &&
+                state.canSeek == next.canSeek && state.duration == next.duration && state.position == next.position && state.sampled == next.sampled;
+    if (same) return;
+    state.playing = next.playing;
+    state.active = next.active;
+    state.canPlay = next.canPlay;
+    state.canNext = next.canNext;
+    state.canPrevious = next.canPrevious;
+    state.canShuffle = next.canShuffle;
+    state.shuffling = next.shuffling;
+    state.canSeek = next.canSeek;
+    state.duration = next.duration;
+    state.position = next.position;
+    state.sampled = next.sampled;
+    ++state.version;
+    shared->Post();
 }
 
 void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
@@ -297,17 +385,19 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
 void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
     Com<IManager> manager;
     Com<ISession> old;
-    EventToken propertiesToken, playbackToken;
+    EventToken propertiesToken, playbackToken, timelineToken;
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         manager = shared->manager;
         old = shared->session;
         propertiesToken = shared->propertiesToken;
         playbackToken = shared->playbackToken;
+        timelineToken = shared->timelineToken;
     }
     if (old) {
         old->remove_MediaPropertiesChanged(propertiesToken);
         old->remove_PlaybackInfoChanged(playbackToken);
+        old->remove_TimelinePropertiesChanged(timelineToken);
     }
     Com<IInspectable> current;
     if (manager) manager->GetCurrentSession(current.Put());
@@ -322,14 +412,12 @@ void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         shared->session = session;
-        shared->state.active = bool(session);
-        shared->state.appId = appId;
         if (!session) {
-            shared->state.title.clear();
-            shared->state.artist.clear();
-            shared->state.cover.Reset();
-            shared->state.playing = false;
+            unsigned version = shared->state.version;
+            shared->state = MediaSession::State();
+            shared->state.version = version;
         }
+        shared->state.appId = appId;
         ++shared->state.version;
         shared->Post();
     }
@@ -341,13 +429,18 @@ void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
     Com<IUnknown> onPlayback(new Delegate(IID_PlaybackChangedHandler, [weak](IInspectable*, IInspectable*) {
         if (auto s = weak.lock()) ReadPlayback(s);
     }));
-    EventToken a{}, b{};
+    Com<IUnknown> onTimeline(new Delegate(IID_TimelineChangedHandler, [weak](IInspectable*, IInspectable*) {
+        if (auto s = weak.lock()) ReadPlayback(s);
+    }));
+    EventToken a{}, b{}, c{};
     session->add_MediaPropertiesChanged(onProperties.Get(), &a);
     session->add_PlaybackInfoChanged(onPlayback.Get(), &b);
+    session->add_TimelinePropertiesChanged(onTimeline.Get(), &c);
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         shared->propertiesToken = a;
         shared->playbackToken = b;
+        shared->timelineToken = c;
     }
     ReadProperties(shared);
     ReadPlayback(shared);
@@ -394,6 +487,7 @@ MediaSession::~MediaSession() {
     if (shared->session) {
         shared->session->remove_MediaPropertiesChanged(shared->propertiesToken);
         shared->session->remove_PlaybackInfoChanged(shared->playbackToken);
+        shared->session->remove_TimelinePropertiesChanged(shared->timelineToken);
     }
     if (shared->manager) shared->manager->remove_CurrentSessionChanged(shared->currentToken);
     shared->session.Reset();
@@ -422,5 +516,48 @@ void Command(const std::shared_ptr<MediaSession::Shared>& shared, HRESULT (STDME
 void MediaSession::PlayPause() { Command(shared, &ISession::TryTogglePlayPauseAsync); }
 void MediaSession::Next() { Command(shared, &ISession::TrySkipNextAsync); }
 void MediaSession::Previous() { Command(shared, &ISession::TrySkipPreviousAsync); }
+
+void MediaSession::Shuffle() {
+    // C# ControlMedia("shuffle"): flips it only when the app allows shuffle control.
+    Com<ISession> session;
+    bool allowed, on;
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        session = shared->session;
+        allowed = shared->state.canShuffle;
+        on = shared->state.shuffling;
+    }
+    if (!session || !allowed) return;
+    Com<IAsyncOperation> operation;
+    session->TryChangeShuffleActiveAsync(!on, operation.Put());
+}
+
+void MediaSession::Seek(double fraction) {
+    // C# SeekPercent: start + (end - start) * fraction, in 100 ns.
+    Com<ISession> session;
+    INT64 start, end;
+    bool allowed;
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        session = shared->session;
+        start = shared->start;
+        end = shared->end;
+        allowed = shared->state.canSeek;
+    }
+    if (!session || !allowed || end <= start) return;
+    Com<IAsyncOperation> operation;
+    session->TryChangePlaybackPositionAsync(start + INT64((end - start) * std::clamp(fraction, 0.0, 1.0)), operation.Put());
+}
+
+double MediaSession::State::Current() const {
+    double moved = 0;
+    if (playing && sampled > 0) {
+        FILETIME now;
+        GetSystemTimeAsFileTime(&now);
+        INT64 ticks = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+        moved = std::max(0.0, (ticks - sampled) / 1e7);
+    }
+    return std::max(0.0, std::min(duration, position + moved));
+}
 
 }  // namespace otb

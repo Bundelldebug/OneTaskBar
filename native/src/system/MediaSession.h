@@ -18,8 +18,13 @@ public:
     static constexpr UINT kMediaMessage = WM_APP + 24;
 
     struct State {
-        bool active = false, playing = false;
+        bool active = false, playing = false;  // active: playing or paused (C# MediaState.Active)
+        bool canPlay = false, canNext = false, canPrevious = false, canShuffle = false, shuffling = false, canSeek = false;
+        double duration = 0, position = 0;  // seconds from the track's start, as of `sampled`
+        INT64 sampled = 0;                  // FILETIME (UTC) of `position`
         std::wstring title, artist, appId;
+        // C# MediaState.CurrentPosition: the position moved on by the time since it was sampled while playing.
+        double Current() const;
         Com<IWICBitmapSource> cover;  // decoded, device independent; null without a cover
         unsigned version = 0;         // increases with every change, so a reader can skip identical states
     };
@@ -30,6 +35,8 @@ public:
     void PlayPause();
     void Next();
     void Previous();
+    void Shuffle();
+    void Seek(double fraction);  // 0..1 of the track
 
     struct Shared;
 
