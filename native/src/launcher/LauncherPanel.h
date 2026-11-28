@@ -29,6 +29,11 @@ public:
     void Close();
     // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
+    // PanelMorph.Replace: this panel takes over from `old` (quick settings and its pages): the glass springs from old's
+    // outline to its own in 320 ms (spring .88) while the content fades in from 32 %, and old's content stays above it,
+    // fading out and shrinking 3.5 % over the first half, without its glass. Falls back to Open when the outlines
+    // differ other than in height above.
+    void OpenReplacing(LauncherPanel& old);
     bool Visible() const { return surface.Visible() && !closing; }
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
@@ -72,6 +77,9 @@ protected:
 
     Surface surface;
     float width = 0, height = 0, radius;
+    // The panel's top inside its window: above it is room for a taller outline the panel took over (OpenReplacing).
+    float originY = 0;
+    float frameHeight = 0;  // the window's height in DIPs (the panel plus the room above it)
     static inline bool keepOnDeactivate = false;
 
 private:
@@ -81,6 +89,8 @@ private:
     };
     void Place();
     void DrawGlass(const D2D1_RECT_F& shape);
+    void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
+    void FadeAway();
     void Animate();
     bool StepMotion(double seconds);
     int HitTest(float x, float y) const;
@@ -96,6 +106,12 @@ private:
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)
     double leave = -1;  // 0..1 through the closing (Appear); -1 when not closing
+    // OpenReplacing: the outline it starts from (panel DIPs; set before Place) and whether this opening replaces;
+    // FadeAway: 0..1 through the old panel's fading, -1 when not fading.
+    D2D1_RECT_F replaceFrom{};
+    bool replacePending = false, replacing = false;
+    RECT replaceScreen{};
+    double fade = -1;
     HHOOK outside = nullptr;
     std::function<bool(POINT)> ownedArea;
 };

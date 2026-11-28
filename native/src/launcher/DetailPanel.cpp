@@ -11,6 +11,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/BatteryPill.h"
 #include "ui/PillSlider.h"
 #include "shell/AppWindows.h"
 #include "system/AudioWatcher.h"
@@ -23,11 +24,11 @@ using draw::TextHeight;
 namespace {
 
 constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
-constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77;
+constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77, kSamsungMessage = WM_APP + 78;
 // AudioOutputView colours.
 D2D1_COLOR_F OutputInk() { return D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
 D2D1_COLOR_F OutputMuted() { return D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
-constexpr UINT_PTR kSpinTimer = 91, kReloadTimer = 92, kBlinkTimer = 93;
+constexpr UINT_PTR kSpinTimer = 91, kReloadTimer = 92, kBlinkTimer = 93, kTickTimer = 94;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
@@ -84,10 +85,11 @@ DetailPanel::~DetailPanel() {
     if (scan) scan->cancel = true;
 }
 
-void DetailPanel::OpenPage(const std::wstring& name) {
+void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
     page = name;
     if (Visible()) HideNow();
-    Open();
+    if (from) OpenReplacing(*from);
+    else Open();
 }
 
 std::wstring DetailPanel::Title() const {
@@ -117,6 +119,23 @@ void DetailPanel::Load() {
             if (app.appId.rfind(L"Microsoft.YourPhone_", 0) == 0) hotspot = true;
     // Opening a wireless page scans (DetailWindow.IsVisibleChanged -> Reload).
     if (Wireless()) Rescan();
+    if (page == L"power") {
+        samsungInstalled = false;
+        for (const auto& app : LoadCatalog())
+            if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) samsungInstalled = true;
+        changingSamsung = false;
+        LoadPower();
+        status = L"Windows의 실제 전원 관리 옵션을 표시합니다.";
+        // The ticker re-reads the selections every second while the page shows; the Samsung service is asked whether
+        // it takes changes from here (CheckSamsungAccess).
+        SetTimer(window, kTickTimer, 1000, nullptr);
+        if (samsungState.available) {
+            std::thread([window] {
+                samsung::Probe(false);
+                PostMessageW(window, kSamsungMessage, 0, 0);
+            }).detach();
+        }
+    }
     if (page == L"sound") {
         if (!audio) audio.reset(new AudioWatcher(window));
         audio->Read(volume, muted);
@@ -240,6 +259,37 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
             }
         }
         for (size_t i = 0; i < networks.size(); ++i) add(Row::Network, networks[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+    } else if (page == L"power") {
+        // DetailWindow.Reload("power"): the battery on a card, where the power comes from, Samsung's performance mode
+        // (picker, fan and access lines, its own key), the Windows performance modes, the power plans.
+        auto text = [&](const std::wstring& words, float size, float top, float bottom) {
+            if (words.empty()) return;
+            add(Row::Text, words, -1, TextHeight(words, size, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + top + bottom, 0, 0);
+            lines.back().textSize = size;
+            lines.back().padTop = top;
+            lines.back().padBottom = bottom;
+        };
+        bool connected = false;
+        int level = BatteryLevel(connected);
+        if (level >= 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
+        text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") : L"배터리가 없는 PC · Windows 전원 관리를 사용합니다", 12, 10, 10);
+        if (samsungState.available) {
+            text(L"삼성 성능 모드", 12, 10, 10);
+            add(Row::Samsung, L"", -1, 13 + 43 + 7 + TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 12, 0, 0);
+            if (samsungState.selected == 3)
+                text(L"최대 팬 모드 · " + std::wstring(samsungState.stale ? L"상태 확인 중" : samsungState.maximumFan < 0 ? L"정보 없음" : samsungState.maximumFan ? L"켜짐" : L"꺼짐"), 11, 9, 0);
+            text(samsungStatus, 11, 9, 5);
+            add(Row::Action, L"삼성 설정에서 성능 모드 열기  ›", kSamsungOpen, actionHeight, 5, 5);
+        }
+        text(L"Windows 성능 모드", 12, 10, 10);
+        if (modeKnown) {
+            float choiceHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 22;
+            for (size_t i = 0; i < modes.size(); ++i) add(Row::Choice, modes[i].name, int(i), choiceHeight, 3, 3);
+        } else {
+            text(L"이 Windows 환경은 성능 모드 변경을 지원하지 않습니다.", 12, 10, 10);
+        }
+        text(L"전원 관리 옵션", 12, 10, 10);
+        for (size_t i = 0; i < plans.size(); ++i) add(Row::Action, (plans[i].current ? L"✓  " : L"") + plans[i].name, kPlans + int(i), actionHeight, 5, 5);
     } else if (page == L"bluetooth") {
         // RadioAction, then "등록된 기기" and "새 기기", each with its rows (BluetoothDeviceView: as a network row).
         bool on = radio.known && radio.bluetoothOn;
@@ -382,7 +432,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             break;
         }
         case Row::Text:
-            Label(context, line.text, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top + 10, box.right - 5, box.bottom - 10), soft, true, true);
+            Label(context, line.text, line.textSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top + line.padTop, box.right - 5, box.bottom - line.padBottom), soft, true, true);
             break;
         case Row::Hotspot:
             // RadioAction's Instant Hotspot row: the phone glyph (28) in a 42 column, the name (14) and "Windows에서 기기
@@ -398,6 +448,56 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                       D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
             });
             break;
+        case Row::Battery: {
+            // DetailWindow.Card(BatteryPill 140 x 40): radius 22, padding 13.
+            material::Film(context, box, 22);
+            bool connected = false;
+            int level = BatteryLevel(connected);
+            DrawBatteryPill(context, D2D1::RectF(box.left + 13, box.top + 13, box.left + 13 + 140, box.top + 13 + 40), level, connected);
+            break;
+        }
+        case Row::Samsung: {
+            // SamsungModePicker: a card (radius 32, padding 8 13 8 12) of four columns: a 43 key (white when selected, else
+            // #30000000) with the mode's glyph (23) over its name (11); unsupported modes are left out of their column.
+            material::Film(context, box, 32);
+            float cell = (box.right - box.left - 16) / 4;
+            const char* glyphsFor[] = {"moon", "volume-low", "leaf", "bolt"};
+            const wchar_t* names[] = {L"조용함", L"저소음", L"최적화", L"고성능"};
+            bool ready = samsung::CurrentAccess() == samsung::Access::Ready;
+            for (int id = 0; id < 4; ++id) {
+                bool supported = false;
+                for (const auto& mode : samsungState.modes) supported |= mode.id == id;
+                if (!supported) continue;
+                float cx = box.left + 8 + cell * (id + .5f), top = box.top + 13;
+                bool selected = samsungState.selected == id, enabled = ready && !changingSamsung;
+                D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
+                Press(context, kSamsungModes + id, key, [&] {
+                    Com<ID2D1SolidColorBrush> face;
+                    context->CreateSolidColorBrush(selected ? ControlWhite() : Argb(0x30, 0, 0, 0), face.Put());
+                    face->SetOpacity(enabled || selected ? 1 : .55f);
+                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
+                    glyphs::Draw(context, glyphsFor[id], selected ? OnLight() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
+                });
+                Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
+            }
+            break;
+        }
+        case Row::Choice: {
+            // A Windows performance mode: white with "✓" and dark words when selected, else the card face.
+            bool selected = modeKnown && IsEqualGUID(modes[line.index].id, selectedMode);
+            Press(context, kModes + line.index, box, [&] {
+                if (selected) {
+                    Com<ID2D1SolidColorBrush> white;
+                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->FillRoundedRectangle(D2D1::RoundedRect(box, line.height / 2, line.height / 2), white.Get());
+                } else {
+                    material::Film(context, box, line.height / 2);
+                }
+                Label(context, (selected ? L"✓  " : L"") + line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom),
+                      selected ? OnLight() : ink, false);
+            });
+            break;
+        }
         case Row::Peer: {
             // BluetoothDeviceView: the device's glyph (27) on a 39 badge, white while connected; name over its state.
             const auto& peer = peers[line.index];
@@ -478,6 +578,26 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         }
     }
     context->PopAxisAlignedClip();
+}
+
+void DetailPanel::LoadPower() {
+    modes = powermode::Modes();
+    modeKnown = powermode::ReadMode(selectedMode);
+    plans = powermode::Plans();
+    samsungState = samsung::Read(samsungInstalled);
+    if (!changingSamsung) samsungStatus = samsungState.stale ? samsungState.error : samsung::AccessMessage();
+}
+
+void DetailPanel::ChangeSamsung(int mode) {
+    if (changingSamsung) return;
+    changingSamsung = true;
+    status = L"삼성 성능 모드를 적용하는 중…";
+    Render();
+    HWND window = surface.Handle();
+    std::thread([mode, window] {
+        auto* error = new std::wstring(samsung::Set(mode));
+        if (!PostMessageW(window, kSamsungMessage, 1, reinterpret_cast<LPARAM>(error))) delete error;
+    }).detach();
 }
 
 void DetailPanel::LoadOutputs() {
@@ -611,6 +731,29 @@ void DetailPanel::SelectPeer(int index, bool menu) {
 }
 
 void DetailPanel::Pressed(int id) {
+    if (id >= kPlans) {
+        size_t index = id - kPlans;
+        if (index < plans.size()) {
+            if (!powermode::SetPlan(plans[index].id)) status = L"전원 관리 옵션을 바꾸지 못했습니다.";
+            LoadPower();
+            Render();
+        }
+        return;
+    }
+    if (id >= kModes) {
+        size_t index = id - kModes;
+        if (index < modes.size()) {
+            status = powermode::SetMode(modes[index].id) ? L"Windows 성능 모드를 적용했습니다."
+                                                         : L"성능 모드를 변경하지 못했습니다: Windows가 선택한 모드를 적용하지 못했습니다. 현재 전원 관리 옵션을 확인해 주세요.";
+            LoadPower();
+            Render();
+        }
+        return;
+    }
+    if (id >= kSamsungModes) {
+        ChangeSamsung(id - kSamsungModes);
+        return;
+    }
     if (id >= kPeers) {
         SelectPeer(id - kPeers, false);
         return;
@@ -625,8 +768,8 @@ void DetailPanel::Pressed(int id) {
     }
     switch (id) {
     case kBack:
-        HideNow();
         if (back) back();
+        else Close();
         break;
     case kRescan:
         if (page == L"sound") LoadOutputs();
@@ -652,6 +795,10 @@ void DetailPanel::Pressed(int id) {
             Close();
             LaunchApp(media.appId, L"");
         }
+        break;
+    case kSamsungOpen:
+        Close();
+        samsung::Open();
         break;
     case kMute:
         if (audio) audio->SetMuted(!muted);
@@ -703,6 +850,15 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             else Render();
             return true;
         }
+        if (w == kTickTimer) {
+            if (!surface.Visible() || page != L"power") {
+                KillTimer(surface.Handle(), kTickTimer);
+            } else if (!changingSamsung) {
+                LoadPower();
+                Render();
+            }
+            return true;
+        }
         if (w == kReloadTimer) {
             KillTimer(surface.Handle(), kReloadTimer);
             if (surface.Visible()) Rescan();
@@ -751,6 +907,16 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
         return true;
     }
+    case kSamsungMessage: {
+        if (w == 1) {
+            std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(l));
+            changingSamsung = false;
+            status = error && !error->empty() ? *error : L"삼성 성능 모드를 적용했습니다.";
+        }
+        if (page == L"power") LoadPower();
+        if (surface.Visible()) Render();
+        return true;
+    }
     case kLinkMessage: {
         std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(l));
         peerActions = std::max(0, peerActions - 1);
@@ -761,7 +927,7 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_RBUTTONUP: {
-        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s - originY;
         for (const auto& [rect, index] : peerRects)
             if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom && peers[index].paired) {
                 SelectPeer(index, true);

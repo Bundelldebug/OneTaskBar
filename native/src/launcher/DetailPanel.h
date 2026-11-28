@@ -9,6 +9,8 @@
 #include "system/AudioOutputs.h"
 #include "system/BluetoothDevices.h"
 #include "system/MediaSession.h"
+#include "system/PowerMode.h"
+#include "system/SamsungPerformance.h"
 #include "system/Radios.h"
 #include "system/WifiScan.h"
 #include "ui/TextField.h"
@@ -25,18 +27,20 @@ class DetailPanel : public LauncherPanel {
 public:
     DetailPanel();
     ~DetailPanel() override;
-    void OpenPage(const std::wstring& page);
-    // The back key: quick settings comes back.
+    // From quick settings the page takes its outline over (PanelMorph.Replace); `from` is that panel.
+    void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
+    // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kRows = 100, kOutputs = 300, kPeers = 500 };
-    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800 };
+    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice };
     struct Line {
         Row kind;
         std::wstring text;
         int index = -1;  // the network
         float top = 0, height = 0, before = 0, after = 0;
+        float textSize = 12, padTop = 10, padBottom = 10;  // Text rows: DetailWindow.Text is 12 with 10 above and below
     };
 
     void Load() override;
@@ -57,6 +61,8 @@ private:
     void Connect(int index, const std::wstring& password);
     void ToggleRadio();
     void SelectPeer(int index, bool menu);
+    void LoadPower();
+    void ChangeSamsung(int mode);
     void LoadOutputs();
     void ChooseOutput(int index);
     void DrawWash(ID2D1DeviceContext* context);
@@ -78,6 +84,12 @@ private:
     std::vector<BluetoothPeer> peers;
     std::vector<std::pair<D2D1_RECT_F, int>> peerRects;  // where each device row was drawn, for the right-click menu
     int peerActions = 0;
+    // The power page: the Windows performance modes and plans, Samsung'"'"'s performance mode.
+    std::vector<powermode::Choice> modes, plans;
+    bool modeKnown = false, samsungInstalled = false, changingSamsung = false;
+    GUID selectedMode{};
+    samsung::State samsungState;
+    std::wstring samsungStatus;
     int asking = -1;  // the network whose password card is open
     TextField password{64};
     float scroll = 0, listHeight = 0, viewHeight = 0;

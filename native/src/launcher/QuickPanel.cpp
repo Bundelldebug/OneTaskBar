@@ -762,6 +762,10 @@ void QuickPanel::Pressed(int id) {
         PowerMenu();
         break;
     case kBattery:
+        if (showDetail) {
+            showDetail(L"power");
+            break;
+        }
         Close();
         shell::Open(L"ms-settings:batterysaver");
         break;

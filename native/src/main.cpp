@@ -340,11 +340,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 detail.reset(new DetailPanel());
                 DetailPanel* page = detail.get();
                 detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
-                quick->showDetail = [panel, page](const std::wstring& name) {
-                    panel->HideNow();
-                    page->OpenPage(name);
-                };
-                detail->back = [panel] { panel->Open(); };
+                // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
+                quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
+                detail->back = [panel, page] { panel->OpenReplacing(*page); };
                 dock->SetQuickAction([menu, apps, finder, panel, page] {
                     if (panel->Visible() || page->Visible()) {
                         panel->Close();

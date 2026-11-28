@@ -1,6 +1,7 @@
 #include "system/PowerMode.h"
 
 #include <windows.h>
+#include <powrprof.h>
 
 namespace otb {
 
@@ -50,5 +51,63 @@ bool powermode::SetEfficient(bool on) {
     if (Load().set(target) != ERROR_SUCCESS) return false;
     return Efficient() == on;
 }
+
+}  // namespace otb
+
+namespace otb {
+
+namespace {
+using GetActual = DWORD(WINAPI*)(GUID*);
+GetActual Actual() {
+    static GetActual function = [] {
+        HMODULE module = LoadLibraryW(L"powrprof.dll");
+        return module ? reinterpret_cast<GetActual>(GetProcAddress(module, "PowerGetActualOverlayScheme")) : nullptr;
+    }();
+    return function;
+}
+const GUID kPerformance = {0xded574b5, 0x45a0, 0x4f42, {0x87, 0x37, 0x46, 0x34, 0x5c, 0x09, 0xc2, 0x38}};
+}  // namespace
+
+std::vector<powermode::Choice> powermode::Modes() {
+    return {{kEfficient, L"최고 전력 효율"}, {GUID{}, L"균형 조정"}, {kPerformance, L"최고 성능"}};
+}
+
+bool powermode::ReadMode(GUID& selected) {
+    // ReadPerformanceMode: the chosen overlay (else the effective one).
+    GUID actual{}, effective{};
+    bool haveActual = Actual() && Actual()(&actual) == ERROR_SUCCESS;
+    bool haveEffective = Load().get && Load().get(&effective) == ERROR_SUCCESS;
+    if (!haveActual && !haveEffective) return false;
+    selected = haveActual ? actual : effective;
+    return true;
+}
+
+bool powermode::SetMode(const GUID& mode) {
+    if (!Load().set || Load().set(mode) != ERROR_SUCCESS) return false;
+    GUID now{};
+    return ReadMode(now) && IsEqualGUID(now, mode);
+}
+
+std::vector<powermode::Choice> powermode::Plans() {
+    std::vector<Choice> result;
+    GUID current{};
+    GUID* active = nullptr;
+    if (PowerGetActiveScheme(nullptr, &active) == ERROR_SUCCESS && active) {
+        current = *active;
+        LocalFree(active);
+    }
+    for (ULONG index = 0; index < 64; ++index) {
+        GUID id{};
+        DWORD size = sizeof(id);
+        if (PowerEnumerate(nullptr, nullptr, nullptr, ACCESS_SCHEME, index, reinterpret_cast<UCHAR*>(&id), &size) != ERROR_SUCCESS) break;
+        wchar_t name[512] = L"";
+        DWORD bytes = sizeof(name);
+        PowerReadFriendlyName(nullptr, &id, nullptr, nullptr, reinterpret_cast<UCHAR*>(name), &bytes);
+        result.push_back({id, name, IsEqualGUID(id, current) != FALSE});
+    }
+    return result;
+}
+
+bool powermode::SetPlan(const GUID& plan) { return PowerSetActiveScheme(nullptr, &plan) == ERROR_SUCCESS; }
 
 }  // namespace otb

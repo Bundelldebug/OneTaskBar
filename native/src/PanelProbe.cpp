@@ -96,6 +96,30 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
     detail.HideNow();
     Pump(300);
+    detail.OpenPage(L"power");
+    Pump(1500);
+    bool powerShot = SaveScreen(folder + L"\\native-panel-power.png");
+    detail.HideNow();
+    Pump(300);
+    // Quick settings -> the power page -> back, as PanelMorph.Replace: frames while the outline moves.
+    quick.Open();
+    Pump(900);
+    detail.OpenPage(L"power", &quick);
+    Pump(60);
+    SaveScreen(folder + L"\\native-panel-replace-1.png");
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-replace-2.png");
+    Pump(600);
+    SaveScreen(folder + L"\\native-panel-replace-3.png");
+    quick.OpenReplacing(detail);
+    Pump(60);
+    SaveScreen(folder + L"\\native-panel-replace-4.png");
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-replace-5.png");
+    Pump(600);
+    SaveScreen(folder + L"\\native-panel-replace-6.png");
+    quick.HideNow();
+    Pump(300);
     // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
     detail.OpenPage(L"bluetooth");
     Pump(2000);
@@ -105,7 +129,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     detail.HideNow();
     Pump(300);
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
-                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth" : ""));
+                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth " : "") + (powerShot ? "power" : ""));
 }
 
 }  // namespace otb
