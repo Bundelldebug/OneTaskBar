@@ -7,8 +7,11 @@
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "system/AudioWatcher.h"
 #include "system/DoNotDisturb.h"
+#include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
+#include "ui/MediaCard.h"
 
 namespace otb {
 
@@ -24,13 +27,15 @@ public:
     std::function<void()> openQuick;
     // The number of notifications changed (the dock clock's badge).
     std::function<void(int)> countChanged;
+    // The media card's output key: the sound page.
+    std::function<void()> openSound;
     // Starts reading notifications (after the windows exist).
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.
     void ProbeSample(bool unfold);
 
 private:
-    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kGroups = 100, kHeaders = 400, kItems = 1000 };
+    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kGroups = 100, kHeaders = 400, kItems = 1000 };
     struct Group {
         std::wstring key;
         std::vector<int> items;  // indices into feed items, newest first
@@ -43,6 +48,9 @@ private:
     void Pressed(int id) override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+    bool Enabled(int id) const override;
+    bool Plain(int id) const override { return id == kSeek; }
+    bool Pointer(UINT message, float x, float y) override;
 
     std::vector<Group> Groups() const;
     float DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
@@ -53,6 +61,12 @@ private:
 
     std::unique_ptr<NotificationFeed> feed;
     std::unique_ptr<DoNotDisturb> disturb;
+    // What plays, as the card at the top of the list (NotificationWindow.mediaCard), and the output'"'"'s name for it.
+    std::unique_ptr<MediaSession> session;
+    std::unique_ptr<AudioWatcher> audio;
+    MediaSession::State media;
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek}, 102};
+    bool seeking = false;
     NotificationFeed::State notices;
     DoNotDisturb::State quiet;
     std::set<std::wstring> expanded;

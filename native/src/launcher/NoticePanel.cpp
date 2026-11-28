@@ -10,6 +10,7 @@
 #include "shell/Icons.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
+#include "ui/ArtworkPalette.h"
 #include "ui/Material.h"
 
 namespace otb {
@@ -60,6 +61,8 @@ void NoticePanel::Start() {
     HWND window = surface.Handle();
     if (!feed) feed.reset(new NotificationFeed(window));
     if (!disturb) disturb.reset(new DoNotDisturb(window));
+    if (!session) session.reset(new MediaSession(window));
+    if (!audio) audio.reset(new AudioWatcher(window));
     feed->Refresh();
 }
 
@@ -82,6 +85,7 @@ void NoticePanel::ProbeSample(bool unfold) {
     notices.access = NotificationFeed::Access::Allowed;
     expanded.clear();
     if (unfold) expanded.insert(L"id:browser");
+    media = MediaCard::Sample();
     notices.items = {entry(3, L"browser", L"새 글을 확인해 보세요.", 0), entry(4, L"one", L"업데이트를 적용했습니다.", 1),
                      entry(2, L"browser", L"새로운 답글이 있습니다.", 2), entry(1, L"browser", L"댓글이 달렸습니다.", 4)};
 }
@@ -90,6 +94,9 @@ void NoticePanel::Load() {
     Start();
     if (!probe) notices = feed->Read();
     quiet = disturb->Read();
+    if (!probe) media = session->Read();
+    player.Reset();
+    player.Update(surface.Handle(), true, media);
     disturb->Refresh();
     feed->Refresh();
     scroll = 0;
@@ -307,9 +314,27 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     float total = 0;
     for (size_t i = 0; i < groups.size(); ++i)
         total += expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false) : DrawCapsule(context, groups[i], int(i), 0, false);
-    listHeight = total;
+    // The media card first while something plays (non-Dex): 130 high, radius 28, 12 above the cards.
+    float mediaSpace = media.active ? 130.f + 12 : 0.f;
+    listHeight = total + mediaSpace;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    if (media.active) {
+        D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
+        // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
+        if (!media.cover) {
+            Com<ID2D1SolidColorBrush> tone;
+            D2D1_COLOR_F neutral = ArtworkPalette::Neutral().background;
+            neutral.a = 220 / 255.f;
+            context->CreateSolidColorBrush(neutral, tone.Put());
+            context->FillRoundedRectangle(D2D1::RoundedRect(box, 28, 28), tone.Get());
+        }
+        MediaCard::Hooks hooks;
+        hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { Press(context, id, rect, body); };
+        hooks.spot = [&](int id, const D2D1_RECT_F& rect) { Spot(id, rect); };
+        player.Draw(context, box, 28, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
+    }
+    listTop += mediaSpace;
     if (groups.empty()) {
         // The empty state: "알림이 없습니다." or "Windows 알림 연결" (15 semibold) with why (12), 32 under the row.
         std::wstring message = allowed ? L"알림이 없습니다." : L"Windows 알림 연결";
@@ -317,7 +342,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
                            : notices.access == NotificationFeed::Access::Denied ? L"Windows 설정에서 알림 접근이 꺼져 있습니다."
                            : allowed                                            ? L""
                                                                                 : L"알림을 읽으려면 Windows의 허용이 필요합니다.";
-        float y = listTop + 4 + 32;
+        float y = listTop - scroll + 4 + 32;
         float messageHeight = TextHeight(message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, right - left - 40, 60);
         Label(context, message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(left + 20, y, right - 20, y + messageHeight), ink, false, true);
         if (!why.empty())
@@ -395,6 +420,11 @@ void NoticePanel::Pressed(int id) {
         }
         return;
     }
+    if (id == kOutput) {
+        if (openSound) openSound();
+        return;
+    }
+    if (player.Run(id, session.get())) return;
     switch (id) {
     case kDisturb:
         if (disturb) disturb->Toggle();
@@ -413,6 +443,28 @@ void NoticePanel::Pressed(int id) {
     }
 }
 
+bool NoticePanel::Enabled(int id) const { return player.Enabled(id, media); }
+
+bool NoticePanel::Pointer(UINT message, float x, float y) {
+    // Seeking on the media card'"'"'s timeline.
+    if (message == WM_LBUTTONDOWN) {
+        if (!player.Down(x, y, media)) return false;
+        seeking = true;
+        SetCapture(surface.Handle());
+        Render();
+        return true;
+    }
+    if (!seeking) return false;
+    if (message == WM_MOUSEMOVE) player.Move(x);
+    if (message == WM_LBUTTONUP) {
+        player.Up(x, session.get());
+        seeking = false;
+        if (GetCapture() == surface.Handle()) ReleaseCapture();
+    }
+    Render();
+    return true;
+}
+
 void NoticePanel::Wheel(int delta) {
     scroll = std::clamp(scroll - delta / 120.f * 48, 0.f, std::max(0.f, listHeight - viewHeight));
     Render();
@@ -421,6 +473,10 @@ void NoticePanel::Wheel(int delta) {
 bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     switch (message) {
     case WM_TIMER:
+        if (w == player.Timer()) {
+            if (player.Tick(surface.Handle(), surface.Visible(), media)) Render();
+            return true;
+        }
         if (w != kClockTimer) return false;
         if (!surface.Visible()) {
             KillTimer(surface.Handle(), kClockTimer);
@@ -452,6 +508,20 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
         if (countChanged) countChanged(w ? 0 : std::max(0, lastCount));
         return false;
+    case MediaSession::kMediaMessage:
+        if (session && !probe) media = session->Read();
+        player.Update(surface.Handle(), surface.Visible(), media);
+        if (surface.Visible()) {
+            ResetPresses();
+            Render();
+        }
+        return true;
+    case AudioWatcher::kVolumeMessage:
+        return true;
+    case AudioWatcher::kDeviceMessage:
+        if (audio) audio->Rebind();
+        if (surface.Visible()) Render();
+        return true;
     case DoNotDisturb::kDisturbMessage:
         if (disturb) quiet = disturb->Read();
         if (surface.Visible()) Render();

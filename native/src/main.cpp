@@ -354,6 +354,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 notice->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
                 notice->countChanged = [owner](int count) { owner->SetNoticeCount(count); };
                 notice->openQuick = [panel, centre] { panel->OpenReplacing(*centre); };
+                notice->openSound = [page, centre] {
+                    centre->HideNow();
+                    page->OpenPage(L"sound");
+                };
                 notice->Start();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {

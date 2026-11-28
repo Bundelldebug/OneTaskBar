@@ -9,6 +9,7 @@
 #include "system/MediaSession.h"
 #include "system/Radios.h"
 #include "system/WifiWatcher.h"
+#include "ui/MediaCard.h"
 
 namespace otb {
 
@@ -75,10 +76,6 @@ private:
     void DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rect);
     void DrawSlider(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& rect);
     void DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect);
-    void DrawPlayer(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner);
-    void DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled);
-    void UpdateWave();
-    double SeekValue() const;
     void Toggle(const std::wstring& key);
     bool On(const std::wstring& key) const;
     void Shortcut(const std::wstring& key);
@@ -101,18 +98,9 @@ private:
     int volume = 0, light = -1;
     bool muted = false, expanded = false;
     int dragging = -1;  // 0 brightness, 1 volume, 2 the media position
-    // The media card: the cover as a bitmap of the current device context and its palette, the wave's strength (eases to
-    // 1 while playing over .26 s) and clock, and the position held for a second after a seek.
-    Com<ID2D1Bitmap> coverBitmap;
-    Com<IWICBitmapSource> coverSource;  // held, so the pointer compared against stays this cover
-    ID2D1DeviceContext* coverContext = nullptr;
-    D2D1_COLOR_F progressColor{}, toneColor{};
-    bool waveRunning = false, probeMedia = false;
-    double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;
-    ULONGLONG waveStart = 0;
-    D2D1_RECT_F seekRect{};
-    double seekShown = 0;
-    ULONGLONG seekUntil = 0;
+    // The 4 x 2 media widget while something plays (its wave timer is 82).
+    MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek}, 82};
+    bool probeMedia = false;
     float scroll = 0, boardHeight = 0, viewHeight = 0;
     std::wstring samsungSettings;
 };

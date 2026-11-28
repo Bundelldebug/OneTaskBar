@@ -1,0 +1,68 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <string>
+
+#include "core/Com.h"
+#include "gfx/Graphics.h"
+#include "system/MediaSession.h"
+
+namespace otb {
+
+// The modern dense MediaPlayerView (MediaPlayerModern, CompactMedia, no poster), as quick settings' 4 x 2 widget and
+// the notification centre show it: the cover under its ArtworkPalette tone, the output route with its key, the centred
+// "title · artist" with the app's logo, the MediaWave timeline with the times, shuffle and previous / play / next.
+// The host owns the window: it registers the keys through `press` / `spot`, forwards pointer messages for seeking and
+// the wave timer, and runs the commands the card returns.
+class MediaCard {
+public:
+    struct Ids {
+        int output, shuffle, previous, play, next, seek;
+    };
+    struct Hooks {
+        std::function<void(int id, const D2D1_RECT_F& rect, const std::function<void()>& body)> press;
+        std::function<void(int id, const D2D1_RECT_F& rect)> spot;
+    };
+
+    MediaCard(Ids ids, UINT_PTR timer) : ids(ids), timer(timer) {}
+
+    void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, const std::wstring& output, float dpiScale,
+              const Hooks& hooks);
+    // PillSlider.UpdateWaveClock: grows the wave in over .26 s while the card shows a playing track and lets it settle
+    // after; a 33 ms timer on `window` (the card's WaveInterval) runs while it moves. Call when what shows changes.
+    void Update(HWND window, bool shown, const MediaSession::State& media);
+    // The timer: steps the wave; true when the host should draw again.
+    bool Tick(HWND window, bool shown, const MediaSession::State& media);
+    // A fresh opening: the wave starts flat.
+    void Reset();
+    // --panel-probe: the C# media9 check's sample track.
+    static MediaSession::State Sample();
+    // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
+    bool Enabled(int id, const MediaSession::State& media) const;
+    bool Run(int id, MediaSession* session) const;
+    // Seeking: a press on the timeline starts it, moves follow, the release seeks and holds the place for a second.
+    bool Down(float x, float y, const MediaSession::State& media);
+    void Move(float x);
+    void Up(float x, MediaSession* session);
+    bool Seeking() const { return seeking; }
+    UINT_PTR Timer() const { return timer; }
+
+private:
+    double SeekValue(const MediaSession::State& media) const;
+    void DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled);
+
+    Ids ids;
+    UINT_PTR timer;
+    Com<ID2D1Bitmap> coverBitmap;
+    Com<IWICBitmapSource> coverSource;
+    ID2D1DeviceContext* coverContext = nullptr;
+    D2D1_COLOR_F progressColor{}, toneColor{};
+    bool waveRunning = false, seeking = false;
+    double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;
+    ULONGLONG waveStart = 0, seekUntil = 0;
+    D2D1_RECT_F seekRect{};
+    double seekShown = 0;
+};
+
+}  // namespace otb
