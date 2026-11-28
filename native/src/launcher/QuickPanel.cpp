@@ -638,7 +638,7 @@ void QuickPanel::Shortcut(const std::wstring& key) {
     // QuickActionCatalog.Invoke for the shortcuts; the panels the C# app opens for some of them are not native yet,
     // so those open the matching Windows page.
     // The pages that are native already open in place of the panel (Shell.ShowDetail).
-    if (key == L"wifi" && showDetail) {
+    if ((key == L"wifi" || key == L"bluetooth") && showDetail) {
         showDetail(key);
         return;
     }

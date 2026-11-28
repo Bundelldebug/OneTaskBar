@@ -290,6 +290,13 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
                 context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, top, left + 1.5f, top + 1.5f), .2f, .2f), brush.Get());
             }
         line(7, 16, 17, 16);
+    } else if (kind == "computer") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 16), 2, 2), brush.Get(), 1.8f, Round());
+        line(12, 16, 12, 21);
+        line(7, 21, 17, 21);
+    } else if (kind == "microphone") {
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 2, 16, 15), 4, 4), brush.Get());
+        stroke(SvgPath("M5,11 L5,12 A7,7 0 0 0 19,12 L19,11 M12,19 L12,22 M8,22 L16,22"), 1.8f);
     } else if (kind == "mouse") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 2, 18, 22), 6, 6), brush.Get(), 1.8f, Round());
         line(12, 3, 12, 9);

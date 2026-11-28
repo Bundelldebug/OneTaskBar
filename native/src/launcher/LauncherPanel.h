@@ -33,6 +33,9 @@ public:
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
+    // --panel-probe: losing activation or a press elsewhere does not close panels (someone using the PC meanwhile would
+    // spoil the shots).
+    static void KeepOnDeactivate(bool keep) { keepOnDeactivate = keep; }
 
 protected:
     static constexpr int kNone = -1;
@@ -69,6 +72,7 @@ protected:
 
     Surface surface;
     float width = 0, height = 0, radius;
+    static inline bool keepOnDeactivate = false;
 
 private:
     struct SpotRect {

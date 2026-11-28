@@ -54,6 +54,7 @@ bool SaveScreen(const std::wstring& path) {
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
+    LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
     start.Open();
@@ -95,8 +96,16 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
     detail.HideNow();
     Pump(300);
+    // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
+    detail.OpenPage(L"bluetooth");
+    Pump(2000);
+    SaveScreen(folder + L"\\native-panel-bluetooth-scanning.png");
+    Pump(5000);
+    bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
+    detail.HideNow();
+    Pump(300);
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
-                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound" : ""));
+                           (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth" : ""));
 }
 
 }  // namespace otb

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <thread>
 
+#include <windowsx.h>
+
 #include "core/Log.h"
 #include "search/SearchData.h"
 #include "ui/Draw.h"
@@ -21,7 +23,7 @@ using draw::TextHeight;
 namespace {
 
 constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
-constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76;
+constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77;
 // AudioOutputView colours.
 D2D1_COLOR_F OutputInk() { return D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
 D2D1_COLOR_F OutputMuted() { return D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
@@ -64,6 +66,8 @@ void DrawScanIndicator(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float 
 struct DetailPanel::Scan {
     std::atomic<bool> cancel{false};
     WifiSnapshot result;
+    BluetoothSnapshot peers;
+    bool bluetooth = false;
 };
 
 DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · Native detail", kRadius, Style::Appear) {
@@ -102,6 +106,8 @@ void DetailPanel::Load() {
     password.Clear();
     status.clear();
     networks.clear();
+    peers.clear();
+    peerRects.clear();
     HWND window = surface.Handle();
     if (!radios) radios.reset(new Radios(window));
     radio = radios->Read();
@@ -137,17 +143,19 @@ D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const 
 
 void DetailPanel::Rescan() {
     // DetailWindow.ReloadWireless: one scan at a time, the older one cancelled; the rows stay until the new list comes.
-    if (page != L"wifi") return;
+    if (!Wireless()) return;
     if (scan) scan->cancel = true;
     auto current = std::make_shared<Scan>();
+    current->bluetooth = page == L"bluetooth";
     scan = current;
     scanning = true;
     spinStart = GetTickCount64();
-    status = L"Wi-Fi 네트워크를 다시 검색하는 중…";
+    status = current->bluetooth ? L"주변 블루투스 기기를 다시 검색하는 중…" : L"Wi-Fi 네트워크를 다시 검색하는 중…";
     HWND window = surface.Handle();
     SetTimer(window, kSpinTimer, 16, nullptr);
     std::thread([current, window] {
-        current->result = ScanWifi(current->cancel);
+        if (current->bluetooth) current->peers = ScanBluetooth(current->cancel);
+        else current->result = ScanWifi(current->cancel);
         PostMessageW(window, kScanMessage, 0, reinterpret_cast<LPARAM>(current.get()));
     }).detach();
 }
@@ -232,6 +240,20 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
             }
         }
         for (size_t i = 0; i < networks.size(); ++i) add(Row::Network, networks[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+    } else if (page == L"bluetooth") {
+        // RadioAction, then "등록된 기기" and "새 기기", each with its rows (BluetoothDeviceView: as a network row).
+        bool on = radio.known && radio.bluetoothOn;
+        add(Row::Action, on ? L"블루투스 끄기" : L"블루투스 켜기", -1, actionHeight, 5, 5);
+        float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        for (bool registered : {true, false}) {
+            bool any = false;
+            for (const auto& peer : peers) any |= peer.paired == registered;
+            if (!any) continue;
+            std::wstring heading = registered ? L"등록된 기기" : L"새 기기";
+            add(Row::Text, heading, -1, TextHeight(heading, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 60) + 20, 0, 0);
+            for (size_t i = 0; i < peers.size(); ++i)
+                if (peers[i].paired == registered) add(Row::Peer, peers[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+        }
     } else if (page == L"sound") {
         // AudioOutputView: what plays (34 cover or the volume glyph, title and artist, play key; 4 in, 18 under it),
         // then the outputs with the current one first on its own #303236 card (82 high: name, then the volume bar
@@ -281,6 +303,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     if (!status.empty()) Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true);
 
     float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
+    peerRects.clear();
     auto lines = Lines(inner);
     listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
     viewHeight = listBottom - listTop;
@@ -375,6 +398,29 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                       D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
             });
             break;
+        case Row::Peer: {
+            // BluetoothDeviceView: the device's glyph (27) on a 39 badge, white while connected; name over its state.
+            const auto& peer = peers[line.index];
+            peerRects.emplace_back(box, line.index);
+            Press(context, kPeers + line.index, box, [&] {
+                material::Film(context, box, 18);
+                float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
+                if (peer.connected) {
+                    Com<ID2D1SolidColorBrush> white;
+                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
+                }
+                glyphs::Draw(context, peer.icon, peer.connected ? OnLight() : ink, D2D1::Point2F(bx, mid), 27);
+                std::wstring state = peer.State();
+                auto weight = peer.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+                float nameHeight = TextHeight(peer.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
+                Label(context, peer.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
+                Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
+            });
+            break;
+        }
         case Row::Network: {
             // WifiNetworkView: a 39 badge (white while connected) with the Wi-Fi glyph (29, generation and signal) in a 49
             // column, padding 12 10 14 10; the name (14, semibold when connected) over "연결됨 · Wi-Fi 6 · 보안" (11).
@@ -526,7 +572,49 @@ bool DetailPanel::Pointer(UINT message, float x, float y) {
     return false;
 }
 
+void DetailPanel::SelectPeer(int index, bool menu) {
+    // DetailWindow.SelectBluetooth: a registered device connects, or disconnects when connected; its menu (right click)
+    // offers Windows' own management and removal; a new device pairs.
+    if (index < 0 || index >= int(peers.size()) || peerActions > 0) return;
+    BluetoothPeer peer = peers[index];
+    HWND window = surface.Handle();
+    int kind = 0;  // 0 link, 1 pair or remove
+    if (peer.paired && menu) {
+        HMENU popup = CreatePopupMenu();
+        AppendMenuW(popup, MF_STRING, 1, L"Windows에서 연결 관리");
+        AppendMenuW(popup, MF_STRING, 2, L"등록된 기기 제거…");
+        POINT at;
+        GetCursorPos(&at);
+        int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
+        DestroyMenu(popup);
+        if (choice == 1) {
+            Close();
+            shell::Open(L"ms-settings:bluetooth");
+            return;
+        }
+        if (choice != 2) return;
+        std::wstring question = peer.name + L" 기기의 등록을 해제할까요? 다시 사용하려면 페어링해야 합니다.";
+        if (MessageBoxW(window, question.c_str(), L"기기 제거", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+        kind = 1;
+    } else if (!peer.paired) {
+        kind = 1;
+        status = L"페어링 중…";
+    } else {
+        status = peer.connected ? L"연결 끊는 중…" : L"연결 중…";
+    }
+    ++peerActions;
+    Render();
+    std::thread([peer, kind, window] {
+        auto* text = new std::wstring(kind == 1 ? PairBluetooth(peer.address, peer.paired, window) : SetBluetoothLink(peer.address, !peer.connected));
+        if (!PostMessageW(window, kLinkMessage, kind, reinterpret_cast<LPARAM>(text))) delete text;
+    }).detach();
+}
+
 void DetailPanel::Pressed(int id) {
+    if (id >= kPeers) {
+        SelectPeer(id - kPeers, false);
+        return;
+    }
     if (id >= kOutputs) {
         ChooseOutput(id - kOutputs);
         return;
@@ -633,6 +721,16 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         scanning = false;
         KillTimer(surface.Handle(), kSpinTimer);
         if (done->cancel) return true;
+        if (done->bluetooth) {
+            peers = std::move(done->peers.devices);
+            Log("bluetooth", "devices " + std::to_string(peers.size()) + (done->peers.notice.empty() ? "" : " (notice)"));
+            status = !done->peers.notice.empty() ? done->peers.notice
+                     : peers.empty()             ? L"주변 기기를 찾지 못했습니다. 기기의 페어링 모드를 켜고 다시 검색해 주세요."
+                                                 : L"새 기기를 눌러 페어링합니다. 등록된 기기는 메뉴에서 연결 관리 또는 제거를 선택할 수 있습니다.";
+            ResetPresses();
+            Render();
+            return true;
+        }
         networks = std::move(done->result.networks);
         if (asking >= int(networks.size())) asking = -1;
         status = !done->result.notice.empty() ? done->result.notice
@@ -652,6 +750,24 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         // DetailWindow.Connect: the list comes again 1.5 s later.
         SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
         return true;
+    }
+    case kLinkMessage: {
+        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(l));
+        peerActions = std::max(0, peerActions - 1);
+        if (text) status = *text;
+        Render();
+        // A link change takes the device a moment (C# waits 1.8 s); a pairing is read again at once.
+        SetTimer(surface.Handle(), kReloadTimer, w == 0 ? 1800 : 1, nullptr);
+        return true;
+    }
+    case WM_RBUTTONUP: {
+        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+        for (const auto& [rect, index] : peerRects)
+            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom && peers[index].paired) {
+                SelectPeer(index, true);
+                return true;
+            }
+        return false;
     }
     case kOutputMessage:
         switching = false;

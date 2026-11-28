@@ -300,7 +300,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return Extra(message, w, l, result);
     case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && Visible()) {
+        if (LOWORD(w) == WA_INACTIVE && Visible() && !keepOnDeactivate) {
             POINT cursor;
             GetCursorPos(&cursor);
             RECT box;
@@ -317,7 +317,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 LRESULT CALLBACK LauncherPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !keepOnDeactivate && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);

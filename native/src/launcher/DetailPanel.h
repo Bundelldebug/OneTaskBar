@@ -7,6 +7,7 @@
 
 #include "launcher/LauncherPanel.h"
 #include "system/AudioOutputs.h"
+#include "system/BluetoothDevices.h"
 #include "system/MediaSession.h"
 #include "system/Radios.h"
 #include "system/WifiScan.h"
@@ -29,8 +30,8 @@ public:
     std::function<void()> back;
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kRows = 100, kOutputs = 300 };
-    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kRows = 100, kOutputs = 300, kPeers = 500 };
+    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer };
     struct Line {
         Row kind;
         std::wstring text;
@@ -55,6 +56,7 @@ private:
     void Select(int index);
     void Connect(int index, const std::wstring& password);
     void ToggleRadio();
+    void SelectPeer(int index, bool menu);
     void LoadOutputs();
     void ChooseOutput(int index);
     void DrawWash(ID2D1DeviceContext* context);
@@ -73,6 +75,9 @@ private:
     bool scanning = false;
     ULONGLONG spinStart = 0;
     std::vector<WifiNetwork> networks;
+    std::vector<BluetoothPeer> peers;
+    std::vector<std::pair<D2D1_RECT_F, int>> peerRects;  // where each device row was drawn, for the right-click menu
+    int peerActions = 0;
     int asking = -1;  // the network whose password card is open
     TextField password{64};
     float scroll = 0, listHeight = 0, viewHeight = 0;
