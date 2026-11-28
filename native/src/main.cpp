@@ -16,6 +16,7 @@
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/DetailPanel.h"
+#include "shell/PackageIdentity.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
@@ -191,6 +192,8 @@ void RunDockProbe(Dock& dock) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     std::wstring arguments = commandLine ? commandLine : L"";
+    // The installed copy takes the app's identity first (Windows notifications need it).
+    if (arguments.find(L"--stop") == std::wstring::npos && identity::Relaunch(arguments)) return 0;
     if (arguments.find(L"--stop") != std::wstring::npos) {
         HWND running = FindWindowW(L"OneTaskBar.Native.Surface", kIslandTitle);
         if (running) PostMessageW(running, WM_CLOSE, 0, 0);
