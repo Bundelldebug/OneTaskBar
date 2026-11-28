@@ -51,7 +51,7 @@ bool SaveScreen(const std::wstring& path) {
 
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice) {
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     LauncherPanel::KeepOnDeactivate(true);
@@ -139,6 +139,10 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     SaveScreen(folder + L"\\native-panel-notice-expanded.png");
     notice.HideNow();
     Pump(300);
+    // A popup with the first sample item (no filters; its own 7 s expiry closes it).
+    banners.Probe(notice.SampleItem());
+    Pump(700);
+    SaveScreen(folder + L"\\native-panel-banner.png");
     // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
     detail.OpenPage(L"bluetooth");
     Pump(2000);

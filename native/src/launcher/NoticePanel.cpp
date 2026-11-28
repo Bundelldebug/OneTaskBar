@@ -492,6 +492,7 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             return true;
         }
         if (feed && !probe) notices = feed->Read();
+        if (snapshot && !probe) snapshot(notices);
         int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
         if (count != lastCount) {
             lastCount = count;

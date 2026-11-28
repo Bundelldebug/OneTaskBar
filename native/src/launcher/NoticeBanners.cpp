@@ -1,0 +1,342 @@
+#include "launcher/NoticeBanners.h"
+
+#include <windowsx.h>
+#include <tlhelp32.h>
+
+#include <algorithm>
+
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "gfx/Surface.h"
+#include "shell/Icons.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+#include "ui/Motion.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextHeight;
+
+namespace {
+
+constexpr float kRadius = 27;
+constexpr UINT_PTR kExpiryTimer = 1;
+
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+
+std::wstring Key(const NotificationFeed::Item& item) { return item.appId + L"|" + std::to_wstring(item.id); }
+std::wstring AppKey(const NotificationFeed::Item& item) { return !item.appId.empty() ? item.appId : item.app; }
+
+INT64 Now() {
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    return (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+}
+
+// NotificationBanners.Fresh: created between 5 s ahead and 25 s ago.
+bool Fresh(const NotificationFeed::Item& item) {
+    double age = (Now() - item.created) / 1e7;
+    return age >= -5 && age <= 25;
+}
+
+DWORD ReadDword(const std::wstring& path, const wchar_t* name, DWORD fallback) {
+    DWORD value = fallback, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS) return fallback;
+    return value;
+}
+
+// NotificationBanners.AppAllows: Windows' banners are on, for all apps and for this one.
+bool AppAllows(const std::wstring& appId) {
+    if (ReadDword(L"Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications", L"ToastEnabled", 1) == 0) return false;
+    if (appId.empty() || appId.find_first_of(L"\\/") != std::wstring::npos) return true;
+    std::wstring path = L"Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\" + appId;
+    return ReadDword(path, L"Enabled", 1) != 0 && ReadDword(path, L"ShowBanners", 1) != 0;
+}
+
+// The C# One TaskBar shows its own popups while it runs.
+bool ClassicRunning() {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry))
+        found = _wcsicmp(entry.szExeFile, L"OneTaskBar.exe") == 0;
+    CloseHandle(snapshot);
+    return found;
+}
+
+MONITORINFO Primary() {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    return info;
+}
+
+}  // namespace
+
+struct NoticeBanners::Banner {
+    Surface surface{L"One TaskBar · Native notification popup", false, true};
+    std::vector<NotificationFeed::Item> entries;  // this app's, newest first
+    ULONGLONG expires = 0;
+    float x = 0, y = 0, width = 370, height = 98;
+    double progress = 0, from = 0, to = 1, elapsed = 0;
+    bool closing = false, hovered = false, tracking = false;
+    D2D1_RECT_F closeKey{};
+
+    const NotificationFeed::Item& Entry() const { return entries.front(); }
+    float DesiredHeight() const { return Entry().body.empty() ? 98.f : 126.f; }
+    void Move() {
+        // The card itself moves: 8 DIP to the right when hidden.
+        MONITORINFO monitor = Primary();
+        float scale = surface.Scale(), shown = float(std::clamp(progress, 0.0, 1.0));
+        SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + (1 - shown) * 8) * scale + .5f), monitor.rcMonitor.top + int(y * scale + .5f), 0, 0,
+                     SWP_NOSIZE | SWP_NOACTIVATE);
+        surface.SetPlateOpacity(shown);
+        surface.SetBackdropOpacity(shown);
+        surface.SetContentMotion(shown, 1, .5f, .5f, 0);
+    }
+};
+
+NoticeBanners::NoticeBanners() {}
+
+NoticeBanners::~NoticeBanners() {
+    for (auto& banner : visible) FrameClock::Instance().Stop(banner.get());
+    for (auto& banner : retired) FrameClock::Instance().Stop(banner.get());
+}
+
+void NoticeBanners::Purge() {
+    retired.clear();
+}
+
+void NoticeBanners::Observe(const NotificationFeed::State& state) {
+    Purge();
+    if (state.access != NotificationFeed::Access::Allowed) return;
+    std::set<std::wstring> current;
+    for (const auto& item : state.items) current.insert(Key(item));
+    // A banner keeps only notifications that are still there, and goes with the last (NotificationBanner.Retain).
+    std::vector<Banner*> empty;
+    for (auto& banner : visible) {
+        auto& entries = banner->entries;
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const NotificationFeed::Item& item) { return !current.count(Key(item)); }), entries.end());
+        if (entries.empty()) empty.push_back(banner.get());
+    }
+    for (Banner* banner : empty) Close(banner, false);
+    std::vector<NotificationFeed::Item> fresh;
+    for (const auto& item : state.items)
+        if (!known.count(Key(item)) && Fresh(item)) fresh.push_back(item);
+    known = current;
+    if (!baseline) {
+        baseline = true;
+        return;
+    }
+    if (fresh.empty() || ClassicRunning()) {
+        Layout();
+        return;
+    }
+    // The three newest, oldest first.
+    std::sort(fresh.begin(), fresh.end(), [](const auto& a, const auto& b) { return a.created < b.created; });
+    if (fresh.size() > 3) fresh.erase(fresh.begin(), fresh.end() - 3);
+    for (const auto& item : fresh)
+        if (AppAllows(item.appId)) Show(item);
+    Layout();
+}
+
+void NoticeBanners::Show(const NotificationFeed::Item& item) {
+    for (auto& banner : visible)
+        if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {
+            banner->entries.insert(banner->entries.begin(), item);
+            banner->expires = GetTickCount64() + 7000;
+            return;
+        }
+    while (visible.size() >= 3) Close(visible.front().get(), false);
+    auto made = std::make_unique<Banner>();
+    Banner* banner = made.get();
+    banner->entries.push_back(item);
+    banner->expires = GetTickCount64() + 7000;
+    banner->surface.OnMessage([this, banner](UINT message, WPARAM w, LPARAM l, LRESULT& result) -> bool {
+        float s = banner->surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+        switch (message) {
+        case WM_MOUSEACTIVATE:
+            result = MA_NOACTIVATE;
+            return true;
+        case WM_MOUSEMOVE:
+            if (!banner->tracking) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, banner->surface.Handle(), 0};
+                TrackMouseEvent(&track);
+                banner->tracking = true;
+            }
+            banner->hovered = true;
+            return true;
+        case WM_MOUSELEAVE:
+            banner->tracking = banner->hovered = false;
+            return true;
+        case WM_LBUTTONUP: {
+            if (banner->closing) return true;
+            const auto& key = banner->closeKey;
+            if (x >= key.left && x < key.right && y >= key.top && y < key.bottom) {
+                Close(banner, true);  // the X: the history keeps the notification
+            } else {
+                NotificationFeed::Item entry = banner->Entry();
+                Close(banner, false);
+                if (open) open(entry);
+            }
+            return true;
+        }
+        case WM_TIMER:
+            if (w != kExpiryTimer) return false;
+            // NotificationBanners.Expire: a hovered banner gets 2 s more.
+            if (banner->hovered) banner->expires = std::max(banner->expires, GetTickCount64() + 2000);
+            else if (GetTickCount64() >= banner->expires && !banner->closing) Close(banner, true);
+            return true;
+        default:
+            return false;
+        }
+    });
+    visible.push_back(std::move(made));
+    SetTimer(banner->surface.Handle(), kExpiryTimer, 500, nullptr);
+    Log("notifications", "popup");
+}
+
+void NoticeBanners::Paint(Banner* banner) {
+    // The card: #E6101216 with a .7 #36FFFFFF rim; the icon (32) in a 45 column, 4 down; the app (11, "· 알림 N개"),
+    // the title (14 semibold, up to 39 high, 5 above and 3 below) and the body (12, up to 34 high); padding 17 14 33 13;
+    // the X (13 in a 28 key) 7 from the top right.
+    Surface& surface = banner->surface;
+    float s = surface.Scale(), width = banner->width, height = banner->height;
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
+    surface.SetGlassShape(shape, kRadius);
+    // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
+    const auto& entry = banner->Entry();
+    size_t count = banner->entries.size();
+    surface.Draw([&](ID2D1DeviceContext* context) {
+        // The sender's logo, else the installed app's icon.
+        Com<ID2D1Bitmap> made;
+        ID2D1Bitmap* picture = nullptr;
+        if (entry.logo) {
+            context->CreateBitmapFromWicBitmap(entry.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
+            picture = made.Get();
+        } else if (!entry.appId.empty()) {
+            picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * s + .5f));
+        }
+        bool icon = picture != nullptr;
+        float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
+        std::wstring sender = entry.app + (count > 1 ? L"  ·  알림 " + std::to_wstring(count) + L"개" : L"");
+        // The words sit together, centred in the card between its paddings (the button centres its content).
+        float senderHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+        float titleBlock = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
+        float bodyBlock = entry.body.empty() ? 0 : std::min(34.f, TextHeight(entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, right - 4 - left), 200));
+        float block = std::max(icon ? 39.f : 0.f, senderHeight + 5 + titleBlock + 3 + bodyBlock);
+        float y = 14 + std::max(0.f, (height - 27 - block) / 2);
+        // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
+        if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), Argb(255, 0xC4, 0xC7, 0xCE), false, true);
+        y += senderHeight + 5;
+        float titleHeight = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
+        Label(context, entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, y, right - 12, y + titleHeight), Argb(255, 0xF6, 0xF7, 0xF9), true, true);
+        y += titleHeight + 3;
+        if (!entry.body.empty())
+            Label(context, entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 4, std::min(height - 13, y + 34)), Argb(255, 0xD3, 0xD6, 0xDC), true,
+                  true);
+        banner->closeKey = D2D1::RectF(width - 7 - 28, 7, width - 7, 35);
+        glyphs::Draw(context, "close", Argb(255, 0xC4, 0xC7, 0xCE), D2D1::Point2F(width - 7 - 14, 21), 13);
+    });
+}
+
+void NoticeBanners::Layout() {
+    // Bottom right beside the status area, above the dock band, stacking upward 9 apart (NotificationBanners.Layout).
+    if (visible.empty()) return;
+    MONITORINFO monitor = Primary();
+    float s = visible.front()->surface.Scale();
+    float workRight = (monitor.rcWork.right - monitor.rcMonitor.left) / s, workTop = (monitor.rcWork.top - monitor.rcMonitor.top) / s;
+    float workBottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s, screenBottom = (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s;
+    float workWidth = (monitor.rcWork.right - monitor.rcWork.left) / s;
+    float width = std::min(370.f, workWidth - 24), x = workRight - width - 12;
+    float bottom = std::min(workBottom - 12, screenBottom - 68 - 10), top = workTop + 12;
+    std::vector<Banner*> overflow;
+    for (size_t i = visible.size(); i-- > 0;) {
+        Banner* banner = visible[i].get();
+        if (banner->closing) continue;
+        float h = banner->DesiredHeight();
+        if (bottom - h < top) {
+            overflow.push_back(banner);
+            continue;
+        }
+        bool resized = banner->width != width || banner->height != h || !banner->surface.Visible();
+        banner->x = x;
+        banner->y = bottom - h;
+        banner->width = width;
+        banner->height = h;
+        bottom -= h + 9;
+        if (resized) {
+            banner->surface.Place(monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(banner->y * s + .5f), int(width * s + .5f), int(h * s + .5f));
+        }
+        Paint(banner);
+        if (!banner->surface.Visible()) {
+            banner->progress = 0;
+            banner->Move();
+            banner->surface.Show();
+            Animate(banner, true);
+        } else {
+            banner->Move();
+        }
+    }
+    for (Banner* banner : overflow) Close(banner, false);
+}
+
+void NoticeBanners::Animate(Banner* banner, bool in) {
+    // NotificationBanner.Animate: SpringEase.Out over 280 ms in, 160 ms out.
+    banner->from = banner->progress;
+    banner->to = in ? 1 : 0;
+    banner->elapsed = 0;
+    FrameClock::Instance().Run(banner, [this, banner](double seconds) {
+        banner->elapsed += seconds;
+        double length = banner->to == 1 ? .28 : .16, t = std::min(1.0, banner->elapsed / length);
+        banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
+        banner->Move();
+        if (t < 1) return true;
+        if (banner->to == 0) {
+            banner->surface.Hide();
+            // Parked; freed on the next snapshot, outside this step.
+            auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
+            if (found != visible.end()) {
+                retired.push_back(std::move(*found));
+                visible.erase(found);
+                Layout();
+            }
+        }
+        return false;
+    });
+}
+
+void NoticeBanners::Close(Banner* banner, bool animate) {
+    if (!banner || banner->closing) return;
+    banner->closing = true;
+    KillTimer(banner->surface.Handle(), kExpiryTimer);
+    if (animate && banner->surface.Visible()) {
+        Animate(banner, false);
+        return;
+    }
+    FrameClock::Instance().Stop(banner);
+    banner->surface.Hide();
+    auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
+    if (found != visible.end()) {
+        retired.push_back(std::move(*found));
+        visible.erase(found);
+    }
+    Layout();
+}
+
+}  // namespace otb
+
+namespace otb {
+
+void NoticeBanners::Probe(const NotificationFeed::Item& item) {
+    Purge();
+    baseline = true;
+    Show(item);
+    Layout();
+}
+
+}  // namespace otb

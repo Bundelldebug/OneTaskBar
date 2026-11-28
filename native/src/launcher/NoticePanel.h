@@ -29,6 +29,10 @@ public:
     std::function<void(int)> countChanged;
     // The media card's output key: the sound page.
     std::function<void()> openSound;
+    // Every new snapshot (the popups watch it).
+    std::function<void(const NotificationFeed::State&)> snapshot;
+    // The notification the probe sample shows first.
+    NotificationFeed::Item SampleItem() const { return notices.items.empty() ? NotificationFeed::Item() : notices.items.front(); }
     // Starts reading notifications (after the windows exist).
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.

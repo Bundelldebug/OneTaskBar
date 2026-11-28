@@ -16,7 +16,9 @@
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/DetailPanel.h"
+#include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
+#include "shell/AppWindows.h"
 #include "shell/PackageIdentity.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
@@ -291,6 +293,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<QuickPanel> quick;
             std::unique_ptr<DetailPanel> detail;
             std::unique_ptr<NoticePanel> notice;
+            std::unique_ptr<NoticeBanners> banners;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -358,6 +361,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     centre->HideNow();
                     page->OpenPage(L"sound");
                 };
+                // New notifications pop up at the bottom right (NotificationBanners); a click opens the sending app.
+                banners.reset(new NoticeBanners());
+                NoticeBanners* popups = banners.get();
+                popups->open = [](const NotificationFeed::Item& item) {
+                    if (!item.appId.empty()) LaunchApp(item.appId, L"");
+                };
+                notice->snapshot = [popups](const NotificationFeed::State& state) { popups->Observe(state); };
                 notice->Start();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
@@ -387,10 +397,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice);
+                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners);
             } else {
                 code = RunMessageLoop();
             }
+            banners.reset();
             notice.reset();
             detail.reset();
             quick.reset();
