@@ -1,0 +1,356 @@
+#include "launcher/NowBar.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "core/Json.h"
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "gfx/Surface.h"
+#include "shell/Pins.h"
+#include "system/AudioWatcher.h"
+#include "ui/ArtworkPalette.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextWidth;
+
+namespace {
+
+constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kStatusWidth = 306;
+constexpr double kOmega = 36;
+NowBar* hooked = nullptr;
+
+struct Spot {
+    D2D1_RECT_F rect;
+    int id;
+};
+std::vector<Spot> spots;
+
+MONITORINFO Primary() {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    return info;
+}
+
+double Smooth(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    return t * t * (3 - 2 * t);
+}
+
+}  // namespace
+
+NowBar::NowBar(std::function<float()> start, std::function<float()> top) : dockStart(std::move(start)), dockTop(std::move(top)) {
+    surface.reset(new Surface(L"One TaskBar · Native media player", false, true));
+    surface->OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
+    HWND window = surface->Handle();
+    session.reset(new MediaSession(window));
+    audio.reset(new AudioWatcher(window));
+}
+
+NowBar::~NowBar() {
+    FrameClock::Instance().Stop(this);
+    if (outside) UnhookWindowsHookEx(outside);
+    if (hooked == this) hooked = nullptr;
+}
+
+void NowBar::ProbeShow(bool open) {
+    probe = true;
+    media = MediaCard::Sample();
+    Refresh();
+    if (open) SetExpanded(true);
+}
+
+NowBar::Box NowBar::Fit(bool open) const {
+    // NowBarLayout.Fit, bottom dock: the capsule on the dock's line from 12 in, as wide as its title needs (132 at
+    // least) up to 24 before the start piece and the status pill's width; the player 8 above it, 400 wide, 130 high or
+    // the large cover (120 to 288, by the room above) + 178.
+    MONITORINFO info = Primary();
+    float s = surface->Scale();
+    float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / s;
+    float startX = dockStart ? dockStart() : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() : 0.f);
+    float gap = std::max(1.f, startX - 24), limit = std::max(1.f, std::min(kStatusWidth, gap));
+    std::wstring title = media.title.empty() ? L"미디어" : media.title;
+    float textWidth = TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    float compact = limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, textWidth + 64));
+    float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
+    float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;
+    if (cover < 120) cover = 0;
+    float popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, cy - 8 - 12));
+    if (open) return Box{12, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
+    return Box{kMargin, cy, compact, kCompact};
+}
+
+void NowBar::Refresh() {
+    // ShowNowBar / NowBarLargeCover from the C# settings; the bar shows while something plays or is paused.
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    bool enabled = settings["ShowNowBar"].Bool(true);
+    largeCover = settings["NowBarLargeCover"].Bool(false);
+    if (!probe && session) media = session->Read();
+    bool wanted = enabled && media.active;
+    if (!wanted) {
+        if (shown) {
+            FrameClock::Instance().Stop(this);
+            moving = false;
+            if (expanded) SetExpanded(false);
+            surface->Hide();
+            shown = false;
+            KillTimer(surface->Handle(), player.Timer());
+        }
+        return;
+    }
+    // The player's large cover follows the track.
+    Box opened = Fit(true);
+    player.SetPoster(opened.h > 178 ? opened.h - 178 : 0);
+    if (!shown) {
+        // A new bar grows from a circle at its place into its capsule.
+        shown = true;
+        expanded = false;
+        compactFade = 1;
+        playerFade = 0;
+        Box folded = Fit(false);
+        current = Box{folded.x, folded.y, kCompact, kCompact};
+        host = Box{};
+        Place();
+        Paint();
+        surface->Show();
+        Retarget(folded);
+    } else {
+        Retarget(Fit(expanded));
+    }
+    player.Update(surface->Handle(), expanded, media);
+}
+
+void NowBar::Retarget(const Box& box) {
+    if (std::abs(box.x - target.x) < .1f && std::abs(box.y - target.y) < .1f && std::abs(box.w - target.w) < .1f && std::abs(box.h - target.h) < .1f && moving) return;
+    from = current;
+    target = box;
+    springTime = 0;
+    if (moving) return;
+    moving = true;
+    FrameClock::Instance().Run(this, [this](double seconds) {
+        // NowBar.Frame: one critically damped spring (omega 36) from where the shape was to where it should be;
+        // the capsule's words fade out in 90 ms / in in 160, the player's content in in 210 / out in 90.
+        springTime += seconds;
+        double t = springTime, p = 1 - (1 + kOmega * t) * std::exp(-kOmega * t);
+        bool settled = p > .998;
+        if (settled) p = 1;
+        current = Box{float(from.x + (target.x - from.x) * p), float(from.y + (target.y - from.y) * p), float(from.w + (target.w - from.w) * p),
+                      float(from.h + (target.h - from.h) * p)};
+        double since = GetTickCount64() / 1000.0 - fadeAt;
+        compactFade = float(expanded ? 1 - Smooth(since / .09) : Smooth(since / .16));
+        playerFade = float(expanded ? Smooth(since / .21) : 1 - Smooth(since / .09));
+        Place();
+        Paint();
+        bool fading = since < .21;
+        if (settled && !fading) {
+            moving = false;
+            Place();
+            return false;
+        }
+        return true;
+    });
+}
+
+void NowBar::SetExpanded(bool value) {
+    if (!shown || expanded == value) return;
+    expanded = value;
+    fadeAt = GetTickCount64() / 1000.0;
+    spots.clear();
+    if (value) {
+        player.Reset();
+        hooked = this;
+        if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &NowBar::OutsideHook, GetModuleHandleW(nullptr), 0);
+    } else {
+        if (outside) UnhookWindowsHookEx(outside);
+        outside = nullptr;
+        if (hooked == this) hooked = nullptr;
+    }
+    player.Update(surface->Handle(), expanded, media);
+    Retarget(Fit(value));
+}
+
+void NowBar::Place() {
+    // The window holds the capsule, the player and the shape between them; only the shape takes input.
+    Box folded = Fit(false), opened = Fit(true);
+    float left = std::min({folded.x, opened.x, current.x}), top = std::min({folded.y, opened.y, current.y});
+    float right = std::max({folded.x + folded.w, opened.x + opened.w, current.x + current.w});
+    float bottom = std::max({folded.y + folded.h, opened.y + opened.h, current.y + current.h});
+    MONITORINFO info = Primary();
+    float s = surface->Scale();
+    Box next{std::floor(left * s) / s, std::floor(top * s) / s, 0, 0};
+    next.w = std::ceil(right * s) / s - next.x;
+    next.h = std::ceil(bottom * s) / s - next.y;
+    if (next.x != host.x || next.y != host.y || next.w != host.w || next.h != host.h) {
+        host = next;
+        surface->Place(info.rcMonitor.left + int(host.x * s + .5f), info.rcMonitor.top + int(host.y * s + .5f), int(host.w * s + .5f), int(host.h * s + .5f));
+    }
+    D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
+    surface->SetGlassShape(shape, kRadius);
+    surface->SetInputArea(shape);
+    // NowBar.ApplyPalette: the glass is the cover's palette (ArtworkPalette.Glass), neutral without a cover.
+    if (!toneKnown || paletteOf != media.cover.Get()) {
+        paletteOf = media.cover.Get();
+        tone = ArtworkPalette::Read(media.cover.Get()).background;
+        toneKnown = true;
+    }
+    surface->DrawPlate([&](ID2D1DeviceContext* context) {
+        D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 220 / 255.f)},
+                                      {1.f, D2D1::ColorF(std::round(tone.r * 255 * .78f) / 255, std::round(tone.g * 255 * .78f) / 255, std::round(tone.b * 255 * .78f) / 255, 220 / 255.f)}};
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> glass;
+        context->CreateGradientStopCollection(stops, 2, collection.Put());
+        if (collection)
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shape.top), D2D1::Point2F(0, shape.bottom)), collection.Get(), glass.Put());
+        if (glass) context->FillRoundedRectangle(D2D1::RoundedRect(shape, kRadius, kRadius), glass.Get());
+    });
+}
+
+void NowBar::Paint() {
+    spots.clear();
+    float s = surface->Scale();
+    D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
+    std::wstring device = audio ? audio->DeviceName() : L"";
+    surface->Draw([&](ID2D1DeviceContext* context) {
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, kRadius, kRadius), clip.Put());
+        context->PushLayer(D2D1::LayerParameters1(shape, clip.Get()), nullptr);
+        if (playerFade < 1) {
+            // The capsule: its glow (the player surface at .2), the cover (28, radius 8; a card with the volume glyph
+            // without one) in a 36 column 10 in, the title (12 semibold) centred in the rest.
+            player.DrawSurface(context, shape, kRadius, media, .2f * .94f);
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
+            Box folded = Fit(false);
+            float cy = shape.bottom - kCompact / 2, left = shape.left + 10;
+            bool circle = folded.w < 84;
+            D2D1_RECT_F cover = D2D1::RectF(left, cy - 14, left + 28, cy + 14);
+            if (player.Cover()) {
+                draw::Cover(context, player.Cover(), cover, circle ? 14.f : 8.f);
+            } else {
+                material::Film(context, cover, 8);
+                glyphs::Draw(context, "volume", material::Text(), D2D1::Point2F(left + 14, cy), 16);
+            }
+            if (!circle) {
+                std::wstring title = media.title.empty() ? L"미디어" : media.title;
+                Label(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
+            }
+            context->PopLayer();
+            if (!expanded) spots.push_back(Spot{D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
+        }
+        if (playerFade > 0) {
+            // The player keeps its own size and rises with the shape's bottom; the shape cuts it while it moves.
+            Box opened = Fit(true);
+            D2D1_RECT_F card = D2D1::RectF(shape.left, shape.bottom - opened.h, shape.left + opened.w, shape.bottom);
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), playerFade), nullptr);
+            MediaCard::Hooks hooks;
+            hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
+                if (expanded) spots.push_back(Spot{rect, id});
+                body();
+            };
+            hooks.spot = [&](int id, const D2D1_RECT_F& rect) {
+                if (expanded) spots.push_back(Spot{rect, id});
+            };
+            player.Draw(context, card, kRadius, media, device, s, hooks);
+            context->PopLayer();
+        }
+        context->PopLayer();
+    });
+}
+
+bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float s = surface->Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+    auto hit = [&]() {
+        for (auto it = spots.rbegin(); it != spots.rend(); ++it)
+            if (x >= it->rect.left && x < it->rect.right && y >= it->rect.top && y < it->rect.bottom) return it->id;
+        return 0;
+    };
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        result = MA_NOACTIVATE;
+        return true;
+    case WM_LBUTTONDOWN:
+        if (expanded && player.Down(x, y, media)) {
+            seeking = true;
+            SetCapture(surface->Handle());
+            Paint();
+            return true;
+        }
+        down = hit();
+        return true;
+    case WM_MOUSEMOVE:
+        if (seeking) {
+            player.Move(x);
+            Paint();
+        }
+        return true;
+    case WM_LBUTTONUP: {
+        if (seeking) {
+            player.Up(x, session.get());
+            seeking = false;
+            if (GetCapture() == surface->Handle()) ReleaseCapture();
+            Paint();
+            return true;
+        }
+        int id = hit();
+        if (id && id == down) {
+            if (id == kCapsule) {
+                SetExpanded(true);
+            } else if (id == kFold) {
+                SetExpanded(false);
+            } else if (id == kOutput) {
+                SetExpanded(false);
+                if (openSound) openSound();
+            } else if (player.Enabled(id, media)) {
+                player.Run(id, session.get());
+            }
+        }
+        down = 0;
+        return true;
+    }
+    case WM_TIMER:
+        if (w == player.Timer()) {
+            if (player.Tick(surface->Handle(), shown && expanded, media)) Paint();
+            return true;
+        }
+        return false;
+    case MediaSession::kMediaMessage:
+        Refresh();
+        if (shown) Paint();
+        return true;
+    case WM_APP + 99:  // the outside press
+        SetExpanded(false);
+        return true;
+    case AudioWatcher::kVolumeMessage:
+        return true;
+    case AudioWatcher::kDeviceMessage:
+        if (audio) audio->Rebind();
+        if (shown) Paint();
+        return true;
+    default:
+        return false;
+    }
+}
+
+LRESULT CALLBACK NowBar::OutsideHook(int code, WPARAM w, LPARAM l) {
+    // MenuDismiss: a press outside the open player folds it (CollapseOutside).
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+        auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
+        NowBar* bar = hooked;
+        MONITORINFO info = Primary();
+        float s = bar->surface->Scale();
+        float x = (data->pt.x - info.rcMonitor.left) / s, y = (data->pt.y - info.rcMonitor.top) / s;
+        const Box& c = bar->current;
+        bool inside = x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
+        if (!inside) PostMessageW(bar->surface->Handle(), WM_APP + 99, 0, 0);
+    }
+    return CallNextHookEx(nullptr, code, w, l);
+}
+
+}  // namespace otb

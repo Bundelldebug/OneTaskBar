@@ -46,6 +46,10 @@ public:
     void SetNoticeAction(std::function<void()> action) { noticeAction = std::move(action); }
     // The badge on the clock: 0 hides it.
     void SetNoticeCount(int count);
+    // DockLayout.StartX and .Y in DIPs of the primary monitor: the start piece's left and the pills' top (the Now Bar
+    // sits left of the start piece on that line).
+    float StartX() const { return startDip; }
+    float Top() const { return topDip; }
     bool StatusContains(POINT screen) const;
 
 private:
@@ -88,7 +92,7 @@ private:
     UINT shellHook = 0;
     int volume = 0;
     bool muted = false;
-    float appsWidth = 0;
+    float appsWidth = 0, startDip = 0, topDip = 0;
     bool appbar = false;
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
     std::map<std::wstring, unsigned long long> launching;

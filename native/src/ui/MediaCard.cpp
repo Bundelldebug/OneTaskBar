@@ -201,30 +201,77 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         progressColor = palette.progress;
         toneColor = palette.background;
     }
-    if (coverBitmap) {
-        Com<ID2D1RoundedRectangleGeometry> shape;
-        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, corner, corner), shape.Put());
-        context->PushLayer(D2D1::LayerParameters1(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .94f), nullptr);
-        D2D1_SIZE_F size = coverBitmap->GetSize();
-        float scale = std::max(w / size.width, h / size.height);
-        float sw = w / scale, sh = h / scale;
-        D2D1_RECT_F source = D2D1::RectF((size.width - sw) / 2, (size.height - sh) / 2, (size.width + sw) / 2, (size.height + sh) / 2);
-        context->DrawBitmap(coverBitmap.Get(), rect, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
-        D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneColor.r * 255 * .2f) / 255, std::round(toneColor.g * 255 * .2f) / 255, std::round(toneColor.b * 255 * .2f) / 255);
-        D2D1_GRADIENT_STOP stops[] = {{0.f, WithAlpha(tone, 176 / 255.f)}, {1.f, WithAlpha(tone, 196 / 255.f)}};
-        Com<ID2D1GradientStopCollection> collection;
-        Com<ID2D1LinearGradientBrush> tint;
-        context->CreateGradientStopCollection(stops, 2, collection.Put());
-        if (collection)
-            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
-        if (tint) context->FillRectangle(rect, tint.Get());
-        context->PopLayer();
-    }
+    DrawSurface(context, rect, corner, media, .94f);
     D2D1_COLOR_F ink = ControlWhite();
-    float contentHeight = std::max(98.f, std::min(196.f, h - 16)), extra = std::max(0.f, contentHeight - 98);
-    float rows[] = {16 + extra * .125f, 24, 30 + extra * .375f, 28 + extra * .5f};
+    // MediaPlayerModern rows. Poster (the large cover, CompactMedia off): margin 14 12; {cover, 28, 56, 70}: the cover
+    // with the words over its shade, the route, the timeline (16-high times), the transport (36 / 44 keys, 22 apart).
+    // Otherwise (CompactMedia): margin 14 8; {16, 24, 30, 28} plus a share of the height over 98: the route, the
+    // "title · artist" line, the timeline (10-high times), the transport (28 / 32, 16 apart).
+    bool poster = posterEdge >= 120 && coverBitmap;
     float left = rect.left + 14, right = rect.right - 14, width = right - left;
-    float y0 = rect.top + 8 + (h - 16 - contentHeight) / 2, y1 = y0 + rows[0], y2 = y1 + rows[1], y3 = y2 + rows[2];
+    float routeTop, routeHeight, lineTop = 0, lineHeight = 0, timeTop, timeHeight, keysTop, keysHeight, times;
+    if (poster) {
+        float y = rect.top + 12;
+        routeTop = y + posterEdge;
+        routeHeight = 28;
+        timeTop = routeTop + 28;
+        timeHeight = 56;
+        keysTop = timeTop + 56;
+        keysHeight = 70;
+        times = 16;
+    } else {
+        float contentHeight = std::max(98.f, std::min(196.f, h - 16)), extra = std::max(0.f, contentHeight - 98);
+        routeTop = rect.top + 8 + (h - 16 - contentHeight) / 2;
+        routeHeight = 16 + extra * .125f;
+        lineTop = routeTop + routeHeight;
+        lineHeight = 24;
+        timeTop = lineTop + 24;
+        timeHeight = 30 + extra * .375f;
+        keysTop = timeTop + timeHeight;
+        keysHeight = 28 + extra * .5f;
+        times = 10;
+    }
+    float y0 = routeTop, y2 = timeTop, y3 = keysTop;
+    float rows[] = {routeHeight, lineHeight, timeHeight, keysHeight};
+    ID2D1Bitmap* logo = media.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + media.appId, int(std::lround(14 * dpiScale)));
+    D2D1_RECT_F foldKey{};
+
+    if (poster) {
+        // The cover (an edge-long square, centred, radius 20) with a shade over its lower 100 (clear to #E1000000) and the
+        // words at its foot (12 in, 16 up): the title (14 to 20 semibold by the cover) with the logo, the artist (12).
+        float px = (rect.left + rect.right - posterEdge) / 2, py = rect.top + 12;
+        D2D1_RECT_F cover = D2D1::RectF(px, py, px + posterEdge, py + posterEdge);
+        draw::Cover(context, coverBitmap.Get(), cover, 20);
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(cover, 20, 20), clip.Put());
+        context->PushLayer(D2D1::LayerParameters1(cover, clip.Get()), nullptr);
+        D2D1_GRADIENT_STOP shadeStops[] = {{0.f, Argb(0, 0, 0, 0)}, {1.f, Argb(225, 0, 0, 0)}};
+        Com<ID2D1GradientStopCollection> shadeCollection;
+        Com<ID2D1LinearGradientBrush> shade;
+        context->CreateGradientStopCollection(shadeStops, 2, shadeCollection.Put());
+        float shadeTop = cover.bottom - 100;
+        if (shadeCollection)
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shadeTop), D2D1::Point2F(0, cover.bottom)), shadeCollection.Get(), shade.Put());
+        if (shade) context->FillRectangle(D2D1::RectF(cover.left, shadeTop, cover.right, cover.bottom), shade.Get());
+        context->PopLayer();
+        float font = std::max(14.f, std::min(20.f, posterEdge / 15));
+        std::wstring name = media.title.empty() ? L"미디어" : media.title;
+        float titleHeight = draw::TextHeight(L"가", font, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+        float artistHeight = media.artist.empty() ? 0 : 3 + draw::TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        float wordsBottom = cover.bottom - 16, wordsTop = wordsBottom - titleHeight - artistHeight;
+        float room = std::max(1.f, posterEdge - 24), symbol = logo ? font + 5 : 0;
+        float titleWidth = std::min(TextWidth(name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
+        float lineLeft = (cover.left + cover.right - symbol - titleWidth) / 2;
+        if (logo) {
+            float icon = symbol - 4, cy = wordsTop + titleHeight / 2;
+            context->DrawBitmap(logo, D2D1::RectF(lineLeft, cy - icon / 2, lineLeft + icon, cy + icon / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        }
+        Label(context, name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, wordsTop, lineLeft + symbol + titleWidth, wordsTop + titleHeight), ink, false);
+        if (!media.artist.empty())
+            Label(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink, false);
+        if (ids.fold) foldKey = D2D1::RectF(cover.right - 28, cover.top, cover.right, cover.top + 28);
+    }
+
 
     // The route: device glyph (14) in a 22 column, the output's name (10, semibold), the output key (28, glyph 19) in 36.
     std::wstring output = deviceName;
@@ -233,23 +280,36 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
                   output.find(L"이어") != std::wstring::npos;
     float routeY = y0 + rows[0] / 2;
     glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14);
-    Label(context, output, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
+    Label(context, output, poster ? 11.f : 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
     D2D1_RECT_F outputKey = D2D1::RectF(right - 32, routeY - 14, right - 4, routeY + 14);
     hooks.press(ids.output, outputKey, [&] { glyphs::Draw(context, "audio-output", ink, D2D1::Point2F(right - 18, routeY), 19); });
 
-    // The title line: the source app's logo (font + 5 wide, 4 before the words) and "title · artist", centred, 13 semibold.
-    std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
-    if (media.title.empty()) title = L"미디어";
-    float room = std::max(1.f, width - 8), symbol = 0;
-    ID2D1Bitmap* logo = media.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + media.appId, int(std::lround(14 * dpiScale)));
-    if (logo) symbol = 13 + 5;
-    float titleWidth = std::min(TextWidth(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
-    float lineLeft = left + (width - symbol - titleWidth) / 2, titleY = y1 + rows[1] / 2;
-    if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-    Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, y1, lineLeft + symbol + titleWidth, y1 + rows[1]), ink, false);
+    // The title line (not with the poster): the source app's logo (font + 5 wide, 4 before the words) and
+    // "title · artist", centred, 13 semibold.
+    if (!poster) {
+        std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
+        if (media.title.empty()) title = L"미디어";
+        float room = std::max(1.f, width - 8), symbol = logo ? 13.f + 5 : 0.f;
+        float titleWidth = std::min(TextWidth(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
+        float lineLeft = left + (width - symbol - titleWidth) / 2, titleY = lineTop + lineHeight / 2;
+        if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink, false);
+    }
+    if (!poster && ids.fold) foldKey = D2D1::RectF(right - 28, lineTop, right, lineTop + 28);
+    if (ids.fold) {
+        // The fold key (28, a chevron of 17 turned down) at the header'"'"'s top right.
+        D2D1_POINT_2F at = D2D1::Point2F((foldKey.left + foldKey.right) / 2, (foldKey.top + foldKey.bottom) / 2);
+        hooks.press(ids.fold, foldKey, [&] {
+            D2D1_MATRIX_3X2_F before;
+            context->GetTransform(&before);
+            context->SetTransform(D2D1::Matrix3x2F::Rotation(90, at) * before);
+            glyphs::Draw(context, "chevron", ink, at, 17);
+            context->SetTransform(before);
+        });
+    }
 
-    // The timeline: the wave bar (the row less 2 above and the 10-high times), the times under it (10, white).
-    float times = 10, barHeight = std::max(16.f, rows[2] - times - 2);
+    // The timeline: the wave bar (the row less 2 above and the times), the times under it (10, white).
+    float barHeight = std::max(16.f, rows[2] - times - 2);
     seekRect = D2D1::RectF(left, y2 + 2, right, y2 + 2 + barHeight);
     bool seekable = media.canSeek && media.duration > 0;
     if (seekable) hooks.spot(ids.seek, seekRect);
@@ -264,8 +324,13 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
 
     // The transport: previous 28, play 32 and next 28 (#24FFFFFF circles, 16 apart) centred; shuffle (18 to 26, glyph
     // 18) at the left, #54FFFFFF while shuffling; a key the app does not allow at .35.
-    float cy = y3 + rows[3] / 2, small = 28, big = 32, gap = 16;
-    if (h < 128) {
+    float cy = y3 + rows[3] / 2, small = 28, big = 32, gap = 16, keyGlyph = 18;
+    if (poster) {
+        small = 36;
+        big = 44;
+        gap = 22;
+        keyGlyph = 20;
+    } else if (h < 128) {
         small = 24;
         big = 26;
     }
@@ -291,9 +356,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         });
     };
     key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false);
-    key(ids.previous, "previous", mid - big / 2 - gap - small / 2, small, 18, media.canPrevious, false, true);
+    key(ids.previous, "previous", mid - big / 2 - gap - small / 2, small, keyGlyph, media.canPrevious, false, true);
     key(ids.play, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true);
-    key(ids.next, "next", mid + big / 2 + gap + small / 2, small, 18, media.canNext, false, true);
+    key(ids.next, "next", mid + big / 2 + gap + small / 2, small, keyGlyph, media.canNext, false, true);
 }
 
 }  // namespace otb
@@ -324,6 +389,42 @@ MediaSession::State MediaCard::Sample() {
         cover->AddRef();
     }
     return sample;
+}
+
+}  // namespace otb
+
+namespace otb {
+
+void MediaCard::DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, float opacity) {
+    // ArtworkPalette.PlayerSurface: the cover filling the shape under a tone made from it (176 -> 196 alpha).
+    if (coverSource.Get() != media.cover.Get() || coverContext != context) {
+        coverSource = media.cover;
+        coverContext = context;
+        coverBitmap.Reset();
+        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
+        ArtworkPalette palette = ArtworkPalette::Read(media.cover.Get());
+        progressColor = palette.progress;
+        toneColor = palette.background;
+    }
+    if (!coverBitmap) return;
+    float w = rect.right - rect.left, h = rect.bottom - rect.top;
+    Com<ID2D1RoundedRectangleGeometry> shape;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, corner, corner), shape.Put());
+    context->PushLayer(D2D1::LayerParameters1(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), opacity), nullptr);
+    D2D1_SIZE_F size = coverBitmap->GetSize();
+    float scale = std::max(w / size.width, h / size.height);
+    float sw = w / scale, sh = h / scale;
+    D2D1_RECT_F source = D2D1::RectF((size.width - sw) / 2, (size.height - sh) / 2, (size.width + sw) / 2, (size.height + sh) / 2);
+    context->DrawBitmap(coverBitmap.Get(), rect, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
+    D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneColor.r * 255 * .2f) / 255, std::round(toneColor.g * 255 * .2f) / 255, std::round(toneColor.b * 255 * .2f) / 255);
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 176 / 255.f)}, {1.f, D2D1::ColorF(tone.r, tone.g, tone.b, 196 / 255.f)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1LinearGradientBrush> tint;
+    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    if (collection)
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
+    if (tint) context->FillRectangle(rect, tint.Get());
+    context->PopLayer();
 }
 
 }  // namespace otb

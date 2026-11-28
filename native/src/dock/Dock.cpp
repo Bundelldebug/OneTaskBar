@@ -211,6 +211,8 @@ void Dock::Layout() {
     int height = int(kHeight * scale + .5f);
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
     int top = bottom - height;
+    startDip = x - kStartGap - kStartSize;
+    topDip = float(top - info.rcMonitor.top) / scale;
     auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace && !appbar) Reserve(height + int(kBottom * 2 * scale));
     int startSize = int(kStartSize * scale + .5f);

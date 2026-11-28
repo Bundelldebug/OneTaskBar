@@ -19,6 +19,7 @@ class MediaCard {
 public:
     struct Ids {
         int output, shuffle, previous, play, next, seek;
+        int fold = 0;  // MediaPlayerView's fold key (the Now Bar), none when 0
     };
     struct Hooks {
         std::function<void(int id, const D2D1_RECT_F& rect, const std::function<void()>& body)> press;
@@ -46,6 +47,12 @@ public:
     void Move(float x);
     void Up(float x, MediaSession* session);
     bool Seeking() const { return seeking; }
+    // MediaPlayerView.SetPoster: the large cover's edge (0 or under 120: none); with a cover the card is the poster player.
+    void SetPoster(float edge) { posterEdge = edge; }
+    // ArtworkPalette.PlayerSurface over `rect` at `opacity` (nothing without a cover).
+    void DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, float opacity);
+    // The cover as a bitmap of `context` (after Draw or DrawSurface), null without one.
+    ID2D1Bitmap* Cover() const { return coverBitmap.Get(); }
     UINT_PTR Timer() const { return timer; }
 
 private:
@@ -63,6 +70,7 @@ private:
     ULONGLONG waveStart = 0, seekUntil = 0;
     D2D1_RECT_F seekRect{};
     double seekShown = 0;
+    float posterEdge = 0;
 };
 
 }  // namespace otb

@@ -19,6 +19,7 @@
 #include "launcher/DetailPanel.h"
 #include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
+#include "launcher/NowBar.h"
 #include "shell/AppWindows.h"
 #include "shell/PackageIdentity.h"
 #include "launcher/QuickPanel.h"
@@ -296,6 +297,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NoticePanel> notice;
             std::unique_ptr<NoticeBanners> banners;
             std::unique_ptr<CalendarPanel> calendar;
+            std::unique_ptr<NowBar> nowBar;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -376,6 +378,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 notice->Start();
+                // The Now Bar left of the dock while something plays; its output key opens the sound page.
+                nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
+                nowBar->openSound = [page] { page->OpenPage(L"sound"); };
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
                         centre->Close();
@@ -404,10 +409,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners);
+                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar);
             } else {
                 code = RunMessageLoop();
             }
+            nowBar.reset();
             calendar.reset();
             banners.reset();
             notice.reset();

@@ -1,0 +1,67 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+
+#include "system/MediaSession.h"
+#include "ui/MediaCard.h"
+
+namespace otb {
+
+class AudioWatcher;
+class Surface;
+
+// The Now Bar (C# NowBar, bottom dock, non-Fluid): while something plays, a 44-high capsule on the dock's line 12 in
+// from the left (NowBarLayout.Fit: 132 wide or the title + 64, at most up to 24 before the start piece) with the cover
+// (28, radius 8) and the title; a press springs it open into the player above it (400 wide, 130 high, or the cover +
+// 178 with the large cover option), the same media card as quick settings; a press elsewhere or Escape folds it.
+// It follows the C# settings ShowNowBar and NowBarLargeCover.
+class NowBar {
+public:
+    // `dockStart` / `dockTop`: where the dock's start piece begins and its top (DIPs), read each time it is placed.
+    NowBar(std::function<float()> dockStart, std::function<float()> dockTop);
+    ~NowBar();
+    // The output key: the sound page.
+    std::function<void()> openSound;
+    // --panel-probe: plays the sample track, then opens.
+    void ProbeShow(bool open);
+
+private:
+    enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold };
+    struct Box {
+        float x = 0, y = 0, w = 0, h = 0;
+    };
+
+    void Refresh();
+    void SetExpanded(bool value);
+    Box Fit(bool open) const;
+    void Retarget(const Box& box);
+    void Place();
+    void Paint();
+    bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
+
+    std::unique_ptr<Surface> surface;
+    std::unique_ptr<MediaSession> session;
+    std::unique_ptr<AudioWatcher> audio;
+    MediaSession::State media;
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold}, 2};
+    // ArtworkPalette.Glass of the cover: the bar's own glass (tone at 220, fading to 78 % of it).
+    IWICBitmapSource* paletteOf = nullptr;
+    D2D1_COLOR_F tone{};
+    bool toneKnown = false;
+    std::function<float()> dockStart, dockTop;
+    bool shown = false, expanded = false, probe = false, largeCover = false;
+    // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
+    Box current, from, target, host;
+    double springTime = 0;
+    bool moving = false;
+    float compactFade = 1, playerFade = 0;  // the capsule's words and the player's content
+    double fadeAt = 0;
+    int down = 0;
+    bool seeking = false;
+    HHOOK outside = nullptr;
+};
+
+}  // namespace otb
