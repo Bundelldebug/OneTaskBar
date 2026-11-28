@@ -261,8 +261,13 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     float headerTop = kTop, headerHeight = 79 - 13;
     float clockHeight = TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), dateHeight = TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
     float blockTop = headerTop + (headerHeight - clockHeight - dateHeight) / 2;
+    // The time and date are one key: the calendar (NotificationWindow "달력 열기").
+    float clockWidth = std::max(TextWidth(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, 12, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
+    D2D1_RECT_F clockKey = D2D1::RectF(left + 5, blockTop, left + 5 + clockWidth, blockTop + clockHeight + dateHeight);
+    Press(context, kClock, clockKey, [&] {
     Label(context, time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 5, blockTop, right - 50, blockTop + clockHeight), ink, false, true);
     Label(context, date, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, blockTop + clockHeight, right - 50, blockTop + clockHeight + dateHeight), soft, false, true);
+    });
     float dx = right - 3 - 21, dy = headerTop + headerHeight / 2;
     D2D1_RECT_F dnd = D2D1::RectF(dx - 21, dy - 21, dx + 21, dy + 21);
     Press(context, kDisturb, dnd, [&] {
@@ -425,6 +430,10 @@ void NoticePanel::Pressed(int id) {
         return;
     }
     if (player.Run(id, session.get())) return;
+    if (id == kClock) {
+        if (openCalendar) openCalendar(surface.Handle());
+        return;
+    }
     switch (id) {
     case kDisturb:
         if (disturb) disturb->Toggle();

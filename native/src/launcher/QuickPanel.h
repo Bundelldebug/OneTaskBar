@@ -30,6 +30,8 @@ public:
     void ProbeMedia();
     // ShowDetail: the owner swaps quick settings for one of its pages ("wifi", ...).
     std::function<void(const std::wstring&)> showDetail;
+    // The clock: the calendar beside this panel.
+    std::function<void(HWND)> openCalendar;
 
 private:
     struct Slot {

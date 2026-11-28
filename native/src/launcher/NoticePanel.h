@@ -29,6 +29,8 @@ public:
     std::function<void(int)> countChanged;
     // The media card's output key: the sound page.
     std::function<void()> openSound;
+    // The clock: the calendar beside this panel (ToggleCalendar).
+    std::function<void(HWND)> openCalendar;
     // Every new snapshot (the popups watch it).
     std::function<void(const NotificationFeed::State&)> snapshot;
     // The notification the probe sample shows first.
@@ -39,7 +41,7 @@ public:
     void ProbeSample(bool unfold);
 
 private:
-    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kGroups = 100, kHeaders = 400, kItems = 1000 };
+    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kGroups = 100, kHeaders = 400, kItems = 1000 };
     struct Group {
         std::wstring key;
         std::vector<int> items;  // indices into feed items, newest first

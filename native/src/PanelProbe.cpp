@@ -139,6 +139,15 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     SaveScreen(folder + L"\\native-panel-notice-expanded.png");
     notice.HideNow();
     Pump(300);
+    // The calendar beside the notification centre, as its clock opens it.
+    notice.Open();
+    Pump(600);
+    if (notice.openCalendar) notice.openCalendar(notice.Handle());
+    Pump(800);
+    SaveScreen(folder + L"\\native-panel-calendar.png");
+    if (notice.openCalendar) notice.openCalendar(notice.Handle());
+    notice.HideNow();
+    Pump(400);
     // A popup with the first sample item (no filters; its own 7 s expiry closes it).
     banners.Probe(notice.SampleItem());
     Pump(700);

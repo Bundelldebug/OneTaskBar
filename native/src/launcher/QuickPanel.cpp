@@ -491,6 +491,9 @@ void QuickPanel::Pressed(int id) {
         ResetPresses();
         Render();
         break;
+    case kClock:
+        if (openCalendar) openCalendar(surface.Handle());
+        break;
     case kSamsung:
         Close();
         LaunchApp(samsungSettings, L"");

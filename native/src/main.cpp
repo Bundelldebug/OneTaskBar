@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "PanelProbe.h"
 #include "launcher/AppDrawer.h"
+#include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
@@ -294,6 +295,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<DetailPanel> detail;
             std::unique_ptr<NoticePanel> notice;
             std::unique_ptr<NoticeBanners> banners;
+            std::unique_ptr<CalendarPanel> calendar;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
                 start.reset(new StartMenu());
@@ -368,6 +370,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (!item.appId.empty()) LaunchApp(item.appId, L"");
                 };
                 notice->snapshot = [popups](const NotificationFeed::State& state) { popups->Observe(state); };
+                // The clocks of the notification centre and quick settings open the calendar beside them.
+                calendar.reset(new CalendarPanel());
+                CalendarPanel* days = calendar.get();
+                notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
+                quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 notice->Start();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
@@ -401,6 +408,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             } else {
                 code = RunMessageLoop();
             }
+            calendar.reset();
             banners.reset();
             notice.reset();
             detail.reset();
