@@ -1,4 +1,5 @@
 #pragma once
+#include "desktop/DesktopWidgets.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/NoticeBanners.h"
@@ -15,6 +16,6 @@ namespace otb {
 // (native-panel-search.png, native-panel-query.png), quick settings (native-panel-quick.png, with a sample track
 // native-panel-quick-media.png) and the Wi-Fi page after its scan (native-panel-wifi.png). It sends no input and connects
 // nothing.
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar);
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets);
 
 }  // namespace otb

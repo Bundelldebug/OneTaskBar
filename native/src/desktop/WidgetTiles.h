@@ -1,0 +1,55 @@
+#pragma once
+#include <windows.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "gfx/Graphics.h"
+
+namespace otb {
+
+// C# TileScheme: the colours of a tile. Glass widgets take theirs from the wallpaper (Tinted: a deep shade of its own
+// hue on a bright picture, a pale one on a dark one); the weather card is navy with white words.
+struct TileScheme {
+    D2D1_COLOR_F ink, muted, track, fill, surface;
+    bool navy = false;
+    static TileScheme Tinted(COLORREF average);
+    static TileScheme Navy();
+};
+
+// One widget's tile (C# InfoTile): drawn at its design size (cells of 88 with 14 between) and scaled into the card by
+// the host. Keys and spots record the presses a tile takes.
+struct WidgetTile {
+    std::wstring family;  // "clock-digital", "calendar", ...
+    int columns = 2, rows = 2;
+    int calendarShift = 0;  // CalendarTile: months from this one
+    std::map<int, std::wstring> holidays;
+    int holidayYear = 0;
+
+    struct Spot {
+        D2D1_RECT_F rect;  // design units
+        int id;
+    };
+    std::vector<Spot> spots;
+
+    static constexpr float kCell = 88, kGap = 14;
+    static float Span(int cells) { return cells * kCell + (cells - 1) * kGap; }
+    float Width() const { return Span(columns); }
+    float Height() const { return Span(rows); }
+    // InfoTile.Pill: one-row wide tiles are pills; others keep the card corner.
+    bool Pill() const { return rows == 1 && columns > 1; }
+    bool Known() const;
+
+    void Draw(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+    // A press on `id`: true when the tile changed (it is drawn again).
+    bool Press(int id);
+    // How often the tile changes: the next redraw in milliseconds from `now`.
+    UINT NextChange(const SYSTEMTIME& now) const;
+
+private:
+    void DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+    void DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+};
+
+}  // namespace otb

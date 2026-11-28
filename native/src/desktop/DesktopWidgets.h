@@ -1,0 +1,39 @@
+#pragma once
+#include <windows.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "desktop/Wallpaper.h"
+#include "desktop/WidgetTiles.h"
+
+namespace otb {
+
+// The desktop widgets (C# DesktopWidgets / DesktopWidgetView, UI 9.5 glass): the widgets of the C# desktop-widgets.json
+// on the primary monitor, each a layered child window of the desktop's icon view (as C#: never a top-level window),
+// painted with Direct2D: the wallpaper behind it blurred (radius 26 at half detail, C# WidgetMaterial), the frosted
+// card in the wallpaper's tint (navy for the weather), the Glass95 optics, its 1 px light rim, and the tile scaled into
+// it. Tiles redraw when they change (the clock with the minute); nothing else runs.
+class DesktopWidgets {
+public:
+    DesktopWidgets();
+    ~DesktopWidgets();
+    // Not while the C# OneTaskBar.exe runs (it shows its own), unless `beside` (the probe).
+    void Start(bool beside = false);
+    // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
+    int SavePictures(const std::wstring& folder) const;
+
+    struct Widget;
+
+private:
+    void Paint(Widget& widget);
+    static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
+
+    std::vector<std::unique_ptr<Widget>> widgets;
+    Wallpaper wallpaper;
+    TileScheme scheme{};
+    float scale = 1;
+};
+
+}  // namespace otb

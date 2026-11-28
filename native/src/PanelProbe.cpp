@@ -51,12 +51,13 @@ bool SaveScreen(const std::wstring& path) {
 
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar) {
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
+    Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     start.Open();
     Pump(700);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");

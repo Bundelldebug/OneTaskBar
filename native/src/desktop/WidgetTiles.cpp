@@ -1,0 +1,182 @@
+#include "desktop/WidgetTiles.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "desktop/Holidays.h"
+#include "ui/Draw.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextHeight;
+using draw::TextWidth;
+
+namespace {
+
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+
+D2D1_COLOR_F FromHsl(double h, double s, double l, int alpha) {
+    double c = (1 - std::abs(2 * l - 1)) * s, x = c * (1 - std::abs(std::fmod(h / 60, 2) - 1)), m = l - c / 2;
+    double r = h < 60 ? c : h < 120 ? x : h < 240 ? 0 : h < 300 ? x : c;
+    double g = h < 60 ? x : h < 180 ? c : h < 240 ? x : 0;
+    double b = h < 120 ? 0 : h < 180 ? x : h < 300 ? c : x;
+    return Argb(alpha, int((r + m) * 255), int((g + m) * 255), int((b + m) * 255));
+}
+
+double Luminance(const D2D1_COLOR_F& c) { return c.r * .2126 + c.g * .7152 + c.b * .0722; }
+
+int DaysIn(int year, int month) {
+    static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return month == 2 && leap ? 29 : days[month - 1];
+}
+
+int Weekday(int year, int month, int day) {
+    static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (month < 3) year -= 1;
+    return (year + year / 4 - year / 100 + year / 400 + t[month - 1] + day) % 7;
+}
+
+const wchar_t* DayName(int weekday) {
+    static const wchar_t* names[] = {L"일요일", L"월요일", L"화요일", L"수요일", L"목요일", L"금요일", L"토요일"};
+    return names[weekday];
+}
+
+}  // namespace
+
+TileScheme TileScheme::Tinted(COLORREF average) {
+    // TileScheme.Tinted(average, bright = luminance > .5).
+    double r = GetRValue(average) / 255.0, g = GetGValue(average) / 255.0, b = GetBValue(average) / 255.0;
+    double high = std::max({r, g, b}), low = std::min({r, g, b}), range = high - low, hue = 0;
+    if (range > .001) hue = high == r ? 60 * std::fmod((g - b) / range + 6, 6) : high == g ? 60 * ((b - r) / range + 2) : 60 * ((r - g) / range + 4);
+    double light = (high + low) / 2, saturation = range < .001 ? 0 : range / (1 - std::abs(2 * light - 1));
+    bool bright = (GetRValue(average) * .2126 + GetGValue(average) * .7152 + GetBValue(average) * .0722) / 255 > .5;
+    D2D1_COLOR_F ink = bright ? FromHsl(hue, std::min(1.0, saturation * .7 + .45), .2, 255) : FromHsl(hue, std::min(.35, saturation), .95, 255);
+    TileScheme scheme;
+    scheme.ink = ink;
+    scheme.muted = D2D1::ColorF(ink.r, ink.g, ink.b, 190 / 255.f);
+    scheme.track = D2D1::ColorF(ink.r, ink.g, ink.b, 52 / 255.f);
+    scheme.fill = D2D1::ColorF(ink.r, ink.g, ink.b, 96 / 255.f);
+    scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .12), 120) : Argb(34, 255, 255, 255);
+    return scheme;
+}
+
+TileScheme TileScheme::Navy() {
+    TileScheme scheme;
+    scheme.ink = Argb(255, 255, 255, 255);
+    scheme.muted = Argb(255, 0xC9, 0xD6, 0xF2);
+    scheme.track = scheme.fill = Argb(0x40, 255, 255, 255);
+    scheme.surface = Argb(255, 0x1F, 0x3C, 0x78);
+    scheme.navy = true;
+    return scheme;
+}
+
+bool WidgetTile::Known() const { return family == L"clock-digital" || family == L"calendar"; }
+
+void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
+    spots.clear();
+    if (family == L"clock-digital") DrawClock(context, scheme, now);
+    else if (family == L"calendar") DrawCalendar(context, scheme, now);
+}
+
+UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
+    // Clocks and calendars change with the minute.
+    return UINT((60 - now.wSecond) * 1000 - now.wMilliseconds + 20);
+}
+
+void WidgetTile::DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
+    // DigitalClockTile (2 x 2): the date ("M월 d일\ndddd", 14 semibold) 16 in from the top left; at the bottom left
+    // (16 in, 14 up) the period (12, faint, 8 above the line's foot) and the time (h:mm, 38 semibold).
+    float w = Width(), h = Height();
+    wchar_t date[64], time[16];
+    swprintf(date, 64, L"%d월 %d일\n%ls", now.wMonth, now.wDay, DayName(now.wDayOfWeek));
+    swprintf(time, 16, L"%d:%02d", now.wHour % 12 == 0 ? 12 : now.wHour % 12, now.wMinute);
+    const wchar_t* period = now.wHour < 12 ? L"오전" : L"오후";
+    bool wide = columns == 4, tall = rows == 2;
+    if (tall && !wide) {
+        float dateHeight = TextHeight(date, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w - 32, h);
+        Label(context, date, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(16, 16, w - 16, 16 + dateHeight), scheme.ink, true, true);
+        float clockHeight = TextHeight(time, 38, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 100), periodHeight = TextHeight(period, 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
+        float periodWidth = TextWidth(period, 12, DWRITE_FONT_WEIGHT_NORMAL) + 1, foot = h - 14;
+        Label(context, period, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(16, foot - 8 - periodHeight, 16 + periodWidth, foot - 8), scheme.muted, false, true);
+        float clockLeft = 16 + periodWidth + 4;
+        Label(context, time, 38, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(clockLeft, foot - clockHeight, w - 12, foot), scheme.ink, false, true);
+        return;
+    }
+    // The other spans: the period over the time, centred (the wide ones keep the time on the centre line).
+    float size = wide ? (tall ? 60.f : 44.f) : tall ? 38.f : columns == 1 ? 22.f : 24.f, periodSize = tall ? 12.f : 11.f;
+    float clockHeight = TextHeight(time, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 100), periodHeight = TextHeight(period, periodSize, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
+    float top = (h - clockHeight - periodHeight) / 2;
+    Label(context, period, periodSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, top, w, top + periodHeight), scheme.muted, false, true);
+    Label(context, time, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(0, top + periodHeight, w, top + periodHeight + clockHeight), scheme.ink, false, true);
+}
+
+void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
+    // CalendarTile (2 x 2): margin 8; "‹" (18 in a 24 key), the month (16 semibold; "yyyy년 M월" when another year is
+    // shown), "›"; the weekday names (11; Sunday and Saturday coloured, the rest faint); the month's weeks (12.5, today on
+    // the track colour, holidays red and semibold). 4 x 4 is a full page with larger type.
+    bool large = columns >= 3 || rows >= 3;
+    float w = Width(), h = Height(), margin = large ? 18.f : 8.f;
+    float titleSize = large ? 24.f : 16.f, nameSize = large ? 15.f : 11.f, daySize = large ? 20.f : 12.5f, key = large ? 38.f : 24.f, arrow = large ? 26.f : 18.f;
+    int month = now.wMonth - 1 + calendarShift, year = now.wYear + (month < 0 ? (month - 11) / 12 : month / 12);
+    month = (month % 12 + 12) % 12 + 1;
+    if (holidayYear != year) {
+        holidays = HolidaysFor(year);
+        holidayYear = year;
+    }
+    bool pale = Luminance(scheme.ink) > .5;
+    D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
+    D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
+    float left = margin, right = w - margin, top = margin;
+    wchar_t title[32];
+    if (large || (calendarShift != 0 && year != now.wYear)) swprintf(title, 32, L"%d년 %d월", year, month);
+    else swprintf(title, 32, L"%d월", month);
+    float titleHeight = TextHeight(title, titleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), header = std::max(key, titleHeight);
+    D2D1_RECT_F previous = D2D1::RectF(left, top + (header - key) / 2, left + key, top + (header + key) / 2);
+    D2D1_RECT_F next = D2D1::RectF(right - key, previous.top, right, previous.bottom);
+    Label(context, L"‹", arrow, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, previous, scheme.ink, false);
+    Label(context, L"›", arrow, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, next, scheme.ink, false);
+    D2D1_RECT_F titleBox = D2D1::RectF(previous.right, top, next.left, top + header);
+    Label(context, title, titleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, titleBox, scheme.ink, false);
+    spots.push_back(Spot{previous, 1});
+    spots.push_back(Spot{titleBox, 2});
+    spots.push_back(Spot{next, 3});
+    float namesTop = top + header + (large ? 8 : 2), nameHeight = TextHeight(L"일", nameSize, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
+    float cell = (right - left) / 7;
+    const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
+    for (int c = 0; c < 7; ++c)
+        Label(context, names[c], nameSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cell, namesTop, left + (c + 1) * cell, namesTop + nameHeight),
+              c == 0 ? sunday : c == 6 ? saturday : scheme.muted, false);
+    int offset = Weekday(year, month, 1), count = DaysIn(year, month), weeks = (offset + count + 6) / 7;
+    float gridTop = namesTop + nameHeight + (large ? 6 : 2), gridBottom = h - (large ? 14 : margin), row = (gridBottom - gridTop) / weeks;
+    Com<ID2D1SolidColorBrush> todayFill;
+    context->CreateSolidColorBrush(scheme.track, todayFill.Put());
+    for (int i = 0; i < weeks * 7; ++i) {
+        int day = i - offset + 1;
+        if (day < 1 || day > count) continue;
+        int column = i % 7, line = i / 7;
+        float pad = large ? 2.f : 0.f;
+        D2D1_RECT_F box = D2D1::RectF(left + column * cell + pad, gridTop + line * row + pad, left + (column + 1) * cell - pad, gridTop + (line + 1) * row - pad);
+        auto holiday = holidays.find(year * 10000 + month * 100 + day);
+        bool isHoliday = holiday != holidays.end();
+        if (calendarShift == 0 && day == now.wDay) {
+            float r = large ? 12.f : 5.f;
+            context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), todayFill.Get());
+        }
+        D2D1_COLOR_F ink = isHoliday || column == 0 ? sunday : column == 6 ? saturday : scheme.ink;
+        Label(context, std::to_wstring(day), daySize, isHoliday ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, ink, false);
+    }
+}
+
+bool WidgetTile::Press(int id) {
+    if (family != L"calendar") return false;
+    // Step: a month back or on (at most 1200); the title returns to this month.
+    if (id == 1) calendarShift = std::max(-1200, calendarShift - 1);
+    else if (id == 3) calendarShift = std::min(1200, calendarShift + 1);
+    else if (id == 2) calendarShift = 0;
+    else return false;
+    return true;
+}
+
+}  // namespace otb
