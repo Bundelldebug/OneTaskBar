@@ -296,6 +296,15 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 16), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 16, 12, 21);
         line(7, 21, 17, 21);
+    } else if (kind == "lock") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(5, 10, 19, 22), 2, 2), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M8,10 L8,6 A4,4 0 0 1 16,6 L16,10"), 1.8f);
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(12, 15), 1.2f, 1.2f), brush.Get());
+        line(12, 15, 12, 18);
+    } else if (kind == "pin") {
+        stroke(SvgPath("M8,3 L16,3 15,10 19,14 5,14 9,10 Z M12,14 L12,22"), 1.8f);
+    } else if (kind == "shield") {
+        stroke(SvgPath("M12,2 Q17,5 21,5 L21,12 Q20,19 12,23 Q4,19 3,12 L3,5 Q7,5 12,2 Z M12,3 L12,21 M4,11 L20,11"), 1.8f);
     } else if (kind == "laptop") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3.55f, 5.05f, 20.45f, 16.45f), 2.2f, 2.2f), brush.Get(), 1.7f, Round());
         context->FillRectangle(D2D1::RectF(2.2f, 18, 21.8f, 19.7f), brush.Get());

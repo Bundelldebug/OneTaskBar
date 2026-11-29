@@ -11,6 +11,7 @@
 #include "core/Log.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
+#include "ui/GlassMenu.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -445,15 +446,9 @@ bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 
 void StartMenu::PowerMenu() {
     // The C# power menu: lock, sleep, shut down, restart.
-    HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, 1, L"잠금");
-    AppendMenuW(menu, MF_STRING, 2, L"절전");
-    AppendMenuW(menu, MF_STRING, 3, L"전원 끄기");
-    AppendMenuW(menu, MF_STRING, 4, L"다시 시작");
     POINT at;
     GetCursorPos(&at);
-    int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_BOTTOMALIGN | TPM_CENTERALIGN, at.x, at.y, 0, surface.Handle(), nullptr);
-    DestroyMenu(menu);
+    int choice = glass_menu::Run({{1, L"잠금", "lock"}, {2, L"절전", "moon"}, {3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}}, at);
     if (!choice) return;
     Close();
     if (choice == 1) {

@@ -7,6 +7,7 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
+#include "ui/GlassMenu.h"
 
 namespace otb {
 
@@ -167,6 +168,18 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
     detail.HideNow();
     Pump(300);
+    // A glass menu (the quick settings power menu) at the screen centre, saved and dismissed from a timer.
+    {
+        static std::wstring menuShot;
+        menuShot = folder + L"\\native-panel-menu.png";
+        SetTimer(nullptr, 0, 700, [](HWND, UINT, UINT_PTR id, DWORD) {
+            KillTimer(nullptr, id);
+            SaveScreen(menuShot);
+            glass_menu::Cancel();
+        });
+        POINT centre{GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2};
+        glass_menu::Run({{3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}, {2, L"절전", "moon"}, {1, L"잠금", "lock"}, {}, {5, L"배터리 및 전원", "battery"}}, centre);
+    }
     Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
                            (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth " : "") + (powerShot ? "power" : ""));

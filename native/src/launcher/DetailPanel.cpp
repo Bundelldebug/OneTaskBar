@@ -8,6 +8,7 @@
 
 #include "core/Log.h"
 #include "search/SearchData.h"
+#include "ui/GlassMenu.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -700,13 +701,9 @@ void DetailPanel::SelectPeer(int index, bool menu) {
     HWND window = surface.Handle();
     int kind = 0;  // 0 link, 1 pair or remove
     if (peer.paired && menu) {
-        HMENU popup = CreatePopupMenu();
-        AppendMenuW(popup, MF_STRING, 1, L"Windows에서 연결 관리");
-        AppendMenuW(popup, MF_STRING, 2, L"등록된 기기 제거…");
         POINT at;
         GetCursorPos(&at);
-        int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
-        DestroyMenu(popup);
+        int choice = glass_menu::Run({{1, L"Windows에서 연결 관리"}, {2, L"등록된 기기 제거…"}}, at);
         if (choice == 1) {
             Close();
             shell::Open(L"ms-settings:bluetooth");

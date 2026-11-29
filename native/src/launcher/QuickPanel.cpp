@@ -17,6 +17,7 @@
 #include "system/Radios.h"
 #include "system/PowerMode.h"
 #include "shell/Icons.h"
+#include "ui/GlassMenu.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"
@@ -429,16 +430,15 @@ void QuickPanel::Shortcut(const std::wstring& key) {
 }
 
 void QuickPanel::PowerMenu() {
-    HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, 1, L"잠금");
-    AppendMenuW(menu, MF_STRING, 2, L"절전");
-    AppendMenuW(menu, MF_STRING, 3, L"전원 끄기");
-    AppendMenuW(menu, MF_STRING, 4, L"다시 시작");
+    // QuickWindow.BuildPowerMenu: shut down, restart, sleep, lock, then "배터리 및 전원" (the power page).
     POINT at;
     GetCursorPos(&at);
-    int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_TOPALIGN | TPM_RIGHTALIGN, at.x, at.y, 0, surface.Handle(), nullptr);
-    DestroyMenu(menu);
+    int choice = glass_menu::Run({{3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}, {2, L"절전", "moon"}, {1, L"잠금", "lock"}, {}, {5, L"배터리 및 전원", "battery"}}, at);
     if (!choice) return;
+    if (choice == 5) {
+        if (showDetail) showDetail(L"power");
+        return;
+    }
     Close();
     if (choice == 1) {
         LockWorkStation();

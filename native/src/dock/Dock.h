@@ -73,6 +73,8 @@ private:
     void AnimateStart();
     void AnimateStatus();
     void Click(int index);
+    // WindowPicker.Menu: the right-click menu of an app.
+    void AppMenu(int index);
     void ScheduleClock();
     void Reserve(int heightPixels);
 

@@ -16,6 +16,8 @@
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"
+#include "shell/StartData.h"
+#include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Shapes.h"
@@ -595,6 +597,37 @@ void Dock::ClickStatus(int part) {
     // Tray, quick settings and the notification centre come with their native panels.
 }
 
+void Dock::AppMenu(int index) {
+    // WindowPicker.Menu (dock: no window list, no administrator entry): open anew, the Start and dock pins, Task
+    // Manager, and "창 닫기" while it has windows. The pin entries show their state but are not available yet: the
+    // native app does not write the C# pin stores.
+    Item item = items[index];
+    auto same = [](const std::wstring& a, const std::wstring& b) { return !a.empty() && _wcsicmp(a.c_str(), b.c_str()) == 0; };
+    bool onStart = false;
+    for (const auto& tile : LoadStartTiles()) {
+        if (same(tile.Identity(), item.pin.Identity()) || same(tile.key, item.pin.key)) onStart = true;
+        for (const auto& child : tile.children)
+            if (same(child.Identity(), item.pin.Identity()) || same(child.key, item.pin.key)) onStart = true;
+    }
+    std::vector<GlassMenuItem> entries = {{1, L"새로 열기", "window"},
+                                          {2, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", false},
+                                          {3, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", false},
+                                          {4, L"작업 관리자 열기", "window"}};
+    if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
+    POINT at;
+    GetCursorPos(&at);
+    int choice = glass_menu::Run(entries, at);
+    if (choice == 1) {
+        Log("dock", "open anew " + Narrow(item.pin.name));
+        LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
+    } else if (choice == 4) {
+        ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (choice == 5) {
+        for (HWND window : item.windows)
+            if (IsWindow(window)) PostMessageW(window, WM_CLOSE, 0, 0);
+    }
+}
+
 void Dock::Click(int index) {
     if (index == kSearchSlot) {
         if (searchAction) {
@@ -700,6 +733,12 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             AnimateApps();
         }
         if (at != -1 && at == was) Click(at);
+        result = 0;
+        return true;
+    }
+    case WM_RBUTTONUP: {
+        int at = HitItem(GET_X_LPARAM(l));
+        if (at >= 0 && at < int(items.size())) AppMenu(at);
         result = 0;
         return true;
     }

@@ -6,6 +6,7 @@
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "ui/GlassMenu.h"
 #include "ui/Material.h"
 
 namespace otb {
@@ -412,7 +413,7 @@ LRESULT CALLBACK LauncherPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);
         bool inside = PtInRect(&window, data->pt);
-        bool owned = hooked->ownedArea && hooked->ownedArea(data->pt);
+        bool owned = (hooked->ownedArea && hooked->ownedArea(data->pt)) || glass_menu::Contains(data->pt);
         if (!inside && !owned) PostMessageW(hooked->surface.Handle(), kCloseMessage, 0, 0);
     }
     return CallNextHookEx(nullptr, code, w, l);

@@ -8,6 +8,7 @@
 #include "core/Log.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
+#include "ui/GlassMenu.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/ArtworkPalette.h"
@@ -388,12 +389,9 @@ void NoticePanel::Menu(int id) {
         if (targets.size() > 1) label = L"이 앱의 알림 모두 지우기";
     }
     if (targets.empty()) return;
-    HMENU popup = CreatePopupMenu();
-    AppendMenuW(popup, MF_STRING, 1, label);
     POINT at;
     GetCursorPos(&at);
-    int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, surface.Handle(), nullptr);
-    DestroyMenu(popup);
+    int choice = glass_menu::Run({{1, label}}, at);
     if (choice != 1) return;
     for (UINT32 target : targets) feed->Remove(target);
 }
