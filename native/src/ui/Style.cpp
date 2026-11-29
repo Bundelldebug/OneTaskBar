@@ -10,6 +10,7 @@ namespace otb {
 namespace {
 int version = 95;
 bool animations = true;
+bool numbers = false;
 }  // namespace
 
 void style::Reload() {
@@ -22,6 +23,7 @@ void style::Reload() {
     animations = settings["Animations"].Bool(true) && system;
     motion_enabled = animations;
     motion_version = version;
+    numbers = settings["SliderValueNumbers"].Bool(false);
     if (version >= 100) fluid::Reload(settings);
 }
 
@@ -29,5 +31,6 @@ int style::Version() { return version; }
 bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }
+bool style::ValueNumbers() { return numbers; }
 
 }  // namespace otb

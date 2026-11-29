@@ -23,6 +23,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/OutputKind.h"
 #include "ui/PillSlider.h"
 #include "ui/Style.h"
 
@@ -372,7 +373,8 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const std::wstring& key
     int value = isVolume ? (muted ? 0 : volume) : std::max(0, light);
     sliderRects[isVolume ? 1 : 0] = rect;
     Spot(isVolume ? kVolume : kBrightness, rect);
-    const char* glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
+    const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
+    const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
     DrawGlassSlider(context, rect, value, glyph);
 }
 

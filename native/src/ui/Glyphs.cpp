@@ -348,6 +348,9 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "audio-output") {
         fill(SvgPath("M3,6 L12,12 3,18 Z"));
         stroke(SvgPath("M14,6 A7,7 0 0 1 14,18 M17,2 A11,11 0 0 1 17,22"), 1.8f);
+    } else if (kind == "earbuds") {
+        stroke(SvgPath("M8,12 C2,13 2,3 7,3 C11,3 12,8 9,11 L9,20 Q9,22 7,22 L6,22 L6,13"), 1.8f);
+        stroke(SvgPath("M16,12 C22,13 22,3 17,3 C13,3 12,8 15,11 L15,20 Q15,22 17,22 L18,22 L18,13"), 1.8f);
     } else if (kind == "headphones") {
         stroke(SvgPath("M4,16 L4,10 A8,8 0 0 1 20,10 L20,16"), 1.8f);
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 12, 7, 21), 2, 2), brush.Get());

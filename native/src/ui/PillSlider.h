@@ -8,6 +8,7 @@ namespace otb {
 // height) in Text over the track and #35413B over the fill. Used by the quick settings sliders and the output page.
 // The UI 8.5 PillSlider (QuickWindow, Light and DarkTrack): a #26000000 track edged #288B9692 with a capsule fill.
 void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph);
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph);
+// `optics` false (the volume HUD, C# GlassStandalone): without the shade and rim, the panel behind has its own edge.
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics = true);
 
 }  // namespace otb

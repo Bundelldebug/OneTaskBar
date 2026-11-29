@@ -21,6 +21,8 @@
 #include "launcher/AppDrawer.h"
 #include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
+#include "launcher/Hud.h"
+#include "system/OsdGate.h"
 #include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
@@ -206,9 +208,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     std::wstring arguments = commandLine ? commandLine : L"";
     // --guard <process>: waits for the replacing app and gives the taskbar back if it ended without doing so;
     // --restore does that now.
-    if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) return takeover::Guard(DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)));
+    if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) {
+        int code = takeover::Guard(DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)));
+        OsdGate::Recover();
+        return code;
+    }
     if (arguments.find(L"--restore") != std::wstring::npos) {
         takeover::Restore();
+        OsdGate::Recover();
         return 0;
     }
     // The installed copy takes the app's identity first (Windows notifications need it).
@@ -398,6 +405,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<SettingsWindow> settings;
+            std::unique_ptr<Hud> hud;
+            std::unique_ptr<OsdGate> osd;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
                 start.reset(new StartMenu());
@@ -522,6 +531,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
+                // The volume and brightness bar in place of Windows' own (only as the taskbar: beside the C# app, that one does).
+                if (replace) {
+                    hud.reset(new Hud());
+                    hud->busy = [panel] { return panel->Visible(); };
+                    hud->island = [&island] { return island != nullptr; };
+                    Hud* bar = hud.get();
+                    osd.reset(new OsdGate([bar] { return bar->Replace(); }));
+                }
                 // The settings window (the quick settings home key, --settings); what changes applies at once.
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
@@ -534,7 +551,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     if (key == "DesktopWidgets") {
-                        widgets.reset();
+            widgets.reset();
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
@@ -597,6 +614,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
             }
+            osd.reset();
+            hud.reset();
             widgets.reset();
             nowBar.reset();
             calendar.reset();

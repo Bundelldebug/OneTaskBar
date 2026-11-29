@@ -11,6 +11,8 @@ int Version();
 // Glass95.Enabled: UI 9.5 or later.
 bool Glass95();
 bool Fluid();
+// SliderValueNumbers: the level written on the volume and brightness sliders.
+bool ValueNumbers();
 // Motion.Enabled: the Animations switch.
 bool Animations();
 

@@ -10,6 +10,7 @@
 #include "shell/DataStore.h"
 #include "shell/StartData.h"
 #include "dock/WindowPreview.h"
+#include "launcher/Hud.h"
 #include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
 
@@ -116,6 +117,21 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(1200);
         SaveScreen(folder + L"\\native-panel-charge.png");
         Pump(2900);
+    }
+    {
+        // The volume and brightness bar with the current volume and a sample level; nothing is changed.
+        Hud hud;
+        AudioWatcher audio(hud.Handle());
+        int volume = 40;
+        bool muted = false;
+        audio.Read(volume, muted);
+        hud.Show(false, volume, muted);
+        Pump(500);
+        SaveScreen(folder + L"\x5cnative-panel-hud.png");
+        hud.Show(true, 64, false);
+        Pump(500);
+        SaveScreen(folder + L"\x5cnative-panel-hud-brightness.png");
+        Pump(1300);
     }
     start.Open();
     Pump(700);

@@ -47,7 +47,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Calendar. Missing: holidays and weekend colours option, wheel pickers
 - [~] Now Bar. Missing: marquee, side capsule, open app, fullscreen media player and its tiles
 - [ ] YouTube high-quality artwork
-- [ ] Volume / brightness HUD
+- [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
 ## Island, top bar, Dex
 - [~] Island: volume, charge. Missing: media, notifications, search, squircle island

@@ -8,15 +8,35 @@
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
+#include "ui/Text.h"
 
 namespace otb {
 
 namespace {
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
+
+// PillSlider.DrawValueNumber: the level at the right end of a horizontal slider, dark where the fill covers it.
+void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base) {
+    if (!style::ValueNumbers()) return;
+    float h = rect.bottom - rect.top, size = std::clamp(h * .25f, 10.f, 16.f);
+    std::wstring label = std::to_wstring(std::clamp(value, 0, 100));
+    float half = size * .31f * label.size();
+    float cx = rect.right - std::max(h * .34f, half + 9), cy = rect.top + h / 2;
+    D2D1_RECT_F box = D2D1::RectF(cx - 24, rect.top, cx + 24, cy * 2 - rect.top);
+    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(base, brush.Put());
+    Text::Draw(context, label, format, box, brush.Get());
+    if (filled.right <= filled.left) return;
+    context->PushAxisAlignedClip(filled, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    brush->SetColor(Argb(0xFF, 0x35, 0x41, 0x3B));
+    Text::Draw(context, label, format, box, brush.Get());
+    context->PopAxisAlignedClip();
+}
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph) {
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
     bool glass = style::Glass95();
     if (glass) {
@@ -36,7 +56,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(ControlWhite(), brush.Put());
     if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
-    if (glass) {
+    if (glass && optics) {
         // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
         D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
         D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
@@ -68,6 +88,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             context->PopLayer();
         }
     }
+    ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, glass ? material::Text() : ControlWhite());
     context->PopLayer();
 }
 
@@ -89,6 +110,7 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
     float fillRadius = std::min(filled.right - filled.left, filled.bottom - filled.top) / 2;
     brush->SetColor(ControlWhite());
     if (p > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
+    ValueNumber(context, rect, p > 0 ? filled : D2D1::RectF(), value, ControlWhite());
     if (!glyph) return;
     D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h / 2, rect.top + h / 2);
     glyphs::Draw(context, glyph, ControlWhite(), centre, h * .44f);
