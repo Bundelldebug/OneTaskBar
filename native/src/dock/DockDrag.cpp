@@ -1,0 +1,202 @@
+// Dragging an app along the dock to reorder it (C# DockDragController with DockHost.PreviewAt / DropAt and
+// ShellController.MoveDock / MoveDockGroup): the app's icon follows the pointer, its place stays dimmed and the others
+// slide (160 ms) to where they would end up; across the divider it also pins or unpins. Releasing outside the dock or
+// pressing Escape puts everything back. It starts only while the C# app is off, because the order and pins are its
+// files (shell/DataStore). Dropping on the desktop to open a window there (DockWindowDrop) is not ported.
+#include <windowsx.h>
+
+#include <algorithm>
+
+#include "core/Log.h"
+#include "dock/Dock.h"
+#include "gfx/FrameClock.h"
+#include "shell/DataStore.h"
+#include "shell/Icons.h"
+
+namespace otb {
+
+namespace {
+constexpr int kEscapeHotkey = 0x6174;
+constexpr float kGhost = 42;
+
+bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
+}  // namespace
+
+bool Dock::DragStart(int x, int y) {
+    if (pressed < 0 || pressed >= int(items.size()) || !data::Writable()) return false;
+    if (std::abs(x - dragOrigin.x) < GetSystemMetrics(SM_CXDRAG) && std::abs(y - dragOrigin.y) < GetSystemMetrics(SM_CYDRAG)) return false;
+    dragKey = items[pressed].pin.key;
+    presses.erase(PressKey(pressed));
+    pressed = hover = -1;
+    previews.Close();
+    KillTimer(apps.Handle(), kTipTimer);
+    HideTip();
+    slides.clear();
+    preview = DockDrop{};
+    if (!ghost) ghost.reset(new Surface(L"One TaskBar · Native drag", true));
+    float s = ghost->Scale();
+    int size = int(kGhost * s + .5f);
+    POINT at;
+    GetCursorPos(&at);
+    ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
+    for (const auto& item : items)
+        if (SameKey(item.pin.key, dragKey))
+            ghost->Draw([&](ID2D1DeviceContext* context) {
+                if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * s * 1.08f + .5f), item.pin.Identity()))
+                    context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            });
+    ghost->Show();
+    RegisterHotKey(apps.Handle(), kEscapeHotkey, MOD_NOREPEAT, VK_ESCAPE);
+    DrawApps();
+    return true;
+}
+
+void Dock::DragMove() {
+    POINT at;
+    GetCursorPos(&at);
+    int size = ghost->PixelWidth();
+    ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
+    PreviewDrop(DropAt(at));
+}
+
+Dock::DockDrop Dock::DropAt(POINT screen) const {
+    DockDrop drop;
+    POINT local = screen;
+    ScreenToClient(apps.Handle(), &local);
+    float s = apps.Scale(), x = local.x / s, y = local.y / s;
+    // The C# margins around the apps canvas.
+    if (x < -12 || x > appsWidth + 12 || y < -12 || y > 44 + 18) return drop;
+    size_t pinnedCount = 0;
+    for (const auto& item : items) pinnedCount += item.pinned ? 1 : 0;
+    drop.inside = true;
+    // Slot centres as they stand (not the sliding neighbours): the nearest one, and which half of it.
+    float best = 1e9f;
+    for (size_t i = 0; i < items.size(); ++i) {
+        float centre = ItemX(i) + 23, distance = std::abs(x - centre);
+        if (distance < best) {
+            best = distance;
+            drop.target = items[i].pin.key;
+            drop.after = x >= centre;
+            drop.pinned = items[i].pinned;
+        }
+    }
+    // Past the last pin with nothing running after it, or into an empty group: the group itself.
+    if (pinnedCount == 0 && x < ItemX(0)) {
+        drop.target.clear();
+        drop.pinned = true;
+    }
+    return drop;
+}
+
+std::vector<std::pair<std::wstring, bool>> Dock::Arranged(const DockDrop& drop) const {
+    std::vector<std::pair<std::wstring, bool>> order;
+    for (const auto& item : items) order.emplace_back(item.pin.key, item.pinned);
+    if (!drop.inside) return order;
+    auto find = [&](const std::wstring& key) {
+        return std::find_if(order.begin(), order.end(), [&](const auto& entry) { return SameKey(entry.first, key); });
+    };
+    auto from = find(dragKey);
+    if (from == order.end() || (!drop.target.empty() && SameKey(drop.target, dragKey))) return order;
+    auto moving = *from;
+    order.erase(from);
+    moving.second = drop.pinned;
+    if (drop.target.empty()) {
+        order.insert(drop.pinned ? order.begin() : order.end(), moving);
+    } else {
+        auto at = find(drop.target);
+        if (at == order.end()) order.push_back(moving);
+        else order.insert(at + (drop.after ? 1 : 0), moving);
+    }
+    std::stable_partition(order.begin(), order.end(), [](const auto& entry) { return entry.second; });
+    return order;
+}
+
+void Dock::PreviewDrop(const DockDrop& drop) {
+    auto order = Arranged(drop);
+    preview = drop;
+    for (size_t slot = 0; slot < order.size(); ++slot) {
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (!SameKey(items[i].pin.key, order[slot].first)) continue;
+            float target = kAppFirst + kAppPitch * float(slot) + (order[slot].second ? 0 : kAppGroupGap) - ItemX(i);
+            auto found = slides.find(items[i].pin.key);
+            if (found == slides.end()) {
+                Tween still;
+                still.value = still.to = 0;
+                found = slides.emplace(items[i].pin.key, still).first;
+            }
+            if (found->second.to != target) found->second.Start(target, .16, 1);
+        }
+    }
+    FrameClock::Instance().Run(&slides, [this](double seconds) {
+        bool moving = false;
+        for (auto& [key, slide] : slides) {
+            slide.Step(seconds);
+            moving = moving || slide.Moving();
+        }
+        DrawApps();
+        return moving;
+    });
+}
+
+void Dock::ProbeDrag(int from, int to) {
+    slides.clear();
+    if (from < 0 || from >= int(items.size()) || to < 0 || to >= int(items.size())) {
+        dragKey.clear();
+        preview = DockDrop{};
+        DrawApps();
+        return;
+    }
+    dragKey = items[from].pin.key;
+    DockDrop drop;
+    drop.inside = drop.after = true;
+    drop.target = items[to].pin.key;
+    drop.pinned = items[to].pinned;
+    PreviewDrop(drop);
+}
+
+void Dock::DragEnd(bool commit) {
+    if (dragKey.empty()) return;
+    std::wstring key = dragKey;
+    DockDrop drop;
+    if (commit) {
+        POINT at;
+        GetCursorPos(&at);
+        drop = DropAt(at);
+    }
+    auto order = Arranged(drop);
+    // The drag is over before the capture goes: releasing it reports WM_CAPTURECHANGED at once.
+    dragKey.clear();
+    UnregisterHotKey(apps.Handle(), kEscapeHotkey);
+    if (GetCapture() == apps.Handle()) ReleaseCapture();
+    ghost->Hide();
+    FrameClock::Instance().Stop(&slides);
+    std::vector<std::wstring> visible;
+    for (const auto& item : items) visible.push_back(item.pin.key);
+    const Item* moving = nullptr;
+    for (const auto& item : items)
+        if (SameKey(item.pin.key, key)) moving = &item;
+    bool changed = false;
+    if (drop.inside && moving) {
+        bool pinned = moving->pinned;
+        for (const auto& entry : order)
+            if (SameKey(entry.first, key)) pinned = entry.second;
+        if (pinned != moving->pinned) {
+            const Pin& pin = moving->pin;
+            changed = data::SetDockPinned({pin.key, pin.name, pin.appId, pin.target, pin.executable}, pinned);
+        }
+        std::vector<std::wstring> next;
+        for (const auto& entry : order) next.push_back(entry.first);
+        changed = data::SetDockOrder(visible, next) || changed;
+        Log("dock", std::string("drag ") + (changed ? "saved" : "unchanged"));
+    }
+    slides.clear();
+    preview = DockDrop{};
+    if (changed) {
+        ReloadDockOrder();
+        ReloadPins();
+    } else {
+        DrawApps();
+    }
+}
+
+}  // namespace otb

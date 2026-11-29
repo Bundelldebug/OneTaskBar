@@ -35,9 +35,10 @@ std::vector<Pin> ReadPins(const Json& list) {
     return pins;
 }
 
+std::map<std::wstring, int> ranks;
+bool loaded = false;
+
 const std::map<std::wstring, int>& Ranks() {
-    static std::map<std::wstring, int> ranks;
-    static bool loaded = false;
     if (!loaded) {
         loaded = true;
         auto layout = Json::ReadFile(LegacyDataFolder() + L"\\layout.json");
@@ -47,6 +48,11 @@ const std::map<std::wstring, int>& Ranks() {
     return ranks;
 }
 }  // namespace
+
+void ReloadDockOrder() {
+    ranks.clear();
+    loaded = false;
+}
 
 std::wstring LegacyDataFolder() {
     // Tests point the native app at a copy of the data (the owner's files are never the test bed).

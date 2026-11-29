@@ -90,7 +90,7 @@ void ProbeFolders(Panel& panel, const std::wstring& base) {
 
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets) {
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     LauncherPanel::KeepOnDeactivate(true);
@@ -102,6 +102,12 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         ProbeFolders(start, folder + L"\\native-panel-start");
         ProbeFolders(drawer, folder + L"\\native-panel-drawer");
         Log("panel-probe", "folders done");
+        if (dock) {
+            dock->ProbeDrag(1, 5);
+            Pump(500);
+            SaveScreen(folder + L"\\native-panel-start-dock-drag.png");
+            dock->ProbeDrag(-1, -1);
+        }
         return;
     }
     start.Open();

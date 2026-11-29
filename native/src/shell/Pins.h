@@ -20,5 +20,7 @@ std::vector<Pin> LoadDockPins();
 // The saved dock order (layout.json "dock.apps"): a key's rank, or INT_MAX when it has none. Keys compare
 // case-insensitively, as in the C# LayoutStore.
 int DockRank(const std::wstring& key);
+// Reads layout.json again (after the order was changed).
+void ReloadDockOrder();
 
 }  // namespace otb

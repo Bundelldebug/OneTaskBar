@@ -37,12 +37,12 @@ namespace {
 // - status = StatusSize 282 + 24 per extra item (the owner has "desktop"), 12 from the right edge, columns
 //   7 | tray 32 | quick * | battery 58 | extra 24 each | clock 94 | 7;
 // - 12 above the screen edge, capsule corners (CornerRadius 22).
-constexpr float kHeight = 44, kItem = 46, kIcon = 30, kSearchX = 10, kSearchWidth = 42, kAppOffset = 52, kGroupGap = 12;
+constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSearchWidth = 42, kAppOffset = kAppFirst, kGroupGap = kAppGroupGap;
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12, kStatusWidth = 306;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kPowerWidth = 58, kExtraWidth = 24, kClockWidth = 94;
 constexpr float kHoverScale = 1.08f;
 enum StatusPart { kTray, kQuick, kPower, kDesktop, kClock };
-constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kTipTimer = 4;
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
 constexpr UINT kInkMessage = WM_APP + 43;
 // Column edges of the status pill.
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
@@ -61,12 +61,6 @@ D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(0xFFFFFF, alpha); }
 std::wstring Lower(std::wstring text) {
     std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
     return text;
-}
-
-std::wstring IconSource(const Pin& pin) {
-    if (!pin.appId.empty() && pin.appId.find(L'\\') == std::wstring::npos) return L"shell:AppsFolder\\" + pin.appId;
-    if (!pin.target.empty()) return pin.target;
-    return pin.executable;
 }
 
 // Glass background shared by the three pieces (capsule corners).
@@ -102,6 +96,17 @@ void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level
     DrawBatteryPill(context, rect, level, connected);
 }
 }  // namespace
+
+std::wstring DockIconSource(const Pin& pin) {
+    if (!pin.appId.empty() && pin.appId.find(L'\\') == std::wstring::npos) return L"shell:AppsFolder\\" + pin.appId;
+    if (!pin.target.empty()) return pin.target;
+    return pin.executable;
+}
+
+float Dock::SlideOf(const std::wstring& key) const {
+    auto found = slides.find(key);
+    return found == slides.end() ? 0.f : found->second.value;
+}
 
 Dock::Dock(bool replace)
     : replace(replace),
@@ -141,6 +146,8 @@ void Dock::ReloadPins() {
 }
 
 void Dock::Refresh() {
+    // A dragged row is not rebuilt under the pointer; the drop refreshes it.
+    if (!dragKey.empty()) return;
     foreground = GetForegroundWindow();
     auto windows = ListAppWindows();
     std::vector<Item> next;
@@ -355,21 +362,28 @@ void Dock::DrawApps() {
                      22 * searchCell * (search ? search->Scale() : 1.f));
         size_t pinned = 0;
         for (const auto& item : items) pinned += item.pinned ? 1 : 0;
+        if (!dragKey.empty()) {
+            auto order = Arranged(preview);
+            pinned = 0;
+            for (const auto& entry : order) pinned += entry.second ? 1 : 0;
+        }
         if (pinned > 0 && pinned < items.size()) {
             float divider = kAppOffset + kItem * float(pinned) + kDividerGap;
             context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(divider, 10, divider + 1, 34), .5f, .5f), brush.Get());
         }
         for (size_t i = 0; i < items.size(); ++i) {
             const auto& item = items[i];
-            float x = ItemX(i);
+            // While an app is dragged the others slide to their new places and its own is dimmed to 28 %.
+            float x = ItemX(i) + SlideOf(item.pin.key);
             float centre = x + kItem / 2;
+            bool dragged = !dragKey.empty() && item.pin.key == dragKey;
             // The icon grows from its centre under the pointer and bounces on a click (Motion.Dock).
             const DockPress* motion = PressOf(int(i));
             // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
-            float cell = motion ? motion->cell.scale.value : 1.f, fade = motion ? motion->cell.opacity.value : 1.f;
+            float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
             float icon = kIcon * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
             D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
-            if (auto* bitmap = Icons::Get(context, IconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
+            if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
                 brush->SetColor(Ink(.3f * fade));
@@ -775,6 +789,12 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return false;
     }
     switch (message) {
+    case WM_HOTKEY:
+        DragEnd(false);
+        return true;
+    case WM_CAPTURECHANGED:
+        if (!dragKey.empty() && reinterpret_cast<HWND>(l) != apps.Handle()) DragEnd(false);
+        return false;
     case WM_TIMER:
         if (w == kTipTimer) {
             KillTimer(apps.Handle(), kTipTimer);
@@ -789,6 +809,14 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_MOUSEMOVE: {
+        if (!dragKey.empty()) {
+            DragMove();
+            return true;
+        }
+        if (pressed >= 0 && (w & MK_LBUTTON) && DragStart(GET_X_LPARAM(l), GET_Y_LPARAM(l))) {
+            DragMove();
+            return true;
+        }
         if (!tracking) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, apps.Handle(), 0};
             TrackMouseEvent(&track);
@@ -821,6 +849,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         KillTimer(apps.Handle(), kTipTimer);
         HideTip();
         pressed = HitItem(GET_X_LPARAM(l));
+        dragOrigin = POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         if (pressed != -1) {
             SetCapture(apps.Handle());
             presses[PressKey(pressed)].Down();
@@ -829,6 +858,11 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         result = 0;
         return true;
     case WM_LBUTTONUP: {
+        if (!dragKey.empty()) {
+            DragEnd(true);
+            result = 0;
+            return true;
+        }
         int was = pressed;
         pressed = -1;
         if (GetCapture() == apps.Handle()) ReleaseCapture();

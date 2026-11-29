@@ -28,6 +28,9 @@ struct AppRef {
 // Dock pin (Catalog.SetPinned + the resolved list in startup-dock-cache.json, which the C# app rebuilds when it sees
 // dock-pins.json changed).
 bool SetDockPinned(const AppRef& app, bool pinned);
+// layout.json "dock.apps" after the visible apps `before` were rearranged to `after` (C# LayoutStore.Move): keys of apps
+// not shown now keep their places.
+bool SetDockOrder(const std::vector<std::wstring>& before, const std::vector<std::wstring>& after);
 bool StartPinned(const AppRef& app);
 bool SetStartPinned(const AppRef& app, bool pinned);
 bool HiddenApp(const std::wstring& key);

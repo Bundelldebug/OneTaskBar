@@ -257,6 +257,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         step(data::SetStartPinned(app, false));
         step(data::SetStartPinned(other, false));
         step(layout() == before);
+        // The dock order: the last of three apps moved before the first, apps not shown keeping their places.
+        report += " order ";
+        const std::wstring a = L"native-order-a", b = L"native-order-b", c = L"native-order-c";
+        step(data::SetDockOrder({a, b, c}, {c, a, b}));
+        ReloadDockOrder();
+        step(DockRank(c) < DockRank(a) && DockRank(a) < DockRank(b));
+        step(data::SetDockOrder({a, c}, {a, c}) == false);
+        step(data::SetDockOrder({c, b}, {b, c}));
+        ReloadDockOrder();
+        step(DockRank(b) < DockRank(a) && DockRank(a) < DockRank(c));
         Log("data-test", report);
         return report.find('0') == std::string::npos ? 0 : 1;
     }
@@ -472,7 +482,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
-                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets);
+                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
             } else {
                 code = RunMessageLoop();
             }

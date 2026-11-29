@@ -16,6 +16,12 @@ namespace otb {
 
 class AudioWatcher;
 
+// The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
+constexpr float kAppFirst = 52, kAppPitch = 46, kAppGroupGap = 12;
+constexpr UINT_PTR kTipTimer = 4;
+// The shell picture of a dock app.
+std::wstring DockIconSource(const Pin& pin);
+
 // The native dock, in the One UI 9.5 Windows style: a start piece, a pill of pinned and running apps and a status
 // pill (volume, battery, clock), each a squircle of live blur along the bottom of the primary display.
 // Preview mode floats it just above the C# dock's reserved band so both can run; replace mode reserves the bottom
@@ -34,6 +40,9 @@ public:
     };
     const std::vector<Item>& Items() const { return items; }
     HWND AppsWindow() const { return apps.Handle(); }
+    // --panel-probe on a data copy: shows the row as while dragging app `from` onto app `to` (no input, nothing saved);
+    // negative ends it.
+    void ProbeDrag(int from, int to);
     void Refresh();
     // The dock pins were changed (a menu): read them again.
     void ReloadPins();
@@ -76,6 +85,24 @@ private:
     void AnimateStart();
     void AnimateStatus();
     void Click(int index);
+    // Reordering by dragging (dock/DockDrag.cpp).
+    struct DockDrop {
+        bool inside = false, after = false, pinned = true;
+        std::wstring target;  // empty: the group itself
+    };
+    bool DragStart(int x, int y);
+    void DragMove();
+    void DragEnd(bool commit);
+    DockDrop DropAt(POINT screen) const;
+    // Keys and pinned state as they would stand after the drop.
+    std::vector<std::pair<std::wstring, bool>> Arranged(const DockDrop& drop) const;
+    void PreviewDrop(const DockDrop& drop);
+    float SlideOf(const std::wstring& key) const;
+    POINT dragOrigin{};
+    std::wstring dragKey;
+    DockDrop preview;
+    std::map<std::wstring, Tween> slides;
+    std::unique_ptr<Surface> ghost;
     // WindowPicker.Menu: the right-click menu of an app.
     void AppMenu(int index);
     void ScheduleClock();

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <cstdio>
 
 #include "core/Log.h"
@@ -102,6 +103,31 @@ bool data::SetDockPinned(const AppRef& app, bool pinned) {
         Save(L"startup-dock-cache.json", cache);
     }
     return true;
+}
+
+bool data::SetDockOrder(const std::vector<std::wstring>& before, const std::vector<std::wstring>& after) {
+    if (!Writable() || before.size() != after.size()) return false;
+    auto same = [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; };
+    if (std::equal(before.begin(), before.end(), after.begin(), same)) return false;
+    Json layout;
+    if (!Load(L"layout.json", layout)) return false;
+    if (layout.Items().empty() && !layout.Has("dock.apps")) {
+        // No file or an empty one: start an object, keeping nothing to lose.
+        if (layout.IsNull()) layout = Json::Object();
+    }
+    auto contains = [&](const std::vector<std::wstring>& list, const std::wstring& key) {
+        return std::any_of(list.begin(), list.end(), [&](const std::wstring& other) { return same(other, key); });
+    };
+    std::vector<std::wstring> all;
+    for (const auto& item : layout["dock.apps"].Items())
+        if (!item.String().empty() && !contains(all, item.String())) all.push_back(item.String());
+    for (const auto& key : before)
+        if (!contains(all, key)) all.push_back(key);
+    size_t index = 0;
+    Json merged = Json::Array();
+    for (const auto& key : all) merged.Push(Json::Of(contains(before, key) && index < after.size() ? after[index++] : key));
+    layout.Set("dock.apps", std::move(merged));
+    return Save(L"layout.json", layout);
 }
 
 bool data::StartPinned(const AppRef& app) {
