@@ -43,7 +43,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Per-app volume, output icons, Wi-Fi password and Bluetooth flows checked on device
 
 ## Notifications, calendar, media
-- [~] Notification centre. Missing: open the notification, swipe, detail chevrons, connect window
+- [~] Notification centre. Missing: open the notification, swipe, connect window
 - [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. Missing: sounds, compact popups, the original notification's own action
 - [ ] Galaxy Buds connection popup
 - [~] Calendar. Missing: wheel pickers

@@ -39,9 +39,11 @@ public:
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.
     void ProbeSample(bool unfold);
+    // --panel-probe: that sample item with its text shown whole.
+    void ProbeDetail(UINT32 id) { full.insert(id); }
 
 private:
-    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kArt, kGroups = 100, kHeaders = 400, kItems = 1000 };
+    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kArt, kGroups = 100, kHeaders = 400, kItems = 1000, kMore = 100000 };
     struct Group {
         std::wstring key;
         std::vector<int> items;  // indices into feed items, newest first
@@ -61,6 +63,13 @@ private:
     std::vector<Group> Groups() const;
     float DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
     float DrawExpanded(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
+    // One notification as a card of an unfolded group, or alone with its text whole: its height, and its drawing with
+    // the 32 icon, the time (alone: "App · time"), the title and the body; a whole one has no height limit.
+    float EntryHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool grouped);
+    void DrawEntry(ID2D1DeviceContext* context, const NotificationFeed::Item& item, const D2D1_RECT_F& row, bool grouped);
+    // DetailToggle: the chevron (27) that shows or folds the whole text.
+    void DrawMore(ID2D1DeviceContext* context, int item, const D2D1_RECT_F& box);
+    std::set<UINT32> full;
     ID2D1Bitmap* Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item);
     void OpenItem(const NotificationFeed::Item& item);
     void Menu(int id);
