@@ -2,6 +2,8 @@
 
 #include "dock/TopBar.h"
 
+#include <windows.h>
+#include <psapi.h>
 #include <wincodec.h>
 
 #include <string>
@@ -343,6 +345,12 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         POINT centre{GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2};
         glass_menu::Run({{3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}, {2, L"절전", "moon"}, {1, L"잠금", "lock"}, {}, {5, L"배터리 및 전원", "battery"}}, centre);
     }
+    // What the process still holds with every panel closed again.
+    Pump(2000);
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+        Log("panel-probe", "closed: private " + std::to_string(memory.PrivateUsage >> 20) + " MB, working set " + std::to_string(memory.WorkingSetSize >> 20) + " MB");
     Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
                            (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth " : "") + (powerShot ? "power" : ""));
