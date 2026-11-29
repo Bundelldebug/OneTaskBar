@@ -18,7 +18,8 @@ public:
 
 private:
     // Version: the C# UI version picker (UIVersionPicker), three segments writing UIVersion.
-    enum class Kind { Toggle, Choice, Note, Version };
+    // Stepper: the dock size (DockSizing, 60 to 140 % in steps of 5).
+    enum class Kind { Toggle, Choice, Note, Version, Stepper };
     struct Row {
         Kind kind;
         const char* key;

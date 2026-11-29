@@ -749,7 +749,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         makeTop();
                         return;
                     }
-                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers") {
+                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();

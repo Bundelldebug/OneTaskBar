@@ -68,6 +68,6 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Other families (moon, rain, gauges, to-do, analog and dual clock), gallery sheet with previews, selection toolbar, other monitors, desktop menu entry
 
 ## Settings and system
-- [~] Settings window: 8 switches. Missing: every other row and section, search, page motion, dark palette
+- [~] Settings window: the options the native app acts on (island, top bar, UI version, Dex, dock size and buttons, panel choices, widgets, media). Missing: every other row and section, search, page motion, dark palette
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [ ] Installer / startup / recovery / emergency exit shortcut, UI Automation

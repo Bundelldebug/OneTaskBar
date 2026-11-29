@@ -61,13 +61,21 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
         {L"화면", "brightness", 0xEF741D,
          {Row{Kind::Version, "UIVersion", L"UI 버전", L"", false, nullptr, nullptr},
           toggle("DexDesktop", L"Dex 데스크톱", L"화면 아래를 가로지르는 Dex 작업 표시줄과 상단 상태 표시줄을 사용합니다 (UI 9.5 이상)", false),
+          Row{Kind::Stepper, "DockScalePercent", L"작업표시줄 크기", L"60%에서 140% 사이에서 5%씩 바꿉니다", false, nullptr, nullptr},
+          toggle("DockSearchButton", L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", true),
+          toggle("DockDesktopsButton", L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", true),
+          toggle("MaximizedBehindDock", L"최대화 창을 작업표시줄 뒤까지 확장", L"최대화한 앱이 화면 가장자리까지 채우고 작업표시줄이 그 위에 표시됩니다", false),
+          toggle("SliderValueNumbers", L"밝기·음량 수치 표시", L"조절바 끝에 현재 값을 표시합니다", false),
           toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),
           toggle("RunningDots", L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", true),
           toggle("Seconds", L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", true),
           toggle("Animations", L"부드러운 전환", L"패널 열기와 닫기 애니메이션을 사용합니다", true),
           toggle("ChargeAnimation", L"충전 애니메이션", L"연결할 때 배터리 아이콘이 커졌다가 돌아옵니다", true)}},
         {L"패널 선택", "message", 0x7868CF,
-         {toggle("NotificationBadge", L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", true)}},
+         {Row{Kind::Choice, "NativeNotifications", L"알림 팝업", L"Windows 알림이 뜨는 모양", false, L"One TaskBar", L"Windows"},
+          Row{Kind::Choice, "NativeTaskView", L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", false, L"One TaskBar", L"Windows"},
+          Row{Kind::Choice, "NativeAltTab", L"Alt+Tab 창 전환", L"작업표시줄 대체 모드에서 사용할 창 전환 화면", false, L"One TaskBar", L"Windows"},
+          toggle("NotificationBadge", L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", true)}},
         {L"바탕화면 위젯", "apps", 0x55AF39,
          {toggle("DesktopWidgets", L"바탕화면 위젯", L"바탕화면에 배치한 위젯을 표시합니다", false)}},
         {L"미디어 플레이어", "play", 0x6D63B9,
@@ -88,6 +96,8 @@ void SettingsWindow::Load() {
             if (row.kind == Kind::Version) {
                 row.number = int(settings[row.key].Number(85));
                 row.description = kVersionNotes[VersionIndex(row.number)];
+            } else if (row.kind == Kind::Stepper) {
+                row.number = std::clamp(int(settings[row.key].Number(100)), 60, 140);
             } else if (row.key) {
                 row.value = settings[row.key].Bool(row.fallback);
             }
@@ -171,7 +181,7 @@ void SettingsWindow::Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area) 
     Label(context, section.name, 28, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(area.left + 8, y, right, y + 40), kText, false);
     y += 54;
     // Each row: title 15 semibold over the description 13, the control at the right (58 for a toggle, 218 for a choice).
-    auto controlWidth = [](Kind kind) { return kind == Kind::Toggle ? 58.f + 18 : kind == Kind::Choice ? 218.f + 18 : kind == Kind::Version ? kVersionWidth + 18 : 0.f; };
+    auto controlWidth = [](Kind kind) { return kind == Kind::Toggle ? 58.f + 18 : kind == Kind::Choice ? 218.f + 18 : kind == Kind::Version ? kVersionWidth + 18 : kind == Kind::Stepper ? 150.f + 18 : 0.f; };
     std::vector<float> described, heights;
     float total = 2 * kPad;
     for (const auto& row : section.rows) {
@@ -214,6 +224,17 @@ void SettingsWindow::Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area) 
                       selected ? Rgb(0xFFFFFF) : kText, false);
                 spots.push_back({button, (option ? kOnSpot : kRowSpot) + int(i)});
             }
+        } else if (row.kind == Kind::Stepper) {
+            D2D1_RECT_F frame = D2D1::RectF(end - 150, middle - 23, end, middle + 23);
+            Fill(context, frame, 23, kSurface);
+            D2D1_RECT_F less = D2D1::RectF(frame.left + 3, frame.top + 3, frame.left + 43, frame.bottom - 3);
+            D2D1_RECT_F more = D2D1::RectF(frame.right - 43, frame.top + 3, frame.right - 3, frame.bottom - 3);
+            Label(context, L"−", 20, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, less, kText, false);
+            Label(context, L"+", 20, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, more, kText, false);
+            Label(context, std::to_wstring(row.number) + L"%", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                  D2D1::RectF(less.right, frame.top, more.left, frame.bottom), kText, false);
+            spots.push_back({less, kRowSpot + int(i)});
+            spots.push_back({more, kOnSpot + int(i)});
         } else if (row.kind == Kind::Version) {
             D2D1_RECT_F frame = D2D1::RectF(end - kVersionWidth, middle - 23, end, middle + 23);
             Fill(context, frame, 23, kSurface);
@@ -284,6 +305,21 @@ void SettingsWindow::Click(int id) {
     size_t index = size_t(id - (on ? kOnSpot : kRowSpot));
     if (index >= sections[size_t(page)].rows.size()) return;
     Row& row = sections[size_t(page)].rows[index];
+    if (row.kind == Kind::Stepper) {
+        int next = std::clamp(row.number + (on ? 5 : -5), 60, 140);
+        if (next == row.number) return;
+        if (!data::SetPreferenceNumber(row.key, next)) {
+            status = data::CSharpRunning() ? L"C# One TaskBar가 켜져 있어 저장하지 않았습니다" : L"설정을 저장하지 못했습니다";
+            Render();
+            return;
+        }
+        row.number = next;
+        status.clear();
+        Log("settings", std::string(row.key) + "=" + std::to_string(next));
+        Render();
+        if (changed) changed(row.key);
+        return;
+    }
     bool value = row.kind == Kind::Toggle ? !row.value : on;
     if (value == row.value) return;
     if (!data::SetPreference(row.key, value)) {
