@@ -74,7 +74,8 @@ TileScheme TileScheme::Navy() {
 
 bool WidgetTile::Known() const {
     if (family == L"clock-digital" || family == L"calendar") return true;
-    if (family == L"weather") return columns == 2 && rows == 2;
+    if (family == L"weather") return columns <= 2;
+    if (family == L"moon" || family == L"rain" || family == L"gauges" || family == L"clock-analog" || family == L"clock-dual") return true;
     if (family == L"power-list") return rows == 2;
     if (family == L"care") return true;
     if (family == L"player") return true;
@@ -91,6 +92,11 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"care") DrawCare(context, scheme);
     else if (family == L"player") DrawPlayer(context, scheme);
     else if (family == L"search") DrawSearch(context, scheme);
+    else if (family == L"moon") DrawMoon(context, scheme);
+    else if (family == L"rain") DrawRain(context, scheme);
+    else if (family == L"gauges") DrawGauges(context, scheme);
+    else if (family == L"clock-analog") DrawAnalog(context, scheme, now);
+    else if (family == L"clock-dual") DrawDual(context, scheme, now);
 }
 
 UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
@@ -98,7 +104,11 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     // as C# TileDevices); the care bars every 30 s.
     SYSTEM_POWER_STATUS power{};
     bool battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
-    if (family == L"weather") return 60000;
+    if (family == L"weather" || family == L"rain") return 60000;
+    if (family == L"gauges") return battery ? 30000 : 10000;
+    if (family == L"moon") return 3600000;
+    // The second hand only moves on external power.
+    if (family == L"clock-analog" && !battery) return 1000 - now.wMilliseconds + 5;
     if (family == L"power-list") return battery ? 30000 : 10000;
     if (family == L"care") return 30000;
     // The player draws again when the media changes (MediaSession posts); the search tile never changes.

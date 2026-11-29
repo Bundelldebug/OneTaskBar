@@ -49,8 +49,25 @@ void WidgetTile::DrawWeather(ID2D1DeviceContext* context, const TileScheme& sche
     WeatherReport report;
     bool known = weather.Current(report);
     float w = Width(), h = Height(), inner = w - 28;
-    Symbol(context, known ? &report : nullptr, D2D1::RectF(w - 14 - 48, 14, w - 14, 62), scheme.ink);
     std::wstring temperature = known ? std::to_wstring(int(std::lround(report.temperature))) + L"°" : L"--°";
+    if (rows == 1) {
+        // 1 x 1: the symbol (29) over the temperature (23); 2 x 1: the symbol (34) in a 62 column, then the temperature
+        // (27) over the summary.
+        std::wstring brief = known ? report.summary : !weather.Problem().empty() ? weather.Problem() : L"";
+        if (columns == 1) {
+            float tall = TextHeight(temperature, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, inner, 60), top = (h - 29 - tall) / 2;
+            Symbol(context, known ? &report : nullptr, D2D1::RectF(w / 2 - 14.5f, top, w / 2 + 14.5f, top + 29), scheme.ink);
+            Label(context, temperature, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(0, top + 29, w, top + 29 + tall), scheme.ink, false, true);
+            return;
+        }
+        Symbol(context, known ? &report : nullptr, D2D1::RectF(14, h / 2 - 17, 48, h / 2 + 17), scheme.ink);
+        float tall = TextHeight(temperature, 27, DWRITE_FONT_WEIGHT_SEMI_BOLD, inner, 60), under = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, inner, 40);
+        float top = (h - tall - under) / 2;
+        Label(context, temperature, 27, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(62, top, w - 10, top + tall), scheme.ink, false, true);
+        Label(context, brief, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(62, top + tall, w - 10, top + tall + under), scheme.ink, false, true);
+        return;
+    }
+    Symbol(context, known ? &report : nullptr, D2D1::RectF(w - 14 - 48, 14, w - 14, 62), scheme.ink);
     std::wstring problem = weather.Problem();
     std::wstring summary = known ? report.summary : !problem.empty() ? problem : weather.Configured() ? L"날씨를 불러오는 중입니다" : L"설정에서 위치를 입력하세요";
     std::wstring place = weather.PlaceName();

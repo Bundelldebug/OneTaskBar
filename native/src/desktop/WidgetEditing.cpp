@@ -31,10 +31,15 @@ struct Family {
 // InfoTileCatalog, the families the native app draws.
 const std::vector<Family>& Families() {
     static const std::vector<Family> list = {
-        {L"weather", L"날씨", {L"2x2"}},
+        {L"weather", L"날씨", {L"2x2", L"2x1", L"1x1"}},
+        {L"moon", L"달의 위상", {L"1x1"}},
+        {L"rain", L"강수 확률", {L"1x1"}},
+        {L"gauges", L"배터리 상태(원형)", {L"2x1", L"2x2", L"4x1"}},
         {L"power-list", L"배터리 상태(목록형)", {L"2x2", L"4x2"}},
         {L"calendar", L"달력", {L"2x2", L"4x4"}},
         {L"clock-digital", L"디지털 시계", {L"2x1", L"2x2", L"4x1", L"4x2", L"1x1"}},
+        {L"clock-analog", L"아날로그 시계", {L"2x1", L"2x2", L"1x1"}},
+        {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
         {L"player", L"플레이어", {L"2x2", L"4x1"}},
         {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
         {L"search", L"검색", {L"2x1", L"4x1"}}};

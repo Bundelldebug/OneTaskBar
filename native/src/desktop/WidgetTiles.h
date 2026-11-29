@@ -67,6 +67,11 @@ private:
     void DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawPlayer(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawSearch(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawMoon(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawRain(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawGauges(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawAnalog(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+    void DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     // C# LevelBar: a round track of `box` with the fill at `share` (round-ended, at least its height long), the icon,
     // an optional name and the value.
     static void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,

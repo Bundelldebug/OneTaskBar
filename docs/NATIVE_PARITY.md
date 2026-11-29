@@ -65,7 +65,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Desktop widgets (`DesktopWidget*.cs`)
 - [~] Clock, calendar, weather, power list, device care, player, search
 - [x] Move (grid and neighbour snapping), resize, add, remove, tidy by drag and right-click menu; wallpaper or display change rebuilds (tested on a data copy; no real drag or right click tried)
-- [ ] Other families (moon, rain, gauges, to-do, analog and dual clock), gallery sheet with previews, selection toolbar, other monitors, desktop menu entry
+- [ ] To-do widget, gallery sheet with previews, selection toolbar, other monitors, desktop menu entry
 
 ## Settings and system
 - [~] Settings window: the options the native app acts on (island, top bar, UI version, Dex, dock size and buttons, panel choices, widgets, media). Missing: every other row and section, search, page motion, dark palette
