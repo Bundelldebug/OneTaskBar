@@ -94,7 +94,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         float lensRadius = std::min(r, std::min(lens.right - lens.left, lens.bottom - lens.top) / 2);
         if (factory && SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(lens, lensRadius, lensRadius), shape.Put()))) {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get()), nullptr);
-            optics::LiquidEdge(context, lens, lensRadius);
+            if (!style::Light()) optics::LiquidEdge(context, lens, lensRadius);
             context->PopLayer();
         }
         return;

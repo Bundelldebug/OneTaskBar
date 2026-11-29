@@ -1,4 +1,5 @@
 #include "ui/TileOptics.h"
+#include "ui/Style.h"
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +141,7 @@ void optics::Tile(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float ra
         D2D1_RECT_F top = D2D1::RectF(box.left, box.top, box.right, box.top + std::min(h * .42f, radius * 1.6f + 10));
         D2D1_GRADIENT_STOP sheen[] = {{0.f, Argb(26, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}};
         if (auto brush = Linear(context, top, sheen, 2, {0, 0}, {0, 1})) context->FillRectangle(top, brush.Get());
-        LiquidEdge(context, box, radius);
+        if (!style::Light()) LiquidEdge(context, box, radius);
     }
     context->PopLayer();
 

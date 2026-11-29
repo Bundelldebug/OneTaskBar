@@ -28,6 +28,15 @@ void FrameClock::Stop(const void* key) {
     steps.erase(std::remove_if(steps.begin(), steps.end(), [key](const Entry& e) { return e.key == key; }), steps.end());
 }
 
+bool FrameClock::Early() const {
+    if (!limited || last == 0) return false;
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    // A little under 1/60 s, so a 60 Hz display never skips and a 120 Hz one takes every other frame.
+    return double(now.QuadPart - last) / double(frequency.QuadPart) < 1.0 / 66;
+}
+
 void FrameClock::Tick() {
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
@@ -64,6 +73,7 @@ int RunMessageLoop() {
         clock.Tick();
         // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
         FramePacer::Instance().Wait();
+        while (clock.Early()) FramePacer::Instance().Wait();
     }
 }
 

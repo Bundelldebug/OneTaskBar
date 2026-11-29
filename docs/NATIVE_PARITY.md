@@ -16,7 +16,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Page transitions inside panels (settings pages, calendar month slide, toggle expansion, notification stack morph)
 - [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
 - [x] Charging animation in the dock battery pill and its setting (`BatteryAnimation.cs`)
-- [~] Animations off (`Animations` and Windows animation effects; settings switch). Light mode and 60 Hz limit missing (`LightEffects`, `Limit60Hz`)
+- [x] Animations off, light mode (no liquid edge, flare or pulse) and the 60 Hz limit (frame clock); not measured on screen
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
@@ -71,7 +71,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `Limit60Hz`, `LightEffects`, `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Saved but not acted on yet: `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
   - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

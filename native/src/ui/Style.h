@@ -23,6 +23,8 @@ inline bool dexStyle = false;
 inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom(); }
 // Motion.Enabled: the Animations switch.
 bool Animations();
+// Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
+bool Light();
 
 }  // namespace style
 

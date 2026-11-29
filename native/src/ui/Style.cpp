@@ -1,8 +1,11 @@
 #include "ui/Style.h"
 
+#include <windows.h>
+
 #include <algorithm>
 
 #include "core/Json.h"
+#include "gfx/FrameClock.h"
 #include "shell/Pins.h"
 #include "ui/Fluid.h"
 #include "ui/Motion.h"
@@ -13,6 +16,19 @@ namespace {
 int version = 95;
 bool animations = true;
 bool numbers = false;
+bool light = false;
+
+// Performance.Weak.
+bool Weak() {
+    static const bool weak = [] {
+        SYSTEM_INFO system{};
+        GetSystemInfo(&system);
+        MEMORYSTATUSEX memory{sizeof(memory)};
+        bool small = GlobalMemoryStatusEx(&memory) && memory.ullTotalPhys / 1073741824.0 <= 6.2;
+        return system.dwNumberOfProcessors <= 4 || small;
+    }();
+    return weak;
+}
 bool liquid = false;
 float dockZoom = 1;
 }  // namespace
@@ -29,7 +45,10 @@ void style::Reload() {
     motion_enabled = animations;
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
-    liquid = version >= 95 && settings["Blur"].Bool(true) && (version >= 100 || settings["LiquidGlass"].Bool(false));
+    light = settings["LightEffects"].Bool(false) || Weak();
+    // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
+    FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));
+    liquid = !light && version >= 95 && settings["Blur"].Bool(true) && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
 }
@@ -45,6 +64,7 @@ bool style::LiquidBackdrop(bool dock, float& blur, float& saturation) {
 bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }
+bool style::Light() { return light; }
 bool style::ValueNumbers() { return numbers; }
 float style::DockZoom() { return dockZoom; }
 

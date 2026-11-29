@@ -134,7 +134,7 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
 }
 
 void LauncherPanel::Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) {
-    if (lit < 0) return;
+    if (lit < 0 || style::Light()) return;
     if (style::Fluid()) optics::Flare(context, box, corner, litFrom, lit);
     optics::Pulse(context, box, corner, lit);
 }

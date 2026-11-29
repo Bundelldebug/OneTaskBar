@@ -20,12 +20,17 @@ public:
     // One frame: advances every step by the real time since the last frame.
     void Tick();
     int Frames() const { return frames; }
+    // On a faster display, animations step at about 60 per second.
+    void LimitTo60(bool value) { limited = value; }
+    // True while the next step is not due yet under the limit.
+    bool Early() const;
 
 private:
     struct Entry { const void* key; Step step; };
     std::vector<Entry> steps;
     long long last = 0;
     int frames = 0;
+    bool limited = false;
 };
 
 // The application's message loop. Exits when WM_QUIT arrives.
