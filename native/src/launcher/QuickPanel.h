@@ -61,6 +61,7 @@ private:
         kTiles = 100,    // + slot index: the tile
         kCircles = 200,  // + slot index: its round toggle
         kToggles = 300,  // + member index: the toggle group's circles
+        kClassic = 600,  // + classicKeys index (UI 8.5)
     };
 
     void Load() override;
@@ -85,9 +86,18 @@ private:
     void Shortcut(const std::wstring& key);
     void SliderAt(int which, float x);
     void PowerMenu();
+    // The line under Wi-Fi / Bluetooth.
+    std::wstring Caption(const std::wstring& key) const;
+    // UI 8.5 (QuickClassic.cpp): its saved order, and its sections between the header and footer.
+    void LoadClassic();
+    void DrawClassic(ID2D1DeviceContext* context, float boardTop, float boardBottom);
 
     std::vector<Slot> layout;
     std::vector<std::wstring> members;  // the toggle group, in order
+    // UI 8.5: the order of the sections, the pair, the action circles and the first shortcuts; the circles' folded size.
+    std::vector<std::wstring> sections, connections, circles, shortcuts;
+    std::vector<std::pair<std::wstring, bool>> classicKeys;  // what was drawn: key, and whether the press toggles it
+    int columns = 4, rows = 1;
     std::vector<D2D1_RECT_F> sliderRects{2};
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<Brightness> brightness;

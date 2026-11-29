@@ -72,3 +72,33 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
 }
 
 }  // namespace otb
+
+namespace otb {
+
+void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Argb(0x26, 0, 0, 0), brush.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush.Get());
+    brush->SetColor(Argb(0x28, 0x8B, 0x96, 0x92));
+    context->DrawRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush.Get(), .7f);
+    // PillSlider.CapsuleFillBounds: a dot growing to a full circle up to 10, then a capsule to the far end.
+    float p = float(std::clamp(value, 0, 100)), diameter = std::min(w, h), dot = diameter * p / 10;
+    D2D1_RECT_F filled = p < 10 ? D2D1::RectF(rect.left + (diameter - dot) / 2, rect.top + (h - dot) / 2, rect.left + (diameter + dot) / 2, rect.top + (h + dot) / 2)
+                                : D2D1::RectF(rect.left, rect.top, rect.left + diameter + (w - diameter) * (p - 10) / 90, rect.bottom);
+    float fillRadius = std::min(filled.right - filled.left, filled.bottom - filled.top) / 2;
+    brush->SetColor(ControlWhite());
+    if (p > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
+    if (!glyph) return;
+    D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h / 2, rect.top + h / 2);
+    glyphs::Draw(context, glyph, ControlWhite(), centre, h * .44f);
+    if (p > 0) {
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
+        glyphs::Draw(context, glyph, Argb(0xFF, 0x35, 0x41, 0x3B), centre, h * .44f);
+        context->PopLayer();
+    }
+}
+
+}  // namespace otb

@@ -6,6 +6,8 @@ namespace otb {
 // PillSlider.DrawGlass (UI 9.5): the card film capsule, a white fill from the left to `value` (0..100), the soft glass
 // optics (a shade at the bottom and the .65 rim) and, when `glyph` is set, its icon at the left end (44 % of the
 // height) in Text over the track and #35413B over the fill. Used by the quick settings sliders and the output page.
+// The UI 8.5 PillSlider (QuickWindow, Light and DarkTrack): a #26000000 track edged #288B9692 with a capsule fill.
+void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph);
 void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph);
 
 }  // namespace otb

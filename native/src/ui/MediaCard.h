@@ -48,6 +48,9 @@ public:
     void Up(float x, MediaSession* session);
     bool Seeking() const { return seeking; }
     // MediaPlayerView.SetPoster: the large cover's edge (0 or under 120: none); with a cover the card is the poster player.
+    // The UI 8.5 condensed MediaPlayerView in `rect` (a 4-wide card, 152 high while something plays, 48 for the idle row):
+    // the output route, the 32 cover with the title and artist, a slim seek bar with the times, previous / play / next.
+    void DrawClassic(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const MediaSession::State& media, const std::wstring& output, const Hooks& hooks);
     void SetPoster(float edge) { posterEdge = edge; }
     // ArtworkPalette.PlayerSurface over `rect` at `opacity` (nothing without a cover).
     void DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, float opacity);

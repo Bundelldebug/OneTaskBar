@@ -131,6 +131,7 @@ std::vector<QuickPanel::Slot> QuickPanel::Presented() const {
 
 void QuickPanel::Load() {
     LoadLayout();
+    LoadClassic();
     expanded = false;
     scroll = 0;
     HWND window = surface.Handle();
@@ -209,11 +210,14 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     if (!samsungSettings.empty()) tools.emplace_back(kSamsung, "settings");
     tools.emplace_back(kPower, "power");
     tools.emplace_back(kHome, "home");
-    float x = headerRight - 32 * tools.size();
+    // QuickWindow (8.5): 34 keys with a 20 glyph; QuickGridSurface: 32 with 21.
+    bool classic = style::Version() < 90;
+    float tool = classic ? 34.f : 32.f;
+    float x = headerRight - tool * tools.size();
     for (const auto& [id, glyph] : tools) {
-        D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - 32) / 2, x + 32, headerTop + (kHeader + 32) / 2);
-        Press(context, id, key, [&] { glyphs::Draw(context, glyph, material::Text(), D2D1::Point2F(key.left + 16, key.top + 16), 21); });
-        x += 32;
+        D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - tool) / 2, x + tool, headerTop + (kHeader + tool) / 2);
+        Press(context, id, key, [&] { glyphs::Draw(context, glyph, material::Text(), D2D1::Point2F(key.left + tool / 2, key.top + tool / 2), classic ? 20.f : 21.f); });
+        x += tool;
     }
 
     // Footer: the battery (62 x 25), "배치 편집" (11 pt, padding 10 3, card face) in the middle, "알림  ›" at the right.
@@ -241,6 +245,10 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
 
     // The board, scrolled between the header and the footer: four columns (step (344 + 10) / 4), rows of 60 + 10.
     float boardTop = kTop + kHeader + kHeaderGap, boardBottom = footer - kFooterGap;
+    if (classic) {
+        DrawClassic(context, boardTop, boardBottom);
+        return;
+    }
     float inner = width - kLeft - kRight, step = (inner + kGap) / 4, rowStep = std::min(kControl, step - kGap) + kGap;
     auto shown = Presented();
     int rows = 0;
@@ -283,12 +291,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int ind
     float cx = solo ? (rect.left + rect.right) / 2 : rect.left + (tall ? 5 : 7) + size / 2;
     float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
     bool on = On(slot.key);
-    std::wstring title = spec->title, caption;
-    // QuickGridState: the network's name, else "연결 안 됨" while on and "꺼짐" while off; Bluetooth "연결 안 됨" / "꺼짐"
-    // once its radio is known (the Buds caption is not native yet), else "연결 설정".
-    bool wifiOn = radio.known ? radio.wifiOn : network.present;
-    if (slot.key == L"wifi") caption = network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
-    else if (slot.key == L"bluetooth") caption = !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
+    std::wstring title = spec->title, caption = Caption(slot.key);
     if (!solo) {
         Press(context, kTiles + index, rect, [&] {
             float wordsLeft = rect.left + size + 18, wordsRight = rect.right - 8;
@@ -313,6 +316,15 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int ind
         mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
         glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
     });
+}
+
+std::wstring QuickPanel::Caption(const std::wstring& key) const {
+    // QuickGridState: the network's name, else "연결 안 됨" while on and "꺼짐" while off; Bluetooth "연결 안 됨" / "꺼짐"
+    // once its radio is known (the Buds caption is not native yet), else "연결 설정".
+    bool wifiOn = radio.known ? radio.wifiOn : network.present;
+    if (key == L"wifi") return network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
+    if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
+    return L"";
 }
 
 void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
@@ -472,6 +484,14 @@ bool QuickPanel::Enabled(int id) const {
 
 void QuickPanel::Pressed(int id) {
     auto shown = Presented();
+    if (id >= kClassic) {
+        size_t index = id - kClassic;
+        if (index >= classicKeys.size()) return;
+        auto [key, toggle] = classicKeys[index];
+        if (toggle) Toggle(key);
+        else Shortcut(key);
+        return;
+    }
     if (id >= kToggles) {
         size_t index = id - kToggles;
         if (index < members.size()) Toggle(members[index]);
