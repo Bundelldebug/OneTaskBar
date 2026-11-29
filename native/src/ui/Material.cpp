@@ -99,11 +99,14 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         }
         return;
     }
+    // PanelMaterial.PanelSurface in the dark colour mode: #0D1014 at 88 % (panels and popups; the light mode keeps the
+    // thin dark film). The dock pieces (no edge) keep their own.
+    bool deep = style::Dark() && edge;
     if (!style::Glass95()) {
-        // Before 9.5 (light theme): PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep
-        // the window's #38FFFFFF .7 border, the dock has none.
+        // Before 9.5: PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep the window's
+        // #38FFFFFF .7 border, the dock has none.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        Flat(context, box, r, Argb(77, 0, 0, 0), 1);
+        Flat(context, box, r, deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
         if (!edge) return;
         Com<ID2D1SolidColorBrush> line;
         context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), line.Put());
@@ -112,7 +115,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         return;
     }
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(Argb(77, 18, 23, 32), brush.Put());
+    context->CreateSolidColorBrush(deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
@@ -186,10 +189,12 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
 }
 
 D2D1_COLOR_F material::Text(float alpha) {
-    // Glass95.Text, before 9.5 PanelMaterial's white.
+    // Glass95.Text, before 9.5 PanelMaterial's white; PanelMaterial.DarkText in the dark mode.
+    if (style::Dark()) return D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFA / 255.f, alpha);
     return style::Glass95() ? D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFC / 255.f, alpha) : D2D1::ColorF(1, 1, 1, alpha);
 }
 D2D1_COLOR_F material::Muted(float alpha) {
+    if (style::Dark()) return D2D1::ColorF(0xCD / 255.f, 0xD4 / 255.f, 0xDE / 255.f, alpha);
     return style::Glass95() ? D2D1::ColorF(0xD1 / 255.f, 0xD9 / 255.f, 0xE7 / 255.f, alpha) : D2D1::ColorF(0xDB / 255.f, 0xE3 / 255.f, 0xDF / 255.f, alpha);
 }
 

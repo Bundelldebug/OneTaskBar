@@ -23,6 +23,8 @@ inline bool dexStyle = false;
 inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom(); }
 // Motion.Enabled: the Animations switch.
 bool Animations();
+// AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).
+bool Dark();
 // Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
 bool Light();
 

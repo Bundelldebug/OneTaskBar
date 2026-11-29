@@ -6,7 +6,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## UI versions and motion
 - [x] UI version choice (85 / 90 / 95) read by the dock, panels, menus and quick settings, changeable in native settings (`UIVersionPicker.cs`; no preview picture; Fluid not offered yet)
-- [~] UI 9.5 material (`Glass95.cs`, `PanelMaterial.cs`): panels, dock, cards. Light / dark / high contrast palettes missing
+- [~] UI 9.5 material (`Glass95.cs`, `PanelMaterial.cs`): panels, dock, cards. Dark colour mode done for panels, popups and notification cards (probe pictures on a data copy; dock and Fluid unchanged); high contrast missing
 - [~] UI 9.0 material and motion: classic glass, flat cards, sliders, no row reveal or panel morph. Not compared side by side with C#; GlassMenu rows and widgets still 9.5-shaped
 - [~] UI 8.5: grouped quick settings, classic media player and sliders. Missing: its edit mode (drag order, circle resize), theme toggle state
 - [~] Fluid UI 10 (`Fluid*.cs`): tint, rim, card film, glow colour (presets, custom, wallpaper), readability steps and the settings choice done; panels unfolding from the dock part done (outline in its own window, with the wavefront mask, light band, opening flare and rim pulse); popups grow from the status pill and fold back; island and pointer light missing; panels compared with C# stills over one backdrop, motion checked on probe frames
@@ -39,7 +39,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
       Missing: keyboard arrows on a focused widget, the UI 8.5 edit mode; drags not tried with a real mouse
 - [~] Toggles (`QuickToggles.cpp`): theme, awake, animations, startup, slider scroll, the settings switches, Buds,
       devices and Samsung features. Missing: linked-device captions, Buds battery picture, the native-* switches only
-      change the setting; dark/light does not change the native palette yet
+      change the setting; the theme toggle changes the panel colour mode
 - [ ] Per-app volume, output icons, Wi-Fi password and Bluetooth flows checked on device
 
 ## Notifications, calendar, media

@@ -17,6 +17,15 @@ int version = 95;
 bool animations = true;
 bool numbers = false;
 bool light = false;
+bool dark = false;
+
+bool WindowsDark() {
+    DWORD value = 1, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme",
+                     RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS)
+        return false;
+    return value == 0;
+}
 
 // Performance.Weak.
 bool Weak() {
@@ -45,6 +54,8 @@ void style::Reload() {
     motion_enabled = animations;
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
+    int theme = int(settings["UITheme"].Number(0));
+    dark = theme == 2 || (theme != 1 && WindowsDark());
     light = settings["LightEffects"].Bool(false) || Weak();
     // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
     FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));
@@ -65,6 +76,7 @@ bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }
 bool style::Light() { return light; }
+bool style::Dark() { return dark; }
 bool style::ValueNumbers() { return numbers; }
 float style::DockZoom() { return dockZoom; }
 

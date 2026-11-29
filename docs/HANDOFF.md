@@ -318,3 +318,5 @@ ight-light, opens ms-settings:nightlight; off by default, added through the togg
 - Native reminder widget (Claude Code, 2026-11-30, installed 9A56946C47D03D72): `desktop/WidgetTodoTile.cpp`, spans 2x1 / 2x2 / 4x2, reads fullscreen-todo.json; a press on a circle removes the item; wheel scrolls. Probe picture on a data copy; press and wheel not tried.
 
 - Native widgets per monitor (Claude Code, 2026-11-30): `desktop/WidgetScreens` (C# MonitorIdentity); each monitor has its work area, scale and wallpaper; drag, menu add and tidying work per monitor and save its identity. This PC now has one display (TCL1002) while desktop-widgets.json names the laptop panel (SDC4228): C# would show no widgets, the native app shows them on the lone display and keeps the saved monitor until a widget is dragged. Owner to confirm that difference. Edit test on a data copy 1111111; two monitors not tried.
+
+- Native, same night: chosen notification sound; light mode and 60 Hz limit; dark colour mode (UITheme 2, or Windows dark apps): panels and popups at #0D1014 88 %, light words, dark notification cards. Not tried: a real theme change while running.

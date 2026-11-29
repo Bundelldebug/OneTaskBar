@@ -32,9 +32,10 @@ D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 // NotificationStyle (light): the card, its ink and muted ink.
-D2D1_COLOR_F CardFace() { return Argb(0xBD, 0xF7, 0xFF, 0xF9); }
-D2D1_COLOR_F CardInk() { return Argb(0xFF, 0x14, 0x20, 0x1C); }
-D2D1_COLOR_F CardMuted() { return Argb(0xFF, 0x3D, 0x4B, 0x45); }
+// NotificationStyle: pale cards with dark words, or #C92A3331 with light ones in the dark mode.
+D2D1_COLOR_F CardFace() { return style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
+D2D1_COLOR_F CardInk() { return style::Dark() ? Argb(0xFF, 0xF5, 0xF7, 0xFA) : Argb(0xFF, 0x14, 0x20, 0x1C); }
+D2D1_COLOR_F CardMuted() { return style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
 
 std::wstring Time(INT64 created, bool twelveHour = false) {
     FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local;
