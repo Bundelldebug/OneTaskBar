@@ -69,6 +69,7 @@ void QuickPanel::LoadClassic() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     columns = std::clamp(int(settings["QuickToggleColumns"].Number(4)), 1, 4);
     rows = std::clamp(int(settings["QuickToggleRows"].Number(1)), 1, 5);
+    budsShortcut = settings["QuickGalaxyBuds"].Bool(false);
 }
 
 void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float boardBottom) {
@@ -203,7 +204,8 @@ void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float 
         } else if (section == L"shortcuts") {
             for (size_t i = 0; i < shortcuts.size() && i < 2; ++i) {
                 bool devices = shortcuts[i] == L"devices";
-                wide(devices ? L"devices" : L"windows", devices ? "devices" : "windows-settings", devices ? L"주변 기기 연결" : L"Windows 설정", half(i, y, 59));
+                if (devices && budsShortcut) wide(L"buds", "headphones", L"Galaxy Buds", half(i, y, 59));
+                else wide(devices ? L"devices" : L"windows", devices ? "devices" : "windows-settings", devices ? L"주변 기기 연결" : L"Windows 설정", half(i, y, 59));
             }
         } else {
             wide(L"capture", "screenshot", L"화면 캡처", half(0, y + kSectionGap, 59));

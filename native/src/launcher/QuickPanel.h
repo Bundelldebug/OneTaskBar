@@ -157,6 +157,7 @@ private:
     std::vector<std::wstring> sections, connections, circles, shortcuts;
     std::vector<std::pair<std::wstring, bool>> classicKeys;  // what was drawn: key, and whether the press toggles it
     int columns = 4, rows = 1;
+    bool budsShortcut = false;  // QuickGalaxyBuds: the 8.5 device shortcut opens Galaxy Buds
     std::vector<D2D1_RECT_F> sliderRects{2};
     bool vertical[2] = {false, false};
     std::unique_ptr<AudioWatcher> audio;
