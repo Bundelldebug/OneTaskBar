@@ -15,7 +15,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] 9.5 button press spring (`Motion.Press`), launcher open / close, panel morph, dock hover / click bounce
 - [ ] Page transitions inside panels (settings pages, calendar month slide, toggle expansion, notification stack morph)
 - [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
-- [ ] Charging animation in the battery pill (`BatteryAnimation.cs`)
+- [x] Charging animation in the dock battery pill and its setting (`BatteryAnimation.cs`)
 - [~] Animations off (`Animations` and Windows animation effects; settings switch). Light mode and 60 Hz limit missing (`LightEffects`, `Limit60Hz`)
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
@@ -24,7 +24,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Auto-hide, reveal edge, maximised-behind-dock, solid / custom / image background, adaptive ink
 - [ ] Search / desktops buttons on-off, task view button, status items, duo status icon
 - [ ] Overflow when full, drop an app to split or pop up
-- [ ] Notification-count dot and charging animation parity
+- [ ] Notification-count dot parity
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
 - [~] Start: pins, pages, folders, recents, phone pane. Missing: drag reorder, sizes, "더 보기" page

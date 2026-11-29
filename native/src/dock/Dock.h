@@ -11,6 +11,7 @@
 #include "shell/AppWindows.h"
 #include "shell/Pins.h"
 #include "system/WifiWatcher.h"
+#include "ui/BatteryPill.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -80,6 +81,8 @@ public:
     // status pill loses that width from its own side.
     bool PlanBud(DockPart part, const void* holder, Bud& bud);
     DockPart Taken() const { return taken; }
+    // BatteryAnimation in the status pill (a charger was connected).
+    void PlayCharge();
     // The status pill on screen, for the popups that grow out of it; false while the dock is put away.
     bool BarRect(RECT& box) const;
 
@@ -91,6 +94,10 @@ private:
     void Take(DockPart part, float k, const void* holder);
     void ReleaseTaken(const void* holder);
     DockPart taken = DockPart::None;
+    BatteryCharge charge;
+    double charging = -1;  // seconds into the charging animation; -1 when none
+    int connectedBefore = -1;
+    bool chargeAnimation = true;
     float takenK = 0;
     const void* takenBy = nullptr;
     const void* planned = nullptr;  // the panel that planned last: only it moves the dock

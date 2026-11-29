@@ -92,8 +92,8 @@ float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
     return metrics.widthIncludingTrailingWhitespace;
 }
 
-void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected) {
-    DrawBatteryPill(context, rect, level, connected);
+void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr) {
+    DrawBatteryPill(context, rect, level, connected, charge);
 }
 }  // namespace
 
@@ -298,6 +298,20 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     bud.take = [this, part, holder](float k) { Take(part, k, holder); };
     bud.release = [this, holder] { ReleaseTaken(holder); };
     return true;
+}
+
+void Dock::PlayCharge() {
+    if (!chargeAnimation || !motion_enabled) return;
+    charging = 0;
+    ChargeAt(0, charge);
+    FrameClock::Instance().Run(&charge, [this](double seconds) {
+        if (charging < 0) return false;
+        charging += seconds;
+        bool running = ChargeAt(charging, charge);
+        if (!running) charging = -1;
+        DrawStatus();
+        return running;
+    });
 }
 
 bool Dock::BarRect(RECT& box) const {
@@ -606,7 +620,8 @@ void Dock::DrawStatus() {
         if (battery >= 0) {
             float cx = kPowerX + kPowerWidth / 2;
             part(kPower, cx, [&] {
-                DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected);
+                DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected,
+                            charging >= 0 ? &charge : nullptr);
             });
         }
         // Show desktop: Glyph "show-desktop" 17 in a 24x24 button.
@@ -1134,6 +1149,13 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         return true;
     }
     case WM_POWERBROADCAST:
+        {
+            // The charger came: BatteryAnimation.
+            bool connected = false;
+            int level = Battery(connected);
+            if (level >= 0 && connectedBefore == 0 && connected) PlayCharge();
+            if (level >= 0) connectedBefore = connected ? 1 : 0;
+        }
         DrawStatus();
         return false;
     default:
@@ -1151,6 +1173,11 @@ void Dock::ReadSettings() {
     runningDots = settings["RunningDots"].Bool(true);
     seconds = settings["Seconds"].Bool(true);
     noticeBadge = settings["NotificationBadge"].Bool(true);
+    chargeAnimation = settings["ChargeAnimation"].Bool(true);
+    if (connectedBefore < 0) {
+        bool connected = false;
+        if (Battery(connected) >= 0) connectedBefore = connected ? 1 : 0;
+    }
 }
 
 void Dock::ApplySettings() {

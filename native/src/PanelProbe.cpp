@@ -111,6 +111,12 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         }
         return;
     }
+    if (dock) {
+        dock->PlayCharge();
+        Pump(1200);
+        SaveScreen(folder + L"\\native-panel-charge.png");
+        Pump(2900);
+    }
     start.Open();
     Pump(700);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
