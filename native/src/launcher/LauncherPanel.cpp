@@ -127,8 +127,74 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
     surface.SetContentMotion(opacity, scale, originX, (originY + originYFraction * height) / tall, shift + originY);
 }
 
+void LauncherPanel::BeginUnfold() {
+    bud = Bud{};
+    if (!budPlan || !budPlan(this, bud)) bud = Bud{};
+    if (!unfold) unfold = std::make_unique<FluidUnfold>();
+    budded = true;
+    bloom = 0;
+    rising = false;
+    rise = -1;
+    appear = 1;
+    surface.SetPlateOpacity(0);
+    surface.SetBackdropOpacity(0);
+    unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+    ShowUnfoldFrame();
+}
+
+void LauncherPanel::ShowUnfoldFrame() {
+    float taken = unfold->Frame(bloom);
+    // A part another panel already took stays taken while this one opens.
+    if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
+    Motion(FluidUnfold::Content(bloom), 1, .5f, .5f, 0);
+}
+
+bool LauncherPanel::StepUnfold(double seconds) {
+    if (closing) {
+        folding += seconds;
+        if (folding >= foldSpan) {
+            EndUnfold(true);
+            Motion(0, 1, .5f, .5f, 0);
+            return false;
+        }
+        bloom = foldFrom * (1 - folding / foldSpan);
+        ShowUnfoldFrame();
+        return true;
+    }
+    bloom = std::min(FluidUnfold::kTotal, bloom + seconds);
+    ShowUnfoldFrame();
+    if (bloom < FluidUnfold::kTotal) return true;
+    // The outline has arrived: the panel takes its own glass back.
+    bloom = -1;
+    bud.carried = false;
+    if (bud.take) bud.take(1);
+    Motion(1, 1, .5f, .5f, 0);
+    surface.SetPlateOpacity(1);
+    surface.SetBackdropOpacity(1);
+    unfold->Hide();
+    return false;
+}
+
+void LauncherPanel::EndUnfold(bool release) {
+    if (!budded) return;
+    budded = false;
+    bloom = -1;
+    unfold->Hide();
+    if (release && bud.release) bud.release();
+    bud = Bud{};
+}
+
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     style::Reload();
+    if (style::Fluid() && style::Animations() && old.surface.Visible()) {
+        // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
+        old.bud.take = nullptr;
+        old.bud.release = nullptr;
+        old.keepOnce = true;
+        Open();
+        old.HideNow();
+        return;
+    }
     // PanelMorph (taking the other panel's outline over) is 9.5's.
     if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95()) {
         old.HideNow();
@@ -171,13 +237,25 @@ void LauncherPanel::Open() {
     leave = -1;
     ULONGLONG began = GetTickCount64();
     style::Reload();
+    keepOnce = false;
+    bool unfolds = style::Fluid() && style::Animations();
+    if (reopening && budded) {
+        // Turned around on the way back: it goes on from where it stands.
+        if (bloom < 0) bloom = 0;
+        unfolds = false;
+    }
     if (!reopening) {
         rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
         rise = rising && style::Animations() ? 0 : -1;
         Load();
         Place();
         ResetPresses();
-        if (style == Style::Launcher) {
+        EndUnfold(false);
+        if (unfolds) {
+            rising = false;
+            rise = -1;
+            appear = 1;
+        } else if (style == Style::Launcher) {
             // LauncherMotion.Run(opening): from .985, 7 DIP lower and 15 % opacity.
             opacity.value = .15f;
             scale.value = .985f;
@@ -186,7 +264,9 @@ void LauncherPanel::Open() {
             appear = rising ? 1 : 0;
         }
     }
-    if (style == Style::Launcher) {
+    if (budded || (unfolds && !reopening)) {
+        // The unfold moves the content itself.
+    } else if (style == Style::Launcher) {
         opacity.Start(1, .2, 1);
         scale.Start(1, .28, 1);
         shift.Start(0, .28, 1);
@@ -196,8 +276,11 @@ void LauncherPanel::Open() {
         Motion(1, 1, .5f, .5f, 0);
     }
     Render();
-    StepMotion(0);
+    if (unfolds && !reopening) BeginUnfold();
+    else StepMotion(0);
     surface.Show();
+    // The content stays over the unfolding outline.
+    if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SetForegroundWindow(surface.Handle());
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     Log("panel", "open " + std::to_string(GetTickCount64() - began) + " ms");
@@ -211,7 +294,18 @@ void LauncherPanel::Close() {
     Leaving();
     closing = true;
     KillTimer(surface.Handle(), kReadTimer);
-    if (style == Style::Launcher) {
+    if (budded) {
+        // The same steps backwards from where they stand, faster.
+        foldFrom = bloom < 0 ? FluidUnfold::kBack : std::min(bloom, FluidUnfold::kBack);
+        foldSpan = std::max(.06, FluidUnfold::kCloseSeconds * foldFrom / FluidUnfold::kBack);
+        folding = 0;
+        if (bloom < 0) unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+        bloom = foldFrom;
+        surface.SetPlateOpacity(0);
+        surface.SetBackdropOpacity(0);
+        SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        ShowUnfoldFrame();
+    } else if (style == Style::Launcher) {
         // LauncherMotion.Run(closing): 160 ms to 0 opacity, .99 and 7 DIP lower.
         opacity.Start(0, .16, 1);
         scale.Start(.99f, .16, 1);
@@ -237,6 +331,8 @@ void LauncherPanel::HideNow() {
     if (!closing) Leaving();
     KillTimer(surface.Handle(), kReadTimer);
     FrameClock::Instance().Stop(this);
+    EndUnfold(true);
+    keepOnce = false;
     fade = -1;
     replacing = false;
     closing = false;
@@ -254,6 +350,7 @@ void LauncherPanel::HideNow() {
 
 // One frame of the panel's own motion; true while it moves.
 bool LauncherPanel::StepMotion(double seconds) {
+    if (budded && (bloom >= 0 || closing)) return bloom >= 0 && StepUnfold(seconds);
     if (fade >= 0) {
         fade = std::min(1.0, fade + seconds / kReplaceSeconds);
         float gone = float(Smooth(0, .5, fade));
@@ -344,6 +441,8 @@ void LauncherPanel::Animate() {
             leave = -1;
             surface.Hide();
             Motion(1, 1, .5f, .5f, 0);
+            surface.SetPlateOpacity(1);
+            surface.SetBackdropOpacity(1);
             if (hooked == this) hooked = nullptr;
         }
         return moving;
@@ -472,7 +571,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return Extra(message, w, l, result);
     case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && Visible() && !keepOnDeactivate) {
+        if (LOWORD(w) == WA_INACTIVE && Visible() && !keepOnDeactivate && !keepOnce) {
             POINT cursor;
             GetCursorPos(&cursor);
             RECT box;

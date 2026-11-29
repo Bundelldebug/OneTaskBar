@@ -410,6 +410,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 search.reset(new SearchPanel());
                 SearchPanel* finder = search.get();
                 search->SetOwnedArea([owner](POINT point) { return owner->SearchContains(point) || owner->StartContains(point); });
+                // The Fluid UI: each panel unfolds from its own part of the dock (DockHost.PlanFor).
+                auto budOf = [owner](DockPart part) {
+                    return [owner, part](const void* holder, Bud& bud) { return owner->PlanBud(part, holder, bud); };
+                };
+                start->SetBud(budOf(DockPart::Start));
+                search->SetBud(budOf(DockPart::Search));
                 // "모든 앱" replaces Start at once with the all-apps screen (ToggleDrawer hides Start immediately).
                 start->SetAllApps([menu, apps, finder] {
                     menu->HideNow();
@@ -456,10 +462,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
                 // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
                 quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
+                quick->SetBud(budOf(DockPart::Quick));
+                // A page keeps the part quick settings (or the notification centre) had taken.
+                detail->SetBud([owner](const void* holder, Bud& bud) { return owner->PlanBud(owner->Taken(), holder, bud); });
                 detail->back = [panel, page] { panel->OpenReplacing(*page); };
                 // The notification centre from the dock clock (ToggleNotifications); its count is the clock's badge.
                 notice.reset(new NoticePanel());
                 NoticePanel* centre = notice.get();
+                notice->SetBud(budOf(DockPart::Clock));
                 notice->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
                 notice->countChanged = [owner](int count) { owner->SetNoticeCount(count); };
                 notice->openQuick = [panel, centre] { panel->OpenReplacing(*centre); };

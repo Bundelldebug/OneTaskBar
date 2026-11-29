@@ -277,6 +277,72 @@ bool Dock::StatusContains(POINT screen) const {
     return GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
 }
 
+bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
+    if (concealedFull || concealedTray || part == DockPart::None) return false;
+    Surface& piece = part == DockPart::Start ? start : part == DockPart::Search ? apps : status;
+    if (!piece.Visible()) return false;
+    RECT box;
+    GetWindowRect(piece.Handle(), &box);
+    float s = piece.Scale();
+    auto column = [&](float x, float width, float pad) {
+        return RECT{box.left + LONG((x - pad) * s + .5f), box.top, box.left + LONG((x + width + pad) * s + .5f), box.bottom};
+    };
+    // C# PlanPiece: a part of the status capsule is as tall as the capsule, 4 wider on each side.
+    if (part == DockPart::Start) bud.source = box;
+    else if (part == DockPart::Search) bud.source = column(kSearchX, kSearchWidth, 0);
+    else if (part == DockPart::Quick) bud.source = column(kQuickX, kPowerX - kQuickX, 4);
+    else bud.source = column(kClockX, kClockWidth, 4);
+    planned = holder;
+    bud.neck = part == DockPart::Quick || part == DockPart::Clock;
+    bud.carried = takenBy && takenBy != holder && taken == part && takenK > .5f;
+    bud.take = [this, part, holder](float k) { Take(part, k, holder); };
+    bud.release = [this, holder] { ReleaseTaken(holder); };
+    return true;
+}
+
+void Dock::Take(DockPart part, float k, const void* holder) {
+    // A panel still folding away must not take the dock back from the one that is opening.
+    if (holder != planned) return;
+    k = std::clamp(k, 0.f, 1.f);
+    if (taken != DockPart::None && taken != part) ReleaseTaken(takenBy);
+    // Whole pixels of the cut: redrawn only when something visibly moved.
+    bool moved = taken != part || std::abs(takenK - k) * 100 >= .5f || (k >= 1 && takenK < 1) || (k <= 0 && takenK > 0);
+    taken = part;
+    takenBy = holder;
+    if (!moved) return;
+    takenK = k;
+    if (part == DockPart::Start) {
+        start.SetBackdropOpacity(0);
+        DrawStart();
+    } else if (part == DockPart::Search) {
+        DrawApps();
+    } else {
+        // The capsule gives up the part's width from its own side.
+        float width = part == DockPart::Quick ? kPowerX - kQuickX : kClockWidth;
+        float gap = std::min(kStatusWidth * .7f, width) * takenK;
+        float left = part == DockPart::Quick ? gap : 0;
+        status.SetGlassShape(D2D1::RectF(left, 0, part == DockPart::Quick ? kStatusWidth : kStatusWidth - gap, kHeight), kRadius);
+        DrawStatus();
+    }
+}
+
+void Dock::ReleaseTaken(const void* holder) {
+    if (taken == DockPart::None || takenBy != holder) return;
+    DockPart was = taken;
+    taken = DockPart::None;
+    takenBy = nullptr;
+    takenK = 0;
+    if (was == DockPart::Start) {
+        start.SetBackdropOpacity(1);
+        DrawStart();
+    } else if (was == DockPart::Search) {
+        DrawApps();
+    } else {
+        status.SetGlassShape(D2D1::RectF(0, 0, kStatusWidth, kHeight), kRadius);
+        DrawStatus();
+    }
+}
+
 bool Dock::StartContains(POINT screen) const {
     RECT box;
     return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
@@ -284,6 +350,7 @@ bool Dock::StartContains(POINT screen) const {
 
 void Dock::DrawStart() {
     start.Draw([&](ID2D1DeviceContext* context) {
+        if (taken == DockPart::Start) return;
         inkDark = darkInk[0];
         Plate(context, D2D1::RectF(0, 0, kStartSize, kStartSize));
         // The C# start piece: Glyph "apps" (3x3 dots) at 23; the whole button grows to 1.09 under the pointer and the
@@ -358,7 +425,8 @@ void Dock::DrawApps() {
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
         const DockPress* search = PressOf(kSearchSlot);
         float searchCell = search ? search->cell.scale.value : 1.f;
-        glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
+        if (taken != DockPart::Search)
+            glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
                      D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
                      22 * searchCell * (search ? search->Scale() : 1.f));
         size_t pinned = 0;
@@ -486,7 +554,9 @@ void Dock::UseInk(const double* values) {
 void Dock::DrawStatus() {
     status.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[2];
-        Plate(context, D2D1::RectF(0, 0, kStatusWidth, kHeight));
+        bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
+        float gap = quickTaken || clockTaken ? std::min(kStatusWidth * .7f, quickTaken ? kPowerX - kQuickX : kClockWidth) * takenK : 0;
+        Plate(context, D2D1::RectF(quickTaken ? gap : 0, 0, kStatusWidth - (clockTaken ? gap : 0), kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Each button scales about its centre and fades with Motion.Button while the pointer is on it.
@@ -508,11 +578,13 @@ void Dock::DrawStatus() {
             context->SetTransform(outer);
         };
         // Tray: Glyph "up" 15, centred in its 32 column.
-        part(kTray, kTrayX + kTrayWidth / 2,
-             [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(kTrayX + kTrayWidth / 2, kHeight / 2), 15); });
+        // The tray key moves over as the quick settings column goes.
+        float trayX = kTrayX + (quickTaken ? gap : 0);
+        part(kTray, trayX + kTrayWidth / 2,
+             [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(trayX + kTrayWidth / 2, kHeight / 2), 15); });
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
         float quickWidth = kPowerX - kQuickX, group = 2 + 22 + 10 + 19, left = kQuickX + (quickWidth - group) / 2;
-        part(kQuick, kQuickX + quickWidth / 2, [&] {
+        if (!quickTaken) part(kQuick, kQuickX + quickWidth / 2, [&] {
         if (network.present) {
             std::string kind = network.connected ? "wifi" : "wifi-disconnected";
             WifiMark mark;
@@ -551,11 +623,11 @@ void Dock::DrawStatus() {
             DWRITE_TEXT_RANGE second{UINT32(wcslen(time) + 1), UINT32(wcslen(date))};
             layout->SetFontSize(10.5f, second);
             layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, second);
-            part(kClock, kClockX + kClockWidth / 2, [&] { context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get()); });
+            if (!clockTaken) part(kClock, kClockX + kClockWidth / 2, [&] { context->DrawTextLayout(D2D1::Point2F(kClockX, 0), layout.Get(), brush.Get()); });
         }
         // The notification badge (DockHost.noticeDot): a red #EF4C4C dot 15 across (20 for "9+") at the clock'"'"'s top right,
         // 2 down, with the count in bold 9 white; hidden while the notification centre is open.
-        if (noticeBadge && noticeCount > 0) {
+        if (noticeBadge && noticeCount > 0 && !clockTaken) {
             std::wstring count = noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount);
             float w = noticeCount > 9 ? 20.f : 15.f;
             D2D1_RECT_F dot = D2D1::RectF(kClockX + kClockWidth - w, 2, kClockX + kClockWidth, 17);

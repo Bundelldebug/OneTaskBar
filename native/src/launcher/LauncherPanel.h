@@ -1,9 +1,11 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "gfx/Surface.h"
+#include "launcher/FluidUnfold.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -41,6 +43,9 @@ public:
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
+    // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
+    // there is none now (the panel then comes out of a drop on the bar's edge).
+    void SetBud(std::function<bool(const void* holder, Bud&)> plan) { budPlan = std::move(plan); }
     // --panel-probe: losing activation or a press elsewhere does not close panels (someone using the PC meanwhile would
     // spoil the shots).
     static void KeepOnDeactivate(bool keep) { keepOnDeactivate = keep; }
@@ -98,6 +103,11 @@ private:
         int id;
     };
     void Place();
+    // The Fluid arrival: begins at Open, steps in StepMotion and ends (or is dropped) here.
+    void BeginUnfold();
+    bool StepUnfold(double seconds);
+    void ShowUnfoldFrame();
+    void EndUnfold(bool release);
     // The Fluid UI's readability step for the panel at its place; true when it changed.
     bool Read(bool fresh);
     void DrawGlass(const D2D1_RECT_F& shape);
@@ -130,6 +140,13 @@ private:
     double brightness = -1;  // what it was read from
     RECT panelScreen{};      // the panel in screen pixels
     HHOOK outside = nullptr;
+    std::function<bool(const void*, Bud&)> budPlan;
+    std::unique_ptr<FluidUnfold> unfold;
+    Bud bud;
+    bool budded = false;    // this opening unfolds, and closing folds back
+    double bloom = -1;      // the position on the unfold's timeline while it moves; -1 at rest
+    bool keepOnce = false;  // being replaced: losing activation must not close it with its own motion
+    double folding = 0, foldFrom = 0, foldSpan = 0;  // the way back: elapsed, where it began, how long it takes
     std::function<bool(POINT)> ownedArea;
 };
 

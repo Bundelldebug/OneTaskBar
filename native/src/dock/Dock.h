@@ -7,6 +7,7 @@
 
 #include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
+#include "launcher/FluidUnfold.h"
 #include "shell/AppWindows.h"
 #include "shell/Pins.h"
 #include "system/WifiWatcher.h"
@@ -19,6 +20,9 @@ class AudioWatcher;
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
 constexpr float kAppFirst = 52, kAppPitch = 46, kAppGroupGap = 12;
 constexpr UINT_PTR kTipTimer = 4;
+// The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
+// status pill's quick settings column and its clock.
+enum class DockPart { None, Start, Search, Quick, Clock };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
 
@@ -71,12 +75,23 @@ public:
     float StartX() const { return startDip; }
     float Top() const { return topDip; }
     bool StatusContains(POINT screen) const;
+    // What a Fluid panel `holder` unfolds from; false when the dock is put away. The part is given up through the
+    // returned functions: the start button and the search button go, the quick settings column and the clock go and the
+    // status pill loses that width from its own side.
+    bool PlanBud(DockPart part, const void* holder, Bud& bud);
+    DockPart Taken() const { return taken; }
 
 private:
     void Layout();
     void DrawStart();
     void DrawApps();
     void DrawStatus();
+    void Take(DockPart part, float k, const void* holder);
+    void ReleaseTaken(const void* holder);
+    DockPart taken = DockPart::None;
+    float takenK = 0;
+    const void* takenBy = nullptr;
+    const void* planned = nullptr;  // the panel that planned last: only it moves the dock
     bool AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool StartMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
