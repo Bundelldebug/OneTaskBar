@@ -16,6 +16,8 @@ struct DeviceLevel {
 };
 
 std::vector<DeviceLevel> ConnectedLevels();
+// The battery Windows has for the Bluetooth device of this name (0..100), or -1.
+int DeviceBattery(const std::wstring& name);
 // The PC's battery (0..100), or -1 when it has none.
 int PcBattery();
 

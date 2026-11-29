@@ -1,5 +1,6 @@
 #include "dock/TrayPanel.h"
 #include "PanelProbe.h"
+#include "launcher/BudsPopup.h"
 
 #include "dock/TopBar.h"
 
@@ -115,6 +116,12 @@ void ProbeDragged(Panel& panel, const std::wstring& base) {
 }
 
 }  // namespace
+
+void RunBudsProbe(BudsPopup& card) {
+    card.Probe();
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-buds.png");
+}
 
 void RunTopProbe(TopBar& top) {
     std::wstring folder = DataFolder();

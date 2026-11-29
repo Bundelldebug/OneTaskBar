@@ -21,6 +21,10 @@ class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.
 void RunTopProbe(TopBar& top);
 
+// --buds-test: the Galaxy Buds popup with a sample, saved as native-buds.png.
+class BudsPopup;
+void RunBudsProbe(BudsPopup& card);
+
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock);
 
 }  // namespace otb

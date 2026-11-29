@@ -149,6 +149,7 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
 }
 
 void NoticeBanners::Show(const NotificationFeed::Item& item) {
+    if (buds && buds(item)) return;
     if (island && island(item)) return;
     for (auto& banner : visible)
         if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {

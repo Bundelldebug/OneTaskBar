@@ -116,6 +116,12 @@ std::vector<DeviceLevel> ConnectedLevels() {
     return result;
 }
 
+int DeviceBattery(const std::wstring& name) {
+    auto levels = WindowsLevels();
+    auto found = levels.find(Normalize(name));
+    return found == levels.end() ? -1 : found->second;
+}
+
 int PcBattery() {
     SYSTEM_POWER_STATUS status{};
     if (!GetSystemPowerStatus(&status) || (status.BatteryFlag & 128) || status.BatteryLifePercent > 100) return -1;

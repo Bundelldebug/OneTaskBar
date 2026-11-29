@@ -29,6 +29,8 @@ public:
     // A new snapshot from the feed.
     void Observe(const NotificationFeed::State& state);
     std::function<void(const NotificationFeed::Item&)> open;
+    // Samsung's Galaxy Buds notice shows in the Buds popup when this returns true.
+    std::function<bool(const NotificationFeed::Item&)> buds;
     // The Dynamic Island takes a popup in place of the banner when this returns true.
     std::function<bool(const NotificationFeed::Item&)> island;
     // The Fluid UI: the dock piece below the popups (screen pixels); a popup grows out of it and folds back into it.

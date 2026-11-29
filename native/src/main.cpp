@@ -35,7 +35,9 @@
 #include "system/NotificationCenterRoute.h"
 #include "system/OsdGate.h"
 #include "system/ToastGate.h"
+#include "launcher/BudsPopup.h"
 #include "launcher/NoticeBanners.h"
+#include "system/BudsWatcher.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
 #include "desktop/DesktopWidgets.h"
@@ -427,6 +429,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return 0;
     }
+    // --buds-test: shows the Galaxy Buds popup with a sample for a moment and saves a screenshot of it.
+    if (arguments.find(L"--buds-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        BudsPopup card;
+        BudsWatcher watcher;
+        RunBudsProbe(card);
+        return 0;
+    }
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
@@ -503,6 +515,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<DetailPanel> detail;
             std::unique_ptr<NoticePanel> notice;
             std::unique_ptr<NoticeBanners> banners;
+            std::unique_ptr<BudsPopup> budsPopup;
+            std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
@@ -626,6 +640,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };
+                // Galaxy Buds connecting, or Samsung's notice about them, shows in the Buds popup.
+                budsPopup.reset(new BudsPopup());
+                BudsPopup* card = budsPopup.get();
+                card->openNotification = [](const NotificationFeed::Item& item) { activation::Open(item); };
+                card->openBluetooth = [page] { page->OpenPage(L"bluetooth"); };
+                card->island = [&island](const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open) {
+                    return island && island->ShowNotice(item, std::move(open));
+                };
+                popups->buds = [card](const NotificationFeed::Item& item) { return card->Take(item); };
+                if (replace) {
+                    buds.reset(new BudsWatcher());
+                    buds->connected = [card](const std::wstring& name, const std::wstring& detail) { card->Connected(name, detail); };
+                }
                 notice->snapshot = [popups, &reading, &toasts, &top, &latest](const NotificationFeed::State& state) {
                     latest = state.items;
                     if (top) top->SetNotices(latest);
