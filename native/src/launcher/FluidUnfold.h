@@ -28,12 +28,21 @@ public:
     // Draws one moment of the timeline and returns how far the part has been taken (0..1).
     float Frame(double at);
     void Hide();
-    // How much of the panel's content shows at `at`.
+    // Drawn over each frame's glass, in the outline's own place (the opening lights).
+    std::function<void(ID2D1DeviceContext*, const D2D1_RECT_F&, float)> light;
+    // How much of a popup's content shows at `at` (it fades; panels use the wavefront below).
     static float Content(double at);
+    // C# FluidBud's wavefront at `at`: -1 while the content is still hidden, then 0..1 as the picture comes in from the
+    // bar's side.
+    float Wave(double at) const;
+    // The outline of the last frame in the panel's own DIPs, and its corner.
+    D2D1_RECT_F Shape() const { return drawnShape; }
+    float Corner() const { return drawnCorner; }
 
 private:
     Surface surface;
-    D2D1_RECT_F panel{}, source{};
+    D2D1_RECT_F panel{}, source{}, drawnShape{};
+    float drawnCorner = 0;
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
     bool fromPart = false, neck = false;
     int legibility = 0;

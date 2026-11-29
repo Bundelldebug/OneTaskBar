@@ -167,18 +167,18 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(1300);
     }
     start.Open();
-    Pump(700);
+    Pump(1000);  // the unfold, then the glass is read again
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
     start.ProbeRecent();
     Pump(300);
     SaveScreen(folder + L"\\native-panel-start-recent.png");
     start.HideNow();
     drawer.Open();
-    Pump(700);
+    Pump(1000);  // the unfold, then the glass is read again
     bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
     drawer.HideNow();
     search.OpenWith(L"");
-    Pump(700);
+    Pump(1000);
     bool searchShot = SaveScreen(folder + L"\\native-panel-search.png");
     search.OpenWith(L"qmfkdnwj");
     Pump(1800);  // the file search starts 260 ms after the question settles

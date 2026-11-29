@@ -345,12 +345,12 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     std::wstring countText = count > 0 ? L"알림  " + std::to_wstring(count) : L"알림";
     Label(context, countText, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 6, rowTop, right - 120, rowTop + 39), ink, false);
     std::wstring clearText = L"모두 지우기";
-    float clearWidth = TextWidth(clearText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+    float clearWidth = TextWidth(clearText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24 + 1.3f;
     D2D1_RECT_F clear = D2D1::RectF(right - 3 - clearWidth, rowTop, right - 3, rowTop + 39);
     Press(context, kClear, clear, [&] {
         float alpha = count > 0 ? 1 : .4f;
         material::Card(context, clear, 19.5f, alpha);
-        Label(context, clearText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
+        Label(context, clearText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
     });
     });
 
@@ -385,7 +385,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     listHeight = total + mediaSpace;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     RevealRow(context, 2, [&] {
-    context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
         // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
@@ -426,7 +426,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
             y += h;
         }
     }
-    context->PopAxisAlignedClip();
+    viewer.End(context);
     });
 }
 

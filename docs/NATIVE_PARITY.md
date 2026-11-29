@@ -9,7 +9,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] UI 9.5 material (`Glass95.cs`, `PanelMaterial.cs`): panels, dock, cards. Light / dark / high contrast palettes missing
 - [~] UI 9.0 material and motion: classic glass, flat cards, sliders, no row reveal or panel morph. Not compared side by side with C#; GlassMenu rows and widgets still 9.5-shaped
 - [~] UI 8.5: grouped quick settings, classic media player and sliders. Missing: its edit mode (drag order, circle resize), theme toggle state
-- [~] Fluid UI 10 (`Fluid*.cs`): tint, rim, card film, glow colour (presets, custom, wallpaper), readability steps and the settings choice done; panels unfolding from the dock part done (outline in its own window, content fades in instead of the wavefront mask); popups grow from the status pill and fold back; island, pointer light and flare missing; not compared side by side with C#
+- [~] Fluid UI 10 (`Fluid*.cs`): tint, rim, card film, glow colour (presets, custom, wallpaper), readability steps and the settings choice done; panels unfolding from the dock part done (outline in its own window, with the wavefront mask, light band, opening flare and rim pulse); popups grow from the status pill and fold back; island and pointer light missing; panels compared with C# stills over one backdrop, motion checked on probe frames
 - [ ] Liquid glass and still refraction options (`LiquidGlass.cs`, `RefractionGlass.cs`, `GlassLens.cs`)
 - [x] 9.5 row reveal on panel open (`Motion.Reveal`): notification centre, calendar, quick settings pages
 - [~] 9.5 button press spring (`Motion.Press`), launcher open / close, panel morph, dock hover / click bounce

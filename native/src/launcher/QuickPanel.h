@@ -13,6 +13,8 @@
 #include "system/WifiWatcher.h"
 #include "ui/MediaCard.h"
 #include "ui/TextField.h"
+#include "ui/ScrollView.h"
+#include "ui/BudsSymbol.h"
 
 namespace otb {
 
@@ -174,7 +176,12 @@ private:
     MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek, 0, kMediaArt}, 82};
     bool probeMedia = false;
     float scroll = 0, boardHeight = 0, viewHeight = 0;
+    ScrollView viewer;
     std::wstring samsungSettings;
+    BudsSymbol budsSymbol;
+    // The Buds toggle's glyph from the Galaxy Wearable app when it has one.
+    bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
+    bool BudsOutput() const;
 };
 
 }  // namespace otb

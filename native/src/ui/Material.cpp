@@ -4,6 +4,7 @@
 
 #include "ui/Fluid.h"
 #include "ui/Style.h"
+#include "ui/TileOptics.h"
 
 namespace otb {
 
@@ -78,10 +79,24 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         D2D1_GRADIENT_STOP flat[] = {{0.f, sheened(.07f)}, {.42f, sheened(.021f)}, {.6f, sheened(0)}, {1.f, sheened(0)}};
         auto face = Gradient(context, tint, 3, D2D1::Point2F(box.left + w * .1f, box.top), D2D1::Point2F(box.left + w * .9f, box.bottom));
         if (level > 0) face = Gradient(context, flat, 4, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
+        // NotificationStyle.Surface: rgb(18,23,32) at 30 % under the same light and rim.
+        D2D1_GRADIENT_STOP even[] = {{0.f, Argb(77, 18, 23, 32)}, {1.f, Argb(77, 18, 23, 32)}};
+        if (level < 0) face = Gradient(context, even, 2, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
         if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), face.Get());
         Light(context, box, r, .12f, -.05f, .95f, Argb(18, 255, 255, 255));
         Light(context, box, r, .92f, 1.08f, 1.05f, fluid::Glow(30));
         FluidEdge(context, box, r, .85f, 1);
+        // GlassLens: the liquid bezel inside the .55 inset.
+        D2D1_RECT_F lens = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
+        Com<ID2D1Factory> factory;
+        context->GetFactory(factory.Put());
+        Com<ID2D1RoundedRectangleGeometry> shape;
+        float lensRadius = std::min(r, std::min(lens.right - lens.left, lens.bottom - lens.top) / 2);
+        if (factory && SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(lens, lensRadius, lensRadius), shape.Put()))) {
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get()), nullptr);
+            optics::LiquidEdge(context, lens, lensRadius);
+            context->PopLayer();
+        }
         return;
     }
     if (!style::Glass95()) {

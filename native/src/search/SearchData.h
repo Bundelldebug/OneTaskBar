@@ -20,19 +20,19 @@ std::vector<const CatalogApp*> MatchApps(const std::vector<CatalogApp>& apps, co
 // RecentAppUsage.Recommend: apps by the time they were last opened from the launcher (Data\recent-apps.json).
 std::vector<const CatalogApp*> RecommendApps(const std::vector<CatalogApp>& apps, size_t count);
 
-// The ten latest searches the user opened a result from (SearchHistory). The native app keeps its own copy, seeded
-// from the C# one the first time, since it does not write the C# data.
+// The ten latest searches the user opened a result from (SearchHistory): the C# app's search-history.json, written
+// only while that app is not running.
 class SearchHistory {
 public:
     SearchHistory();
     const std::vector<std::wstring>& Items() const { return items; }
     void Add(const std::wstring& query);
     void Remove(const std::wstring& query);
+    void Clear();
 
 private:
     void Save() const;
     std::vector<std::wstring> items;
-    std::wstring file;
 };
 
 // A file or folder found by name in the user's folders.

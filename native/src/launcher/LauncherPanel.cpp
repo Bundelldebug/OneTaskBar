@@ -11,6 +11,7 @@
 #include "ui/Material.h"
 #include "ui/Readability.h"
 #include "ui/Style.h"
+#include "ui/TileOptics.h"
 
 namespace otb {
 
@@ -96,8 +97,8 @@ void LauncherPanel::Place() {
 
 bool LauncherPanel::Read(bool fresh) {
     if (fresh) brightness = -1;
-    int level = 0;
-    if (style::Fluid()) {
+    int level = PlainTint() ? -1 : 0;
+    if (style::Fluid() && !PlainTint()) {
         double now = readability::Around(panelScreen, surface.Scale());
         // Small changes are ignored (LiquidReadability.Hysteresis).
         if (now < 0 || (brightness >= 0 && std::abs(now - brightness) < .045)) return false;
@@ -119,7 +120,27 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
     // Panel DIPs; the window may have room above the panel (originY).
     D2D1_RECT_F shape = D2D1::RectF(panel.left, panel.top + originY, panel.right, panel.bottom + originY);
     surface.SetGlassShape(shape, radius);
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, radius, true, legibility); });
+    surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        material::GlassPlate(context, shape, radius, true, legibility);
+        Lights(context, shape, radius);
+    });
+}
+
+void LauncherPanel::Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) {
+    if (lit < 0) return;
+    if (style::Fluid()) optics::Flare(context, box, corner, litFrom, lit);
+    optics::Pulse(context, box, corner, lit);
+}
+
+// One frame of the opening lights; true while they run.
+bool LauncherPanel::StepLights(double seconds) {
+    if (lit < 0) return false;
+    lit += seconds;
+    bool over = lit >= optics::kPulseSeconds || closing;
+    if (over) lit = -1;
+    // The unfold and the replace draw the glass each frame themselves.
+    if (!(budded && bloom >= 0) && !(replacing && appear < 1)) DrawGlass(D2D1::RectF(0, 0, width, height));
+    return !over;
 }
 
 void LauncherPanel::Motion(float opacity, float scale, float originX, float originYFraction, float shift) {
@@ -139,6 +160,7 @@ void LauncherPanel::BeginUnfold() {
     appear = 1;
     surface.SetPlateOpacity(0);
     surface.SetBackdropOpacity(0);
+    unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) { Lights(context, box, corner); };
     unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
     ShowUnfoldFrame();
 }
@@ -147,7 +169,12 @@ void LauncherPanel::ShowUnfoldFrame() {
     float taken = unfold->Frame(bloom);
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
-    Motion(FluidUnfold::Content(bloom), 1, .5f, .5f, 0);
+    float front = unfold->Wave(bloom);
+    Motion(front < 0 ? 0.f : 1.f, 1, .5f, .5f, 0);
+    if (front >= 0 && (front < 1 || wave < 1)) {
+        wave = front < 1 ? front : 2;
+        Render();
+    }
 }
 
 bool LauncherPanel::StepUnfold(double seconds) {
@@ -167,12 +194,17 @@ bool LauncherPanel::StepUnfold(double seconds) {
     if (bloom < FluidUnfold::kTotal) return true;
     // The outline has arrived: the panel takes its own glass back.
     bloom = -1;
+    if (wave < 1) {
+        wave = 2;
+        Render();
+    }
     bud.carried = false;
     if (bud.take) bud.take(1);
     Motion(1, 1, .5f, .5f, 0);
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     unfold->Hide();
+    surface.Resample();
     return false;
 }
 
@@ -180,6 +212,7 @@ void LauncherPanel::EndUnfold(bool release) {
     if (!budded) return;
     budded = false;
     bloom = -1;
+    wave = 2;
     unfold->Hide();
     if (release && bud.release) bud.release();
     bud = Bud{};
@@ -280,6 +313,13 @@ void LauncherPanel::Open() {
         rise = -1;
         Motion(1, 1, .5f, .5f, 0);
     }
+    // The lights of liquid glass, from where the pointer is along the panel.
+    float blur = 0, saturation = 1;
+    lit = !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
+    litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
     Render();
     if (unfolds && !reopening) BeginUnfold();
     else StepMotion(0);
@@ -438,6 +478,7 @@ bool LauncherPanel::StepMotion(double seconds) {
 void LauncherPanel::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
         bool moving = StepMotion(seconds);
+        moving = StepLights(seconds) || moving;
         bool pressing = false;
         for (auto& [id, press] : presses) {
             press.Step(seconds);
@@ -460,7 +501,47 @@ void LauncherPanel::Animate() {
 
 void LauncherPanel::Render() {
     spots.clear();
-    surface.Draw([&](ID2D1DeviceContext* context) { Content(context); });
+    surface.Draw([&](ID2D1DeviceContext* context) {
+        if (wave < 1) Revealed(context);
+        else Content(context);
+    });
+}
+
+void LauncherPanel::Revealed(ID2D1DeviceContext* context) {
+    auto linear = [&](const D2D1_GRADIENT_STOP* stops, UINT32 count, float from, float to) {
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> brush;
+        if (SUCCEEDED(context->CreateGradientStopCollection(stops, count, collection.Put())))
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, from), D2D1::Point2F(0, to)),
+                                               collection.Get(), brush.Put());
+        return brush;
+    };
+    auto clamp = [](float v) { return std::clamp(v, 0.f, 1.f); };
+    // The picture shows where the front has passed, with a soft edge; measured from the bar's side over the whole panel.
+    float front = wave * 1.3f - .02f;
+    D2D1_GRADIENT_STOP seen[] = {{clamp(front - .28f), D2D1::ColorF(0, 0, 0, 1)}, {clamp(front), D2D1::ColorF(0, 0, 0, 0)}};
+    if (auto mask = linear(seen, 2, height, 0)) {
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                  D2D1::IdentityMatrix(), 1, mask.Get()),
+                           nullptr);
+        Content(context);
+        context->PopLayer();
+    }
+    // The light that runs ahead of it, inside the outline as it stands.
+    D2D1_RECT_F shape = unfold->Shape();
+    if (shape.right - shape.left < 2 || shape.bottom - shape.top < 2) return;
+    constexpr float soft = .3f;
+    float head = wave * (1 + soft) - .02f;
+    double fade = std::clamp((wave - .72) / (1 - .72), 0.0, 1.0);
+    float strength = float(205 * (1 - fade * fade * (3 - 2 * fade))) / 255.f;
+    D2D1_GRADIENT_STOP light[] = {{0.f, D2D1::ColorF(1, 1, 1, strength * .4f)},
+                                  {clamp(head - .1f), D2D1::ColorF(1, 1, 1, strength * .62f)},
+                                  {clamp(head), D2D1::ColorF(1, 1, 1, strength)},
+                                  {clamp(head + soft), D2D1::ColorF(1, 1, 1, 0)}};
+    if (auto band = linear(light, 4, shape.bottom, shape.top)) {
+        float r = unfold->Corner();
+        context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), band.Get());
+    }
 }
 
 void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body) {

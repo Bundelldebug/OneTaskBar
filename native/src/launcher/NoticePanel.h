@@ -12,6 +12,7 @@
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
 #include "ui/MediaCard.h"
+#include "ui/ScrollView.h"
 
 namespace otb {
 
@@ -56,6 +57,7 @@ private:
     void Load() override;
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
+    bool PlainTint() const override { return true; }
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
     void Wheel(int delta) override;
@@ -93,6 +95,7 @@ private:
     ID2D1DeviceContext* logoContext = nullptr;
     std::vector<std::pair<D2D1_RECT_F, int>> hits;  // card areas for the right-click menu
     float scroll = 0, listHeight = 0, viewHeight = 0;
+    ScrollView viewer;
     int lastCount = -1;
     bool probe = false;
 };

@@ -1,5 +1,7 @@
 #include "search/SearchData.h"
 
+#include "shell/DataStore.h"
+
 #include <windows.h>
 #include <shlobj.h>
 
@@ -119,9 +121,8 @@ std::vector<const CatalogApp*> RecommendApps(const std::vector<CatalogApp>& apps
 }
 
 SearchHistory::SearchHistory() {
-    file = DataFolder() + L"\\search-history.json";
-    Json saved = Json::ReadFile(file);
-    if (saved.Type() != Json::Kind::Array) saved = Json::ReadFile(LegacyDataFolder() + L"\\search-history.json");
+    Json saved;
+    data::Load(L"search-history.json", saved);
     for (const auto& item : saved.Items()) {
         std::wstring value = Trim(item.String());
         if (value.empty()) continue;
@@ -145,18 +146,18 @@ void SearchHistory::Remove(const std::wstring& query) {
     Save();
 }
 
+void SearchHistory::Clear() {
+    items.clear();
+    Save();
+}
+
 void SearchHistory::Save() const {
-    std::wstring json = L"[";
-    for (size_t i = 0; i < items.size(); ++i) json += (i ? L"," : L"") + Escape(items[i]);
-    json += L"]";
-    std::string utf8 = Narrow(json);
-    std::wstring temporary = file + L".tmp";
-    HANDLE handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return;
-    DWORD written = 0;
-    WriteFile(handle, utf8.data(), DWORD(utf8.size()), &written, nullptr);
-    CloseHandle(handle);
-    MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
+    // A file that exists but does not parse is left alone.
+    Json current;
+    if (!data::Load(L"search-history.json", current)) return;
+    Json list = Json::Array();
+    for (const auto& item : items) list.Push(Json::Of(item));
+    data::Save(L"search-history.json", list);
 }
 
 std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {

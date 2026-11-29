@@ -13,6 +13,9 @@ bool Glass95();
 bool Fluid();
 // SliderValueNumbers: the level written on the volume and brightness sliders.
 bool ValueNumbers();
+// LiquidGlass.Radius and Boost: the blur (pixels) and saturation lift of the liquid or Fluid glass over the live
+// backdrop, a little lighter on the dock; false for plain glass.
+bool LiquidBackdrop(bool dock, float& blur, float& saturation);
 // DockSizing.Zoom (DockScalePercent 60..140) and the band the dock takes (DockSizing.Reserved, DIPs).
 float DockZoom();
 // The Dex desktop style (DexDesktop with UI 9.5 or later): a 42 DIP bar across the bottom.

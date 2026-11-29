@@ -8,4 +8,7 @@ namespace otb {
 // target-size files, the smallest at 160 px or more wins, else the largest below. Empty when there is none.
 std::wstring PackageLogoFile(const std::wstring& appUserModelId);
 
+// The install folder of the first package in this family; empty when none is installed.
+std::wstring PackageFolder(const std::wstring& family);
+
 }  // namespace otb

@@ -29,6 +29,7 @@
 #include "ui/Material.h"
 #include "ui/OutputKind.h"
 #include "ui/PillSlider.h"
+#include "ui/TileOptics.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -211,7 +212,17 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     float x = headerRight - tool * tools.size();
     for (const auto& [id, glyph] : tools) {
         D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - tool) / 2, x + tool, headerTop + (kHeader + tool) / 2);
-        Press(context, id, key, [&] { glyphs::Draw(context, glyph, material::Text(), D2D1::Point2F(key.left + tool / 2, key.top + tool / 2), classic ? 20.f : 21.f); });
+        Press(context, id, key, [&] {
+            D2D1_POINT_2F middle = D2D1::Point2F(key.left + tool / 2, key.top + tool / 2);
+            // The Samsung settings key carries the app's own icon at 24 (QuickGridState.SamsungIcon).
+            if (id == kSamsung && !classic) {
+                if (auto* icon = Icons::Get(context, L"shell:AppsFolder\\" + samsungSettings, int(24 * surface.Scale() + .5f), samsungSettings)) {
+                    context->DrawBitmap(icon, D2D1::RectF(middle.x - 12, middle.y - 12, middle.x + 12, middle.y + 12), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                    return;
+                }
+            }
+            glyphs::Draw(context, glyph, material::Text(), middle, classic ? 20.f : 21.f);
+        });
         x += tool;
     }
 
@@ -231,9 +242,11 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         Label(context, editText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, material::Text(), false);
     });
     std::wstring noticeText = L"알림  ›";
-    float noticeWidth = TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 8;
+    float noticeWidth = TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 8 + 1.3f;
     D2D1_RECT_F notices = D2D1::RectF(right - 3 - noticeWidth, footer, right - 3, footer + kFooter);
     Press(context, kNotices, notices, [&] {
+        // Paint.Action under 9.5: a clear face with the rim.
+        material::Rim(context, notices, kFooter / 2);
         Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(notices.left + 8, notices.top, notices.right + 4, notices.bottom),
               material::Text(), false);
     });
@@ -265,7 +278,7 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
     scroll = std::clamp(scroll, 0.f, std::max(0.f, boardHeight - viewHeight));
     sliderRects[0] = sliderRects[1] = D2D1_RECT_F{};
     memberRects.clear();
-    context->PushAxisAlignedClip(D2D1::RectF(0, boardTop, width, boardBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    viewer.Begin(context, D2D1::RectF(0, boardTop, width, boardBottom), scroll, boardHeight);
     // The widget being dragged is drawn last (SetZIndex 5).
     for (int pass = 0; pass < 2; ++pass)
         for (size_t i = 0; i < shown.size(); ++i) {
@@ -280,7 +293,7 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
             if (rect.bottom < boardTop || rect.top > boardBottom) continue;
             DrawWidget(context, slot, int(i), rect);
         }
-    context->PopAxisAlignedClip();
+    viewer.End(context);
     animateFrames = surface.Visible();
 }
 
@@ -300,8 +313,14 @@ void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, 
         float corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
         Com<ID2D1SolidColorBrush> card;
         context->CreateSolidColorBrush(FlatCard(), card.Put());
-        if (style::Fluid()) material::Card(context, rect, corner);  // glass tiles, not flat ones
-        else context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
+        if (style::Fluid()) {
+            // Glass tiles, not flat ones: a soft shade under them and, except on the player, the glass light.
+            optics::TileShadow(context, rect, corner);
+            material::Card(context, rect, corner);
+            if (slot.key != L"media") optics::Tile(context, rect, corner);
+        } else {
+            context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
+        }
         if (slot.key == L"toggles") DrawToggles(context, rect);
         else if (slot.key == L"media") DrawMedia(context, rect);
         else DrawTile(context, slot, index, rect);
@@ -350,16 +369,25 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
         if (slot.key == L"mute") glyph = muted ? "mute" : "volume";
         WifiMark mark;
         mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
-        glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
+        if (!DrawBuds(context, slot.key, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f))
+            glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
     });
     if (!available) context->PopLayer();
 }
 
+bool QuickPanel::BudsOutput() const { return audio && IsBudsName(audio->DeviceName()); }
+
+bool QuickPanel::DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size) {
+    if (key != L"buds") return false;
+    return budsSymbol.Draw(context, toggles::AppFor(L"buds"), audio ? audio->DeviceName() : L"", ink, center, size);
+}
+
 std::wstring QuickPanel::Caption(const std::wstring& key) const {
     // QuickGridState: the network's name, else "연결 안 됨" while on and "꺼짐" while off; Bluetooth "연결 안 됨" / "꺼짐"
-    // once its radio is known (the Buds caption is not native yet), else "연결 설정".
+    // once its radio is known, else "연결 설정".
     bool wifiOn = radio.known ? radio.wifiOn : network.present;
     if (key == L"wifi") return network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
+    if (key == L"buds") return BudsOutput() ? L"연결됨" : L"연결 안 됨";
     if (toggles::Handles(key)) return toggles::Caption(key);
     if (key == L"dnd" || key == L"efficiency" || key == L"mute") return On(key) ? L"켜짐" : L"꺼짐";
     if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
@@ -401,7 +429,8 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
-            glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
+            if (!DrawBuds(context, members[i], on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
+                glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
         };
         if (contents) {
             memberRects.emplace_back(members[i], D2D1::RectF(cx - cell / 2, cy - size / 2, cx + cell / 2, cy + size / 2 + (tall ? 22 : 0)));
@@ -460,9 +489,7 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
     float cy = (rect.top + rect.bottom) / 2, left = rect.left + 10, rightEdge = rect.right - 8;
     D2D1_RECT_F art = D2D1::RectF(left + 5, cy - 18, left + 41, cy + 18);
     Press(context, kMediaArt, art, [&] {
-        Com<ID2D1SolidColorBrush> blank;
-        context->CreateSolidColorBrush(FlatInactive(), blank.Put());
-        context->FillRoundedRectangle(D2D1::RoundedRect(art, 10, 10), blank.Get());
+        // No cover: only the glyph (miniArt stays transparent).
         Com<ID2D1Bitmap> picture;
         if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(picture.Put()));
         if (picture) draw::Cover(context, picture.Get(), art, 10);

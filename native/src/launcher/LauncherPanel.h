@@ -75,6 +75,8 @@ protected:
     virtual bool Back() { return false; }
     // The panel is closing or being hidden (a field that has the keyboard commits).
     virtual void Leaving() {}
+    // A panel that keeps PanelMaterial's plain dark glass under the Fluid light (the notification centre).
+    virtual bool PlainTint() const { return false; }
     virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}
@@ -83,6 +85,11 @@ protected:
     virtual bool Pointer(UINT, float, float) { return false; }
 
     void Render();
+    // The unfold's wavefront: the content masked behind it and the band of light over it (C# ShowContent, FluidFlare).
+    void Revealed(ID2D1DeviceContext* context);
+    // The lights of a panel that has just opened, over its glass (C# GlassLens).
+    void Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);
+    bool StepLights(double seconds);
     // A button: registered for hit testing and drawn with its Motion.Button scale and opacity.
     void Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body);
     // Motion.Reveal: a top-level row of the content; while a Rise opening reveals them, row `index` waits 70 + 28 * index
@@ -150,6 +157,9 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
+    float wave = 2;         // the wavefront over the content; 2 when there is none
+    double lit = -1;        // seconds since the opening lights began; -1 without them
+    float litFrom = .5f;    // where along the bottom the glow blooms
     double bloom = -1;      // the position on the unfold's timeline while it moves; -1 at rest
     bool keepOnce = false;  // being replaced: losing activation must not close it with its own motion
     double folding = 0, foldFrom = 0, foldSpan = 0;  // the way back: elapsed, where it began, how long it takes

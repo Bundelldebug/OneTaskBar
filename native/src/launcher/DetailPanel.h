@@ -15,6 +15,7 @@
 #include "system/Radios.h"
 #include "system/WifiScan.h"
 #include "ui/TextField.h"
+#include "ui/ScrollView.h"
 
 namespace otb {
 
@@ -96,6 +97,7 @@ private:
     int asking = -1;  // the network whose password card is open
     TextField password{64};
     float scroll = 0, listHeight = 0, viewHeight = 0;
+    ScrollView viewer;
     // The sound page: the outputs, the current one's volume, what plays (and its cover, blurred behind the top).
     std::vector<OutputDevice> outputs;
     bool switching = false, dragging = false;

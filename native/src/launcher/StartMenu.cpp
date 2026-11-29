@@ -229,11 +229,11 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         Label(context, L"고정됨", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading),
               material::Text(), false);
         std::wstring all = L"모든 앱  ›";
-        float pill = TextWidth(all, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+        float pill = TextWidth(all, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
         D2D1_RECT_F action = D2D1::RectF(right - 8 - pill, y + 1.5f, right - 8, y + 32.5f);
         Press(context, kAllApps, action, [&] {
             material::Card(context, action, 15.5f);
-            Label(context, all, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(), false);
+            Label(context, all, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(), false);
         });
         y += kHeading;
     } else {

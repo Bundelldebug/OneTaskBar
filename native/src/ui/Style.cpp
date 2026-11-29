@@ -13,6 +13,7 @@ namespace {
 int version = 95;
 bool animations = true;
 bool numbers = false;
+bool liquid = false;
 float dockZoom = 1;
 }  // namespace
 
@@ -28,11 +29,19 @@ void style::Reload() {
     motion_enabled = animations;
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
+    liquid = version >= 95 && settings["Blur"].Bool(true) && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
 }
 
 int style::Version() { return version; }
+bool style::LiquidBackdrop(bool dock, float& blur, float& saturation) {
+    if (!liquid) return false;
+    bool fluid = version >= 100;
+    blur = fluid ? (dock ? 10.f : 14.f) : dock ? 6.f : 8.f;
+    saturation = fluid ? 1.25f : 1.35f;
+    return true;
+}
 bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }

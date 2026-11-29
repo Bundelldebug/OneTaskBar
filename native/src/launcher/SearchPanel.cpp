@@ -150,6 +150,12 @@ void SearchPanel::LayoutCards(float width) {
     if (query.empty()) {
         // Recent searches: chips 34 high (radius 17), the question at 13 pt and a small remove key.
         card(L"최근 검색", [&](float top) {
+            if (!history.Items().empty()) {
+                // "모두 삭제" at the right of the title (Paint.Action: 13 pt, 8 and 2 padding).
+                float action = TextWidth(L"모두 삭제", 13, DWRITE_FONT_WEIGHT_NORMAL) + 16 + 1.3f;
+                float head = top - kTitleGap - titleHeight;
+                items.push_back(Item{kClearRecent, kClearHistory, D2D1::RectF(width - kCardPadding - action, head, width - kCardPadding, head + 22), L"모두 삭제"});
+            }
             if (history.Items().empty()) {
                 items.push_back(Item{kText, 0, D2D1::RectF(kCardPadding, top, width - kCardPadding, top + 18), L"검색 결과를 열면 여기에 최근 검색이 표시됩니다",
                                      L"muted12"});
@@ -250,7 +256,13 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     float headerLeft = kLeft + 4, headerRight = right - 4;
     Label(context, L"검색", 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(headerLeft, kTop, headerRight, kTop + kHeader), material::Text(), false);
     D2D1_RECT_F close = D2D1::RectF(headerRight - 40, kTop, headerRight, kTop + kHeader);
-    Press(context, kClose, close, [&] { glyphs::Draw(context, "close", material::Text(), D2D1::Point2F(close.left + 20, kTop + kHeader / 2), 19); });
+    Press(context, kClose, close, [&] {
+        // Paint.Button's own face: #1CFFFFFF, corners 18.
+        Com<ID2D1SolidColorBrush> face;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x1C / 255.f), face.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(close, 18, 18), face.Get());
+        glyphs::Draw(context, "close", material::Text(), D2D1::Point2F(close.left + 20, kTop + kHeader / 2), 19);
+    });
     std::wstring back = L"앱 화면";
     float pill = TextWidth(back, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
     D2D1_RECT_F screen = D2D1::RectF(headerRight - 62 - pill, kTop, headerRight - 62, kTop + kHeader);
@@ -282,11 +294,12 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
 
     // The cards, scrolled between the header and the field.
     float cardsWidth = std::max(240.f, std::min(1000.f, width - 84));
-    float left = (width - cardsWidth) / 2, top = kTop + kHeader + kHeaderGap, bottom = fieldTop - kFieldGap;
+    float top = kTop + kHeader + kHeaderGap, bottom = fieldTop - kFieldGap;
     LayoutCards(cardsWidth);
+    float left = (width - viewer.Taken(bottom - top, contentHeight) - cardsWidth) / 2;
     float maxScroll = std::max(0.f, contentHeight - (bottom - top));
     scroll = std::clamp(offset.value, 0.f, maxScroll);
-    context->PushAxisAlignedClip(D2D1::RectF(0, top, width, bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    viewer.Begin(context, D2D1::RectF(0, top, width - kLeft, bottom), scroll, contentHeight);
     float scale = surface.Scale();
     for (const auto& item : items) {
         D2D1_RECT_F r = D2D1::RectF(left + item.rect.left, top + item.rect.top - scroll, left + item.rect.right, top + item.rect.bottom - scroll);
@@ -349,6 +362,12 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                       material::Text(), false);
             });
             break;
+        case kClearRecent:
+            Press(context, item.id, r, [&] {
+                material::Rim(context, r, (r.bottom - r.top) / 2);
+                Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, r, material::Text(), false);
+            });
+            break;
         case kRecentRemove:
             Press(context, item.id, r, [&] {
                 glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2), 11);
@@ -400,7 +419,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
             break;
         }
     }
-    context->PopAxisAlignedClip();
+    viewer.End(context);
 }
 
 void SearchPanel::Launch(const std::function<void()>& action, const std::wstring& fallback) {
@@ -438,6 +457,12 @@ void SearchPanel::OpenResult(int id) {
 
 void SearchPanel::Pressed(int id) {
     switch (id) {
+    case kClearHistory:
+        history.Clear();
+        selected = -1;
+        ResetPresses();
+        Render();
+        return;
     case kClose:
         Close();
         return;
@@ -512,6 +537,22 @@ void SearchPanel::ScrollTo(float target) {
         Render();
         return offset.Moving();
     });
+}
+
+bool SearchPanel::Pointer(UINT message, float x, float y) {
+    float at = offset.value;
+    if (!viewer.Pointer(message, x, y, at)) return false;
+    if (message == WM_LBUTTONDOWN) {
+        FrameClock::Instance().Stop(&offset);
+        SetCapture(surface.Handle());
+    } else if (message == WM_LBUTTONUP) {
+        ReleaseCapture();
+    }
+    offset = Tween{};
+    offset.value = at;
+    scrollTarget = at;
+    Render();
+    return true;
 }
 
 void SearchPanel::Wheel(int delta) {

@@ -28,6 +28,12 @@ FluidUnfold::FluidUnfold() : surface(L"One TaskBar · Native unfold", true, true
 
 float FluidUnfold::Content(double at) { return Smooth(.24, .48, at); }
 
+float FluidUnfold::Wave(double at) const {
+    // Out of a dock part the front starts earlier than out of the drop.
+    double start = fromPart ? .24 : .32, span = fromPart ? .24 : .22;
+    return at < start ? -1.f : float(std::min(1.0, (at - start) / span));
+}
+
 void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level) {
     float s = surface.Scale();
     radius = corner;
@@ -92,6 +98,8 @@ float FluidUnfold::Frame(double at) {
     float w = shape.right - shape.left, h = shape.bottom - shape.top;
     float corner = fromPart ? Mix(std::min(source.right - source.left, source.bottom - source.top) / 2, radius, std::min(1.f, across)) : radius;
     corner = std::min(corner, std::min(w, h) / 2);
+    drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
+    drawnCorner = corner;
     surface.SetGlassShape(shape, corner);
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
         material::GlassPlate(context, shape, corner, true, legibility);
@@ -99,6 +107,7 @@ float FluidUnfold::Frame(double at) {
         context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, white * .85f), brush.Put());
         if (!brush) return;
         if (white > .01f) context->FillRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), brush.Get());
+        if (light) light(context, shape, corner);
         // The neck holds the drop to the bar and pinches off as the drop swells.
         if (pinch <= .04f || shape.bottom >= neckBase - 1) return;
         float topHalf = std::min(w * .2f, 7.f) * pinch, baseHalf = std::min(w * .3f, 13.f) * pinch;

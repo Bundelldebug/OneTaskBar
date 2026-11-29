@@ -378,7 +378,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     viewHeight = listBottom - listTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     RevealRow(context, 2, [&] {
-    context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
     for (const auto& line : lines) {
         float top = listTop + line.top - scroll;
         D2D1_RECT_F box = D2D1::RectF(left, top, right, top + line.height);
@@ -629,7 +629,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         }
         }
     }
-    context->PopAxisAlignedClip();
+    viewer.End(context);
     });
 }
 

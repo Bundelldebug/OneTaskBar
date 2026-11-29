@@ -34,8 +34,13 @@ public:
     // Glass windows only: a drawn layer between the blur and the content, for the tint and rim, so the content can move
     // (SetContentMotion) while the glass stays.
     void DrawPlate(const DrawFn& draw);
+    // The dock pieces use the liquid glass's lighter blur.
+    void SetDockGlass() { dockGlass = true; }
     void SetPlateOpacity(float opacity);
     void SetBackdropOpacity(float opacity);
+    // Makes DWM read the live backdrop again, shortly after a window that lay under this one went away: it can keep the
+    // picture it took with that window still there (the tint and saturation then show twice).
+    void Resample();
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area);
     // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
@@ -60,12 +65,15 @@ private:
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
     void MakeLayer(Layer& layer);
     void Resize(Layer& layer);
+    void UpdateBackdrop();
     void Paint(Layer& layer, const DrawFn& draw);
 
     HWND window = nullptr;
     float scale = 1.f, zoom = 1.f;
     int pixelWidth = 0, pixelHeight = 0;
     bool shown = false, glass = false;
+    bool nudged = false;  // the resample has moved the window aside
+    void StepResample();
     RECT input{};
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root;
@@ -73,6 +81,8 @@ private:
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};
     float glassRadius = -1;
+    bool dockGlass = false;
+    int backdropKey = 0;
     MessageFn message;
 };
 

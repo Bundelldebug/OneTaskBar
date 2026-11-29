@@ -8,6 +8,7 @@
 #include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/StartData.h"
+#include "ui/ScrollView.h"
 
 namespace otb {
 
@@ -77,6 +78,7 @@ private:
     FolderName folderName;
     // SmoothScrollViewer: the offset eases to its target over 135 ms; notches add up while it moves.
     Tween offset;
+    ScrollView viewer;
     float scrollTarget = 0, scrollMax = 0;
 };
 

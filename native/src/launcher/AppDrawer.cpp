@@ -270,7 +270,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     int rows = (int(list.size()) + columns - 1) / columns;
     scrollMax = std::max(0.f, rows * kCellHeight - (bottom - top));
     float scroll = std::clamp(offset.value, 0.f, scrollMax);
-    context->PushAxisAlignedClip(D2D1::RectF(0, top, width, bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    viewer.Begin(context, D2D1::RectF(0, top, width, bottom), scroll, rows * kCellHeight);
     for (int i = 0; i < int(list.size()); ++i) {
         float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
         if (y + kCellHeight < top || y > bottom) continue;
@@ -283,7 +283,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
             if (dim) context->PopLayer();
         });
     }
-    context->PopAxisAlignedClip();
+    viewer.End(context);
 }
 
 void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& cell) {

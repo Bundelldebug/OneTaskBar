@@ -1,5 +1,8 @@
 #include "gfx/Surface.h"
 
+#include "gfx/BackdropEffect.h"
+#include "ui/Style.h"
+
 #include <dwmapi.h>
 
 #include <algorithm>
@@ -11,6 +14,7 @@ namespace otb {
 
 namespace {
 const wchar_t* kClass = L"OneTaskBar.Native.Surface";
+constexpr UINT_PTR kResampleTimer = 0x7A51;
 
 void RegisterOnce() {
     static bool done = false;
@@ -107,6 +111,10 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
             return 0;
         }
         if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+        if (message == WM_TIMER && w == kResampleTimer) {
+            self->StepResample();
+            return 0;
+        }
     }
     return DefWindowProcW(window, message, w, l);
 }
@@ -126,7 +134,26 @@ void Surface::SetZoom(float factor) {
     glassRadius = -1;  // the clip is in pixels
 }
 
+void Surface::Resample() {
+    if (!shown || !backdrop) return;
+    nudged = false;
+    SetTimer(window, kResampleTimer, 16, nullptr);
+}
+
+// One pixel to the side, and back a few frames later: only a window that moved has its backdrop read anew.
+void Surface::StepResample() {
+    RECT at{};
+    GetWindowRect(window, &at);
+    SetWindowPos(window, nullptr, at.left + (nudged ? -1 : 1), at.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    nudged = !nudged;
+    if (nudged) SetTimer(window, kResampleTimer, 16, nullptr);
+    else KillTimer(window, kResampleTimer);
+}
+
 void Surface::Place(int x, int y, int width, int height) {
+    // A new place replaces a resample under way.
+    KillTimer(window, kResampleTimer);
+    nudged = false;
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
     if (width == pixelWidth && height == pixelHeight) return;
     pixelWidth = width;
@@ -180,7 +207,25 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
 
 void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }
 
-void Surface::DrawPlate(const DrawFn& draw) { Paint(plate, draw); }
+void Surface::DrawPlate(const DrawFn& draw) {
+    UpdateBackdrop();
+    Paint(plate, draw);
+}
+
+// The live backdrop as it is, or through the liquid glass's blur and saturation lift; changed only with the style.
+void Surface::UpdateBackdrop() {
+    if (!backdrop) return;
+    float blur = 0, saturation = 1;
+    bool vivid = style::LiquidBackdrop(dockGlass, blur, saturation);
+    int key = vivid ? int(blur) * 1000 + int(saturation * 100) : 0;
+    if (key == backdropKey) return;
+    backdropKey = key;
+    auto live = wc::Compositor::Instance().HostBackdrop();
+    if (!live) return;
+    Com<wc::C::ICompositionBrush> brush;
+    if (vivid) brush = wc::VividBackdrop(live.Get(), blur, saturation);
+    backdrop->put_Brush(brush ? brush.Get() : live.Get());
+}
 
 void Surface::SetPlateOpacity(float opacity) {
     if (plate.visual) AsVisual(plate.visual)->put_Opacity(opacity);

@@ -81,6 +81,8 @@ int TargetSize(const std::wstring& name) {
 
 }  // namespace
 
+std::wstring PackageFolder(const std::wstring& family) { return PackagePath(family); }
+
 std::wstring PackageLogoFile(const std::wstring& id) {
     size_t bang = id.find(L'!');
     if (bang == std::wstring::npos || bang == 0) return {};

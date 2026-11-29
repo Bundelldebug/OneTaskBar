@@ -8,6 +8,7 @@
 #include "launcher/LauncherPanel.h"
 #include "search/SearchData.h"
 #include "search/SettingsCatalog.h"
+#include "ui/ScrollView.h"
 #include "ui/TextField.h"
 
 namespace otb {
@@ -24,7 +25,7 @@ public:
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
 
 private:
-    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard };
+    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent };
     struct Item {
         Kind kind;
         int id;  // hit-test id; 0 for decoration
@@ -32,7 +33,7 @@ private:
         std::wstring text, detail;
         int index = -1;  // into the lists below
     };
-    enum Hot : int { kAppScreen = 10, kClose = 11, kField = 12, kBase = 1000 };
+    enum Hot : int { kAppScreen = 10, kClose = 11, kField = 12, kClearHistory = 14, kBase = 1000 };
 
     void Load() override;
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
@@ -63,6 +64,8 @@ private:
     int selected = -1;
     float contentHeight = 0, scroll = 0, scrollTarget = 0;
     Tween offset;
+    ScrollView viewer{17};  // the C# viewer's bar keeps the system width
+    bool Pointer(UINT message, float x, float y) override;
     std::function<void()> appScreen;
     std::shared_ptr<std::atomic<bool>> fileCancel;
     unsigned fileGeneration = 0;
