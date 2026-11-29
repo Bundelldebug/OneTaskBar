@@ -928,7 +928,8 @@ void Dock::AppMenu(int index) {
 
 void Dock::Click(int index) {
     if (index == kDesktopsSlot) {
-        SendWinKey(VK_TAB);
+        if (desktopsAction) desktopsAction();
+        else SendWinKey(VK_TAB);
         return;
     }
     if (index == kSearchSlot) {

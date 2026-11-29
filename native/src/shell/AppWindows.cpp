@@ -14,7 +14,7 @@ namespace otb {
 
 namespace {
 
-bool Eligible(HWND window) {
+bool Eligible(HWND window, bool allDesktops) {
     if (!IsWindowVisible(window)) return false;
     LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
     bool appWindow = (style & WS_EX_APPWINDOW) != 0;
@@ -22,7 +22,7 @@ bool Eligible(HWND window) {
     if (GetWindow(window, GW_OWNER) && !appWindow) return false;
     if (style & WS_EX_NOACTIVATE && !appWindow) return false;
     int cloaked = 0;
-    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && (allDesktops ? cloaked & DWM_CLOAKED_APP : cloaked)) return false;
     if (GetWindowTextLengthW(window) == 0) return false;
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
@@ -103,12 +103,15 @@ DWORD AppProcessOf(HWND window) {
 
 }  // namespace
 
-std::vector<AppWindow> ListAppWindows() {
-    std::vector<AppWindow> windows;
+std::vector<AppWindow> ListAppWindows(bool allDesktops) {
+    struct State {
+        std::vector<AppWindow> windows;
+        bool all;
+    } state{{}, allDesktops};
     EnumWindows(
         [](HWND window, LPARAM data) -> BOOL {
-            if (!Eligible(window)) return TRUE;
-            auto* list = reinterpret_cast<std::vector<AppWindow>*>(data);
+            auto* found = reinterpret_cast<State*>(data);
+            if (!Eligible(window, found->all)) return TRUE;
             AppWindow item;
             item.handle = window;
             int length = GetWindowTextLengthW(window);
@@ -120,11 +123,11 @@ std::vector<AppWindow> ListAppWindows() {
             if (item.appId.empty()) item.appId = ProcessAppId(process);
             item.executable = ExecutableOf(process);
             item.started = StartedOf(process);
-            list->push_back(std::move(item));
+            found->windows.push_back(std::move(item));
             return TRUE;
         },
-        reinterpret_cast<LPARAM>(&windows));
-    return windows;
+        reinterpret_cast<LPARAM>(&state));
+    return state.windows;
 }
 
 void ActivateWindow(HWND window) {

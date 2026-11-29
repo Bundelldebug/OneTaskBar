@@ -11,6 +11,7 @@
 #include "shell/StartData.h"
 #include "dock/WindowPreview.h"
 #include "launcher/Switcher.h"
+#include "launcher/Overview.h"
 #include "launcher/Hud.h"
 #include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
@@ -270,6 +271,15 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(900);
         SaveScreen(folder + L"\\native-panel-previews.png");
         previews.Close();
+        Pump(200);
+    }
+    // The desktop overview.
+    {
+        Overview sheet;
+        sheet.ProbeShow();
+        Pump(900);
+        SaveScreen(folder + L"/native-panel-overview.png");
+        sheet.HideNow();
         Pump(200);
     }
     // The Alt+Tab strip over whatever windows are open (no keys are sent).

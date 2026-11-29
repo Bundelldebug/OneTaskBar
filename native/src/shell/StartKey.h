@@ -11,7 +11,11 @@ namespace otb {
 class StartKey {
 public:
     // What is posted to `window` as `message` (wParam), with lParam: the reverse flag, the commit flag or the key.
-    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate };
+    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView };
+    // Win+Tab is taken (and posted as kTaskView) only while this is on.
+    static void SetTaskView(bool enabled);
+    // Win+Ctrl+<key>, the virtual desktop shortcuts, marked so the hook leaves them alone.
+    static bool DesktopChord(WORD key);
     // Alt+Tab is taken only while this is on (the C# switcher, off with the "Windows Alt+Tab" setting).
     static void SetSwitcher(bool enabled);
     // The strip closed on its own (a press, no windows): stop taking its keys.

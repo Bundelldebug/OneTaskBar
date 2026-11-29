@@ -22,6 +22,8 @@
 #include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/Hud.h"
+#include "launcher/Overview.h"
+#include "ui/Draw.h"
 #include "launcher/Switcher.h"
 #include "launcher/QuickModel.h"
 #include "launcher/QuickToggles.h"
@@ -452,6 +454,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<Hud> hud;
             std::unique_ptr<OsdGate> osd;
             std::unique_ptr<WindowSwitcher> switcher;
+            std::unique_ptr<Overview> overview;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
                 start.reset(new StartMenu());
@@ -577,12 +580,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
+                // The desktop overview for the dock button and Win+Tab, unless the settings keep Windows' task view.
+                if (replace) {
+                    overview.reset(new Overview());
+                    Overview* sheet = overview.get();
+                    NowBar* bar = nowBar.get();
+                    sheet->prepare = [menu, apps, finder, panel, page, centre, owner, bar] {
+                        owner->ClosePreviews();
+                        menu->HideNow();
+                        apps->HideNow();
+                        finder->HideNow();
+                        panel->HideNow();
+                        page->HideNow();
+                        centre->HideNow();
+                        bar->Fold();
+                    };
+                    auto native = [] { return Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeTaskView"].Bool(false); };
+                    dock->desktopsAction = [sheet, native] {
+                        if (native()) shell::WindowsKey(VK_TAB);
+                        else sheet->Toggle();
+                    };
+                    if (control) {
+                        control->taskViewKey = [sheet] { sheet->Toggle(); };
+                        StartKey::SetTaskView(!native());
+                    }
+                }
                 // Alt+Tab (the C# switcher), unless the settings keep Windows' own.
                 if (replace && control) {
                     switcher.reset(new WindowSwitcher());
                     WindowSwitcher* strip = switcher.get();
                     NowBar* bar = nowBar.get();
-                    strip->prepare = [menu, apps, finder, panel, page, centre, owner, bar] {
+                    Overview* sheet = overview.get();
+                    strip->prepare = [menu, apps, finder, panel, page, centre, owner, bar, sheet] {
+                        if (sheet) sheet->HideNow();
                         owner->ClosePreviews();
                         menu->HideNow();
                         apps->HideNow();
@@ -628,6 +658,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
+                        return;
+                    }
+                    if (key == "NativeTaskView") {
+                        StartKey::SetTaskView(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeTaskView"].Bool(false));
                         return;
                     }
                     if (key == "NativeAltTab") {
@@ -704,10 +738,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (control) {
                 control->startKey = nullptr;
                 control->switchKey = nullptr;
+                control->taskViewKey = nullptr;
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
             }
             switcher.reset();
+            overview.reset();
             osd.reset();
             hud.reset();
             widgets.reset();

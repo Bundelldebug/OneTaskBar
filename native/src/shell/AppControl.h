@@ -23,6 +23,8 @@ public:
     std::function<void(bool search)> startKey;
     // Alt+Tab: a StartKey::Command from kSwitchCycle on, with its value.
     std::function<void(int command, int value)> switchKey;
+    // Win+Tab.
+    std::function<void()> taskViewKey;
     // The Windows taskbar was shown or hidden again (ShowTray).
     std::function<void(bool shown)> trayShown;
     // `--settings` from another start of the app.

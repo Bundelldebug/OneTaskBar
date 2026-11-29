@@ -66,6 +66,8 @@ public:
     HWND StatusWindow() const { return status.Handle(); }
     // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
+    // The desktops button; without one it sends Win+Tab.
+    std::function<void()> desktopsAction;
     void ClosePreviews() { previews.Close(); }
     // Put away while a fullscreen window is in front, or while the Windows taskbar is shown.
     void Conceal(bool fullscreen, bool tray);

@@ -62,7 +62,9 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     }
     switch (message) {
     case kKeyMessage:
-        if (w >= StartKey::kSwitchCycle) {
+        if (w == StartKey::kTaskView) {
+            if (taskViewKey) taskViewKey();
+        } else if (w >= StartKey::kSwitchCycle) {
             if (switchKey) switchKey(int(w), int(l));
         } else if (startKey) {
             startKey(w == StartKey::kSearch);

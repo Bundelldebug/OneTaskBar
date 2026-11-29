@@ -9,7 +9,7 @@ HHOOK hook = nullptr;
 HWND target = nullptr;
 UINT notice = 0;
 DWORD held = 0;
-bool solo = false, searchHeld = false;
+bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
@@ -75,11 +75,19 @@ void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
 
 void StartKey::SwitchEnded() { switching = false; }
 
+void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
+
+bool StartKey::DesktopChord(WORD key) {
+    bool arrow = key == VK_LEFT || key == VK_RIGHT;
+    INPUT inputs[] = {Key(VK_LWIN, false, true), Key(VK_CONTROL, false), Key(key, false, arrow), Key(key, true, arrow), Key(VK_CONTROL, true), Key(VK_LWIN, true, true)};
+    return SendInput(6, inputs, sizeof(INPUT)) == 6;
+}
+
 StartKey::StartKey(HWND window, UINT message) {
     target = window;
     notice = message;
     held = 0;
-    switching = altUsed = false;
+    switching = altUsed = tabHeld = false;
     for (bool& key : consumed) key = false;
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, &StartKey::Hook, GetModuleHandleW(nullptr), 0);
 }
@@ -113,6 +121,19 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
                 return 1;
             }
         }
+    } else if (key == VK_TAB && !down && tabHeld) {
+        tabHeld = false;
+        return 1;
+    } else if (key == VK_TAB && down && held && !modifiers && taskView) {
+        // Win+Tab opens the app's own desktop overview (C# TaskViewGesture).
+        solo = false;
+        if (!tabHeld) {
+            tabHeld = true;
+            INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
+            SendInput(2, inputs, sizeof(INPUT));
+            Post(kTaskView);
+        }
+        return 1;
     } else if (key == 'S' && !down && searchHeld) {
         searchHeld = false;
         return 1;
