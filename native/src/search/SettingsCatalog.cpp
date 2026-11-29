@@ -120,6 +120,8 @@ std::vector<SearchSetting> Build() {
 
 }  // namespace
 
+std::function<void()> openAppSettings;
+
 const std::vector<SearchSetting>& SearchSettings() {
     static const std::vector<SearchSetting> settings = Build();
     return settings;
@@ -127,7 +129,7 @@ const std::vector<SearchSetting>& SearchSettings() {
 
 void SearchSetting::Open() const {
     if (AppSettings()) {
-        Log("settings-open", "One TaskBar settings are not native yet");
+        if (openAppSettings) openAppSettings();
         return;
     }
     std::wstring file = executable.empty() ? uri : SystemPath(executable.c_str());

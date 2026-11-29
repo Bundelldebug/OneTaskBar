@@ -35,6 +35,8 @@ public:
     std::function<void(const std::wstring&)> showDetail;
     // The clock: the calendar beside this panel.
     std::function<void(HWND)> openCalendar;
+    // "알림 ›" at the bottom (ToggleNotifications): the notification centre takes this panel's place.
+    std::function<void()> openNotices;
     // The header's home key (One TaskBar settings).
     std::function<void()> openSettings;
     // A toggle changed this settings.json key; the owner applies it.

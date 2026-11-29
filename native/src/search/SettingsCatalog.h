@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -15,5 +16,7 @@ struct SearchSetting {
 };
 
 const std::vector<SearchSetting>& SearchSettings();
+// The settings window, set by the owner of the panels.
+extern std::function<void()> openAppSettings;
 
 }  // namespace otb

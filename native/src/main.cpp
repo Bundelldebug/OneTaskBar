@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "settings/SettingsWindow.h"
+#include "search/SettingsCatalog.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
 #include "PanelProbe.h"
@@ -549,6 +550,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 notice->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
                 notice->countChanged = [owner](int count) { owner->SetNoticeCount(count); };
                 notice->openQuick = [panel, centre] { panel->OpenReplacing(*centre); };
+                quick->openNotices = [panel, centre] { centre->OpenReplacing(*panel); };
                 notice->openSound = [page, centre] {
                     centre->HideNow();
                     page->OpenPage(L"sound");
@@ -800,6 +802,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     options->Open();
                 };
                 quick->openSettings = showSettings;
+                openAppSettings = showSettings;
                 quick->preferenceChanged = [options](const std::string& key) {
                     if (options->changed) options->changed(key);
                 };
@@ -851,6 +854,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 control->desktopChanged = nullptr;
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
+            openAppSettings = nullptr;
             }
             switcher.reset();
             overview.reset();

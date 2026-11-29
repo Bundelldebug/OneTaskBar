@@ -463,7 +463,10 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
         Com<ID2D1SolidColorBrush> blank;
         context->CreateSolidColorBrush(FlatInactive(), blank.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(art, 10, 10), blank.Get());
-        glyphs::Draw(context, "volume", material::Text(), D2D1::Point2F((art.left + art.right) / 2, cy), 22);
+        Com<ID2D1Bitmap> picture;
+        if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(picture.Put()));
+        if (picture) draw::Cover(context, picture.Get(), art, 10);
+        else glyphs::Draw(context, "volume", material::Text(), D2D1::Point2F((art.left + art.right) / 2, cy), 22);
     });
     float outputLeft = rightEdge - 28, playLeft = media.active ? outputLeft - 35 : outputLeft;
     std::wstring title = media.active ? (media.artist.empty() ? media.title : media.title + L" · " + media.artist) : L"재생 중인 미디어 없음";
@@ -659,6 +662,17 @@ void QuickPanel::Pressed(int id) {
         break;
     case kPower:
         PowerMenu();
+        break;
+    case kNotices:
+        if (openNotices) openNotices();
+        break;
+    case kMediaArt:
+        // ArtworkButton: only with a cover and a known app, it opens the playing app.
+        if (media.active && media.cover && !media.appId.empty()) {
+            std::wstring app = media.appId;
+            Close();
+            LaunchApp(app, L"");
+        }
         break;
     case kHome:
         if (openSettings) {
