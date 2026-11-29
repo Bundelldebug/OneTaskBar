@@ -249,4 +249,48 @@ std::vector<std::wstring> data::HiddenApps() {
     return keys;
 }
 
+bool data::MoveTile(const std::wstring& file, const std::wstring& folder, const std::wstring& source, const std::wstring& target, bool after) {
+    if (!Writable() || Same(source, target)) return false;
+    Json list;
+    if (!Load(file, list)) return false;
+    // The rows with `source` moved beside `target`; false when either is missing or nothing would change.
+    auto moved = [&](const Json& rows, Json& next) {
+        const auto& items = rows.Items();
+        int old = -1, anchor = -1;
+        for (int i = 0; i < int(items.size()); ++i) {
+            if (Same(items[i]["Key"].String(), source)) old = i;
+            if (Same(items[i]["Key"].String(), target)) anchor = i;
+        }
+        if (old < 0 || anchor < 0) return false;
+        int index = anchor - (old < anchor ? 1 : 0) + (after ? 1 : 0);
+        if (index == old) return false;
+        std::vector<Json> order;
+        for (int i = 0; i < int(items.size()); ++i)
+            if (i != old) order.push_back(items[i]);
+        order.insert(order.begin() + index, items[old]);
+        next = Json::Array();
+        for (const auto& row : order) next.Push(row);
+        return true;
+    };
+    Json next;
+    if (folder.empty()) {
+        if (!moved(list, next)) return false;
+        return Save(file, next);
+    }
+    next = Json::Array();
+    bool changed = false;
+    for (const auto& node : list.Items()) {
+        Json children;
+        if (!changed && IsFolder(node) && Same(node["Key"].String(), folder) && moved(node["Children"], children)) {
+            Json copy = node;
+            copy.Set("Children", children);
+            next.Push(copy);
+            changed = true;
+        } else {
+            next.Push(node);
+        }
+    }
+    return changed && Save(file, next);
+}
+
 }  // namespace otb

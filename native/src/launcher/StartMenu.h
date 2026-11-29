@@ -7,6 +7,7 @@
 #include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
+#include "launcher/TileDrag.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
 
@@ -28,6 +29,9 @@ public:
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);
     void ProbeMenu(int index) { Context(kTiles + index); }
+    // --panel-probe: a tile held over another, without input.
+    void ProbeDrag(size_t from, size_t to, bool combine) { drag.Probe(from, to, combine); }
+    void ProbeDragEnd() { drag.Cancel(); }
     // --panel-probe: the "더 보기" page of recent items.
     void ProbeRecent() {
         ShowRecent(true);
@@ -59,7 +63,11 @@ private:
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
     bool Back() override;
-    void Leaving() override { CommitName(); }
+    void Leaving() override {
+        drag.Cancel();
+        CommitName();
+    }
+    bool Pointer(UINT message, float x, float y) override { return drag.Pointer(message, x, y); }
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
 
@@ -94,6 +102,7 @@ private:
     std::function<void(const std::wstring&)> search;
     LauncherField searchField;
     FolderName folderName;
+    TileDrag drag;
     // The pins read again after a change; the open folder stays while it still exists.
     void ReloadTiles();
 };

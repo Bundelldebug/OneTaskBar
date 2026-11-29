@@ -86,6 +86,20 @@ StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRad
     searchField.handOver = [this](const std::wstring& text) {
         if (search) search(text);
     };
+    TileDrag::Host dragging;
+    dragging.render = [this] {
+        if (surface.Visible()) Render();
+    };
+    dragging.resetPresses = [this] { ResetPresses(); };
+    dragging.draw = [this](ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& box) {
+        for (const auto& tile : Current())
+            if (tile.key == key) DrawTile(context, tile, box);
+    };
+    dragging.changed = [this](bool closeFolder) {
+        if (closeFolder) openFolder.clear();
+        ReloadTiles();
+    };
+    drag.Bind(surface.Handle(), std::move(dragging));
     folderName.redraw = [this] {
         if (surface.Visible()) Render();
     };
@@ -247,12 +261,15 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
     }
     if (!moreRecent) y += kGridGap;
     float cell = (right - kLeft) / kColumns;
+    drag.Begin(L"start-pins.json", openFolder, D2D1::RectF(kLeft, y, right, y + (kPerPage / kColumns) * kTileHeight),
+               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(kLeft, y - kGridGap - 40, right, y - kGridGap));
     int first = page * kPerPage;
     for (int i = first; i < int(list.size()) && i < first + kPerPage; ++i) {
         int slot = i - first;
         float x = kLeft + (slot % kColumns) * cell, top = y + (slot / kColumns) * kTileHeight;
         D2D1_RECT_F button = D2D1::RectF(x + 1, top + 1, x + cell - 1, top + kTileHeight - 1);
-        Press(context, kTiles + i, button, [&] { DrawTile(context, list[i], button); });
+        drag.Slot(list[i].key, list[i].Folder(), button);
+        drag.Draw(context, list[i].key, [&] { Press(context, kTiles + i, button, [&] { DrawTile(context, list[i], button); }); });
     }
     if (list.empty() && !moreRecent)
         Label(context, L"앱을 우클릭해 시작 화면에 고정해 보세요.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
@@ -511,6 +528,7 @@ bool StartMenu::Enabled(int id) const {
 }
 
 bool StartMenu::Back() {
+    if (drag.Cancel()) return true;
     if (moreRecent) {
         ShowRecent(false);
         return true;
@@ -522,6 +540,7 @@ bool StartMenu::Back() {
 }
 
 void StartMenu::Wheel(int delta) {
+    if (drag.Dragging()) return;
     if (moreRecent) {
         int rows = int(recent.size() + 1) / 2;
         int first = std::clamp(recentRow + (delta < 0 ? 1 : -1), 0, std::max(0, rows - recentRows));
@@ -539,6 +558,7 @@ void StartMenu::Wheel(int delta) {
 }
 
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == WM_CAPTURECHANGED) drag.Cancel();
     if (message == kThumbMessage) {
         if (surface.Visible()) Render();
         return true;

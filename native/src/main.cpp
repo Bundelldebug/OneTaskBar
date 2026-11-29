@@ -308,6 +308,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         step(data::DissolveFolder(file, folder) && folderOf(app.key).key.empty());
         step(data::CombineInFolder(file, other.key, app.key) && !folderOf(app.key).key.empty() && folderOf(app.key).key == folderOf(other.key).key);
         step(data::ExtractFromFolder(file, other.key) && data::ExtractFromFolder(file, app.key) && folderOf(app.key).key.empty());
+        auto rank = [&](const std::wstring& key) {
+            int at = 0;
+            for (const auto& tile : LoadStartTiles()) {
+                if (tile.key == key) return at;
+                ++at;
+            }
+            return -1;
+        };
+        step(data::MoveTile(file, L"", app.key, other.key, true) == (rank(app.key) >= 0) && rank(app.key) == rank(other.key) + 1);
+        step(data::MoveTile(file, L"", app.key, other.key, false) && rank(app.key) + 1 == rank(other.key));
+        step(!data::MoveTile(file, L"", app.key, other.key, false));
+        std::wstring pair = data::CombineInFolder(file, other.key, app.key) ? folderOf(app.key).key : L"";
+        step(data::MoveTile(file, pair, app.key, other.key, true) && folderOf(app.key).children.back().key == app.key);
+        step(data::ExtractFromFolder(file, other.key) && data::ExtractFromFolder(file, app.key) && folderOf(app.key).key.empty());
         step(data::SetStartPinned(app, false));
         step(data::SetStartPinned(other, false));
         step(layout() == before);

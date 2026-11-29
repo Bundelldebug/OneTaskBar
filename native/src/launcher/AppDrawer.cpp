@@ -35,6 +35,25 @@ AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {
     searchField.handOver = [this](const std::wstring& text) {
         if (search) search(text);
     };
+    TileDrag::Host dragging;
+    dragging.render = [this] {
+        if (surface.Visible()) Render();
+    };
+    dragging.resetPresses = [this] { ResetPresses(); };
+    dragging.draw = [this](ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& box) {
+        for (const auto& tile : Current())
+            if (tile.key == key) DrawTile(context, tile, box);
+    };
+    dragging.changed = [this](bool closeFolder) {
+        if (closeFolder) openFolder.clear();
+        ReloadTiles();
+    };
+    dragging.scroll = [this](float delta) {
+        scrollTarget = std::clamp(offset.value + delta, 0.f, scrollMax);
+        offset = Tween{};
+        offset.value = offset.from = offset.to = scrollTarget;
+    };
+    drag.Bind(surface.Handle(), std::move(dragging));
     folderName.redraw = [this] {
         if (surface.Visible()) Render();
     };
@@ -159,6 +178,7 @@ void AppDrawer::ReloadTiles() {
 }
 
 bool AppDrawer::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == WM_CAPTURECHANGED) drag.Cancel();
     if (folderName.Message(surface.Handle(), message, w, l, result)) {
         if (message == WM_KEYDOWN && w == VK_RETURN) searchField.Focus(surface.Handle());
         return true;
@@ -270,17 +290,26 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     int rows = (int(list.size()) + columns - 1) / columns;
     scrollMax = std::max(0.f, rows * kCellHeight - (bottom - top));
     float scroll = std::clamp(offset.value, 0.f, scrollMax);
+    drag.Begin(L"apps-layout.json", openFolder, D2D1::RectF(0, top, width, bottom),
+               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(kLeft, top - 50, right, top - 8));
+    for (int i = 0; i < int(list.size()); ++i) {
+        float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
+        drag.Slot(list[i].key, list[i].Folder(), D2D1::RectF(x + 2, y + 2, x + cellWidth - 2, y + kCellHeight - 2));
+    }
     viewer.Begin(context, D2D1::RectF(0, top, width, bottom), scroll, rows * kCellHeight);
     for (int i = 0; i < int(list.size()); ++i) {
         float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
-        if (y + kCellHeight < top || y > bottom) continue;
+        // A tile sliding under the drag may come from outside the shown rows.
+        if (!drag.Dragging() && (y + kCellHeight < top || y > bottom)) continue;
         D2D1_RECT_F cell = D2D1::RectF(x + 2, y + 2, x + cellWidth - 2, y + kCellHeight - 2);
         // Shown hidden apps are dimmed to 45 %.
         bool dim = showHidden && !list[i].Folder() && IsHidden(list[i].key);
-        Press(context, kTiles + i, cell, [&] {
-            if (dim) context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f), nullptr);
-            DrawTile(context, list[i], cell);
-            if (dim) context->PopLayer();
+        drag.Draw(context, list[i].key, [&] {
+            Press(context, kTiles + i, cell, [&] {
+                if (dim) context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f), nullptr);
+                DrawTile(context, list[i], cell);
+                if (dim) context->PopLayer();
+            });
         });
     }
     viewer.End(context);
@@ -324,6 +353,7 @@ void AppDrawer::Wheel(int delta) {
 }
 
 bool AppDrawer::Back() {
+    if (drag.Cancel()) return true;
     if (openFolder.empty()) return false;
     CommitName();
     OpenFolder(L"");

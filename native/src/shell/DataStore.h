@@ -58,6 +58,8 @@ bool RenameFolder(const std::wstring& file, const std::wstring& folder, const st
 bool ExtractFromFolder(const std::wstring& file, const std::wstring& key);
 bool DissolveFolder(const std::wstring& file, const std::wstring& key);
 bool CombineInFolder(const std::wstring& file, const std::wstring& source, const std::wstring& target);
+// Move / MoveWithin: `source` before or after `target`, in the folder `folder` (empty: the top level).
+bool MoveTile(const std::wstring& file, const std::wstring& folder, const std::wstring& source, const std::wstring& target, bool after);
 
 }  // namespace data
 

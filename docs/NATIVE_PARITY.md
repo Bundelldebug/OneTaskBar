@@ -27,8 +27,8 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Notification-count dot parity
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
-- [~] Start: pins, pages, folders, recents, phone pane. Missing: drag reorder, sizes
-- [~] All apps: tree, folders, hide. Missing: drag reorder, auto folders, Windows folder grouping
+- [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
+- [~] All apps: tree, folders, hide. Drag reorder and folder drops (same). Missing: auto folders, Windows folder grouping
 - [~] Search: apps, settings, files, web. Missing: Windows Search index, full settings catalog
 - [~] Icons: theme and squircle. Missing: icon editor, custom image picking
 - [ ] Windows key options (native Start / search choice)

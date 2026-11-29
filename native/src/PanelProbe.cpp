@@ -95,6 +95,24 @@ void ProbeFolders(Panel& panel, const std::wstring& base) {
     Pump(300);
 }
 
+// A tile held over its neighbour (reorder) and over the middle of another (into a folder), without input.
+template <class Panel>
+void ProbeDragged(Panel& panel, const std::wstring& base) {
+    panel.Open();
+    Pump(900);
+    panel.ProbeDrag(0, 2, false);
+    Pump(400);
+    SaveScreen(base + L"-drag.png");
+    panel.ProbeDragEnd();
+    Pump(400);
+    panel.ProbeDrag(1, 3, true);
+    Pump(400);
+    SaveScreen(base + L"-drag-folder.png");
+    panel.ProbeDragEnd();
+    panel.HideNow();
+    Pump(300);
+}
+
 }  // namespace
 
 void RunTopProbe(TopBar& top) {
@@ -135,6 +153,8 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         if (pins.size() > 2 && !pins[1].Folder() && !pins[2].Folder()) data::CombineInFolder(L"start-pins.json", pins[2].key, pins[1].key);
         ProbeFolders(start, folder + L"\\native-panel-start");
         ProbeFolders(drawer, folder + L"\\native-panel-drawer");
+        ProbeDragged(start, folder + L"\\native-panel-start");
+        ProbeDragged(drawer, folder + L"\\native-panel-drawer");
         Log("panel-probe", "folders done");
         Log("panel-probe", "widget edits " + widgets.EditTest());
         if (dock) {

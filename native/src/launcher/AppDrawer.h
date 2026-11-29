@@ -7,6 +7,7 @@
 #include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
+#include "launcher/TileDrag.h"
 #include "shell/StartData.h"
 #include "ui/ScrollView.h"
 
@@ -26,6 +27,9 @@ public:
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);
     void ProbeMenu(int index) { Context(kTiles + index); }
+    // --panel-probe: a tile held over another, without input.
+    void ProbeDrag(size_t from, size_t to, bool combine) { drag.Probe(from, to, combine); }
+    void ProbeDragEnd() { drag.Cancel(); }
 
 private:
     enum Hot : int {
@@ -44,7 +48,11 @@ private:
     // DrawerWindow.AppMenu: the app and folder menus (launcher/FolderMenu).
     void Context(int id) override;
     bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
-    void Leaving() override { CommitName(); }
+    void Leaving() override {
+        drag.Cancel();
+        CommitName();
+    }
+    bool Pointer(UINT message, float x, float y) override { return drag.Pointer(message, x, y); }
     bool Back() override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
@@ -76,6 +84,7 @@ private:
     std::function<void(const std::wstring&)> search;
     LauncherField searchField;
     FolderName folderName;
+    TileDrag drag;
     // SmoothScrollViewer: the offset eases to its target over 135 ms; notches add up while it moves.
     Tween offset;
     ScrollView viewer;
