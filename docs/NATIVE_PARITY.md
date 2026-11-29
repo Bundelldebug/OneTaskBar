@@ -57,8 +57,9 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Dex desktop style (`Dex*.cs`, `PanelMorph` Dex plans, caption keys, snap menu)
 
 ## Windows management
-- [ ] Alt+Tab switcher (`WindowSwitcher*.cs`), task view / virtual desktops (`DesktopOverview*.cs`)
-- [ ] Tray overflow panel with tray icons (`TrayOverflow*.cs`, `TrayIcons.cs`)
+- [x] Alt+Tab switcher (`WindowSwitcher*.cs`): native strip with DWM thumbnails; keys come from the native keyboard hook (probe picture checked; Alt+Tab itself not pressed)
+- [~] Task view / virtual desktops (`DesktopOverview*.cs`): native overview from the dock button and Win+Tab (probe picture checked with one desktop; switching, adding and closing desktops not tried). Missing: the loading placeholder
+- [ ] Tray overflow panel with tray icons (`TrayOverflow*.cs`, `TrayIcons.cs`): deferred (needs the Explorer overflow flyout read through UI Automation and masked); the chevron still shows the Windows taskbar
 - [ ] Elevated window support (`ElevatedWindows.cs`, `AdminMode.cs`)
 
 ## Desktop widgets (`DesktopWidget*.cs`)
