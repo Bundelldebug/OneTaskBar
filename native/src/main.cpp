@@ -22,6 +22,8 @@
 #include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/Hud.h"
+#include "launcher/QuickModel.h"
+#include "launcher/QuickToggles.h"
 #include "system/OsdGate.h"
 #include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
@@ -299,6 +301,47 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         step(data::SetDockOrder({c, b}, {b, c}));
         ReloadDockOrder();
         step(DockRank(b) < DockRank(a) && DockRank(a) < DockRank(c));
+        // Quick settings: a widget moved, resized, hidden and shown, a toggle out of the group and back, a switch.
+        report += " quick ";
+        toggles::Reload();
+        {
+            QuickLayout board;
+            board.Load();
+            auto place = [](const QuickLayout& layout) {
+                std::wstring text;
+                for (const auto& slot : layout.Items())
+                    text += slot.key + L":" + std::to_wstring(slot.x) + L"," + std::to_wstring(slot.y) + L"," + std::to_wstring(slot.columns) + L"," +
+                            std::to_wstring(slot.rows) + (slot.hidden ? L"h;" : L";");
+                return text;
+            };
+            auto again = [] {
+                QuickLayout layout;
+                layout.Load();
+                return layout;
+            };
+            step(board.Save() && place(again()) == place(board));
+            step(board.Resize(L"wifi", 4, 1, false) && board.Find(L"wifi")->columns == 4 && board.Find(L"bluetooth")->y > 0);
+            step(board.Move(L"bluetooth", 0, 0) && board.Find(L"bluetooth")->y == 0 && board.Find(L"wifi")->y > 0);
+            board.SetHidden(L"bluetooth", true);
+            board.SetHidden(L"bluetooth", false);
+            step(board.Save() && place(again()) == place(board));
+            board.Reset();
+            step(board.Save() && again().Find(L"wifi")->columns == 2);
+            QuickOrder order;
+            order.Load();
+            auto members = order.Members();
+            step(members.size() > 2 && order.Extract(members[0]) && !order.Contains(members[0]));
+            step(order.Regroup(members[0]) && order.Members().back() == members[0]);
+            step(order.Move(members[0], members[1], false) && order.Members()[0] == members[0]);
+            QuickOrder reread;
+            reread.Load();
+            step(reread.Members() == order.Members());
+            bool hover = toggles::On(L"hover");
+            step(toggles::Invoke(L"hover") == "Hover" && toggles::On(L"hover") != hover);
+            toggles::Invoke(L"hover");
+            toggles::Reload();
+            step(toggles::On(L"hover") == hover);
+        }
         Log("data-test", report);
         return report.find('0') == std::string::npos ? 0 : 1;
     }
@@ -556,7 +599,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, &widgets, &island](const std::string& key) {
-                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent") {
+                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
@@ -586,6 +629,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     options->Open();
                 };
                 quick->openSettings = showSettings;
+                quick->preferenceChanged = [options](const std::string& key) {
+                    if (options->changed) options->changed(key);
+                };
                 if (control) control->openSettings = showSettings;
                 if (arguments.find(L"--settings") != std::wstring::npos) showSettings();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {

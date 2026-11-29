@@ -35,9 +35,11 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Quick settings (`Quick*.cs`, `DetailWindow.cs`)
 - [~] Board, toggles, sliders, media card, Wi-Fi / Bluetooth / sound / power pages
-- [ ] Edit mode: move, resize, add, remove widgets; toggle order; widget picker
-- [ ] Toggles: theme (dark mode), awake, animations, startup, slider scroll, Buds, devices, AI select, quick share,
-      second screen, storage share, camera share, mute
+- [~] Edit mode (`QuickEdit.cpp`, 9.0+): move, resize, hide, add picker with search, reset, group order and extract.
+      Missing: keyboard arrows on a focused widget, the UI 8.5 edit mode; drags not tried with a real mouse
+- [~] Toggles (`QuickToggles.cpp`): theme, awake, animations, startup, slider scroll, the settings switches, Buds,
+      devices and Samsung features. Missing: linked-device captions, Buds battery picture, the native-* switches only
+      change the setting; dark/light does not change the native palette yet
 - [ ] Per-app volume, output icons, Wi-Fi password and Bluetooth flows checked on device
 
 ## Notifications, calendar, media

@@ -151,6 +151,13 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     quick.Open();
     Pump(900);
     bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
+    // Edit mode, the group's contents and the add picker (nothing is saved).
+    const wchar_t* edits[] = {L"\\native-panel-quick-edit.png", L"\\native-panel-quick-contents.png", L"\\native-panel-quick-picker.png"};
+    for (int stage = 1; stage <= 3; ++stage) {
+        quick.ProbeEdit(stage);
+        Pump(600);
+        SaveScreen(folder + edits[stage - 1]);
+    }
     quick.Close();
     Pump(400);
     // The media card with the C# media9 check's sample track (no real playback is touched).

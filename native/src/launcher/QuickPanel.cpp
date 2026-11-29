@@ -1,10 +1,14 @@
 #include "launcher/QuickPanel.h"
 
 #include <powrprof.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
 #include <set>
+
+#include "gfx/FrameClock.h"
+#include "launcher/QuickToggles.h"
 
 #include "core/Json.h"
 #include "core/Log.h"
@@ -53,92 +57,82 @@ D2D1_COLOR_F FlatInactive() {
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 
-struct Spec {
-    const wchar_t* key;
-    const char* icon;
-    const wchar_t* title;
-};
-// QuickActionCatalog.BaseSpecs.
-const Spec kSpecs[] = {
-    {L"mute", "volume", L"음소거"},          {L"theme", "moon", L"다크 모드"},           {L"dnd", "dnd", L"방해 금지"},
-    {L"efficiency", "leaf", L"전력 절약"},   {L"awake", "window", L"화면 유지"},          {L"wifi", "wifi", L"Wi-Fi"},
-    {L"bluetooth", "bluetooth", L"블루투스"}, {L"animations", "play", L"독 애니메이션"},   {L"startup", "startup", L"자동 실행"},
-    {L"slider-scroll", "scroll", L"스크롤 조절"}, {L"buds", "bluetooth", L"Galaxy Buds"}, {L"devices", "devices", L"주변 기기 연결"},
-    {L"windows", "windows-settings", L"Windows 설정"}, {L"capture", "screenshot", L"화면 캡처"}, {L"manager", "task-manager", L"작업 관리자"},
-    {L"ai-select", "smart-select", L"AI 셀렉트"}, {L"quick-share", "quick-share", L"퀵 쉐어"}, {L"second-screen", "second-screen", L"세컨드 스크린"},
-    {L"storage-share", "storage-share", L"저장공간 공유"}, {L"camera-share", "camera-share", L"카메라 공유"}, {L"night-light", "night-light", L"야간 모드"},
-};
-
-const Spec* Find(const std::wstring& key) {
-    for (const auto& spec : kSpecs)
-        if (key == spec.key) return &spec;
-    return nullptr;
-}
-
 }  // namespace
 
-QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · Native quick settings", kRadius, Style::Appear) {}
-
-QuickPanel::~QuickPanel() = default;
-
-void QuickPanel::LoadLayout() {
-    layout.clear();
-    Json saved = Json::ReadFile(LegacyDataFolder() + L"\\quick-layout-9.json");
-    for (const auto& row : saved.Items()) {
-        if (row["Hidden"].Bool()) continue;
-        Slot slot;
-        slot.key = row["Key"].String();
-        slot.x = int(row["X"].Number());
-        slot.y = int(row["Y"].Number());
-        slot.columns = std::max(1, int(row["Columns"].Number(1)));
-        slot.rows = std::max(1, int(row["Rows"].Number(1)));
-        if (!slot.key.empty()) layout.push_back(slot);
-    }
-    if (layout.empty()) {
-        // QuickWidgetLayout.Defaults, the arrangement a new installation starts with.
-        layout = {{L"wifi", 0, 0, 2, 1},       {L"bluetooth", 2, 0, 2, 1}, {L"toggles", 0, 1, 4, 1}, {L"brightness", 0, 2, 3, 1},
-                  {L"theme", 3, 2, 1, 1},      {L"volume", 0, 3, 3, 1},    {L"mute", 3, 3, 1, 1},    {L"media", 0, 4, 4, 2},
-                  {L"devices", 0, 6, 2, 1},    {L"buds", 2, 6, 2, 1},      {L"windows", 0, 7, 2, 1}, {L"capture", 2, 7, 2, 1}};
-    }
-    // The toggle group: the saved order without the ones taken out of it.
-    members.clear();
-    Json order = Json::ReadFile(LegacyDataFolder() + L"\\quick-toggle-order-9.json");
-    std::set<std::wstring> outside;
-    for (const auto& key : order["Outside"].Items()) outside.insert(key.String());
-    for (const auto& key : order["Order"].Items())
-        if (!outside.count(key.String()) && Find(key.String())) members.push_back(key.String());
-    if (members.empty()) members = {L"mute", L"theme", L"dnd", L"efficiency", L"manager", L"awake", L"startup", L"animations"};
+QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · Native quick settings", kRadius, Style::Appear) {
+    search.redraw = search.changed = [this] {
+        pickScroll = 0;
+        if (surface.Visible()) Render();
+    };
 }
 
-std::vector<QuickPanel::Slot> QuickPanel::Presented() const {
-    // QuickWidgetBoard.PresentLayout: an idle 4x2 media row shrinks to one row and what is below moves up; the
-    // expanded toggle group takes four rows.
-    std::vector<Slot> shown = layout;
-    for (auto& media : shown) {
-        if (media.key != L"media" || this->media.active || media.columns != 4 || media.rows != 2) continue;
-        int below = media.y + 2;
-        media.rows = 1;
-        for (auto& other : shown)
-            if (other.y >= below) --other.y;
-        break;
-    }
-    if (expanded)
-        for (auto& toggles : shown) {
-            if (toggles.key != L"toggles") continue;
-            int grow = 4 - toggles.rows, from = toggles.y + toggles.rows;
-            toggles.rows = 4;
-            for (auto& other : shown)
-                if (&other != &toggles && other.y >= from) other.y += grow;
-            break;
+QuickPanel::~QuickPanel() { FrameClock::Instance().Stop(&frames); }
+
+void QuickPanel::LoadLayout() {
+    board.Load();
+    order.Load();
+    members = order.Members();
+}
+
+int QuickPanel::GroupRows() const { return std::clamp((int(members.size()) + 3) / 4 + 1, 2, 5); }
+
+std::vector<QuickSlot> QuickPanel::Presented() const {
+    // PresentLayout: an idle 4x2 media row shrinks to one row (not while editing) and the expanded group grows.
+    QuickLayout presented = board.Presented(!media.active && !editing, expanded ? GroupRows() : 0);
+    std::vector<QuickSlot> visible;
+    for (const auto& slot : presented.Items())
+        if (!slot.hidden) visible.push_back(slot);
+    return visible;
+}
+
+D2D1_RECT_F QuickPanel::FrameRect(const std::wstring& key, const D2D1_RECT_F& target) {
+    auto same = [](const D2D1_RECT_F& a, const D2D1_RECT_F& b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; };
+    auto found = frames.find(key);
+    if (found == frames.end() || !animateFrames) {
+        FrameMotion& frame = frames[key];
+        if (found == frames.end() || !same(frame.to, target)) {
+            frame.from = frame.to = frame.now = target;
+            frame.t = Tween{};
         }
-    return shown;
+        return frame.now;
+    }
+    FrameMotion& frame = found->second;
+    if (!same(frame.to, target)) {
+        // QuickWidgetBoard.Reflow: 180 ms from where it is.
+        frame.from = frame.now;
+        frame.to = target;
+        frame.t = Tween{};
+        frame.t.value = 0;
+        frame.t.Start(1, .18, 1);
+        FrameClock::Instance().Run(&frames, [this](double seconds) {
+            bool moving = false;
+            for (auto& [name, item] : frames) {
+                if (!item.t.Moving()) continue;
+                item.t.Step(seconds);
+                moving = moving || item.t.Moving();
+            }
+            if (surface.Visible()) Render();
+            return moving && surface.Visible();
+        });
+    }
+    float t = frame.t.Moving() || frame.t.duration > 0 ? frame.t.value : 1;
+    auto mix = [t](float a, float b) { return a + (b - a) * t; };
+    frame.now = D2D1::RectF(mix(frame.from.left, frame.to.left), mix(frame.from.top, frame.to.top), mix(frame.from.right, frame.to.right),
+                            mix(frame.from.bottom, frame.to.bottom));
+    return frame.now;
 }
 
 void QuickPanel::Load() {
     LoadLayout();
     LoadClassic();
+    toggles::Reload();
     expanded = false;
     scroll = 0;
+    editing = contents = picking = false;
+    drag = Drag{};
+    frames.clear();
+    animateFrames = false;
+    groupScroll = 0;
     HWND window = surface.Handle();
     if (!audio) audio.reset(new AudioWatcher(window));
     audio->Read(volume, muted);
@@ -158,12 +152,7 @@ void QuickPanel::Load() {
     quiet = disturb->Read();
     disturb->Refresh();
     // The Samsung settings key shows only when the app is installed (QuickGridState: samsung.Visibility).
-    samsungSettings.clear();
-    for (const auto& app : LoadCatalog())
-        if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) {
-            samsungSettings = app.appId;
-            break;
-        }
+    samsungSettings = toggles::AppFor(L"samsung-settings");
     SetTimer(window, kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
 }
 
@@ -183,6 +172,7 @@ D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D
 }
 
 bool QuickPanel::On(const std::wstring& key) const {
+    if (toggles::Handles(key)) return toggles::On(key);
     if (key == L"mute") return muted;
     if (key == L"efficiency") return powermode::Efficient();
     if (key == L"wifi") return radio.known ? radio.wifiOn : network.connected;
@@ -233,7 +223,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + 62, footer + 28);
         Press(context, kBattery, pill, [&] { DrawBatteryPill(context, pill, level, connected); });
     }
-    std::wstring editText = L"배치 편집";
+    std::wstring editText = editing ? L"완료" : L"배치 편집";
     float editWidth = TextWidth(editText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 20;
     D2D1_RECT_F edit = D2D1::RectF((width - editWidth) / 2, footer, (width + editWidth) / 2, footer + kFooter);
     Press(context, kEdit, edit, [&] {
@@ -249,45 +239,82 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     });
 
     // The board, scrolled between the header and the footer: four columns (step (344 + 10) / 4), rows of 60 + 10.
-    float boardTop = kTop + kHeader + kHeaderGap, boardBottom = footer - kFooterGap;
+    boardTop = kTop + kHeader + kHeaderGap;
+    boardBottom = footer - kFooterGap;
     if (classic) {
         DrawClassic(context, boardTop, boardBottom);
         return;
     }
-    float inner = width - kLeft - kRight, step = (inner + kGap) / 4, rowStep = std::min(kControl, step - kGap) + kGap;
+    if (editing) {
+        DrawEditHint(context, boardTop);
+        boardTop += 66;
+    }
+    DrawBoard(context);
+    if (picking) DrawPicker(context);
+}
+
+void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
+    float inner = width - kLeft - kRight;
+    step = (inner + kGap) / 4;
+    rowStep = std::min(kControl, step - kGap) + kGap;
     auto shown = Presented();
     int rows = 0;
     for (const auto& slot : shown) rows = std::max(rows, slot.y + slot.rows);
     boardHeight = std::max(0.f, rows * rowStep - kGap);
     viewHeight = boardBottom - boardTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, boardHeight - viewHeight));
+    sliderRects[0] = sliderRects[1] = D2D1_RECT_F{};
+    memberRects.clear();
     context->PushAxisAlignedClip(D2D1::RectF(0, boardTop, width, boardBottom), D2D1_ANTIALIAS_MODE_ALIASED);
-    for (size_t i = 0; i < shown.size(); ++i) {
-        const Slot& slot = shown[i];
-        float w = slot.columns == 1 ? std::min(step - kGap, rowStep - kGap) : slot.columns * step - kGap;
-        float left = kLeft + slot.x * step + (slot.columns == 1 ? (step - kGap - w) / 2 : 0);
-        float top = boardTop + slot.y * rowStep - scroll;
-        D2D1_RECT_F rect = D2D1::RectF(left, top, left + w, top + slot.rows * rowStep - kGap);
-        if (rect.bottom < boardTop || rect.top > boardBottom) continue;
-        if (slot.key == L"brightness" || slot.key == L"volume") {
-            DrawSlider(context, slot.key, rect);
-            continue;
+    // The widget being dragged is drawn last (SetZIndex 5).
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t i = 0; i < shown.size(); ++i) {
+            const QuickSlot& slot = shown[i];
+            if ((pass == 1) != (!drag.member && slot.key == drag.key)) continue;
+            float w = slot.columns == 1 ? std::min(step - kGap, rowStep - kGap) : slot.columns * step - kGap;
+            float left = kLeft + slot.x * step + (slot.columns == 1 ? (step - kGap - w) / 2 : 0);
+            float top = slot.y * rowStep;
+            D2D1_RECT_F rect = FrameRect(slot.key, D2D1::RectF(left, top, left + w, top + slot.rows * rowStep - kGap));
+            rect.top += boardTop - scroll;
+            rect.bottom += boardTop - scroll;
+            if (rect.bottom < boardTop || rect.top > boardBottom) continue;
+            DrawWidget(context, slot, int(i), rect);
         }
+    context->PopAxisAlignedClip();
+    animateFrames = surface.Visible();
+}
+
+void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top;
+    // QuickWidgetFrame.Editing: the body dims to 72 % and takes no clicks; the group stays itself while its contents
+    // are edited.
+    bool frame = editing && !(contents && slot.key == L"toggles");
+    if (frame) {
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .72f), nullptr);
+        inert = true;
+    }
+    if (QuickLayout::Slider(slot.key)) {
+        DrawSlider(context, slot, rect);
+    } else {
         // QuickWidgetFrame: flat card, round ends for one row or one column, else at most 32.
-        float h = rect.bottom - rect.top, corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
+        float corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
         Com<ID2D1SolidColorBrush> card;
         context->CreateSolidColorBrush(FlatCard(), card.Put());
         if (style::Fluid()) material::Card(context, rect, corner);  // glass tiles, not flat ones
         else context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
         if (slot.key == L"toggles") DrawToggles(context, rect);
         else if (slot.key == L"media") DrawMedia(context, rect);
-        else DrawTile(context, slot, int(i), rect);
+        else DrawTile(context, slot, index, rect);
     }
-    context->PopAxisAlignedClip();
+    if (frame) {
+        inert = false;
+        context->PopLayer();
+        DrawEditFrame(context, slot, index, rect);
+    }
 }
 
-void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int index, const D2D1_RECT_F& rect) {
-    const Spec* spec = Find(slot.key);
+void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect) {
+    const toggles::Spec* spec = toggles::Find(slot.key);
     if (!spec) return;
     float w = rect.right - rect.left, h = rect.bottom - rect.top;
     bool solo = slot.columns == 1 && slot.rows == 1, tall = slot.rows > 1;
@@ -297,6 +324,9 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int ind
     float cx = solo ? (rect.left + rect.right) / 2 : rect.left + (tall ? 5 : 7) + size / 2;
     float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
     bool on = On(slot.key);
+    // A Samsung feature or devices app that is not installed.
+    bool available = !toggles::Handles(slot.key) || toggles::Available(slot.key);
+    if (!available) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f), nullptr);
     std::wstring title = spec->title, caption = Caption(slot.key);
     if (!solo) {
         Press(context, kTiles + index, rect, [&] {
@@ -322,6 +352,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const Slot& slot, int ind
         mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
         glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
     });
+    if (!available) context->PopLayer();
 }
 
 std::wstring QuickPanel::Caption(const std::wstring& key) const {
@@ -329,38 +360,70 @@ std::wstring QuickPanel::Caption(const std::wstring& key) const {
     // once its radio is known (the Buds caption is not native yet), else "연결 설정".
     bool wifiOn = radio.known ? radio.wifiOn : network.present;
     if (key == L"wifi") return network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
+    if (toggles::Handles(key)) return toggles::Caption(key);
+    if (key == L"dnd" || key == L"efficiency" || key == L"mute") return On(key) ? L"켜짐" : L"꺼짐";
     if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
     return L"";
 }
 
 void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
-    // The toggle group: a 4-column grid (inset 3) of 48 circles with a 24 glyph; folded it shows the first row, and a
-    // 27 x 2.5 #88FFFFFF bar at the bottom unfolds it.
-    float cell = (rect.right - rect.left - 6) / 4;
-    size_t count = expanded ? members.size() : std::min<size_t>(4, members.size());
-    float rowHeight = expanded ? 86 : rect.bottom - rect.top;
-    float top = expanded ? rect.top + 12 : rect.top;
-    for (size_t i = 0; i < count; ++i) {
-        const Spec* spec = Find(members[i]);
+    // The toggle group (PresentToggles): folded, its slot's rows of its slot's columns (one row never wider than the
+    // members); expanded, four columns of 86-high rows with the names, scrolling past 16. 48 circles with a 24 glyph;
+    // the 27 x 2.5 bar at the bottom unfolds it, and while its contents are edited a word goes back.
+    const QuickSlot* slot = board.Find(L"toggles");
+    bool tall = expanded;
+    int count = int(members.size());
+    int slotColumns = slot ? slot->columns : 4, slotRows = slot ? slot->rows : 1;
+    int across = tall ? 4 : slotRows == 1 ? std::max(1, std::min(slotColumns, count)) : slotColumns;
+    int visible = tall ? count : std::min(count, slotColumns * slotRows);
+    float padding = tall ? 10.f : 3.f, cell = (rect.right - rect.left - padding * 2) / across;
+    float inset = tall ? 12.f : slotRows == 1 ? 0.f : 7.f;
+    float rowHeight = tall ? 86 : (rect.bottom - rect.top - inset * 2) / slotRows;
+    float size = std::clamp((width - kLeft - kRight - 30) / 4 - 8, 28.f, 48.f);
+    if (tall) context->PushAxisAlignedClip(D2D1::RectF(rect.left, rect.top + 4, rect.right, rect.bottom - (contents ? 28.f : 18.f)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float clipTop = tall ? rect.top : rect.top, clipBottom = rect.bottom - (contents ? 28.f : tall ? 18.f : 0.f);
+    for (int i = 0; i < visible; ++i) {
+        const toggles::Spec* spec = toggles::Find(members[i]);
         if (!spec) continue;
-        float cx = rect.left + 3 + cell * (i % 4 + .5f), cy = top + rowHeight * (i / 4) + (expanded ? 24 : rowHeight / 2);
+        float cx = rect.left + padding + cell * (i % across + .5f);
+        float top = rect.top + inset + rowHeight * (i / across) - (tall ? groupScroll : 0);
+        float cy = top + (tall ? size / 2 : rowHeight / 2);
+        if (tall && (cy + size / 2 < clipTop || cy - size / 2 > clipBottom)) continue;
+        if (contents && drag.member && drag.moved && drag.key == members[i]) {
+            cx = drag.at.x;
+            cy = drag.at.y;
+        }
         bool on = On(members[i]);
-        D2D1_RECT_F circle = D2D1::RectF(cx - 24, cy - 24, cx + 24, cy + 24);
-        Press(context, kToggles + int(i), circle, [&] {
+        D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+        auto body = [&] {
             Com<ID2D1SolidColorBrush> fill;
             context->CreateSolidColorBrush(on ? ControlWhite() : FlatInactive(), fill.Put());
-            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), 24, 24), fill.Get());
+            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
-            glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), 24);
-        });
-        if (expanded)
-            Label(context, spec->title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, cy + 26, cx + cell / 2, cy + 42), material::Muted(),
-                  false, true);
+            glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
+        };
+        if (contents) {
+            memberRects.emplace_back(members[i], D2D1::RectF(cx - cell / 2, cy - size / 2, cx + cell / 2, cy + size / 2 + (tall ? 22 : 0)));
+            body();
+        } else {
+            Press(context, kToggles + i, circle, body);
+            if (tall) memberRects.emplace_back(members[i], circle);
+        }
+        if (tall)
+            Label(context, spec->title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, cy + size / 2 + 6, cx + cell / 2, cy + size / 2 + 22),
+                  material::Muted(), false, true);
     }
+    if (tall) context->PopAxisAlignedClip();
     float mid = (rect.left + rect.right) / 2;
-    D2D1_RECT_F handle = D2D1::RectF(mid - 26, rect.bottom - 13, mid + 26, rect.bottom);
+    if (members.empty())
+        Label(context, L"단독 토글에서 ‘그룹에 넣기’를 선택하세요", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, draw::Inset(rect, 10, 10), material::Muted(), true);
+    D2D1_RECT_F handle = contents ? D2D1::RectF(mid - 80, rect.bottom - 24, mid + 80, rect.bottom - 1) : D2D1::RectF(mid - 26, rect.bottom - 13, mid + 26, rect.bottom);
     Press(context, kExpand, handle, [&] {
+        if (contents) {
+            Label(context, L"크기 조절로 돌아가기", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, handle, material::Text(), false);
+            return;
+        }
         Com<ID2D1SolidColorBrush> bar;
         context->CreateSolidColorBrush(Argb(0x88, 255, 255, 255), bar.Put());
         float y = (handle.top + handle.bottom) / 2;
@@ -368,14 +431,19 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
     });
 }
 
-void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& rect) {
-    bool isVolume = key == L"volume";
+void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, const D2D1_RECT_F& rect) {
+    bool isVolume = slot.key == L"volume";
+    int which = isVolume ? 1 : 0;
     int value = isVolume ? (muted ? 0 : volume) : std::max(0, light);
-    sliderRects[isVolume ? 1 : 0] = rect;
-    Spot(isVolume ? kVolume : kBrightness, rect);
+    // A slider resized to one column and more rows stands upright.
+    vertical[which] = slot.rows > 1;
+    if (!editing) {
+        sliderRects[which] = rect;
+        Spot(isVolume ? kVolume : kBrightness, rect);
+    }
     const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
     const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-    DrawGlassSlider(context, rect, value, glyph);
+    DrawGlassSlider(context, rect, value, glyph, true, vertical[which]);
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
@@ -409,6 +477,19 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
 }
 
 void QuickPanel::Toggle(const std::wstring& key) {
+    if (toggles::Handles(key)) {
+        // QuickActionCatalog.Commands run; the rest switch in place.
+        const toggles::Spec* spec = toggles::Find(key);
+        bool switches = spec && (spec->preference || key == L"theme" || key == L"awake" || key == L"startup");
+        if (!switches) {
+            Shortcut(key);
+            return;
+        }
+        std::string changed = toggles::Invoke(key);
+        if (!changed.empty() && preferenceChanged) preferenceChanged(changed);
+        Render();
+        return;
+    }
     if (key == L"mute") {
         if (audio) audio->SetMuted(!muted);
     } else if (key == L"efficiency") {
@@ -434,12 +515,17 @@ void QuickPanel::Shortcut(const std::wstring& key) {
         showDetail(key);
         return;
     }
+    // The Samsung apps (OpenSamsungFeature / OpenQuickDevices).
+    if (std::wstring app = toggles::AppFor(key); !app.empty()) {
+        Close();
+        LaunchApp(app, L"");
+        return;
+    }
     std::wstring target;
     if (key == L"windows") target = L"ms-settings:";
     else if (key == L"capture") target = L"ms-screenclip:";
     else if (key == L"manager") target = L"taskmgr.exe";
     else if (key == L"night-light") target = L"ms-settings:nightlight";
-    else if (key == L"devices" || key == L"buds") target = L"ms-settings:bluetooth";
     else if (key == L"wifi") target = L"ms-settings:network-wifi";
     else if (key == L"bluetooth") target = L"ms-settings:bluetooth";
     if (target.empty()) {
@@ -499,6 +585,40 @@ void QuickPanel::Pressed(int id) {
         else Shortcut(key);
         return;
     }
+    if (id >= kPick) {
+        size_t index = id - kPick;
+        if (index >= pickable.size()) return;
+        // QuickGridSurface.CreatePicker: a grouped toggle comes out of the group; anything else is shown again.
+        std::wstring key = pickable[index];
+        OpenPicker(false);
+        if (order.Contains(key)) {
+            ExtractMember(key, nullptr);
+        } else {
+            board.SetHidden(key, false);
+            board.Save();
+        }
+        Render();
+        return;
+    }
+    if (id >= kRemove) {
+        size_t index = id - kRemove;
+        if (id == kContentEdit) {
+            SetContents(true);
+        } else if (id == kAddItem) {
+            OpenPicker(true);
+        } else if (id == kPickClose) {
+            OpenPicker(false);
+        } else if (id == kResetBoard) {
+            if (contents) SetContents(false);
+            board.Reset();
+            board.Save();
+        } else if (index < shown.size()) {
+            board.SetHidden(shown[index].key, true);
+            board.Save();
+        }
+        Render();
+        return;
+    }
     if (id >= kToggles) {
         size_t index = id - kToggles;
         if (index < members.size()) Toggle(members[index]);
@@ -516,8 +636,18 @@ void QuickPanel::Pressed(int id) {
     }
     switch (id) {
     case kExpand:
+        if (contents) {
+            SetContents(false);
+            Render();
+            break;
+        }
         expanded = !expanded;
+        groupScroll = 0;
         ResetPresses();
+        Render();
+        break;
+    case kEdit:
+        SetEditing(!editing);
         Render();
         break;
     case kClock:
@@ -571,9 +701,11 @@ void QuickPanel::SliderAt(int which, float x) {
         return;
     }
     const D2D1_RECT_F& rect = sliderRects[which];
-    float w = rect.right - rect.left;
-    if (w <= 0) return;
-    int value = int(std::lround(std::clamp((x - rect.left) / w, 0.f, 1.f) * 100));
+    float span = vertical[which] ? rect.bottom - rect.top : rect.right - rect.left;
+    if (span <= 0) return;
+    // A tall slider fills from the bottom; `x` is then the pointer's height.
+    float part = vertical[which] ? (rect.bottom - x) / span : (x - rect.left) / span;
+    int value = int(std::lround(std::clamp(part, 0.f, 1.f) * 100));
     if (which == 0) {
         light = value;
         if (brightness) brightness->Set(value);
@@ -588,23 +720,25 @@ void QuickPanel::SliderAt(int which, float x) {
 }
 
 bool QuickPanel::Pointer(UINT message, float x, float y) {
+    if ((editing || picking) && style::Version() >= 90 && EditPointer(message, x, y)) return true;
+    auto along = [this](int which, float px, float py) { return which < 2 && vertical[which] ? py : px; };
     if (message == WM_LBUTTONDOWN) {
         for (int i = 0; i < 2; ++i) {
             const auto& r = sliderRects[i];
             if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && r.right > r.left) {
                 if (i == 0 && light < 0) return true;  // no software brightness on this display
                 // PillSlider.WithOutputAction: the volume bar's icon end (a square of its height) opens the sound page.
-                if (i == 1 && showDetail && x < r.left + (r.bottom - r.top)) {
+                if (i == 1 && showDetail && (vertical[i] ? y >= r.bottom - (r.right - r.left) : x < r.left + (r.bottom - r.top))) {
                     showDetail(L"sound");
                     return true;
                 }
                 dragging = i;
                 SetCapture(surface.Handle());
-                SliderAt(i, x);
+                SliderAt(i, along(i, x, y));
                 return true;
             }
         }
-        if (player.Down(x, y, media)) {
+        if (!editing && player.Down(x, y, media)) {
             dragging = 2;
             SetCapture(surface.Handle());
             Render();
@@ -614,11 +748,11 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
     }
     if (dragging < 0) return false;
     if (message == WM_MOUSEMOVE) {
-        SliderAt(dragging, x);
+        SliderAt(dragging, along(dragging, x, y));
         return true;
     }
     if (message == WM_LBUTTONUP) {
-        SliderAt(dragging, x);
+        SliderAt(dragging, along(dragging, x, y));
         if (dragging == 2) player.Up(x, session.get());
         dragging = -1;
         if (GetCapture() == surface.Handle()) ReleaseCapture();
@@ -628,13 +762,110 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
 }
 
 void QuickPanel::Wheel(int delta) {
+    if (picking) {
+        pickScroll = std::clamp(pickScroll - delta / 120.f * 48, 0.f, std::max(0.f, pickRows - pickView));
+        Render();
+        return;
+    }
+    POINT cursor;
+    GetCursorPos(&cursor);
+    ScreenToClient(surface.Handle(), &cursor);
+    float x = cursor.x / surface.Scale(), y = cursor.y / surface.Scale() - originY;
+    auto over = [x, y](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+    // QuickSliderScroll: the wheel over a slider changes it.
+    if (toggles::SliderScroll() && !editing)
+        for (int i = 0; i < 2; ++i) {
+            if (!over(sliderRects[i]) || (i == 0 && light < 0)) continue;
+            int value = std::clamp((i == 0 ? light : volume) + (delta > 0 ? 2 : -2), 0, 100);
+            if (i == 0) {
+                light = value;
+                if (brightness) brightness->Set(value);
+            } else if (audio) {
+                volume = value;
+                audio->SetVolume(value);
+                if (muted && value > 0) audio->SetMuted(false);
+            }
+            Render();
+            return;
+        }
+    // The expanded group scrolls its own rows before the board does.
+    if (expanded && !memberRects.empty()) {
+        auto found = frames.find(L"toggles");
+        if (found != frames.end()) {
+            D2D1_RECT_F group = found->second.now;
+            group.top += boardTop - scroll;
+            group.bottom += boardTop - scroll;
+            float overflow = ((int(members.size()) + 3) / 4) * 86.f + 34 - (group.bottom - group.top);
+            float next = std::clamp(groupScroll - delta / 120.f * 48, 0.f, std::max(0.f, overflow));
+            if (over(group) && next != groupScroll) {
+                groupScroll = next;
+                Render();
+                return;
+            }
+        }
+    }
     scroll = std::clamp(scroll - delta / 120.f * 48, 0.f, std::max(0.f, boardHeight - viewHeight));
     Render();
 }
 
-bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    // Edit mode: a right click on a toggle that stands alone offers to put it into the group, on a grouped one to take
+    // it out (the C# context menus).
+    if (message == WM_RBUTTONUP && editing && !picking) {
+        float x = GET_X_LPARAM(l) / surface.Scale(), y = GET_Y_LPARAM(l) / surface.Scale() - originY;
+        auto over = [x, y](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+        std::wstring key;
+        bool inGroup = contents;
+        if (contents) {
+            for (const auto& [name, rect] : memberRects)
+                if (over(rect)) key = name;
+        } else {
+            for (const auto& slot : Presented()) {
+                auto found = frames.find(slot.key);
+                if (found == frames.end() || !toggles::Find(slot.key)) continue;
+                D2D1_RECT_F rect = found->second.now;
+                rect.top += boardTop - scroll;
+                rect.bottom += boardTop - scroll;
+                if (over(rect)) key = slot.key;
+            }
+        }
+        if (key.empty()) return true;
+        POINT at;
+        GetCursorPos(&at);
+        int choice = glass_menu::Run({{1, inGroup ? L"단독 토글로 빼기" : L"기능 토글 그룹에 넣기", "apps"}}, at);
+        if (!choice) return true;
+        if (inGroup) ExtractMember(key, nullptr);
+        else Regroup(key);
+        Render();
+        return true;
+    }
+    // The add picker's search field has the keyboard while it shows.
+    if (picking && message != WM_TIMER && message != WM_RBUTTONUP && !(message == WM_KEYDOWN && w == VK_ESCAPE) && search.Message(surface.Handle(), message, w, l, result)) return true;
     switch (message) {
+    case WM_CAPTURECHANGED:
+        if (!drag.key.empty() && reinterpret_cast<HWND>(l) != surface.Handle()) EndDrag(true);
+        return false;
     case WM_TIMER:
+        if (w == 83) {
+            // The board scrolls while a dragged widget is near its top or bottom.
+            if (drag.key.empty() || drag.member) {
+                KillTimer(surface.Handle(), 83);
+                return true;
+            }
+            float delta = drag.at.y < boardTop + 30 ? -12.f : drag.at.y > boardBottom - 30 ? 12.f : 0.f;
+            float next = std::clamp(scroll + delta, 0.f, std::max(0.f, boardHeight - viewHeight));
+            if (next != scroll) {
+                scroll = next;
+                DragTo(drag.at.x, drag.at.y);
+                Render();
+            }
+            return true;
+        }
+        if (w == 84) {
+            if (picking && search.Focused()) Render();
+            else KillTimer(surface.Handle(), 84);
+            return true;
+        }
         if (w == kClockTimer) {
             if (!surface.Visible()) {
                 KillTimer(surface.Handle(), kClockTimer);

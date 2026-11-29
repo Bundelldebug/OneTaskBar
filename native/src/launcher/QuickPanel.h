@@ -1,15 +1,18 @@
 #pragma once
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "launcher/QuickModel.h"
 #include "system/DoNotDisturb.h"
 #include "system/MediaSession.h"
 #include "system/Radios.h"
 #include "system/WifiWatcher.h"
 #include "ui/MediaCard.h"
+#include "ui/TextField.h"
 
 namespace otb {
 
@@ -18,9 +21,9 @@ class Brightness;
 
 // The native quick settings (the C# QuickWindow with QuickGridSurface, UI 9.5, non-Dex): a 380 x 650 glass panel
 // above the status pill. The clock (seconds) and date with the Samsung settings, power and One TaskBar keys; the
-// widget board of the C# layout (Data\quick-layout-9.json: four columns, 60-high rows 10 apart; Wi-Fi, Bluetooth, the
-// toggle group in the order of quick-toggle-order-9.json, brightness and volume sliders, dark mode and mute, the media
-// row, shortcuts); the battery, "배치 편집" and "알림" at the bottom. It opens with PanelMorph.Appear.
+// widget board of the C# layout (QuickModel: four columns, 60-high rows 10 apart; Wi-Fi, Bluetooth, the toggle group,
+// brightness and volume sliders, single toggles and shortcuts, the media row); the battery, "배치 편집" and "알림" at
+// the bottom. "배치 편집" edits the board in place (QuickEdit.cpp). It opens with PanelMorph.Appear.
 class QuickPanel : public LauncherPanel {
 public:
     QuickPanel();
@@ -34,11 +37,24 @@ public:
     std::function<void(HWND)> openCalendar;
     // The header's home key (One TaskBar settings).
     std::function<void()> openSettings;
+    // A toggle changed this settings.json key; the owner applies it.
+    std::function<void(const std::string&)> preferenceChanged;
+    // --panel-probe: edit mode (1), the toggle group's contents (2) or the add picker (3); nothing is saved.
+    void ProbeEdit(int stage);
 
 private:
-    struct Slot {
+    // A widget's rectangle on its way to a new place (board coordinates, unscrolled).
+    struct FrameMotion {
+        D2D1_RECT_F from{}, to{}, now{};
+        Tween t;
+    };
+    // A widget being moved or resized in edit mode, or a toggle dragged in the group.
+    struct Drag {
         std::wstring key;
-        int x = 0, y = 0, columns = 1, rows = 1;
+        bool sizing = false, member = false, moved = false;
+        D2D1_POINT_2F origin{}, at{};
+        QuickSlot original;
+        std::vector<QuickSlot> before;
     };
     enum Hot : int {
         kClock = 1,
@@ -61,6 +77,12 @@ private:
         kTiles = 100,    // + slot index: the tile
         kCircles = 200,  // + slot index: its round toggle
         kToggles = 300,  // + member index: the toggle group's circles
+        kRemove = 400,   // + slot index: edit mode's "−"
+        kContentEdit = 450,
+        kAddItem,
+        kResetBoard,
+        kPickClose,
+        kPick = 500,  // + index in `pickable`
         kClassic = 600,  // + classicKeys index (UI 8.5)
     };
 
@@ -71,15 +93,36 @@ private:
     void Pressed(int id) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kBrightness || id == kVolume || id == kMediaSeek; }
+    bool Back() override;
+    void Leaving() override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
     bool Pointer(UINT message, float x, float y) override;
 
     void LoadLayout();
-    std::vector<Slot> Presented() const;
-    void DrawTile(ID2D1DeviceContext* context, const Slot& slot, int index, const D2D1_RECT_F& rect);
+    // QuickWidgetBoard.DisplayLayout's visible widgets.
+    std::vector<QuickSlot> Presented() const;
+    int GroupRows() const;
+    void DrawBoard(ID2D1DeviceContext* context);
+    void DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect);
+    void DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect);
+    // The rectangle to draw `key` at on its way to `target`.
+    D2D1_RECT_F FrameRect(const std::wstring& key, const D2D1_RECT_F& target);
+    // QuickEdit.cpp
+    void SetEditing(bool value);
+    void SetContents(bool value);
+    void DrawEditHint(ID2D1DeviceContext* context, float top);
+    void DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect);
+    void DrawPicker(ID2D1DeviceContext* context);
+    void OpenPicker(bool value);
+    bool EditPointer(UINT message, float x, float y);
+    void DragTo(float x, float y);
+    void EndDrag(bool cancelled);
+    void ExtractMember(const std::wstring& key, const D2D1_POINT_2F* at);
+    void Regroup(const std::wstring& key);
+    std::wstring TitleOf(const std::wstring& key) const;
     void DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rect);
-    void DrawSlider(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_RECT_F& rect);
+    void DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, const D2D1_RECT_F& rect);
     void DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect);
     void Toggle(const std::wstring& key);
     bool On(const std::wstring& key) const;
@@ -92,13 +135,26 @@ private:
     void LoadClassic();
     void DrawClassic(ID2D1DeviceContext* context, float boardTop, float boardBottom);
 
-    std::vector<Slot> layout;
+    QuickLayout board;
+    QuickOrder order;
     std::vector<std::wstring> members;  // the toggle group, in order
+    std::map<std::wstring, FrameMotion> frames;
+    bool animateFrames = false;
+    // Edit mode: the board, the group's contents, the add picker.
+    bool editing = false, contents = false, picking = false, probing = false;
+    Drag drag;
+    std::vector<std::wstring> pickable;
+    std::vector<std::pair<std::wstring, D2D1_RECT_F>> memberRects;
+    TextField search{40};
+    float pickScroll = 0, pickRows = 0, pickView = 0;
+    D2D1_RECT_F pickBox{}, searchBox{};
+    float step = 88.5f, rowStep = 70, boardTop = 0, boardBottom = 0, groupScroll = 0;
     // UI 8.5: the order of the sections, the pair, the action circles and the first shortcuts; the circles' folded size.
     std::vector<std::wstring> sections, connections, circles, shortcuts;
     std::vector<std::pair<std::wstring, bool>> classicKeys;  // what was drawn: key, and whether the press toggles it
     int columns = 4, rows = 1;
     std::vector<D2D1_RECT_F> sliderRects{2};
+    bool vertical[2] = {false, false};
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<Brightness> brightness;
     std::unique_ptr<MediaSession> session;

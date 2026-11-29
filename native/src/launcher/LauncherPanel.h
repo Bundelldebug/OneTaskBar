@@ -87,6 +87,8 @@ protected:
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
+    // While set, Press only draws (a tile in quick settings' edit mode takes no clicks).
+    bool inert = false;
     // Size and place again (the content's height changed).
     void Replace();
 

@@ -348,6 +348,61 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         if (kind == "ethernet-off") line(4, 21, 21, 4);
     } else if (kind == "moon") {
         fill(SvgPath("M16,2 A10,10 0 1 0 22,17 A10,10 0 0 1 16,2 Z"));
+    } else if (kind == "scroll") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 2, 18, 22), 6, 6), brush.Get(), 1.8f, Round());
+        line(12, 6, 12, 10);
+    } else if (kind == "startup") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 3, 21, 21), 3, 3), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M12,18 L12,7 M7,12 L12,7 17,12"), 1.8f);
+    } else if (kind == "night-light") {
+        fill(SvgPath("M12,5 A9,9 0 1 0 20,17 A7.4,7.4 0 0 1 12,5 Z"));
+        fill(SvgPath("M19,2 L20.1,4.4 22.5,5.5 20.1,6.6 19,9 17.9,6.6 15.5,5.5 17.9,4.4 Z"));
+    } else if (kind == "smart-select") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 3, 21, 21), 4, 4), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M12,6.5 C12,10 13,11 16.5,12 C13,13 12,14 12,17.5 C12,14 11,13 7.5,12 C11,11 12,10 12,6.5 Z"), 1.8f);
+    } else if (kind == "second-screen") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 5, 22, 18), 2.2f, 2.2f), brush.Get(), 1.8f, Round());
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(9, 8, 22, 21), 2, 2), brush.Get(), 1.8f, Round());
+        line(5, 21, 9, 21);
+    } else if (kind == "storage-share") {
+        stroke(SvgPath("M2.5,7 L2.5,5.5 Q2.5,4 4,4 L9,4 11.5,6.5 20,6.5 Q21.5,6.5 21.5,8 L21.5,18 Q21.5,19.5 20,19.5 L4,19.5 Q2.5,19.5 2.5,18 Z"), 1.8f);
+        stroke(SvgPath("M8,14 L16,14 M13,11 L16,14 13,17"), 1.8f);
+    } else if (kind == "quick-share") {
+        stroke(SvgPath("M4.5,10 A8,8 0 0 1 18.5,6.5 M16,5 L18.7,6.6 17.3,9.4"), 1.8f);
+        stroke(SvgPath("M19.5,14 A8,8 0 0 1 5.5,17.5 M8,19 L5.3,17.4 6.7,14.6"), 1.8f);
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 2.6f, 2.6f), brush.Get(), 1.8f, Round());
+    } else if (kind == "camera-share") {
+        stroke(SvgPath("M2.5,8.5 Q2.5,6.5 4.5,6.5 L7.5,6.5 9,4 15,4 16.5,6.5 19.5,6.5 Q21.5,6.5 21.5,8.5 L21.5,18 Q21.5,20 19.5,20 L4.5,20 Q2.5,20 2.5,18 Z"), 1.8f);
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 4.2f, 4.2f), brush.Get(), 1.8f, Round());
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 1.3f, 1.3f), brush.Get(), 1.8f, Round());
+    } else if (kind.rfind("pref-", 0) == 0) {
+        // QuickSettingIcons.
+        static const std::pair<const char*, const char*> kPreferenceIcons[] = {
+            {"blur", "M4,5 L4,19 M9,3 L9,21 M14,5 L14,19 M19,8 L19,16"},
+            {"charge-motion", "M14,1 L6,13 12,13 10,23 19,10 13,10 Z M3,6 L1,10 M21,14 L23,18"},
+            {"hover", "M4,2 L4,19 9,14 13,22 17,20 13,12 21,11 Z"},
+            {"running-dots", "M3,3 L21,3 21,17 3,17 Z M6,21 L7,21 M11,21 L12,21 M16,21 L17,21"},
+            {"seconds", "M12,2 A10,10 0 1 1 11.9,2 M12,5 L12,12 17,16 M12,2 L12,3"},
+            {"notification-popups", "M2,4 L22,4 22,18 14,18 9,22 9,18 2,18 Z M6,9 L18,9 M6,13 L14,13"},
+            {"buds-popup", "M3,5 C3,1 9,1 9,5 L9,13 6,17 6,9 M15,5 C15,1 21,1 21,5 L21,13 18,17 18,9 M9,21 L15,21"},
+            {"dock-theme", "M12,2 A10,10 0 1 1 11.9,2 M12,2 L12,22 M3,8 L9,8 M2,12 L9,12 M3,16 L9,16"},
+            {"solid-dock", "M3,4 L21,4 21,20 3,20 Z M4,5 L20,19 M9,5 L20,14 M4,10 L14,20"},
+            {"duo", "M4,17 A9,9 0 1 1 20,17 M8,12 Q12,8 16,12 M10,15 Q12,13 14,15 M8,21 L8.2,21 M12,22 L12.2,22 M16,21 L16.2,21"},
+            {"numbers", "M9,2 L5,22 M18,2 L14,22 M3,8 L22,8 M1,16 L20,16"},
+            {"window-drop", "M2,4 L22,4 22,21 2,21 Z M12,4 L12,21 M5,10 L8,13 5,16 M19,10 L16,13 19,16"},
+            {"cover", "M2,2 L22,2 22,22 2,22 Z M5,18 L10,11 14,15 18,9 21,14 M7,6 A1,1 0 1 1 6.9,6"},
+            {"charge-sound", "M9,1 L3,12 8,12 6,22 15,9 10,9 Z M17,8 Q22,12 17,16 M19,4 Q27,12 19,20"},
+            {"emergency-exit", "M10,2 L3,2 3,22 10,22 M9,12 L23,12 M18,7 L23,12 18,17"},
+            {"native-start", "M2,5 L22,5 22,20 2,20 Z M8,9 L12,9 12,13 8,13 Z M14,9 L18,9 18,13 14,13 Z M8,16 L18,16"},
+            {"native-search", "M10,3 A7,7 0 1 1 9.9,3 M15,15 L22,22 M6,7 L13,7 M6,11 L13,11"},
+            {"native-switcher", "M2,7 L17,7 17,22 2,22 Z M7,2 L22,2 22,17 M7,12 L12,12 M10,10 L12,12 10,14"},
+            {"native-center", "M2,3 L22,3 22,21 2,21 Z M8,3 L8,21 M12,8 L19,8 M12,12 L19,12 M12,16 L16,16"},
+            {"native-quick", "M3,3 L9,3 9,9 3,9 Z M15,3 L21,3 21,9 15,9 Z M3,15 L9,15 9,21 3,21 Z M18,14 L18,22 M14,18 L22,18"},
+            {"native-button", "M3,3 L10,3 10,10 3,10 Z M14,3 L21,3 21,10 14,10 Z M3,14 L10,14 10,21 3,21 Z M15,14 L15,22 18,19 22,19 Z"},
+            {"notification-sync", "M6,16 L6,9 A6,6 0 0 1 18,9 L18,16 21,18 3,18 Z M9,21 Q12,24 15,21 M1,9 L1,13 M23,9 L23,13"},
+        };
+        for (const auto& [name, path] : kPreferenceIcons)
+            if (kind.compare(5, std::string::npos, name) == 0) stroke(SvgPath(path), 1.8f);
     } else if (kind == "dnd") {
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 9, 9), brush.Get(), 1.8f, Round());
         line(7, 12, 17, 12);

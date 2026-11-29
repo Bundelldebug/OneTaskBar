@@ -474,6 +474,10 @@ void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std:
 }
 
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
+    if (inert) {
+        body();
+        return;
+    }
     spots.push_back(SpotRect{rect, id});
     auto found = presses.find(id);
     if (found == presses.end() || found->second.AtRest()) {

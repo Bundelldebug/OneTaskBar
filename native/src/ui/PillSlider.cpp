@@ -36,8 +36,9 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
 }
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics) {
-    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
+    float cross = vertical ? w : h;
     bool glass = style::Glass95();
     if (glass) {
         material::Film(context, rect, radius);
@@ -50,9 +51,10 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
     Com<ID2D1RoundedRectangleGeometry> track;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, radius, radius), track.Put());
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), track.Get()), nullptr);
-    float fillWidth = w * std::clamp(value, 0, 100) / 100.f;
-    D2D1_RECT_F filled = D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
-    float fillRadius = std::min(fillWidth, h) / 2;
+    float fillWidth = (vertical ? h : w) * std::clamp(value, 0, 100) / 100.f;
+    D2D1_RECT_F filled = vertical ? D2D1::RectF(rect.left, rect.bottom - fillWidth, rect.right, rect.bottom)
+                                  : D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
+    float fillRadius = std::min(fillWidth, cross) / 2;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(ControlWhite(), brush.Put());
     if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
@@ -77,8 +79,8 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
         if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, r, r), rim.Get(), .65f);
     }
     if (glyph) {
-        D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
-        float icon = h * .44f + 2;
+        D2D1_POINT_2F centre = vertical ? D2D1::Point2F(rect.left + w / 2, rect.bottom - w * .5f) : D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
+        float icon = cross * .44f + 2;
         glyphs::Draw(context, glyph, glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36), centre, icon);
         if (fillWidth > 0) {
             Com<ID2D1RoundedRectangleGeometry> clip;
@@ -88,7 +90,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             context->PopLayer();
         }
     }
-    ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, glass ? material::Text() : ControlWhite());
+    if (!vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, glass ? material::Text() : ControlWhite());
     context->PopLayer();
 }
 
