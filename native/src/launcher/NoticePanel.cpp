@@ -8,6 +8,7 @@
 #include "core/Log.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
+#include "system/NotificationActivation.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -104,6 +105,7 @@ void NoticePanel::Load() {
     disturb->Refresh();
     feed->Refresh();
     scroll = 0;
+    swipe = Swipe{};
     if (!probe) {
         expanded.clear();
         full.clear();
@@ -170,13 +172,15 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
         if (!draw) return 4 + height + 7;
         D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
         hits.emplace_back(card, kGroups + index);
-        Press(context, kGroups + index, card, [&] {
-            Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(CardFace(), brush.Put());
-            context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
-            DrawEntry(context, item, card, false);
+        Swiped(context, kGroups + index, card, [&] {
+            Press(context, kGroups + index, card, [&] {
+                Com<ID2D1SolidColorBrush> brush;
+                context->CreateSolidColorBrush(CardFace(), brush.Put());
+                context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
+                DrawEntry(context, item, card, false);
+            });
+            DrawMore(context, group.items.front(), D2D1::RectF(right - 34, card.bottom - 32, right - 7, card.bottom - 5));
         });
-        DrawMore(context, group.items.front(), D2D1::RectF(right - 34, card.bottom - 32, right - 7, card.bottom - 5));
         return 4 + height + 7;
     }
     ID2D1Bitmap* logo = Logo(context, item);
@@ -191,6 +195,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     if (!draw) return 4 + height + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
     hits.emplace_back(card, kGroups + index);
+    Swiped(context, kGroups + index, card, [&] {
     Press(context, kGroups + index, card, [&] {
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(CardFace(), brush.Put());
@@ -212,6 +217,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
         float mid = (card.top + card.bottom) / 2;
         DrawMore(context, group.items.front(), D2D1::RectF(right - 33, mid - 13.5f, right - 6, mid + 13.5f));
     }
+    });
     return 4 + height + 7;
 }
 
@@ -292,7 +298,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
         D2D1_RECT_F row = D2D1::RectF(left, y, right, y + heights[i]);
         int id = kItems + group.items[i];
         hits.emplace_back(row, id);
-        Press(context, id, row, [&] { DrawEntry(context, item, row, true); });
+        Swiped(context, id, row, [&] { Press(context, id, row, [&] { DrawEntry(context, item, row, true); }); });
         float w = std::max(1.f, right - 38 - (left + 13 + (Logo(context, item) ? 40.f : 0.f)));
         if (full.count(item.id) || TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000) > 44 ||
             (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000) > 90))
@@ -431,32 +437,36 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
 }
 
 void NoticePanel::OpenItem(const NotificationFeed::Item& item) {
-    // C# opens the original notification's own action; the native app starts the app that sent it for now.
+    // The notification's own action, or the sending app.
     Close();
-    if (!item.appId.empty()) LaunchApp(item.appId, L"");
+    activation::Open(item.appId, item.title, item.body);
 }
 
 void NoticePanel::Menu(int id) {
     // Right click: a single notification can be deleted; a folded group offers "이 앱의 알림 모두 지우기".
-    if (id >= kMore) return;
-    auto groups = Groups();
-    std::vector<UINT32> targets;
-    const wchar_t* label = L"삭제";
-    if (id >= kItems) {
-        size_t index = id - kItems;
-        if (index < notices.items.size()) targets.push_back(notices.items[index].id);
-    } else if (id >= kGroups && id < kHeaders) {
-        size_t index = id - kGroups;
-        if (index >= groups.size()) return;
-        for (int item : groups[index].items) targets.push_back(notices.items[item].id);
-        if (targets.size() > 1) label = L"이 앱의 알림 모두 지우기";
-    }
+    std::vector<UINT32> targets = Targets(id);
     if (targets.empty()) return;
+    const wchar_t* label = id < kItems && targets.size() > 1 ? L"이 앱의 알림 모두 지우기" : L"삭제";
     POINT at;
     GetCursorPos(&at);
     int choice = glass_menu::Run({{1, label}}, at);
     if (choice != 1) return;
     for (UINT32 target : targets) feed->Remove(target);
+}
+
+std::vector<UINT32> NoticePanel::Targets(int id) {
+    std::vector<UINT32> targets;
+    if (id >= kMore) return targets;
+    if (id >= kItems) {
+        size_t index = id - kItems;
+        if (index < notices.items.size()) targets.push_back(notices.items[index].id);
+    } else if (id >= kGroups && id < kHeaders) {
+        auto groups = Groups();
+        size_t index = id - kGroups;
+        if (index < groups.size())
+            for (int item : groups[index].items) targets.push_back(notices.items[item].id);
+    }
+    return targets;
 }
 
 void NoticePanel::Pressed(int id) {
@@ -531,6 +541,7 @@ void NoticePanel::Pressed(int id) {
 bool NoticePanel::Enabled(int id) const { return player.Enabled(id, media); }
 
 bool NoticePanel::Pointer(UINT message, float x, float y) {
+    if (!seeking && SwipePointer(message, x, y)) return true;
     // Seeking on the media card'"'"'s timeline.
     if (message == WM_LBUTTONDOWN) {
         if (!player.Down(x, y, media)) return false;

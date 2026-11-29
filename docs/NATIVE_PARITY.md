@@ -43,8 +43,8 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Per-app volume, output icons, Wi-Fi password and Bluetooth flows checked on device
 
 ## Notifications, calendar, media
-- [~] Notification centre. Missing: open the notification, swipe, connect window
-- [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. Missing: sounds, compact popups, the original notification's own action
+- [~] Notification centre: a press opens the notification's own action (protocol link or toast activator, else the app) and a sideways drag dismisses it; neither tried with real input. Missing: connect window
+- [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. A press opens its own action (not tried). Missing: sounds, compact popups
 - [ ] Galaxy Buds connection popup
 - [~] Calendar. Missing: wheel pickers
 - [~] Now Bar. Missing: side capsule, fullscreen media player and its tiles

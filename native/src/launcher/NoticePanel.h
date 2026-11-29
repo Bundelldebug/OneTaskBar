@@ -46,6 +46,8 @@ public:
     void ProbeSample(bool unfold);
     // --panel-probe: that sample item with its text shown whole.
     void ProbeDetail(UINT32 id) { full.insert(id); }
+    // The probe: the first card as a drag of `offset` would hold it (no input is sent).
+    void ProbeSwipe(float offset);
 
 private:
     enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kArt, kGroups = 100, kHeaders = 400, kItems = 1000, kMore = 100000 };
@@ -79,10 +81,27 @@ private:
     ID2D1Bitmap* Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item);
     void OpenItem(const NotificationFeed::Item& item);
     void Menu(int id);
+    // The notifications a card stands for (a folded group: all of the app's).
+    std::vector<UINT32> Targets(int id);
+    // NotificationSwipe (NoticeSwipe.cpp): a card dragged sideways leaves the list or springs back.
+    bool SwipePointer(UINT message, float x, float y);
+    void Settle(bool remove);
+    // Draws a card where the swipe holds it.
+    void Swiped(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& card, const std::function<void()>& body);
+    struct Swipe {
+        int id = 0;                      // the card taken; 0 when there is none
+        std::vector<UINT32> targets;     // kept by notification: the list may change underneath
+        D2D1_POINT_2F origin{};
+        float offset = 0, width = 1, velocity = 0, lastOffset = 0;
+        ULONGLONG lastAt = 0;
+        bool dragging = false, settling = false, remove = false;
+        float from = 0, to = 0;
+        double elapsed = 0;
+    } swipe;
 
     std::unique_ptr<NotificationFeed> feed;
     std::unique_ptr<DoNotDisturb> disturb;
-    // What plays, as the card at the top of the list (NotificationWindow.mediaCard), and the output'"'"'s name for it.
+    // What plays, as the card at the top of the list (NotificationWindow.mediaCard), and the output's name for it.
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State media;

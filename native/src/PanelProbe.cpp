@@ -268,6 +268,14 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     SaveScreen(folder + L"\\native-panel-notice-detail.png");
     notice.HideNow();
     Pump(300);
+    notice.ProbeSample(false);
+    notice.Open();
+    Pump(900);
+    notice.ProbeSwipe(-130);
+    Pump(300);
+    SaveScreen(folder + L"\\native-panel-notice-swipe.png");
+    notice.HideNow();
+    Pump(300);
     // The calendar beside the notification centre, as its clock opens it.
     notice.Open();
     Pump(600);

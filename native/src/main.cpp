@@ -30,6 +30,7 @@
 #include "launcher/Switcher.h"
 #include "launcher/QuickModel.h"
 #include "launcher/QuickToggles.h"
+#include "system/NotificationActivation.h"
 #include "system/OsdGate.h"
 #include "system/ToastGate.h"
 #include "launcher/NoticeBanners.h"
@@ -590,11 +591,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     centre->HideNow();
                     page->OpenPage(L"sound");
                 };
-                // New notifications pop up at the bottom right (NotificationBanners); a click opens the sending app.
+                // New notifications pop up at the bottom right (NotificationBanners); a click opens the notification.
                 banners.reset(new NoticeBanners());
                 NoticeBanners* popups = banners.get();
                 popups->open = [](const NotificationFeed::Item& item) {
-                    if (!item.appId.empty()) LaunchApp(item.appId, L"");
+                    activation::Open(item.appId, item.title, item.body);
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };
