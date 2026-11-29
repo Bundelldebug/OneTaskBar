@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
 #include "shell/AppWindows.h"
 #include "shell/Pins.h"
@@ -85,6 +86,9 @@ private:
     WifiWatcher::State network;
     std::vector<Pin> pins;
     std::vector<Item> items;
+    WindowPreviews previews;
+    // The previews follow the pointer over the apps (WindowPreviewManager.Enter / Leave).
+    void PreviewHover();
     HWND foreground = nullptr;
     int hover = -1, statusHover = -1;
     bool tracking = false, statusTracking = false, startHover = false, startTracking = false;

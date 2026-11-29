@@ -597,6 +597,20 @@ void Dock::ClickStatus(int part) {
     // Tray, quick settings and the notification centre come with their native panels.
 }
 
+void Dock::PreviewHover() {
+    if (hover < 0 || hover >= int(items.size())) {
+        previews.Leave();
+        return;
+    }
+    // The button in screen pixels: the apps pill's window and the item's column.
+    RECT window;
+    GetWindowRect(apps.Handle(), &window);
+    float scale = apps.Scale();
+    RECT button{window.left + LONG(ItemX(size_t(hover)) * scale), window.top, window.left + LONG((ItemX(size_t(hover)) + kItem) * scale), window.bottom};
+    const Item& item = items[size_t(hover)];
+    previews.Enter(item.pin.key, item.pin.name, item.windows, button);
+}
+
 void Dock::AppMenu(int index) {
     // WindowPicker.Menu (dock: no window list, no administrator entry): open anew, the Start and dock pins, Task
     // Manager, and "창 닫기" while it has windows. The pin entries show their state but are not available yet: the
@@ -702,6 +716,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             hover = next;
             if (hover != -1) presses[PressKey(hover)].Enter();
             AnimateApps();
+            PreviewHover();
         }
         return true;
     }
@@ -712,8 +727,10 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             hover = -1;
             AnimateApps();
         }
+        previews.Leave();
         return true;
     case WM_LBUTTONDOWN:
+        previews.Close();
         pressed = HitItem(GET_X_LPARAM(l));
         if (pressed != -1) {
             SetCapture(apps.Handle());
@@ -737,6 +754,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_RBUTTONUP: {
+        previews.Close();
         int at = HitItem(GET_X_LPARAM(l));
         if (at >= 0 && at < int(items.size())) AppMenu(at);
         result = 0;

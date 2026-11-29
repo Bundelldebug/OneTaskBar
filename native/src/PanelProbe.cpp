@@ -7,6 +7,8 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
+#include "dock/WindowPreview.h"
+#include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
 
 namespace otb {
@@ -168,6 +170,27 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
     detail.HideNow();
     Pump(300);
+    // Window previews for the windows of the app in front (whatever the PC shows), above a stand-in button at the
+    // bottom centre.
+    {
+        WindowPreviews previews;
+        HWND front = GetForegroundWindow();
+        DWORD process = 0;
+        GetWindowThreadProcessId(front, &process);
+        std::vector<HWND> windows;
+        for (const auto& window : ListAppWindows()) {
+            DWORD owner = 0;
+            GetWindowThreadProcessId(window.handle, &owner);
+            if (owner == process) windows.push_back(window.handle);
+        }
+        if (windows.empty() && front) windows.push_back(front);
+        int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+        previews.ProbeShow(L"미리보기", windows, RECT{cx / 2 - 30, cy - 70, cx / 2 + 30, cy - 10});
+        Pump(900);
+        SaveScreen(folder + L"\\native-panel-previews.png");
+        previews.Close();
+        Pump(200);
+    }
     // A glass menu (the quick settings power menu) at the screen centre, saved and dismissed from a timer.
     {
         static std::wstring menuShot;
