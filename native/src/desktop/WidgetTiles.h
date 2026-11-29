@@ -32,6 +32,9 @@ struct WidgetTile {
         int id;
     };
     std::vector<Spot> spots;
+    // The widget window: tiles with data from other threads (the weather) post kRefresh to it when that data arrives.
+    HWND host = nullptr;
+    static constexpr UINT kRefresh = WM_APP + 40;
 
     static constexpr float kCell = 88, kGap = 14;
     static float Span(int cells) { return cells * kCell + (cells - 1) * kGap; }
@@ -50,6 +53,13 @@ struct WidgetTile {
 private:
     void DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+    void DrawWeather(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawPowerList(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme);
+    // C# LevelBar: a round track of `box` with the fill at `share` (round-ended, at least its height long), the icon,
+    // an optional name and the value.
+    static void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,
+                         double share, const std::wstring& value, D2D1_COLOR_F fill);
 };
 
 }  // namespace otb

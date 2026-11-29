@@ -15,10 +15,12 @@ struct WifiMark {
 
 namespace glyphs {
 // kind: "wifi", "wifi-disconnected", "wifi-off", "volume", "volume-low", "mute", "up", "apps", "dock-search",
-// "show-desktop", "bolt", "search", "close", "user", "folder", "phone", "home", "power", "back", "chevron".
+// "show-desktop", "bolt", "search", "close", "user", "folder", "phone", "home", "power", "back", "chevron", "laptop", ...
 // Unknown kinds draw nothing.
 void Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
           const WifiMark* wifi = nullptr);
+// A WPF path string (absolute M L Q C A Z), as Geometry.Parse; figures closed with Z are filled.
+Com<ID2D1PathGeometry> Path(const char* text);
 }  // namespace glyphs
 
 }  // namespace otb

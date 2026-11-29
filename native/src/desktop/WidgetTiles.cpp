@@ -72,15 +72,31 @@ TileScheme TileScheme::Navy() {
     return scheme;
 }
 
-bool WidgetTile::Known() const { return family == L"clock-digital" || family == L"calendar"; }
+bool WidgetTile::Known() const {
+    if (family == L"clock-digital" || family == L"calendar") return true;
+    if (family == L"weather") return columns == 2 && rows == 2;
+    if (family == L"power-list") return rows == 2;
+    if (family == L"care") return true;
+    return false;
+}
 
 void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
     spots.clear();
     if (family == L"clock-digital") DrawClock(context, scheme, now);
     else if (family == L"calendar") DrawCalendar(context, scheme, now);
+    else if (family == L"weather") DrawWeather(context, scheme);
+    else if (family == L"power-list") DrawPowerList(context, scheme);
+    else if (family == L"care") DrawCare(context, scheme);
 }
 
 UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
+    // The weather asks again each minute (its own 30-minute spacing decides); device levels every 10 s (30 on battery,
+    // as C# TileDevices); the care bars every 30 s.
+    SYSTEM_POWER_STATUS power{};
+    bool battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
+    if (family == L"weather") return 60000;
+    if (family == L"power-list") return battery ? 30000 : 10000;
+    if (family == L"care") return 30000;
     // Clocks and calendars change with the minute.
     return UINT((60 - now.wSecond) * 1000 - now.wMilliseconds + 20);
 }
@@ -170,6 +186,10 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
 }
 
 bool WidgetTile::Press(int id) {
+    if (family == L"care" && id == 10) {
+        shell::Open(L"ms-settings:storagesense");
+        return false;
+    }
     if (family != L"calendar") return false;
     // Step: a month back or on (at most 1200); the title returns to this month.
     if (id == 1) calendarShift = std::max(-1200, calendarShift - 1);

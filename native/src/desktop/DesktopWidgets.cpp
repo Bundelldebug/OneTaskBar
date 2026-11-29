@@ -161,6 +161,7 @@ void DesktopWidgets::Start(bool beside) {
             continue;
         }
         SetWindowLongPtrW(widget->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(widget.get()));
+        widget->tile.host = widget->window;
         // Above the icon list, which would otherwise take its presses.
         SetWindowPos(widget->window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Paint(*widget);
@@ -324,6 +325,9 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
             return 0;
         }
         break;
+    case WidgetTile::kRefresh:
+        widget->owner->Paint(*widget);
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONUP: {

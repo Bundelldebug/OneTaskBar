@@ -143,6 +143,8 @@ Com<ID2D1PathGeometry> SvgPath(const char* text) {
 
 }  // namespace
 
+Com<ID2D1PathGeometry> glyphs::Path(const char* text) { return SvgPath(text); }
+
 void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
                   const WifiMark* wifi) {
     float s = size - 2;
@@ -294,6 +296,9 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 16), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 16, 12, 21);
         line(7, 21, 17, 21);
+    } else if (kind == "laptop") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3.55f, 5.05f, 20.45f, 16.45f), 2.2f, 2.2f), brush.Get(), 1.7f, Round());
+        context->FillRectangle(D2D1::RectF(2.2f, 18, 21.8f, 19.7f), brush.Get());
     } else if (kind == "microphone") {
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 2, 16, 15), 4, 4), brush.Get());
         stroke(SvgPath("M5,11 L5,12 A7,7 0 0 0 19,12 L19,11 M12,19 L12,22 M8,22 L16,22"), 1.8f);

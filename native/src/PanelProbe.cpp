@@ -57,7 +57,6 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
-    Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     start.Open();
     Pump(700);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
@@ -168,6 +167,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
     detail.HideNow();
     Pump(300);
+    Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
                            (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth " : "") + (powerShot ? "power" : ""));
 }

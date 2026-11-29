@@ -1,0 +1,42 @@
+#pragma once
+#include <windows.h>
+
+#include <string>
+
+namespace otb {
+
+// C# WeatherService, for the weather widget. Optional: nothing is sent until the C# settings hold a place
+// (WeatherPlace with its coordinates) or WeatherAutoLocation (Windows' location service, subject to the user's privacy
+// setting, held only for the request). Requests carry only those rounded coordinates, run only while a weather widget
+// is shown (Request), and are spaced at least 30 minutes apart (10 after a failure, 5 when no position was found). The
+// Weather Channel needs the user's own key; with one it is asked first, else (or when it fails) Open-Meteo answers.
+// The work runs on its own thread; `notify` gets `message` when a new report or problem is there.
+struct WeatherReport {
+    double temperature = 0;
+    int code = 0, rainPercent = 0;
+    bool day = true;
+    std::wstring summary;
+};
+
+class Weather {
+public:
+    static Weather& Instance();
+    // Asks for a report when one is due; `notify`/`message` are posted when it arrives.
+    void Request(HWND notify, UINT message);
+    // The current report (valid false before the first), the problem text, the place name; all copies.
+    bool Current(WeatherReport& report) const;
+    std::wstring Problem() const;
+    std::wstring PlaceName() const;
+    bool Configured() const;
+
+    static std::wstring Describe(int code);
+    // Parses Open-Meteo's answer (current + hourly precipitation chances) as C# WeatherService.Parse; `now` local.
+    static bool Parse(const std::string& json, const SYSTEMTIME& now, WeatherReport& report);
+    static int CodeFromIcon(int icon);
+
+private:
+    Weather() = default;
+    void Fetch(HWND notify, UINT message);
+};
+
+}  // namespace otb
