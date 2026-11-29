@@ -28,6 +28,7 @@
 #include "launcher/QuickModel.h"
 #include "launcher/QuickToggles.h"
 #include "system/OsdGate.h"
+#include "system/ToastGate.h"
 #include "launcher/NoticeBanners.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
@@ -216,10 +217,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) {
         int code = takeover::Guard(DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)));
         OsdGate::Recover();
+        ToastGate::Recover();
         return code;
     }
     if (arguments.find(L"--restore") != std::wstring::npos) {
         takeover::Restore();
+        ToastGate::Recover();
         OsdGate::Recover();
         return 0;
     }
@@ -405,7 +408,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
         std::unique_ptr<AppControl> control;
         if (!probe && !glassDemo) control = std::make_unique<AppControl>(replace);
-        NoticeBanners::muted = replace;
+        // As the taskbar the popups are this app's (Windows' own are masked) unless the setting keeps Windows'.
+        bool windowsPopups = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeNotifications"].Bool(false);
+        NoticeBanners::muted = replace && windowsPopups;
         Log("app", "started");
         if (probe) {
             RunProbe(*island);
@@ -453,6 +458,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<SettingsWindow> settings;
             std::unique_ptr<Hud> hud;
             std::unique_ptr<OsdGate> osd;
+            std::unique_ptr<ToastGate> toasts;
+            bool reading = false;  // Windows lets this app read notifications
             std::unique_ptr<WindowSwitcher> switcher;
             std::unique_ptr<Overview> overview;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
@@ -541,7 +548,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (!item.appId.empty()) LaunchApp(item.appId, L"");
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
-                notice->snapshot = [popups](const NotificationFeed::State& state) { popups->Observe(state); };
+                notice->snapshot = [popups, &reading, &toasts](const NotificationFeed::State& state) {
+                    bool allowed = state.access == NotificationFeed::Access::Allowed;
+                    if (allowed != reading) {
+                        reading = allowed;
+                        if (toasts) toasts->Refresh();
+                    }
+                    popups->Observe(state);
+                };
+                if (replace) toasts.reset(new ToastGate([&reading] { return reading && !NoticeBanners::muted; }));
                 // The clocks of the notification centre and quick settings open the calendar beside them.
                 calendar.reset(new CalendarPanel());
                 CalendarPanel* days = calendar.get();
@@ -653,11 +668,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, &widgets, &island](const std::string& key) {
+                options->changed = [owner, media, openSearch, &widgets, &island, &toasts](const std::string& key) {
                     if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
+                        return;
+                    }
+                    if (key == "NativeNotifications") {
+                        NoticeBanners::muted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeNotifications"].Bool(false);
+                        if (toasts) toasts->Refresh();
                         return;
                     }
                     if (key == "NativeTaskView") {
@@ -744,6 +764,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             }
             switcher.reset();
             overview.reset();
+            toasts.reset();
             osd.reset();
             hud.reset();
             widgets.reset();
