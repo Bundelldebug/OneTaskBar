@@ -19,7 +19,7 @@ public:
 private:
     // Version: the C# UI version picker (UIVersionPicker), three segments writing UIVersion.
     // Stepper: the dock size (DockSizing, 60 to 140 % in steps of 5).
-    enum class Kind { Toggle, Choice, Note, Version, Stepper };
+    enum class Kind { Toggle, Choice, Note, Version, Stepper, Segment, Item };
     struct Row {
         Kind kind;
         const char* key;
@@ -28,7 +28,9 @@ private:
         const wchar_t* off;  // Choice: the labels for false and true
         const wchar_t* on;
         bool value = false;
-        int number = 85;  // Version
+        int number = 85;  // Version, Stepper, Segment (the chosen option)
+        std::vector<std::wstring> options;  // Segment
+        const wchar_t* item = nullptr;      // Item: the DockStatusItems key
     };
     struct Section {
         std::wstring name;

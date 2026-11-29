@@ -197,6 +197,23 @@ bool data::SetPreferenceNumber(const std::string& name, int value) {
     return Save(L"settings.json", settings);
 }
 
+bool data::SetStatusItem(const std::wstring& key, bool shown) {
+    if (key.empty() || !Writable()) return false;
+    Json settings;
+    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    std::vector<std::wstring> keys;
+    for (const auto& item : settings["DockStatusItems"].Items())
+        if (item.String() != key && keys.size() < 4) keys.push_back(item.String());
+    if (shown) {
+        if (keys.size() == 4) keys.erase(keys.begin());
+        keys.push_back(key);
+    }
+    Json list = Json::Array();
+    for (const auto& item : keys) list.Push(Json::Of(item));
+    settings.Set("DockStatusItems", list);
+    return Save(L"settings.json", settings);
+}
+
 bool data::SetHiddenApp(const std::wstring& key, bool hidden) {
     if (key.empty() || !Writable()) return false;
     Json settings;

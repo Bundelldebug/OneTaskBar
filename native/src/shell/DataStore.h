@@ -42,6 +42,8 @@ bool SetHiddenApp(const std::wstring& key, bool hidden);
 bool SetPreference(const std::string& name, bool value);
 // A numeric preference (UIVersion).
 bool SetPreferenceNumber(const std::string& name, int value);
+// DockStatusItems: adds or removes one status capsule shortcut; a fifth pushes the oldest out.
+bool SetStatusItem(const std::wstring& key, bool shown);
 
 // Folders of start-pins.json or apps-layout.json (`file`), as StartPinStore: CreateFolder puts an app into a new
 // "폴더" (its key, or empty); RenameFolder trims, drops control characters and keeps 48; ExtractFromFolder puts the app

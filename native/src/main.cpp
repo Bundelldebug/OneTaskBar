@@ -769,7 +769,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         StartKey::SetSwitcher(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeAltTab"].Bool(false));
                         return;
                     }
-                    if (key == "DesktopWidgets") {
+                    if (key == "SquircleIcons") {
+                        Icons::Clear();
+                        media->Reload();
+                        owner->ApplySettings();
+                        return;
+                    }
+                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation") {
             widgets.reset();
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
