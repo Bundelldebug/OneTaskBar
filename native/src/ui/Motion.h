@@ -6,6 +6,8 @@ namespace otb {
 
 // The UI version the motions follow (style::Reload).
 inline int motion_version = 95;
+// Motion.Enabled (style::Reload): while off, tweens arrive at once.
+inline bool motion_enabled = true;
 
 // The C# SwiftEase (One UI 9.5 sheets and cards): the biggest step first, a long soft arrival, no overshoot.
 inline double SwiftPosition(double progress) {
@@ -52,6 +54,10 @@ struct Tween {
         duration = seconds;
         elapsed = 0;
         damping = springDamping;
+        if (!motion_enabled) {
+            value = target;
+            duration = 0;
+        }
     }
     bool Moving() const { return elapsed < duration; }
     void Step(double seconds) {
@@ -99,6 +105,10 @@ struct DockPress {
         scale.Start(target, .23, .86);
     }
     void Pulse(float target) {
+        if (!motion_enabled) {
+            Settle(target);
+            return;
+        }
         bouncing = true;
         bounce = 0;
         bounceTarget = target;

@@ -16,7 +16,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Page transitions inside panels (settings pages, calendar month slide, toggle expansion, notification stack morph)
 - [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
 - [ ] Charging animation in the battery pill (`BatteryAnimation.cs`)
-- [ ] Light mode / 60 Hz limit / animations off options (`LightEffects`, `Limit60Hz`, `Animations`)
+- [~] Animations off (`Animations` and Windows animation effects; settings switch). Light mode and 60 Hz limit missing (`LightEffects`, `Limit60Hz`)
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge

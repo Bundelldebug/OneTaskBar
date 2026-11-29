@@ -316,7 +316,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         banner->elapsed += seconds;
         bool unfolding = banner->unfold != nullptr;
         double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
-        double t = std::min(1.0, banner->elapsed / length);
+        double t = style::Animations() ? std::min(1.0, banner->elapsed / length) : 1.0;
         if (unfolding) {
             double at = banner->to == 1 ? t * FluidUnfold::kTotal : FluidUnfold::kBack * (1 - t);
             banner->unfold->Frame(at);

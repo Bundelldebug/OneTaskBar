@@ -196,7 +196,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         return;
     }
     // PanelMorph (taking the other panel's outline over) is 9.5's.
-    if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95()) {
+    if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95() || !style::Animations()) {
         old.HideNow();
         Open();
         return;
@@ -261,7 +261,7 @@ void LauncherPanel::Open() {
             scale.value = .985f;
             shift.value = 7;
         } else {
-            appear = rising ? 1 : 0;
+            appear = rising || !style::Animations() ? 1 : 0;
         }
     }
     if (budded || (unfolds && !reopening)) {
@@ -291,6 +291,10 @@ void LauncherPanel::Open() {
 
 void LauncherPanel::Close() {
     if (!surface.Visible() || closing) return;
+    if (!style::Animations()) {
+        HideNow();
+        return;
+    }
     Leaving();
     closing = true;
     KillTimer(surface.Handle(), kReadTimer);
