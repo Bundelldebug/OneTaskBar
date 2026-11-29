@@ -36,6 +36,7 @@
 #include "island/Island.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
+#include "ui/Style.h"
 #include "ui/Text.h"
 
 using namespace otb;
@@ -229,6 +230,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         if (running) PostMessageW(running, WM_CLOSE, 0, 0);
         return 0;
     }
+    // The chosen UI version and Animations switch (read again before every panel opens).
+    style::Reload();
     if (arguments.find(L"--data-test") != std::wstring::npos) {
         // Pins, unpins, hides and shows a made-up app in a copy of the data (ONETASKBAR_DATA_FOLDER only), logging each
         // result; the C# files of the PC are never touched by this.

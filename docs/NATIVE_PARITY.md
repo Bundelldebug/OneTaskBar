@@ -7,7 +7,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## UI versions and motion
 - [ ] UI version choice (85 / 90 / 95 / 100) read by every surface and changeable in settings (`UIVersionPicker.cs`)
 - [~] UI 9.5 material (`Glass95.cs`, `PanelMaterial.cs`): panels, dock, cards. Light / dark / high contrast palettes missing
-- [ ] UI 9.0 material and motion (spring `SpringEase.Snappy`, no row reveal)
+- [~] UI 9.0 material and motion: classic glass, flat cards, sliders, no row reveal or panel morph. Not compared side by side with C#; GlassMenu rows and widgets still 9.5-shaped
 - [ ] UI 8.5: grouped quick settings, classic media player, classic sliders
 - [ ] Fluid UI 10 (`Fluid*.cs`): glow, rim, panels unfolding from the dock part, notification from the bar, island
 - [ ] Liquid glass and still refraction options (`LiquidGlass.cs`, `RefractionGlass.cs`, `GlassLens.cs`)

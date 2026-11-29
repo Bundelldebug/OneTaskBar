@@ -104,7 +104,9 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
 }
 
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
-    if (!old.surface.Visible() || style == Style::Launcher) {
+    style::Reload();
+    // PanelMorph (taking the other panel's outline over) is 9.5's.
+    if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95()) {
         old.HideNow();
         Open();
         return;

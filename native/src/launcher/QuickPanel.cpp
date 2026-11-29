@@ -24,6 +24,7 @@
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/PillSlider.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -41,8 +42,9 @@ constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), ControlWhite / OnLight (an on one).
-D2D1_COLOR_F FlatCard() { return Argb(0x3A, 0x1C, 0x2B, 0x3B); }
-D2D1_COLOR_F FlatInactive() { return Argb(0x47, 0x18, 0x26, 0x34); }
+// Before 9.5: QuickPanel.Card and Inactive.
+D2D1_COLOR_F FlatCard() { return style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
+D2D1_COLOR_F FlatInactive() { return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0); }
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 

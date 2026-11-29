@@ -9,6 +9,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -128,8 +129,9 @@ void Show(int index, int x, int top, POINT anchor, bool flipLeftFrom, int leftEd
     top = std::clamp<int>(top, info.rcMonitor.top, std::max<int>(info.rcMonitor.top, info.rcMonitor.bottom - ph));
     level.surface->Place(x, top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, level.width, level.height);
-    level.surface->SetGlassShape(shape, kRadius);
-    level.surface->DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
+    float radius = style::Glass95() ? kRadius : 18;  // MenuTheme
+    level.surface->SetGlassShape(shape, radius);
+    level.surface->DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, radius); });
     level.surface->SetPlateOpacity(1);
     level.surface->SetBackdropOpacity(1);
     level.surface->SetContentMotion(1, 1, .5f, 0, 0);

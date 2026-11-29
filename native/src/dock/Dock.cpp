@@ -64,7 +64,7 @@ std::wstring Lower(std::wstring text) {
 }
 
 // Glass background shared by the three pieces (capsule corners).
-void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::GlassPlate(context, box, kRadius); }
+void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::GlassPlate(context, box, kRadius, false); }
 
 int Battery(bool& connected) {
     SYSTEM_POWER_STATUS power{};

@@ -96,7 +96,8 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
-    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
+    // ONETASKBAR_PROBE_STYLE: the whole probe on a data copy (to see another UI version).
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && !GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STYLE", nullptr, 0)) {
         auto pins = LoadStartTiles();
         if (pins.size() > 2 && !pins[1].Folder() && !pins[2].Folder()) data::CombineInFolder(L"start-pins.json", pins[2].key, pins[1].key);
         ProbeFolders(start, folder + L"\\native-panel-start");
