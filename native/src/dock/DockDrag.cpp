@@ -24,7 +24,10 @@ bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c
 
 bool Dock::DragStart(int x, int y) {
     if (pressed < 0 || pressed >= int(items.size()) || !data::Writable()) return false;
-    if (std::abs(x - dragOrigin.x) < GetSystemMetrics(SM_CXDRAG) && std::abs(y - dragOrigin.y) < GetSystemMetrics(SM_CYDRAG)) return false;
+    // SystemParameters.MinimumHorizontalDragDistance (DIPs) times the dock size, here in pixels: a click that moves a little
+    // stays a click.
+    float reach = apps.Scale();
+    if (std::abs(x - dragOrigin.x) < GetSystemMetrics(SM_CXDRAG) * reach && std::abs(y - dragOrigin.y) < GetSystemMetrics(SM_CYDRAG) * reach) return false;
     dragKey = items[pressed].pin.key;
     presses.erase(PressKey(pressed));
     pressed = hover = -1;
