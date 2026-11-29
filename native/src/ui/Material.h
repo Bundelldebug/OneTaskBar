@@ -9,8 +9,9 @@ namespace material {
 
 // PanelMaterial.Surface(dark, modern): rgb(18,23,32) at 30 % over the live blur, with GlassLens's .85 DIP rim
 // (white 150 -> pale 53 -> clear -> shade 30, resting light (.32, .12)). The dock pieces and the launcher panels both
-// use it. `radius` is clamped to half the shorter side.
-void GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge = true);
+// use it. `radius` is clamped to half the shorter side. `level` is the Fluid UI's readability step (readability::Level):
+// from 1 the glow gives way to the darker flat tint of LiquidGlass.Tint.
+void GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge = true, int level = 0);
 
 // Glass95.Card (Film): a card face lit at the top and shaded below, with the Glass95 rim (Edge(dark, lit = false)) at
 // .65 DIP. Used for the C# Paint.Button cards with text (the "모든 앱  ›" pills).

@@ -98,6 +98,8 @@ private:
         int id;
     };
     void Place();
+    // The Fluid UI's readability step for the panel at its place; true when it changed.
+    bool Read(bool fresh);
     void DrawGlass(const D2D1_RECT_F& shape);
     void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
     void FadeAway();
@@ -124,6 +126,9 @@ private:
     bool replacePending = false, replacing = false;
     RECT replaceScreen{};
     double fade = -1;
+    int legibility = 0;      // readability::Level while the Fluid UI is chosen
+    double brightness = -1;  // what it was read from
+    RECT panelScreen{};      // the panel in screen pixels
     HHOOK outside = nullptr;
     std::function<bool(POINT)> ownedArea;
 };

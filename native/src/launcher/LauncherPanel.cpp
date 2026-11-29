@@ -3,17 +3,20 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "ui/GlassMenu.h"
 #include "ui/Material.h"
+#include "ui/Readability.h"
 #include "ui/Style.h"
 
 namespace otb {
 
 namespace {
 constexpr UINT kCloseMessage = WM_APP + 52;
+constexpr UINT_PTR kReadTimer = 91;
 constexpr double kAppearSeconds = .23, kLeaveSeconds = .145, kReplaceSeconds = .32;
 LauncherPanel* hooked = nullptr;
 
@@ -81,7 +84,28 @@ void LauncherPanel::Place() {
     frameHeight = tall;
     surface.Place(info.rcMonitor.left + int(at.x * s + .5f), info.rcMonitor.top + int(windowTop * s + .5f), int(width * s + .5f), int(tall * s + .5f));
     surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
+    panelScreen.left = info.rcMonitor.left + int(at.x * s + .5f);
+    panelScreen.top = info.rcMonitor.top + int(at.y * s + .5f);
+    panelScreen.right = panelScreen.left + int(width * s + .5f);
+    panelScreen.bottom = panelScreen.top + int(height * s + .5f);
+    // Read before the panel shows: only the screen outside it is looked at.
+    if (!surface.Visible()) Read(true);
     DrawGlass(D2D1::RectF(0, 0, width, height));
+}
+
+bool LauncherPanel::Read(bool fresh) {
+    if (fresh) brightness = -1;
+    int level = 0;
+    if (style::Fluid()) {
+        double now = readability::Around(panelScreen, surface.Scale());
+        // Small changes are ignored (LiquidReadability.Hysteresis).
+        if (now < 0 || (brightness >= 0 && std::abs(now - brightness) < .045)) return false;
+        brightness = now;
+        level = readability::Level(now);
+    }
+    bool changed = level != legibility;
+    legibility = level;
+    return changed;
 }
 
 void LauncherPanel::Replace() {
@@ -94,7 +118,7 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
     // Panel DIPs; the window may have room above the panel (originY).
     D2D1_RECT_F shape = D2D1::RectF(panel.left, panel.top + originY, panel.right, panel.bottom + originY);
     surface.SetGlassShape(shape, radius);
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, radius); });
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, radius, true, legibility); });
 }
 
 void LauncherPanel::Motion(float opacity, float scale, float originX, float originYFraction, float shift) {
@@ -127,6 +151,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
 void LauncherPanel::FadeAway() {
     // The replaced panel: its glass goes at once (the new panel's takes its place); its content fades over 160 ms.
     if (!surface.Visible()) return;
+    KillTimer(surface.Handle(), kReadTimer);
     closing = false;
     leave = -1;
     appear = 1;
@@ -174,6 +199,7 @@ void LauncherPanel::Open() {
     StepMotion(0);
     surface.Show();
     SetForegroundWindow(surface.Handle());
+    if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     Log("panel", "open " + std::to_string(GetTickCount64() - began) + " ms");
     hooked = this;
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &LauncherPanel::OutsideHook, GetModuleHandleW(nullptr), 0);
@@ -184,6 +210,7 @@ void LauncherPanel::Close() {
     if (!surface.Visible() || closing) return;
     Leaving();
     closing = true;
+    KillTimer(surface.Handle(), kReadTimer);
     if (style == Style::Launcher) {
         // LauncherMotion.Run(closing): 160 ms to 0 opacity, .99 and 7 DIP lower.
         opacity.Start(0, .16, 1);
@@ -208,6 +235,7 @@ void LauncherPanel::Close() {
 void LauncherPanel::HideNow() {
     if (!surface.Visible()) return;
     if (!closing) Leaving();
+    KillTimer(surface.Handle(), kReadTimer);
     FrameClock::Instance().Stop(this);
     fade = -1;
     replacing = false;
@@ -374,6 +402,11 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Pointer(message, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY))
         return true;
     switch (message) {
+    case WM_TIMER:
+        if (w != kReadTimer) return false;
+        // The backdrop may have changed under an open Fluid panel.
+        if (!closing && fade < 0 && appear >= 1 && Read(false)) DrawGlass(D2D1::RectF(0, 0, width, height));
+        return true;
     case WM_MOUSEMOVE: {
         if (closing) return true;
         if (!tracking) {

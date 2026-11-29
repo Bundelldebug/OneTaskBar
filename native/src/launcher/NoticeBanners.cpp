@@ -12,6 +12,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/Readability.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -201,7 +202,8 @@ void NoticeBanners::Paint(Banner* banner) {
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     surface.SetGlassShape(shape, kRadius);
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
+    int legibility = readability::At(surface.Handle(), surface.Scale());
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
     surface.Draw([&](ID2D1DeviceContext* context) {

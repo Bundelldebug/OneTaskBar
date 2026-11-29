@@ -9,6 +9,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/Readability.h"
 
 namespace otb {
 
@@ -130,7 +131,8 @@ void WindowPreviews::Rebuild() {
     surface.Place(x, y, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, kHeight);
     surface.SetGlassShape(shape, kRadius);
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
+    int legibility = readability::At(surface.Handle(), surface.Scale());
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     surface.SetContentMotion(1, 1, .5f, 1, 0);

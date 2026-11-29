@@ -44,7 +44,11 @@ D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), ControlWhite / OnLight (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
 D2D1_COLOR_F FlatCard() { return style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
-D2D1_COLOR_F FlatInactive() { return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0); }
+D2D1_COLOR_F FlatInactive() {
+    // The Fluid UI keeps Glass95.Toggle (#28FFFFFF).
+    if (style::Fluid()) return Argb(0x28, 255, 255, 255);
+    return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0);
+}
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 
@@ -272,7 +276,8 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         float h = rect.bottom - rect.top, corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
         Com<ID2D1SolidColorBrush> card;
         context->CreateSolidColorBrush(FlatCard(), card.Put());
-        context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
+        if (style::Fluid()) material::Card(context, rect, corner);  // glass tiles, not flat ones
+        else context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
         if (slot.key == L"toggles") DrawToggles(context, rect);
         else if (slot.key == L"media") DrawMedia(context, rect);
         else DrawTile(context, slot, int(i), rect);

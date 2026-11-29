@@ -2,6 +2,7 @@
 
 #include "core/Json.h"
 #include "shell/Pins.h"
+#include "ui/Fluid.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -17,6 +18,7 @@ void style::Reload() {
     version = int(settings["UIVersion"].Number(85));
     animations = settings["Animations"].Bool(true);
     motion_version = version;
+    if (version >= 100) fluid::Reload(settings);
 }
 
 int style::Version() { return version; }
