@@ -78,7 +78,7 @@ void Dock::Reveal() {
 
 bool Dock::InUse() {
     // C# InUse: a press, a drag, a menu, the previews, an open panel, or the pointer within 12 of the dock.
-    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible()) return true;
+    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible())) return true;
     if (panelsOpen && panelsOpen()) return true;
     if (away) return false;
     RECT left, right;
@@ -109,6 +109,7 @@ void Dock::Present(bool show) {
         if (shownChanged) shownChanged(true);
     } else {
         previews.Close();
+        if (overflow) overflow->Close();
         HideTip();
         KillTimer(apps.Handle(), kAutoHideTimer);
         if (shownChanged) shownChanged(false);

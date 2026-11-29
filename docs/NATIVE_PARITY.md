@@ -23,7 +23,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Size (`DockScalePercent`) done, Now Bar and panels follow it; left / top / right edges, monitor choice, secondary monitors missing; no settings slider yet
 - [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
-- [ ] Overflow when full, drop an app to split or pop up
+- [~] Overflow when full ("more" panel; seen on a probe with eight places, not pressed; no drag out of the panel, none in the Dex bar); drop an app to split or pop up missing
 - [ ] Notification-count dot parity
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)

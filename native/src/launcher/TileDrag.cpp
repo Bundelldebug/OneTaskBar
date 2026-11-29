@@ -173,6 +173,8 @@ void TileDrag::Start(float x, float y) {
 }
 
 void TileDrag::Follow() {
+    // The probe drags without a ghost; a real pointer over the panel then still reports moves.
+    if (!ghost) return;
     POINT at;
     GetCursorPos(&at);
     int width = ghost->PixelWidth(), height = ghost->PixelHeight();

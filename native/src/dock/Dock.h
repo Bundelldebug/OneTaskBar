@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "dock/DockOverflow.h"
 #include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
@@ -21,8 +22,8 @@ class AudioWatcher;
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
 constexpr float kAppPitch = 46, kAppGroupGap = 12;
 // What is under the pointer on the apps window besides the apps (indexes).
-constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexAppsSlot = -5, kDexShowSlot = -6;
-constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5;
+constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexAppsSlot = -5, kDexShowSlot = -6, kMoreSlot = -7;
+constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
 enum class DockPart { None, Start, Search, Quick, Clock };
@@ -50,6 +51,8 @@ public:
     // --panel-probe on a data copy: shows the row as while dragging app `from` onto app `to` (no input, nothing saved);
     // negative ends it.
     void ProbeDrag(int from, int to);
+    // --panel-probe: keeps at most `capacity` places and opens the overflow panel; 0 restores the row.
+    void ProbeOverflow(size_t capacity);
     void Refresh();
     // The dock pins were changed (a menu): read them again.
     void ReloadPins();
@@ -157,6 +160,16 @@ private:
     void AnimateStart();
     void AnimateStatus();
     void Click(int index);
+    void ClickItem(Item item);
+    // The apps that do not fit (DockOverflow): `all` is the whole row, `items` what the dock shows of it.
+    std::vector<Item> all, hidden;
+    std::unique_ptr<DockOverflowPanel> overflow;
+    size_t forcedCapacity = 0;
+    float moreX = 0;
+    void SplitOverflow(float statusX);
+    std::vector<DockOverflowPanel::Entry> OverflowEntries() const;
+    void ToggleOverflow();
+    RECT MoreKey() const;
     // Reordering by dragging (dock/DockDrag.cpp).
     struct DockDrop {
         bool inside = false, after = false, pinned = true;
@@ -176,7 +189,7 @@ private:
     std::map<std::wstring, Tween> slides;
     std::unique_ptr<Surface> ghost;
     // WindowPicker.Menu: the right-click menu of an app.
-    void AppMenu(int index);
+    void AppMenu(Item item);
     void ScheduleClock();
     void Reserve(int heightPixels);
 

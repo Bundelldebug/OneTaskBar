@@ -170,6 +170,11 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
             Pump(500);
             SaveScreen(folder + L"\\native-panel-start-dock-drag.png");
             dock->ProbeDrag(-1, -1);
+            // Eight places only: the rest move to the "more" panel.
+            dock->ProbeOverflow(8);
+            Pump(700);
+            SaveScreen(folder + L"\\native-panel-dock-overflow.png");
+            dock->ProbeOverflow(0);
         }
         return;
     }

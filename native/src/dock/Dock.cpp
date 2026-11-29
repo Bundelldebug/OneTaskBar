@@ -232,7 +232,8 @@ void Dock::Refresh() {
     for (const auto* item : newcomers) runtimeOrder.push_back(Lower(item->pin.key));
     auto slot = [&](const Item& item) { return std::find(runtimeOrder.begin(), runtimeOrder.end(), Lower(item.pin.key)) - runtimeOrder.begin(); };
     std::stable_sort(middle, next.end(), [&](const Item& a, const Item& b) { return slot(a) < slot(b); });
-    items = std::move(next);
+    all = std::move(next);
+    items = all;
     // The row as it now stands, logged when it changes (probes find items by name from it).
     std::string order;
     for (const auto& item : items) order += Narrow(item.pin.name) + (item.windows.empty() ? "" : "*") + "|";
@@ -263,7 +264,6 @@ void Dock::Layout() {
         return;
     }
     if (presence >= 1 && !concealedFull && !concealedTray && apps.Visible()) ShowSides();
-    appsWidth = appFirst + kItem * float(items.size()) + kTrailing;
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
     // DockLayout.StatusSize and the columns from the right.
     bool connected = false;
@@ -274,6 +274,8 @@ void Dock::Layout() {
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
     float statusX = screenWidth - statusWidth - 12;
+    SplitOverflow(statusX);
+    appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
     float x = std::max(66.f, std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
@@ -474,6 +476,7 @@ std::wstring Dock::PressKey(int index) const {
     if (index == kDexStartSlot) return L"#start";
     if (index == kDexAppsSlot) return L"#apps";
     if (index == kDexShowSlot) return L"#show";
+    if (index == kMoreSlot) return L"#more";
     if (index < 0 || index >= int(items.size())) return {};
     return Lower(items[index].pin.key);
 }
@@ -588,6 +591,14 @@ void Dock::DrawApps() {
             }
         }
         context->SetTransform(unshifted);
+        // The "more" key: three dots (Glyph "more" 23), grown and faded as the app buttons.
+        if (!dex && !hidden.empty()) {
+            const DockPress* more = PressOf(kMoreSlot);
+            float size = 23 / 24.f * (more ? more->cell.scale.value * more->Scale() : 1.f);
+            brush->SetColor(Ink(more ? more->cell.opacity.value : 1.f));
+            for (int dot = -1; dot <= 1; ++dot)
+                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
+        }
     });
 }
 
@@ -788,6 +799,7 @@ int Dock::HitItem(int x) const {
         float left = ItemX(i);
         if (dip >= left && dip < left + pitch) return int(i);
     }
+    if (!style::dexStyle && !hidden.empty() && dip >= moreX && dip < moreX + kItem) return kMoreSlot;
     return -1;
 }
 
@@ -809,6 +821,7 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     if (was == now) return;
     if (now) {
         previews.Close();
+        if (overflow) overflow->Close();
         HideTip();
         start.Hide();
         apps.Hide();
@@ -927,11 +940,10 @@ std::wstring ProgramName(const std::wstring& path) {
 }
 }  // namespace
 
-void Dock::AppMenu(int index) {
+void Dock::AppMenu(Item item) {
     // WindowPicker.Menu (dock: no window list, no administrator entry): open anew, the Start and dock pins, Task
     // Manager, and "창 닫기" while it has windows. The pins change the C# data files, so they are available only while
     // the C# app is not running (shell/DataStore).
-    Item item = items[index];
     data::AppRef ref{item.pin.key, item.pin.name, item.pin.appId, item.pin.target, item.pin.executable};
     if (!item.pinned) {
         // A running app's item carries its window title: the stored name is the app's (the catalog's, else the
@@ -994,8 +1006,15 @@ void Dock::Click(int index) {
         SendWinKey('S');
         return;
     }
+    if (index == kMoreSlot) {
+        ToggleOverflow();
+        return;
+    }
     if (index < 0 || index >= int(items.size())) return;
-    const auto& item = items[index];
+    ClickItem(items[index]);
+}
+
+void Dock::ClickItem(Item item) {
     if (item.windows.empty()) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.
         ULONGLONG now = GetTickCount64();
@@ -1043,6 +1062,11 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             CheckAutoHide();
             return true;
         }
+        if (w == kMoreTimer) {
+            KillTimer(apps.Handle(), kMoreTimer);
+            if (hover == kMoreSlot && !(overflow && overflow->Visible())) ToggleOverflow();
+            return true;
+        }
         if (w == kTipTimer) {
             KillTimer(apps.Handle(), kTipTimer);
             ShowTip();
@@ -1073,6 +1097,11 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (next != hover) {
             // Motion.Dock: MouseLeave settles to 1, MouseEnter to 1.08; a held press keeps its own state.
             if (hover != -1) presses[PressKey(hover)].Leave();
+            // Resting on "more" opens the overflow after 220 ms; leaving it lets the panel close.
+            if (next == kMoreSlot && !(overflow && overflow->Visible())) SetTimer(apps.Handle(), kMoreTimer, 220, nullptr);
+            else KillTimer(apps.Handle(), kMoreTimer);
+            if (overflow && next == kMoreSlot) overflow->KeepOpen();
+            else if (overflow) overflow->ScheduleClose();
             hover = next;
             if (hover != -1 && hoverGrow) presses[PressKey(hover)].Enter();
             AnimateApps();
@@ -1089,6 +1118,8 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         previews.Leave();
         KillTimer(apps.Handle(), kTipTimer);
+        KillTimer(apps.Handle(), kMoreTimer);
+        if (overflow) overflow->ScheduleClose();
         HideTip();
         return true;
     case WM_LBUTTONDOWN:
@@ -1128,12 +1159,15 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         KillTimer(apps.Handle(), kTipTimer);
         HideTip();
         int at = HitItem(GET_X_LPARAM(l));
-        if (at >= 0 && at < int(items.size())) AppMenu(at);
+        if (at >= 0 && at < int(items.size())) AppMenu(items[at]);
         result = 0;
         return true;
     }
     case kAppbarMessage:
-        if (w == ABN_POSCHANGED) Layout();
+        if (w == ABN_POSCHANGED) {
+            Layout();
+            DrawApps();
+        }
         if (w == ABN_FULLSCREENAPP) {
             Conceal(l != 0, concealedTray);
             if (fullscreenChanged) fullscreenChanged(l != 0);
@@ -1141,6 +1175,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case WM_DISPLAYCHANGE:
         Layout();
+        DrawApps();
         return false;
     case WM_CLOSE:
         PostQuitMessage(0);
