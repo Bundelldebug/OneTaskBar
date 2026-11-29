@@ -20,5 +20,5 @@ target_compile_definitions(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:UN
 target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8>)
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)
-target_link_libraries(OneTaskBarNative PRIVATE version comctl32 winhttp cfgmgr32 bthprops secur32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof
+target_link_libraries(OneTaskBarNative PRIVATE ole32 version comctl32 winhttp cfgmgr32 bthprops secur32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof
   runtimeobject coremessaging wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid)

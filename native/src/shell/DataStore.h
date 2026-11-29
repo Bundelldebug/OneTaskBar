@@ -34,6 +34,17 @@ bool HiddenApp(const std::wstring& key);
 std::vector<std::wstring> HiddenApps();
 bool SetHiddenApp(const std::wstring& key, bool hidden);
 
+// Folders of start-pins.json or apps-layout.json (`file`), as StartPinStore: CreateFolder puts an app into a new
+// "폴더" (its key, or empty); RenameFolder trims, drops control characters and keeps 48; ExtractFromFolder puts the app
+// right after its folder (an emptied folder goes); DissolveFolder puts the apps in its place; CombineInFolder adds an
+// app to a folder or makes a new "폴더" of two apps.
+std::wstring FolderName(const std::wstring& value);
+std::wstring CreateFolder(const std::wstring& file, const std::wstring& appKey);
+bool RenameFolder(const std::wstring& file, const std::wstring& folder, const std::wstring& name);
+bool ExtractFromFolder(const std::wstring& file, const std::wstring& key);
+bool DissolveFolder(const std::wstring& file, const std::wstring& key);
+bool CombineInFolder(const std::wstring& file, const std::wstring& source, const std::wstring& target);
+
 }  // namespace data
 
 }  // namespace otb

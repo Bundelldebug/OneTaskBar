@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/PhoneCompanion.h"
@@ -30,6 +31,7 @@ private:
         kAllApps = 2,
         kFolderBack = 3,
         kRecentMore = 4,
+        kFolderName = 5,
         kUser = 10,
         kTools = 11,  // 11..14: documents, phone, settings, power
         kPhoneReload = 20,
@@ -44,10 +46,10 @@ private:
     D2D1_SIZE_F Preferred() override;
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
-    // StartWindow.PinMenu (apps): the app menu; an unpinned app leaves the grid at once.
+    // StartWindow.PinMenu: the app menu and the folder entries (launcher/FolderMenu).
     void Context(int id) override;
     bool Enabled(int id) const override;
-    bool Plain(int id) const override { return id == kSearch; }
+    bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
     bool Back() override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
@@ -71,6 +73,10 @@ private:
     std::function<void()> allApps;
     std::function<void(const std::wstring&)> search;
     LauncherField searchField;
+    FolderName folderName;
+    D2D1_RECT_F nameBox{};
+    // The pins read again after a change; the open folder stays while it still exists.
+    void ReloadTiles();
 };
 
 // StartWindow.FolderIcon: a #32FFFFFF square (radius 11 at 40, scaled) with four apps in a 2x2 grid; category folders

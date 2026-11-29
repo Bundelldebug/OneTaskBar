@@ -235,7 +235,7 @@ void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float 
     D2D1_MATRIX_3X2_F transform;
     context->GetTransform(&transform);
     drawScale = transform._11 > 0 ? transform._11 : 1;
-    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading);
+    auto* format = Text::Message(size, weight, Align::Leading);
     if (!format) return;
     std::wstring shown = Shown();
     if (masked) shown.assign(shown.size(), wchar_t(0x25CF));  // PasswordBox bullets

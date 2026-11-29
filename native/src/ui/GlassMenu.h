@@ -17,6 +17,8 @@ struct GlassMenuItem {
     std::wstring text;
     const char* glyph = nullptr;  // ui/Glyphs kind
     bool enabled = true;
+    // A submenu (WPF MenuItem.Items): it opens beside the row on hover (after the system menu delay) or on a press.
+    std::vector<GlassMenuItem> children;
 };
 
 namespace glass_menu {

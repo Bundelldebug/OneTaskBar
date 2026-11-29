@@ -22,6 +22,8 @@ public:
     std::function<void()> redraw;
     // Shows bullets instead of the text and refuses to copy it (the C# PasswordBox).
     bool masked = false;
+    // The font weight (the Start folder name is semibold).
+    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
 
     bool Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result);
     // Draws the text (or the placeholder when empty) in `box`, with the caret when focused. `origin` is where `box`
@@ -36,6 +38,12 @@ public:
     std::wstring Shown() const;
     void SetText(const std::wstring& value);
     void Clear() { SetText(L""); }
+    // Selects all the text (a WPF TextBox SelectAll).
+    void SelectAll() {
+        anchor = 0;
+        caret = text.size();
+        if (redraw) redraw();
+    }
     // For the blink timer: true while the caret is in its visible half.
     bool CaretOn() const;
     static UINT BlinkMilliseconds();

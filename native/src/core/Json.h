@@ -36,6 +36,10 @@ public:
     void Remove(const std::string& key);
     void Push(Json value);
     std::vector<Json>& MutableItems() { return items; }
+    Json& MutableMember(const std::string& key) {
+        if (kind != Kind::Object) *this = Object();
+        return members[key];
+    }
     // Compact JSON, UTF-8; numbers keep full precision so values round-trip.
     std::string Serialize() const;
 

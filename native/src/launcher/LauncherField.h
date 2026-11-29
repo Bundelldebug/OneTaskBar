@@ -22,6 +22,8 @@ public:
     // Keyboard, IME and the blink timer.
     bool Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Focus(HWND window) { field.Focus(window, true); }
+    void Unfocus(HWND window) { field.Focus(window, false); }
+    bool Focused() const { return field.Focused(); }
 
 private:
     TextField field;
