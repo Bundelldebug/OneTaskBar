@@ -1,0 +1,317 @@
+#include "settings/SettingsWindow.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+
+#include "core/Log.h"
+#include "shell/DataStore.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+
+namespace otb {
+
+using draw::Label;
+using draw::TextHeight;
+
+namespace {
+
+// DIPs, from the C# WelcomeWindow (1000 x 740, margin 28 24 28 20) and SettingsPages.
+constexpr float kLeft = 28, kTop = 24, kRight = 28, kBottom = 20, kHeader = 80, kList = 300, kGutter = 22;
+constexpr float kEntry = 60, kCardRadius = 30, kPad = 4, kCardGap = 14;
+constexpr int kCloseSpot = 1, kExitSpot = 2, kEntrySpot = 100, kRowSpot = 200, kOnSpot = 300;
+
+D2D1_COLOR_F Rgb(UINT32 value, float alpha = 1) { return D2D1::ColorF(value, alpha); }
+const D2D1_COLOR_F kSurface = Rgb(0xF3F3F6), kCard = Rgb(0xFFFFFF), kStroke = Rgb(0xE2E2E6), kText = Rgb(0x161619), kMuted = Rgb(0x5A5A64),
+                   kAccent = Rgb(0x3478FD), kAccentLight = Rgb(0xE9EDF5);
+
+void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
+}
+
+}  // namespace
+
+SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
+    // An ordinary window, unlike the panels: it takes the keyboard and others may cover it.
+    LONG_PTR style = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
+    SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
+    surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+
+    auto toggle = [](const char* key, const wchar_t* title, const wchar_t* description, bool fallback) {
+        return Row{Kind::Toggle, key, title, description, fallback, nullptr, nullptr};
+    };
+    auto note = [](const wchar_t* title, const wchar_t* description) { return Row{Kind::Note, nullptr, title, description, false, nullptr, nullptr}; };
+    // Names, order, icons and colours as the C# window.
+    sections = {
+        {L"다이나믹 아일랜드와 상단바", "message", 0x3478FD,
+         {toggle("DynamicIsland", L"다이나믹 아일랜드", L"충전·음량을 화면 위쪽에 표시합니다", false)}},
+        {L"화면", "brightness", 0xEF741D,
+         {toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),
+          toggle("RunningDots", L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", true),
+          toggle("Seconds", L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", true)}},
+        {L"패널 선택", "message", 0x7868CF,
+         {toggle("NotificationBadge", L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", true)}},
+        {L"바탕화면 위젯", "apps", 0x55AF39,
+         {toggle("DesktopWidgets", L"바탕화면 위젯", L"바탕화면에 배치한 위젯을 표시합니다", false)}},
+        {L"미디어 플레이어", "play", 0x6D63B9,
+         {toggle("ShowNowBar", L"작업표시줄 미디어 캡슐 표시", L"작업표시줄 옆에 재생 중인 미디어를 표시합니다", true),
+          Row{Kind::Choice, "NowBarLargeCover", L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", false, L"기본",
+              L"큰 커버"}}},
+        {L"소프트웨어 정보", "settings", 0xDA9B20,
+         {note(L"One TaskBar 네이티브 (C++)", L"여기에 없는 설정은 아직 네이티브 버전으로 옮기지 않았습니다. 저장한 값은 C# 앱과 같은 설정 파일을 씁니다."),
+          note(L"C# 앱으로 돌아가기", L"저장소의 native\\tools\\Switch-ToCSharp.ps1 을 실행합니다.")}},
+    };
+}
+
+void SettingsWindow::Load() {
+    Json settings;
+    data::Load(L"settings.json", settings);
+    for (auto& section : sections)
+        for (auto& row : section.rows)
+            if (row.key) row.value = settings[row.key].Bool(row.fallback);
+}
+
+void SettingsWindow::Open() {
+    status.clear();
+    Load();
+    if (!surface.Visible()) {
+        Place();
+        surface.Show();
+    }
+    SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetForegroundWindow(surface.Handle());
+    Render();
+}
+
+void SettingsWindow::Place() {
+    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float s = surface.Scale();
+    width = std::min(1000.f, (info.rcWork.right - info.rcWork.left) / s);
+    height = std::min(740.f, (info.rcWork.bottom - info.rcWork.top) / s);
+    int w = int(width * s + .5f), h = int(height * s + .5f);
+    surface.Place(info.rcWork.left + (info.rcWork.right - info.rcWork.left - w) / 2, info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - h) / 2, w, h);
+    // Surface places panels above everything; this one is an ordinary window.
+    SetWindowPos(surface.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    surface.SetInputArea(D2D1::RectF(0, 0, width, height));
+}
+
+void SettingsWindow::Render() {
+    surface.Draw([this](ID2D1DeviceContext* context) {
+        spots.clear();
+        Fill(context, D2D1::RectF(0, 0, width, height), 28, kSurface);
+        Label(context, L"설정", 32, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(kLeft + 7, kTop, 400, kTop + 68), kText, false);
+        D2D1_RECT_F close = D2D1::RectF(width - kRight - 36, kTop + 16, width - kRight, kTop + 52);
+        if (hover == kCloseSpot) Fill(context, close, 18, kAccentLight);
+        glyphs::Draw(context, "close", kText, D2D1::Point2F((close.left + close.right) / 2, (close.top + close.bottom) / 2), 19);
+        spots.push_back({close, kCloseSpot});
+
+        // The category cards, three to a card, and "One TaskBar 종료" below.
+        float y = kTop + kHeader;
+        for (size_t start = 0; start < sections.size(); start += 3) {
+            size_t end = std::min(sections.size(), start + 3);
+            float tall = float(end - start) * kEntry + 2 * kPad;
+            Fill(context, D2D1::RectF(kLeft, y, kLeft + kList, y + tall), kCardRadius, kCard);
+            float row = y + kPad;
+            for (size_t i = start; i < end; ++i, row += kEntry) {
+                const auto& section = sections[i];
+                D2D1_RECT_F entry = D2D1::RectF(kLeft + kPad, row, kLeft + kList - kPad, row + kEntry);
+                if (int(i) == page || hover == kEntrySpot + int(i))
+                    Fill(context, D2D1::RectF(entry.left + 3, entry.top + 2, entry.right - 3, entry.bottom - 2), 22, kAccentLight);
+                float cx = entry.left + 12 + 19, cy = row + kEntry / 2;
+                Fill(context, D2D1::RectF(cx - 19, cy - 19, cx + 19, cy + 19), 19, Rgb(section.color));
+                glyphs::Draw(context, section.icon, Rgb(0xFFFFFF), D2D1::Point2F(cx, cy), 21);
+                Label(context, section.name, 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(entry.left + 60, row, entry.right - 6, row + kEntry), kText, false);
+                spots.push_back({entry, kEntrySpot + int(i)});
+            }
+            y += tall + kCardGap;
+        }
+        D2D1_RECT_F exit = D2D1::RectF(kLeft, y, kLeft + kList, y + 74 + 2 * kPad);
+        Fill(context, exit, kCardRadius, hover == kExitSpot ? kAccentLight : kCard);
+        D2D1_COLOR_F red = Rgb(0xC52E40);
+        glyphs::Draw(context, "power", red, D2D1::Point2F(exit.left + 31, (exit.top + exit.bottom) / 2), 23);
+        Label(context, L"One TaskBar 종료", 17, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(exit.left + 65, exit.top + 16, exit.right - 12, exit.top + 40), red, false);
+        Label(context, L"Windows 작업표시줄을 복원합니다", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(exit.left + 65, exit.top + 44, exit.right - 12, exit.top + 62), kMuted, false);
+        spots.push_back({exit, kExitSpot});
+
+        Page(context, D2D1::RectF(kLeft + kList + kGutter, kTop + kHeader, width - kRight, height - kBottom));
+    });
+}
+
+void SettingsWindow::Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area) {
+    const Section& section = sections[size_t(page)];
+    context->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float y = area.top - scroll, right = area.right - 9;
+    Label(context, section.name, 28, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(area.left + 8, y, right, y + 40), kText, false);
+    y += 54;
+    // Each row: title 15 semibold over the description 13, the control at the right (58 for a toggle, 218 for a choice).
+    auto controlWidth = [](Kind kind) { return kind == Kind::Toggle ? 58.f + 18 : kind == Kind::Choice ? 218.f + 18 : 0.f; };
+    std::vector<float> described, heights;
+    float total = 2 * kPad;
+    for (const auto& row : section.rows) {
+        float words = right - area.left - 2 * (kPad + 15) - controlWidth(row.kind);
+        float text = TextHeight(row.description, 13, DWRITE_FONT_WEIGHT_NORMAL, words, 200);
+        float tall = std::max(54.f, 25 + text) + 26;
+        described.push_back(text);
+        heights.push_back(tall);
+        total += tall;
+    }
+    Fill(context, D2D1::RectF(area.left, y, right, y + total), kCardRadius, kCard);
+    float top = y + kPad;
+    for (size_t i = 0; i < section.rows.size(); ++i) {
+        const Row& row = section.rows[i];
+        float tall = heights[i], left = area.left + kPad + 15, end = right - kPad - 15;
+        if (i) Fill(context, D2D1::RectF(area.left + 20, top - .3f, right - 20, top + .3f), 0, kStroke);
+        float textRight = end - controlWidth(row.kind);
+        float textTop = top + (tall - 25 - described[i]) / 2;
+        Label(context, row.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, textTop, textRight, textTop + 20), kText,
+              false);
+        Label(context, row.description, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(left, textTop + 25, textRight, textTop + 27 + described[i]), kMuted, true, true);
+        float middle = top + tall / 2;
+        if (row.kind == Kind::Toggle) {
+            // ToggleSwitch: a 48 x 26 track with a 10 radius knob.
+            D2D1_RECT_F box = D2D1::RectF(end - 48, middle - 14, end, middle + 14);
+            Fill(context, D2D1::RectF(box.left, box.top + 1, box.right, box.bottom - 1), 13, row.value ? kAccent : Rgb(0x9E9EA6));
+            float knob = box.left + 14 + (row.value ? 20 : 0);
+            Fill(context, D2D1::RectF(knob - 10, middle - 10, knob + 10, middle + 10), 10, Rgb(0xFFFFFF));
+            spots.push_back({box, kRowSpot + int(i)});
+        } else if (row.kind == Kind::Choice) {
+            D2D1_RECT_F frame = D2D1::RectF(end - 218, middle - 23, end, middle + 23);
+            Fill(context, frame, 23, kSurface);
+            float half = (218 - 4) / 2.f;
+            for (int option = 0; option < 2; ++option) {
+                D2D1_RECT_F button = D2D1::RectF(frame.left + 3 + option * half, frame.top + 3, frame.left + 1 + (option + 1) * half, frame.bottom - 3);
+                bool selected = row.value == (option == 1);
+                if (selected) Fill(context, button, 20, kAccent);
+                Label(context, option ? row.on : row.off, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, button,
+                      selected ? Rgb(0xFFFFFF) : kText, false);
+                spots.push_back({button, (option ? kOnSpot : kRowSpot) + int(i)});
+            }
+        }
+        top += tall;
+    }
+    y += total + kCardGap;
+    if (!status.empty()) {
+        Label(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(area.left + 8, y, right, y + 40), Rgb(0xC52E40), true,
+              true);
+        y += 40;
+    }
+    extent = y + scroll - area.bottom;
+    context->PopAxisAlignedClip();
+}
+
+int SettingsWindow::HitTest(float x, float y) const {
+    for (const auto& spot : spots)
+        if (x >= spot.rect.left && x < spot.rect.right && y >= spot.rect.top && y < spot.rect.bottom) return spot.id;
+    return -1;
+}
+
+void SettingsWindow::Click(int id) {
+    if (id == kCloseSpot) {
+        surface.Hide();
+        return;
+    }
+    if (id == kExitSpot) {
+        PostQuitMessage(0);
+        return;
+    }
+    if (id >= kEntrySpot && id < kRowSpot) {
+        page = id - kEntrySpot;
+        scroll = 0;
+        status.clear();
+        Render();
+        return;
+    }
+    if (id < kRowSpot) return;
+    bool on = id >= kOnSpot;
+    size_t index = size_t(id - (on ? kOnSpot : kRowSpot));
+    if (index >= sections[size_t(page)].rows.size()) return;
+    Row& row = sections[size_t(page)].rows[index];
+    bool value = row.kind == Kind::Toggle ? !row.value : on;
+    if (value == row.value) return;
+    if (!data::SetPreference(row.key, value)) {
+        status = data::CSharpRunning() ? L"C# One TaskBar가 켜져 있어 저장하지 않았습니다" : L"설정을 저장하지 못했습니다";
+        Render();
+        return;
+    }
+    row.value = value;
+    status.clear();
+    Log("settings", std::string(row.key) + (value ? "=1" : "=0"));
+    Render();
+    if (changed) changed(row.key);
+}
+
+bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float s = surface.Scale();
+    float x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+    result = 0;
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        result = MA_ACTIVATE;
+        return true;
+    case WM_NCHITTEST: {
+        // The header drags the window (DragSettingsHeader).
+        POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ScreenToClient(surface.Handle(), &at);
+        float px = at.x / s, py = at.y / s;
+        result = py <= 92 && HitTest(px, py) < 0 ? HTCAPTION : HTCLIENT;
+        return true;
+    }
+    case WM_MOUSEMOVE: {
+        if (!tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+            TrackMouseEvent(&track);
+            tracking = true;
+        }
+        int next = HitTest(x, y);
+        if (next != hover) {
+            hover = next;
+            Render();
+        }
+        return true;
+    }
+    case WM_MOUSELEAVE:
+        tracking = false;
+        if (hover != -1) {
+            hover = -1;
+            Render();
+        }
+        return true;
+    case WM_LBUTTONDOWN:
+        down = HitTest(x, y);
+        SetCapture(surface.Handle());
+        return true;
+    case WM_LBUTTONUP: {
+        int was = down;
+        down = -1;
+        ReleaseCapture();
+        if (was != -1 && was == HitTest(x, y)) Click(was);
+        return true;
+    }
+    case WM_MOUSEWHEEL: {
+        float next = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA) * 60, 0.f, std::max(0.f, extent));
+        if (next != scroll) {
+            scroll = next;
+            Render();
+        }
+        return true;
+    }
+    case WM_KEYDOWN:
+        if (w == VK_ESCAPE) surface.Hide();
+        return true;
+    case WM_CLOSE:
+        surface.Hide();
+        return true;
+    default:
+        return false;
+    }
+}
+
+}  // namespace otb

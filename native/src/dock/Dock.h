@@ -62,6 +62,8 @@ public:
     void Conceal(bool fullscreen, bool tray);
     // Replace mode: the shell reports a fullscreen window coming or going.
     std::function<void(bool fullscreen)> fullscreenChanged;
+    // Hover, RunningDots, Seconds and NotificationBadge of settings.json, read again.
+    void ApplySettings();
     // The badge on the clock: 0 hides it.
     void SetNoticeCount(int count);
     // DockLayout.StartX and .Y in DIPs of the primary monitor: the start piece's left and the pills' top (the Now Bar
@@ -147,6 +149,8 @@ private:
     std::function<void()> quickAction, noticeAction, trayAction;
     bool concealedFull = false, concealedTray = false;
     int noticeCount = 0;
+    bool hoverGrow = true, runningDots = true, seconds = true, noticeBadge = true;
+    void ReadSettings();
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.
     std::vector<std::wstring> runtimeOrder;

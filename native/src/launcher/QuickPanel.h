@@ -32,6 +32,8 @@ public:
     std::function<void(const std::wstring&)> showDetail;
     // The clock: the calendar beside this panel.
     std::function<void(HWND)> openCalendar;
+    // The header's home key (One TaskBar settings).
+    std::function<void()> openSettings;
 
 private:
     struct Slot {

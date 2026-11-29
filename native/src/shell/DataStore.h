@@ -38,6 +38,8 @@ bool SetStartPinned(const AppRef& app, bool pinned);
 bool HiddenApp(const std::wstring& key);
 std::vector<std::wstring> HiddenApps();
 bool SetHiddenApp(const std::wstring& key, bool hidden);
+// A switch in settings.json (Preferences), written only when the file was read whole.
+bool SetPreference(const std::string& name, bool value);
 
 // Folders of start-pins.json or apps-layout.json (`file`), as StartPinStore: CreateFolder puts an app into a new
 // "폴더" (its key, or empty); RenameFolder trims, drops control characters and keeps 48; ExtractFromFolder puts the app

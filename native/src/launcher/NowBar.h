@@ -26,6 +26,8 @@ public:
     std::function<void()> openSound;
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
+    // Its settings changed.
+    void Reload() { Refresh(); }
     // Away while something covers the whole screen or the Windows taskbar is shown.
     void Conceal(bool away) {
         concealed = away;

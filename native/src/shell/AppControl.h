@@ -23,6 +23,9 @@ public:
     std::function<void(bool search)> startKey;
     // The Windows taskbar was shown or hidden again (ShowTray).
     std::function<void(bool shown)> trayShown;
+    // `--settings` from another start of the app.
+    std::function<void()> openSettings;
+    static constexpr UINT kSettingsMessage = WM_APP + 92;
     // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
     void ShowTray();
 

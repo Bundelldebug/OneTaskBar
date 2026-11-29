@@ -123,6 +123,7 @@ Dock::Dock(bool replace)
     audio->Read(volume, muted);
     wifi.reset(new WifiWatcher(status.Handle()));
     ReadWifi();
+    ReadSettings();
     Refresh();
     start.Show();
     apps.Show();
@@ -315,7 +316,7 @@ void Dock::AnimateApps() {
         std::wstring hovered = PressKey(hover);
         bool moving = false;
         for (auto it = presses.begin(); it != presses.end();) {
-            it->second.Step(seconds, !hovered.empty() && it->first == hovered);
+            it->second.Step(seconds, hoverGrow && !hovered.empty() && it->first == hovered);
             moving = moving || it->second.Moving();
             // A settled button at rest needs no state.
             if (it->second.AtRest()) it = presses.erase(it);
@@ -328,7 +329,7 @@ void Dock::AnimateApps() {
 
 void Dock::AnimateStart() {
     FrameClock::Instance().Run(&start, [this](double seconds) {
-        startPress.Step(seconds, startHover);
+        startPress.Step(seconds, hoverGrow && startHover);
         startGrow.Step(seconds);
         DrawStart();
         return startPress.Moving() || startGrow.Moving();
@@ -390,7 +391,7 @@ void Dock::DrawApps() {
                 if (auto blank = Squircle(box, 9)) context->FillGeometry(blank.Get(), brush.Get());
                 brush->SetColor(Ink());
             }
-            if (!item.windows.empty()) {
+            if (runningDots && !item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
                 float width = (front ? 12 : 4) * cell, dotY = 22 + 17 * cell, half = 2 * cell;
                 brush->SetColor(Ink((front ? 1.f : .55f) * fade));
@@ -540,7 +541,7 @@ void Dock::DrawStatus() {
         SYSTEMTIME now;
         GetLocalTime(&now);
         wchar_t time[32] = L"", date[32] = L"";
-        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"tt h:mm:ss", time, ARRAYSIZE(time));
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, this->seconds ? L"tt h:mm:ss" : L"tt h:mm", time, ARRAYSIZE(time));
         GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
         std::wstring text = std::wstring(time) + L"\n" + date;
         Com<IDWriteTextLayout> layout;
@@ -554,7 +555,7 @@ void Dock::DrawStatus() {
         }
         // The notification badge (DockHost.noticeDot): a red #EF4C4C dot 15 across (20 for "9+") at the clock'"'"'s top right,
         // 2 down, with the count in bold 9 white; hidden while the notification centre is open.
-        if (noticeCount > 0) {
+        if (noticeBadge && noticeCount > 0) {
             std::wstring count = noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount);
             float w = noticeCount > 9 ? 20.f : 15.f;
             D2D1_RECT_F dot = D2D1::RectF(kClockX + kClockWidth - w, 2, kClockX + kClockWidth, 17);
@@ -571,7 +572,9 @@ void Dock::ScheduleClock() {
     // The clock shows seconds (the owner's setting), so it wakes just after each second; nothing runs between.
     SYSTEMTIME now;
     GetLocalTime(&now);
-    SetTimer(status.Handle(), kClockTimer, 1000 - now.wMilliseconds + 15, nullptr);
+    // Without them it wakes just after each minute.
+    UINT wait = 1000 - now.wMilliseconds + 15 + (seconds ? 0 : (59 - std::min<int>(now.wSecond, 59)) * 1000);
+    SetTimer(status.Handle(), kClockTimer, wait, nullptr);
 }
 
 int Dock::HitItem(int x) const {
@@ -850,7 +853,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             // Motion.Dock: MouseLeave settles to 1, MouseEnter to 1.08; a held press keeps its own state.
             if (hover != -1) presses[PressKey(hover)].Leave();
             hover = next;
-            if (hover != -1) presses[PressKey(hover)].Enter();
+            if (hover != -1 && hoverGrow) presses[PressKey(hover)].Enter();
             AnimateApps();
             PreviewHover();
         }
@@ -1065,6 +1068,23 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
 }  // namespace otb
 
 namespace otb {
+
+void Dock::ReadSettings() {
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    hoverGrow = settings["Hover"].Bool(true);
+    runningDots = settings["RunningDots"].Bool(true);
+    seconds = settings["Seconds"].Bool(true);
+    noticeBadge = settings["NotificationBadge"].Bool(true);
+}
+
+void Dock::ApplySettings() {
+    ReadSettings();
+    Refresh();
+    DrawApps();
+    DrawStart();
+    DrawStatus();
+    ScheduleClock();
+}
 
 void Dock::SetNoticeCount(int count) {
     if (count == noticeCount) return;

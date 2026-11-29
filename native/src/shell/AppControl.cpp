@@ -76,6 +76,9 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
             }
         }
         return 0;
+    case kSettingsMessage:
+        if (openSettings) openSettings();
+        return 0;
     case WM_CLOSE:
         PostQuitMessage(0);
         return 0;

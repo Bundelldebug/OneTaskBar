@@ -501,6 +501,12 @@ void QuickPanel::Pressed(int id) {
     case kPower:
         PowerMenu();
         break;
+    case kHome:
+        if (openSettings) {
+            Close();
+            openSettings();
+        }
+        break;
     case kBattery:
         if (showDetail) {
             showDetail(L"power");

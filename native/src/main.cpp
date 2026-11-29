@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "settings/SettingsWindow.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
 #include "PanelProbe.h"
@@ -210,6 +211,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return 0;
     }
     // The installed copy takes the app's identity first (Windows notifications need it).
+    // --settings: the running app opens its settings window (a first start opens it itself).
+    if (arguments.find(L"--settings") != std::wstring::npos) {
+        if (HWND control = FindWindowW(AppControl::kClass, nullptr)) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(control, AppControl::kSettingsMessage, 0, 0);
+            return 0;
+        }
+    }
     if (arguments.find(L"--stop") == std::wstring::npos && identity::Relaunch(arguments)) return 0;
     if (arguments.find(L"--stop") != std::wstring::npos) {
         if (HWND control = FindWindowW(AppControl::kClass, nullptr)) {
@@ -385,6 +394,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
+            std::unique_ptr<SettingsWindow> settings;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
                 start.reset(new StartMenu());
@@ -493,12 +503,42 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
                     };
-                    Island* top = island.get();
-                    owner->fullscreenChanged = [bar, top](bool full) {
+                    owner->fullscreenChanged = [bar, &island](bool full) {
                         bar->Conceal(full);
-                        if (top) ShowWindow(top->Handle(), full ? SW_HIDE : SW_SHOWNA);
+                        if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
+                // The settings window (the quick settings home key, --settings); what changes applies at once.
+                settings.reset(new SettingsWindow());
+                SettingsWindow* options = settings.get();
+                NowBar* media = nowBar.get();
+                options->changed = [owner, media, openSearch, &widgets, &island](const std::string& key) {
+                    if (key == "DesktopWidgets") {
+                        widgets.reset();
+                        widgets.reset(new DesktopWidgets());
+                        widgets->openSearch = [openSearch] { openSearch(L""); };
+                        widgets->Start();
+                    } else if (key == "DynamicIsland") {
+                        if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+                        else island.reset();
+                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover") {
+                        media->Reload();
+                    } else {
+                        owner->ApplySettings();
+                    }
+                };
+                auto showSettings = [menu, apps, finder, panel, page, centre, options] {
+                    menu->HideNow();
+                    apps->HideNow();
+                    finder->HideNow();
+                    panel->HideNow();
+                    page->HideNow();
+                    centre->HideNow();
+                    options->Open();
+                };
+                quick->openSettings = showSettings;
+                if (control) control->openSettings = showSettings;
+                if (arguments.find(L"--settings") != std::wstring::npos) showSettings();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
                         centre->Close();
@@ -535,6 +575,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (control) {
                 control->startKey = nullptr;
                 control->trayShown = nullptr;
+                control->openSettings = nullptr;
             }
             widgets.reset();
             nowBar.reset();
