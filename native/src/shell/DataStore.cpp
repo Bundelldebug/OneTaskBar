@@ -189,6 +189,14 @@ bool data::SetPreference(const std::string& name, bool value) {
     return Save(L"settings.json", settings);
 }
 
+bool data::SetPreferenceNumber(const std::string& name, int value) {
+    if (name.empty() || !Writable()) return false;
+    Json settings;
+    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    settings.Set(name, Json::Of(double(value)));
+    return Save(L"settings.json", settings);
+}
+
 bool data::SetHiddenApp(const std::wstring& key, bool hidden) {
     if (key.empty() || !Writable()) return false;
     Json settings;

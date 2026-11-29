@@ -516,6 +516,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, &widgets, &island](const std::string& key) {
+                    if (key == "UIVersion") {
+                        style::Reload();
+                        media->Reload();
+                        owner->ApplySettings();
+                        return;
+                    }
                     if (key == "DesktopWidgets") {
                         widgets.reset();
                         widgets.reset(new DesktopWidgets());

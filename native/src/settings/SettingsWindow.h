@@ -17,7 +17,8 @@ public:
     std::function<void(const std::string& key)> changed;
 
 private:
-    enum class Kind { Toggle, Choice, Note };
+    // Version: the C# UI version picker (UIVersionPicker), three segments writing UIVersion.
+    enum class Kind { Toggle, Choice, Note, Version };
     struct Row {
         Kind kind;
         const char* key;
@@ -26,6 +27,7 @@ private:
         const wchar_t* off;  // Choice: the labels for false and true
         const wchar_t* on;
         bool value = false;
+        int number = 85;  // Version
     };
     struct Section {
         std::wstring name;

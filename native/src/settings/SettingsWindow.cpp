@@ -19,7 +19,15 @@ namespace {
 // DIPs, from the C# WelcomeWindow (1000 x 740, margin 28 24 28 20) and SettingsPages.
 constexpr float kLeft = 28, kTop = 24, kRight = 28, kBottom = 20, kHeader = 80, kList = 300, kGutter = 22;
 constexpr float kEntry = 60, kCardRadius = 30, kPad = 4, kCardGap = 14;
-constexpr int kCloseSpot = 1, kExitSpot = 2, kEntrySpot = 100, kRowSpot = 200, kOnSpot = 300;
+constexpr int kCloseSpot = 1, kExitSpot = 2, kEntrySpot = 100, kRowSpot = 200, kOnSpot = 300, kVersionSpot = 400;
+// UIVersions: the choices and what each says. The Fluid UI (100) is not native yet.
+constexpr int kVersions[] = {85, 90, 95};
+const wchar_t* const kVersionNames[] = {L"8.5", L"9.0", L"9.5"};
+const wchar_t* const kVersionNotes[] = {
+    L"묶음 중심의 기본 빠른 설정입니다. 밝기·음량과 보조 버튼이 같은 줄에 표시됩니다.",
+    L"항목별 이동·크기 조절과 독립된 보조 버튼을 지원합니다. 미디어에 웨이브 재생바가 표시됩니다.",
+    L"9.0의 배치를 유지하면서 실시간 배경 블러와 유리 가장자리 굴절·반사를 적용합니다."};
+int VersionIndex(int version) { return version >= 95 ? 2 : version >= 90 ? 1 : 0; }
 
 D2D1_COLOR_F Rgb(UINT32 value, float alpha = 1) { return D2D1::ColorF(value, alpha); }
 const D2D1_COLOR_F kSurface = Rgb(0xF3F3F6), kCard = Rgb(0xFFFFFF), kStroke = Rgb(0xE2E2E6), kText = Rgb(0x161619), kMuted = Rgb(0x5A5A64),
@@ -48,7 +56,8 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
         {L"다이나믹 아일랜드와 상단바", "message", 0x3478FD,
          {toggle("DynamicIsland", L"다이나믹 아일랜드", L"충전·음량을 화면 위쪽에 표시합니다", false)}},
         {L"화면", "brightness", 0xEF741D,
-         {toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),
+         {Row{Kind::Version, "UIVersion", L"UI 버전", L"", false, nullptr, nullptr},
+          toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),
           toggle("RunningDots", L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", true),
           toggle("Seconds", L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", true)}},
         {L"패널 선택", "message", 0x7868CF,
@@ -70,7 +79,12 @@ void SettingsWindow::Load() {
     data::Load(L"settings.json", settings);
     for (auto& section : sections)
         for (auto& row : section.rows)
-            if (row.key) row.value = settings[row.key].Bool(row.fallback);
+            if (row.kind == Kind::Version) {
+                row.number = int(settings[row.key].Number(85));
+                row.description = kVersionNotes[VersionIndex(row.number)];
+            } else if (row.key) {
+                row.value = settings[row.key].Bool(row.fallback);
+            }
 }
 
 void SettingsWindow::Open() {
@@ -151,7 +165,7 @@ void SettingsWindow::Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area) 
     Label(context, section.name, 28, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(area.left + 8, y, right, y + 40), kText, false);
     y += 54;
     // Each row: title 15 semibold over the description 13, the control at the right (58 for a toggle, 218 for a choice).
-    auto controlWidth = [](Kind kind) { return kind == Kind::Toggle ? 58.f + 18 : kind == Kind::Choice ? 218.f + 18 : 0.f; };
+    auto controlWidth = [](Kind kind) { return kind == Kind::Toggle ? 58.f + 18 : kind == Kind::Choice || kind == Kind::Version ? 218.f + 18 : 0.f; };
     std::vector<float> described, heights;
     float total = 2 * kPad;
     for (const auto& row : section.rows) {
@@ -194,6 +208,17 @@ void SettingsWindow::Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area) 
                       selected ? Rgb(0xFFFFFF) : kText, false);
                 spots.push_back({button, (option ? kOnSpot : kRowSpot) + int(i)});
             }
+        } else if (row.kind == Kind::Version) {
+            D2D1_RECT_F frame = D2D1::RectF(end - 218, middle - 23, end, middle + 23);
+            Fill(context, frame, 23, kSurface);
+            float third = (218 - 6) / 3.f;
+            for (int option = 0; option < 3; ++option) {
+                D2D1_RECT_F button = D2D1::RectF(frame.left + 3 + option * third, frame.top + 3, frame.left + 3 + (option + 1) * third - 1, frame.bottom - 3);
+                bool selected = VersionIndex(row.number) == option;
+                if (selected) Fill(context, button, 20, kAccent);
+                Label(context, kVersionNames[option], 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, button, selected ? Rgb(0xFFFFFF) : kText, false);
+                spots.push_back({button, kVersionSpot + int(i) * 4 + option});
+            }
         }
         top += tall;
     }
@@ -230,6 +255,25 @@ void SettingsWindow::Click(int id) {
         return;
     }
     if (id < kRowSpot) return;
+    if (id >= kVersionSpot) {
+        size_t index = size_t(id - kVersionSpot) / 4;
+        int option = (id - kVersionSpot) % 4;
+        if (index >= sections[size_t(page)].rows.size()) return;
+        Row& row = sections[size_t(page)].rows[index];
+        if (VersionIndex(row.number) == option) return;
+        if (!data::SetPreferenceNumber(row.key, kVersions[option])) {
+            status = data::CSharpRunning() ? L"C# One TaskBar가 켜져 있어 저장하지 않았습니다" : L"설정을 저장하지 못했습니다";
+            Render();
+            return;
+        }
+        row.number = kVersions[option];
+        row.description = kVersionNotes[option];
+        status.clear();
+        Log("settings", std::string(row.key) + "=" + std::to_string(row.number));
+        Render();
+        if (changed) changed(row.key);
+        return;
+    }
     bool on = id >= kOnSpot;
     size_t index = size_t(id - (on ? kOnSpot : kRowSpot));
     if (index >= sections[size_t(page)].rows.size()) return;
