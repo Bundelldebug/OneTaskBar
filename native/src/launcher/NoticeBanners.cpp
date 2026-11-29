@@ -5,6 +5,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <deque>
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -30,6 +31,24 @@ constexpr UINT_PTR kExpiryTimer = 1;
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 std::wstring Key(const NotificationFeed::Item& item) { return item.appId + L"|" + std::to_wstring(item.id); }
+
+// NotificationAudio.Notify: one cue per new notification (when the setting is on); a burst shares one.
+void Cue(const NotificationFeed::Item& item) {
+    static std::set<std::wstring> seen;
+    static std::deque<std::wstring> order;
+    static ULONGLONG playedAt = 0;
+    std::wstring key = Key(item);
+    if (!seen.insert(key).second) return;
+    order.push_back(key);
+    while (order.size() > 128) {
+        seen.erase(order.front());
+        order.pop_front();
+    }
+    ULONGLONG now = GetTickCount64();
+    if (playedAt && now - playedAt < 750) return;
+    playedAt = now;
+    sound::PlayChosen("NotificationSoundEnabled", "NotificationSoundFile");
+}
 std::wstring AppKey(const NotificationFeed::Item& item) { return !item.appId.empty() ? item.appId : item.app; }
 
 INT64 Now() {
@@ -149,6 +168,7 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
 }
 
 void NoticeBanners::Show(const NotificationFeed::Item& item) {
+    Cue(item);
     if (buds && buds(item)) return;
     if (island && island(item)) return;
     for (auto& banner : visible)

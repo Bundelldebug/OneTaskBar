@@ -44,11 +44,11 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Notifications, calendar, media
 - [~] Notification centre: a press opens the notification's own action (protocol link or toast activator, else the app) and a sideways drag dismisses it; neither tried with real input. Missing: connect window
-- [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. A press opens its own action (not tried). Missing: sounds, compact popups
+- [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. A press opens its own action (not tried). The chosen notification sound plays (not heard; the setting is off here). Missing: compact popups
 - [~] Galaxy Buds connection popup (`system/BudsWatcher`, `launcher/BudsPopup`): connect events from the radio, Samsung's own notice, island, model picture. Missing: action buttons and wide picture of Samsung's notice; not tried with real Buds
 - [~] Calendar. Missing: wheel pickers
 - [~] Now Bar. Missing: side capsule, fullscreen media player and its tiles
-- [ ] YouTube high-quality artwork
+- [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
 ## Island, top bar, Dex
