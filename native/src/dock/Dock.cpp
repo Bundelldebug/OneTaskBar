@@ -90,7 +90,7 @@ std::wstring Lower(std::wstring text) {
 }
 
 // Glass background shared by the three pieces (capsule corners).
-void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::GlassPlate(context, box, kRadius, false); }
+void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::DockPlate(context, box, kRadius); }
 
 int Battery(bool& connected) {
     SYSTEM_POWER_STATUS power{};
@@ -651,13 +651,13 @@ void Dock::UseInk(const double* values) {
     for (int piece = 0; piece < 3; ++piece) {
         double sampled = values[piece];
         if (sampled < 0) continue;
-        // The screen there is the picture behind plus the glass tint (30 % of a dark tint): take the tint back out.
-        double coverage = .3, own = .1;
+        // The screen there is the picture behind plus the glass tint (30 % of a dark or pale tint): take it back out.
+        double coverage = .3, own = style::DockDark() ? .1 : .9;
         double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
         bool wasLight = !darkInk[piece];
         // Two thresholds, so a value near the middle cannot make the text flip back and forth.
         bool light = inkKnown[piece] ? (wasLight ? behind < .60 : behind < .50) : behind < .55;
-        bool changed = !inkKnown[piece] ? !light : light != wasLight;
+        bool changed = light != wasLight;
         inkKnown[piece] = true;
         if (!changed) continue;
         darkInk[piece] = !light;
@@ -1296,6 +1296,10 @@ namespace otb {
 
 void Dock::ReadSettings() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    // Glass95.DockForeground until the backdrop is read: dark words on the pale dock, white on the dark one.
+    style::Reload();
+    for (int piece = 0; piece < 3; ++piece)
+        if (!inkKnown[piece]) darkInk[piece] = !style::DockDark() && !style::Fluid();
     hoverGrow = settings["Hover"].Bool(true);
     runningDots = settings["RunningDots"].Bool(true);
     seconds = settings["Seconds"].Bool(true);

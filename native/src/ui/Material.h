@@ -13,6 +13,10 @@ namespace material {
 // from 1 the glow gives way to the darker flat tint of LiquidGlass.Tint.
 void GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge = true, int level = 0);
 
+// DockAppearance.Glass: the dock pieces. Dark as the panels' glass; in the light mode LightPanel's pale tint
+// (#4DDEE7ED -> #4DC4D0D9 at .42 -> #4DD5E1E8) with the same lens rim. The Fluid UI keeps its own glass.
+void DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);
+
 // Glass95.Card (Film): a card face lit at the top and shaded below, with the Glass95 rim (Edge(dark, lit = false)) at
 // .65 DIP. Used for the C# Paint.Button cards with text (the "모든 앱  ›" pills).
 void Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);

@@ -25,6 +25,8 @@ inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom(); }
 bool Animations();
 // AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).
 bool Dark();
+// AppTheme.DockDark: the dock's own choice (SeparateDockTheme and DockTheme), else the panels'.
+bool DockDark();
 // Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
 bool Light();
 

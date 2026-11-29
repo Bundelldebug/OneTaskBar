@@ -60,6 +60,21 @@ void Light(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, fl
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
 }
 
+// GlassLens's .85 DIP rim of the 9.5 glass (white 150 -> pale 53 -> clear -> shade 30).
+static void LensRim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    float w = box.right - box.left;
+    D2D1_GRADIENT_STOP stops[] = {
+        {0.f, Argb(150, 255, 255, 255)},
+        {.23f, Argb(53, 236, 244, 255)},
+        {.62f, Argb(0, 255, 255, 255)},
+        {1.f, Argb(30, 90, 112, 146)},
+    };
+    auto rim = Gradient(context, stops, 4, D2D1::Point2F(box.left + w * .16f, box.top), D2D1::Point2F(box.left + w * .746f, box.bottom));
+    if (!rim) return;
+    auto inset = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
+    context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .55f, radius - .55f), rim.Get(), .85f);
+}
+
 void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge, int level) {
     if (style::Fluid()) {
         // LiquidGlass.Tint -> Fluid.Tint(dark): thin glass, clear at the top with the glow pooling at the lower right;
@@ -119,16 +134,20 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
-    D2D1_GRADIENT_STOP stops[] = {
-        {0.f, Argb(150, 255, 255, 255)},
-        {.23f, Argb(53, 236, 244, 255)},
-        {.62f, Argb(0, 255, 255, 255)},
-        {1.f, Argb(30, 90, 112, 146)},
-    };
-    auto rim = Gradient(context, stops, 4, D2D1::Point2F(box.left + w * .16f, box.top), D2D1::Point2F(box.left + w * .746f, box.bottom));
-    if (!rim) return;
-    auto inset = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
-    context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .55f, radius - .55f), rim.Get(), .85f);
+    LensRim(context, box, radius);
+}
+
+void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    if (style::Fluid() || style::DockDark()) {
+        GlassPlate(context, box, radius, false);
+        return;
+    }
+    float w = box.right - box.left, h = box.bottom - box.top;
+    float r = std::min(radius, std::min(w, h) / 2);
+    D2D1_GRADIENT_STOP tint[] = {{0.f, Argb(0x4D, 0xDE, 0xE7, 0xED)}, {.42f, Argb(0x4D, 0xC4, 0xD0, 0xD9)}, {1.f, Argb(0x4D, 0xD5, 0xE1, 0xE8)}};
+    auto face = Gradient(context, tint, 3, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
+    if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), face.Get());
+    if (style::Glass95()) LensRim(context, box, r);
 }
 
 void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
