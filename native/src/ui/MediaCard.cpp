@@ -79,6 +79,9 @@ double MediaCard::SeekValue(const MediaSession::State& media) const {
 
 void MediaCard::Reset() {
     waveStrength = waveFrom = waveTarget = 0;
+    titleLine.Rest();
+    artistLine.Rest();
+    scrolls = false;
 }
 
 void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media) {
@@ -90,7 +93,13 @@ void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media
         waveTarget = target;
         waveAt = now;
     }
-    bool needed = playing || waveStrength > .001;
+    host = window;
+    if (!shown) {
+        titleLine.Rest();
+        artistLine.Rest();
+        scrolls = false;
+    }
+    bool needed = playing || waveStrength > .001 || scrolls;
     if (needed && !waveRunning) {
         if (!waveStart) waveStart = GetTickCount64();
         SetTimer(window, timer, 33, nullptr);
@@ -266,9 +275,10 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             float icon = symbol - 4, cy = wordsTop + titleHeight / 2;
             context->DrawBitmap(logo, D2D1::RectF(lineLeft, cy - icon / 2, lineLeft + icon, cy + icon / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         }
-        Label(context, name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, wordsTop, lineLeft + symbol + titleWidth, wordsTop + titleHeight), ink, false);
+        titleLine.Draw(context, name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, wordsTop, lineLeft + symbol + titleWidth, wordsTop + titleHeight), ink);
         if (!media.artist.empty())
-            Label(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink, false);
+            artistLine.Draw(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink);
+        else artistLine.Rest();
         if (ids.fold) foldKey = D2D1::RectF(cover.right - 28, cover.top, cover.right, cover.top + 28);
     }
 
@@ -293,7 +303,8 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         float titleWidth = std::min(TextWidth(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
         float lineLeft = left + (width - symbol - titleWidth) / 2, titleY = lineTop + lineHeight / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink, false);
+        titleLine.Draw(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink);
+        artistLine.Rest();
     }
     if (!poster && ids.fold) foldKey = D2D1::RectF(right - 28, lineTop, right, lineTop + 28);
     if (ids.fold) {
@@ -359,6 +370,12 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     key(ids.previous, "previous", mid - big / 2 - gap - small / 2, small, keyGlyph, media.canPrevious, false, true);
     key(ids.play, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true);
     key(ids.next, "next", mid + big / 2 + gap + small / 2, small, keyGlyph, media.canNext, false, true);
+    scrolls = titleLine.Moving() || artistLine.Moving();
+    if (scrolls && host && !waveRunning) {
+        if (!waveStart) waveStart = GetTickCount64();
+        SetTimer(host, timer, 33, nullptr);
+        waveRunning = true;
+    }
 }
 
 }  // namespace otb
@@ -371,6 +388,8 @@ MediaSession::State MediaCard::Sample() {
     sample.active = sample.playing = sample.canPlay = sample.canPrevious = sample.canNext = sample.canSeek = sample.canShuffle = true;
     sample.title = L"中央に表示する曲名";
     sample.artist = L"아티스트";
+    // --panel-probe with a title too long for its slot, for the marquee.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) sample.title = L"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40";
     sample.duration = 214;
     sample.position = 103;
     FILETIME now;

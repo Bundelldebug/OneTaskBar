@@ -58,6 +58,8 @@ private:
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State media;
     MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold}, 2};
+    Marquee capsuleTitle;
+    bool titleTimer = false;
     // ArtworkPalette.Glass of the cover: the bar's own glass (tone at 220, fading to 78 % of it).
     IWICBitmapSource* paletteOf = nullptr;
     D2D1_COLOR_F tone{};

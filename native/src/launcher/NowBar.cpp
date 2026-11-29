@@ -107,6 +107,9 @@ void NowBar::Refresh() {
             if (expanded) SetExpanded(false);
             surface->Hide();
             shown = false;
+            capsuleTitle.Rest();
+            KillTimer(surface->Handle(), 3);
+            titleTimer = false;
             KillTimer(surface->Handle(), player.Timer());
         }
         return;
@@ -244,7 +247,8 @@ void NowBar::Paint() {
             }
             if (!circle) {
                 std::wstring title = media.title.empty() ? L"미디어" : media.title;
-                Label(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
+                if (expanded) capsuleTitle.Rest();
+                else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
             }
             context->PopLayer();
             if (!expanded) spots.push_back(Spot{D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
@@ -267,6 +271,12 @@ void NowBar::Paint() {
         }
         context->PopLayer();
     });
+    bool scrolling = shown && !expanded && capsuleTitle.Moving();
+    if (scrolling != titleTimer) {
+        titleTimer = scrolling;
+        if (scrolling) SetTimer(surface->Handle(), 3, 33, nullptr);
+        else KillTimer(surface->Handle(), 3);
+    }
 }
 
 bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
@@ -322,6 +332,10 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_TIMER:
         if (w == player.Timer()) {
             if (player.Tick(surface->Handle(), shown && expanded, media)) Paint();
+            return true;
+        }
+        if (w == 3) {
+            if (shown && !moving) Paint();
             return true;
         }
         return false;

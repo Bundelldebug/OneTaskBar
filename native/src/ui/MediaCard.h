@@ -7,6 +7,7 @@
 #include "core/Com.h"
 #include "gfx/Graphics.h"
 #include "system/MediaSession.h"
+#include "ui/Marquee.h"
 
 namespace otb {
 
@@ -74,6 +75,10 @@ private:
     D2D1_RECT_F seekRect{};
     double seekShown = 0;
     float posterEdge = 0;
+    // The long titles that scroll; they share the wave's timer.
+    Marquee titleLine, artistLine;
+    HWND host = nullptr;
+    bool scrolls = false;
 };
 
 }  // namespace otb

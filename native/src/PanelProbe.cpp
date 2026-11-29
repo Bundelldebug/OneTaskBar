@@ -266,9 +266,17 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     nowBar.ProbeShow(false);
     Pump(900);
     SaveScreen(folder + L"\\native-panel-nowbar.png");
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-nowbar-scrolled.png");
+    }
     nowBar.ProbeShow(true);
     Pump(900);
     SaveScreen(folder + L"\\native-panel-nowbar-open.png");
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-nowbar-open-scrolled.png");
+    }
     // A popup with the first sample item (no filters; its own 7 s expiry closes it).
     banners.Probe(notice.SampleItem());
     Pump(700);
