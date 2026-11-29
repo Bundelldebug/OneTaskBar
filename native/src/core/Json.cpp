@@ -150,3 +150,122 @@ const Json& Json::operator[](const std::string& key) const {
 }
 
 }  // namespace otb
+
+namespace otb {
+
+namespace {
+
+void Quote(std::string& out, const std::string& utf8) {
+    out += '"';
+    for (unsigned char c : utf8) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        default:
+            if (c < 0x20) {
+                char code[8];
+                std::snprintf(code, sizeof(code), "\\u%04x", c);
+                out += code;
+            } else {
+                out += char(c);
+            }
+        }
+    }
+    out += '"';
+}
+
+}  // namespace
+
+Json Json::Object() {
+    Json value;
+    value.kind = Kind::Object;
+    return value;
+}
+
+Json Json::Array() {
+    Json value;
+    value.kind = Kind::Array;
+    return value;
+}
+
+Json Json::Of(const std::wstring& text) {
+    Json value;
+    value.kind = Kind::String;
+    value.text = text;
+    return value;
+}
+
+Json Json::Of(double number) {
+    Json value;
+    value.kind = Kind::Number;
+    value.number = number;
+    return value;
+}
+
+Json Json::Of(bool flag) {
+    Json value;
+    value.kind = Kind::Bool;
+    value.flag = flag;
+    return value;
+}
+
+void Json::Set(const std::string& key, Json value) {
+    if (kind != Kind::Object) {
+        *this = Object();
+    }
+    members[key] = std::move(value);
+}
+
+void Json::Remove(const std::string& key) { members.erase(key); }
+
+void Json::Push(Json value) {
+    if (kind != Kind::Array) {
+        *this = Array();
+    }
+    items.push_back(std::move(value));
+}
+
+std::string Json::Serialize() const {
+    std::string out;
+    switch (kind) {
+    case Kind::Null: out = "null"; break;
+    case Kind::Bool: out = flag ? "true" : "false"; break;
+    case Kind::Number: {
+        char text[40];
+        if (number == double((long long)number) && number > -9e15 && number < 9e15) std::snprintf(text, sizeof(text), "%lld", (long long)number);
+        else std::snprintf(text, sizeof(text), "%.17g", number);
+        out = text;
+        break;
+    }
+    case Kind::String: Quote(out, Narrow(text)); break;
+    case Kind::Array:
+        out += '[';
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (i) out += ',';
+            out += items[i].Serialize();
+        }
+        out += ']';
+        break;
+    case Kind::Object: {
+        out += '{';
+        bool first = true;
+        for (const auto& [key, value] : members) {
+            if (!first) out += ',';
+            first = false;
+            Quote(out, key);
+            out += ':';
+            out += value.Serialize();
+        }
+        out += '}';
+        break;
+    }
+    }
+    return out;
+}
+
+}  // namespace otb

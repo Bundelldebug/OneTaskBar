@@ -49,6 +49,9 @@ const std::map<std::wstring, int>& Ranks() {
 }  // namespace
 
 std::wstring LegacyDataFolder() {
+    // Tests point the native app at a copy of the data (the owner's files are never the test bed).
+    wchar_t copy[MAX_PATH] = L"";
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", copy, MAX_PATH) > 0) return copy;
     PWSTR local = nullptr;
     std::wstring folder;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) folder = local;

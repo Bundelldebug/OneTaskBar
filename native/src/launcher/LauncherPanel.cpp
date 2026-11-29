@@ -381,6 +381,12 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Extra(message, w, l, result);
         return true;
     }
+    case WM_RBUTTONUP: {
+        int at = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        if (at != kNone && !closing) Context(at);
+        if (Extra(message, w, l, result)) return true;
+        return true;
+    }
     case WM_MOUSEWHEEL:
         Wheel(GET_WHEEL_DELTA_WPARAM(w));
         return true;

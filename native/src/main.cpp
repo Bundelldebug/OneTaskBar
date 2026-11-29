@@ -14,6 +14,7 @@
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
 #include "PanelProbe.h"
+#include "launcher/AppMenu.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
@@ -21,6 +22,7 @@
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
 #include "desktop/DesktopWidgets.h"
+#include "shell/DataStore.h"
 #include "shell/AppWindows.h"
 #include "shell/PackageIdentity.h"
 #include "launcher/QuickPanel.h"
@@ -205,6 +207,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         if (running) PostMessageW(running, WM_CLOSE, 0, 0);
         return 0;
     }
+    if (arguments.find(L"--data-test") != std::wstring::npos) {
+        // Pins, unpins, hides and shows a made-up app in a copy of the data (ONETASKBAR_DATA_FOLDER only), logging each
+        // result; the C# files of the PC are never touched by this.
+        if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) == 0) return 2;
+        data::AppRef app{L"C:\\NativeTest\\native-test.exe", L"네이티브 시험", L"", L"", L"C:\\NativeTest\\native-test.exe"};
+        auto docked = [&] {
+            for (const auto& pin : LoadDockPins())
+                if (pin.key == app.key) return true;
+            return false;
+        };
+        bool steps[] = {data::SetDockPinned(app, true), docked(), data::SetDockPinned(app, false), !docked(), data::SetStartPinned(app, true), data::StartPinned(app),
+                        data::SetStartPinned(app, false), !data::StartPinned(app), data::SetHiddenApp(app.key, true), data::HiddenApp(app.key),
+                        data::SetHiddenApp(app.key, false), !data::HiddenApp(app.key)};
+        std::string report;
+        for (bool step : steps) report += step ? "1" : "0";
+        Log("data-test", report);
+        return report.find('0') == std::string::npos ? 0 : 1;
+    }
     if (arguments.find(L"--start-data") != std::wstring::npos) {
         // What the Start menu would show, written to native-start-data.txt; nothing appears on screen.
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -342,6 +362,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     finder->HideNow();
                     menu->Toggle();
                 });
+                // A dock pin changed from a Start or all-apps menu: the dock reads its pins again.
+                dockPinsChanged = [owner] { owner->ReloadPins(); };
                 dock->SetSearchAction([finder, openSearch] {
                     if (finder->Visible()) finder->Close();
                     else openSearch(L"");
@@ -419,6 +441,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             } else {
                 code = RunMessageLoop();
             }
+            dockPinsChanged = nullptr;
             widgets.reset();
             nowBar.reset();
             calendar.reset();

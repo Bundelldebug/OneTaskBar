@@ -26,6 +26,7 @@ private:
         kSearch = 1,
         kClose = 2,
         kFolderBack = 3,
+        kHiddenToggle = 4,
         kTiles = 100,
     };
 
@@ -33,6 +34,8 @@ private:
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
+    // DrawerWindow.AppMenu (apps): the app menu with "모든 앱에서 숨기기" / "모든 앱에 다시 표시".
+    void Context(int id) override;
     bool Plain(int id) const override { return id == kSearch; }
     bool Back() override;
     void Wheel(int delta) override;
@@ -44,6 +47,13 @@ private:
     const std::vector<StartTile>& Current() const;
     const std::wstring& NameOf(const StartTile& tile) const;
     int LeafCount() const;
+    // DrawerWindow.Visible: hidden apps (settings HiddenApps) drop out of the screen and its folders, unless shown dimmed.
+    void Refilter();
+    bool IsHidden(const std::wstring& key) const;
+    int HiddenPresent() const;
+    std::vector<std::wstring> hidden;
+    bool showHidden = false;
+    std::vector<StartTile> view;
     void ScrollTo(float target);
 
     std::vector<StartTile> tiles;

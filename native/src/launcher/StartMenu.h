@@ -44,6 +44,8 @@ private:
     D2D1_SIZE_F Preferred() override;
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
+    // StartWindow.PinMenu (apps): the app menu; an unpinned app leaves the grid at once.
+    void Context(int id) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kSearch; }
     bool Back() override;

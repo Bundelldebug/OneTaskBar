@@ -24,6 +24,21 @@ public:
     // A member of an object, or a shared Null.
     const Json& operator[](const std::string& key) const;
 
+    // Building and changing values (the native app writes the C# data files only while the C# app is not running; see
+    // shell/DataStore).
+    static Json Object();
+    static Json Array();
+    static Json Of(const std::wstring& text);
+    static Json Of(double number);
+    static Json Of(bool flag);
+    bool Has(const std::string& key) const { return kind == Kind::Object && members.count(key) != 0; }
+    void Set(const std::string& key, Json value);
+    void Remove(const std::string& key);
+    void Push(Json value);
+    std::vector<Json>& MutableItems() { return items; }
+    // Compact JSON, UTF-8; numbers keep full precision so values round-trip.
+    std::string Serialize() const;
+
 private:
     struct Parser;
     Kind kind = Kind::Null;

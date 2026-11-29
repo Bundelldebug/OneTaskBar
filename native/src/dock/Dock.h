@@ -35,6 +35,8 @@ public:
     const std::vector<Item>& Items() const { return items; }
     HWND AppsWindow() const { return apps.Handle(); }
     void Refresh();
+    // The dock pins were changed (a menu): read them again.
+    void ReloadPins();
     // What the start piece does (the native Start menu); without it the piece opens the Windows Start menu.
     void SetStartAction(std::function<void()> action) { startAction = std::move(action); }
     bool StartContains(POINT screen) const;

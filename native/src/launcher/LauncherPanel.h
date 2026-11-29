@@ -62,6 +62,8 @@ protected:
     // Escape: return true when the panel used it for something else than closing.
     virtual bool Back() { return false; }
     virtual void Wheel(int) {}
+    // A right click on a button or spot (its context menu).
+    virtual void Context(int) {}
     virtual bool Extra(UINT, WPARAM, LPARAM, LRESULT&) { return false; }
     // Pointer messages (DIPs in the window) before the buttons see them; true when the panel used it (a slider drag).
     virtual bool Pointer(UINT, float, float) { return false; }

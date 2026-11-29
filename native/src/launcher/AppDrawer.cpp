@@ -5,6 +5,8 @@
 
 #include "gfx/FrameClock.h"
 #include "launcher/StartMenu.h"
+#include "launcher/AppMenu.h"
+#include "shell/DataStore.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
@@ -69,18 +71,52 @@ void AppDrawer::Load() {
             if (known != child.name) names[child.key] = known;
         }
     }
+    hidden = data::HiddenApps();
+    showHidden = false;
     openFolder.clear();
     searchField.Reset(surface.Handle());
+    Refilter();
     offset = Tween{};
     offset.value = 0;
     scrollTarget = 0;
 }
 
-const std::vector<StartTile>& AppDrawer::Current() const {
+const std::vector<StartTile>& AppDrawer::Current() const { return view; }
+
+bool AppDrawer::IsHidden(const std::wstring& key) const {
+    for (const auto& item : hidden)
+        if (_wcsicmp(item.c_str(), key.c_str()) == 0) return true;
+    return false;
+}
+
+int AppDrawer::HiddenPresent() const {
+    int count = 0;
+    for (const auto& tile : tiles) {
+        if (!tile.Folder()) count += IsHidden(tile.key) ? 1 : 0;
+        for (const auto& child : tile.children) count += IsHidden(child.key) ? 1 : 0;
+    }
+    return count;
+}
+
+void AppDrawer::Refilter() {
+    const std::vector<StartTile>* source = &tiles;
     if (!openFolder.empty())
         for (const auto& tile : tiles)
-            if (tile.Folder() && tile.key == openFolder) return tile.children;
-    return tiles;
+            if (tile.Folder() && tile.key == openFolder) source = &tile.children;
+    view.clear();
+    for (const auto& tile : *source) {
+        if (showHidden || hidden.empty()) {
+            view.push_back(tile);
+        } else if (!tile.Folder()) {
+            if (!IsHidden(tile.key)) view.push_back(tile);
+        } else {
+            StartTile folder = tile;
+            folder.children.clear();
+            for (const auto& child : tile.children)
+                if (!IsHidden(child.key)) folder.children.push_back(child);
+            if (!folder.children.empty()) view.push_back(folder);
+        }
+    }
 }
 
 const std::wstring& AppDrawer::NameOf(const StartTile& tile) const {
@@ -91,6 +127,7 @@ const std::wstring& AppDrawer::NameOf(const StartTile& tile) const {
 int AppDrawer::LeafCount() const {
     int count = 0;
     for (const auto& tile : tiles) count += tile.Folder() ? int(tile.children.size()) : 1;
+    if (!showHidden) count -= HiddenPresent();
     return count;
 }
 
@@ -107,6 +144,17 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
         material::Card(context, close, 16);
         Label(context, closeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, close, material::Text(), false);
     });
+    // "숨긴 앱 N개" / "숨긴 앱 감추기" (Paint.Action, 32 high, 8 left of the close pill) while there are hidden apps.
+    int hiddenCount = HiddenPresent();
+    if (hiddenCount > 0 || showHidden) {
+        std::wstring toggleText = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + L"개";
+        float togglePill = TextWidth(toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+        D2D1_RECT_F toggle = D2D1::RectF(close.left - 8 - togglePill, headerTop + 5, close.left - 8, headerTop + 37);
+        Press(context, kHiddenToggle, toggle, [&] {
+            material::Card(context, toggle, 16);
+            Label(context, toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, toggle, material::Text(), false);
+        });
+    }
 
     // Bottom: the app count, and the search field above it.
     std::wstring countText = std::to_wstring(openFolder.empty() ? LeafCount() : int(Current().size())) + L"개 앱";
@@ -144,7 +192,13 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
         float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
         if (y + kCellHeight < top || y > bottom) continue;
         D2D1_RECT_F cell = D2D1::RectF(x + 2, y + 2, x + cellWidth - 2, y + kCellHeight - 2);
-        Press(context, kTiles + i, cell, [&] { DrawTile(context, list[i], cell); });
+        // Shown hidden apps are dimmed to 45 %.
+        bool dim = showHidden && !list[i].Folder() && IsHidden(list[i].key);
+        Press(context, kTiles + i, cell, [&] {
+            if (dim) context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f), nullptr);
+            DrawTile(context, list[i], cell);
+            if (dim) context->PopLayer();
+        });
     }
     context->PopAxisAlignedClip();
 }
@@ -189,6 +243,7 @@ void AppDrawer::Wheel(int delta) {
 bool AppDrawer::Back() {
     if (openFolder.empty()) return false;
     openFolder.clear();
+    Refilter();
     offset = Tween{};
     offset.value = 0;
     ResetPresses();
@@ -204,6 +259,7 @@ void AppDrawer::Pressed(int id) {
         const StartTile tile = list[index];
         if (tile.Folder()) {
             openFolder = tile.key;
+            Refilter();
             offset = Tween{};
             offset.value = 0;
             ResetPresses();
@@ -217,6 +273,11 @@ void AppDrawer::Pressed(int id) {
     switch (id) {
     case kClose:
         Close();
+        break;
+    case kHiddenToggle:
+        showHidden = !showHidden;
+        Refilter();
+        Render();
         break;
     case kFolderBack:
         Back();
@@ -232,6 +293,31 @@ void AppDrawer::Pressed(int id) {
     default:
         break;
     }
+}
+
+}  // namespace otb
+
+namespace otb {
+
+void AppDrawer::Context(int id) {
+    if (id < kTiles) return;
+    const auto& list = Current();
+    size_t index = size_t(id - kTiles);
+    if (index >= list.size() || list[index].Folder()) return;
+    const StartTile tile = list[index];
+    bool isHidden = IsHidden(tile.key);
+    int choice = RunAppMenu(tile, {{100, isHidden ? L"모든 앱에 다시 표시" : L"모든 앱에서 숨기기", nullptr, data::Writable()}});
+    if (choice != 100 || !data::SetHiddenApp(tile.key, !isHidden)) return;
+    // DrawerWindow.SetHidden: read again; with nothing hidden left the dimmed view ends; an emptied folder closes.
+    hidden = data::HiddenApps();
+    if (HiddenPresent() == 0) showHidden = false;
+    Refilter();
+    if (!openFolder.empty() && view.empty()) {
+        openFolder.clear();
+        Refilter();
+    }
+    ResetPresses();
+    Render();
 }
 
 }  // namespace otb

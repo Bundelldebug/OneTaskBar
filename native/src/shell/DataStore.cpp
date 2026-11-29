@@ -1,0 +1,186 @@
+#include "shell/DataStore.h"
+
+#include <windows.h>
+#include <tlhelp32.h>
+
+#include <cstdio>
+
+#include "core/Log.h"
+
+namespace otb {
+
+namespace {
+
+bool Same(const std::wstring& a, const std::wstring& b) { return !a.empty() && _wcsicmp(a.c_str(), b.c_str()) == 0; }
+
+Json Text(const std::wstring& value) { return value.empty() ? Json() : Json::Of(value); }
+
+// The C# rows: Key, Name, AppID, Target, Executable (null when empty).
+Json Row(const data::AppRef& app) {
+    Json row = Json::Object();
+    row.Set("Key", Json::Of(app.key));
+    row.Set("Name", Text(app.name));
+    row.Set("AppID", Text(app.appId));
+    row.Set("Target", Text(app.target));
+    row.Set("Executable", Text(app.executable));
+    return row;
+}
+
+bool IsFolder(const Json& node) { return !node["Children"].Items().empty(); }
+
+}  // namespace
+
+bool data::Writable() {
+    // A test copy of the data (ONETASKBAR_DATA_FOLDER) is never the C# app's.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) > 0) return true;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    bool running = false;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !running; more = Process32NextW(snapshot, &entry))
+        running = _wcsicmp(entry.szExeFile, L"OneTaskBar.exe") == 0;
+    CloseHandle(snapshot);
+    return !running;
+}
+
+bool data::Load(const std::wstring& name, Json& value) {
+    std::wstring path = LegacyDataFolder() + L"\\" + name;
+    value = Json();
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
+    value = Json::ReadFile(path);
+    if (value.IsNull()) {
+        Log("data", "unreadable, not changed: " + Narrow(name));
+        return false;
+    }
+    return true;
+}
+
+bool data::Save(const std::wstring& name, const Json& value) {
+    if (!Writable()) {
+        Log("data", "C# app running, not written: " + Narrow(name));
+        return false;
+    }
+    std::wstring folder = LegacyDataFolder(), path = folder + L"\\" + name, temporary = path + L".native-tmp";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    std::string text = value.Serialize();
+    FILE* file = _wfopen(temporary.c_str(), L"wb");
+    if (!file) return false;
+    bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
+    written = std::fclose(file) == 0 && written;
+    if (!written || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temporary.c_str());
+        Log("data", "write failed: " + Narrow(name));
+        return false;
+    }
+    Log("data", "saved " + Narrow(name));
+    return true;
+}
+
+bool data::SetDockPinned(const AppRef& app, bool pinned) {
+    if (app.key.empty() || !Writable()) return false;
+    Json rows, cache;
+    if (!Load(L"dock-pins.json", rows) || !Load(L"startup-dock-cache.json", cache)) return false;
+    // Catalog.SetPinned: the app's row replaced by one at the end, Hidden when unpinned.
+    Json next = Json::Array();
+    for (const auto& row : rows.Items())
+        if (!Same(row["Key"].String(), app.key)) next.Push(row);
+    Json row = Row(app);
+    row.Set("Hidden", Json::Of(!pinned));
+    next.Push(row);
+    if (!Save(L"dock-pins.json", next)) return false;
+    // The resolved list the docks start from: the app taken out, or added at the end.
+    if (cache.Type() == Json::Kind::Object) {
+        Json pins = Json::Array();
+        for (const auto& pin : cache["Pins"].Items())
+            if (!Same(pin["Key"].String(), app.key)) pins.Push(pin);
+        if (pinned) {
+            Json added = Row(app);
+            added.Set("Hidden", Json::Of(false));
+            pins.Push(added);
+        }
+        cache.Set("Pins", pins);
+        Save(L"startup-dock-cache.json", cache);
+    }
+    return true;
+}
+
+bool data::StartPinned(const AppRef& app) {
+    Json list;
+    Load(L"start-pins.json", list);
+    for (const auto& node : list.Items()) {
+        if (Same(node["Key"].String(), app.key)) return true;
+        for (const auto& child : node["Children"].Items())
+            if (Same(child["Key"].String(), app.key)) return true;
+    }
+    return false;
+}
+
+bool data::SetStartPinned(const AppRef& app, bool pinned) {
+    if (app.key.empty() || !Writable()) return false;
+    Json list;
+    if (!Load(L"start-pins.json", list)) return false;
+    // StartPinStore.Set: an app already pinned stays; otherwise it is removed everywhere (folders that empty go) and,
+    // to pin, appended while there is room for 120.
+    if (pinned && StartPinned(app)) return true;
+    Json next = Json::Array();
+    int leaves = 0;
+    for (const auto& node : list.Items()) {
+        if (IsFolder(node)) {
+            Json folder = node;
+            Json children = Json::Array();
+            for (const auto& child : node["Children"].Items())
+                if (!Same(child["Key"].String(), app.key)) children.Push(child);
+            if (children.Items().empty()) continue;
+            leaves += int(children.Items().size());
+            folder.Set("Children", children);
+            next.Push(folder);
+        } else if (!Same(node["Key"].String(), app.key)) {
+            ++leaves;
+            next.Push(node);
+        }
+    }
+    if (pinned) {
+        if (leaves >= 120) return false;
+        Json row = Row(app);
+        row.Set("Children", Json());
+        next.Push(row);
+    }
+    return Save(L"start-pins.json", next);
+}
+
+bool data::HiddenApp(const std::wstring& key) {
+    Json settings;
+    Load(L"settings.json", settings);
+    for (const auto& item : settings["HiddenApps"].Items())
+        if (Same(item.String(), key)) return true;
+    return false;
+}
+
+bool data::SetHiddenApp(const std::wstring& key, bool hidden) {
+    if (key.empty() || !Writable()) return false;
+    Json settings;
+    // settings.json holds every preference: never write it unless it was read whole.
+    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (HiddenApp(key) == hidden) return true;
+    Json list = Json::Array();
+    for (const auto& item : settings["HiddenApps"].Items())
+        if (!Same(item.String(), key)) list.Push(item);
+    if (hidden) list.Push(Json::Of(key));
+    settings.Set("HiddenApps", list);
+    return Save(L"settings.json", settings);
+}
+
+}  // namespace otb
+
+namespace otb {
+
+std::vector<std::wstring> data::HiddenApps() {
+    std::vector<std::wstring> keys;
+    Json settings;
+    Load(L"settings.json", settings);
+    for (const auto& item : settings["HiddenApps"].Items())
+        if (!item.String().empty()) keys.push_back(item.String());
+    return keys;
+}
+
+}  // namespace otb

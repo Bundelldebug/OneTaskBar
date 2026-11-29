@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "core/Log.h"
+#include "launcher/AppMenu.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
 #include "ui/GlassMenu.h"
@@ -548,6 +549,28 @@ void StartMenu::Pressed(int id) {
     default:
         break;
     }
+}
+
+}  // namespace otb
+
+namespace otb {
+
+void StartMenu::Context(int id) {
+    if (id < kTiles || id >= kRecent) return;
+    const auto& list = Current();
+    size_t index = size_t(id - kTiles);
+    if (index >= list.size() || list[index].Folder()) return;
+    bool changed = false;
+    RunAppMenu(list[index], {}, &changed);
+    if (!changed) return;
+    // The pins are read again (the folder stays open while it still has apps).
+    std::wstring folder = openFolder;
+    tiles = LoadStartTiles();
+    openFolder.clear();
+    for (const auto& tile : tiles)
+        if (tile.Folder() && tile.key == folder) openFolder = folder;
+    ResetPresses();
+    Render();
 }
 
 }  // namespace otb
