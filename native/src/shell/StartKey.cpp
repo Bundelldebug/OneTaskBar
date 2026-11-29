@@ -9,6 +9,7 @@ HHOOK hook = nullptr;
 HWND target = nullptr;
 UINT notice = 0;
 DWORD held = 0;
+bool takeStart = true, takeSearch = true;
 bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
@@ -75,6 +76,21 @@ void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
 
 void StartKey::SwitchEnded() { switching = false; }
 
+void StartKey::SetStartKeys(bool start, bool search) {
+    takeStart = start;
+    takeSearch = search;
+}
+
+void StartKey::SystemStart() {
+    INPUT inputs[] = {Key(VK_CONTROL, false), Key(VK_ESCAPE, false), Key(VK_ESCAPE, true), Key(VK_CONTROL, true)};
+    SendInput(4, inputs, sizeof(INPUT));
+}
+
+void StartKey::SystemChord(WORD key) {
+    INPUT inputs[] = {Key(VK_LWIN, false, true), Key(key, false), Key(key, true), Key(VK_LWIN, true, true)};
+    SendInput(4, inputs, sizeof(INPUT));
+}
+
 void StartKey::SetTaskView(bool enabled) { taskView = enabled; }
 
 bool StartKey::DesktopChord(WORD key) {
@@ -114,7 +130,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
             }
         } else if (held == key) {
             held = 0;
-            if (solo && !modifiers) {
+            if (solo && !modifiers && takeStart) {
                 INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
                 SendInput(3, inputs, sizeof(INPUT));
                 Post(kStart);
@@ -140,7 +156,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     } else if (down) {
         solo = false;
         // Only a plain Win+S: Win+Shift+S (the screen capture) belongs to Windows.
-        if (key == 'S' && held && !modifiers) {
+        if (key == 'S' && held && !modifiers && takeSearch) {
             if (!searchHeld) {
                 searchHeld = true;
                 INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};

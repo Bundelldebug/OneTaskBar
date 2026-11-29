@@ -1,0 +1,26 @@
+#pragma once
+#include <functional>
+#include <string>
+
+namespace otb {
+
+class DesktopWidgets;
+class Dock;
+class NoticePanel;
+class SettingsWindow;
+
+// What the settings pages ask of the running app (settings::Host::action and ::place).
+struct SettingsApp {
+    SettingsWindow* window = nullptr;
+    Dock* dock = nullptr;
+    NoticePanel* notices = nullptr;
+    std::function<DesktopWidgets*()> widgets;  // they are built again when switched
+    bool replacing = false;                    // started with --replace
+};
+
+// The line the settings window shows afterwards; empty for none.
+std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value);
+// "날씨 위치" 적용: looks the place up on a worker and saves it, as C# WeatherService.SetPlace.
+void FindWeatherPlace(SettingsWindow& window, const std::wstring& name, std::function<void(const std::wstring&)> done);
+
+}  // namespace otb

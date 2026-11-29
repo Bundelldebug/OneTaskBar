@@ -26,6 +26,9 @@ public:
     void Rebuild();
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
+    // The settings page: "위젯 정리" and "기본 배치로 바꾸기" (DesktopWidgetLayouts.Default). False when nothing was saved.
+    bool ArrangeNow();
+    bool ResetDefault();
     // --panel-probe on a copy of the data: adds, resizes, drops, arranges and removes, a 1 or 0 per check.
     std::string EditTest();
     // The search tile opens this (the native search panel).

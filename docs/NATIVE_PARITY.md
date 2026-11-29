@@ -68,6 +68,8 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] To-do widget, gallery sheet with previews, selection toolbar, other monitors, desktop menu entry
 
 ## Settings and system
-- [~] Settings window: the options the native app acts on (island, top bar, UI version, Dex, dock size and buttons, panel choices, widgets, media). Missing: every other row and section, search, page motion, dark palette
+- [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
+  - Saved but not acted on yet: `Limit60Hz`, `LightEffects`, `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `GroupAppsByStartMenu`, `AutoFolderApps`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
-- [ ] Installer / startup / recovery / emergency exit shortcut, UI Automation
+- [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

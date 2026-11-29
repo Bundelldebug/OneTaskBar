@@ -391,3 +391,26 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
 }
 
 }  // namespace otb
+
+namespace otb {
+
+bool Weather::FindPlace(const std::wstring& name, std::wstring& found, double& latitude, double& longitude) {
+    std::string body = Download(L"geocoding-api.open-meteo.com", L"/v1/search?count=1&language=ko&name=" + Escape(name));
+    Json json = Json::Parse(body);
+    const auto& results = json["results"].Items();
+    if (results.empty()) return false;
+    const Json& first = results.front();
+    found = first["name"].String();
+    latitude = first["latitude"].Number(1000);
+    longitude = first["longitude"].Number(1000);
+    return !found.empty() && latitude <= 90 && longitude <= 360;
+}
+
+void Weather::Reset() {
+    std::lock_guard<std::mutex> guard(lock);
+    hasReport = false;
+    problem.clear();
+    nextAt = 0;
+}
+
+}  // namespace otb

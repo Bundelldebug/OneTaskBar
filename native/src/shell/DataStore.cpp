@@ -197,6 +197,14 @@ bool data::SetPreferenceNumber(const std::string& name, int value) {
     return Save(L"settings.json", settings);
 }
 
+bool data::EditPreferences(const std::function<void(Json&)>& change) {
+    if (!Writable()) return false;
+    Json settings;
+    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    change(settings);
+    return Save(L"settings.json", settings);
+}
+
 bool data::SetStatusItem(const std::wstring& key, bool shown) {
     if (key.empty() || !Writable()) return false;
     Json settings;

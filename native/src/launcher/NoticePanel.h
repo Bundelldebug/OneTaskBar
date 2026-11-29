@@ -35,6 +35,10 @@ public:
     std::function<void(const NotificationFeed::State&)> snapshot;
     // The notification the probe sample shows first.
     NotificationFeed::Item SampleItem() const { return notices.items.empty() ? NotificationFeed::Item() : notices.items.front(); }
+    // The settings page: "Windows 알림 연결 · 권한 관리".
+    void RequestAccess() {
+        if (feed) feed->RequestAccess();
+    }
     // Starts reading notifications (after the windows exist).
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.

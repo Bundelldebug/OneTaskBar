@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,8 @@ bool SetPreference(const std::string& name, bool value);
 bool SetPreferenceNumber(const std::string& name, int value);
 // DockStatusItems: adds or removes one status capsule shortcut; a fifth pushes the oldest out.
 bool SetStatusItem(const std::wstring& key, bool shown);
+// Any other change to settings.json: `change` edits the object read from the file.
+bool EditPreferences(const std::function<void(Json&)>& change);
 
 // Folders of start-pins.json or apps-layout.json (`file`), as StartPinStore: CreateFolder puts an app into a new
 // "폴더" (its key, or empty); RenameFolder trims, drops control characters and keeps 48; ExtractFromFolder puts the app

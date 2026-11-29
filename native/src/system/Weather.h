@@ -28,6 +28,10 @@ public:
     std::wstring Problem() const;
     std::wstring PlaceName() const;
     bool Configured() const;
+    // WeatherService.SetPlace: Open-Meteo's place search (blocking; call on a worker). The name found and where it is.
+    static bool FindPlace(const std::wstring& name, std::wstring& found, double& latitude, double& longitude);
+    // Forgets the report, so the next Request asks again.
+    void Reset();
 
     static std::wstring Describe(int code);
     // Parses Open-Meteo's answer (current + hourly precipitation chances) as C# WeatherService.Parse; `now` local.

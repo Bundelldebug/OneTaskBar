@@ -16,6 +16,12 @@ public:
     static void SetTaskView(bool enabled);
     // Win+Ctrl+<key>, the virtual desktop shortcuts, marked so the hook leaves them alone.
     static bool DesktopChord(WORD key);
+    // Which of the Windows key and Win+S open this app's screens; the others reach Windows (NativeStartKey, NativeSearch).
+    static void SetStartKeys(bool start, bool search);
+    // Windows' own screens for the dock buttons, marked so the hook leaves them alone: Start by Ctrl+Esc (past any
+    // solo-Win remapping), and Win+<key> (S search, A quick settings, N notification centre).
+    static void SystemStart();
+    static void SystemChord(WORD key);
     // Alt+Tab is taken only while this is on (the C# switcher, off with the "Windows Alt+Tab" setting).
     static void SetSwitcher(bool enabled);
     // The strip closed on its own (a press, no windows): stop taking its keys.

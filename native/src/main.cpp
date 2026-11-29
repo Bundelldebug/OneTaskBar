@@ -15,6 +15,7 @@
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "settings/SettingsWindow.h"
+#include "settings/SettingsActions.h"
 #include "search/SettingsCatalog.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
@@ -228,6 +229,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         OsdGate::Recover();
         return 0;
     }
+    // --after <process>: started by the settings to take its place (the taskbar replacement switched).
+    if (size_t at = arguments.find(L"--after "); at != std::wstring::npos) {
+        if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)))) {
+            WaitForSingleObject(old, 20000);
+            CloseHandle(old);
+        }
+        arguments.erase(at, arguments.find_first_not_of(L"0123456789", at + 8) == std::wstring::npos
+                                ? std::wstring::npos
+                                : arguments.find_first_not_of(L"0123456789", at + 8) - at);
+    }
     // The installed copy takes the app's identity first (Windows notifications need it).
     // --settings: the running app opens its settings window (a first start opens it itself).
     if (arguments.find(L"--settings") != std::wstring::npos) {
@@ -411,8 +422,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::unique_ptr<AppControl> control;
         if (!probe && !glassDemo) control = std::make_unique<AppControl>(replace);
         // As the taskbar the popups are this app's (Windows' own are masked) unless the setting keeps Windows'.
-        bool windowsPopups = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeNotifications"].Bool(false);
-        NoticeBanners::muted = replace && windowsPopups;
+        // Own popups off (NotificationPopups) or Windows' kept (NativeNotifications): Windows' toasts stay.
+        auto mutePopups = [replace] {
+            Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+            NoticeBanners::muted = (replace && settings["NativeNotifications"].Bool(false)) || !settings["NotificationPopups"].Bool(true);
+        };
+        mutePopups();
+        // NativeStartKey / NativeSearch: which of the Windows key and Win+S stay Windows'.
+        auto startKeys = [] {
+            Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+            StartKey::SetStartKeys(!settings["NativeStartKey"].Bool(true), !settings["NativeSearch"].Bool(false));
+        };
+        startKeys();
+        // The "Windows" choices of the panel buttons.
+        auto windowsOwn = [](const char* key) { return Json::ReadFile(LegacyDataFolder() + L"\\settings.json")[key].Bool(false); };
         Log("app", "started");
         if (probe) {
             RunProbe(*island);
@@ -506,7 +529,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 start->Warm();
                 drawer->Warm();
                 // The start piece closes whichever launcher panel is open; the search button toggles the search.
-                dock->SetStartAction([menu, apps, finder] {
+                dock->SetStartAction([menu, apps, finder, windowsOwn] {
+                    if (windowsOwn("NativeStartButton")) {
+                        menu->HideNow();
+                        apps->HideNow();
+                        finder->HideNow();
+                        StartKey::SystemStart();
+                        return;
+                    }
                     if (apps->Visible()) {
                         apps->Close();
                         return;
@@ -525,7 +555,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 // A dock pin changed from a Start or all-apps menu: the dock reads its pins again.
                 dockPinsChanged = [owner] { owner->ReloadPins(); };
-                dock->SetSearchAction([finder, openSearch] {
+                dock->SetSearchAction([finder, openSearch, windowsOwn] {
+                    if (windowsOwn("NativeSearch")) {
+                        finder->HideNow();
+                        StartKey::SystemChord('S');
+                        return;
+                    }
                     if (finder->Visible()) finder->Close();
                     else openSearch(L"");
                 });
@@ -589,7 +624,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
                 AppControl* trayKeeper = replace ? control.get() : nullptr;
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, trayKeeper, replace, &top, &latest] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, trayKeeper, replace, &top, &latest, windowsOwn] {
                     if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
@@ -606,7 +641,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleTop();
                     };
-                    top->openNotices = [centre, only] {
+                    top->openNotices = [centre, only, windowsOwn] {
+                        if (windowsOwn("NativeNotifications")) {
+                            only(nullptr);
+                            StartKey::SystemChord('N');
+                            return;
+                        }
                         if (centre->Visible()) {
                             centre->Close();
                             return;
@@ -615,7 +655,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         centre->FromTop(2);
                         centre->Open();
                     };
-                    top->openQuick = [panel, page, only] {
+                    top->openQuick = [panel, page, only, windowsOwn] {
+                        if (windowsOwn("NativeQuickSettings")) {
+                            only(nullptr);
+                            StartKey::SystemChord('A');
+                            return;
+                        }
                         if (panel->Visible() || page->Visible()) {
                             panel->Close();
                             page->Close();
@@ -740,27 +785,36 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, makeTop, &widgets, &island, &toasts](const std::string& key) {
-                    if (key == "DexDesktop") {
+                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts](const std::string& key) {
+                    if (key == "DexDesktop" || key == "DesktopStyle") {
                         style::Reload();
                         owner->ApplySettings();
                         media->Reload();
                         makeTop();
+                        // A style also turns the island on or off.
+                        bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
+                        if (wanted && !island) island = std::make_unique<Island>();
+                        else if (!wanted) island.reset();
+                        return;
+                    }
+                    if (key == "NativeStartKey" || key == "NativeSearch") {
+                        startKeys();
                         return;
                     }
                     if (key == "TopStatusBar") {
                         makeTop();
                         return;
                     }
-                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
+                    if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" ||
+                        key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
                         key == "DockDesktopsButton" || key == "MaximizedBehindDock") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
                         return;
                     }
-                    if (key == "NativeNotifications") {
-                        NoticeBanners::muted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeNotifications"].Bool(false);
+                    if (key == "NativeNotifications" || key == "NotificationPopups") {
+                        mutePopups();
                         if (toasts) toasts->Refresh();
                         return;
                     }
@@ -805,10 +859,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 openAppSettings = showSettings;
                 quick->preferenceChanged = [options](const std::string& key) {
                     if (options->changed) options->changed(key);
+                    options->Reload();
                 };
                 if (control) control->openSettings = showSettings;
+                options->state = [replace](const std::string& name) { return name == "replace" && replace; };
+                SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
+                options->action = [app](const std::string& name, int value) { return SettingsAction(app, name, value); };
+                options->place = [options](const std::wstring& name, std::function<void(const std::wstring&)> done) {
+                    FindWeatherPlace(*options, name, std::move(done));
+                };
                 if (arguments.find(L"--settings") != std::wstring::npos) showSettings();
-                dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
+                dock->SetNoticeAction([menu, apps, finder, panel, page, centre, windowsOwn] {
+                    if (windowsOwn("NativeNotifications")) {
+                        menu->HideNow();
+                        apps->HideNow();
+                        finder->HideNow();
+                        panel->HideNow();
+                        page->HideNow();
+                        centre->HideNow();
+                        StartKey::SystemChord('N');
+                        return;
+                    }
                     if (centre->Visible()) {
                         centre->Close();
                         return;
@@ -825,7 +896,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     else if (key == L"calendar") days->ToggleBeside(owner->StatusWindow());
                     else if (key == L"settings") showSettings();
                 };
-                dock->SetQuickAction([menu, apps, finder, panel, page, centre] {
+                dock->SetQuickAction([menu, apps, finder, panel, page, centre, windowsOwn] {
+                    if (windowsOwn("NativeQuickSettings")) {
+                        menu->HideNow();
+                        apps->HideNow();
+                        finder->HideNow();
+                        panel->HideNow();
+                        page->HideNow();
+                        centre->HideNow();
+                        StartKey::SystemChord('A');
+                        return;
+                    }
                     if (panel->Visible() || page->Visible()) {
                         panel->Close();
                         page->Close();

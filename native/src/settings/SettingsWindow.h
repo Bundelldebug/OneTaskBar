@@ -4,60 +4,73 @@
 #include <vector>
 
 #include "gfx/Surface.h"
+#include "settings/SettingsBlocks.h"
 
 namespace otb {
 
-// The C# settings window (WelcomeWindow with SettingsPages): "설정", the category list on the left and the chosen
-// page on the right. Only the settings the native app acts on are listed; they are written to the C# settings.json.
+// The C# settings window (WelcomeWindow with SettingsPages): "설정", the UI version card and the category list with
+// the search pill on the left, the chosen page on the right. It writes the C# settings.json.
 class SettingsWindow {
 public:
     SettingsWindow();
     void Open();
+    // Reads settings.json again and redraws (something else changed a setting).
+    void Reload();
+    // Runs `work` on the window's thread; safe to call from a worker.
+    void Post(std::function<void()> work);
     // A setting was changed and saved (its name in settings.json).
     std::function<void(const std::string& key)> changed;
+    // The app's side of the pages (see settings::Host).
+    std::function<std::wstring(const std::string& name, int value)> action;
+    std::function<bool(const std::string& name)> state;
+    std::function<void(const std::wstring& place, std::function<void(const std::wstring&)> done)> place;
+    // --panel-probe: shows a page scrolled to `scroll`, in the dark or light palette (-1 follows the setting).
+    void ProbePage(int index, float scroll);
+    int ProbePages() const { return int(sections.size()); }
+    HWND Handle() const { return surface.Handle(); }
+    void Hide();
 
 private:
-    // Version: the C# UI version picker (UIVersionPicker), three segments writing UIVersion.
-    // Stepper: the dock size (DockSizing, 60 to 140 % in steps of 5).
-    enum class Kind { Toggle, Choice, Note, Version, Stepper, Segment, Item };
-    struct Row {
-        Kind kind;
-        const char* key;
-        std::wstring title, description;
-        bool fallback;
-        const wchar_t* off;  // Choice: the labels for false and true
-        const wchar_t* on;
-        bool value = false;
-        int number = 85;  // Version, Stepper, Segment (the chosen option)
-        std::vector<std::wstring> options;  // Segment
-        const wchar_t* item = nullptr;      // Item: the DockStatusItems key
-    };
-    struct Section {
-        std::wstring name;
-        const char* icon;
-        UINT32 color;
-        std::vector<Row> rows;
-    };
-    struct Spot {
-        D2D1_RECT_F rect;
-        int id;
-    };
-
-    void Load();
     void Place();
     void Render();
-    void Page(ID2D1DeviceContext* context, const D2D1_RECT_F& area);
-    void Click(int id);
-    int HitTest(float x, float y) const;
+    void Left(ID2D1DeviceContext* context);
+    void Right(ID2D1DeviceContext* context);
+    // A page's title and card at `scroll`, into `spots`; returns the height of the whole page.
+    float Page(ID2D1DeviceContext* context, int index, float scroll, std::vector<settings::Spot>& spots);
+    void DropDown(ID2D1DeviceContext* context);
+    void Edges(ID2D1DeviceContext* context, const D2D1_RECT_F& view, float offset, float extent);
+    std::vector<int> Matches() const;
+    bool SectionShown(int index) const;
+    void Choose(int index);
+    void Search();
+    void Animate();
+    void Focus(TextField* field);
+    bool FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    const settings::Spot* HitTest(float x, float y) const;
+    void Hover(const settings::Spot* spot);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
 
     Surface surface;
-    std::vector<Section> sections;
-    std::vector<Spot> spots;
-    std::wstring status;
-    int page = 0, hover = -1, down = -1;
-    bool tracking = false;
-    float width = 1000, height = 740, scroll = 0, extent = 0;
+    settings::Prefs prefs;
+    settings::Host host;
+    std::vector<settings::Section> sections;
+    settings::ViewState view;
+    settings::Palette palette{};
+    std::vector<settings::Spot> spots;
+    TextField search;
+    TextField* focused = nullptr;
+    std::wstring status, query;
+
+    int page = 0, previous = -1;
+    double turning = 0;      // seconds into the page change
+    float previousScroll = 0;
+    bool forward = true;
+    Tween pageScroll, listScroll;
+    float pageExtent = 0, listExtent = 0;
+
+    settings::Key hover{nullptr, 0}, down{nullptr, 0};
+    std::function<void(float, bool)> dragging;
+    bool tracking = false, running = false;
 };
 
 }  // namespace otb

@@ -1,3 +1,4 @@
+#include "system/SoundFile.h"
 #include "dock/Dock.h"
 
 #include <shellapi.h>
@@ -451,8 +452,9 @@ void Dock::DrawStart() {
         // glyph has its own Motion.Dock press (the glass itself does not scale here: WPF scaled only the button's content).
         float grow = startGrow.value * startPress.cell.scale.value;
         float size = 23 * grow * startPress.Scale();
-        glyphs::Draw(context, "apps", Ink(startPress.cell.opacity.value),
-                     D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
+        D2D1_COLOR_F ink = Ink(startPress.cell.opacity.value);
+        if (systemStart) ink = D2D1::ColorF(0x1975DD, startPress.cell.opacity.value);
+        glyphs::Draw(context, systemStart ? "windows-start" : "apps", ink, D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
     });
 }
 
@@ -1274,7 +1276,10 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             // The charger came: BatteryAnimation.
             bool connected = false;
             int level = Battery(connected);
-            if (level >= 0 && connectedBefore == 0 && connected) PlayCharge();
+            if (level >= 0 && connectedBefore == 0 && connected) {
+                PlayCharge();
+                sound::PlayChosen("ChargeSoundEnabled", "ChargeSoundFile");
+            }
             if (level >= 0) connectedBefore = connected ? 1 : 0;
         }
         DrawStatus();
@@ -1298,6 +1303,7 @@ void Dock::ReadSettings() {
     searchButton = settings["DockSearchButton"].Bool(true);
     desktopsButton = settings["DockDesktopsButton"].Bool(true);
     behindDock = settings["MaximizedBehindDock"].Bool(false);
+    systemStart = settings["NativeStartButton"].Bool(false);
     clockMode = std::clamp(int(settings["DockClockMode"].Number(0)), 0, 2);
     // DockStatusItems.Clean: known keys, once each, four at most.
     extras.clear();

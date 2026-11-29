@@ -6,7 +6,9 @@
 #include <string>
 #include <vector>
 
+#include "core/Json.h"
 #include "core/Log.h"
+#include "shell/Pins.h"
 
 namespace otb {
 
@@ -164,6 +166,54 @@ bool takeover::InUse() {
     return belongs(under) || belongs(GetForegroundWindow());
 }
 
+namespace {
+
+DWORD guardThread = 0;
+bool chordHeld = false;
+
+// Ctrl+Shift+Tab+1 (the C# guard's emergency exit): ends the app even when it no longer answers.
+LRESULT CALLBACK EmergencyHook(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION) {
+        DWORD key = reinterpret_cast<KBDLLHOOKSTRUCT*>(l)->vkCode;
+        if (w != WM_KEYDOWN && w != WM_SYSKEYDOWN) {
+            chordHeld = false;
+        } else {
+            auto held = [key](int wanted) { return key == DWORD(wanted) || GetAsyncKeyState(wanted) < 0; };
+            bool control = held(VK_CONTROL) || key == VK_LCONTROL || key == VK_RCONTROL;
+            bool shift = held(VK_SHIFT) || key == VK_LSHIFT || key == VK_RSHIFT;
+            if (control && shift && held(VK_TAB) && (held('1') || held(VK_NUMPAD1)) && !chordHeld) {
+                chordHeld = true;
+                PostThreadMessageW(guardThread, WM_APP + 1, 0, 0);
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, w, l);
+}
+
+// Sleeps until the watched app ends; input wakes it only for the hook.
+void WaitOrEmergency(HANDLE watched) {
+    MSG message;
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    guardThread = GetCurrentThreadId();
+    HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, EmergencyHook, GetModuleHandleW(nullptr), 0);
+    for (bool done = false; !done;) {
+        DWORD woke = MsgWaitForMultipleObjectsEx(1, &watched, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (woke != WAIT_OBJECT_0 + 1) break;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_APP + 1 && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["EmergencyExit"].Bool(true)) {
+                TerminateProcess(watched, 0);
+                WaitForSingleObject(watched, 3000);
+                done = true;
+                break;
+            }
+            DispatchMessageW(&message);
+        }
+    }
+    if (hook) UnhookWindowsHookEx(hook);
+}
+
+}  // namespace
+
 void takeover::StartGuard() {
     wchar_t self[MAX_PATH] = L"";
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -177,9 +227,10 @@ void takeover::StartGuard() {
 }
 
 int takeover::Guard(DWORD process) {
-    HANDLE watched = OpenProcess(SYNCHRONIZE, FALSE, process);
+    HANDLE watched = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process);
+    if (!watched) watched = OpenProcess(SYNCHRONIZE, FALSE, process);
     if (watched) {
-        WaitForSingleObject(watched, INFINITE);
+        WaitOrEmergency(watched);
         CloseHandle(watched);
     }
     // A clean exit has restored already; a newly started copy has taken over again and keeps it.

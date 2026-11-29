@@ -1,0 +1,932 @@
+#include <windows.h>
+
+#include <commdlg.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <memory>
+
+#include "launcher/QuickToggles.h"
+#include "settings/SettingsModel.h"
+#include "shell/DataStore.h"
+#include "shell/Takeover.h"
+
+// The pages of the C# settings window, in its words and order (SettingsWindow.cs, SettingsPersonalization.cs,
+// SettingsDesktopWidgets.cs, SettingsFullscreenTiles.cs, SettingsSound.cs, SettingsFluid.cs, WelcomeAbout.cs).
+
+namespace otb::settings {
+
+void Prefs::Load() { data::Load(L"settings.json", data); }
+bool Prefs::Flag(const char* key, bool fallback) const { return data[key].Bool(fallback); }
+int Prefs::Int(const char* key, int fallback) const { return int(data[key].Number(fallback)); }
+std::wstring Prefs::Text(const char* key, const std::wstring& fallback) const { return data[key].String(fallback); }
+
+std::vector<std::wstring> Prefs::List(const char* key) const {
+    std::vector<std::wstring> values;
+    for (const auto& item : data[key].Items()) values.push_back(item.String());
+    return values;
+}
+
+bool Prefs::Edit(const std::function<void(Json&)>& change) {
+    if (!data::EditPreferences(change)) return false;
+    Load();
+    return true;
+}
+
+namespace {
+
+const wchar_t* const kRefused = L"C# One TaskBar가 켜져 있어 저장하지 않았습니다";
+
+// The shared pieces of every page: reading, writing and telling the app.
+struct Writer {
+    Context context;
+
+    Prefs& prefs() const { return *context.prefs; }
+    bool Write(const std::function<void(Json&)>& change, const std::string& key) const {
+        if (!prefs().Edit(change)) {
+            context.status(data::CSharpRunning() ? kRefused : L"설정을 저장하지 못했습니다");
+            return false;
+        }
+        context.status(L"");
+        if (context.host->changed) context.host->changed(key);
+        return true;
+    }
+    bool Set(const char* key, bool value) const {
+        return Write([key, value](Json& data) { data.Set(key, Json::Of(value)); }, key);
+    }
+    bool Set(const char* key, int value) const {
+        return Write([key, value](Json& data) { data.Set(key, Json::Of(double(value))); }, key);
+    }
+    // An empty text is stored as null, as the C# properties are.
+    bool Set(const char* key, const std::wstring& value) const {
+        return Write([key, value](Json& data) { data.Set(key, value.empty() ? Json() : Json::Of(value)); }, key);
+    }
+    bool Set(const char* key, const std::vector<std::wstring>& values) const {
+        return Write(
+            [key, &values](Json& data) {
+                Json list = Json::Array();
+                for (const auto& value : values) list.Push(Json::Of(value));
+                data.Set(key, list);
+            },
+            key);
+    }
+    void Act(const std::string& name, int value = 0) const {
+        if (!context.host->action) return;
+        std::wstring result = context.host->action(name, value);
+        context.status(result);
+    }
+};
+
+Block Heading(const std::wstring& title) {
+    Block block{Kind::Heading};
+    block.title = title;
+    return block;
+}
+
+Block Note(const std::wstring& text, float left, float top, float right, float bottom) {
+    Block block{Kind::Note};
+    block.detail = text;
+    block.left = left;
+    block.top = top;
+    block.right = right;
+    block.bottom = bottom;
+    return block;
+}
+
+Block Toggle(const std::wstring& title, const std::wstring& detail, std::function<int()> get, std::function<void(int)> set) {
+    Block block{Kind::Toggle};
+    block.title = title;
+    block.detail = detail;
+    block.get = std::move(get);
+    block.set = std::move(set);
+    return block;
+}
+
+// A switch kept in settings.json.
+Block Pref(const Writer& w, const std::wstring& title, const std::wstring& detail, const char* key, bool fallback) {
+    return Toggle(title, detail, [w, key, fallback] { return w.prefs().Flag(key, fallback) ? 1 : 0; },
+                  [w, key](int value) { w.Set(key, value != 0); });
+}
+
+// ChoiceRow: false is the left chip.
+Block Choice(const Writer& w, const std::wstring& title, const std::wstring& detail, const char* key, bool fallback,
+             const wchar_t* off = L"One TaskBar", const wchar_t* on = L"Windows 기본") {
+    Block block = Pref(w, title, detail, key, fallback);
+    block.kind = Kind::Choice;
+    block.options = {off, on};
+    return block;
+}
+
+Block Chips(const std::wstring& title, std::vector<std::wstring> options, int columns, std::function<int()> get, std::function<void(int)> set) {
+    Block block{Kind::Chips};
+    block.title = title;
+    block.options = std::move(options);
+    block.columns = columns;
+    block.get = std::move(get);
+    block.set = std::move(set);
+    return block;
+}
+
+Block Buttons(std::vector<std::wstring> labels, std::function<void(int)> press, float left = 12, float top = 0, float right = 12,
+              float bottom = 12) {
+    Block block{Kind::Buttons};
+    block.options = std::move(labels);
+    block.set = std::move(press);
+    block.left = left;
+    block.top = top;
+    block.right = right;
+    block.bottom = bottom;
+    return block;
+}
+
+Block Slider(const std::wstring& title, const char* symbol, int low, int high, int step, const wchar_t* unit, std::function<int()> get,
+             std::function<void(int)> set) {
+    Block block{Kind::Slider};
+    block.title = title;
+    block.symbol = symbol;
+    block.low = low;
+    block.high = high;
+    block.step = step;
+    block.unit = unit;
+    block.get = std::move(get);
+    block.set = std::move(set);
+    return block;
+}
+
+Block PrefSlider(const Writer& w, const std::wstring& title, const char* symbol, const char* key, int fallback, int low, int high, int step,
+                 const wchar_t* unit) {
+    return Slider(title, symbol, low, high, step, unit,
+                  [w, key, fallback, low, high] { return std::clamp(w.prefs().Int(key, fallback), low, high); },
+                  [w, key](int value) { w.Set(key, value); });
+}
+
+Block Combo(const std::wstring& title, std::vector<std::wstring> options, std::function<int()> get, std::function<void(int)> set) {
+    Block block{Kind::Combo};
+    block.title = title;
+    block.options = std::move(options);
+    block.get = std::move(get);
+    block.set = std::move(set);
+    return block;
+}
+
+// A combo whose choices are saved as these strings.
+Block TextCombo(const Writer& w, const std::wstring& title, const char* key, const std::wstring& fallback, std::vector<std::wstring> values,
+                std::vector<std::wstring> labels) {
+    return Combo(
+        title, std::move(labels),
+        [w, key, fallback, values] {
+            auto at = std::find(values.begin(), values.end(), w.prefs().Text(key, fallback));
+            return at == values.end() ? -1 : int(at - values.begin());
+        },
+        [w, key, values](int index) { w.Set(key, values[size_t(index)]); });
+}
+
+std::wstring FileName(const std::wstring& path) {
+    size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+std::wstring PickFile(HWND owner, const wchar_t* title, const wchar_t* filter) {
+    wchar_t path[MAX_PATH] = {};
+    OPENFILENAMEW dialog{sizeof(dialog)};
+    dialog.hwndOwner = owner;
+    dialog.lpstrTitle = title;
+    dialog.lpstrFilter = filter;
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    return GetOpenFileNameW(&dialog) ? std::wstring(path) : std::wstring();
+}
+
+const wchar_t* const kSounds = L"소리 파일\0*.wav;*.mp3;*.wma;*.m4a;*.aac\0";
+const wchar_t* const kPictures = L"이미지\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0";
+
+// The colour dialog, starting from "#FFRRGGBB"; empty when cancelled.
+std::wstring PickColor(HWND owner, const std::wstring& current) {
+    unsigned value = 0xFF8A3D;
+    if (current.size() == 9) value = unsigned(std::wcstoul(current.c_str() + 3, nullptr, 16));
+    static COLORREF custom[16] = {};
+    CHOOSECOLORW dialog{sizeof(dialog)};
+    dialog.hwndOwner = owner;
+    dialog.lpCustColors = custom;
+    dialog.rgbResult = RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
+    dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
+    if (!ChooseColorW(&dialog)) return L"";
+    wchar_t text[10];
+    swprintf_s(text, L"#FF%02X%02X%02X", GetRValue(dialog.rgbResult), GetGValue(dialog.rgbResult), GetBValue(dialog.rgbResult));
+    return text;
+}
+
+// A sound file row group: the name, then choose / listen / clear.
+void SoundBlocks(std::vector<Block>& rows, const Writer& w, const char* fileKey, const char* enabledKey, const wchar_t* pickTitle,
+                 const wchar_t* pickLabel, const std::string& playAction) {
+    Block name = Note(L"", 15, 3, 15, 7);
+    name.text = [w, fileKey] {
+        std::wstring file = w.prefs().Text(fileKey);
+        return file.empty() ? std::wstring(L"선택한 파일 없음") : FileName(file);
+    };
+    rows.push_back(name);
+    rows.push_back(Buttons({pickLabel, L"미리 듣기", L"파일 지우기"}, [w, fileKey, enabledKey, pickTitle, playAction](int button) {
+        if (button == 1) {
+            w.Act(playAction);
+            return;
+        }
+        std::wstring file;
+        if (button == 0) {
+            file = PickFile(w.context.window(), pickTitle, kSounds);
+            if (file.empty()) return;
+        }
+        w.Write(
+            [fileKey, enabledKey, file](Json& data) {
+                data.Set(fileKey, file.empty() ? Json() : Json::Of(file));
+                data.Set(enabledKey, Json::Of(!file.empty()));
+            },
+            enabledKey);
+        w.context.refresh();
+    }));
+}
+
+// MaterialSetting: the dock's or the Start menu's own colour, opacity and blur.
+void MaterialBlocks(std::vector<Block>& rows, const Writer& w, bool dock) {
+    std::wstring name = dock ? L"독 배경" : L"시작 패널 배경";
+    const char* custom = dock ? "DockMaterialCustom" : "StartMaterialCustom";
+    const char* color = dock ? "DockMaterialColor" : "StartMaterialColor";
+    const char* opacity = dock ? "DockMaterialOpacity" : "StartMaterialOpacity";
+    const char* blur = dock ? "DockMaterialBlur" : "StartMaterialBlur";
+    auto enabled = [w, custom] { return w.prefs().Flag(custom, false); };
+    rows.push_back(Pref(w, name + L" 미세 조정", dock ? L"기본 재질의 색상·불투명도·블러를 조절합니다" : L"시작 메뉴의 색상·불투명도·블러를 조절합니다",
+                        custom, false));
+    Block pick = Buttons({L"색상 선택"}, [w, color, dock](int) {
+        std::wstring value = PickColor(w.context.window(), w.prefs().Text(color, dock ? L"#FF52616D" : L"#FF3D4854"));
+        if (!value.empty()) w.Set(color, value);
+    }, 15, 8, 15, 3);
+    pick.enabled = enabled;
+    pick.faded = false;
+    rows.push_back(pick);
+    Block first = PrefSlider(w, name + L" 불투명도", "brightness", opacity, 30, 0, 100, 1, L"%");
+    first.enabled = enabled;
+    first.faded = false;
+    rows.push_back(first);
+    Block second = PrefSlider(w, name + L" 블러 강도", "photo", blur, 16, 0, 40, 1, L"");
+    second.enabled = enabled;
+    second.faded = false;
+    rows.push_back(second);
+    rows.push_back(Buttons({L"기본 재질로 되돌리기"}, [w, custom, color, opacity, blur, dock](int) {
+        w.Write(
+            [&](Json& data) {
+                data.Set(custom, Json::Of(false));
+                data.Set(color, Json::Of(std::wstring(dock ? L"#FF52616D" : L"#FF3D4854")));
+                data.Set(opacity, Json::Of(30.0));
+                data.Set(blur, Json::Of(16.0));
+            },
+            custom);
+    }, 15, 3, 15, 12));
+}
+
+struct Monitor {
+    std::wstring device, label;
+};
+
+BOOL CALLBACK EachMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM list) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return TRUE;
+    auto& monitors = *reinterpret_cast<std::vector<Monitor>*>(list);
+    bool primary = info.dwFlags & MONITORINFOF_PRIMARY;
+    std::wstring label = L"모니터 " + std::to_wstring(monitors.size() + 1) + (primary ? L" · 주 모니터" : L"") + L" · " +
+                         std::to_wstring(info.rcMonitor.right - info.rcMonitor.left) + L" × " +
+                         std::to_wstring(info.rcMonitor.bottom - info.rcMonitor.top) + L" · " + info.szDevice;
+    monitors.push_back({info.szDevice, label});
+    return TRUE;
+}
+
+Section Desktop(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Heading(L"데스크톱 스타일"));
+    rows.push_back(Block{Kind::DesktopStyle});
+    rows.back().title = L"데스크톱 스타일";
+    rows.back().detail = L"각 스타일은 여러 설정을 한 번에 맞추는 프리셋입니다. 설정을 하나라도 따로 바꾸면 '커스텀 데스크톱'이 선택됩니다";
+    // CurrentDesktopStyle: 0 custom, 1 Windows, 2 Mac, 3 Dex (the card index).
+    rows.back().get = [w] {
+        const Prefs& p = w.prefs();
+        bool island = p.Flag("DynamicIsland", false), top = p.Flag("TopStatusBar", false), duo = p.Flag("DuoStatusIcon", false);
+        bool nowBar = p.Flag("ShowNowBar", true);
+        if (p.Flag("DexDesktop", false)) return top && !island && !duo && nowBar ? 3 : 0;
+        if (!island && !top && !duo && nowBar) return 1;
+        if (island && !top && duo && p.Flag("LiquidGlass", false) && p.Flag("Blur", true) && !nowBar) return 2;
+        return 0;
+    };
+    auto current = rows.back().get;
+    rows.back().set = [w, current](int card) {
+        if (card == 0 || current() == card) return;
+        int style = card - 1, from = current() - 1;
+        // ChooseDesktopStyle: Mac remembers the options it changes, and leaving it puts them back.
+        w.Write(
+            [style, from](Json& data) {
+                auto flag = [&data](const char* key, bool fallback) { return data[key].Bool(fallback); };
+                auto set = [&data](const char* key, bool value) { data.Set(key, Json::Of(value)); };
+                set("DynamicIsland", style == 1);
+                set("TopStatusBar", style == 2);
+                set("DexDesktop", style == 2);
+                if (style == 1) {
+                    if (from != 1 || data["DesktopStyleBackup"].String().empty()) {
+                        std::wstring saved = std::wstring(flag("LiquidGlass", false) ? L"1" : L"0") + L"," + (flag("Blur", true) ? L"1" : L"0") +
+                                             L"," + (flag("ShowNowBar", true) ? L"1" : L"0");
+                        data.Set("DesktopStyleBackup", Json::Of(saved));
+                    }
+                    set("LiquidGlass", true);
+                    set("Blur", true);
+                    set("ShowNowBar", false);
+                    set("DuoStatusIcon", true);
+                    return;
+                }
+                set("DuoStatusIcon", false);
+                set("ShowNowBar", true);
+                if (from == 1) {
+                    std::wstring saved = data["DesktopStyleBackup"].String();
+                    bool known = saved.size() == 5;
+                    set("LiquidGlass", known && saved[0] == L'1');
+                    if (known) set("Blur", saved[2] == L'1');
+                }
+                set("ShowNowBar", true);
+                data.Set("DesktopStyleBackup", Json());
+            },
+            "DesktopStyle");
+    };
+
+    rows.push_back(Heading(L"작업표시줄 동작"));
+    rows.push_back(Toggle(L"Windows 작업표시줄 대체", L"기본 작업표시줄과 전환합니다",
+                          [w] { return w.context.host->state && w.context.host->state("replace") ? 1 : 0; },
+                          [w](int value) { w.Act("replace", value); }));
+    rows.push_back(Toggle(L"작업표시줄 자동 숨기기", L"선택한 화면 가장자리에 커서를 대면 다시 표시합니다",
+                          [] { return takeover::AutoHide() ? 1 : 0; }, [w](int value) { w.Act("autohide", value); }));
+    rows.push_back(Pref(w, L"최대화 창을 작업표시줄 뒤까지 확장", L"최대화한 앱이 화면 가장자리까지 채우고 작업표시줄이 그 위에 표시됩니다",
+                        "MaximizedBehindDock", false));
+    rows.push_back(Pref(w, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
+                        "DockWindowDrop", true));
+    rows.push_back(Toggle(L"작업표시줄 단색 배경", L"하단 작업표시줄을 블러 없는 회색 단색으로 표시합니다",
+                          [w] { return w.prefs().Flag("DockSolidBackground", false) ? 1 : 0; },
+                          [w](int value) {
+                              w.Write(
+                                  [value](Json& data) {
+                                      data.Set("DockSolidBackground", Json::Of(value != 0));
+                                      data.Set("DockBackgroundKind", Json::Of(value ? 1.0 : 0.0));
+                                  },
+                                  "DockBackgroundKind");
+                          }));
+    rows.push_back(Toggle(L"로그인 시 자동 시작", L"현재 사용자 로그인 작업으로 지연 없이 실행합니다",
+                          [] { return toggles::On(L"startup") ? 1 : 0; },
+                          [w](int) {
+                              toggles::Invoke(L"startup");
+                              w.context.status(toggles::On(L"startup") ? L"로그인 자동 시작을 켰습니다" : L"로그인 자동 시작을 껐습니다");
+                          }));
+
+    rows.push_back(Heading(L"작업표시줄 모양"));
+    MaterialBlocks(rows, w, true);
+
+    // DockDisplaySetting.
+    std::vector<std::wstring> values{L"", L"@primary"}, labels{L"모든 모니터", L"주 모니터만"};
+    std::vector<Monitor> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, EachMonitor, reinterpret_cast<LPARAM>(&monitors));
+    for (const auto& monitor : monitors) {
+        values.push_back(monitor.device);
+        labels.push_back(monitor.label);
+    }
+    std::wstring saved = w.prefs().Text("DockMonitor");
+    if (std::find(values.begin(), values.end(), saved) == values.end()) {
+        values.push_back(saved);
+        labels.push_back(L"연결되지 않은 모니터 · " + saved);
+    }
+    Block monitor = TextCombo(w, L"작업표시줄 표시 모니터", "DockMonitor", L"", values, labels);
+    monitor.detail = L"지정한 모니터가 연결되지 않으면 주 모니터에 표시합니다";
+    monitor.size = 15;
+    rows.push_back(monitor);
+
+    rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
+                        "SecondaryDockOpenWindowsOnly", false));
+    rows.push_back(PrefSlider(w, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
+    rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
+    rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
+    rows.push_back(PrefSlider(w, L"숨겨진 아이콘 패널 크기", "desktops", "TrayPanelPercent", 100, 50, 130, 5, L"%"));
+    Block clock = Combo(L"시계 표시", {L"시간과 날짜", L"시간만", L"날짜만"},
+                        [w] { return std::clamp(w.prefs().Int("DockClockMode", 0), 0, 2); },
+                        [w](int value) { w.Set("DockClockMode", value); });
+    clock.detail = L"전체 시간과 날짜는 마우스를 올리거나 알림창에서 볼 수 있습니다";
+    clock.size = 15;
+    rows.push_back(clock);
+    rows.push_back(Pref(w, L"패널 색상을 작업표시줄과 맞추기", L"빠른 설정·알림·시작 메뉴에 선택한 작업표시줄 색상을 사용합니다",
+                        "PanelsUseDockColor", false));
+    rows.push_back(Chips(L"작업표시줄 위치", {L"왼쪽", L"위쪽", L"오른쪽", L"아래쪽"}, 4,
+                         [w] { return std::clamp(w.prefs().Int("DockEdge", 3), 0, 3); }, [w](int value) { w.Set("DockEdge", value); }));
+    rows.push_back(Chips(L"작업표시줄 배경", {L"기본 재질", L"단색", L"이미지", L"아이콘만"}, 4,
+                         [w] {
+                             int kind = std::clamp(w.prefs().Int("DockBackgroundKind", 0), 0, 3);
+                             return kind == 0 && w.prefs().Flag("DockSolidBackground", false) ? 1 : kind;
+                         },
+                         [w](int value) {
+                             w.Write(
+                                 [value](Json& data) {
+                                     data.Set("DockBackgroundKind", Json::Of(double(value)));
+                                     data.Set("DockSolidBackground", Json::Of(value == 1));
+                                 },
+                                 "DockBackgroundKind");
+                         }));
+    rows.back().bottom = 10;
+    // The two buttons belong to the same C# panel as the chips above: no separator between them.
+    rows.back().extra = {L"색상 선택", L"이미지 선택"};
+    rows.back().extraSet = [w](int button) {
+        bool color = button == 0;
+        std::wstring picked = color ? PickColor(w.context.window(), w.prefs().Text("DockBackgroundColor", L"#FFBAC1C7"))
+                                    : PickFile(w.context.window(), L"작업표시줄 배경 이미지", kPictures);
+        if (picked.empty()) return;
+        w.Write(
+            [color, picked](Json& data) {
+                data.Set(color ? "DockBackgroundColor" : "DockBackgroundImage", Json::Of(picked));
+                data.Set("DockBackgroundKind", Json::Of(color ? 1.0 : 2.0));
+                data.Set("DockSolidBackground", Json::Of(color));
+            },
+            "DockBackgroundKind");
+        if (!color) w.context.status(FileName(picked));
+    };
+    return {L"데스크톱", "desktops", std::move(rows)};
+}
+
+Section FluidPage(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Heading(L"뒤쪽 글로우"));
+    rows.push_back(Note(L"유리 뒤에서 번지는 빛의 색입니다. 패널, 카드 테두리, 다이나믹 아일랜드, 전체화면 미디어에 함께 적용됩니다. '배경에 맞춤'은 바탕화면의 주요 색을 따라갑니다.",
+                        17, 6, 17, 6));
+    Block glow{Kind::Glow};
+    glow.options = {L"주황", L"분홍", L"보라", L"파랑", L"초록", L"없음", L"직접 선택", L"배경에 맞춤"};
+    glow.get = [w] {
+        int value = w.prefs().Int("FluidGlow", 0);
+        return value < 0 || value > 7 ? 0 : value;
+    };
+    glow.text = [w] { return w.prefs().Text("FluidGlowColor", L"#FFFF8A3D"); };
+    glow.set = [w](int choice) {
+        if (choice == 6) {
+            std::wstring value = PickColor(w.context.window(), w.prefs().Text("FluidGlowColor", L"#FFFF8A3D"));
+            if (value.empty()) return;
+            w.Write(
+                [value](Json& data) {
+                    data.Set("FluidGlow", Json::Of(6.0));
+                    data.Set("FluidGlowColor", Json::Of(value));
+                },
+                "FluidGlow");
+            return;
+        }
+        if (w.prefs().Int("FluidGlow", 0) != choice) w.Set("FluidGlow", choice);
+    };
+    rows.push_back(glow);
+    rows.push_back(Heading(L"알림"));
+    rows.push_back(Pref(w, L"알림 글로우를 앱 아이콘 색으로",
+                        L"알림 팝업과 다이나믹 아일랜드 알림이 앱 아이콘의 주요 색으로 빛납니다. 끄면 위에서 고른 색을 씁니다. 글로우가 없음이면 적용되지 않습니다",
+                        "FluidIconGlow", true));
+    Section section{L"플루이드 UI", "brightness", std::move(rows)};
+    section.visible = [w] { return w.prefs().Int("UIVersion", 85) >= 100; };
+    return section;
+}
+
+Section Island(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Pref(w, L"다이나믹 아일랜드", L"미디어·새 알림과 충전·음량·밝기를 표시합니다. 위쪽 작업표시줄에서는 화면 아래에 표시합니다",
+                        "DynamicIsland", false));
+    rows.push_back(Pref(w, L"스퀘어클 아일랜드",
+                        L"다이나믹 아일랜드를 스퀘어클 모양으로 바꾸고, 앨범·상태 아이콘과 제목을 함께 표시합니다. 다른 작업이 함께 있으면 왼쪽에 작은 아일랜드가 나옵니다",
+                        "SquircleIsland", false));
+    rows.push_back(Pref(w, L"상단 상태 표시줄",
+                        L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
+                        "TopStatusBar", false));
+    rows.push_back(Pref(w, L"전체화면 검은 띠",
+                        L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
+                        "FullscreenBand", true));
+    return {L"다이나믹 아일랜드와 상단바", "notification", std::move(rows)};
+}
+
+Section Display(const Writer& w) {
+    std::vector<Block> rows;
+    const std::vector<std::wstring> modes{L"Windows 따르기", L"라이트", L"다크"};
+    rows.push_back(Chips(L"One TaskBar 색 모드", modes, 3, [w] { return std::clamp(w.prefs().Int("UITheme", 0), 0, 2); },
+                         [w](int value) { w.Set("UITheme", value); }));
+    rows.push_back(Pref(w, L"작업표시줄 색 모드 분리", L"독의 색 모드를 패널·시작 메뉴와 다르게 설정합니다", "SeparateDockTheme", false));
+    Block dock = Chips(L"작업표시줄 색 모드", modes, 3, [w] { return std::clamp(w.prefs().Int("DockTheme", 0), 0, 2); },
+                       [w](int value) { w.Set("DockTheme", value); });
+    dock.visible = [w] { return w.prefs().Flag("SeparateDockTheme", false); };
+    rows.push_back(dock);
+    rows.push_back(Pref(w, L"동적 블러", L"배경의 창과 화면 색을 캡슐에 반영합니다", "Blur", true));
+    auto glass = [w] { return w.prefs().Int("UIVersion", 85) >= 95; };
+    rows.push_back(Pref(w, L"리퀴드 글래스",
+                        L"실시간 블러에 채도를 더하고 틴트를 얇게 해 배경이 더 투명하게 비치는 재질입니다. UI 9.5와 동적 블러가 켜져 있어야 하며 기본은 꺼짐입니다",
+                        "LiquidGlass", false));
+    rows.back().visible = glass;
+    rows.push_back(Pref(w, L"리퀴드 글래스 굴절",
+                        L"패널과 알림 팝업의 가장자리에서 뒤 화면이 휘어 보이게 합니다. 창이 뜨는 순간의 가장자리를 한 번 읽어 그리며, 독과 Now Bar는 제외됩니다. 리퀴드 글래스가 켜져 있어야 하고 기본은 꺼짐입니다",
+                        "LiquidRefraction", false));
+    rows.back().visible = glass;
+    rows.push_back(Pref(w, L"스퀘어클 앱 아이콘", L"독·시작·앱·검색에 적용합니다. 이미 스퀘어클인 아이콘은 유지합니다", "SquircleIcons", false));
+    rows.push_back(Buttons({L"아이콘 편집기"}, [w](int) { w.Act("icon-editor"); }, 15, 4, 15, 12));
+    rows.push_back(Pref(w, L"듀오 스타일 상태 아이콘", L"배터리 원 게이지 · Wi-Fi · 음량 네 점을 하나로 표시합니다", "DuoStatusIcon", false));
+
+    // StatusItemsSetting: the choices, at most four, in the order chosen.
+    Block expander{Kind::Expander};
+    expander.title = L"상태 영역 바로가기";
+    expander.children.push_back(Note(L"시계 옆에 최대 4개를 추가합니다. 선택한 순서로 표시됩니다.", 0, 8, 0, 0));
+    const wchar_t* const items[][2] = {{L"bluetooth", L"블루투스"}, {L"buds", L"Galaxy Buds"}, {L"calendar", L"달력"}, {L"capture", L"화면 캡처"},
+                                       {L"manager", L"작업 관리자"}, {L"settings", L"One TaskBar 설정"}, {L"touch-keyboard", L"터치 키보드"},
+                                       {L"cast", L"캐스트"}, {L"desktop", L"바탕화면 보기"}};
+    for (const auto& item : items) {
+        std::wstring key = item[0];
+        expander.children.push_back(Toggle(
+            item[1], L"",
+            [w, key] {
+                auto keys = w.prefs().List("DockStatusItems");
+                return std::find(keys.begin(), keys.end(), key) != keys.end() ? 1 : 0;
+            },
+            [w, key](int value) {
+                auto keys = w.prefs().List("DockStatusItems");
+                keys.erase(std::remove(keys.begin(), keys.end(), key), keys.end());
+                if (value) {
+                    if (keys.size() >= 4) keys.erase(keys.begin());
+                    keys.push_back(key);
+                }
+                w.Set("DockStatusItems", keys);
+            }));
+    }
+    rows.push_back(expander);
+
+    rows.push_back(Pref(w, L"밝기·음량 수치 표시", L"조절바 끝에 현재 값을 표시합니다", "SliderValueNumbers", false));
+    rows.push_back(Pref(w, L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", "Hover", true));
+    rows.push_back(Pref(w, L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", "RunningDots", true));
+    rows.push_back(Pref(w, L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", "Seconds", true));
+    rows.push_back(Heading(L"배경"));
+    Block wallpaper{Kind::Wallpaper};
+    wallpaper.title = L"배경 프리셋";
+    wallpaper.detail = L"바탕화면과 잠금화면 사진을 한 쌍으로 저장해 두었다가 한 번에 적용합니다";
+    wallpaper.options = {L"바탕화면 선택", L"현재 바탕화면 가져오기", L"잠금화면 선택", L"프리셋 적용", L"프리셋 지우기"};
+    wallpaper.text = [w] { return w.prefs().Text("PresetDesktopWallpaper") + L"|" + w.prefs().Text("PresetLockScreen"); };
+    wallpaper.set = [w](int button) {
+        if (button == 0 || button == 2) {
+            std::wstring file = PickFile(w.context.window(), button == 0 ? L"바탕화면 사진" : L"잠금화면 사진", kPictures);
+            if (!file.empty()) w.Set(button == 0 ? "PresetDesktopWallpaper" : "PresetLockScreen", file);
+        } else if (button == 1) {
+            wchar_t file[MAX_PATH] = {};
+            if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, file, 0) || GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES) {
+                w.context.status(L"현재 바탕화면 파일을 찾지 못했습니다");
+                return;
+            }
+            w.Set("PresetDesktopWallpaper", std::wstring(file));
+        } else if (button == 3) {
+            w.Act("wallpaper-apply");
+        } else {
+            w.Write(
+                [](Json& data) {
+                    data.Set("PresetDesktopWallpaper", Json());
+                    data.Set("PresetLockScreen", Json());
+                },
+                "PresetDesktopWallpaper");
+        }
+    };
+    rows.push_back(wallpaper);
+    return {L"화면", "brightness", std::move(rows)};
+}
+
+Section MotionPage(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Pref(w, L"부드러운 전환", L"패널 열기와 닫기 애니메이션을 사용합니다", "Animations", true));
+    rows.push_back(Pref(w, L"충전 애니메이션", L"연결할 때 배터리 아이콘이 커졌다가 돌아옵니다", "ChargeAnimation", true));
+    Block charge{Kind::Charge};
+    charge.title = L"충전 효과 미리 보기";
+    charge.set = [w](int) { w.Act("charge-preview"); };
+    rows.push_back(charge);
+    return {L"움직임", "motion", std::move(rows)};
+}
+
+Section Panels(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Choice(w, L"알림센터", L"시계와 알림 버튼에서 열 화면", "NativeNotifications", false));
+    rows.push_back(Pref(w, L"One Taskbar 알림 팝업", L"Windows 알림을 둥근 블러 카드로 표시합니다. 방해 금지와 앱별 배너 설정을 따릅니다",
+                        "NotificationPopups", true));
+    rows.push_back(Pref(w, L"알림 표시 점", L"독의 시계 위에 받은 알림 수를 작은 점으로 표시합니다. 알림센터를 열면 사라집니다", "NotificationBadge", true));
+    rows.push_back(Pref(w, L"사용자 알림음", L"새 알림 팝업에 선택한 소리를 재생합니다. Windows 알림음은 Windows 설정에서 끌 수 있습니다",
+                        "NotificationSoundEnabled", false));
+    SoundBlocks(rows, w, "NotificationSoundFile", "NotificationSoundEnabled", L"알림음 선택", L"알림음 선택", "sound-notification");
+    rows.push_back(Pref(w, L"Galaxy Buds 연결 팝업", L"버즈 연결 정보를 오른쪽 아래에 표시합니다. 등록된 기기의 상태 변경만 감지합니다",
+                        "BudsConnectionPopups", true));
+    Block link = Buttons({L"Windows 알림 연결 · 권한 관리"}, [w](int) { w.Act("notification-access"); }, 12, 5, 12, 12);
+    link.stretch = true;
+    rows.push_back(link);
+    rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
+    rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
+    rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
+    rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));
+    rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) < 90; };
+    rows.push_back(Note(L"9.0에서는 주변 기기 연결과 Galaxy Buds를 각각 배치할 수 있습니다. 빠른 설정의 배치 편집 → 항목 추가에서 선택하세요.", 15, 12, 15, 12));
+    rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 90; };
+    rows.push_back(Pref(w, L"슬라이더 스크롤 조절", L"밝기·음량·재생 위치 위에서 휠이나 트랙패드 스크롤로 값을 바꿉니다. 기본은 꺼짐입니다",
+                        "QuickSliderScroll", false));
+    return {L"패널 선택", "notification", std::move(rows)};
+}
+
+Section Launcher(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Choice(w, L"독의 시작 버튼", L"버튼 모양과 눌렀을 때 열 화면", "NativeStartButton", false, L"One Taskbar", L"Windows 시작"));
+    rows.push_back(Choice(w, L"키보드 시작 키", L"Windows 키만 눌렀을 때 열 화면", "NativeStartKey", true, L"One Taskbar", L"Windows 시작"));
+    rows.push_back(Choice(w, L"검색 버튼", L"독과 앱 화면의 검색 버튼에서 열 화면", "NativeSearch", false, L"런처 검색", L"Windows 검색"));
+    rows.push_back(Choice(w, L"Alt+Tab 창 전환", L"작업표시줄 대체 모드에서 사용할 창 전환 화면", "NativeAltTab", false, L"One Taskbar", L"Windows 기본"));
+    rows.push_back(Pref(w, L"Windows 시작 메뉴 폴더로 정리", L"앱 화면에서 Windows 시작 메뉴의 폴더별로 앱을 모읍니다", "GroupAppsByStartMenu", false));
+    rows.push_back(Pref(w, L"앱 자동 폴더 정리", L"앱 화면에서 브라우저·게임·미디어처럼 비슷한 앱을 큰 폴더로 자동으로 묶습니다", "AutoFolderApps", false));
+    MaterialBlocks(rows, w, false);
+    return {L"시작과 검색", "search", std::move(rows)};
+}
+
+Section Widgets(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Heading(L"위젯 배치"));
+    rows.push_back(Pref(w, L"바탕화면 위젯 표시", L"시계, 배터리, 미디어와 빠른 설정 기능을 바탕화면에 배치합니다", "DesktopWidgets", false));
+    rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
+    rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [w](int button) {
+        w.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
+    }, 12, 10, 12, 12));
+    rows.push_back(Heading(L"위젯 재질"));
+    auto version = [w] { return w.prefs().Int("UIVersion", 85); };
+    rows.push_back(Pref(w, L"글래스 재질", L"UI 9.5에서 위젯에 패널과 같은 글래스 재질을 씁니다. 끄면 아래 불투명도와 블러를 직접 정합니다", "WidgetGlass", true));
+    rows.back().visible = [version] { return version() >= 95; };
+    auto manual = [w, version] { return version() < 95 || !w.prefs().Flag("WidgetGlass", true); };
+    rows.push_back(PrefSlider(w, L"위젯 불투명도", "brightness", "WidgetOpacity", 100, 10, 100, 5, L"%"));
+    rows.back().visible = manual;
+    rows.push_back(PrefSlider(w, L"위젯 블러", "photo", "WidgetBlur", 0, 0, 40, 2, L""));
+    rows.back().visible = manual;
+    return {L"바탕화면 위젯", "apps", std::move(rows)};
+}
+
+struct Family {
+    const wchar_t* key;
+    const wchar_t* title;
+    std::vector<std::wstring> spans;  // InfoTileFamily.FullscreenSpans (at most two rows)
+};
+
+const std::vector<Family>& Families() {
+    static const std::vector<Family> families{
+        {L"weather", L"날씨", {L"2x2", L"2x1", L"1x1"}},
+        {L"moon", L"달의 위상", {L"1x1"}},
+        {L"rain", L"강수 확률", {L"1x1"}},
+        {L"gauges", L"배터리 상태(원형)", {L"2x1", L"2x2", L"4x1"}},
+        {L"power-list", L"배터리 상태(목록형)", {L"2x2", L"4x2"}},
+        {L"calendar", L"달력", {L"2x2"}},
+        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}},
+        {L"clock-digital", L"디지털 시계", {L"2x1", L"2x2", L"4x1", L"4x2", L"1x1"}},
+        {L"clock-analog", L"아날로그 시계", {L"2x1", L"2x2", L"1x1"}},
+        {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
+        {L"player", L"플레이어", {L"2x2", L"4x1"}},
+        {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
+        {L"search", L"검색", {L"2x1", L"4x1"}}};
+    return families;
+}
+
+Section Media(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Heading(L"작업표시줄 미디어 캡슐"));
+    rows.push_back(Pref(w, L"작업표시줄 미디어 캡슐 표시", L"작업표시줄 옆에 재생 중인 미디어를 표시합니다", "ShowNowBar", true));
+    rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
+    rows.push_back(Toggle(
+        L"YouTube 고화질 커버",
+        std::wstring(w.prefs().Text("YouTubeArtworkTrack").empty() ? L"" : L"현재 영상만 허용됨 · ") +
+            L"삼성 브라우저의 재생 제목과 일치하는 기록에서 영상 ID만 읽어 YouTube 이미지 서버에서 커버를 가져옵니다",
+        [w] { return w.prefs().Flag("YouTubeHighResArtwork", false) ? 1 : 0; },
+        [w](int value) {
+            w.Write(
+                [value](Json& data) {
+                    data.Set("YouTubeHighResArtwork", Json::Of(value != 0));
+                    data.Set("YouTubeArtworkTrack", Json());
+                },
+                "YouTubeHighResArtwork");
+        }));
+    rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
+    rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
+                          "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
+    rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
+    rows.push_back(Heading(L"전체화면 미디어"));
+    Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
+    open.stretch = true;
+    rows.push_back(open);
+    rows.push_back(PrefSlider(w, L"전체화면 미디어 시계 크기", "focus", "FullscreenClockPercent", 100, 50, 200, 5, L"%"));
+    rows.push_back(Heading(L"접힌 화면 위젯"));
+    rows.push_back(Pref(w, L"접힌 화면 위젯", L"전체화면 미디어를 접으면 시간 아래에 위젯을 표시합니다", "FullscreenWidgets", true));
+    rows.push_back(Note(L"위젯은 접힌 화면에서 우클릭하거나 길게 누르면 그 자리에서 바로 편집됩니다. 끌어서 옮기고, 아래 막대로 크기를 바꾸거나 추가·제거할 수 있습니다. 왼쪽·오른쪽 아래 앱은 버튼을 눌러 선택하고 우클릭으로 바꿉니다.",
+                        17, 10, 17, 10));
+
+    // The per-widget size list, folded behind a chip.
+    Block sizes{Kind::Expander};
+    sizes.title = L"위젯별 크기를 목록에서 고르기";
+    sizes.detail = L"위젯별 크기 목록 접기";
+    sizes.chip = true;
+    const std::vector<std::wstring> defaults{L"weather:2x2", L"moon:1x1", L"rain:1x1", L"gauges:2x1", L"calendar:2x2", L"todo:2x2"};
+    auto tiles = [w, defaults] {
+        auto saved = w.prefs().List("FullscreenTiles");
+        return saved.empty() ? defaults : saved;
+    };
+    for (const auto& family : Families()) {
+        std::vector<std::wstring> labels{L"표시 안 함"}, tokens{L""};
+        for (const auto& span : family.spans) {
+            std::wstring label = span;
+            label[1] = L'×';
+            labels.push_back(label);
+            tokens.push_back(std::wstring(family.key) + L":" + span);
+        }
+        std::wstring key = family.key;
+        sizes.children.push_back(Combo(
+            family.title, labels,
+            [tiles, tokens] {
+                auto saved = tiles();
+                for (size_t i = 1; i < tokens.size(); ++i)
+                    if (std::find(saved.begin(), saved.end(), tokens[i]) != saved.end()) return int(i);
+                return 0;
+            },
+            [w, tiles, tokens, key](int index) {
+                // SetFullscreenTile: a changed size keeps its place, a new tile goes last.
+                auto current = tiles();
+                auto at = std::find_if(current.begin(), current.end(),
+                                       [&key](const std::wstring& token) { return token.substr(0, token.find(L':')) == key; });
+                if (index == 0) {
+                    if (at != current.end()) current.erase(at);
+                } else if (at != current.end()) {
+                    *at = tokens[size_t(index)];
+                } else {
+                    current.push_back(tokens[size_t(index)]);
+                }
+                w.Set("FullscreenTiles", current);
+            }));
+    }
+    rows.push_back(sizes);
+
+    rows.push_back(Heading(L"빠른 실행 버튼"));
+    std::vector<std::wstring> values{L""}, labels{L"없음"};
+    for (const auto& key : toggles::Order()) {
+        const toggles::Spec* spec = toggles::Find(key);
+        if (!spec) continue;
+        values.push_back(key);
+        labels.push_back(spec->title);
+    }
+    for (int slot = 0; slot < 2; ++slot) {
+        auto actions = [w] {
+            auto saved = w.prefs().List("FullscreenActions");
+            // An empty saved list means none; only a missing one takes the defaults.
+            if (!w.prefs().Has("FullscreenActions")) saved = {L"capture", L"mute"};
+            saved.resize(2);
+            return saved;
+        };
+        rows.push_back(Combo(
+            slot == 0 ? L"첫 번째 빠른 실행 버튼" : L"두 번째 빠른 실행 버튼", labels,
+            [actions, values, slot] {
+                auto at = std::find(values.begin(), values.end(), actions()[size_t(slot)]);
+                return at == values.end() ? 0 : int(at - values.begin());
+            },
+            [w, actions, values, slot](int index) {
+                auto next = actions();
+                next[size_t(slot)] = values[size_t(index)];
+                next.erase(std::remove(next.begin(), next.end(), std::wstring()), next.end());
+                w.Set("FullscreenActions", next);
+            }));
+    }
+
+    rows.push_back(Heading(L"시계와 날씨"));
+    rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
+                             {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
+                              L"Tokyo Standard Time", L"China Standard Time", L"AUS Eastern Standard Time", L"UTC", L"Korea Standard Time"},
+                             {L"런던", L"뉴욕", L"로스앤젤레스", L"파리", L"도쿄", L"베이징", L"시드니", L"UTC", L"서울"}));
+    Block place = Note(L"날씨 위치", 15, 10, 15, 2);
+    place.muted = false;
+    rows.push_back(place);
+    rows.push_back(Pref(w, L"PC 위치 자동 사용", L"Windows 위치 서비스로 찾은 대략의 좌표로 날씨를 조회합니다. Windows 위치 권한이 켜져 있어야 합니다",
+                        "WeatherAutoLocation", false));
+    rows.push_back(Note(L"입력한 지역 이름과 좌표가 날씨 조회를 위해 날씨 제공 서비스로 전송됩니다. 자동 위치를 끄고 비워 두면 전송하지 않습니다.", 15, 0, 15, 6));
+    Block input{Kind::Input};
+    input.title = L"적용";
+    input.text = [w] { return w.prefs().Text("WeatherPlace"); };
+    // WeatherService.SetPlace looks the name up first; its line shows under the box.
+    auto line = std::make_shared<std::wstring>();
+    input.submit = [w, line](const std::wstring& value) {
+        if (!w.context.host->place) return;
+        w.context.host->place(value, [w, line](const std::wstring& result) {
+            *line = result;
+            w.prefs().Load();
+            w.context.refresh();
+        });
+    };
+    rows.push_back(input);
+    Block found = Note(L"", 15, 4, 15, 4);
+    found.text = [line] { return *line; };
+    rows.push_back(found);
+    Block channel = Note(L"The Weather Channel API 키", 15, 10, 15, 2);
+    channel.muted = false;
+    rows.push_back(channel);
+    rows.push_back(Note(L"The Weather Company에서 발급받은 키가 있어야 합니다. 키가 없거나 조회에 실패하면 Open-Meteo를 사용합니다. 키는 이 PC의 설정 파일에 그대로 저장됩니다.",
+                        15, 0, 15, 6));
+    Block key{Kind::Input};
+    key.title = L"저장";
+    key.masked = true;
+    key.text = [w] { return w.prefs().Text("WeatherChannelKey"); };
+    key.submit = [w](const std::wstring& value) { w.Set("WeatherChannelKey", value); };
+    key.bottom = 12;
+    rows.push_back(key);
+    return {L"미디어 플레이어", "play", std::move(rows)};
+}
+
+Section ChargeSound(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Pref(w, L"충전 연결음", L"충전기를 새로 연결하면 선택한 소리 파일을 재생합니다", "ChargeSoundEnabled", false));
+    SoundBlocks(rows, w, "ChargeSoundFile", "ChargeSoundEnabled", L"충전 연결음 선택", L"소리 파일 선택", "sound-charge");
+    return {L"충전 소리", "volume", std::move(rows)};
+}
+
+Section Hardware(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Pref(w, L"가벼운 효과",
+                        L"포인터를 따라 움직이는 유리 빛, 리퀴드 글래스, 미디어 전환의 배경 흐림을 끄고 파형·제목 갱신을 줄입니다. 사양이 낮은 PC는 자동으로 켜집니다",
+                        "LightEffects", false));
+    rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 95; };
+    rows.push_back(Pref(w, L"60Hz 모드", L"120Hz 화면에서도 애니메이션을 60프레임으로 제한해 발열과 전력 사용을 줄입니다. 앱을 다시 시작하면 적용됩니다", "Limit60Hz", false));
+    rows.push_back(Toggle(L"관리자 권한 창 지원",
+                          L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
+                          [w] { return w.context.host->state && w.context.host->state("admin") ? 1 : 0; },
+                          [w](int value) { w.Act("admin", value); }));
+    Block power{Kind::Power};
+    power.title = L"배터리 없는 PC 전력 표시";
+    power.detail = L"0: 숨김 · 1~9999 W: 직접 입력한 값 (실시간 측정 아님)";
+    power.get = [w] { return std::clamp(w.prefs().Int("DesktopPowerWatts", 0), 0, 9999); };
+    power.set = [w](int value) { w.Set("DesktopPowerWatts", value); };
+    rows.push_back(power);
+    return {L"PC 호환성", "computer", std::move(rows)};
+}
+
+Section Recovery(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Pref(w, L"긴급 종료 단축키", L"Ctrl + Shift + Tab + 1 · One TaskBar 종료 및 Windows 작업표시줄 복원", "EmergencyExit", true));
+    return {L"복구", "shield", std::move(rows)};
+}
+
+Block Info(const std::wstring& label, const std::wstring& value) {
+    Block block{Kind::Info};
+    block.title = label;
+    block.detail = value;
+    return block;
+}
+
+Section About(const Writer& w) {
+    std::vector<Block> rows;
+    Block language = Chips(L"언어", {L"자동 (Windows 설정)", L"한국어", L"English", L"日本語", L"中文"}, 0,
+                           [w] {
+                               const std::wstring values[] = {L"auto", L"ko", L"en", L"ja", L"zh"};
+                               std::wstring saved = w.prefs().Text("Language", L"auto");
+                               for (int i = 0; i < 5; ++i)
+                                   if (values[i] == saved) return i;
+                               return 0;
+                           },
+                           [w](int index) {
+                               const wchar_t* const values[] = {L"auto", L"ko", L"en", L"ja", L"zh"};
+                               w.Set("Language", std::wstring(values[index]));
+                           });
+    language.detail = L"인터페이스 표시 언어를 고릅니다. 바꾸면 열려 있는 화면에 바로 적용됩니다.";
+    language.bottom = 6;
+    rows.push_back(language);
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring folder = exe;
+    folder = folder.substr(0, folder.find_last_of(L'\\') + 1);
+    rows.push_back(Info(L"현재 버전", L"One TaskBar 네이티브 (C++)"));
+    rows.push_back(Info(L"상세 버전", std::wstring(L"빌드 ") + TEXT(__DATE__)));
+    rows.push_back(Info(L"개발", L"OneTaskBar contributors · MIT 라이선스"));
+    rows.push_back(Info(L"저장소", L"github.com/Bundelldebug/OneTaskBar"));
+    rows.push_back(Info(L"설치 위치", folder));
+    rows.push_back(Pref(w, L"베타 버전 받기", L"켜면 '업데이트 확인'이 베타(시험판) 릴리스도 찾습니다. 베타는 아직 다듬어지는 중일 수 있습니다", "BetaUpdates", false));
+    rows.push_back(Note(L"업데이트는 직접 확인할 때만 GitHub에 접속합니다. 자동으로 확인하거나 정보를 보내지 않습니다.", 15, 10, 15, 4));
+    rows.push_back(Note(L"", 15, 2, 15, 4));  // the update check's answer line
+    rows.push_back(Buttons({L"업데이트 확인", L"릴리스 페이지", L"피드백 보내기"}, [w](int button) {
+        w.Act(button == 0 ? "update-check" : button == 1 ? "releases" : "feedback");
+    }, 12, 2, 12, 12));
+    return {L"소프트웨어 정보", "settings", std::move(rows)};
+}
+
+}  // namespace
+
+std::vector<Section> BuildSections(const Context& context) {
+    Writer w{context};
+    // Ordered as the C# window: the bar itself, how it looks and moves, panels, launcher, media, then upkeep.
+    std::vector<Section> sections;
+    sections.push_back(Desktop(w));
+    sections.push_back(FluidPage(w));
+    sections.push_back(Island(w));
+    sections.push_back(Display(w));
+    sections.push_back(MotionPage(w));
+    sections.push_back(Panels(w));
+    sections.push_back(Launcher(w));
+    sections.push_back(Widgets(w));
+    sections.push_back(Media(w));
+    sections.push_back(ChargeSound(w));
+    sections.push_back(Hardware(w));
+    sections.push_back(Recovery(w));
+    sections.push_back(About(w));
+    return sections;
+}
+
+}  // namespace otb::settings

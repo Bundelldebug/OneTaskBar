@@ -225,6 +225,7 @@ private:
     ButtonPress statusPress[8];  // tray, quick settings, battery, clock, then up to four shortcuts
     // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
     bool searchButton = true, desktopsButton = true, behindDock = false;
+    bool systemStart = false;  // NativeStartButton: the start piece shows Windows' mark and opens Windows Start
     float appFirst = 94, desktopsX = 52;
     // DockStatusItems, DockClockMode and the status capsule's columns.
     std::vector<std::wstring> extras;

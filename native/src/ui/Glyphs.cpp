@@ -414,6 +414,11 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         };
         for (const auto& [name, path] : kPreferenceIcons)
             if (kind.compare(5, std::string::npos, name) == 0) stroke(SvgPath(path), 1.8f);
+    } else if (kind == "desktops") {
+        stroke(SvgPath("M8,5 L8,3 Q8,2 10,2 L21,2 Q23,2 23,4 L23,15 Q23,17 21,17 L19,17"), 1.8f);
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 7, 18, 22), 2, 2), brush.Get(), 1.8f, Round());
+    } else if (kind == "motion") {
+        stroke(SvgPath("M3,7 L14,7 M3,12 L10,12 M3,17 L14,17 M14,4 L22,12 14,20"), 1.8f);
     } else if (kind == "dnd") {
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 9, 9), brush.Get(), 1.8f, Round());
         line(7, 12, 17, 12);

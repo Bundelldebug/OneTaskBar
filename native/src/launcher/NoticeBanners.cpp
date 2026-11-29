@@ -1,3 +1,4 @@
+#include "system/SoundFile.h"
 #include "launcher/NoticeBanners.h"
 #include "shell/DataStore.h"
 

@@ -14,6 +14,8 @@ void Reload(const Json& settings);
 D2D1_COLOR_F Glow(int alpha);
 // The glow lightened toward white, for rims.
 D2D1_COLOR_F Pale(int alpha);
+// The wallpaper light itself, whatever glow is chosen.
+D2D1_COLOR_F WallpaperLight();
 
 }  // namespace fluid
 

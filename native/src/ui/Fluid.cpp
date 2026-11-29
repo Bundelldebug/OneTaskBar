@@ -19,7 +19,7 @@ constexpr UINT32 kPresets[] = {0xFF8A3D, 0xFF5C9E, 0x9A6BFF, 0x3D9BFF, 0x3DD68C}
 constexpr UINT32 kFallback = 0xFF8A3D, kSilver = 0xE4EAF4;
 
 UINT32 colour = kFallback;
-bool on = true;
+bool on = true, automatic = false;
 UINT32 wallpaperColour = kFallback;
 ULONGLONG wallpaperAt = 0;
 
@@ -102,8 +102,12 @@ UINT32 FromWallpaper() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     Wallpaper wallpaper = Wallpaper::Read(info.rcMonitor);
-    if (wallpaper.picture) wallpaperColour = Extract(wallpaper.picture.Get());
-    else wallpaperColour = FromBackground(GetRValue(wallpaper.average) / 255.0, GetGValue(wallpaper.average) / 255.0, GetBValue(wallpaper.average) / 255.0);
+    // Not readable yet (asked before COM was ready): try again next time rather than glow silver for five minutes.
+    if (!wallpaper.picture) {
+        wallpaperAt = 0;
+        return wallpaperColour;
+    }
+    wallpaperColour = Extract(wallpaper.picture.Get());
     return wallpaperColour;
 }
 
@@ -113,9 +117,12 @@ void fluid::Reload(const Json& settings) {
     int choice = int(settings["FluidGlow"].Number(0));
     if (choice < 0 || choice > kAuto) choice = 0;
     on = choice != kNone;
+    automatic = choice == kAuto;
     if (choice == kAuto) {
         colour = FromWallpaper();
-    } else if (choice == kCustom) {
+        return;
+    }
+    if (choice == kCustom) {
         // "#AARRGGBB" or "#RRGGBB".
         std::wstring text = settings["FluidGlowColor"].String();
         colour = text.size() >= 7 && text[0] == L'#' ? UINT32(wcstoul(text.c_str() + text.size() - 6, nullptr, 16)) : kFallback;
@@ -124,7 +131,9 @@ void fluid::Reload(const Json& settings) {
     }
 }
 
-D2D1_COLOR_F fluid::Glow(int alpha) { return D2D1::ColorF(colour, on ? alpha / 255.f : 0.f); }
+D2D1_COLOR_F fluid::WallpaperLight() { return D2D1::ColorF(FromWallpaper()); }
+
+D2D1_COLOR_F fluid::Glow(int alpha) { return D2D1::ColorF(automatic ? FromWallpaper() : colour, on ? alpha / 255.f : 0.f); }
 
 D2D1_COLOR_F fluid::Pale(int alpha) {
     D2D1_COLOR_F c = Glow(alpha);

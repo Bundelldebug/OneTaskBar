@@ -1,6 +1,7 @@
 // Editing the desktop widgets (C# DesktopWidgetStore and DesktopWidgets Drag / Resize / Remove / Add / Arrange):
 // dragging moves a widget on the 24 DIP placement grid and against its neighbours' edges; a right click offers its
 // sizes, new widgets, tidying and removal. Changes go to the C# desktop-widgets.json and the widgets are built again.
+#include "system/Weather.h"
 #include "desktop/DesktopWidgets.h"
 
 #include <objbase.h>
@@ -350,6 +351,57 @@ std::string DesktopWidgets::EditTest() {
     again();
     step(widgets.size() == count && row(added)["Id"].String().empty());
     return report;
+}
+
+}  // namespace otb
+
+namespace otb {
+
+bool DesktopWidgets::ArrangeNow() {
+    if (!data::Writable() || widgets.empty()) return false;
+    Arrange();
+    return true;
+}
+
+// DesktopWidgetLayouts.Default: a block four cells wide against the right edge, row by row while it fits.
+bool DesktopWidgets::ResetDefault() {
+    if (!data::Writable() || areaWidth < SpanSize(4) + kStep * 2) return false;
+    SYSTEM_POWER_STATUS power{};
+    bool battery = GetSystemPowerStatus(&power) && !(power.BatteryFlag & 128) && power.BatteryFlag != 255;
+    bool weather = Weather::Instance().Configured();
+    const std::vector<std::vector<std::pair<std::wstring, std::wstring>>> layout = {
+        {{L"clock-digital", L"2x2"}, {L"calendar", L"2x2"}},
+        {{weather ? L"weather" : L"todo", L"2x2"}, {battery ? L"power-list" : L"care", L"2x2"}},
+        {{L"player", L"4x1"}},
+        {{L"search", L"4x1"}},
+        {{battery ? L"care" : L"clock-dual", L"4x1"}}};
+    float left = areaWidth - kStep - SpanSize(4), top = kStep;
+    Edit([&](std::vector<Json>& rows) {
+        std::wstring monitor = rows.empty() ? std::wstring() : rows.front()["Monitor"].String();
+        rows.clear();
+        float y = top;
+        for (const auto& line : layout) {
+            float height = SpanSize(line.front().second[2] - L'0');
+            if (y + height > areaHeight - kStep) break;
+            float x = left;
+            for (const auto& [family, span] : line) {
+                float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
+                Json row = Json::Object();
+                row.Set("Id", Json::Of(NewId()));
+                row.Set("Key", Json::Of(family + L":" + span));
+                if (!monitor.empty()) row.Set("Monitor", Json::Of(monitor));
+                row.Set("X", Json::Of(double(x)));
+                row.Set("Y", Json::Of(double(y)));
+                row.Set("Width", Json::Of(double(w)));
+                row.Set("Height", Json::Of(double(h)));
+                rows.push_back(row);
+                x += w + WidgetTile::kGap;
+            }
+            y += height + WidgetTile::kGap;
+        }
+    });
+    RebuildSoon();
+    return true;
 }
 
 }  // namespace otb
