@@ -94,18 +94,12 @@ void DesktopWidgets::Start(bool probing) {
         Log("widgets", "no desktop view");
         return;
     }
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    UINT dpiX = 96, dpiY = 96;
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-    scale = dpiX / 96.f;
-    // Saved places are DIPs from the work area's corner.
-    origin = POINT{info.rcWork.left, info.rcWork.top};
-    areaWidth = (info.rcWork.right - info.rcWork.left) / scale;
-    areaHeight = (info.rcWork.bottom - info.rcWork.top) / scale;
-    wallpaper = Wallpaper::Read(info.rcMonitor);
-    scheme = TileScheme::Tinted(wallpaper.average);
+    screens = ReadWidgetScreens();
+    if (screens.empty()) return;
+    for (auto& screen : screens) {
+        screen.wallpaper = Wallpaper::Read(screen.bounds);
+        screen.scheme = TileScheme::Tinted(screen.wallpaper.average);
+    }
     WNDCLASSEXW type{sizeof(type)};
     type.lpfnWndProc = &DesktopWidgets::Procedure;
     type.hInstance = GetModuleHandleW(nullptr);
@@ -123,17 +117,23 @@ void DesktopWidgets::Start(bool probing) {
         widget->tile.family = key.substr(0, colon);
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';
-        if (!widget->tile.Known()) continue;
+        // A widget whose monitor is not connected is not shown (it keeps its saved place), as C#. With a single
+        // display it is shown there instead, so a changed display does not empty the desktop; its saved monitor stays
+        // until it is dragged.
+        widget->screen = FindWidgetScreen(screens, slot["Monitor"].String());
+        if (widget->screen < 0 && screens.size() == 1) {
+            widget->screen = 0;
+            widget->borrowed = true;
+        }
+        if (!widget->tile.Known() || widget->screen < 0) continue;
+        const WidgetScreen& screen = screens[size_t(widget->screen)];
         widget->x = float(slot["X"].Number());
         widget->y = float(slot["Y"].Number());
         widget->width = float(slot["Width"].Number(widget->tile.Width()));
         widget->height = float(slot["Height"].Number(widget->tile.Height()));
-        widget->x = std::clamp(widget->x, 0.f, std::max(0.f, areaWidth - widget->width));
-        widget->y = std::clamp(widget->y, 0.f, std::max(0.f, areaHeight - widget->height));
-        widget->px = origin.x + int(std::lround(widget->x * scale));
-        widget->py = origin.y + int(std::lround(widget->y * scale));
-        widget->pw = int(std::lround(widget->width * scale));
-        widget->ph = int(std::lround(widget->height * scale));
+        widget->x = std::clamp(widget->x, 0.f, std::max(0.f, screen.width - widget->width));
+        widget->y = std::clamp(widget->y, 0.f, std::max(0.f, screen.height - widget->height));
+        Place(*widget);
         POINT at{widget->px, widget->py};
         MapWindowPoints(nullptr, view, &at, 1);
         widget->window = CreateWindowExW(WS_EX_LAYERED, kClass, L"One TaskBar · 바탕화면 위젯", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, at.x, at.y, widget->pw, widget->ph, view,
@@ -159,11 +159,24 @@ void DesktopWidgets::Start(bool probing) {
     Log("widgets", "shown " + std::to_string(widgets.size()));
 }
 
+// The widget's pixels from its place on its monitor.
+void DesktopWidgets::Place(Widget& widget) const {
+    const WidgetScreen& screen = screens[size_t(widget.screen)];
+    widget.px = screen.work.left + int(std::lround(widget.x * screen.scale));
+    widget.py = screen.work.top + int(std::lround(widget.y * screen.scale));
+    widget.pw = int(std::lround(widget.width * screen.scale));
+    widget.ph = int(std::lround(widget.height * screen.scale));
+}
+
 void DesktopWidgets::Paint(Widget& widget) {
+    const WidgetScreen& screen = screens[size_t(widget.screen)];
+    float scale = screen.scale;
+    const Wallpaper& wallpaper = screen.wallpaper;
+    const TileScheme& scheme = screen.scheme;
     if (!widget.memory) {
-        HDC screen = GetDC(nullptr);
-        widget.memory = CreateCompatibleDC(screen);
-        ReleaseDC(nullptr, screen);
+        HDC desktop = GetDC(nullptr);
+        widget.memory = CreateCompatibleDC(desktop);
+        ReleaseDC(nullptr, desktop);
         BITMAPINFO header{};
         header.bmiHeader.biSize = sizeof(header.bmiHeader);
         header.bmiHeader.biWidth = widget.pw;
@@ -198,15 +211,12 @@ void DesktopWidgets::Paint(Widget& widget) {
     // The backdrop: the wallpaper behind the widget at half detail (C# WidgetMaterial.Detail), blurred with radius
     // 26 x scale (in monitor pixels; 13 x scale on the half-size picture), laid back under the card.
     if (wallpaper.valid) {
-        HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-        MONITORINFO info{sizeof(info)};
-        GetMonitorInfoW(monitor, &info);
         float blur = 26 * scale * .5f;
         if (!widget.source) {
             UINT cw = 0, ch = 0;
             wallpaper.picture->GetSize(&cw, &ch);
             int margin = int(std::ceil(blur * 2));
-            int ox = widget.px - info.rcMonitor.left, oy = widget.py - info.rcMonitor.top;
+            int ox = widget.px - screen.bounds.left, oy = widget.py - screen.bounds.top;
             int left = std::max(0, ox / 2 - margin), top = std::max(0, oy / 2 - margin);
             int right = std::min<int>(int(cw), (ox + widget.pw) / 2 + margin + 1), bottom = std::min<int>(int(ch), (oy + widget.ph) / 2 + margin + 1);
             Com<IWICBitmapClipper> clipper;
@@ -227,7 +237,7 @@ void DesktopWidgets::Paint(Widget& widget) {
             effect->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
             effect->SetInput(0, widget.source.Get());
             // In pixels (96 DPI for this step, as the picture): one picture pixel is two monitor pixels.
-            float ox = float(widget.sourceLeft * 2 - (widget.px - info.rcMonitor.left)), oy = float(widget.sourceTop * 2 - (widget.py - info.rcMonitor.top));
+            float ox = float(widget.sourceLeft * 2 - (widget.px - screen.bounds.left)), oy = float(widget.sourceTop * 2 - (widget.py - screen.bounds.top));
             float dpiX = 96, dpiY = 96;
             context->GetDpi(&dpiX, &dpiY);
             context->SetDpi(96, 96);
@@ -342,8 +352,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN: {
         GetCursorPos(&widget->grabbed);
-        widget->startX = widget->x;
-        widget->startY = widget->y;
+        widget->startPixel = POINT{widget->px, widget->py};
         widget->held = true;
         widget->dragging = false;
         SetCapture(window);
@@ -357,9 +366,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) widget->dragging = data::Writable();
         if (!widget->dragging) return 0;
         DesktopWidgets* owner = widget->owner;
-        float x = widget->startX + dx / owner->scale, y = widget->startY + dy / owner->scale;
-        owner->Snap(*widget, x, y);
-        if (x != widget->x || y != widget->y) owner->Move(*widget, x, y);
+        owner->DragTo(*widget, POINT{widget->startPixel.x + dx, widget->startPixel.y + dy}, now);
         return 0;
     }
     case WM_CAPTURECHANGED:
@@ -382,7 +389,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         }
         if (!held) return 0;
         // The tile's own keys (the calendar's month steps); its design units are inside the scaled card.
-        float s = widget->owner->scale, tx = widget->tileX, ty = widget->tileY;
+        float s = widget->owner->screens[size_t(widget->screen)].scale, tx = widget->tileX, ty = widget->tileY;
         float x = (GET_X_LPARAM(l) / s - tx) / widget->tileScale, y = (GET_Y_LPARAM(l) / s - ty) / widget->tileScale;
         for (const auto& spot : widget->tile.spots)
             if (x >= spot.rect.left && x < spot.rect.right && y >= spot.rect.top && y < spot.rect.bottom) {

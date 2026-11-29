@@ -66,7 +66,8 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Clock, calendar, weather, power list, device care, player, search
 - [x] Move (grid and neighbour snapping), resize, add, remove, tidy by drag and right-click menu; wallpaper or display change rebuilds (tested on a data copy; no real drag or right click tried)
 - [x] To-do widget (`todo`, desktop form: list and finish, no input, as C#; picture checked on a data copy, no press tried)
-- [ ] Gallery sheet with previews, selection toolbar, other monitors; desktop menu entry: the running app answers `--open-panel widgets`, but it cannot register the entry itself (see below)
+- [~] Widgets on their own monitors (one display here, so only that was seen; a lone display also shows widgets saved for a missing one, unlike C#)
+- [ ] Gallery sheet with previews, selection toolbar, corner-drag resize; desktop menu entry: the running app answers `--open-panel widgets`, but it cannot register the entry itself (see below)
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.

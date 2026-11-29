@@ -7,12 +7,13 @@
 #include <vector>
 
 #include "desktop/Wallpaper.h"
+#include "desktop/WidgetScreens.h"
 #include "desktop/WidgetTiles.h"
 
 namespace otb {
 
 // The desktop widgets (C# DesktopWidgets / DesktopWidgetView, UI 9.5 glass): the widgets of the C# desktop-widgets.json
-// on the primary monitor, each a layered child window of the desktop's icon view (as C#: never a top-level window),
+// on their monitors, each a layered child window of the desktop's icon view (as C#: never a top-level window),
 // painted with Direct2D: the wallpaper behind it blurred (radius 26 at half detail, C# WidgetMaterial), the frosted
 // card in the wallpaper's tint (navy for the weather), the Glass95 optics, its 1 px light rim, and the tile scaled into
 // it. Tiles redraw when they change (the clock with the minute); nothing else runs.
@@ -46,20 +47,21 @@ private:
     void Forget();
     void Snap(const Widget& moved, float& x, float& y) const;
     void Move(Widget& widget, float x, float y);
+    void Place(Widget& widget) const;
+    // A drag: the widget's top left would be at `corner` (screen pixels); it goes to the monitor under the pointer.
+    void DragTo(Widget& widget, POINT corner, POINT pointer);
     void Drop(Widget& widget);
     void SavePlaces(const std::vector<Widget*>& changed);
     void Arrange();
+    void ArrangeScreen(int screen);
     void Menu(Widget& widget);
     void Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span);
-    void Add(const std::wstring& family, const std::wstring& span, float nearX, float nearY);
+    void Add(const std::wstring& family, const std::wstring& span, int screen, float nearX, float nearY);
     void Remove(const std::wstring& id);
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
 
     std::vector<std::unique_ptr<Widget>> widgets;
-    Wallpaper wallpaper;
-    TileScheme scheme{};
-    float scale = 1, areaWidth = 0, areaHeight = 0;
-    POINT origin{};
+    std::vector<WidgetScreen> screens;
     bool beside = false;
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;

@@ -133,9 +133,10 @@ void DesktopWidgets::Forget() {
 // DesktopWidgets.SnapPosition: flush with a neighbour's edge (14 apart) or the screen's 24 margin when close, else on
 // the grid.
 void DesktopWidgets::Snap(const Widget& moved, float& x, float& y) const {
+    float areaWidth = screens[size_t(moved.screen)].width, areaHeight = screens[size_t(moved.screen)].height;
     std::vector<float> xs{kStep, areaWidth - kStep - moved.width}, ys{kStep, areaHeight - kStep - moved.height};
     for (const auto& other : widgets) {
-        if (other.get() == &moved) continue;
+        if (other.get() == &moved || other->screen != moved.screen) continue;
         float left = other->x, top = other->y, right = left + other->width, bottom = top + other->height;
         for (float edge : {left, right - moved.width, right + WidgetTile::kGap, left - WidgetTile::kGap - moved.width}) xs.push_back(edge);
         for (float edge : {top, bottom - moved.height, bottom + WidgetTile::kGap, top - WidgetTile::kGap - moved.height}) ys.push_back(edge);
@@ -147,13 +148,26 @@ void DesktopWidgets::Snap(const Widget& moved, float& x, float& y) const {
 void DesktopWidgets::Move(Widget& widget, float x, float y) {
     widget.x = x;
     widget.y = y;
-    widget.px = origin.x + int(std::lround(x * scale));
-    widget.py = origin.y + int(std::lround(y * scale));
+    Place(widget);
     POINT at{widget.px, widget.py};
     MapWindowPoints(nullptr, GetParent(widget.window), &at, 1);
-    SetWindowPos(widget.window, HWND_TOP, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(widget.window, HWND_TOP, at.x, at.y, widget.pw, widget.ph, SWP_NOACTIVATE);
     widget.source.Reset();  // the wallpaper behind the new place
     Paint(widget);
+}
+
+void DesktopWidgets::DragTo(Widget& widget, POINT corner, POINT pointer) {
+    int target = WidgetScreenAt(screens, pointer);
+    widget.borrowed = false;  // placed here by hand
+    const WidgetScreen& screen = screens[size_t(target)];
+    bool changed = target != widget.screen;
+    if (changed) {
+        widget.screen = target;
+        widget.ReleaseDrawing();
+    }
+    float x = (corner.x - screen.work.left) / screen.scale, y = (corner.y - screen.work.top) / screen.scale;
+    Snap(widget, x, y);
+    if (changed || x != widget.x || y != widget.y) Move(widget, x, y);
 }
 
 // A drop: a widget left over another moves to the nearest free place, then the places are saved.
@@ -161,9 +175,9 @@ void DesktopWidgets::Drop(Widget& widget) {
     Area at{widget.x, widget.y, widget.width, widget.height};
     std::vector<Area> blocked;
     for (const auto& other : widgets)
-        if (other.get() != &widget) blocked.push_back(Area{other->x, other->y, other->width, other->height});
+        if (other.get() != &widget && other->screen == widget.screen) blocked.push_back(Area{other->x, other->y, other->width, other->height});
     if (std::any_of(blocked.begin(), blocked.end(), [&](const Area& other) { return at.Touches(other); })) {
-        Area free = FindFree(at, blocked, areaWidth, areaHeight);
+        Area free = FindFree(at, blocked, screens[size_t(widget.screen)].width, screens[size_t(widget.screen)].height);
         Move(widget, free.x, free.y);
     }
     SavePlaces({&widget});
@@ -174,6 +188,7 @@ void DesktopWidgets::SavePlaces(const std::vector<Widget*>& changed) {
         for (auto& row : rows)
             for (const Widget* widget : changed)
                 if (row["Id"].String() == widget->id) {
+                    if (!widget->borrowed) row.Set("Monitor", Json::Of(screens[size_t(widget->screen)].id));
                     row.Set("X", Json::Of(double(widget->x)));
                     row.Set("Y", Json::Of(double(widget->y)));
                 }
@@ -181,11 +196,18 @@ void DesktopWidgets::SavePlaces(const std::vector<Widget*>& changed) {
     if (!saved) Log("widgets", "places not saved");
 }
 
-// DesktopWidgets.Arrange: tidy columns along the right edge, keeping the top-to-bottom order.
+// DesktopWidgets.Arrange: tidy columns along the right edge of each monitor, keeping the top-to-bottom order.
 void DesktopWidgets::Arrange() {
+    for (size_t i = 0; i < screens.size(); ++i) ArrangeScreen(int(i));
+}
+
+void DesktopWidgets::ArrangeScreen(int screen) {
     std::vector<Widget*> ordered;
-    for (auto& widget : widgets) ordered.push_back(widget.get());
+    for (auto& widget : widgets)
+        if (widget->screen == screen) ordered.push_back(widget.get());
+    if (ordered.empty()) return;
     std::stable_sort(ordered.begin(), ordered.end(), [](const Widget* a, const Widget* b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
+    float areaWidth = screens[size_t(screen)].width, areaHeight = screens[size_t(screen)].height;
     float right = areaWidth - kStep, y = kStep, column = 0;
     for (Widget* widget : ordered) {
         if (y > kStep && y + widget->height > areaHeight - kStep) {
@@ -227,6 +249,7 @@ void DesktopWidgets::Menu(Widget& widget) {
     GetCursorPos(&at);
     std::wstring id = widget.id, family = widget.tile.family;
     Area here{widget.x, widget.y, widget.width, widget.height};
+    int screen = widget.screen;
     int choice = glass_menu::Run(menu, at);
     if (choice == 1) {
         Arrange();
@@ -234,7 +257,7 @@ void DesktopWidgets::Menu(Widget& widget) {
         Remove(id);
     } else if (choice >= 200 && choice < 1000) {
         size_t f = size_t(choice - 200) / 10, i = size_t(choice - 200) % 10;
-        if (f < families.size() && i < families[f].spans.size()) Add(families[f].key, families[f].spans[i], here.x, here.y);
+        if (f < families.size() && i < families[f].spans.size()) Add(families[f].key, families[f].spans[i], screen, here.x, here.y);
     } else if (choice >= 100 && choice < 200) {
         for (const auto& known : families)
             if (family == known.key && size_t(choice - 100) < known.spans.size()) Resize(id, family, known.spans[size_t(choice - 100)]);
@@ -256,18 +279,27 @@ void DesktopWidgets::AddMenu() {
     int choice = glass_menu::Run(menu, at);
     if (choice < 200 || choice >= 1000) return;
     size_t f = size_t(choice - 200) / 10, i = size_t(choice - 200) % 10;
-    // The nearest free place to where the menu was opened.
-    if (f < families.size() && i < families[f].spans.size()) Add(families[f].key, families[f].spans[i], (at.x - origin.x) / scale, (at.y - origin.y) / scale);
+    // The nearest free place to where the menu was opened, on that monitor.
+    if (screens.empty()) screens = ReadWidgetScreens();
+    if (screens.empty() || f >= families.size() || i >= families[f].spans.size()) return;
+    int target = WidgetScreenAt(screens, at);
+    const WidgetScreen& screen = screens[size_t(target)];
+    Add(families[f].key, families[f].spans[i], target, (at.x - screen.work.left) / screen.scale, (at.y - screen.work.top) / screen.scale);
 }
 
 // A new size is a new tile at the nearest free place from where it was.
 void DesktopWidgets::Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span) {
     float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
+    int screen = -1;
+    for (const auto& other : widgets)
+        if (other->id == id) screen = other->screen;
+    if (screen < 0) return;
+    float areaWidth = screens[size_t(screen)].width, areaHeight = screens[size_t(screen)].height;
     std::vector<Area> blocked;
     Area wanted{kStep, kStep, w, h};
     for (const auto& other : widgets) {
         if (other->id == id) wanted = Area{std::clamp(other->x, 0.f, std::max(0.f, areaWidth - w)), std::clamp(other->y, 0.f, std::max(0.f, areaHeight - h)), w, h};
-        else blocked.push_back(Area{other->x, other->y, other->width, other->height});
+        else if (other->screen == screen) blocked.push_back(Area{other->x, other->y, other->width, other->height});
     }
     if (std::any_of(blocked.begin(), blocked.end(), [&](const Area& other) { return wanted.Touches(other); })) wanted = FindFree(wanted, blocked, areaWidth, areaHeight);
     Edit([&](std::vector<Json>& rows) {
@@ -283,18 +315,20 @@ void DesktopWidgets::Resize(const std::wstring& id, const std::wstring& family, 
     RebuildSoon();
 }
 
-void DesktopWidgets::Add(const std::wstring& family, const std::wstring& span, float nearX, float nearY) {
+void DesktopWidgets::Add(const std::wstring& family, const std::wstring& span, int screen, float nearX, float nearY) {
+    if (screen < 0 || size_t(screen) >= screens.size()) return;
     float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
     std::vector<Area> blocked;
-    for (const auto& other : widgets) blocked.push_back(Area{other->x, other->y, other->width, other->height});
-    Area chosen = FindFree(Area{nearX, nearY, w, h}, blocked, areaWidth, areaHeight);
+    for (const auto& other : widgets)
+        if (other->screen == screen) blocked.push_back(Area{other->x, other->y, other->width, other->height});
+    Area chosen = FindFree(Area{nearX, nearY, w, h}, blocked, screens[size_t(screen)].width, screens[size_t(screen)].height);
+    std::wstring monitor = screens[size_t(screen)].id;
     Edit([&](std::vector<Json>& rows) {
         if (rows.size() >= kLimit) return;
         Json row = Json::Object();
         row.Set("Id", Json::Of(NewId()));
         row.Set("Key", Json::Of(family + L":" + span));
-        // The monitor's identity as the other widgets have it.
-        if (!rows.empty() && !rows.front()["Monitor"].String().empty()) row.Set("Monitor", Json::Of(rows.front()["Monitor"].String()));
+        row.Set("Monitor", Json::Of(monitor));
         row.Set("X", Json::Of(double(chosen.x)));
         row.Set("Y", Json::Of(double(chosen.y)));
         row.Set("Width", Json::Of(double(w)));
@@ -321,7 +355,7 @@ std::string DesktopWidgets::EditTest() {
     auto apart = [&] {
         for (size_t a = 0; a < widgets.size(); ++a)
             for (size_t b = a + 1; b < widgets.size(); ++b)
-                if (area(*widgets[a]).Touches(area(*widgets[b]))) return false;
+                if (widgets[a]->screen == widgets[b]->screen && area(*widgets[a]).Touches(area(*widgets[b]))) return false;
         return true;
     };
     auto find = [&](const std::wstring& id) -> Widget* {
@@ -340,7 +374,7 @@ std::string DesktopWidgets::EditTest() {
     step(count > 0 && data::Writable());
     std::vector<std::wstring> before;
     for (const auto& widget : widgets) before.push_back(widget->id);
-    Add(L"search", L"2x1", kStep, kStep);
+    Add(L"search", L"2x1", 0, kStep, kStep);
     again();
     std::wstring added;
     for (const auto& widget : widgets)
@@ -353,6 +387,7 @@ std::string DesktopWidgets::EditTest() {
     if (made && !before.empty()) {
         // Dropped on top of another widget: it moves to a free place, and that place is what is saved.
         Widget* other = find(before.front());
+        made->screen = other->screen;
         Move(*made, other->x, other->y);
         Drop(*made);
         bool clear = true;
@@ -365,8 +400,9 @@ std::string DesktopWidgets::EditTest() {
     }
     Arrange();
     float right = 0;
-    for (const auto& widget : widgets) right = std::max(right, widget->x + widget->width);
-    step(apart() && std::abs(right - (areaWidth - kStep)) < .5f);
+    for (const auto& widget : widgets)
+        if (widget->screen == 0) right = std::max(right, widget->x + widget->width);
+    step(apart() && !screens.empty() && std::abs(right - (screens[0].width - kStep)) < .5f);
     Remove(added);
     again();
     step(widgets.size() == count && row(added)["Id"].String().empty());
@@ -385,7 +421,9 @@ bool DesktopWidgets::ArrangeNow() {
 
 // DesktopWidgetLayouts.Default: a block four cells wide against the right edge, row by row while it fits.
 bool DesktopWidgets::ResetDefault() {
-    if (!data::Writable() || areaWidth < SpanSize(4) + kStep * 2) return false;
+    if (screens.empty()) screens = ReadWidgetScreens();
+    if (!data::Writable() || screens.empty() || screens[0].width < SpanSize(4) + kStep * 2) return false;
+    float areaWidth = screens[0].width, areaHeight = screens[0].height;
     SYSTEM_POWER_STATUS power{};
     bool battery = GetSystemPowerStatus(&power) && !(power.BatteryFlag & 128) && power.BatteryFlag != 255;
     bool weather = Weather::Instance().Configured();
@@ -397,7 +435,7 @@ bool DesktopWidgets::ResetDefault() {
         {{battery ? L"care" : L"clock-dual", L"4x1"}}};
     float left = areaWidth - kStep - SpanSize(4), top = kStep;
     Edit([&](std::vector<Json>& rows) {
-        std::wstring monitor = rows.empty() ? std::wstring() : rows.front()["Monitor"].String();
+        std::wstring monitor = screens[0].id;
         rows.clear();
         float y = top;
         for (const auto& line : layout) {
@@ -409,7 +447,7 @@ bool DesktopWidgets::ResetDefault() {
                 Json row = Json::Object();
                 row.Set("Id", Json::Of(NewId()));
                 row.Set("Key", Json::Of(family + L":" + span));
-                if (!monitor.empty()) row.Set("Monitor", Json::Of(monitor));
+                row.Set("Monitor", Json::Of(monitor));
                 row.Set("X", Json::Of(double(x)));
                 row.Set("Y", Json::Of(double(y)));
                 row.Set("Width", Json::Of(double(w)));
