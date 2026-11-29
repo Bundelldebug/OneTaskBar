@@ -1,0 +1,303 @@
+#include "launcher/Switcher.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+
+#include "shell/Icons.h"
+#include "ui/Draw.h"
+#include "ui/Material.h"
+#include "ui/Readability.h"
+
+namespace otb {
+
+namespace {
+
+constexpr UINT_PTR kPulse = 1;
+constexpr float kRadius = 28, kCardRadius = 21;
+WindowSwitcher* hooked = nullptr;
+
+int Wrap(int index, int count) { return count <= 0 ? 0 : (index % count + count) % count; }
+
+}  // namespace
+
+WindowSwitcher::WindowSwitcher() : surface(L"One TaskBar · 창 전환", false, true) {
+    surface.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
+}
+
+WindowSwitcher::~WindowSwitcher() {
+    prepare = nullptr;
+    ended = nullptr;
+    Finish(false);
+}
+
+void WindowSwitcher::Cycle(bool reverse) {
+    int step = reverse ? -1 : 1;
+    if (!Active()) {
+        Open(step, GetForegroundWindow());
+        return;
+    }
+    Choose(Wrap(selected + step, int(items.size())));
+}
+
+void WindowSwitcher::Navigate(int key) {
+    if (!Active()) return;
+    int count = int(items.size());
+    if (key == VK_HOME) Choose(0);
+    else if (key == VK_END) Choose(count - 1);
+    else Choose(Wrap(selected + (key == VK_LEFT || key == VK_UP ? -1 : 1), count));
+}
+
+void WindowSwitcher::ProbeShow() {
+    probing = true;
+    Open(1, GetForegroundWindow());
+}
+
+void WindowSwitcher::Open(int step, HWND foreground) {
+    items = ListAppWindows();
+    if (items.size() > 256) items.resize(256);
+    if (items.empty()) {
+        if (ended) ended();
+        return;
+    }
+    origin = foreground;
+    // SwitchSession: the next window after the one in front, or the first when the front window is not in the list.
+    HWND root = foreground ? GetAncestor(foreground, GA_ROOT) : nullptr;
+    int current = -1;
+    for (size_t i = 0; i < items.size() && current < 0; ++i)
+        if (items[i].handle == foreground || items[i].handle == root) current = int(i);
+    selected = Wrap(current < 0 ? (step > 0 ? step - 1 : step) : current + step, int(items.size()));
+    catalog = LoadCatalog();
+    GetCursorPos(&pointer);
+    if (prepare) prepare();
+    Arrange();
+    hooked = this;
+    if (!probing) {
+        if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &WindowSwitcher::OutsideHook, GetModuleHandleW(nullptr), 0);
+        SetTimer(surface.Handle(), kPulse, 120, nullptr);
+    }
+}
+
+// SwitchLayout.Fit: the strip's size and place on the monitor of the window that was in front.
+void WindowSwitcher::Arrange() {
+    HMONITOR monitor = MonitorFromWindow(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float scale = surface.Scale();
+    float room = std::max(1.f, (info.rcWork.right - info.rcWork.left) / scale), tall = std::max(1.f, (info.rcWork.bottom - info.rcWork.top) / scale);
+    float edge = std::min(16.f, room / 8), top = std::min(28.f, tall / 12), span = std::max(1.f, room - edge * 2);
+    int count = int(items.size());
+    visible = std::max(1, std::min(std::min(5, std::max(1, count)), std::max(1, int(std::floor(span / 160)))));
+    width = std::min(span, std::min(1000.f, std::max(visible * 160.f + 32, std::min(room * .68f, visible * 250.f + 32))));
+    cardWidth = std::max(1.f, (width - 32 - std::max(0, visible - 1) * 10) / visible);
+    previewHeight = std::max(20.f, std::min(128.f, std::min((cardWidth - 16) * .70f, tall - top * 2 - 100)));
+    height = std::max(1.f, std::min(tall - top * 2, previewHeight + 100));
+    int x = int(std::lround(info.rcWork.left + (room - width) / 2 * scale)), y = int(std::lround(info.rcWork.top + top * scale));
+    surface.Place(x, y, int(std::lround(width * scale)), int(std::lround(height * scale)));
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
+    surface.SetGlassShape(shape, kRadius);
+    int legibility = readability::At(surface.Handle(), surface.Scale());
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    surface.SetPlateOpacity(1);
+    surface.SetBackdropOpacity(1);
+    surface.SetContentMotion(1, 1, .5f, 0, 0);
+    if (!surface.Visible()) surface.Show();
+    first = -1;
+    Page();
+    Render();
+}
+
+void WindowSwitcher::Release() {
+    for (auto& tile : tiles)
+        if (tile.thumbnail) DwmUnregisterThumbnail(tile.thumbnail);
+    tiles.clear();
+}
+
+std::wstring WindowSwitcher::NameOf(const AppWindow& window) const {
+    for (const auto& app : catalog)
+        if ((!window.appId.empty() && app.appId == window.appId) || (!window.executable.empty() && _wcsicmp(app.appId.c_str(), window.executable.c_str()) == 0))
+            return app.name;
+    return window.title;
+}
+
+// The cards around the chosen window; their thumbnails are registered again only when the page moves.
+void WindowSwitcher::Page() {
+    int count = int(items.size());
+    int start = std::max(0, std::min(selected - visible / 2, count - visible));
+    if (start == first && !tiles.empty()) return;
+    Release();
+    first = start;
+    float scale = surface.Scale();
+    for (int i = start; i < std::min(count, start + visible); ++i) {
+        Tile tile;
+        tile.index = i;
+        float x = 16 + (i - start) * (cardWidth + 10);
+        tile.card = D2D1::RectF(x, 12, x + cardWidth, 12 + previewHeight + 76);
+        tile.image = D2D1::RectF(x + 8, 12 + 8 + 28, x + cardWidth - 8, 12 + 8 + 28 + previewHeight);
+        SIZE size{};
+        if (FAILED(DwmRegisterThumbnail(surface.Handle(), items[size_t(i)].handle, &tile.thumbnail))) {
+            tile.thumbnail = nullptr;
+        } else if (SUCCEEDED(DwmQueryThumbnailSourceSize(tile.thumbnail, &size)) && size.cx > 0 && size.cy > 0) {
+            float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
+            float factor = std::min(w / size.cx, h / size.cy), fw = size.cx * factor, fh = size.cy * factor;
+            DWM_THUMBNAIL_PROPERTIES properties{};
+            properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
+            properties.rcDestination = RECT{LONG(std::lround((tile.image.left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
+                                            LONG(std::lround((tile.image.left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
+            properties.opacity = 255;
+            properties.fVisible = TRUE;
+            properties.fSourceClientAreaOnly = TRUE;
+            DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
+        }
+        tiles.push_back(tile);
+    }
+}
+
+void WindowSwitcher::Render() {
+    surface.Draw([&](ID2D1DeviceContext* context) {
+        context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
+        if (!brush) return;
+        float scale = surface.Scale();
+        for (const auto& tile : tiles) {
+            const AppWindow& item = items[size_t(tile.index)];
+            bool chosen = tile.index == selected;
+            if (chosen) {
+                brush->SetColor(D2D1::ColorF(0x59 / 255.f, 0x62 / 255.f, 0x5F / 255.f, 0x8A / 255.f));
+                context->FillRoundedRectangle(D2D1::RoundedRect(tile.card, kCardRadius, kCardRadius), brush.Get());
+            }
+            brush->SetColor(D2D1::ColorF(0x47 / 255.f, 0x4F / 255.f, 0x4F / 255.f, 0x32 / 255.f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, 9, 9), brush.Get());
+            std::wstring source = !item.appId.empty() ? L"shell:AppsFolder\\" + item.appId : item.executable;
+            std::wstring identity = !item.appId.empty() ? item.appId : item.executable;
+            float middle = (tile.card.left + tile.card.right) / 2;
+            if (auto* icon = Icons::Get(context, source, int(26 * scale + .5f), identity))
+                context->DrawBitmap(icon, D2D1::RectF(middle - 13, tile.card.top + 8, middle + 13, tile.card.top + 34), 1,
+                                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            // Without a thumbnail the icon stands in the preview.
+            if (!tile.thumbnail) {
+                if (auto* big = Icons::Get(context, source, int(38 * scale + .5f), identity)) {
+                    float cy = (tile.image.top + tile.image.bottom) / 2;
+                    context->DrawBitmap(big, D2D1::RectF(middle - 19, cy - 19, middle + 19, cy + 19), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                }
+            }
+            if (!chosen) continue;
+            float top = tile.image.bottom + 5;
+            draw::Label(context, NameOf(item), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                        D2D1::RectF(tile.card.left + 10, top, tile.card.right - 10, top + 16), material::Text(), false);
+            draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
+                        D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
+        }
+    });
+}
+
+void WindowSwitcher::Choose(int index) {
+    if (index < 0 || index >= int(items.size()) || index == selected) return;
+    selected = index;
+    Page();
+    Render();
+}
+
+void WindowSwitcher::Finish(bool commit) {
+    if (!Active()) return;
+    HWND chosen = commit && selected < int(items.size()) ? items[size_t(selected)].handle : nullptr;
+    HWND source = origin;
+    KillTimer(surface.Handle(), kPulse);
+    if (outside) UnhookWindowsHookEx(outside);
+    outside = nullptr;
+    hooked = nullptr;
+    Release();
+    items.clear();
+    first = -1;
+    probing = false;
+    if (surface.Visible()) surface.Hide();
+    // WindowActivation.CancelMenu: an Alt release can leave the window that was in front with its menu bar held.
+    DWORD_PTR answer = 0;
+    if (source && IsWindow(source)) SendMessageTimeoutW(source, WM_CANCELMODE, 0, 0, SMTO_ABORTIFHUNG, 100, &answer);
+    if (chosen && IsWindow(chosen)) ActivateWindow(chosen);
+    if (ended) ended();
+}
+
+int WindowSwitcher::HitTile(float x, float y) const {
+    for (const auto& tile : tiles)
+        if (x >= tile.card.left && x < tile.card.right && y >= tile.card.top && y < tile.card.bottom) return tile.index;
+    return -1;
+}
+
+bool WindowSwitcher::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale();
+    switch (message) {
+    case WM_APP + 1:
+        Finish(false);
+        return true;
+    case WM_TIMER: {
+        if (w != kPulse || !Active()) return false;
+        // The Alt release can be missed (an elevated window in front), so it is also looked for here.
+        if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+            Finish(true);
+            return true;
+        }
+        bool gone = std::any_of(items.begin(), items.end(), [](const AppWindow& item) { return !IsWindow(item.handle); });
+        if (!gone) return true;
+        HWND chosen = items[size_t(selected)].handle;
+        std::vector<AppWindow> left;
+        for (const auto& item : items)
+            if (IsWindow(item.handle)) left.push_back(item);
+        if (left.empty()) {
+            Finish(false);
+            return true;
+        }
+        items = left;
+        int found = -1;
+        for (size_t i = 0; i < items.size(); ++i)
+            if (items[i].handle == chosen) found = int(i);
+        selected = found >= 0 ? found : std::clamp(selected, 0, int(items.size()) - 1);
+        Arrange();
+        return true;
+    }
+    case WM_MOUSEMOVE: {
+        // Hovering chooses only once the pointer has really moved, so a strip opening under it keeps the key choice.
+        POINT now;
+        GetCursorPos(&now);
+        if (now.x == pointer.x && now.y == pointer.y) return true;
+        pointer = now;
+        int tile = HitTile(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
+        if (tile >= 0) Choose(tile);
+        return true;
+    }
+    case WM_LBUTTONUP: {
+        int tile = HitTile(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
+        if (tile >= 0) {
+            selected = tile;
+            Finish(true);
+        }
+        result = 0;
+        return true;
+    }
+    case WM_MOUSEWHEEL:
+        Navigate(GET_WHEEL_DELTA_WPARAM(w) > 0 ? VK_LEFT : VK_RIGHT);
+        result = 0;
+        return true;
+    case WM_MOUSEACTIVATE:
+        result = MA_NOACTIVATE;
+        return true;
+    default:
+        return false;
+    }
+}
+
+LRESULT CALLBACK WindowSwitcher::OutsideHook(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN)) {
+        RECT box;
+        GetWindowRect(hooked->surface.Handle(), &box);
+        if (!PtInRect(&box, reinterpret_cast<MSLLHOOKSTRUCT*>(l)->pt)) {
+            // Posted so the hook does no work of its own.
+            PostMessageW(hooked->surface.Handle(), WM_APP + 1, 0, 0);
+        }
+    }
+    return CallNextHookEx(nullptr, code, w, l);
+}
+
+}  // namespace otb

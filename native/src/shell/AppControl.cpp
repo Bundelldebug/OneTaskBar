@@ -62,7 +62,11 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     }
     switch (message) {
     case kKeyMessage:
-        if (startKey) startKey(w == 1);
+        if (w >= StartKey::kSwitchCycle) {
+            if (switchKey) switchKey(int(w), int(l));
+        } else if (startKey) {
+            startKey(w == StartKey::kSearch);
+        }
         return 0;
     case WM_TIMER:
         if (w == kKeepTimer) {

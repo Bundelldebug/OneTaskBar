@@ -1,0 +1,67 @@
+#pragma once
+#include <windows.h>
+#include <dwmapi.h>
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "gfx/Surface.h"
+#include "search/SearchData.h"
+#include "shell/AppWindows.h"
+
+namespace otb {
+
+// The Alt+Tab switcher (C# WindowSwitcherManager / WindowSwitcherView): a glass strip at the top of the foreground
+// window's monitor with up to five cards in z-order (most recently used first), each the app's icon, a live DWM
+// thumbnail and, when chosen, the names. Releasing Alt or Enter brings the chosen window forward; Escape, another key
+// or a press outside closes it. The keys come from the hook in shell/StartKey.
+class WindowSwitcher {
+public:
+    WindowSwitcher();
+    ~WindowSwitcher();
+    WindowSwitcher(const WindowSwitcher&) = delete;
+    WindowSwitcher& operator=(const WindowSwitcher&) = delete;
+
+    void Cycle(bool reverse);
+    void Navigate(int key);  // arrows, Home, End
+    void Finish(bool commit);
+    bool Active() const { return !items.empty(); }
+    // Closes panels and popups before the strip appears (ShellController.PrepareWindowSwitcher).
+    std::function<void()> prepare;
+    // The strip closed (the keyboard hook stops taking keys).
+    std::function<void()> ended;
+    // --panel-probe: shows the strip over the open windows without any keys.
+    void ProbeShow();
+    HWND Handle() const { return surface.Handle(); }
+
+private:
+    struct Tile {
+        HTHUMBNAIL thumbnail = nullptr;
+        D2D1_RECT_F card{}, image{};
+        int index = 0;
+    };
+    void Open(int step, HWND foreground);
+    void Arrange();
+    void Page();
+    void Render();
+    void Release();
+    void Choose(int index);
+    std::wstring NameOf(const AppWindow& window) const;
+    bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    int HitTile(float x, float y) const;
+    static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
+
+    Surface surface;
+    std::vector<AppWindow> items;
+    std::vector<Tile> tiles;
+    std::vector<CatalogApp> catalog;
+    HWND origin = nullptr;
+    HHOOK outside = nullptr;
+    POINT pointer{};
+    int selected = 0, first = -1, visible = 1;
+    float width = 0, height = 0, cardWidth = 0, previewHeight = 0;
+    bool probing = false;
+};
+
+}  // namespace otb

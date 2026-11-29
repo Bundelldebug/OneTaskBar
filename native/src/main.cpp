@@ -22,6 +22,7 @@
 #include "launcher/CalendarPanel.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/Hud.h"
+#include "launcher/Switcher.h"
 #include "launcher/QuickModel.h"
 #include "launcher/QuickToggles.h"
 #include "system/OsdGate.h"
@@ -450,6 +451,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<SettingsWindow> settings;
             std::unique_ptr<Hud> hud;
             std::unique_ptr<OsdGate> osd;
+            std::unique_ptr<WindowSwitcher> switcher;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
                 start.reset(new StartMenu());
@@ -575,6 +577,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
+                // Alt+Tab (the C# switcher), unless the settings keep Windows' own.
+                if (replace && control) {
+                    switcher.reset(new WindowSwitcher());
+                    WindowSwitcher* strip = switcher.get();
+                    NowBar* bar = nowBar.get();
+                    strip->prepare = [menu, apps, finder, panel, page, centre, owner, bar] {
+                        owner->ClosePreviews();
+                        menu->HideNow();
+                        apps->HideNow();
+                        finder->HideNow();
+                        panel->HideNow();
+                        page->HideNow();
+                        centre->HideNow();
+                        bar->Fold();
+                    };
+                    strip->ended = [] { StartKey::SwitchEnded(); };
+                    control->switchKey = [strip](int command, int value) {
+                        if (command == StartKey::kSwitchCycle) strip->Cycle(value != 0);
+                        else if (command == StartKey::kSwitchFinish) strip->Finish(value != 0);
+                        else strip->Navigate(value);
+                    };
+                    StartKey::SetSwitcher(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeAltTab"].Bool(false));
+                }
                 // DockAutoHide: the taskbar's own auto-hide, put on the dock.
                 // --auto-hide: the same on the preview dock, for tests.
                 bool forcedHide = arguments.find(L"--auto-hide") != std::wstring::npos;
@@ -603,6 +628,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
+                        return;
+                    }
+                    if (key == "NativeAltTab") {
+                        StartKey::SetSwitcher(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeAltTab"].Bool(false));
                         return;
                     }
                     if (key == "DesktopWidgets") {
@@ -674,9 +703,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             dockPinsChanged = nullptr;
             if (control) {
                 control->startKey = nullptr;
+                control->switchKey = nullptr;
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
             }
+            switcher.reset();
             osd.reset();
             hud.reset();
             widgets.reset();

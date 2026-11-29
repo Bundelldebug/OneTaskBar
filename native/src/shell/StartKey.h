@@ -10,7 +10,13 @@ namespace otb {
 // an unused key (0xE8) so the Windows Start menu does not open; nothing is ever held back, so no key can stick.
 class StartKey {
 public:
-    // Both are posted to `window` as `message` (wParam 0: Start, 1: search); the hook itself does no work.
+    // What is posted to `window` as `message` (wParam), with lParam: the reverse flag, the commit flag or the key.
+    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate };
+    // Alt+Tab is taken only while this is on (the C# switcher, off with the "Windows Alt+Tab" setting).
+    static void SetSwitcher(bool enabled);
+    // The strip closed on its own (a press, no windows): stop taking its keys.
+    static void SwitchEnded();
+    // Everything is posted, the hook itself does no work.
     StartKey(HWND window, UINT message);
     ~StartKey();
     StartKey(const StartKey&) = delete;

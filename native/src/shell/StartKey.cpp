@@ -10,6 +10,54 @@ HWND target = nullptr;
 UINT notice = 0;
 DWORD held = 0;
 bool solo = false, searchHeld = false;
+// WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
+bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
+
+bool Down(int key);
+void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
+
+// Returns true when the key is the switcher's and must not reach Windows.
+bool Switch(DWORD key, bool down) {
+    if (key >= 256) return false;
+    if (!down && consumed[key]) {
+        consumed[key] = false;
+        return true;
+    }
+    bool altKey = key == VK_MENU || key == VK_LMENU || key == VK_RMENU;
+    if (!down && altKey && altUsed) {
+        altUsed = false;
+        if (switching) Post(StartKey::kSwitchFinish, 1);
+        switching = false;
+        return false;
+    }
+    if (!switcher || Down(VK_CONTROL) || Down(VK_LWIN) || Down(VK_RWIN)) {
+        if (switching) Post(StartKey::kSwitchFinish, 0);
+        switching = false;
+        return false;
+    }
+    if (down && key == VK_TAB && (Down(VK_MENU) || switching)) {
+        switching = altUsed = consumed[key] = true;
+        Post(StartKey::kSwitchCycle, Down(VK_SHIFT));
+        return true;
+    }
+    if (!switching || !down) return false;
+    if (key == VK_ESCAPE || key == VK_RETURN) {
+        switching = false;
+        consumed[key] = true;
+        Post(StartKey::kSwitchFinish, key == VK_RETURN);
+        return true;
+    }
+    if (key == VK_LEFT || key == VK_UP || key == VK_RIGHT || key == VK_DOWN || key == VK_HOME || key == VK_END) {
+        consumed[key] = true;
+        Post(StartKey::kSwitchNavigate, LPARAM(key));
+        return true;
+    }
+    if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && !altKey) {
+        switching = false;
+        Post(StartKey::kSwitchFinish, 0);
+    }
+    return false;
+}
 
 bool Down(int key) { return GetAsyncKeyState(key) < 0; }
 
@@ -23,10 +71,16 @@ INPUT Key(WORD key, bool up, bool extended = false) {
 }
 }  // namespace
 
+void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
+
+void StartKey::SwitchEnded() { switching = false; }
+
 StartKey::StartKey(HWND window, UINT message) {
     target = window;
     notice = message;
     held = 0;
+    switching = altUsed = false;
+    for (bool& key : consumed) key = false;
     hook = SetWindowsHookExW(WH_KEYBOARD_LL, &StartKey::Hook, GetModuleHandleW(nullptr), 0);
 }
 
@@ -40,6 +94,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     if (code != HC_ACTION || data->dwExtraInfo == kOwn) return CallNextHookEx(nullptr, code, w, l);
     bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     DWORD key = data->vkCode;
+    if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
     bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
     if (key == VK_LWIN || key == VK_RWIN) {
         if (down) {
@@ -54,7 +109,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
             if (solo && !modifiers) {
                 INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
                 SendInput(3, inputs, sizeof(INPUT));
-                PostMessageW(target, notice, 0, 0);
+                Post(kStart);
                 return 1;
             }
         }
@@ -69,7 +124,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
                 searchHeld = true;
                 INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
                 SendInput(2, inputs, sizeof(INPUT));
-                PostMessageW(target, notice, 1, 0);
+                Post(kSearch);
             }
             return 1;
         }

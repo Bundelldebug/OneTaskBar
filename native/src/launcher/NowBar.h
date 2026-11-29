@@ -28,6 +28,10 @@ public:
     void ProbeShow(bool open);
     // Its settings changed.
     void Reload() { Refresh(); }
+    // Folds the open player (another surface takes the screen).
+    void Fold() {
+        if (expanded) SetExpanded(false);
+    }
     // Away while something covers the whole screen or the Windows taskbar is shown.
     void Conceal(bool away) {
         concealed = away;

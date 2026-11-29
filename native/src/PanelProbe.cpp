@@ -10,6 +10,7 @@
 #include "shell/DataStore.h"
 #include "shell/StartData.h"
 #include "dock/WindowPreview.h"
+#include "launcher/Switcher.h"
 #include "launcher/Hud.h"
 #include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
@@ -269,6 +270,15 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(900);
         SaveScreen(folder + L"\\native-panel-previews.png");
         previews.Close();
+        Pump(200);
+    }
+    // The Alt+Tab strip over whatever windows are open (no keys are sent).
+    {
+        WindowSwitcher strip;
+        strip.ProbeShow();
+        Pump(900);
+        SaveScreen(folder + L"/native-panel-switcher.png");
+        strip.Finish(false);
         Pump(200);
     }
     // A glass menu (the quick settings power menu) at the screen centre, saved and dismissed from a timer.
