@@ -32,7 +32,7 @@ bool Same(const SYSTEMTIME& a, int year, int month, int day) { return a.wYear ==
 
 }  // namespace
 
-CalendarPanel::CalendarPanel() : LauncherPanel(L"One TaskBar · Native calendar", 30, Style::Appear) {}
+CalendarPanel::CalendarPanel() : LauncherPanel(L"One TaskBar · Native calendar", 30, Style::Rise) {}
 
 void CalendarPanel::ToggleBeside(HWND window) {
     if (Visible()) {
@@ -83,16 +83,21 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     // The header (44, 10 under it): "yyyy년 M월" and the keys (32, glyphs 17).
     wchar_t title[32];
     swprintf(title, 32, L"%d년 %d월", shown.wYear, shown.wMonth);
-    Label(context, title, 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right - 70, top + 44), ink, false);
     D2D1_RECT_F previous = D2D1::RectF(right - 64, top + 6, right - 32, top + 38), next = D2D1::RectF(right - 32, top + 6, right, top + 38);
+    RevealRow(context, 0, [&] {
+    Label(context, title, 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right - 70, top + 44), ink, false);
     Press(context, kPrevious, previous, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(previous.left + 16, previous.top + 16), 17); });
     Press(context, kNext, next, [&] { glyphs::Draw(context, "chevron", ink, D2D1::Point2F(next.left + 16, next.top + 16), 17); });
+    });
     // "오늘" (34 high, 10 above it) at the bottom.
     D2D1_RECT_F todayKey = D2D1::RectF(left, bottom - 34, right, bottom);
+    RevealRow(context, 1, [&] {
     Press(context, kToday, todayKey, [&] {
         material::Card(context, todayKey, 17);
         Label(context, L"오늘", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, todayKey, ink, false);
     });
+    });
+    RevealRow(context, 2, [&] {
     // Seven rows of seven: the names (12, muted), then the days (13; buttons 2 apart, radius 18).
     float gridTop = top + 54, gridBottom = todayKey.top - 10, cellW = (right - left) / 7, cellH = (gridBottom - gridTop) / 7;
     const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
@@ -130,6 +135,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
             Label(context, std::to_wstring(day), 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, color, false);
         });
     }
+    });
 }
 
 void CalendarPanel::Pressed(int id) {

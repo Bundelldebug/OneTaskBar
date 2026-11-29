@@ -8,6 +8,7 @@
 #include "gfx/FrameClock.h"
 #include "ui/GlassMenu.h"
 #include "ui/Material.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -103,7 +104,7 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
 }
 
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
-    if (!old.surface.Visible() || style != Style::Appear) {
+    if (!old.surface.Visible() || style == Style::Launcher) {
         old.HideNow();
         Open();
         return;
@@ -142,7 +143,10 @@ void LauncherPanel::Open() {
     closing = false;
     leave = -1;
     ULONGLONG began = GetTickCount64();
+    style::Reload();
     if (!reopening) {
+        rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
+        rise = rising && style::Animations() ? 0 : -1;
         Load();
         Place();
         ResetPresses();
@@ -152,7 +156,7 @@ void LauncherPanel::Open() {
             scale.value = .985f;
             shift.value = 7;
         } else {
-            appear = 0;
+            appear = rising ? 1 : 0;
         }
     }
     if (style == Style::Launcher) {
@@ -161,6 +165,7 @@ void LauncherPanel::Open() {
         shift.Start(0, .28, 1);
     } else if (reopening) {
         appear = 1;
+        rise = -1;
         Motion(1, 1, .5f, .5f, 0);
     }
     Render();
@@ -191,6 +196,7 @@ void LauncherPanel::Close() {
             surface.SetBackdropOpacity(1);
         }
         leave = 0;
+        rise = -1;
     }
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
@@ -206,6 +212,7 @@ void LauncherPanel::HideNow() {
     closing = false;
     leave = -1;
     appear = 1;
+    rise = -1;
     surface.Hide();
     Motion(1, 1, .5f, .5f, 0);
     surface.SetPlateOpacity(1);
@@ -259,6 +266,22 @@ bool LauncherPanel::StepMotion(double seconds) {
         Motion(1 - k, 1 - .015f * k, .5f, 1, 12 * k);
         return leave < 1;
     }
+    if (rising) {
+        if (rise < 0) return false;
+        rise += seconds;
+        // Motion.Launcher(opening): scale and rise on SwiftEase (9.5) or a snappy spring over 340 ms, opacity over 135 ms.
+        double t = std::min(1.0, rise / .34);
+        float k = float(style::Glass95() ? SwiftPosition(t) : SpringPosition(t, .86));
+        float shown = .12f + .88f * float(SpringPosition(std::min(1.0, rise / .135), 1));
+        Motion(shown, .965f + .035f * k, .5f, 1, 12 * (1 - k));
+        // The rows are drawn into the content: draw it again while they arrive (the last of nine ends 524 ms in).
+        if (style::Glass95() && seconds > 0) Render();
+        if (rise < (style::Glass95() ? .53 : .34)) return true;
+        rise = -1;
+        Motion(1, 1, .5f, .5f, 0);
+        Render();
+        return false;
+    }
     if (appear < 1 || seconds == 0) {
         appear = std::min(1.0, appear + seconds / kAppearSeconds);
         double t = appear;
@@ -300,6 +323,21 @@ void LauncherPanel::Animate() {
 void LauncherPanel::Render() {
     spots.clear();
     surface.Draw([&](ID2D1DeviceContext* context) { Content(context); });
+}
+
+void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body) {
+    if (rise < 0 || !style::Glass95()) {
+        body();
+        return;
+    }
+    float k = float(SwiftPosition((rise - .07 - .028 * std::min(index, 8)) / .23));
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(0, 9 * (1 - k)) * outer);
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), k), nullptr);
+    body();
+    context->PopLayer();
+    context->SetTransform(outer);
 }
 
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {

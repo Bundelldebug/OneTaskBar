@@ -54,7 +54,7 @@ std::wstring AppKey(const NotificationFeed::Item& item) {
 
 }  // namespace
 
-NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · Native notifications", kRadius, Style::Appear) {}
+NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · Native notifications", kRadius, Style::Rise) {}
 
 NoticePanel::~NoticePanel() = default;
 
@@ -286,6 +286,8 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     bool allowed = notices.access == NotificationFeed::Access::Allowed;
     int count = allowed ? int(notices.items.size()) : 0;
     float rowTop = kTop + 79;
+    // Motion.Reveal on the list's DockPanel: its label row, then the bottom keys, then the list.
+    RevealRow(context, 0, [&] {
     std::wstring countText = count > 0 ? L"알림  " + std::to_wstring(count) : L"알림";
     Label(context, countText, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 6, rowTop, right - 120, rowTop + 39), ink, false);
     std::wstring clearText = L"모두 지우기";
@@ -296,9 +298,12 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         material::Card(context, clear, 19.5f, alpha);
         Label(context, clearText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
     });
+    });
 
     // The bottom keys: "Windows 알림 연결" (40) at the very bottom while access is missing, "빠른 설정  ›" (36) above.
     float bottom = height - kBottom;
+    D2D1_RECT_F quick{};
+    RevealRow(context, 1, [&] {
     if (!allowed && notices.access != NotificationFeed::Access::Unavailable) {
         D2D1_RECT_F access = D2D1::RectF(left, bottom - 40, right, bottom);
         Press(context, kAccess, access, [&] {
@@ -307,10 +312,11 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         });
         bottom -= 48;
     }
-    D2D1_RECT_F quick = D2D1::RectF(left, bottom - 36, right, bottom);
+    quick = D2D1::RectF(left, bottom - 36, right, bottom);
     Press(context, kQuick, quick, [&] {
         material::Card(context, quick, 18);
         Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
+    });
     });
 
     // The list, scrolled between the row and the bottom keys.
@@ -324,6 +330,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     float mediaSpace = media.active ? 130.f + 12 : 0.f;
     listHeight = total + mediaSpace;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
+    RevealRow(context, 2, [&] {
     context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
@@ -366,6 +373,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         }
     }
     context->PopAxisAlignedClip();
+    });
 }
 
 void NoticePanel::OpenItem(const NotificationFeed::Item& item) {

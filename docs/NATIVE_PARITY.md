@@ -1,0 +1,69 @@
+# Native (C++) parity checklist
+
+Goal (owner, 2026-11-29): the native app does everything the C# app does, with the same look and animation, including
+every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" means built and checked as far as
+`docs/HANDOFF.md` says for that entry, not that the owner has confirmed it. C# entry points are in `src/`.
+
+## UI versions and motion
+- [ ] UI version choice (85 / 90 / 95 / 100) read by every surface and changeable in settings (`UIVersionPicker.cs`)
+- [~] UI 9.5 material (`Glass95.cs`, `PanelMaterial.cs`): panels, dock, cards. Light / dark / high contrast palettes missing
+- [ ] UI 9.0 material and motion (spring `SpringEase.Snappy`, no row reveal)
+- [ ] UI 8.5: grouped quick settings, classic media player, classic sliders
+- [ ] Fluid UI 10 (`Fluid*.cs`): glow, rim, panels unfolding from the dock part, notification from the bar, island
+- [ ] Liquid glass and still refraction options (`LiquidGlass.cs`, `RefractionGlass.cs`, `GlassLens.cs`)
+- [x] 9.5 row reveal on panel open (`Motion.Reveal`): notification centre, calendar, quick settings pages
+- [~] 9.5 button press spring (`Motion.Press`), launcher open / close, panel morph, dock hover / click bounce
+- [ ] Page transitions inside panels (settings pages, calendar month slide, toggle expansion, notification stack morph)
+- [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
+- [ ] Charging animation in the battery pill (`BatteryAnimation.cs`)
+- [ ] Light mode / 60 Hz limit / animations off options (`LightEffects`, `Limit60Hz`, `Animations`)
+
+## Dock (`Windows.cs`, `Dock*.cs`)
+- [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
+- [ ] Left / top / right edges, size slider, monitor choice, secondary monitors
+- [ ] Auto-hide, reveal edge, maximised-behind-dock, solid / custom / image background, adaptive ink
+- [ ] Search / desktops buttons on-off, task view button, status items, duo status icon
+- [ ] Overflow when full, drop an app to split or pop up
+- [ ] Notification-count dot and charging animation parity
+
+## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
+- [~] Start: pins, pages, folders, recents, phone pane. Missing: drag reorder, sizes, "더 보기" page
+- [~] All apps: tree, folders, hide. Missing: drag reorder, auto folders, Windows folder grouping
+- [~] Search: apps, settings, files, web. Missing: Windows Search index, full settings catalog
+- [~] Icons: theme and squircle. Missing: icon editor, custom image picking
+- [ ] Windows key options (native Start / search choice)
+
+## Quick settings (`Quick*.cs`, `DetailWindow.cs`)
+- [~] Board, toggles, sliders, media card, Wi-Fi / Bluetooth / sound / power pages
+- [ ] Edit mode: move, resize, add, remove widgets; toggle order; widget picker
+- [ ] Toggles: theme (dark mode), awake, animations, startup, slider scroll, Buds, devices, AI select, quick share,
+      second screen, storage share, camera share, mute
+- [ ] Per-app volume, output icons, Wi-Fi password and Bluetooth flows checked on device
+
+## Notifications, calendar, media
+- [~] Notification centre. Missing: open the notification, swipe, detail chevrons, connect window
+- [~] Popups (muted in replace mode). Missing: masking Windows toasts, sounds, compact popups, Fluid arrival
+- [ ] Galaxy Buds connection popup
+- [~] Calendar. Missing: holidays and weekend colours option, wheel pickers
+- [~] Now Bar. Missing: marquee, side capsule, open app, fullscreen media player and its tiles
+- [ ] YouTube high-quality artwork
+- [ ] Volume / brightness HUD
+
+## Island, top bar, Dex
+- [~] Island: volume, charge. Missing: media, notifications, search, squircle island
+- [ ] Top status bar and fullscreen black band (`TopStatusBar.cs`, `SafeAreaCurtain.cs`)
+- [ ] Dex desktop style (`Dex*.cs`, `PanelMorph` Dex plans, caption keys, snap menu)
+
+## Windows management
+- [ ] Alt+Tab switcher (`WindowSwitcher*.cs`), task view / virtual desktops (`DesktopOverview*.cs`)
+- [ ] Tray overflow panel with tray icons (`TrayOverflow*.cs`, `TrayIcons.cs`)
+- [ ] Elevated window support (`ElevatedWindows.cs`, `AdminMode.cs`)
+
+## Desktop widgets (`DesktopWidget*.cs`)
+- [~] Clock, calendar, weather, power list, device care, player, search
+- [ ] Other families, move / resize / add / remove, gallery, other monitors, wallpaper change, desktop menu entry
+
+## Settings and system
+- [~] Settings window: 8 switches. Missing: every other row and section, search, page motion, dark palette
+- [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
+- [ ] Installer / startup / recovery / emergency exit shortcut, UI Automation

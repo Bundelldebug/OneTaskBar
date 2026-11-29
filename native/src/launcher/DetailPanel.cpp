@@ -72,7 +72,7 @@ struct DetailPanel::Scan {
     bool bluetooth = false;
 };
 
-DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · Native detail", kRadius, Style::Appear) {
+DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · Native detail", kRadius, Style::Rise) {
     password.masked = true;
     password.redraw = [this] {
         if (surface.Visible()) Render();
@@ -342,16 +342,19 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
     float headerTop = kMargin, cy = headerTop + kHeader / 2;
     D2D1_RECT_F backKey = D2D1::RectF(left, cy - 17, left + 34, cy + 17);
+    // Motion.Reveal on the page's DockPanel: the header, the status line, then the list.
+    RevealRow(context, 0, [&] {
     Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, cy), 18); });
     Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
     D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, cy - 17, right, cy + 17);
     float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
     Press(context, kRescan, rescanKey, [&] { DrawScanIndicator(context, D2D1::Point2F(right - 17, cy), 20, angle); });
+    });
 
     // The status line at the bottom (12, muted, wrapped; 10 above it, 5 in from the sides).
     float statusHeight = status.empty() ? 0 : TextHeight(status, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120);
     float statusTop = height - kMargin - statusHeight;
-    if (!status.empty()) Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true);
+    if (!status.empty()) RevealRow(context, 1, [&] { Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true); });
 
     float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
     peerRects.clear();
@@ -359,6 +362,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
     viewHeight = listBottom - listTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
+    RevealRow(context, 2, [&] {
     context->PushAxisAlignedClip(D2D1::RectF(0, listTop, width, listBottom), D2D1_ANTIALIAS_MODE_ALIASED);
     for (const auto& line : lines) {
         float top = listTop + line.top - scroll;
@@ -579,6 +583,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         }
     }
     context->PopAxisAlignedClip();
+    });
 }
 
 void DetailPanel::LoadPower() {

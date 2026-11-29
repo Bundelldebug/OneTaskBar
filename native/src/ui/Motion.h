@@ -4,6 +4,16 @@
 
 namespace otb {
 
+// The UI version the motions follow (style::Reload).
+inline int motion_version = 95;
+
+// The C# SwiftEase (One UI 9.5 sheets and cards): the biggest step first, a long soft arrival, no overshoot.
+inline double SwiftPosition(double progress) {
+    if (progress <= 0) return 0;
+    if (progress >= 1) return 1;
+    return (1 - std::exp(-7 * progress)) / (1 - std::exp(-7.0));
+}
+
 // The C# SpringEase.Position: a damped spring released from rest, stretched over a duration. 1 = no overshoot
 // (Smooth), .86 Snappy, .72 Bouncy.
 inline double SpringPosition(double progress, double damping) {
@@ -56,7 +66,8 @@ struct Tween {
 struct ButtonPress {
     Tween scale, opacity;
     void Apply(float targetScale, float targetOpacity) {
-        scale.Start(targetScale, .24, .86);
+        if (motion_version >= 95) scale.Start(targetScale, motion_version >= 100 ? .27 : .24, .86);
+        else scale.Start(targetScale, .15, 1);
         opacity.Start(targetOpacity, .13, 1);
     }
     void Enter() { Apply(1.025f, .88f); }

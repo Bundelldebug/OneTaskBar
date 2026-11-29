@@ -20,7 +20,10 @@ namespace otb {
 //   and fades in 145 ms, then the window goes.
 class LauncherPanel {
 public:
-    enum class Style { Launcher, Appear };
+    // - Rise (Motion.Launcher: the notification centre, calendar and quick settings pages, and quick settings itself
+    //   before 9.5): the content grows from .965 about its bottom, 12 DIP up in 340 ms and fades in from 12 % in 135 ms;
+    //   in 9.5 its rows follow one after another (Motion.Reveal). Out is Appear's way out.
+    enum class Style { Launcher, Appear, Rise };
     LauncherPanel(const wchar_t* title, float radius, Style style = Style::Launcher);
     virtual ~LauncherPanel();
 
@@ -73,6 +76,9 @@ protected:
     void Render();
     // A button: registered for hit testing and drawn with its Motion.Button scale and opacity.
     void Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body);
+    // Motion.Reveal: a top-level row of the content; while a Rise opening reveals them, row `index` waits 70 + 28 * index
+    // ms, then fades in rising 9 DIP over 230 ms.
+    void RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body);
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
@@ -109,6 +115,8 @@ private:
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)
+    double rise = -1;   // seconds into a Rise opening; -1 when it has finished
+    bool rising = false;  // this opening is a Rise (Rise, or Appear before 9.5)
     double leave = -1;  // 0..1 through the closing (Appear); -1 when not closing
     // OpenReplacing: the outline it starts from (panel DIPs; set before Place) and whether this opening replaces;
     // FadeAway: 0..1 through the old panel's fading, -1 when not fading.

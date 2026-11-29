@@ -1,0 +1,27 @@
+#include "ui/Style.h"
+
+#include "core/Json.h"
+#include "shell/Pins.h"
+#include "ui/Motion.h"
+
+namespace otb {
+
+namespace {
+int version = 95;
+bool animations = true;
+}  // namespace
+
+void style::Reload() {
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    // PreferenceData: UIVersion defaults to 85.
+    version = int(settings["UIVersion"].Number(85));
+    animations = settings["Animations"].Bool(true);
+    motion_version = version;
+}
+
+int style::Version() { return version; }
+bool style::Glass95() { return version >= 95; }
+bool style::Fluid() { return version >= 100; }
+bool style::Animations() { return animations; }
+
+}  // namespace otb
