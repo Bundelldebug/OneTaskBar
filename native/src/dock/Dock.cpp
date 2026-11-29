@@ -1334,4 +1334,13 @@ void Dock::SetNoticeCount(int count) {
     DrawStatus();
 }
 
+RECT Dock::TrayChevron() const {
+    RECT box{};
+    GetWindowRect(status.Handle(), &box);
+    float scale = status.Scale();
+    box.left += LONG(kTrayX * scale);
+    box.right = box.left + LONG(kTrayWidth * scale);
+    return box;
+}
+
 }  // namespace otb

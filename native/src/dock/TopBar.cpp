@@ -601,4 +601,16 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
     return false;
 }
 
+RECT TopBar::TrayChevron() const {
+    RECT box{};
+    GetWindowRect(right->Handle(), &box);
+    float scale = right->Scale();
+    for (const Part& part : parts)
+        if (part.id == kTray) {
+            box.left += LONG(part.left * scale);
+            box.right = box.left + LONG(part.width * scale);
+        }
+    return box;
+}
+
 }  // namespace otb

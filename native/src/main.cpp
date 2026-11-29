@@ -12,6 +12,7 @@
 #include "gfx/FramePacer.h"
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
+#include "dock/TrayPanel.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "settings/SettingsWindow.h"
@@ -496,6 +497,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
+            std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
             std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
             std::unique_ptr<Hud> hud;
@@ -506,6 +508,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<Overview> overview;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
+                if (replace) trayPanel.reset(new TrayPanel());
                 start.reset(new StartMenu());
                 Dock* owner = dock.get();
                 StartMenu* menu = start.get();
@@ -638,8 +641,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                AppControl* trayKeeper = replace ? control.get() : nullptr;
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, trayKeeper, replace, &top, &latest, windowsOwn] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, &trayPanel, &top, &latest, windowsOwn] {
                     if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
@@ -690,8 +692,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         page->FromTop(2);
                         page->OpenPage(L"sound");
                     };
-                    if (trayKeeper) top->openTray = [trayKeeper] { trayKeeper->ShowTray(); };
                     TopBar* bar = top.get();
+                    if (trayPanel) {
+                        TrayPanel* tray = trayPanel.get();
+                        top->openTray = [tray, bar, only] {
+                            only(nullptr);
+                            tray->Toggle(bar->TrayChevron(), true);
+                        };
+                    }
                     LauncherPanel::barArea = [bar](POINT at) { return bar->Contains(at); };
                     top->SetNotices(latest);
                 };
@@ -715,7 +723,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                     AppControl* keeper = control.get();
                     NowBar* bar = nowBar.get();
-                    dock->SetTrayAction([keeper] { keeper->ShowTray(); });
+                    if (trayPanel) {
+                        TrayPanel* tray = trayPanel.get();
+                        // An overflow that cannot be read leaves the old way: the Windows taskbar for a while.
+                        tray->failed = [keeper] { keeper->ShowTray(); };
+                        dock->SetTrayAction([tray, owner, menu, apps, finder, panel, page, centre] {
+                            owner->ClosePreviews();
+                            menu->HideNow();
+                            apps->HideNow();
+                            finder->HideNow();
+                            panel->HideNow();
+                            page->HideNow();
+                            centre->HideNow();
+                            tray->Toggle(owner->TrayChevron(), false);
+                        });
+                    }
                     control->trayShown = [owner, bar, &top](bool shown) {
                         if (top) top->Conceal(shown);
                         owner->Conceal(false, shown);
@@ -959,6 +981,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             hud.reset();
             widgets.reset();
             LauncherPanel::barArea = nullptr;
+            trayPanel.reset();
             top.reset();
             nowBar.reset();
             calendar.reset();

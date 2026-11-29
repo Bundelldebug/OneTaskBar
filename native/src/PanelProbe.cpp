@@ -1,3 +1,4 @@
+#include "dock/TrayPanel.h"
 #include "PanelProbe.h"
 
 #include "dock/TopBar.h"
@@ -170,6 +171,14 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(1200);
         SaveScreen(folder + L"\\native-panel-charge.png");
         Pump(2900);
+        // The hidden icons panel from Explorer's overflow (nothing is pressed).
+        TrayPanel tray;
+        tray.Toggle(dock->TrayChevron(), false);
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-tray.png");
+        Log("panel-probe", "tray icons " + std::to_string(tray.Visible() ? tray.Count() : 0));
+        tray.Close();
+        Pump(300);
     }
     {
         // The volume and brightness bar with the current volume and a sample level; nothing is changed.

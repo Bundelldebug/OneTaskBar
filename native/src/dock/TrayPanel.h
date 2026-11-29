@@ -1,0 +1,59 @@
+#pragma once
+#include <windows.h>
+#include <commctrl.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "gfx/Surface.h"
+#include "system/TrayIcons.h"
+#include "ui/Motion.h"
+
+namespace otb {
+
+// The hidden icons panel (C# TrayOverflowWindow): a glass square of 48 cells, at most five across, 8 beyond the tray
+// chevron, that never takes the keyboard. A press hands the click to Explorer's own button, a right click opens its
+// menu; pictures are read again every 250 ms, and the settings size (TrayPanelPercent) scales all of it.
+class TrayPanel {
+public:
+    TrayPanel();
+    ~TrayPanel();
+    // Opens at the chevron (screen pixels; `below` for the top bar), or closes the open panel.
+    void Toggle(const RECT& chevron, bool below);
+    void Close();
+    bool Visible() const { return surface.Visible(); }
+    // The overflow could not be read: the caller shows the Windows taskbar instead.
+    std::function<void()> failed;
+    // --panel-probe: how many icons the open panel shows.
+    size_t Count() const { return items.size(); }
+
+private:
+    void Present();
+    void Dismiss();
+    void End();
+    void Render();
+    void Animate(float to, bool leaving);
+    int HitTest(float x, float y) const;
+    void Tip(int index);
+    bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
+
+    Surface surface;
+    std::unique_ptr<TraySession> session;
+    std::vector<TrayIconItem> items;
+    std::vector<Com<ID2D1Bitmap>> bitmaps;
+    RECT anchor{};
+    bool under = false, opening = false, tracking = false, leaving = false;
+    LPARAM generation = 0;
+    int columns = 1, hover = -1, down = -1;
+    float zoom = 1, width = 0, height = 0;
+    std::map<int, ButtonPress> presses;
+    Tween shown;
+    HWND tip = nullptr;
+    std::wstring tipText;
+    HHOOK outside = nullptr;
+};
+
+}  // namespace otb

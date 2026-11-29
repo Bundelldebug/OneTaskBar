@@ -41,6 +41,8 @@ public:
     void ProbeMedia();
     void CloseMedia();
     HWND LeftWindow() const;
+    // The tray chevron in screen pixels.
+    RECT TrayChevron() const;
 
 private:
     struct Part {

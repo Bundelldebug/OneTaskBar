@@ -13,6 +13,9 @@ namespace takeover {
 void Take();
 // Hides it again if Explorer brought it back (after a restart of Explorer or a settings change).
 void Maintain();
+// The same mask on another of Explorer's windows (the tray overflow), only while the taskbar is taken; and undone.
+void MaskWindow(HWND window);
+void UnmaskWindow(HWND window);
 // Back as it was; the saved state is forgotten. Safe without a Take.
 void Restore();
 // The taskbar's own auto-hide as the user had it (and has it set here): the dock follows it.

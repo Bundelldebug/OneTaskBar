@@ -115,7 +115,16 @@ void takeover::Maintain() {
     for (HWND window : Taskbars()) Mask(window);
 }
 
+void takeover::MaskWindow(HWND window) {
+    if (Saved() >= 0) Mask(window);
+}
+
+void takeover::UnmaskWindow(HWND window) { Unmask(window); }
+
 void takeover::Restore() {
+    // The overflow may have been left transparent by a tray panel.
+    for (const wchar_t* name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"})
+        if (HWND overflow = FindWindowW(name, nullptr)) Unmask(overflow);
     int saved = Saved();
     for (HWND window : Taskbars()) Unmask(window);
     if (saved >= 0) {
