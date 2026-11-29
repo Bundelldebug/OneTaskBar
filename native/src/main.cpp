@@ -509,7 +509,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 if (replace && control) {
                     // The Windows key and Win+S open this app's Start and search.
-                    control->startKey = [menu, apps, finder, openSearch](bool searching) {
+                    control->startKey = [menu, apps, finder, openSearch, owner](bool searching) {
+                        owner->Reveal();
                         if (searching) {
                             openSearch(L"");
                         } else if (apps->Visible()) {
@@ -531,6 +532,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
+                // DockAutoHide: the taskbar's own auto-hide, put on the dock.
+                // --auto-hide: the same on the preview dock, for tests.
+                bool forcedHide = arguments.find(L"--auto-hide") != std::wstring::npos;
+                if (replace || forcedHide) {
+                    dock->panelsOpen = [menu, apps, finder, panel, page, centre] {
+                        return menu->Visible() || apps->Visible() || finder->Visible() || panel->Visible() || page->Visible() || centre->Visible();
+                    };
+                    NowBar* strip = nowBar.get();
+                    dock->shownChanged = [strip](bool shown) { strip->Conceal(!shown); };
+                    dock->SetAutoHide(forcedHide || takeover::AutoHide());
+                }
                 // The volume and brightness bar in place of Windows' own (only as the taskbar: beside the C# app, that one does).
                 if (replace) {
                     hud.reset(new Hud());
@@ -544,7 +556,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, &widgets, &island](const std::string& key) {
-                    if (key == "UIVersion" || key == "Animations") {
+                    if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
@@ -588,6 +600,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     page->HideNow();
                     centre->Open();
                 });
+                dock->shortcut = [owner, page, days, showSettings](const std::wstring& key) {
+                    if (key == L"bluetooth" || key == L"buds") page->OpenPage(L"bluetooth");
+                    else if (key == L"calendar") days->ToggleBeside(owner->StatusWindow());
+                    else if (key == L"settings") showSettings();
+                };
                 dock->SetQuickAction([menu, apps, finder, panel, page, centre] {
                     if (panel->Visible() || page->Visible()) {
                         panel->Close();

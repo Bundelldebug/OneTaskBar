@@ -12,6 +12,7 @@
 #include "gfx/Surface.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
+#include "ui/Style.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -75,7 +76,9 @@ NowBar::Box NowBar::Fit(bool open) const {
     MONITORINFO info = Primary();
     float s = surface->Scale();
     float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / s;
-    float startX = dockStart ? dockStart() : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() : 0.f);
+    // The dock gives monitor DIPs; the bar is drawn at the dock size (NowBar.dockZoom).
+    float zoom = style::DockZoom();
+    float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = std::max(1.f, startX - 24), limit = std::max(1.f, std::min(kStatusWidth, gap));
     std::wstring title = media.title.empty() ? L"미디어" : media.title;
     float textWidth = TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -93,6 +96,7 @@ void NowBar::Refresh() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     bool enabled = settings["ShowNowBar"].Bool(true);
     largeCover = settings["NowBarLargeCover"].Bool(false);
+    surface->SetZoom(style::DockZoom());
     if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
     if (!wanted) {

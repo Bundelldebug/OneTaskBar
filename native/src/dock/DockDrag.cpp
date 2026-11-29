@@ -117,7 +117,7 @@ void Dock::PreviewDrop(const DockDrop& drop) {
     for (size_t slot = 0; slot < order.size(); ++slot) {
         for (size_t i = 0; i < items.size(); ++i) {
             if (!SameKey(items[i].pin.key, order[slot].first)) continue;
-            float target = kAppFirst + kAppPitch * float(slot) + (order[slot].second ? 0 : kAppGroupGap) - ItemX(i);
+            float target = appFirst + kAppPitch * float(slot) + (order[slot].second ? 0 : kAppGroupGap) - ItemX(i);
             auto found = slides.find(items[i].pin.key);
             if (found == slides.end()) {
                 Tween still;

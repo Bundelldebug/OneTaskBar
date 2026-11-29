@@ -178,7 +178,7 @@ D2D1_SIZE_F QuickPanel::Preferred() {
 
 D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
     // DockGeometry.Popup (bottom edge): 12 from the right, PopupInset (dock band 68 + 8) above the bottom.
-    float x = sw - w - 12, y = sh - h - 76;
+    float x = sw - w - 12, y = sh - h - style::DockReserved() - 8;
     return D2D1::Point2F(std::max(12.f, std::min(sw - w - 12, x)), std::max(12.f, std::min(sh - h - 12, y)));
 }
 

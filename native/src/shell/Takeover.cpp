@@ -124,6 +124,18 @@ void takeover::Restore() {
     revealed = false;
 }
 
+bool takeover::AutoHide() {
+    int saved = Saved();
+    return saved >= 0 && (saved & ABS_AUTOHIDE);
+}
+
+void takeover::SetAutoHide(bool value) {
+    int saved = Saved();
+    if (saved < 0) return;
+    Save(value ? UINT(saved) | ABS_AUTOHIDE : UINT(saved) & ~UINT(ABS_AUTOHIDE));
+    Maintain();
+}
+
 void takeover::Reveal(bool show) {
     if (Saved() < 0) return;
     revealed = show;

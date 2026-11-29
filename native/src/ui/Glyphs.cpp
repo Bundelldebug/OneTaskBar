@@ -222,6 +222,26 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "dock-search") {
         context->DrawEllipse(D2D1::Ellipse(Pt(10.3f, 10.3f), 6.8f, 6.8f), brush.Get(), 1.9f, Round());
         line(15.3f, 15.3f, 21, 21, 1.9f);
+    } else if (kind == "dock-desktops") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(7, 3, 22, 21), 3, 3), brush.Get(), 1.8f);
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 6, 4, 18), 1, 1), brush.Get(), 1.8f);
+    } else if (kind == "task-manager") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 2, 22, 22), 3, 3), brush.Get(), 1.8f);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 12, 8.5f, 18), .6f, .6f), brush.Get());
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(10.8f, 6, 13.3f, 18), .6f, .6f), brush.Get());
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(15.5f, 9, 18, 18), .6f, .6f), brush.Get());
+    } else if (kind == "calendar") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 5, 21, 22), 3, 3), brush.Get(), 1.8f);
+        line(3, 10, 21, 10);
+        line(8, 2, 8, 7);
+        line(16, 2, 16, 7);
+        dot(8, 15, 1.2f);
+        dot(15, 15, 1.2f);
+    } else if (kind == "cast") {
+        stroke(SvgPath("M3,8 L3,4 Q3,2 5,2 L21,2 Q23,2 23,4 L23,17 Q23,19 21,19 L16,19"), 1.8f);
+        stroke(SvgPath("M2,15 A7,7 0 0 1 9,22"), 1.8f);
+        stroke(SvgPath("M2,10 A12,12 0 0 1 14,22"), 1.8f);
+        dot(2.5f, 21.5f, 1.3f);
     } else if (kind == "show-desktop") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 18), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 18, 12, 22);

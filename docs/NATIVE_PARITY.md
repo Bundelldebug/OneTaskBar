@@ -20,9 +20,9 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
-- [ ] Left / top / right edges, size slider, monitor choice, secondary monitors
-- [ ] Auto-hide, reveal edge, maximised-behind-dock, solid / custom / image background, adaptive ink
-- [ ] Search / desktops buttons on-off, task view button, status items, duo status icon
+- [~] Size (`DockScalePercent`) done, Now Bar and panels follow it; left / top / right edges, monitor choice, secondary monitors missing; no settings slider yet
+- [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid / custom / image background missing; adaptive ink done
+- [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [ ] Overflow when full, drop an app to split or pop up
 - [ ] Notification-count dot parity
 

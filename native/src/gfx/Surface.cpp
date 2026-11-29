@@ -101,7 +101,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
         LRESULT result = 0;
         if (self->message && self->message(message, w, l, result)) return result;
         if (message == WM_DPICHANGED) {
-            self->scale = HIWORD(w) / 96.f;
+            self->scale = HIWORD(w) / 96.f * self->zoom;
             const RECT* suggested = reinterpret_cast<RECT*>(l);
             self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
             return 0;
@@ -117,6 +117,13 @@ void Surface::Resize(Layer& layer) {
     Com<wc::ICompositionDrawingSurfaceInterop> drawing;
     if (SUCCEEDED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid())))
         drawing->Resize(SIZE{pixelWidth, pixelHeight});
+}
+
+void Surface::SetZoom(float factor) {
+    if (factor <= 0 || factor == zoom) return;
+    zoom = factor;
+    scale = GetDpiForWindow(window) / 96.f * zoom;
+    glassRadius = -1;  // the clip is in pixels
 }
 
 void Surface::Place(int x, int y, int width, int height) {

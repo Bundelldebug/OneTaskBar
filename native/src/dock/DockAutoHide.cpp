@@ -1,0 +1,161 @@
+// With the taskbar set to hide automatically (C# DockHost.UpdateVisibility / Reveal / AnimateAutoHide), the dock
+// reserves nothing, goes away 900 ms after it stops being used and comes back when the pointer touches the 2 px strip
+// at the screen's edge (DockRevealEdge): 230 ms in, 160 ms out, fading while it moves 8 DIP. The checks run only while
+// it shows.
+#include <windowsx.h>
+
+#include <algorithm>
+
+#include "core/Log.h"
+#include "dock/Dock.h"
+#include "gfx/FrameClock.h"
+#include "ui/Motion.h"
+
+namespace otb {
+
+namespace {
+constexpr wchar_t kEdgeClass[] = L"OneTaskBar.Native.RevealEdge";
+constexpr ULONGLONG kHideDelay = 900;
+}  // namespace
+
+LRESULT CALLBACK Dock::EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (message == WM_MOUSEMOVE) {
+        if (auto* dock = reinterpret_cast<Dock*>(GetWindowLongPtrW(window, GWLP_USERDATA))) dock->Reveal();
+        return 0;
+    }
+    return DefWindowProcW(window, message, w, l);
+}
+
+void Dock::SetAutoHide(bool value) {
+    if (value == autoHide) return;
+    autoHide = value;
+    Log("dock", value ? "auto-hide on" : "auto-hide off");
+    if (autoHide) {
+        if (!edge) {
+            static bool registered = false;
+            if (!registered) {
+                WNDCLASSEXW type{sizeof(type)};
+                type.lpfnWndProc = &Dock::EdgeProcedure;
+                type.hInstance = GetModuleHandleW(nullptr);
+                type.lpszClassName = kEdgeClass;
+                registered = RegisterClassExW(&type) != 0;
+            }
+            edge = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEdgeClass, L"One TaskBar · Native reveal edge",
+                                   WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            if (edge) {
+                SetWindowLongPtrW(edge, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+                SetLayeredWindowAttributes(edge, 0, 1, LWA_ALPHA);  // all but invisible, yet it takes the pointer
+            }
+        }
+        Layout();
+        usedAt = GetTickCount64();
+        SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+    } else {
+        KillTimer(apps.Handle(), kAutoHideTimer);
+        if (edge) DestroyWindow(edge);
+        edge = nullptr;
+        away = false;
+        FrameClock::Instance().Stop(&slideAway);
+        presence = 1;
+        ApplyPresence();
+        Layout();
+        if (!concealedFull && !concealedTray) {
+            start.Show();
+            apps.Show();
+            status.Show();
+        }
+        if (shownChanged) shownChanged(true);
+    }
+}
+
+void Dock::Reveal() {
+    if (!autoHide || concealedFull || concealedTray) return;
+    usedAt = GetTickCount64();
+    SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+    if (!away) return;
+    Present(true);
+}
+
+bool Dock::InUse() {
+    // C# InUse: a press, a drag, a menu, the previews, an open panel, or the pointer within 12 of the dock.
+    if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible()) return true;
+    if (panelsOpen && panelsOpen()) return true;
+    if (away) return false;
+    RECT left, right;
+    if (!GetWindowRect(start.Handle(), &left) || !GetWindowRect(status.Handle(), &right)) return false;
+    float s = apps.Scale();
+    RECT area{left.left - LONG(12 * s), right.top - LONG(12 * s), right.right + LONG(12 * s), right.top + LONG(56 * s)};
+    POINT pointer;
+    return GetCursorPos(&pointer) && PtInRect(&area, pointer);
+}
+
+void Dock::CheckAutoHide() {
+    if (!autoHide || away || concealedFull || concealedTray) {
+        KillTimer(apps.Handle(), kAutoHideTimer);
+        return;
+    }
+    if (InUse()) usedAt = GetTickCount64();
+    else if (GetTickCount64() - usedAt >= kHideDelay) Present(false);
+}
+
+void Dock::Present(bool show) {
+    away = !show;
+    if (show) {
+        if (edge) ShowWindow(edge, SW_HIDE);
+        presence = std::min(presence, 1.f);
+        ApplyPresence();
+        start.Show();
+        apps.Show();
+        status.Show();
+        if (shownChanged) shownChanged(true);
+    } else {
+        previews.Close();
+        HideTip();
+        KillTimer(apps.Handle(), kAutoHideTimer);
+        if (shownChanged) shownChanged(false);
+    }
+    presenceTween = Tween{};
+    presenceTween.value = presence;
+    presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
+    auto finish = [this] {
+        if (!away) return;
+        start.Hide();
+        apps.Hide();
+        status.Hide();
+        if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
+    };
+    if (!presenceTween.Moving()) {
+        presence = presenceTween.value;
+        ApplyPresence();
+        finish();
+        return;
+    }
+    FrameClock::Instance().Run(&slideAway, [this, finish](double seconds) {
+        presenceTween.Step(seconds);
+        presence = presenceTween.value;
+        ApplyPresence();
+        if (presenceTween.Moving()) return true;
+        finish();
+        return false;
+    });
+}
+
+void Dock::ApplyPresence() {
+    float s = apps.Scale();
+    int shift = int((1 - presence) * 8 * s + .5f);
+    struct Piece {
+        Surface* surface;
+        int top;
+    } pieces[] = {{&start, startTop}, {&apps, pillTop}, {&status, pillTop}};
+    for (const auto& piece : pieces) {
+        RECT box;
+        if (!GetWindowRect(piece.surface->Handle(), &box)) continue;
+        SetWindowPos(piece.surface->Handle(), nullptr, box.left, piece.top + shift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        piece.surface->SetContentMotion(presence, 1, .5f, .5f, 0);
+        piece.surface->SetPlateOpacity(presence);
+        piece.surface->SetBackdropOpacity(piece.surface == &start && taken == DockPart::Start ? 0 : presence);
+    }
+}
+
+}  // namespace otb

@@ -13,6 +13,9 @@ bool Glass95();
 bool Fluid();
 // SliderValueNumbers: the level written on the volume and brightness sliders.
 bool ValueNumbers();
+// DockSizing.Zoom (DockScalePercent 60..140) and the band the dock takes (DockSizing.Reserved, DIPs).
+float DockZoom();
+inline float DockReserved() { return 68 * DockZoom(); }
 // Motion.Enabled: the Animations switch.
 bool Animations();
 

@@ -19,8 +19,8 @@ namespace otb {
 class AudioWatcher;
 
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
-constexpr float kAppFirst = 52, kAppPitch = 46, kAppGroupGap = 12;
-constexpr UINT_PTR kTipTimer = 4;
+constexpr float kAppPitch = 46, kAppGroupGap = 12;
+constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
 enum class DockPart { None, Start, Search, Quick, Clock };
@@ -61,19 +61,31 @@ public:
     void SetQuickAction(std::function<void()> action) { quickAction = std::move(action); }
     // The clock opens the notification centre (DockStatusItems "clock" -> ToggleNotifications).
     void SetNoticeAction(std::function<void()> action) { noticeAction = std::move(action); }
+    // The status shortcuts other than show desktop (DockStatusItems), by key.
+    std::function<void(const std::wstring& key)> shortcut;
+    HWND StatusWindow() const { return status.Handle(); }
     // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // Put away while a fullscreen window is in front, or while the Windows taskbar is shown.
     void Conceal(bool fullscreen, bool tray);
+    // Replace mode: the taskbar's auto-hide (DockAutoHide) puts the dock away until the edge is touched.
+    void SetAutoHide(bool value);
+    // Brings a put-away dock back (the edge, the Windows key).
+    void Reveal();
+    // A launcher panel, quick settings or the notification centre is open: the dock stays.
+    std::function<bool()> panelsOpen;
+    // The auto-hidden dock came or went (the Now Bar goes with it).
+    std::function<void(bool shown)> shownChanged;
     // Replace mode: the shell reports a fullscreen window coming or going.
     std::function<void(bool fullscreen)> fullscreenChanged;
     // Hover, RunningDots, Seconds and NotificationBadge of settings.json, read again.
     void ApplySettings();
+    // Whether the dock reserves its band (MaximizedBehindDock lets windows go behind it).
     // The badge on the clock: 0 hides it.
     void SetNoticeCount(int count);
     // DockLayout.StartX and .Y in DIPs of the primary monitor: the start piece's left and the pills' top (the Now Bar
     // sits left of the start piece on that line).
-    float StartX() const { return startDip; }
+    float StartX() const { return startDip; }  // monitor DIPs, the dock size included
     float Top() const { return topDip; }
     bool StatusContains(POINT screen) const;
     // What a Fluid panel `holder` unfolds from; false when the dock is put away. The part is given up through the
@@ -88,6 +100,18 @@ public:
 
 private:
     void Layout();
+    static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
+    bool InUse();
+    void CheckAutoHide();
+    void Present(bool show);
+    void ApplyPresence();
+    bool autoHide = false, away = false, menuOpen = false;
+    HWND edge = nullptr;
+    ULONGLONG usedAt = 0;
+    float presence = 1;
+    Tween presenceTween;
+    char slideAway = 0;  // the frame clock key of the auto-hide motion
+    int pillTop = 0, startTop = 0;
     void DrawStart();
     void DrawApps();
     void DrawStatus();
@@ -165,6 +189,7 @@ private:
     bool muted = false;
     float appsWidth = 0, startDip = 0, topDip = 0;
     bool appbar = false;
+    int reservedBand = 0;  // pixels the appbar holds
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
     std::map<std::wstring, unsigned long long> launching;
     std::string loggedOrder;
@@ -183,7 +208,14 @@ private:
     DockPress startPress;
     Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
     int pressed = -1;
-    ButtonPress statusPress[5];  // tray, quick settings, battery, show desktop, clock
+    ButtonPress statusPress[8];  // tray, quick settings, battery, clock, then up to four shortcuts
+    // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
+    bool searchButton = true, desktopsButton = true, behindDock = false;
+    float appFirst = 94, desktopsX = 52;
+    // DockStatusItems, DockClockMode and the status capsule's columns.
+    std::vector<std::wstring> extras;
+    int clockMode = 0;
+    float statusWidth = 306, clockWidth = 94, clockX = 205, extrasX = 181, powerX = 123, powerWidth = 58;
     int statusDown = -1;
     bool startDown = false;
     // DockAdaptiveInk: per piece (start, apps, status) dark text over a light backdrop; known after the first reading.

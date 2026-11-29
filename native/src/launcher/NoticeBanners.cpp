@@ -260,7 +260,7 @@ void NoticeBanners::Layout() {
     float workBottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s, screenBottom = (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s;
     float workWidth = (monitor.rcWork.right - monitor.rcWork.left) / s;
     float width = std::min(370.f, workWidth - 24), x = workRight - width - 12;
-    float bottom = std::min(workBottom - 12, screenBottom - 68 - 10), top = workTop + 12;
+    float bottom = std::min(workBottom - 12, screenBottom - style::DockReserved() - 10), top = workTop + 12;
     std::vector<Banner*> overflow;
     for (size_t i = visible.size(); i-- > 0;) {
         Banner* banner = visible[i].get();

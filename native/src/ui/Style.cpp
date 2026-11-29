@@ -1,5 +1,7 @@
 #include "ui/Style.h"
 
+#include <algorithm>
+
 #include "core/Json.h"
 #include "shell/Pins.h"
 #include "ui/Fluid.h"
@@ -11,6 +13,7 @@ namespace {
 int version = 95;
 bool animations = true;
 bool numbers = false;
+float dockZoom = 1;
 }  // namespace
 
 void style::Reload() {
@@ -24,6 +27,7 @@ void style::Reload() {
     motion_enabled = animations;
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
+    dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
 }
 
@@ -32,5 +36,6 @@ bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }
 bool style::ValueNumbers() { return numbers; }
+float style::DockZoom() { return dockZoom; }
 
 }  // namespace otb

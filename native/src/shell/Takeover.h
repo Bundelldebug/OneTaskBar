@@ -15,6 +15,9 @@ void Take();
 void Maintain();
 // Back as it was; the saved state is forgotten. Safe without a Take.
 void Restore();
+// The taskbar's own auto-hide as the user had it (and has it set here): the dock follows it.
+bool AutoHide();
+void SetAutoHide(bool value);
 // Shows the Windows taskbar for a while (the tray icons), or hides it again.
 void Reveal(bool show);
 // True while the pointer or the keyboard is with the shown taskbar, its overflow or one of its menus.

@@ -8,6 +8,7 @@
 
 #include "core/Log.h"
 #include "search/SearchData.h"
+#include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -157,7 +158,7 @@ D2D1_SIZE_F DetailPanel::Preferred() {
 
 D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
     // DockGeometry.Popup, as quick settings.
-    float x = sw - w - 12, y = sh - h - 76;
+    float x = sw - w - 12, y = sh - h - style::DockReserved() - 8;
     return D2D1::Point2F(std::max(12.f, std::min(sw - w - 12, x)), std::max(12.f, std::min(sh - h - 12, y)));
 }
 

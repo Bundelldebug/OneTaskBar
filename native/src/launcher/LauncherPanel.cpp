@@ -56,8 +56,8 @@ void LauncherPanel::Place() {
     float left = std::max(0.f, (info.rcWork.left - info.rcMonitor.left) / s), top = std::max(0.f, (info.rcWork.top - info.rcMonitor.top) / s);
     float right = std::min(sw, (info.rcWork.right - info.rcMonitor.left) / s);
     float bottom = std::min(sh, (info.rcWork.bottom - info.rcMonitor.top) / s);
-    // Above the dock band (68 DIP), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
-    bottom = std::min(bottom, sh - 68);
+    // Above the dock band (68 DIP at 100 %), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
+    bottom = std::min(bottom, sh - style::DockReserved());
     float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
     D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
     D2D1_SIZE_F preferred = Preferred();

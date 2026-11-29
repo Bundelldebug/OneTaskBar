@@ -45,6 +45,8 @@ public:
 
     HWND Handle() const { return window; }
     float Scale() const { return scale; }
+    // Draws everything this much larger than its DIPs say (the dock size setting); Scale() includes it.
+    void SetZoom(float factor);
     bool Visible() const { return shown; }
     int PixelWidth() const { return pixelWidth; }
     int PixelHeight() const { return pixelHeight; }
@@ -61,7 +63,7 @@ private:
     void Paint(Layer& layer, const DrawFn& draw);
 
     HWND window = nullptr;
-    float scale = 1.f;
+    float scale = 1.f, zoom = 1.f;
     int pixelWidth = 0, pixelHeight = 0;
     bool shown = false, glass = false;
     RECT input{};
