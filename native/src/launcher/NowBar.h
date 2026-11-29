@@ -39,7 +39,7 @@ public:
     }
 
 private:
-    enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold };
+    enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
@@ -57,7 +57,7 @@ private:
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State media;
-    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold}, 2};
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt}, 2};
     Marquee capsuleTitle;
     bool titleTimer = false;
     // ArtworkPalette.Glass of the cover: the bar's own glass (tone at 220, fading to 78 % of it).

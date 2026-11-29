@@ -432,6 +432,14 @@ void NoticePanel::Pressed(int id) {
         }
         return;
     }
+    if (id == kArt) {
+        if (MediaCard::CanOpen(media)) {
+            std::wstring app = media.appId;
+            Close();
+            MediaCard::OpenApp(app);
+        }
+        return;
+    }
     if (id == kOutput) {
         if (openSound) openSound();
         return;

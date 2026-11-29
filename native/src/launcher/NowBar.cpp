@@ -319,6 +319,13 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 SetExpanded(true);
             } else if (id == kFold) {
                 SetExpanded(false);
+            } else if (id == kArt) {
+                if (MediaCard::CanOpen(media)) {
+                    // CollapseForLaunch: the player folds, then the app comes up.
+                    std::wstring app = media.appId;
+                    SetExpanded(false);
+                    MediaCard::OpenApp(app);
+                }
             } else if (id == kOutput) {
                 SetExpanded(false);
                 if (openSound) openSound();

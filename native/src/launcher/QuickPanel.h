@@ -171,7 +171,7 @@ private:
     bool muted = false, expanded = false;
     int dragging = -1;  // 0 brightness, 1 volume, 2 the media position
     // The 4 x 2 media widget while something plays (its wave timer is 82).
-    MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek}, 82};
+    MediaCard player{{kMediaOutput, kMediaShuffle, kMediaPrevious, kMediaPlay, kMediaNext, kMediaSeek, 0, kMediaArt}, 82};
     bool probeMedia = false;
     float scroll = 0, boardHeight = 0, viewHeight = 0;
     std::wstring samsungSettings;

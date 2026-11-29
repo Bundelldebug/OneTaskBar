@@ -41,7 +41,7 @@ public:
     void ProbeSample(bool unfold);
 
 private:
-    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kGroups = 100, kHeaders = 400, kItems = 1000 };
+    enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kArt, kGroups = 100, kHeaders = 400, kItems = 1000 };
     struct Group {
         std::wstring key;
         std::vector<int> items;  // indices into feed items, newest first
@@ -71,7 +71,7 @@ private:
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State media;
-    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek}, 102};
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, 0, kArt}, 102};
     bool seeking = false;
     NotificationFeed::State notices;
     DoNotDisturb::State quiet;

@@ -1,4 +1,6 @@
 #include "ui/MediaCard.h"
+#include "search/SearchData.h"
+#include "shell/AppWindows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -115,6 +117,27 @@ bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) 
     double t = std::min(1.0, (GetTickCount64() / 1000.0 - waveAt) / .26);
     waveStrength = waveFrom + (waveTarget - waveFrom) * t * t * (3 - 2 * t);
     return shown && media.active;
+}
+
+void MediaCard::OpenApp(const std::wstring& appId) {
+    auto lower = [](std::wstring text) {
+        for (auto& c : text) c = wchar_t(towlower(c));
+        return text;
+    };
+    std::wstring wanted = lower(appId);
+    if (wanted.size() < 4 || wanted.compare(wanted.size() - 4, 4, L".exe") != 0) {
+        LaunchApp(appId, L"");
+        return;
+    }
+    // Older players publish an executable name; only a whole file name matches, never a guess.
+    for (const auto& app : LoadCatalog()) {
+        std::wstring id = lower(app.appId);
+        size_t slash = id.find_last_of(L"\/");
+        if ((slash == std::wstring::npos ? id : id.substr(slash + 1)) == wanted) {
+            LaunchApp(app.appId, L"");
+            return;
+        }
+    }
 }
 
 bool MediaCard::Enabled(int id, const MediaSession::State& media) const {
@@ -280,6 +303,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             artistLine.Draw(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink);
         else artistLine.Rest();
         if (ids.fold) foldKey = D2D1::RectF(cover.right - 28, cover.top, cover.right, cover.top + 28);
+        if (ids.art) hooks.spot(ids.art, cover);
     }
 
 
@@ -305,6 +329,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         titleLine.Draw(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink);
         artistLine.Rest();
+        if (ids.art) hooks.spot(ids.art, D2D1::RectF(left, lineTop, right, lineTop + lineHeight));
     }
     if (!poster && ids.fold) foldKey = D2D1::RectF(right - 28, lineTop, right, lineTop + 28);
     if (ids.fold) {

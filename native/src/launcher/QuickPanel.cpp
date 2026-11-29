@@ -668,10 +668,10 @@ void QuickPanel::Pressed(int id) {
         break;
     case kMediaArt:
         // ArtworkButton: only with a cover and a known app, it opens the playing app.
-        if (media.active && media.cover && !media.appId.empty()) {
+        if (MediaCard::CanOpen(media)) {
             std::wstring app = media.appId;
             Close();
-            LaunchApp(app, L"");
+            MediaCard::OpenApp(app);
         }
         break;
     case kHome:

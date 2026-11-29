@@ -46,8 +46,8 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Notification centre. Missing: open the notification, swipe, detail chevrons, connect window
 - [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. Missing: sounds, compact popups, the original notification's own action
 - [ ] Galaxy Buds connection popup
-- [~] Calendar. Missing: holidays and weekend colours option, wheel pickers
-- [~] Now Bar. Missing: side capsule, open app, fullscreen media player and its tiles
+- [~] Calendar. Missing: wheel pickers
+- [~] Now Bar. Missing: side capsule, fullscreen media player and its tiles
 - [ ] YouTube high-quality artwork
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 

@@ -21,6 +21,7 @@ public:
     struct Ids {
         int output, shuffle, previous, play, next, seek;
         int fold = 0;  // MediaPlayerView's fold key (the Now Bar), none when 0
+        int art = 0;   // ArtworkButton: the large cover, else the title line; opens the playing app
     };
     struct Hooks {
         std::function<void(int id, const D2D1_RECT_F& rect, const std::function<void()>& body)> press;
@@ -42,6 +43,10 @@ public:
     static MediaSession::State Sample();
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
     bool Enabled(int id, const MediaSession::State& media) const;
+    // ArtworkButton works with a playing app known and its cover shown.
+    static bool CanOpen(const MediaSession::State& media) { return media.active && media.cover && !media.appId.empty(); }
+    // OpenMediaApplication: the app by its AppUserModelID; an executable name only through a catalog entry of that name.
+    static void OpenApp(const std::wstring& appId);
     bool Run(int id, MediaSession* session) const;
     // Seeking: a press on the timeline starts it, moves follow, the release seeks and holds the place for a second.
     bool Down(float x, float y, const MediaSession::State& media);
