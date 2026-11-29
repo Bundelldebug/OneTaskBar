@@ -80,6 +80,7 @@ bool WidgetTile::Known() const {
     if (family == L"care") return true;
     if (family == L"player") return true;
     if (family == L"search") return rows == 1;
+    if (family == L"todo") return columns >= 2;
     return false;
 }
 
@@ -97,6 +98,7 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"gauges") DrawGauges(context, scheme);
     else if (family == L"clock-analog") DrawAnalog(context, scheme, now);
     else if (family == L"clock-dual") DrawDual(context, scheme, now);
+    else if (family == L"todo") DrawTodo(context, scheme);
 }
 
 UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
@@ -202,6 +204,7 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
 }
 
 bool WidgetTile::Press(int id) {
+    if (family == L"todo") return id >= 200 && FinishTodo(id - 200);
     if (id >= 20 && id <= 30) {
         if (action) action(id);
         return false;

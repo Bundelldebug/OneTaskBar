@@ -366,6 +366,9 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         if (widget->held && widget->dragging) widget->owner->Drop(*widget);
         widget->held = widget->dragging = false;
         return 0;
+    case WM_MOUSEWHEEL:
+        if (widget->tile.Scroll(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA)) widget->owner->Paint(*widget);
+        return 0;
     case WM_RBUTTONUP:
         widget->owner->Menu(*widget);
         return 0;

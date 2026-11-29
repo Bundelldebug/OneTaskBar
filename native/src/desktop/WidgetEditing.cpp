@@ -43,7 +43,8 @@ const std::vector<Family>& Families() {
         {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
         {L"player", L"플레이어", {L"2x2", L"4x1"}},
         {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"search", L"검색", {L"2x1", L"4x1"}}};
+        {L"search", L"검색", {L"2x1", L"4x1"}},
+        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}}};
     return list;
 }
 

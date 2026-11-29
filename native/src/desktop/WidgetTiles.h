@@ -29,6 +29,7 @@ struct WidgetTile {
     int calendarShift = 0;  // CalendarTile: months from this one
     std::map<int, std::wstring> holidays;
     int holidayYear = 0;
+    int listFirst = 0, listLast = 0;  // TodoTile: the first row shown and the last it can scroll to
 
     struct Spot {
         D2D1_RECT_F rect;  // design units
@@ -56,6 +57,8 @@ struct WidgetTile {
     void Draw(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     // A press on `id`: true when the tile changed (it is drawn again).
     bool Press(int id);
+    // The wheel over a list: true when it moved.
+    bool Scroll(int steps);
     // How often the tile changes: the next redraw in milliseconds from `now`.
     UINT NextChange(const SYSTEMTIME& now) const;
 
@@ -72,6 +75,8 @@ private:
     void DrawGauges(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawAnalog(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
+    void DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme);
+    bool FinishTodo(int index);
     // C# LevelBar: a round track of `box` with the fill at `share` (round-ended, at least its height long), the icon,
     // an optional name and the value.
     static void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,
