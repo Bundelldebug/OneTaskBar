@@ -77,6 +77,8 @@ bool WidgetTile::Known() const {
     if (family == L"weather") return columns == 2 && rows == 2;
     if (family == L"power-list") return rows == 2;
     if (family == L"care") return true;
+    if (family == L"player") return true;
+    if (family == L"search") return rows == 1;
     return false;
 }
 
@@ -87,6 +89,8 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"weather") DrawWeather(context, scheme);
     else if (family == L"power-list") DrawPowerList(context, scheme);
     else if (family == L"care") DrawCare(context, scheme);
+    else if (family == L"player") DrawPlayer(context, scheme);
+    else if (family == L"search") DrawSearch(context, scheme);
 }
 
 UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
@@ -97,6 +101,8 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     if (family == L"weather") return 60000;
     if (family == L"power-list") return battery ? 30000 : 10000;
     if (family == L"care") return 30000;
+    // The player draws again when the media changes (MediaSession posts); the search tile never changes.
+    if (family == L"player" || family == L"search") return 3600000;
     // Clocks and calendars change with the minute.
     return UINT((60 - now.wSecond) * 1000 - now.wMilliseconds + 20);
 }
@@ -186,6 +192,10 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
 }
 
 bool WidgetTile::Press(int id) {
+    if (id >= 20 && id <= 30) {
+        if (action) action(id);
+        return false;
+    }
     if (family == L"care" && id == 10) {
         shell::Open(L"ms-settings:storagesense");
         return false;

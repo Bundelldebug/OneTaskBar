@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,17 +24,22 @@ public:
     void Start(bool beside = false);
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
+    // The search tile opens this (the native search panel).
+    std::function<void()> openSearch;
 
     struct Widget;
 
 private:
     void Paint(Widget& widget);
+    void Act(int id);
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
 
     std::vector<std::unique_ptr<Widget>> widgets;
     Wallpaper wallpaper;
     TileScheme scheme{};
     float scale = 1;
+    std::unique_ptr<MediaSession> session;
+    MediaSession::State media;
 };
 
 }  // namespace otb

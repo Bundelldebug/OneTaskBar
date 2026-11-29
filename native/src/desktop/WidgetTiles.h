@@ -5,7 +5,10 @@
 #include <string>
 #include <vector>
 
+#include <functional>
+
 #include "gfx/Graphics.h"
+#include "system/MediaSession.h"
 
 namespace otb {
 
@@ -35,6 +38,12 @@ struct WidgetTile {
     // The widget window: tiles with data from other threads (the weather) post kRefresh to it when that data arrives.
     HWND host = nullptr;
     static constexpr UINT kRefresh = WM_APP + 40;
+    // The player's media (set by the host before Draw) and the host's commands for keys the tile does not handle itself
+    // (20 previous, 21 play/pause, 22 next, 23 open the playing app, 30 open the search).
+    const MediaSession::State* media = nullptr;
+    std::function<void(int)> action;
+    Com<ID2D1Bitmap> cover;  // the player's cover on the host's render target
+    unsigned coverVersion = ~0u;
 
     static constexpr float kCell = 88, kGap = 14;
     static float Span(int cells) { return cells * kCell + (cells - 1) * kGap; }
@@ -56,6 +65,8 @@ private:
     void DrawWeather(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawPowerList(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawPlayer(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawSearch(ID2D1DeviceContext* context, const TileScheme& scheme);
     // C# LevelBar: a round track of `box` with the fill at `share` (round-ended, at least its height long), the icon,
     // an optional name and the value.
     static void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,

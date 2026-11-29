@@ -10,6 +10,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
+#include "ui/Draw.h"
 
 namespace otb {
 
@@ -87,7 +88,10 @@ struct DesktopWidgets::Widget {
 
 DesktopWidgets::DesktopWidgets() {}
 
-DesktopWidgets::~DesktopWidgets() { widgets.clear(); }
+DesktopWidgets::~DesktopWidgets() {
+    session.reset();
+    widgets.clear();
+}
 
 int DesktopWidgets::SavePictures(const std::wstring& folder) const {
     int saved = 0;
@@ -164,6 +168,13 @@ void DesktopWidgets::Start(bool beside) {
         widget->tile.host = widget->window;
         // Above the icon list, which would otherwise take its presses.
         SetWindowPos(widget->window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (widget->tile.family == L"player" && !session) {
+            // One media session for the player, owned by its window (MediaSession posts kMediaMessage there).
+            session.reset(new MediaSession(widget->window));
+            media = session->Read();
+        }
+        if (widget->tile.family == L"player") widget->tile.media = &media;
+        widget->tile.action = [this](int id) { Act(id); };
         Paint(*widget);
         widgets.push_back(std::move(widget));
     }
@@ -305,6 +316,8 @@ void DesktopWidgets::Paint(Widget& widget) {
     context->PopLayer();
     if (FAILED(context->EndDraw())) {
         widget.target.Reset();
+        widget.tile.cover.Reset();
+        widget.tile.coverVersion = ~0u;
         widget.source.Reset();
         return;
     }
@@ -313,6 +326,16 @@ void DesktopWidgets::Paint(Widget& widget) {
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     UpdateLayeredWindow(widget.window, nullptr, nullptr, &size, widget.memory, &origin, 0, &blend, ULW_ALPHA);
     SetTimer(widget.window, kTimer, tile.NextChange(now), nullptr);
+}
+
+void DesktopWidgets::Act(int id) {
+    // The player keys go to the media session; its cover opens the playing app (an AppsFolder id, as C#
+    // OpenMediaApplication for packaged and registered apps); the search tile opens the native search.
+    if (id == 20 && session) session->Previous();
+    else if (id == 21 && session) session->PlayPause();
+    else if (id == 22 && session) session->Next();
+    else if (id == 23 && !media.appId.empty()) shell::Open(L"shell:AppsFolder\\" + media.appId);
+    else if (id == 30 && openSearch) openSearch();
 }
 
 LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -328,6 +351,15 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
     case WidgetTile::kRefresh:
         widget->owner->Paint(*widget);
         return 0;
+    case MediaSession::kMediaMessage: {
+        MSG pending;
+        while (PeekMessageW(&pending, window, MediaSession::kMediaMessage, MediaSession::kMediaMessage, PM_REMOVE)) {}
+        DesktopWidgets* owner = widget->owner;
+        if (owner->session) owner->media = owner->session->Read();
+        for (const auto& each : owner->widgets)
+            if (each->tile.family == L"player") owner->Paint(*each);
+        return 0;
+    }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONUP: {

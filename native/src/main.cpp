@@ -383,8 +383,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
-                // The desktop widgets in the desktop's icon view.
+                // The desktop widgets in the desktop's icon view; the search widget opens the search.
                 widgets.reset(new DesktopWidgets());
+                widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
