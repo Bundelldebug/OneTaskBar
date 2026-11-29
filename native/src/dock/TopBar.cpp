@@ -1,0 +1,604 @@
+#include "dock/TopBar.h"
+
+#include <shellapi.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <thread>
+
+#include "core/Json.h"
+#include "launcher/LauncherPanel.h"
+#include "shell/Pins.h"
+#include "system/AudioWatcher.h"
+#include "ui/ArtworkPalette.h"
+#include "ui/BatteryPill.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/MediaCard.h"
+
+namespace otb {
+
+namespace {
+
+constexpr float kBand = 26;  // IslandSafeArea.Height
+constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
+constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
+enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus };
+
+bool OnBattery() {
+    SYSTEM_POWER_STATUS power{};
+    return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
+}
+
+// The mean luminance of the area shrunk to a strip (LiquidReadability.Sample).
+double Luminance(RECT area) {
+    constexpr int kWide = 32, kTall = 2;
+    if (area.right - area.left < 4 || area.bottom <= area.top) return -1;
+    HDC screen = GetDC(nullptr);
+    if (!screen) return -1;
+    HDC memory = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, kWide, kTall);
+    HGDIOBJ old = SelectObject(memory, bitmap);
+    SetStretchBltMode(memory, HALFTONE);
+    double total = 0;
+    int count = 0;
+    if (StretchBlt(memory, 0, 0, kWide, kTall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY))
+        for (int y = 0; y < kTall; ++y)
+            for (int x = 0; x < kWide; ++x) {
+                COLORREF c = GetPixel(memory, x, y);
+                if (c == CLR_INVALID) continue;
+                total += (.2126 * GetRValue(c) + .7152 * GetGValue(c) + .0722 * GetBValue(c)) / 255;
+                ++count;
+            }
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    return count ? total / count : -1;
+}
+
+// InputLanguage.Current: the layout of the foreground window; for Korean whether Hangul input is on.
+std::wstring InputLanguageName() {
+    HWND window = GetForegroundWindow();
+    DWORD thread = window ? GetWindowThreadProcessId(window, nullptr) : 0;
+    LANGID id = LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(thread)));
+    if (id == 0x412) {
+        using Ime = HWND(WINAPI*)(HWND);
+        static const Ime defaultIme = reinterpret_cast<Ime>(reinterpret_cast<void*>(GetProcAddress(LoadLibraryW(L"imm32.dll"), "ImmGetDefaultIMEWnd")));
+        DWORD_PTR open = 0;
+        HWND ime = window && defaultIme ? defaultIme(window) : nullptr;
+        // WM_IME_CONTROL / IMC_GETOPENSTATUS, abandoned at once when the window does not answer.
+        if (ime) SendMessageTimeoutW(ime, 0x283, 5, 0, SMTO_ABORTIFHUNG, 20, &open);
+        return open ? L"한" : L"EN";
+    }
+    wchar_t name[16]{};
+    if (!GetLocaleInfoW(MAKELCID(id, SORT_DEFAULT), LOCALE_SISO639LANGNAME, name, 16)) return L"EN";
+    CharUpperW(name);
+    return name;
+}
+
+void Capsule(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, D2D1_COLOR_F color) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    float radius = (rect.bottom - rect.top) / 2;
+    context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush.Get());
+}
+
+std::wstring ClockText(const SYSTEMTIME& now) {
+    wchar_t text[16];
+    swprintf(text, 16, L"%d:%02d", now.wHour % 12 ? now.wHour % 12 : 12, now.wMinute);
+    return text;
+}
+
+}  // namespace
+
+// The media chip's card: the quick settings media player under the top bar.
+class MediaDrop : public LauncherPanel {
+public:
+    MediaDrop() : LauncherPanel(L"One TaskBar 미디어", 26, Style::Rise) {}
+    std::function<void()> openSound;
+    float anchorRight = 0;  // screen pixels: the chip's right edge
+    MediaSession* source = nullptr;
+
+    void Play(const MediaSession::State& media) {
+        state = media;
+        player.Reset();
+        Open();
+        player.Update(surface.Handle(), true, state);
+    }
+    void Update(const MediaSession::State& media) {
+        state = media;
+        if (!Visible()) return;
+        if (!state.active) {
+            Close();
+            return;
+        }
+        player.Update(surface.Handle(), true, state);
+        Render();
+    }
+
+private:
+    enum Id : int { kOutput = 1, kShuffle, kPrevious, kPlay, kNext, kSeek };
+    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(352, 164); }
+    D2D1_POINT_2F Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) override {
+        float x = anchorRight / surface.Scale() - w;
+        return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), kBand + 4);
+    }
+    void Content(ID2D1DeviceContext* context) override {
+        MediaCard::Hooks hooks{[this, context](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { LauncherPanel::Press(context, id, rect, body); },
+                               [this](int id, const D2D1_RECT_F& rect) { Spot(id, rect); }};
+        player.Draw(context, D2D1::RectF(0, 0, width, height), radius, state, std::wstring(), surface.Scale(), hooks);
+    }
+    void Pressed(int id) override {
+        if (id == kOutput) {
+            Close();
+            if (openSound) openSound();
+        } else {
+            player.Run(id, source);
+        }
+    }
+    bool Enabled(int id) const override { return player.Enabled(id, state); }
+    bool Pointer(UINT message, float x, float y) override {
+        if (message == WM_LBUTTONDOWN && player.Down(x, y, state)) {
+            SetCapture(surface.Handle());
+            Render();
+            return true;
+        }
+        if (!player.Seeking()) return false;
+        if (message == WM_MOUSEMOVE) player.Move(x);
+        if (message == WM_LBUTTONUP) {
+            player.Up(x, source);
+            ReleaseCapture();
+        }
+        Render();
+        return true;
+    }
+    bool Extra(UINT message, WPARAM w, LPARAM, LRESULT&) override {
+        if (message != WM_TIMER || w != player.Timer()) return false;
+        if (player.Tick(surface.Handle(), Visible(), state)) Render();
+        return true;
+    }
+
+    MediaSession::State state;
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek}, 7};
+};
+
+TopBar::TopBar(bool reserve) {
+    left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
+    right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
+    left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
+    right->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(false, m, w, l, r); });
+    audio = std::make_unique<AudioWatcher>(right->Handle());
+    wifi = std::make_unique<WifiWatcher>(right->Handle());
+    session = std::make_unique<MediaSession>(right->Handle());
+    audio->Read(volume, muted);
+    network = wifi->Read();
+    language = InputLanguageName();
+    chipTone = D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f, 235 / 255.f);
+    if (reserve) Reserve(true);
+    ReadMedia();
+    Layout();
+    left->Show();
+    right->Show();
+    SetTimer(right->Handle(), kClockTimer, 1000, nullptr);
+    SetTimer(right->Handle(), kLanguageTimer, OnBattery() ? 1500 : 700, nullptr);
+    SetTimer(right->Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
+    // Once the band has been reserved and the wallpaper shows behind it.
+    SetTimer(right->Handle(), kInkTimer, 400, nullptr);
+}
+
+TopBar::~TopBar() {
+    drop.reset();
+    session.reset();
+    wifi.reset();
+    audio.reset();
+    Reserve(false);
+}
+
+void TopBar::Reserve(bool on) {
+    APPBARDATA data{sizeof(data)};
+    data.hWnd = right->Handle();
+    if (!on) {
+        if (reserved) SHAppBarMessage(ABM_REMOVE, &data);
+        reserved = false;
+        return;
+    }
+    data.uCallbackMessage = kBarMessage;
+    if (!reserved && !SHAppBarMessage(ABM_NEW, &data)) return;
+    reserved = true;
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    data.uEdge = ABE_TOP;
+    int band = int(kBand * right->Scale() + .5f);
+    data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
+    SHAppBarMessage(ABM_QUERYPOS, &data);
+    data.rc.bottom = data.rc.top + band;
+    SHAppBarMessage(ABM_SETPOS, &data);
+}
+
+D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
+    return lightText[side] ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
+}
+
+void TopBar::Layout() {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    float s = right->Scale();
+    float wide = (info.rcMonitor.right - info.rcMonitor.left) / s;
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    static const wchar_t* const days[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
+    clock = ClockText(now);
+    wchar_t text[64];
+    swprintf(text, 64, L"%d월 %d일 %ls요일", int(now.wMonth), int(now.wDay), days[now.wDayOfWeek % 7]);
+    date = text;
+
+    // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
+    float pill = 8 + draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 8;
+    leftParts = {{kClock, 0, pill + 4}};
+
+    parts.clear();
+    float x = 0;
+    auto add = [&](int id, float w) {
+        parts.push_back(Part{id, x, w});
+        x += w;
+    };
+    if (media.active) {
+        std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
+        add(kChip, 10 + 3 + 13 + 6 + std::min(96.f, draw::TextWidth(title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 1) + 9);
+    }
+    add(kCapture, 15 + 18);
+    add(kLanguage, draw::TextWidth(language, 11, DWRITE_FONT_WEIGHT_NORMAL) + 16);
+    float icons = noticeIcons.empty() ? 7 + 12 + 7 : 7 + noticeIcons.size() * 17.f + (moreNotices ? 7.2f : 0) + 4;
+    add(kNotices, icons + 6);
+    add(kTray, 11 + 4);
+    bool connected = false;
+    float battery = BatteryLevel(connected) >= 0 ? 7 + 46.f : 0;
+    add(kStatus, 8 + 15 + 5 + 14 + battery + 4 + 6);
+    float rightWidth = x + 4;
+
+    int top = info.rcMonitor.top, band = int(kBand * s + .5f);
+    left->Place(info.rcMonitor.left + int(6 * s + .5f), top, int((pill + 8) * s + .5f), band);
+    right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * s + .5f), top, int(rightWidth * s + .5f), band);
+    DrawLeft();
+    DrawRight();
+}
+
+void TopBar::DrawLeft() {
+    left->Draw([&](ID2D1DeviceContext* context) {
+        float pill = leftParts.front().width - 4;
+        D2D1_RECT_F capsule = D2D1::RectF(2, 3, 2 + pill, 23);
+        // A nearly clear fill so the whole piece takes the pointer.
+        Capsule(context, capsule, hover == kClock ? (lightText[0] ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
+        float time = draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        draw::Label(context, clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(10, 3, 12 + time, 23), Ink(0), false);
+        draw::Label(context, date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(10 + time + 8, 3, capsule.right, 23), Ink(0), false);
+    });
+}
+
+void TopBar::DrawRight() {
+    right->Draw([&](ID2D1DeviceContext* context) {
+        D2D1_COLOR_F tint = lightText[1] ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
+        D2D1_COLOR_F lit = lightText[1] ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        for (const Part& part : parts) {
+            float x = part.left;
+            bool over = hover == part.id;
+            switch (part.id) {
+            case kChip: {
+                D2D1_RECT_F chip = D2D1::RectF(x + 10, 4, x + part.width, 22);
+                Capsule(context, chip, chipTone);
+                D2D1_RECT_F art = D2D1::RectF(chip.left + 3, 6.5f, chip.left + 16, 19.5f);
+                if (media.cover) {
+                    Com<ID2D1Bitmap> bitmap;
+                    if (SUCCEEDED(context->CreateBitmapFromWicBitmap(media.cover.Get(), bitmap.Put()))) draw::Cover(context, bitmap.Get(), art, 4);
+                }
+                std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
+                draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, 4, chip.right - 9, 22),
+                            D2D1::ColorF(0xFFFFFF), false);
+                break;
+            }
+            case kCapture:
+                Capsule(context, D2D1::RectF(x + 4, 3, x + part.width - 4, 23), over ? tint : D2D1::ColorF(0, .012f));
+                glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, 13), 15);
+                break;
+            case kLanguage:
+                Capsule(context, D2D1::RectF(x + 2, 3, x + part.width - 2, 23), over ? tint : D2D1::ColorF(0, .012f));
+                draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, 3, x + part.width, 23), Ink(1), false);
+                break;
+            case kNotices: {
+                D2D1_RECT_F capsule = D2D1::RectF(x + 3, 3, x + part.width - 3, 23);
+                Capsule(context, capsule, over ? lit : tint);
+                if (noticeIcons.empty()) {
+                    glyphs::Draw(context, "notification", Ink(1), D2D1::Point2F((capsule.left + capsule.right) / 2, 13), 12);
+                    break;
+                }
+                float at = capsule.left + 7;
+                for (const auto& icon : noticeIcons) {
+                    Com<ID2D1Bitmap> bitmap;
+                    if (SUCCEEDED(context->CreateBitmapFromWicBitmap(icon.Get(), bitmap.Put())))
+                        context->DrawBitmap(bitmap.Get(), D2D1::RectF(at, 6.5f, at + 13, 19.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                    at += 17;
+                }
+                if (moreNotices) {
+                    Com<ID2D1SolidColorBrush> dot;
+                    context->CreateSolidColorBrush(Ink(1), dot.Put());
+                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(at + 2.6f, 13), 1.6f, 1.6f), dot.Get());
+                }
+                break;
+            }
+            case kTray: {
+                D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, 13);
+                Capsule(context, D2D1::RectF(x, 3, x + part.width, 23), D2D1::ColorF(0, .012f));
+                D2D1_MATRIX_3X2_F outer;
+                context->GetTransform(&outer);
+                context->SetTransform(D2D1::Matrix3x2F::Rotation(90, centre) * outer);
+                glyphs::Draw(context, "chevron", Ink(1), centre, 11);
+                context->SetTransform(outer);
+                break;
+            }
+            case kStatus: {
+                D2D1_RECT_F capsule = D2D1::RectF(x + 3, 3, x + part.width - 3, 23);
+                Capsule(context, capsule, over ? lit : tint);
+                float at = capsule.left + 8;
+                WifiMark mark;
+                mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
+                mark.generation = network.generation;
+                if (network.present)
+                    glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", Ink(1, network.connected ? 1.f : .55f), D2D1::Point2F(at + 7.5f, 13), 15, &mark);
+                else
+                    glyphs::Draw(context, "network", Ink(1, .55f), D2D1::Point2F(at + 7.5f, 13), 15);
+                at += 20;
+                const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
+                glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, 13), 14);
+                at += 14 + 7;
+                bool connected = false;
+                int level = BatteryLevel(connected);
+                if (level >= 0) DrawBatteryPill(context, D2D1::RectF(at, 4, at + 46, 22), level, connected);
+                break;
+            }
+            }
+        }
+    });
+}
+
+void TopBar::ReadMedia() {
+    if (!probe) {
+        media = session->Read();
+        if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
+    }
+    chipTone = media.cover ? ArtworkPalette::Read(media.cover.Get()).background : D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f);
+    chipTone.a = 235 / 255.f;
+    if (drop) drop->Update(media);
+}
+
+void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
+    std::vector<Com<IWICBitmapSource>> icons;
+    std::vector<std::wstring> apps;
+    bool more = false;
+    for (const auto& item : items) {  // newest first
+        if (!item.logo) continue;
+        const std::wstring& app = item.appId.empty() ? item.app : item.appId;
+        if (std::find(apps.begin(), apps.end(), app) != apps.end()) continue;
+        if (apps.size() == 3) {
+            more = true;
+            break;
+        }
+        apps.push_back(app);
+        icons.push_back(item.logo);
+    }
+    if (apps == noticeApps && more == moreNotices) return;
+    noticeApps = apps;
+    noticeIcons = icons;
+    moreNotices = more;
+    if (!concealed) Layout();
+}
+
+void TopBar::SampleInk() {
+    // The 2 px edge of each piece's band: the wallpaper, never an app window under the bar, never the bar's own text.
+    HWND target = right->Handle();
+    const Surface* pieces[2] = {left.get(), right.get()};
+    for (int side = 0; side < 2; ++side) {
+        RECT box{};
+        GetWindowRect(pieces[side]->Handle(), &box);
+        box.bottom = box.top + std::max(2, int(2 * pieces[side]->Scale() + .5f));
+        std::thread([box, target, side] {
+            double value = Luminance(box);
+            PostMessageW(target, kInkMessage, WPARAM(side), value < 0 ? -1 : LPARAM(value * 10000));
+        }).detach();
+    }
+}
+
+void TopBar::UseInk(int side, double behind) {
+    // Two thresholds, so a value near the middle cannot make the text flip back and forth.
+    bool light = inkKnown[side] ? (lightText[side] ? behind < .60 : behind < .50) : behind < .55;
+    inkKnown[side] = true;
+    if (light == lightText[side]) return;
+    lightText[side] = light;
+    if (side) DrawRight();
+    else DrawLeft();
+}
+
+void TopBar::Refresh() {
+    if (reserved) Reserve(true);
+    if (!concealed) Layout();
+    SetTimer(right->Handle(), kInkTimer, 400, nullptr);
+}
+
+void TopBar::Conceal(bool away) {
+    if (concealed == away) return;
+    concealed = away;
+    if (away) {
+        if (drop) drop->HideNow();
+        left->Hide();
+        right->Hide();
+    } else {
+        Layout();
+        left->Show();
+        right->Show();
+    }
+}
+
+bool TopBar::Contains(POINT screen) const {
+    RECT box{};
+    for (const Surface* piece : {left.get(), right.get()})
+        if (piece->Visible() && GetWindowRect(piece->Handle(), &box) && PtInRect(&box, screen)) return true;
+    return false;
+}
+
+HWND TopBar::LeftWindow() const { return left->Handle(); }
+
+void TopBar::ProbeMedia() {
+    probe = true;
+    media = MediaCard::Sample();
+    ReadMedia();
+    Layout();
+    Press(kChip);
+}
+
+void TopBar::CloseMedia() {
+    if (drop) drop->HideNow();
+    probe = false;
+    ReadMedia();
+    Layout();
+}
+
+void TopBar::Press(int id) {
+    if (id != kChip && drop) drop->HideNow();
+    switch (id) {
+    case kClock:
+        if (openCalendar) openCalendar();
+        break;
+    case kChip: {
+        if (drop && drop->Visible()) {
+            drop->Close();
+            break;
+        }
+        if (!drop) {
+            drop = std::make_unique<MediaDrop>();
+            drop->openSound = openSound;
+            drop->source = session.get();
+            drop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        }
+        RECT box{};
+        GetWindowRect(right->Handle(), &box);
+        for (const Part& part : parts)
+            if (part.id == kChip) drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
+        drop->Play(media);
+        break;
+    }
+    case kCapture:
+        shell::Open(L"ms-screenclip:");
+        break;
+    case kLanguage:
+        shell::WindowsKey(VK_SPACE);
+        break;
+    case kNotices:
+        if (openNotices) openNotices();
+        break;
+    case kTray:
+        if (openTray) openTray();
+        break;
+    case kStatus:
+        if (openQuick) openQuick();
+        break;
+    }
+}
+
+bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    Surface& piece = isLeft ? *left : *right;
+    const std::vector<Part>& row = isLeft ? leftParts : parts;
+    auto at = [&] {
+        float x = GET_X_LPARAM(l) / piece.Scale();
+        for (const Part& part : row)
+            if (x >= part.left && x < part.left + part.width) return part.id;
+        return 0;
+    };
+    auto repaint = [&] {
+        if (isLeft) DrawLeft();
+        else DrawRight();
+    };
+    bool& tracking = isLeft ? trackingLeft : trackingRight;
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        result = MA_NOACTIVATE;
+        return true;
+    case WM_MOUSEMOVE: {
+        if (!tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, piece.Handle(), 0};
+            tracking = TrackMouseEvent(&track) != FALSE;
+        }
+        int id = at();
+        if (id != hover) {
+            hover = id;
+            repaint();
+        }
+        return true;
+    }
+    case WM_MOUSELEAVE:
+        tracking = false;
+        hover = 0;
+        repaint();
+        return true;
+    case WM_LBUTTONDOWN:
+        down = at();
+        return true;
+    case WM_LBUTTONUP: {
+        int id = at();
+        if (id && id == down) Press(id);
+        down = 0;
+        return true;
+    }
+    case WM_TIMER:
+        if (w == kClockTimer) {
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            if (!concealed && clock != ClockText(now)) Layout();
+        } else if (w == kLanguageTimer) {
+            std::wstring next = InputLanguageName();
+            if (!concealed && next != language) {
+                language = next;
+                Layout();
+            }
+        } else if (w == kWifiTimer) {
+            network = wifi->Read();
+            if (!concealed) DrawRight();
+        } else if (w == kInkTimer) {
+            // A slow fallback after the first reading.
+            SetTimer(right->Handle(), kInkTimer, OnBattery() ? 300000 : 120000, nullptr);
+            if (!concealed) SampleInk();
+        } else {
+            return false;
+        }
+        return true;
+    case kInkMessage:
+        if (l >= 0) UseInk(w ? 1 : 0, l / 10000.0);
+        return true;
+    case kBarMessage:
+        if (w == ABN_FULLSCREENAPP) Conceal(l != 0);
+        else if (w == ABN_POSCHANGED) Reserve(true);
+        return true;
+    case AudioWatcher::kVolumeMessage:
+        volume = int(w);
+        muted = l != 0;
+        DrawRight();
+        return true;
+    case AudioWatcher::kDeviceMessage:
+        audio->Rebind();
+        audio->Read(volume, muted);
+        DrawRight();
+        return true;
+    case WifiWatcher::kWifiMessage:
+        network = wifi->Read();
+        DrawRight();
+        return true;
+    case MediaSession::kMediaMessage:
+        ReadMedia();
+        if (!concealed) Layout();
+        return true;
+    }
+    return false;
+}
+
+}  // namespace otb

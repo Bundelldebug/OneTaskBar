@@ -1,5 +1,7 @@
 #include "PanelProbe.h"
 
+#include "dock/TopBar.h"
+
 #include <wincodec.h>
 
 #include <string>
@@ -92,6 +94,32 @@ void ProbeFolders(Panel& panel, const std::wstring& base) {
 }
 
 }  // namespace
+
+void RunTopProbe(TopBar& top) {
+    std::wstring folder = DataFolder();
+    LauncherPanel::KeepOnDeactivate(true);
+    Pump(2500);
+    SaveScreen(folder + L"/native-panel-top.png");
+    top.ProbeMedia();
+    Pump(1200);
+    SaveScreen(folder + L"/native-panel-top-media.png");
+    top.CloseMedia();
+    if (top.openQuick) {
+        top.openQuick();
+        Pump(1500);
+        SaveScreen(folder + L"/native-panel-top-quick.png");
+        top.openQuick();
+        Pump(600);
+    }
+    if (top.openCalendar) {
+        top.openCalendar();
+        Pump(1200);
+        SaveScreen(folder + L"/native-panel-top-calendar.png");
+        top.openCalendar();
+        Pump(600);
+    }
+    Log("panel-probe", "top bar done");
+}
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No

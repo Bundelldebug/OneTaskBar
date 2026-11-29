@@ -44,6 +44,16 @@ void CalendarPanel::ToggleBeside(HWND window) {
     Open();
 }
 
+void CalendarPanel::ToggleTop() {
+    if (Visible()) {
+        Close();
+        return;
+    }
+    anchor = RECT{};
+    FromTop(1);
+    Open();
+}
+
 void CalendarPanel::Load() {
     GetLocalTime(&today);
     shown = selected = today;

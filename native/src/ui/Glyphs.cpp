@@ -268,6 +268,11 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "back") {
         line(15, 5, 8, 12);
         line(8, 12, 15, 19);
+    } else if (kind == "notification") {
+        stroke(SvgPath("M4,17 L6,14 6,9 A6,6 0 0 1 18,9 L18,14 20,17 Z M10,21 Q12,23 14,21 M12,1 L12,3"), 1.8f);
+    } else if (kind == "dex-capture") {
+        stroke(SvgPath("M3,8 L3,3 8,3 M16,3 L21,3 21,8 M21,16 L21,21 16,21 M8,21 L3,21 3,16"), 1.8f);
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 8, 16, 16), 2, 2), brush.Get(), 1.8f, Round());
     } else if (kind == "chevron") {
         line(8, 5, 15, 12);
         line(15, 12, 8, 19);

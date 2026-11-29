@@ -1,0 +1,82 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/Com.h"
+#include "gfx/Surface.h"
+#include "system/MediaSession.h"
+#include "system/NotificationFeed.h"
+#include "system/WifiWatcher.h"
+
+namespace otb {
+
+class AudioWatcher;
+class MediaDrop;
+
+// The top status bar (C# TopStatusBar with the row it uses by default): two transparent pieces in a 26 DIP band along
+// the top, so the middle stays free. Left: the time and date (the calendar). Right: the playing media chip, screen
+// capture, the input language, the apps with notifications (the notification centre), the tray chevron and the network,
+// sound and battery capsule (quick settings). Text is light or dark by the wallpaper behind the band. In replace mode
+// the band is reserved as an appbar.
+class TopBar {
+public:
+    explicit TopBar(bool reserve);
+    ~TopBar();
+    TopBar(const TopBar&) = delete;
+    TopBar& operator=(const TopBar&) = delete;
+
+    std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound;
+    // A press on the bar's pieces is not an outside press for the panels it opens.
+    bool Contains(POINT screen) const;
+    void SetNotices(const std::vector<NotificationFeed::Item>& items);
+    // Away while something covers the whole screen.
+    void Conceal(bool away);
+    // The wallpaper or display changed.
+    void Refresh();
+    // --panel-probe: the sample track in the chip and its card.
+    void ProbeMedia();
+    void CloseMedia();
+    HWND LeftWindow() const;
+
+private:
+    struct Part {
+        int id;
+        float left, width;
+    };
+    void Layout();
+    void DrawLeft();
+    void DrawRight();
+    void Press(int id);
+    bool Message(bool left, UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    void ReadMedia();
+    void SampleInk();
+    void UseInk(int side, double behind);
+    void Reserve(bool on);
+    // Each piece reads the wallpaper behind itself: 0 the left one, 1 the right one.
+    D2D1_COLOR_F Ink(int side, float alpha = 1) const;
+
+    std::unique_ptr<Surface> left, right;
+    std::unique_ptr<AudioWatcher> audio;
+    std::unique_ptr<WifiWatcher> wifi;
+    std::unique_ptr<MediaSession> session;
+    std::unique_ptr<MediaDrop> drop;
+    WifiWatcher::State network;
+    MediaSession::State media;
+    std::vector<Part> parts, leftParts;
+    std::vector<Com<IWICBitmapSource>> noticeIcons;
+    std::vector<std::wstring> noticeApps;
+    bool moreNotices = false;
+    int volume = 0;
+    bool muted = false, concealed = false, reserved = false, probe = false;
+    bool lightText[2] = {true, true}, inkKnown[2] = {false, false};
+    std::wstring language = L"EN", clock, date;
+    D2D1_COLOR_F chipTone{};
+    int hover = 0, down = 0;
+    bool trackingLeft = false, trackingRight = false;
+};
+
+}  // namespace otb

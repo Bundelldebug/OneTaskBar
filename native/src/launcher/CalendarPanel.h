@@ -14,6 +14,8 @@ public:
     CalendarPanel();
     // ShellController.ToggleCalendar: opens beside `anchor` (its window), or closes when it is open.
     void ToggleBeside(HWND anchor);
+    // Under the top bar's clock at the left.
+    void ToggleTop();
 
 private:
     enum Hot : int { kPrevious = 1, kNext, kToday, kDays = 100 };

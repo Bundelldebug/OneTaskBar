@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "dock/TopBar.h"
 #include "settings/SettingsWindow.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
@@ -455,6 +456,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
+            std::unique_ptr<TopBar> top;
+            std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
             std::unique_ptr<Hud> hud;
             std::unique_ptr<OsdGate> osd;
@@ -548,7 +551,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (!item.appId.empty()) LaunchApp(item.appId, L"");
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
-                notice->snapshot = [popups, &reading, &toasts](const NotificationFeed::State& state) {
+                notice->snapshot = [popups, &reading, &toasts, &top, &latest](const NotificationFeed::State& state) {
+                    latest = state.items;
+                    if (top) top->SetNotices(latest);
                     bool allowed = state.access == NotificationFeed::Access::Allowed;
                     if (allowed != reading) {
                         reading = allowed;
@@ -570,8 +575,58 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
-                if (control) control->desktopChanged = [&widgets] {
+                // The top status bar (TopStatusBar): its parts open the same panels under it.
+                AppControl* trayKeeper = replace ? control.get() : nullptr;
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, trayKeeper, replace, &top, &latest] {
+                    if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
+                        LauncherPanel::barArea = nullptr;
+                        top.reset();
+                        return;
+                    }
+                    if (top) return;
+                    top = std::make_unique<TopBar>(replace);
+                    auto only = [menu, apps, finder, panel, page, centre](LauncherPanel* keep) {
+                        for (LauncherPanel* other : {static_cast<LauncherPanel*>(menu), static_cast<LauncherPanel*>(apps), static_cast<LauncherPanel*>(finder),
+                                                     static_cast<LauncherPanel*>(panel), static_cast<LauncherPanel*>(page), static_cast<LauncherPanel*>(centre)})
+                            if (other != keep) other->HideNow();
+                    };
+                    top->openCalendar = [days, only] {
+                        if (!days->Visible()) only(nullptr);
+                        days->ToggleTop();
+                    };
+                    top->openNotices = [centre, only] {
+                        if (centre->Visible()) {
+                            centre->Close();
+                            return;
+                        }
+                        only(centre);
+                        centre->FromTop(2);
+                        centre->Open();
+                    };
+                    top->openQuick = [panel, page, only] {
+                        if (panel->Visible() || page->Visible()) {
+                            panel->Close();
+                            page->Close();
+                            return;
+                        }
+                        only(panel);
+                        panel->FromTop(2);
+                        panel->Open();
+                    };
+                    top->openSound = [page, only] {
+                        only(page);
+                        page->FromTop(2);
+                        page->OpenPage(L"sound");
+                    };
+                    if (trayKeeper) top->openTray = [trayKeeper] { trayKeeper->ShowTray(); };
+                    TopBar* bar = top.get();
+                    LauncherPanel::barArea = [bar](POINT at) { return bar->Contains(at); };
+                    top->SetNotices(latest);
+                };
+                makeTop();
+                if (control) control->desktopChanged = [&widgets, &top] {
                     if (widgets) widgets->Rebuild();
+                    if (top) top->Refresh();
                 };
                 if (replace && control) {
                     // The Windows key and Win+S open this app's Start and search.
@@ -589,12 +644,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     AppControl* keeper = control.get();
                     NowBar* bar = nowBar.get();
                     dock->SetTrayAction([keeper] { keeper->ShowTray(); });
-                    control->trayShown = [owner, bar](bool shown) {
+                    control->trayShown = [owner, bar, &top](bool shown) {
+                        if (top) top->Conceal(shown);
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
                     };
-                    owner->fullscreenChanged = [bar, &island](bool full) {
+                    owner->fullscreenChanged = [bar, &island, &top](bool full) {
                         bar->Conceal(full);
+                        if (top) top->Conceal(full);
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }
@@ -671,7 +728,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, &widgets, &island, &toasts](const std::string& key) {
+                options->changed = [owner, media, openSearch, makeTop, &widgets, &island, &toasts](const std::string& key) {
+                    if (key == "TopStatusBar") {
+                        makeTop();
+                        return;
+                    }
                     if (key == "UIVersion" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers") {
                         style::Reload();
                         media->Reload();
@@ -753,6 +814,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
+                if (top) RunTopProbe(*top);
                 RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
             } else {
                 code = RunMessageLoop();
@@ -772,6 +834,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             osd.reset();
             hud.reset();
             widgets.reset();
+            LauncherPanel::barArea = nullptr;
+            top.reset();
             nowBar.reset();
             calendar.reset();
             banners.reset();

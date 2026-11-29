@@ -64,6 +64,7 @@ void LauncherPanel::Place() {
     width = std::min(preferred.width, std::max(1.f, work.right - work.left));
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
+    if (topSide) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
     originY = 0;
@@ -185,6 +186,7 @@ void LauncherPanel::EndUnfold(bool release) {
 }
 
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
+    topNext = old.topSide;
     style::Reload();
     if (style::Fluid() && style::Animations() && old.surface.Visible()) {
         // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
@@ -238,7 +240,10 @@ void LauncherPanel::Open() {
     ULONGLONG began = GetTickCount64();
     style::Reload();
     keepOnce = false;
-    bool unfolds = style::Fluid() && style::Animations();
+    topSide = topNext;
+    topNext = 0;
+    // Under the top bar there is no dock part to unfold from.
+    bool unfolds = style::Fluid() && style::Animations() && !topSide;
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -584,7 +589,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             GetCursorPos(&cursor);
             RECT box;
             GetWindowRect(surface.Handle(), &box);
-            if (!PtInRect(&box, cursor) && !(ownedArea && ownedArea(cursor))) Close();
+            if (!PtInRect(&box, cursor) && !(ownedArea && ownedArea(cursor)) && !(barArea && barArea(cursor))) Close();
         }
         return false;
     case kCloseMessage:
@@ -601,7 +606,7 @@ LRESULT CALLBACK LauncherPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);
         bool inside = PtInRect(&window, data->pt);
-        bool owned = (hooked->ownedArea && hooked->ownedArea(data->pt)) || glass_menu::Contains(data->pt);
+        bool owned = (hooked->ownedArea && hooked->ownedArea(data->pt)) || glass_menu::Contains(data->pt) || (barArea && barArea(data->pt));
         if (!inside && !owned) PostMessageW(hooked->surface.Handle(), kCloseMessage, 0, 0);
     }
     return CallNextHookEx(nullptr, code, w, l);

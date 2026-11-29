@@ -53,7 +53,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Island, top bar, Dex
 - [~] Island: volume, charge. Missing: media, notifications, search, squircle island
-- [ ] Top status bar and fullscreen black band (`TopStatusBar.cs`, `SafeAreaCurtain.cs`)
+- [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
 - [ ] Dex desktop style (`Dex*.cs`, `PanelMorph` Dex plans, caption keys, snap menu)
 
 ## Windows management

@@ -56,7 +56,8 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
     // Names, order, icons and colours as the C# window.
     sections = {
         {L"다이나믹 아일랜드와 상단바", "message", 0x3478FD,
-         {toggle("DynamicIsland", L"다이나믹 아일랜드", L"충전·음량을 화면 위쪽에 표시합니다", false)}},
+         {toggle("TopStatusBar", L"상단 상태 표시줄", L"화면 위에 시계·알림·네트워크·배터리를 표시합니다", false),
+          toggle("DynamicIsland", L"다이나믹 아일랜드", L"충전·음량을 화면 위쪽에 표시합니다", false)}},
         {L"화면", "brightness", 0xEF741D,
          {Row{Kind::Version, "UIVersion", L"UI 버전", L"", false, nullptr, nullptr},
           toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),

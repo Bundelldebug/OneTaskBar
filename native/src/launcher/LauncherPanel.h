@@ -43,6 +43,10 @@ public:
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
+    // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
+    void FromTop(int side) { topNext = side; }
+    // A second area (the top bar) whose presses do not count as outside.
+    static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
     // there is none now (the panel then comes out of a drop on the bar's edge).
     void SetBud(std::function<bool(const void* holder, Bud&)> plan) { budPlan = std::move(plan); }
@@ -150,6 +154,7 @@ private:
     bool keepOnce = false;  // being replaced: losing activation must not close it with its own motion
     double folding = 0, foldFrom = 0, foldSpan = 0;  // the way back: elapsed, where it began, how long it takes
     std::function<bool(POINT)> ownedArea;
+    int topNext = 0, topSide = 0;
 };
 
 }  // namespace otb
