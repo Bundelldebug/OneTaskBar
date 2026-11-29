@@ -5,7 +5,7 @@
 
 #include "gfx/FrameClock.h"
 #include "launcher/StartMenu.h"
-#include "launcher/AppMenu.h"
+#include "launcher/FolderMenu.h"
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
@@ -35,6 +35,12 @@ AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {
     searchField.handOver = [this](const std::wstring& text) {
         if (search) search(text);
     };
+    folderName.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    folderName.rename = [this](const std::wstring& folder, const std::wstring& name) {
+        if (data::RenameFolder(L"apps-layout.json", folder, name)) ReloadTiles();
+    };
 }
 
 AppDrawer::~AppDrawer() { FrameClock::Instance().Stop(&offset); }
@@ -56,8 +62,7 @@ void AppDrawer::Warm() {
     Icons::Prefetch(wanted);
 }
 
-void AppDrawer::Load() {
-    tiles = LoadAppScreen();
+void AppDrawer::ResolveNames() {
     names.clear();
     auto catalog = LoadCatalogNames();
     for (const auto& tile : tiles) {
@@ -71,14 +76,94 @@ void AppDrawer::Load() {
             if (known != child.name) names[child.key] = known;
         }
     }
+}
+
+void AppDrawer::Load() {
+    tiles = LoadAppScreen();
+    ResolveNames();
     hidden = data::HiddenApps();
     showHidden = false;
     openFolder.clear();
+    folderName.Show(L"", L"");
     searchField.Reset(surface.Handle());
     Refilter();
     offset = Tween{};
     offset.value = 0;
     scrollTarget = 0;
+}
+
+bool AppDrawer::ProbeFolder(bool edit) {
+    for (const auto& tile : tiles)
+        if (tile.Folder()) {
+            OpenFolder(tile.key);
+            if (edit) EditName();
+            return true;
+        }
+    return false;
+}
+
+void AppDrawer::OpenFolder(const std::wstring& key) {
+    openFolder = key;
+    std::wstring title;
+    for (const auto& tile : tiles)
+        if (tile.key == key) title = tile.name;
+    folderName.Show(key, title);
+    Refilter();
+    offset = Tween{};
+    offset.value = 0;
+    scrollTarget = 0;
+    ResetPresses();
+    Render();
+}
+
+void AppDrawer::CommitName() {
+    if (!folderName.Focused()) return;
+    folderName.Commit(surface.Handle());
+    if (surface.Visible()) {
+        searchField.Focus(surface.Handle());
+        Render();
+    }
+}
+
+void AppDrawer::EditName() {
+    searchField.Unfocus(surface.Handle());
+    folderName.Edit(surface.Handle());
+}
+
+void AppDrawer::ReloadTiles() {
+    std::wstring folder = openFolder;
+    float scroll = offset.value;
+    tiles = LoadAppScreen();
+    ResolveNames();
+    hidden = data::HiddenApps();
+    if (HiddenPresent() == 0) showHidden = false;
+    Refilter();
+    // A folder that went or has nothing to show closes.
+    std::wstring title;
+    bool there = false;
+    for (const auto& tile : tiles)
+        if (tile.Folder() && tile.key == folder) {
+            there = true;
+            title = tile.name;
+        }
+    if (!folder.empty() && (!there || view.empty())) {
+        OpenFolder(L"");
+        return;
+    }
+    folderName.Show(folder, title);
+    // The scroll stays (the next drawing clamps it).
+    offset = Tween{};
+    offset.value = scrollTarget = scroll;
+    ResetPresses();
+    Render();
+}
+
+bool AppDrawer::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (folderName.Message(surface.Handle(), message, w, l, result)) {
+        if (message == WM_KEYDOWN && w == VK_RETURN) searchField.Focus(surface.Handle());
+        return true;
+    }
+    return searchField.Message(surface.Handle(), message, w, l, result);
 }
 
 const std::vector<StartTile>& AppDrawer::Current() const { return view; }
@@ -173,11 +258,9 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     if (!openFolder.empty()) {
         D2D1_RECT_F back = D2D1::RectF(kLeft + 6, top, kLeft + 42, top + 42);
         Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(back.left + 18, top + 21), 20); });
-        std::wstring title;
-        for (const auto& tile : tiles)
-            if (tile.key == openFolder) title = tile.name;
-        Label(context, title, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 6 + 40 + 5, top, right - 6, top + 42),
-              material::Text(), false);
+        D2D1_RECT_F nameBox = D2D1::RectF(kLeft + 6 + 40 + 5, top + 1, right - 6, top + 41);
+        folderName.Draw(context, nameBox);
+        Spot(kFolderName, nameBox);
         top += 42 + 8;
     }
     const auto& list = Current();
@@ -242,28 +325,24 @@ void AppDrawer::Wheel(int delta) {
 
 bool AppDrawer::Back() {
     if (openFolder.empty()) return false;
-    openFolder.clear();
-    Refilter();
-    offset = Tween{};
-    offset.value = 0;
-    ResetPresses();
-    Render();
+    CommitName();
+    OpenFolder(L"");
     return true;
 }
 
 void AppDrawer::Pressed(int id) {
+    if (id == kFolderName) {
+        EditName();
+        return;
+    }
+    CommitName();
     const auto& list = Current();
     if (id >= kTiles) {
         int index = id - kTiles;
         if (index >= int(list.size())) return;
         const StartTile tile = list[index];
         if (tile.Folder()) {
-            openFolder = tile.key;
-            Refilter();
-            offset = Tween{};
-            offset.value = 0;
-            ResetPresses();
-            Render();
+            OpenFolder(tile.key);
             return;
         }
         Close();
@@ -295,29 +374,23 @@ void AppDrawer::Pressed(int id) {
     }
 }
 
-}  // namespace otb
-
-namespace otb {
-
 void AppDrawer::Context(int id) {
+    CommitName();
     if (id < kTiles) return;
     const auto& list = Current();
     size_t index = size_t(id - kTiles);
-    if (index >= list.size() || list[index].Folder()) return;
+    if (index >= list.size()) return;
     const StartTile tile = list[index];
-    bool isHidden = IsHidden(tile.key);
-    int choice = RunAppMenu(tile, {{100, isHidden ? L"모든 앱에 다시 표시" : L"모든 앱에서 숨기기", nullptr, data::Writable()}});
-    if (choice != 100 || !data::SetHiddenApp(tile.key, !isHidden)) return;
-    // DrawerWindow.SetHidden: read again; with nothing hidden left the dimmed view ends; an emptied folder closes.
-    hidden = data::HiddenApps();
-    if (HiddenPresent() == 0) showHidden = false;
-    Refilter();
-    if (!openFolder.empty() && view.empty()) {
-        openFolder.clear();
-        Refilter();
+    TileMenuContext where{L"apps-layout.json", &view, openFolder, true};
+    where.hidden = [this](const std::wstring& key) { return IsHidden(key); };
+    where.name = [this](const StartTile& other) { return NameOf(other); };
+    TileMenuResult result = RunTileMenu(where, tile);
+    if (result.kind == TileMenuResult::None) return;
+    ReloadTiles();
+    if (result.kind == TileMenuResult::Rename) {
+        OpenFolder(result.folder);
+        EditName();
     }
-    ResetPresses();
-    Render();
 }
 
 }  // namespace otb

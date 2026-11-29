@@ -61,6 +61,8 @@ protected:
     virtual bool Plain(int) const { return false; }
     // Escape: return true when the panel used it for something else than closing.
     virtual bool Back() { return false; }
+    // The panel is closing or being hidden (a field that has the keyboard commits).
+    virtual void Leaving() {}
     virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}

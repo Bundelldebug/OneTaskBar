@@ -7,6 +7,8 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
+#include "shell/DataStore.h"
+#include "shell/StartData.h"
 #include "dock/WindowPreview.h"
 #include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
@@ -52,6 +54,40 @@ bool SaveScreen(const std::wstring& path) {
     return saved;
 }
 
+// Saves the screen while a modal glass menu is open, then dismisses it.
+void ShootMenu(const std::wstring& path, const std::function<void()>& open) {
+    static std::wstring shot;
+    shot = path;
+    UINT_PTR timer = SetTimer(nullptr, 0, 700, [](HWND, UINT, UINT_PTR id, DWORD) {
+        KillTimer(nullptr, id);
+        SaveScreen(shot);
+        glass_menu::Cancel();
+    });
+    open();
+    KillTimer(nullptr, timer);
+}
+
+// The folder heading and the tile menus of Start and all apps. Only on a copy of the data (ONETASKBAR_DATA_FOLDER), where
+// a folder is made of the first two pins first so that there is one to show.
+template <class Panel>
+void ProbeFolders(Panel& panel, const std::wstring& base) {
+    panel.Open();
+    Pump(700);
+    ShootMenu(base + L"-tile-menu.png", [&] { panel.ProbeMenu(0); });
+    Pump(200);
+    if (panel.ProbeFolder(false)) {
+        Pump(500);
+        SaveScreen(base + L"-folder.png");
+        ShootMenu(base + L"-folder-app-menu.png", [&] { panel.ProbeMenu(0); });
+        Pump(200);
+        panel.ProbeFolder(true);
+        Pump(300);
+        SaveScreen(base + L"-folder-edit.png");
+    }
+    panel.HideNow();
+    Pump(300);
+}
+
 }  // namespace
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets) {
@@ -60,6 +96,14 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
+        auto pins = LoadStartTiles();
+        if (pins.size() > 2 && !pins[1].Folder() && !pins[2].Folder()) data::CombineInFolder(L"start-pins.json", pins[2].key, pins[1].key);
+        ProbeFolders(start, folder + L"\\native-panel-start");
+        ProbeFolders(drawer, folder + L"\\native-panel-drawer");
+        Log("panel-probe", "folders done");
+        return;
+    }
     start.Open();
     Pump(700);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");

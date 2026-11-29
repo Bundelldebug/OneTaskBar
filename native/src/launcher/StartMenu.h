@@ -24,6 +24,10 @@ public:
     void SetSearch(std::function<void(const std::wstring&)> action) { search = std::move(action); }
     // Decodes the icons it will show on a background thread, so the first open does not wait for them.
     void Warm();
+    // --panel-probe: the first folder opened with its name being edited, then the tile menu of the shown tile `index`
+    // (modal until the probe cancels it). False when there is no folder.
+    bool ProbeFolder(bool edit);
+    void ProbeMenu(int index) { Context(kTiles + index); }
 
 private:
     enum Hot : int {
@@ -51,8 +55,15 @@ private:
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
     bool Back() override;
+    void Leaving() override { CommitName(); }
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
+
+    // Opens a folder (empty: back to the top) and puts its name in the heading field.
+    void OpenFolder(const std::wstring& key);
+    // The folder name gives the keyboard back, renaming when changed.
+    void CommitName();
+    void EditName();
 
     void DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& button);
     void DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button);
@@ -74,7 +85,6 @@ private:
     std::function<void(const std::wstring&)> search;
     LauncherField searchField;
     FolderName folderName;
-    D2D1_RECT_F nameBox{};
     // The pins read again after a change; the open folder stays while it still exists.
     void ReloadTiles();
 };

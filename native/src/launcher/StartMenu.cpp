@@ -9,8 +9,9 @@
 #include <cmath>
 
 #include "core/Log.h"
-#include "launcher/AppMenu.h"
+#include "launcher/FolderMenu.h"
 #include "shell/AppWindows.h"
+#include "shell/DataStore.h"
 #include "shell/Icons.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -85,6 +86,12 @@ StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRad
     searchField.handOver = [this](const std::wstring& text) {
         if (search) search(text);
     };
+    folderName.redraw = [this] {
+        if (surface.Visible()) Render();
+    };
+    folderName.rename = [this](const std::wstring& folder, const std::wstring& name) {
+        if (data::RenameFolder(L"start-pins.json", folder, name)) ReloadTiles();
+    };
 }
 
 void StartMenu::Warm() {
@@ -121,7 +128,56 @@ void StartMenu::Load() {
     phoneImage = {};
     searchField.Reset(surface.Handle());
     openFolder.clear();
+    folderName.Show(L"", L"");
     page = 0;
+}
+
+bool StartMenu::ProbeFolder(bool edit) {
+    for (const auto& tile : tiles)
+        if (tile.Folder()) {
+            OpenFolder(tile.key);
+            if (edit) EditName();
+            return true;
+        }
+    return false;
+}
+
+void StartMenu::OpenFolder(const std::wstring& key) {
+    openFolder = key;
+    std::wstring title;
+    for (const auto& tile : tiles)
+        if (tile.key == key) title = tile.name;
+    folderName.Show(key, title);
+    page = 0;
+    ResetPresses();
+    Render();
+}
+
+void StartMenu::CommitName() {
+    if (!folderName.Focused()) return;
+    folderName.Commit(surface.Handle());
+    if (surface.Visible()) {
+        searchField.Focus(surface.Handle());
+        Render();
+    }
+}
+
+void StartMenu::EditName() {
+    searchField.Unfocus(surface.Handle());
+    folderName.Edit(surface.Handle());
+}
+
+void StartMenu::ReloadTiles() {
+    // The pins are read again; the open folder stays open while it still has apps.
+    std::wstring folder = openFolder, kept;
+    tiles = LoadStartTiles();
+    for (const auto& tile : tiles)
+        if (tile.Folder() && tile.key == folder) kept = folder;
+    int shownPage = kept == folder ? page : 0;
+    OpenFolder(kept);
+    int pages = int(Current().size() + kPerPage - 1) / kPerPage;
+    page = std::clamp(shownPage, 0, std::max(0, pages - 1));
+    if (surface.Visible()) Replace();
 }
 
 const std::vector<StartTile>& StartMenu::Current() const {
@@ -180,10 +236,9 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         // The folder heading: a 40 back key and the folder's name (18 pt semibold).
         D2D1_RECT_F back = D2D1::RectF(kLeft, y, kLeft + 40, y + 40);
         Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(kLeft + 20, y + 20), 20); });
-        std::wstring title;
-        for (const auto& tile : tiles)
-            if (tile.key == openFolder) title = tile.name;
-        Label(context, title, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 46, y, right, y + 40), material::Text(), false);
+        D2D1_RECT_F nameBox = D2D1::RectF(kLeft + 46, y, right, y + 40);
+        folderName.Draw(context, nameBox);
+        Spot(kFolderName, nameBox);
         y += 40;
     }
     y += kGridGap;
@@ -421,10 +476,8 @@ bool StartMenu::Enabled(int id) const {
 
 bool StartMenu::Back() {
     if (openFolder.empty()) return false;
-    openFolder.clear();
-    page = 0;
-    ResetPresses();
-    Render();
+    CommitName();
+    OpenFolder(L"");
     return true;
 }
 
@@ -440,6 +493,11 @@ void StartMenu::Wheel(int delta) {
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == kThumbMessage) {
         if (surface.Visible()) Render();
+        return true;
+    }
+    if (folderName.Message(surface.Handle(), message, w, l, result)) {
+        // Enter ends the naming: the keyboard goes back to the search field.
+        if (message == WM_KEYDOWN && w == VK_RETURN) searchField.Focus(surface.Handle());
         return true;
     }
     return searchField.Message(surface.Handle(), message, w, l, result);
@@ -471,16 +529,18 @@ void StartMenu::PowerMenu() {
 }
 
 void StartMenu::Pressed(int id) {
+    if (id == kFolderName) {
+        EditName();
+        return;
+    }
+    CommitName();
     const auto& list = Current();
     if (id >= kTiles && id < kRecent) {
         int index = id - kTiles;
         if (index >= int(list.size())) return;
         const StartTile tile = list[index];
         if (tile.Folder()) {
-            openFolder = tile.key;
-            page = 0;
-            ResetPresses();
-            Render();
+            OpenFolder(tile.key);
             return;
         }
         Close();
@@ -551,26 +611,22 @@ void StartMenu::Pressed(int id) {
     }
 }
 
-}  // namespace otb
-
-namespace otb {
-
 void StartMenu::Context(int id) {
+    CommitName();
     if (id < kTiles || id >= kRecent) return;
     const auto& list = Current();
     size_t index = size_t(id - kTiles);
-    if (index >= list.size() || list[index].Folder()) return;
-    bool changed = false;
-    RunAppMenu(list[index], {}, &changed);
-    if (!changed) return;
-    // The pins are read again (the folder stays open while it still has apps).
-    std::wstring folder = openFolder;
-    tiles = LoadStartTiles();
-    openFolder.clear();
-    for (const auto& tile : tiles)
-        if (tile.Folder() && tile.key == folder) openFolder = folder;
-    ResetPresses();
-    Render();
+    if (index >= list.size()) return;
+    const StartTile tile = list[index];
+    TileMenuContext where{L"start-pins.json", &tiles, openFolder};
+    where.name = [this](const StartTile& other) { return NameOf(other); };
+    TileMenuResult result = RunTileMenu(where, tile);
+    if (result.kind == TileMenuResult::None) return;
+    ReloadTiles();
+    if (result.kind == TileMenuResult::Rename) {
+        OpenFolder(result.folder);
+        EditName();
+    }
 }
 
 }  // namespace otb

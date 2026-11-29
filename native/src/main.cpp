@@ -222,6 +222,41 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         data::SetHiddenApp(app.key, false), !data::HiddenApp(app.key)};
         std::string report;
         for (bool step : steps) report += step ? "1" : "0";
+        // Folders of the Start pins: new, rename, add, take out, dissolve, two apps into one.
+        data::AppRef other{L"C:\\NativeTest\\native-test-2.exe", L"Native test 2", L"", L"", L"C:\\NativeTest\\native-test-2.exe"};
+        const std::wstring file = L"start-pins.json";
+        // "key(children)" of every tile, for comparing the layout.
+        auto layout = [&] {
+            std::wstring text;
+            for (const auto& tile : LoadStartTiles()) {
+                text += tile.key + L"[" + tile.name + L"]";
+                for (const auto& child : tile.children) text += L"(" + child.key + L")";
+                text += L";";
+            }
+            return text;
+        };
+        auto folderOf = [&](const std::wstring& key) {
+            for (const auto& tile : LoadStartTiles())
+                for (const auto& child : tile.children)
+                    if (child.key == key) return tile;
+            return StartTile{};
+        };
+        std::wstring before = layout();
+        report += " folders ";
+        auto step = [&](bool ok) { report += ok ? "1" : "0"; };
+        step(data::SetStartPinned(app, true));
+        step(data::SetStartPinned(other, true));
+        std::wstring folder = data::CreateFolder(file, app.key);
+        step(!folder.empty() && folderOf(app.key).key == folder);
+        step(data::RenameFolder(file, folder, L"  Test folder\t ") && folderOf(app.key).name == L"Test folder");
+        step(data::CombineInFolder(file, other.key, folder) && folderOf(other.key).key == folder && folderOf(other.key).children.size() == 2);
+        step(data::ExtractFromFolder(file, other.key) && folderOf(other.key).key.empty() && folderOf(app.key).key == folder);
+        step(data::DissolveFolder(file, folder) && folderOf(app.key).key.empty());
+        step(data::CombineInFolder(file, other.key, app.key) && !folderOf(app.key).key.empty() && folderOf(app.key).key == folderOf(other.key).key);
+        step(data::ExtractFromFolder(file, other.key) && data::ExtractFromFolder(file, app.key) && folderOf(app.key).key.empty());
+        step(data::SetStartPinned(app, false));
+        step(data::SetStartPinned(other, false));
+        step(layout() == before);
         Log("data-test", report);
         return report.find('0') == std::string::npos ? 0 : 1;
     }

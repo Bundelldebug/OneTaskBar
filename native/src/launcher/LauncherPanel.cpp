@@ -175,6 +175,7 @@ void LauncherPanel::Open() {
 
 void LauncherPanel::Close() {
     if (!surface.Visible() || closing) return;
+    Leaving();
     closing = true;
     if (style == Style::Launcher) {
         // LauncherMotion.Run(closing): 160 ms to 0 opacity, .99 and 7 DIP lower.
@@ -198,6 +199,7 @@ void LauncherPanel::Close() {
 
 void LauncherPanel::HideNow() {
     if (!surface.Visible()) return;
+    if (!closing) Leaving();
     FrameClock::Instance().Stop(this);
     fade = -1;
     replacing = false;
