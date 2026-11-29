@@ -89,6 +89,10 @@ private:
     WindowPreviews previews;
     // The previews follow the pointer over the apps (WindowPreviewManager.Enter / Leave).
     void PreviewHover();
+    // The app name as the system tooltip (the C# ToolTip, enabled while the app has no windows), after 400 ms.
+    HWND tip = nullptr;
+    void ShowTip();
+    void HideTip();
     HWND foreground = nullptr;
     int hover = -1, statusHover = -1;
     bool tracking = false, statusTracking = false, startHover = false, startTracking = false;

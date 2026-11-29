@@ -1,6 +1,7 @@
 #include "dock/Dock.h"
 
 #include <shellapi.h>
+#include <commctrl.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -40,7 +41,7 @@ constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kPowerWidth = 58, kExtraWidth = 24, kClockWidth = 94;
 constexpr float kHoverScale = 1.08f;
 enum StatusPart { kTray, kQuick, kPower, kDesktop, kClock };
-constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kTipTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 43;
 // Column edges of the status pill.
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
@@ -598,6 +599,9 @@ void Dock::ClickStatus(int part) {
 }
 
 void Dock::PreviewHover() {
+    HideTip();
+    KillTimer(apps.Handle(), kTipTimer);
+    if (hover >= 0 && hover < int(items.size()) && items[size_t(hover)].windows.empty()) SetTimer(apps.Handle(), kTipTimer, 400, nullptr);
     if (hover < 0 || hover >= int(items.size())) {
         previews.Leave();
         return;
@@ -609,6 +613,43 @@ void Dock::PreviewHover() {
     RECT button{window.left + LONG(ItemX(size_t(hover)) * scale), window.top, window.left + LONG((ItemX(size_t(hover)) + kItem) * scale), window.bottom};
     const Item& item = items[size_t(hover)];
     previews.Enter(item.pin.key, item.pin.name, item.windows, button);
+}
+
+void Dock::ShowTip() {
+    if (hover < 0 || hover >= int(items.size())) return;
+    if (!tip) {
+        INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES};
+        InitCommonControlsEx(&controls);
+        tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, apps.Handle(), nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
+        if (!tip) return;
+        TOOLINFOW tool{sizeof(tool)};
+        tool.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+        tool.hwnd = apps.Handle();
+        tool.lpszText = const_cast<wchar_t*>(L"");
+        SendMessageW(tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
+    static std::wstring text;
+    text = items[size_t(hover)].pin.name;
+    TOOLINFOW tool{sizeof(tool)};
+    tool.hwnd = apps.Handle();
+    tool.lpszText = text.data();
+    SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&tool));
+    // Above the pointer (the dock is at the screen's foot, so the tooltip flips over the pointer as WPF's does).
+    POINT cursor;
+    GetCursorPos(&cursor);
+    SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&tool));
+    RECT box;
+    GetWindowRect(tip, &box);
+    int x = cursor.x - (box.right - box.left) / 2, y = cursor.y - (box.bottom - box.top) - 8;
+    SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
+}
+
+void Dock::HideTip() {
+    if (!tip) return;
+    TOOLINFOW tool{sizeof(tool)};
+    tool.hwnd = apps.Handle();
+    SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&tool));
 }
 
 void Dock::AppMenu(int index) {
@@ -697,6 +738,13 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return false;
     }
     switch (message) {
+    case WM_TIMER:
+        if (w == kTipTimer) {
+            KillTimer(apps.Handle(), kTipTimer);
+            ShowTip();
+            return true;
+        }
+        return false;
     case kRefreshMessage: {
         MSG pending;
         while (PeekMessageW(&pending, apps.Handle(), kRefreshMessage, kRefreshMessage, PM_REMOVE)) {}
@@ -728,9 +776,13 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             AnimateApps();
         }
         previews.Leave();
+        KillTimer(apps.Handle(), kTipTimer);
+        HideTip();
         return true;
     case WM_LBUTTONDOWN:
         previews.Close();
+        KillTimer(apps.Handle(), kTipTimer);
+        HideTip();
         pressed = HitItem(GET_X_LPARAM(l));
         if (pressed != -1) {
             SetCapture(apps.Handle());
@@ -755,6 +807,8 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_RBUTTONUP: {
         previews.Close();
+        KillTimer(apps.Handle(), kTipTimer);
+        HideTip();
         int at = HitItem(GET_X_LPARAM(l));
         if (at >= 0 && at < int(items.size())) AppMenu(at);
         result = 0;
