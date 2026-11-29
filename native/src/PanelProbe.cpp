@@ -106,6 +106,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         ProbeFolders(start, folder + L"\\native-panel-start");
         ProbeFolders(drawer, folder + L"\\native-panel-drawer");
         Log("panel-probe", "folders done");
+        Log("panel-probe", "widget edits " + widgets.EditTest());
         if (dock) {
             dock->ProbeDrag(1, 5);
             Pump(500);

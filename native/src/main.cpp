@@ -570,6 +570,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
+                if (control) control->desktopChanged = [&widgets] {
+                    if (widgets) widgets->Rebuild();
+                };
                 if (replace && control) {
                     // The Windows key and Win+S open this app's Start and search.
                     control->startKey = [menu, apps, finder, openSearch, owner](bool searching) {
@@ -759,6 +762,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 control->startKey = nullptr;
                 control->switchKey = nullptr;
                 control->taskViewKey = nullptr;
+                control->desktopChanged = nullptr;
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
             }

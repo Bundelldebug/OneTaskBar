@@ -1,4 +1,5 @@
 #include "desktop/DesktopWidgets.h"
+#include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
 
 #include <windowsx.h>
@@ -53,35 +54,10 @@ Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, std::initial
 
 }  // namespace
 
-struct DesktopWidgets::Widget {
-    DesktopWidgets* owner = nullptr;
-    HWND window = nullptr;
-    WidgetTile tile;
-    float x = 0, y = 0, width = 0, height = 0;  // DIPs from the monitor's top left
-    int px = 0, py = 0, pw = 0, ph = 0;           // the same in pixels (screen)
-    float tileScale = 1;
-    // The drawing: a 32-bit DIB the layered window takes, a DC render target bound to it.
-    HDC memory = nullptr;
-    HBITMAP bitmap = nullptr;
-    void* bits = nullptr;
-    HGDIOBJ old = nullptr;
-    Com<ID2D1DCRenderTarget> target;
-    Com<ID2D1Bitmap> source;  // the wallpaper behind the widget (half detail), read once
-    int sourceLeft = 0, sourceTop = 0;
-    float tileX = 0, tileY = 0;
-    ~Widget() {
-        if (window) DestroyWindow(window);
-        if (memory) {
-            SelectObject(memory, old);
-            DeleteDC(memory);
-        }
-        if (bitmap) DeleteObject(bitmap);
-    }
-};
-
 DesktopWidgets::DesktopWidgets() {}
 
 DesktopWidgets::~DesktopWidgets() {
+    Forget();
     session.reset();
     widgets.clear();
 }
@@ -106,7 +82,8 @@ int DesktopWidgets::SavePictures(const std::wstring& folder) const {
     return saved;
 }
 
-void DesktopWidgets::Start(bool beside) {
+void DesktopWidgets::Start(bool probing) {
+    beside = probing;
     if (!beside && ClassicRunning()) return;
     // The C# settings: DesktopWidgets on; the widgets of the primary monitor from desktop-widgets.json.
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
@@ -122,6 +99,10 @@ void DesktopWidgets::Start(bool beside) {
     UINT dpiX = 96, dpiY = 96;
     GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
     scale = dpiX / 96.f;
+    // Saved places are DIPs from the work area's corner.
+    origin = POINT{info.rcWork.left, info.rcWork.top};
+    areaWidth = (info.rcWork.right - info.rcWork.left) / scale;
+    areaHeight = (info.rcWork.bottom - info.rcWork.top) / scale;
     wallpaper = Wallpaper::Read(info.rcMonitor);
     scheme = TileScheme::Tinted(wallpaper.average);
     WNDCLASSEXW type{sizeof(type)};
@@ -137,6 +118,7 @@ void DesktopWidgets::Start(bool beside) {
         if (colon == std::wstring::npos || key.size() < colon + 4) continue;
         auto widget = std::make_unique<Widget>();
         widget->owner = this;
+        widget->id = slot["Id"].String();
         widget->tile.family = key.substr(0, colon);
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';
@@ -145,8 +127,10 @@ void DesktopWidgets::Start(bool beside) {
         widget->y = float(slot["Y"].Number());
         widget->width = float(slot["Width"].Number(widget->tile.Width()));
         widget->height = float(slot["Height"].Number(widget->tile.Height()));
-        widget->px = info.rcMonitor.left + int(std::lround(widget->x * scale));
-        widget->py = info.rcMonitor.top + int(std::lround(widget->y * scale));
+        widget->x = std::clamp(widget->x, 0.f, std::max(0.f, areaWidth - widget->width));
+        widget->y = std::clamp(widget->y, 0.f, std::max(0.f, areaHeight - widget->height));
+        widget->px = origin.x + int(std::lround(widget->x * scale));
+        widget->py = origin.y + int(std::lround(widget->y * scale));
         widget->pw = int(std::lround(widget->width * scale));
         widget->ph = int(std::lround(widget->height * scale));
         POINT at{widget->px, widget->py};
@@ -355,7 +339,44 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
     }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_LBUTTONDOWN: {
+        GetCursorPos(&widget->grabbed);
+        widget->startX = widget->x;
+        widget->startY = widget->y;
+        widget->held = true;
+        widget->dragging = false;
+        SetCapture(window);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (!widget->held) return 0;
+        POINT now;
+        GetCursorPos(&now);
+        int dx = now.x - widget->grabbed.x, dy = now.y - widget->grabbed.y;
+        if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) widget->dragging = data::Writable();
+        if (!widget->dragging) return 0;
+        DesktopWidgets* owner = widget->owner;
+        float x = widget->startX + dx / owner->scale, y = widget->startY + dy / owner->scale;
+        owner->Snap(*widget, x, y);
+        if (x != widget->x || y != widget->y) owner->Move(*widget, x, y);
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        if (widget->held && widget->dragging) widget->owner->Drop(*widget);
+        widget->held = widget->dragging = false;
+        return 0;
+    case WM_RBUTTONUP:
+        widget->owner->Menu(*widget);
+        return 0;
     case WM_LBUTTONUP: {
+        bool dragged = widget->dragging, held = widget->held;
+        widget->held = widget->dragging = false;
+        if (GetCapture() == window) ReleaseCapture();
+        if (dragged) {
+            widget->owner->Drop(*widget);
+            return 0;
+        }
+        if (!held) return 0;
         // The tile's own keys (the calendar's month steps); its design units are inside the scaled card.
         float s = widget->owner->scale, tx = widget->tileX, ty = widget->tileY;
         float x = (GET_X_LPARAM(l) / s - tx) / widget->tileScale, y = (GET_Y_LPARAM(l) / s - ty) / widget->tileScale;

@@ -6,7 +6,7 @@ namespace otb {
 
 namespace {
 constexpr UINT kKeyMessage = WM_APP + 91;
-constexpr UINT_PTR kKeepTimer = 1, kTrayTimer = 2;
+constexpr UINT_PTR kKeepTimer = 1, kTrayTimer = 2, kDesktopTimer = 3;
 }  // namespace
 
 AppControl::AppControl(bool replace) : replace(replace) {
@@ -73,6 +73,9 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == kKeepTimer) {
             takeover::Maintain();
+        } else if (w == kDesktopTimer) {
+            KillTimer(window, kDesktopTimer);
+            if (desktopChanged) desktopChanged();
         } else if (w == kTrayTimer) {
             ULONGLONG now = GetTickCount64();
             if (takeover::InUse()) {
@@ -84,6 +87,11 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         return 0;
     case kSettingsMessage:
         if (openSettings) openSettings();
+        return 0;
+    case WM_SETTINGCHANGE:
+    case WM_DISPLAYCHANGE:
+        // Several arrive together: one rebuild a moment after the last.
+        if (message == WM_DISPLAYCHANGE || w == SPI_SETDESKWALLPAPER || w == SPI_SETWORKAREA) SetTimer(window, kDesktopTimer, 800, nullptr);
         return 0;
     case WM_CLOSE:
         PostQuitMessage(0);

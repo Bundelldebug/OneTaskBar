@@ -22,8 +22,12 @@ public:
     ~DesktopWidgets();
     // Not while the C# OneTaskBar.exe runs (it shows its own), unless `beside` (the probe).
     void Start(bool beside = false);
+    // The widgets read their file and the wallpaper again.
+    void Rebuild();
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
+    // --panel-probe on a copy of the data: adds, resizes, drops, arranges and removes, a 1 or 0 per check.
+    std::string EditTest();
     // The search tile opens this (the native search panel).
     std::function<void()> openSearch;
 
@@ -32,12 +36,26 @@ public:
 private:
     void Paint(Widget& widget);
     void Act(int id);
+    // WidgetEditing.cpp: moving, sizes, adding, tidying and removing (only while the C# app is not running).
+    void RebuildSoon();
+    void Forget();
+    void Snap(const Widget& moved, float& x, float& y) const;
+    void Move(Widget& widget, float x, float y);
+    void Drop(Widget& widget);
+    void SavePlaces(const std::vector<Widget*>& changed);
+    void Arrange();
+    void Menu(Widget& widget);
+    void Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span);
+    void Add(const std::wstring& family, const std::wstring& span, float nearX, float nearY);
+    void Remove(const std::wstring& id);
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
 
     std::vector<std::unique_ptr<Widget>> widgets;
     Wallpaper wallpaper;
     TileScheme scheme{};
-    float scale = 1;
+    float scale = 1, areaWidth = 0, areaHeight = 0;
+    POINT origin{};
+    bool beside = false;
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
 };

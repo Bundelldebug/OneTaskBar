@@ -25,6 +25,8 @@ public:
     std::function<void(int command, int value)> switchKey;
     // Win+Tab.
     std::function<void()> taskViewKey;
+    // The wallpaper, display or work area changed.
+    std::function<void()> desktopChanged;
     // The Windows taskbar was shown or hidden again (ShowTray).
     std::function<void(bool shown)> trayShown;
     // `--settings` from another start of the app.
