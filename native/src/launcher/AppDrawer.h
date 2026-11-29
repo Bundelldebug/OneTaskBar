@@ -23,6 +23,9 @@ public:
     void SetSearch(std::function<void(const std::wstring&)> action) { search = std::move(action); }
     // Decodes the icons it will show on a background thread, so the first open does not wait for them.
     void Warm();
+    // The screen opened (the installed apps are read again), and apps-layout.json changed under it.
+    std::function<void()> opened;
+    void AppsChanged();
     // --panel-probe: the first folder opened with its name being edited, then the tile menu of the shown tile `index`
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);

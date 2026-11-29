@@ -61,6 +61,15 @@ bool CombineInFolder(const std::wstring& file, const std::wstring& source, const
 // Move / MoveWithin: `source` before or after `target`, in the folder `folder` (empty: the top level).
 bool MoveTile(const std::wstring& file, const std::wstring& folder, const std::wstring& source, const std::wstring& target, bool after);
 
+// Catalog.ReadCached's file: apps.json, rewritten only when the installed apps differ from it.
+bool SaveCatalog(const std::vector<std::pair<std::wstring, std::wstring>>& nameAndId);
+// StartPinStore.Reconcile for apps-layout.json: apps that are gone leave (emptied folders too), new ones join at the
+// end. Nothing is removed when the list read is less than half of what the screen holds.
+bool ReconcileAppScreen(const std::vector<AppRef>& installed);
+// ApplyAutoFolders / ApplyWindowsFolders: dissolves the folders whose key starts with `prefix`, then, when `enabled`,
+// gathers the loose apps that `groupOf` names the same group (at least `minimum` of them) into one.
+bool ApplyGroups(const std::wstring& prefix, const std::function<std::wstring(const std::wstring& key)>& groupOf, bool enabled, int minimum);
+
 }  // namespace data
 
 }  // namespace otb

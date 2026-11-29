@@ -28,7 +28,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
 - [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
-- [~] All apps: tree, folders, hide. Drag reorder and folder drops (same). Missing: auto folders, Windows folder grouping
+- [~] All apps: tree, folders, hide. Drag reorder and folder drops (same); Windows Start menu and automatic folders; the installed apps are read again at start and when the screen opens (new apps join, removed ones leave)
 - [~] Search: apps, settings, files, web. Missing: Windows Search index, full settings catalog
 - [~] Icons: theme and squircle. Missing: icon editor, custom image picking
 - [ ] Windows key options (native Start / search choice)
@@ -69,7 +69,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `Limit60Hz`, `LightEffects`, `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `GroupAppsByStartMenu`, `AutoFolderApps`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Saved but not acted on yet: `Limit60Hz`, `LightEffects`, `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
   - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

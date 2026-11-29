@@ -38,6 +38,7 @@
 #include "launcher/BudsPopup.h"
 #include "launcher/NoticeBanners.h"
 #include "system/BudsWatcher.h"
+#include "system/CatalogRefresh.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
 #include "desktop/DesktopWidgets.h"
@@ -439,6 +440,46 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --apps-test: reads the installed apps and applies them to a copy of the data (ONETASKBAR_DATA_FOLDER), with both
+    // folder options on and then off again; the counts go to the log.
+    if (arguments.find(L"--apps-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        auto found = catalog::Read();
+        std::set<std::wstring> listed, now;
+        Json before = Json::ReadFile(LegacyDataFolder() + L"\\apps.json");
+        for (const auto& row : before.Items()) listed.insert(row["AppID"].String());
+        std::vector<data::AppRef> installed;
+        std::vector<std::pair<std::wstring, std::wstring>> rows;
+        std::map<std::wstring, std::wstring> kinds, folders;
+        int added = 0, gone = 0, kinded = 0, foldered = 0;
+        for (const auto& app : found) {
+            now.insert(app.appId);
+            if (!listed.count(app.appId)) ++added;
+            installed.push_back({app.appId, app.name, app.appId, L"", L""});
+            rows.emplace_back(app.name, app.appId);
+            kinds[app.appId] = catalog::Kind(app.name, app.appId);
+            folders[app.appId] = app.folder;
+            kinded += !kinds[app.appId].empty();
+            foldered += !app.folder.empty();
+        }
+        for (const auto& id : listed) gone += !now.count(id);
+        Log("apps-test", std::to_string(found.size()) + " read, " + std::to_string(listed.size()) + " in apps.json, " + std::to_string(added) + " new, " +
+                             std::to_string(gone) + " gone, " + std::to_string(kinded) + " with a kind, " + std::to_string(foldered) + " in a Start folder");
+        auto step = [](const char* name, bool wrote) { Log("apps-test", std::string(name) + (wrote ? ": written" : ": unchanged")); };
+        step("catalog", data::SaveCatalog(rows));
+        step("reconcile", data::ReconcileAppScreen(installed));
+        step("reconcile again", data::ReconcileAppScreen(installed));
+        auto windows = [&](const std::wstring& key) { return folders[key]; };
+        auto kind = [&](const std::wstring& key) { return kinds[key]; };
+        step("windows on", data::ApplyGroups(L"folder:windows:", windows, true, 1));
+        step("auto on", data::ApplyGroups(L"folder:auto:", kind, true, 3));
+        step("auto on again", data::ApplyGroups(L"folder:auto:", kind, true, 3));
+        CopyFileW((LegacyDataFolder() + L"\\apps-layout.json").c_str(), (LegacyDataFolder() + L"\\apps-layout.grouped.json").c_str(), FALSE);
+        step("auto off", data::ApplyGroups(L"folder:auto:", kind, false, 3));
+        step("windows off", data::ApplyGroups(L"folder:windows:", windows, false, 1));
+        return 0;
+    }
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
@@ -516,6 +557,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NoticePanel> notice;
             std::unique_ptr<NoticeBanners> banners;
             std::unique_ptr<BudsPopup> budsPopup;
+            std::unique_ptr<CatalogRefresh> installed;
             std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<NowBar> nowBar;
@@ -568,6 +610,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     menu->HideNow();
                     apps->Open();
                 });
+                // The installed apps are read again as the C# app does (new ones join the app screen).
+                if (replace) {
+                    installed.reset(new CatalogRefresh());
+                    CatalogRefresh* list = installed.get();
+                    installed->changed = [apps] { apps->AppsChanged(); };
+                    drawer->opened = [list] { list->Refresh(); };
+                    installed->Refresh();
+                }
                 start->Warm();
                 drawer->Warm();
                 // The start piece closes whichever launcher panel is open; the search button toggles the search.
@@ -859,7 +909,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts](const std::string& key) {
+                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed](const std::string& key) {
+                    if (installed && (key == "GroupAppsByStartMenu" || key == "AutoFolderApps")) installed->ApplySetting(key.c_str());
                     if (key == "DexDesktop" || key == "DesktopStyle") {
                         style::Reload();
                         owner->ApplySettings();

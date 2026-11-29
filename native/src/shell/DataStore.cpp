@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
+#include <set>
 
 #include "core/Log.h"
 
@@ -291,6 +293,153 @@ bool data::MoveTile(const std::wstring& file, const std::wstring& folder, const 
         }
     }
     return changed && Save(file, next);
+}
+
+}  // namespace otb
+
+namespace otb {
+
+namespace {
+
+// Uri.EscapeDataString of the upper-cased group name, as the C# folder keys.
+std::wstring FolderKey(const std::wstring& prefix, std::wstring name) {
+    CharUpperBuffW(name.data(), DWORD(name.size()));
+    std::wstring key = prefix;
+    for (char c : Narrow(name)) {
+        unsigned char byte = static_cast<unsigned char>(c);
+        if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '.' || byte == '_' || byte == '~') {
+            key += wchar_t(byte);
+        } else {
+            wchar_t escaped[4];
+            swprintf(escaped, 4, L"%%%02X", byte);
+            key += escaped;
+        }
+    }
+    return key;
+}
+
+std::wstring Lowered(std::wstring text) {
+    CharLowerBuffW(text.data(), DWORD(text.size()));
+    return text;
+}
+
+}  // namespace
+
+bool data::SaveCatalog(const std::vector<std::pair<std::wstring, std::wstring>>& apps) {
+    if (apps.empty() || !Writable()) return false;
+    Json current;
+    Load(L"apps.json", current);
+    std::set<std::wstring> before, after;
+    for (const auto& row : current.Items()) before.insert(row["AppID"].String() + L"\n" + row["Name"].String());
+    for (const auto& app : apps) after.insert(app.second + L"\n" + app.first);
+    if (before == after) return false;
+    Json rows = Json::Array();
+    for (const auto& app : apps) {
+        Json row = Json::Object();
+        row.Set("Name", Json::Of(app.first));
+        row.Set("AppID", Json::Of(app.second));
+        rows.Push(row);
+    }
+    return Save(L"apps.json", rows);
+}
+
+bool data::ReconcileAppScreen(const std::vector<AppRef>& installed) {
+    if (installed.empty() || !Writable()) return false;
+    Json list;
+    if (!Load(L"apps-layout.json", list)) return false;
+    std::set<std::wstring> known, present;
+    for (const auto& app : installed) known.insert(Lowered(app.key));
+    int leaves = 0;
+    for (const auto& node : list.Items()) leaves += IsFolder(node) ? int(node["Children"].Items().size()) : 1;
+    bool prune = int(known.size()) * 2 >= leaves;
+    if (!prune) Log("data", "app list too short, nothing removed");
+    bool changed = false;
+    auto stays = [&](const Json& node) {
+        std::wstring key = Lowered(node["Key"].String());
+        if (prune && !known.count(key)) {
+            changed = true;
+            return false;
+        }
+        present.insert(key);
+        return true;
+    };
+    Json next = Json::Array();
+    for (const auto& node : list.Items()) {
+        if (IsFolder(node)) {
+            Json children = Json::Array();
+            for (const auto& child : node["Children"].Items())
+                if (stays(child)) children.Push(child);
+            if (children.Items().empty()) continue;
+            Json folder = node;
+            folder.Set("Children", children);
+            next.Push(folder);
+        } else if (stays(node)) {
+            next.Push(node);
+        }
+    }
+    for (const auto& app : installed) {
+        if (!present.insert(Lowered(app.key)).second) continue;
+        Json row = Row(app);
+        row.Set("Children", Json());
+        next.Push(row);
+        changed = true;
+    }
+    return changed && Save(L"apps-layout.json", next);
+}
+
+bool data::ApplyGroups(const std::wstring& prefix, const std::function<std::wstring(const std::wstring&)>& groupOf, bool enabled, int minimum) {
+    if (!Writable()) return false;
+    Json list;
+    if (!Load(L"apps-layout.json", list) || list.Items().empty()) return false;
+    // The old automatic folders give their apps back in place.
+    std::vector<Json> rows;
+    for (const auto& node : list.Items()) {
+        if (IsFolder(node) && node["Key"].String().rfind(prefix, 0) == 0)
+            for (const auto& child : node["Children"].Items()) rows.push_back(child);
+        else
+            rows.push_back(node);
+    }
+    if (enabled) {
+        std::vector<std::wstring> order;
+        std::map<std::wstring, std::pair<std::wstring, std::vector<Json>>> groups;  // by lowered name
+        std::vector<std::wstring> groupOfRow(rows.size());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (IsFolder(rows[i])) continue;
+            std::wstring name = groupOf(rows[i]["Key"].String());
+            if (name.empty()) continue;
+            std::wstring id = Lowered(name);
+            if (!groups.count(id)) {
+                groups[id].first = name;
+                order.push_back(id);
+            }
+            groups[id].second.push_back(rows[i]);
+            groupOfRow[i] = id;
+        }
+        std::vector<Json> next;
+        std::set<std::wstring> placed;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const std::wstring& id = groupOfRow[i];
+            if (id.empty() || int(groups[id].second.size()) < minimum) {
+                next.push_back(rows[i]);
+                continue;
+            }
+            if (!placed.insert(id).second) continue;
+            Json children = Json::Array();
+            for (const auto& child : groups[id].second) children.Push(child);
+            Json folder = Json::Object();
+            folder.Set("Key", Json::Of(FolderKey(prefix, groups[id].first)));
+            folder.Set("Name", Json::Of(FolderName(groups[id].first)));
+            folder.Set("AppID", Json());
+            folder.Set("Target", Json());
+            folder.Set("Executable", Json());
+            folder.Set("Children", children);
+            next.push_back(folder);
+        }
+        rows = std::move(next);
+    }
+    Json result = Json::Array();
+    for (auto& row : rows) result.Push(row);
+    return result.Serialize() != list.Serialize() && Save(L"apps-layout.json", result);
 }
 
 }  // namespace otb

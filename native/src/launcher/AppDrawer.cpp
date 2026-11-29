@@ -97,7 +97,12 @@ void AppDrawer::ResolveNames() {
     }
 }
 
+void AppDrawer::AppsChanged() {
+    if (surface.Visible()) ReloadTiles();
+}
+
 void AppDrawer::Load() {
+    if (opened) opened();
     tiles = LoadAppScreen();
     ResolveNames();
     hidden = data::HiddenApps();
