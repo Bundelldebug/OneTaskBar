@@ -15,7 +15,9 @@ bool Fluid();
 bool ValueNumbers();
 // DockSizing.Zoom (DockScalePercent 60..140) and the band the dock takes (DockSizing.Reserved, DIPs).
 float DockZoom();
-inline float DockReserved() { return 68 * DockZoom(); }
+// The Dex desktop style (DexDesktop with UI 9.5 or later): a 42 DIP bar across the bottom.
+inline bool dexStyle = false;
+inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom(); }
 // Motion.Enabled: the Animations switch.
 bool Animations();
 

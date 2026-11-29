@@ -94,7 +94,8 @@ NowBar::Box NowBar::Fit(bool open) const {
 void NowBar::Refresh() {
     // ShowNowBar / NowBarLargeCover from the C# settings; the bar shows while something plays or is paused.
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    bool enabled = settings["ShowNowBar"].Bool(true);
+    // The Dex bar has no room beside it; the media is in the top bar's chip.
+    bool enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle;
     largeCover = settings["NowBarLargeCover"].Bool(false);
     surface->SetZoom(style::DockZoom());
     if (!probe && session) media = session->Read();

@@ -513,6 +513,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     finder->HideNow();
                     menu->Toggle();
                 });
+                dock->appsAction = [menu, apps, finder] {
+                    if (apps->Visible()) {
+                        apps->Close();
+                        return;
+                    }
+                    menu->HideNow();
+                    finder->HideNow();
+                    apps->Open();
+                };
                 // A dock pin changed from a Start or all-apps menu: the dock reads its pins again.
                 dockPinsChanged = [owner] { owner->ReloadPins(); };
                 dock->SetSearchAction([finder, openSearch] {
@@ -578,7 +587,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
                 AppControl* trayKeeper = replace ? control.get() : nullptr;
                 auto makeTop = [menu, apps, finder, panel, page, centre, days, trayKeeper, replace, &top, &latest] {
-                    if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
+                    if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
                         return;
@@ -729,6 +738,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, makeTop, &widgets, &island, &toasts](const std::string& key) {
+                    if (key == "DexDesktop") {
+                        style::Reload();
+                        owner->ApplySettings();
+                        media->Reload();
+                        makeTop();
+                        return;
+                    }
                     if (key == "TopStatusBar") {
                         makeTop();
                         return;

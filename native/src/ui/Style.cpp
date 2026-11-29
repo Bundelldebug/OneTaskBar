@@ -20,6 +20,7 @@ void style::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // PreferenceData: UIVersion defaults to 85.
     version = int(settings["UIVersion"].Number(85));
+    dexStyle = version >= 95 && settings["DexDesktop"].Bool(false);
     // Motion.Enabled: the app's setting and Windows' own "animation effects".
     BOOL system = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &system, 0);

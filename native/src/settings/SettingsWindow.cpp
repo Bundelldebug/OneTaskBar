@@ -60,6 +60,7 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
           toggle("DynamicIsland", L"다이나믹 아일랜드", L"충전·음량을 화면 위쪽에 표시합니다", false)}},
         {L"화면", "brightness", 0xEF741D,
          {Row{Kind::Version, "UIVersion", L"UI 버전", L"", false, nullptr, nullptr},
+          toggle("DexDesktop", L"Dex 데스크톱", L"화면 아래를 가로지르는 Dex 작업 표시줄과 상단 상태 표시줄을 사용합니다 (UI 9.5 이상)", false),
           toggle("Hover", L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", true),
           toggle("RunningDots", L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", true),
           toggle("Seconds", L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", true),

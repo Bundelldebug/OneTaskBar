@@ -54,7 +54,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Island, top bar, Dex
 - [~] Island: volume, charge. Missing: media, notifications, search, squircle island
 - [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
-- [ ] Dex desktop style (`Dex*.cs`, `PanelMorph` Dex plans, caption keys, snap menu)
+- [~] Dex desktop style: the full-width bar (finder pill, start, app list, apps, desktops, show desktop), 42 DIP appbar, top bar with it, settings switch (probe picture on a data copy; not clicked). Missing: Dex panel sheets and motion, caption keys, snap menu, hover hints, light sheet palette
 
 ## Windows management
 - [x] Alt+Tab switcher (`WindowSwitcher*.cs`): native strip with DWM thumbnails; keys come from the native keyboard hook (probe picture checked; Alt+Tab itself not pressed)

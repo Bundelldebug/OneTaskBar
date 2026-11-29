@@ -47,7 +47,6 @@ constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
 constexpr UINT kInkMessage = WM_APP + 43;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
-constexpr int kSearchSlot = -2, kDesktopsSlot = -3;
 
 // DockStatusItems.Choices: key and glyph.
 const char* ShortcutGlyph(const std::wstring& key) {
@@ -151,9 +150,8 @@ Dock::Dock(bool replace)
     ReadWifi();
     ReadSettings();
     Refresh();
-    start.Show();
     apps.Show();
-    status.Show();
+    ShowSides();
     ScheduleClock();
     SampleInk();
 }
@@ -252,6 +250,13 @@ void Dock::Layout() {
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;
     appFirst = kSearchX + (searchButton ? kSearchWidth : 0) + (desktopsButton ? kSearchWidth : 0);
+    pitch = style::dexStyle ? 41.f : kItem;
+    groupGap = style::dexStyle ? 21.f : kGroupGap;
+    if (style::dexStyle) {
+        LayoutDex(info);
+        return;
+    }
+    if (presence >= 1 && !concealedFull && !concealedTray && apps.Visible()) ShowSides();
     appsWidth = appFirst + kItem * float(items.size()) + kTrailing;
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
     // DockLayout.StatusSize and the columns from the right.
@@ -324,9 +329,14 @@ void Dock::Reserve(int heightPixels) {
 
 bool Dock::SearchContains(POINT screen) const {
     RECT box;
-    if (!searchButton || !GetWindowRect(apps.Handle(), &box)) return false;
+    if (!(searchButton || style::dexStyle) || !GetWindowRect(apps.Handle(), &box)) return false;
     float s = apps.Scale();
     RECT button{box.left + LONG(kSearchX * s), box.top, box.left + LONG((kSearchX + kSearchWidth) * s), box.bottom};
+    if (style::dexStyle) {
+        D2D1_RECT_F pill = DexSlot(kSearchSlot);
+        button.left = box.left + LONG(pill.left * s);
+        button.right = box.left + LONG(pill.right * s);
+    }
     return PtInRect(&button, screen);
 }
 
@@ -336,6 +346,7 @@ bool Dock::StatusContains(POINT screen) const {
 }
 
 bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
+    if (style::dexStyle) return false;
     if (concealedFull || concealedTray || part == DockPart::None || (part == DockPart::Search && !searchButton)) return false;
     Surface& piece = part == DockPart::Start ? start : part == DockPart::Search ? apps : status;
     if (!piece.Visible()) return false;
@@ -421,6 +432,13 @@ void Dock::ReleaseTaken(const void* holder) {
 
 bool Dock::StartContains(POINT screen) const {
     RECT box;
+    if (style::dexStyle) {
+        // The start and app list keys are the bar's own toggles, not presses outside their panels.
+        if (!GetWindowRect(apps.Handle(), &box)) return false;
+        float s = apps.Scale();
+        RECT keys{box.left + LONG(DexSlot(kDexStartSlot).left * s), box.top, box.left + LONG(DexSlot(kDexAppsSlot).right * s), box.bottom};
+        return PtInRect(&keys, screen);
+    }
     return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
 }
 
@@ -440,12 +458,15 @@ void Dock::DrawStart() {
 
 float Dock::ItemX(size_t index) const {
     bool unpinned = index < items.size() && !items[index].pinned;
-    return appFirst + kItem * float(index) + (unpinned ? kGroupGap : 0);
+    return appFirst + pitch * float(index) + (unpinned ? groupGap : 0);
 }
 
 std::wstring Dock::PressKey(int index) const {
     if (index == kSearchSlot) return L"#search";
     if (index == kDesktopsSlot) return L"#desktops";
+    if (index == kDexStartSlot) return L"#start";
+    if (index == kDexAppsSlot) return L"#apps";
+    if (index == kDexShowSlot) return L"#show";
     if (index < 0 || index >= int(items.size())) return {};
     return Lower(items[index].pin.key);
 }
@@ -496,17 +517,19 @@ void Dock::DrawApps() {
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[1];
-        Plate(context, D2D1::RectF(0, 0, appsWidth, kHeight));
+        const bool dex = style::dexStyle;
+        if (dex) DrawDexBar(context);
+        else Plate(context, D2D1::RectF(0, 0, appsWidth, kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
         const DockPress* search = PressOf(kSearchSlot);
         float searchCell = search ? search->cell.scale.value : 1.f;
-        if (searchButton && taken != DockPart::Search)
+        if (!dex && searchButton && taken != DockPart::Search)
             glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
                      D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
                      22 * searchCell * (search ? search->Scale() : 1.f));
-        if (desktopsButton) {
+        if (!dex && desktopsButton) {
             const DockPress* views = PressOf(kDesktopsSlot);
             float cell = views ? views->cell.scale.value : 1.f;
             glyphs::Draw(context, "dock-desktops", Ink(views ? views->cell.opacity.value : 1.f),
@@ -521,20 +544,25 @@ void Dock::DrawApps() {
             for (const auto& entry : order) pinned += entry.second ? 1 : 0;
         }
         if (pinned > 0 && pinned < items.size()) {
-            float divider = appFirst + kItem * float(pinned) + kDividerGap;
+            float divider = appFirst + pitch * float(pinned) + (dex ? 10 : kDividerGap);
             context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(divider, 10, divider + 1, 34), .5f, .5f), brush.Get());
         }
+        // The Dex bar is 2 shorter and its icons are 27.
+        const float iconSize = dex ? 27.f : kIcon;
+        D2D1_MATRIX_3X2_F unshifted;
+        context->GetTransform(&unshifted);
+        if (dex) context->SetTransform(D2D1::Matrix3x2F::Translation(0, -1) * unshifted);
         for (size_t i = 0; i < items.size(); ++i) {
             const auto& item = items[i];
             // While an app is dragged the others slide to their new places and its own is dimmed to 28 %.
             float x = ItemX(i) + SlideOf(item.pin.key);
-            float centre = x + kItem / 2;
+            float centre = x + pitch / 2;
             bool dragged = !dragKey.empty() && item.pin.key == dragKey;
             // The icon grows from its centre under the pointer and bounces on a click (Motion.Dock).
             const DockPress* motion = PressOf(int(i));
             // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
             float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
-            float icon = kIcon * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
+            float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
             D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
             if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -552,6 +580,7 @@ void Dock::DrawApps() {
                 brush->SetColor(Ink());
             }
         }
+        context->SetTransform(unshifted);
     });
 }
 
@@ -740,11 +769,15 @@ void Dock::ScheduleClock() {
 
 int Dock::HitItem(int x) const {
     float dip = float(x) / apps.Scale();
-    if (searchButton && dip >= kSearchX && dip < kSearchX + kSearchWidth) return kSearchSlot;
-    if (desktopsButton && dip >= desktopsX && dip < desktopsX + kSearchWidth) return kDesktopsSlot;
+    if (style::dexStyle) {
+        int slot = HitDex(dip);
+        if (slot != -1) return slot;
+    }
+    if (!style::dexStyle && searchButton && dip >= kSearchX && dip < kSearchX + kSearchWidth) return kSearchSlot;
+    if (!style::dexStyle && desktopsButton && dip >= desktopsX && dip < desktopsX + kSearchWidth) return kDesktopsSlot;
     for (size_t i = 0; i < items.size(); ++i) {
         float left = ItemX(i);
-        if (dip >= left && dip < left + kItem) return int(i);
+        if (dip >= left && dip < left + pitch) return int(i);
     }
     return -1;
 }
@@ -775,9 +808,8 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     } else if (autoHide && away) {
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
     } else {
-        start.Show();
         apps.Show();
-        status.Show();
+        ShowSides();
         if (autoHide) Reveal();
     }
 }
@@ -820,7 +852,7 @@ void Dock::PreviewHover() {
     RECT window;
     GetWindowRect(apps.Handle(), &window);
     float scale = apps.Scale();
-    RECT button{window.left + LONG(ItemX(size_t(hover)) * scale), window.top, window.left + LONG((ItemX(size_t(hover)) + kItem) * scale), window.bottom};
+    RECT button{window.left + LONG(ItemX(size_t(hover)) * scale), window.top, window.left + LONG((ItemX(size_t(hover)) + pitch) * scale), window.bottom};
     const Item& item = items[size_t(hover)];
     previews.Enter(item.pin.key, item.pin.name, item.windows, button);
 }
@@ -927,6 +959,19 @@ void Dock::AppMenu(int index) {
 }
 
 void Dock::Click(int index) {
+    if (index == kDexStartSlot) {
+        if (startAction) startAction();
+        else SendWinKey(0);
+        return;
+    }
+    if (index == kDexAppsSlot) {
+        if (appsAction) appsAction();
+        return;
+    }
+    if (index == kDexShowSlot) {
+        SendWinKey('D');
+        return;
+    }
     if (index == kDesktopsSlot) {
         if (desktopsAction) desktopsAction();
         else SendWinKey(VK_TAB);

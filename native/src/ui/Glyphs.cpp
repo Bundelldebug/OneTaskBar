@@ -273,6 +273,12 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "dex-capture") {
         stroke(SvgPath("M3,8 L3,3 8,3 M16,3 L21,3 21,8 M21,16 L21,21 16,21 M8,21 L3,21 3,16"), 1.8f);
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 8, 16, 16), 2, 2), brush.Get(), 1.8f, Round());
+    } else if (kind == "windows-start") {
+        for (float x : {2.f, 13.f})
+            for (float y : {2.f, 13.f}) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + 9, y + 9), .5f, .5f), brush.Get());
+    } else if (kind == "dex-desktop") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(4, 5, 20, 16), 2, 2), brush.Get(), 1.8f, Round());
+        line(9, 20, 15, 20);
     } else if (kind == "chevron") {
         line(8, 5, 15, 12);
         line(15, 12, 8, 19);

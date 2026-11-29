@@ -61,9 +61,8 @@ void Dock::SetAutoHide(bool value) {
         ApplyPresence();
         Layout();
         if (!concealedFull && !concealedTray) {
-            start.Show();
             apps.Show();
-            status.Show();
+            ShowSides();
         }
         if (shownChanged) shownChanged(true);
     }
@@ -105,9 +104,8 @@ void Dock::Present(bool show) {
         if (edge) ShowWindow(edge, SW_HIDE);
         presence = std::min(presence, 1.f);
         ApplyPresence();
-        start.Show();
         apps.Show();
-        status.Show();
+        ShowSides();
         if (shownChanged) shownChanged(true);
     } else {
         previews.Close();

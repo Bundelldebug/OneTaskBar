@@ -20,6 +20,8 @@ class AudioWatcher;
 
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
 constexpr float kAppPitch = 46, kAppGroupGap = 12;
+// What is under the pointer on the apps window besides the apps (indexes).
+constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexAppsSlot = -5, kDexShowSlot = -6;
 constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
@@ -68,6 +70,8 @@ public:
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The desktops button; without one it sends Win+Tab.
     std::function<void()> desktopsAction;
+    // The Dex bar's app list key.
+    std::function<void()> appsAction;
     void ClosePreviews() { previews.Close(); }
     // Put away while a fullscreen window is in front, or while the Windows taskbar is shown.
     void Conceal(bool fullscreen, bool tray);
@@ -103,6 +107,13 @@ public:
 
 private:
     void Layout();
+    // DockDex.cpp: the Dex bar.
+    void LayoutDex(const MONITORINFO& info);
+    void DrawDexBar(ID2D1DeviceContext* context);
+    int HitDex(float dip) const;
+    D2D1_RECT_F DexSlot(int slot) const;
+    void ShowSides();  // the start and status pieces, which the Dex bar does without
+    float dexLeft = 0, pitch = kAppPitch, groupGap = kAppGroupGap;
     static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
     bool InUse();
     void CheckAutoHide();
