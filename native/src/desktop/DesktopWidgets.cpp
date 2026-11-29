@@ -13,6 +13,7 @@
 #include "core/Log.h"
 #include "shell/Pins.h"
 #include "ui/Draw.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -96,9 +97,16 @@ void DesktopWidgets::Start(bool probing) {
     }
     screens = ReadWidgetScreens();
     if (screens.empty()) return;
+    // WidgetMaterial.Glass / Blur / Tinted.
+    glass = style::Glass95() && settings["WidgetGlass"].Bool(true);
+    int percent = std::clamp(int(settings["WidgetOpacity"].Number(100)), 10, 100);
+    int radius = std::clamp(int(settings["WidgetBlur"].Number(0)), 0, 40);
+    opacity = percent / 100.f;
+    blurRadius = glass ? std::max(26, radius) : radius;
+    bool tinted = glass || percent < 60;
     for (auto& screen : screens) {
         screen.wallpaper = Wallpaper::Read(screen.bounds);
-        screen.scheme = TileScheme::Tinted(screen.wallpaper.average);
+        screen.scheme = tinted ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(style::Dark());
     }
     WNDCLASSEXW type{sizeof(type)};
     type.lpfnWndProc = &DesktopWidgets::Procedure;
@@ -210,8 +218,8 @@ void DesktopWidgets::Paint(Widget& widget) {
 
     // The backdrop: the wallpaper behind the widget at half detail (C# WidgetMaterial.Detail), blurred with radius
     // 26 x scale (in monitor pixels; 13 x scale on the half-size picture), laid back under the card.
-    if (wallpaper.valid) {
-        float blur = 26 * scale * .5f;
+    if (wallpaper.valid && blurRadius > 0) {
+        float blur = blurRadius * scale * .5f;
         if (!widget.source) {
             UINT cw = 0, ch = 0;
             wallpaper.picture->GetSize(&cw, &ch);
@@ -252,7 +260,13 @@ void DesktopWidgets::Paint(Widget& widget) {
 
     // The card: the navy film for the weather, else the wallpaper's tint as a frosted film (WidgetMaterial.Film: lighter
     // and a little more opaque toward the top left).
-    if (scheme.navy || tile.family == L"weather") {
+    bool navy = glass && !style::Fluid() && tile.family == L"weather";
+    if (!glass) {
+        // WidgetMaterial.Surface: the scheme's colour at the chosen opacity, without optics or rim.
+        Com<ID2D1SolidColorBrush> plain;
+        context->CreateSolidColorBrush(D2D1::ColorF(scheme.surface.r, scheme.surface.g, scheme.surface.b, opacity), plain.Put());
+        if (plain) context->FillRectangle(card, plain.Get());
+    } else if (navy) {
         auto film = Gradient(context.Get(), {{0.f, Argb(255, 0x1B, 0x2D, 0x66)}, {1.f, Argb(255, 0x1B, 0x45, 0x8E)}}, D2D1::Point2F(w * .1f, 0), D2D1::Point2F(w * .9f, h));
         if (film) context->FillRectangle(card, film.Get());
     } else {
@@ -265,6 +279,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     // GlassOptics.Draw(strong, dark): a shade at the foot, the light-facing rim (.85), the sheen over the upper part; the
     // soft reflection at (.3, .12).
     D2D1_RECT_F box = D2D1::RectF(.65f, .65f, w - .65f, h - .65f);
+    if (glass) {
     auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(27, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
     if (depth) context->FillRectangle(box, depth.Get());
     float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
@@ -288,6 +303,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     Com<ID2D1SolidColorBrush> edge;
     context->CreateSolidColorBrush(Argb(0x46, 255, 255, 255), edge.Put());
     context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
+    }
 
     // The tile, scaled uniformly into the card inside its 1 px border (a Viewbox).
     float inside = std::min((w - 2) / tile.Width(), (h - 2) / tile.Height());
@@ -298,7 +314,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     context->SetTransform(D2D1::Matrix3x2F::Scale(inside, inside) * D2D1::Matrix3x2F::Translation(tx, ty) * before);
     widget.tileX = tx;
     widget.tileY = ty;
-    TileScheme tileScheme = tile.family == L"weather" ? TileScheme::Navy() : scheme;
+    TileScheme tileScheme = navy ? TileScheme::Navy() : scheme;
     tile.Draw(context.Get(), tileScheme, now);
     context->SetTransform(before);
     context->PopLayer();

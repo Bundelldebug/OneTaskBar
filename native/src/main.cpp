@@ -944,6 +944,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
+                        // The widgets take their material from the version and colour mode.
+                        if (widgets && (key == "UIVersion" || key == "UITheme")) widgets->Rebuild();
                         return;
                     }
                     if (key == "NativeNotifications" || key == "NotificationPopups") {
@@ -965,7 +967,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->ApplySettings();
                         return;
                     }
-                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation") {
+                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation" || key == "WidgetGlass" || key == "WidgetOpacity" || key == "WidgetBlur") {
             widgets.reset();
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };

@@ -62,6 +62,15 @@ TileScheme TileScheme::Tinted(COLORREF average) {
     return scheme;
 }
 
+TileScheme TileScheme::Plain(bool dark) {
+    TileScheme scheme;
+    scheme.ink = dark ? Argb(255, 0xF5, 0xF5, 0xF7) : Argb(255, 0x11, 0x11, 0x14);
+    scheme.muted = dark ? Argb(255, 0xA8, 0xA8, 0xB0) : Argb(255, 0x6B, 0x6B, 0x73);
+    scheme.track = scheme.fill = dark ? Argb(255, 0x3A, 0x3C, 0x42) : Argb(255, 0xE6, 0xE6, 0xEA);
+    scheme.surface = dark ? Argb(255, 0x26, 0x28, 0x2C) : Argb(255, 0xFB, 0xFB, 0xFD);
+    return scheme;
+}
+
 TileScheme TileScheme::Navy() {
     TileScheme scheme;
     scheme.ink = Argb(255, 255, 255, 255);

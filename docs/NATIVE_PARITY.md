@@ -71,7 +71,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
   - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

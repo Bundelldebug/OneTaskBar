@@ -19,6 +19,8 @@ struct TileScheme {
     bool navy = false;
     static TileScheme Tinted(COLORREF average);
     static TileScheme Navy();
+    // TileScheme.Desktop: the plain light or dark card of widgets without the glass.
+    static TileScheme Plain(bool dark);
 };
 
 // One widget's tile (C# InfoTile): drawn at its design size (cells of 88 with 14 between) and scaled into the card by
