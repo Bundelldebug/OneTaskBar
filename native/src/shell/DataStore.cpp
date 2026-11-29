@@ -1,7 +1,6 @@
 #include "shell/DataStore.h"
 
 #include <windows.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -31,17 +30,17 @@ bool IsFolder(const Json& node) { return !node["Children"].Items().empty(); }
 
 }  // namespace
 
+bool data::CSharpRunning() {
+    HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\OneTaskBar.Desktop");
+    if (!mutex) return GetLastError() == ERROR_ACCESS_DENIED;
+    CloseHandle(mutex);
+    return true;
+}
+
 bool data::Writable() {
-    // A test copy of the data (ONETASKBAR_DATA_FOLDER) is never the C# app's.
+    // A copy of the data (tests) may always be changed.
     if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) > 0) return true;
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
-    bool running = false;
-    PROCESSENTRY32W entry{sizeof(entry)};
-    for (BOOL more = Process32FirstW(snapshot, &entry); more && !running; more = Process32NextW(snapshot, &entry))
-        running = _wcsicmp(entry.szExeFile, L"OneTaskBar.exe") == 0;
-    CloseHandle(snapshot);
-    return !running;
+    return !CSharpRunning();
 }
 
 bool data::Load(const std::wstring& name, Json& value) {

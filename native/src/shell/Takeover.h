@@ -1,0 +1,28 @@
+#pragma once
+#include <windows.h>
+
+namespace otb {
+
+// Taking Explorer's taskbar's place (--replace), as the C# TaskbarMask / TaskbarSpace do: the taskbar windows are kept
+// alive but fully transparent and click-through, and set to hide automatically so they give up the work area. The
+// state it had is written to a file first, so it comes back on exit, from the guard process after a crash, or with
+// --restore. The window properties are the C# app's, so either app can undo the other's mask.
+namespace takeover {
+
+// Saves the taskbar's state (unless a saved one is waiting, after a crash) and hides it.
+void Take();
+// Hides it again if Explorer brought it back (after a restart of Explorer or a settings change).
+void Maintain();
+// Back as it was; the saved state is forgotten. Safe without a Take.
+void Restore();
+// Shows the Windows taskbar for a while (the tray icons), or hides it again.
+void Reveal(bool show);
+// True while the pointer or the keyboard is with the shown taskbar, its overflow or one of its menus.
+bool InUse();
+// Starts this program as `--guard <process id>`: it waits for this process to end and restores if state is still saved.
+void StartGuard();
+int Guard(DWORD process);
+
+}  // namespace takeover
+
+}  // namespace otb

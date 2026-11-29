@@ -16,6 +16,8 @@ namespace data {
 
 // The C# app is not running, so its files may be changed.
 bool Writable();
+// The C# desktop app is running (its instance mutex; its administrator helper, also OneTaskBar.exe, does not count).
+bool CSharpRunning();
 // The file in the data folder; false when it exists but is not valid JSON (`value` is then Null). Missing: true, Null.
 bool Load(const std::wstring& name, Json& value);
 // Writes through a temporary file and a replacing move. Refused while the C# app runs.

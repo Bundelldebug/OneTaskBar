@@ -1,0 +1,101 @@
+#include "shell/AppControl.h"
+
+#include "shell/Takeover.h"
+
+namespace otb {
+
+namespace {
+constexpr UINT kKeyMessage = WM_APP + 91;
+constexpr UINT_PTR kKeepTimer = 1, kTrayTimer = 2;
+}  // namespace
+
+AppControl::AppControl(bool replace) : replace(replace) {
+    WNDCLASSW type{};
+    type.lpfnWndProc = &AppControl::Procedure;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = kClass;
+    RegisterClassW(&type);
+    // A hidden top-level window (not message-only), so broadcasts such as TaskbarCreated reach it.
+    window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · Native control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
+    if (!replace || !window) return;
+    taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    takeover::StartGuard();
+    takeover::Take();
+    SetTimer(window, kKeepTimer, 1500, nullptr);
+    keys.reset(new StartKey(window, kKeyMessage));
+}
+
+AppControl::~AppControl() {
+    keys.reset();
+    if (replace) takeover::Restore();
+    if (window) {
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        DestroyWindow(window);
+    }
+}
+
+void AppControl::ShowTray() {
+    if (!replace) return;
+    if (tray) {
+        EndTray();
+        return;
+    }
+    tray = true;
+    trayUsed = GetTickCount64() + 4000;  // time to reach it
+    takeover::Reveal(true);
+    if (trayShown) trayShown(true);
+    SetTimer(window, kTrayTimer, 400, nullptr);
+}
+
+void AppControl::EndTray() {
+    if (!tray) return;
+    tray = false;
+    KillTimer(window, kTrayTimer);
+    takeover::Reveal(false);
+    if (trayShown) trayShown(false);
+}
+
+LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
+    if (taskbarCreated && message == taskbarCreated) {
+        takeover::Maintain();
+        return 0;
+    }
+    switch (message) {
+    case kKeyMessage:
+        if (startKey) startKey(w == 1);
+        return 0;
+    case WM_TIMER:
+        if (w == kKeepTimer) {
+            takeover::Maintain();
+        } else if (w == kTrayTimer) {
+            ULONGLONG now = GetTickCount64();
+            if (takeover::InUse()) {
+                if (now > trayUsed) trayUsed = now;
+            } else if (now > trayUsed + 2500) {
+                EndTray();
+            }
+        }
+        return 0;
+    case WM_CLOSE:
+        PostQuitMessage(0);
+        return 0;
+    case WM_ENDSESSION:
+        if (w && replace) takeover::Restore();
+        return 0;
+    default:
+        return DefWindowProcW(window, message, w, l);
+    }
+}
+
+LRESULT CALLBACK AppControl::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_NCCREATE) {
+        auto* create = reinterpret_cast<CREATESTRUCTW*>(l);
+        auto* self = static_cast<AppControl*>(create->lpCreateParams);
+        self->window = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<AppControl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return self ? self->Message(message, w, l) : DefWindowProcW(window, message, w, l);
+}
+
+}  // namespace otb

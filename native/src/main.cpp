@@ -13,6 +13,8 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/Dock.h"
+#include "shell/AppControl.h"
+#include "shell/Takeover.h"
 #include "PanelProbe.h"
 #include "launcher/AppMenu.h"
 #include "launcher/AppDrawer.h"
@@ -200,9 +202,20 @@ void RunDockProbe(Dock& dock) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     std::wstring arguments = commandLine ? commandLine : L"";
+    // --guard <process>: waits for the replacing app and gives the taskbar back if it ended without doing so;
+    // --restore does that now.
+    if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) return takeover::Guard(DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)));
+    if (arguments.find(L"--restore") != std::wstring::npos) {
+        takeover::Restore();
+        return 0;
+    }
     // The installed copy takes the app's identity first (Windows notifications need it).
     if (arguments.find(L"--stop") == std::wstring::npos && identity::Relaunch(arguments)) return 0;
     if (arguments.find(L"--stop") != std::wstring::npos) {
+        if (HWND control = FindWindowW(AppControl::kClass, nullptr)) {
+            PostMessageW(control, WM_CLOSE, 0, 0);
+            return 0;
+        }
         HWND running = FindWindowW(L"OneTaskBar.Native.Surface", kIslandTitle);
         if (running) PostMessageW(running, WM_CLOSE, 0, 0);
         return 0;
@@ -320,7 +333,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     try {
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
-        auto island = std::make_unique<Island>();
+        // --replace: this app is the taskbar (not beside the running C# app, which already is).
+        bool replace = arguments.find(L"--replace") != std::wstring::npos && !data::CSharpRunning() && !probe && !glassDemo;
+        // The island only when the setting asks for it (the probe tests it either way).
+        std::unique_ptr<Island> island;
+        if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+        std::unique_ptr<AppControl> control;
+        if (!probe && !glassDemo) control = std::make_unique<AppControl>(replace);
+        NoticeBanners::muted = replace;
         Log("app", "started");
         if (probe) {
             RunProbe(*island);
@@ -366,7 +386,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
-                dock.reset(new Dock(arguments.find(L"--replace") != std::wstring::npos));
+                dock.reset(new Dock(replace));
                 start.reset(new StartMenu());
                 Dock* owner = dock.get();
                 StartMenu* menu = start.get();
@@ -454,6 +474,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
+                if (replace && control) {
+                    // The Windows key and Win+S open this app's Start and search.
+                    control->startKey = [menu, apps, finder, openSearch](bool searching) {
+                        if (searching) {
+                            openSearch(L"");
+                        } else if (apps->Visible()) {
+                            apps->Close();
+                        } else {
+                            finder->HideNow();
+                            menu->Toggle();
+                        }
+                    };
+                    AppControl* keeper = control.get();
+                    NowBar* bar = nowBar.get();
+                    dock->SetTrayAction([keeper] { keeper->ShowTray(); });
+                    control->trayShown = [owner, bar](bool shown) {
+                        owner->Conceal(false, shown);
+                        bar->Conceal(shown);
+                    };
+                    Island* top = island.get();
+                    owner->fullscreenChanged = [bar, top](bool full) {
+                        bar->Conceal(full);
+                        if (top) ShowWindow(top->Handle(), full ? SW_HIDE : SW_SHOWNA);
+                    };
+                }
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre] {
                     if (centre->Visible()) {
                         centre->Close();
@@ -487,6 +532,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 code = RunMessageLoop();
             }
             dockPinsChanged = nullptr;
+            if (control) {
+                control->startKey = nullptr;
+                control->trayShown = nullptr;
+            }
             widgets.reset();
             nowBar.reset();
             calendar.reset();
@@ -501,6 +550,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         }
         // Every COM object goes before COM itself: the visible parts first, then caches, then the shared devices.
         island.reset();
+        control.reset();  // gives the taskbar back
         Icons::Clear();
         ClearPhone();
         wc::Compositor::Instance().Release();

@@ -1,7 +1,7 @@
 #include "desktop/DesktopWidgets.h"
+#include "shell/DataStore.h"
 
 #include <windowsx.h>
-#include <tlhelp32.h>
 #include <shellscalingapi.h>
 
 #include <algorithm>
@@ -20,14 +20,7 @@ const wchar_t* kClass = L"OneTaskBar.Native.DesktopWidget";
 constexpr UINT_PTR kTimer = 1;
 
 bool ClassicRunning() {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
-    bool found = false;
-    PROCESSENTRY32W entry{sizeof(entry)};
-    for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry))
-        found = _wcsicmp(entry.szExeFile, L"OneTaskBar.exe") == 0;
-    CloseHandle(snapshot);
-    return found;
+    return data::CSharpRunning();
 }
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }

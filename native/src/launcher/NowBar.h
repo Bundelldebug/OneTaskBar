@@ -26,6 +26,11 @@ public:
     std::function<void()> openSound;
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
+    // Away while something covers the whole screen or the Windows taskbar is shown.
+    void Conceal(bool away) {
+        concealed = away;
+        Refresh();
+    }
 
 private:
     enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold };
@@ -53,6 +58,7 @@ private:
     bool toneKnown = false;
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
+    bool concealed = false;
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
     Box current, from, target, host;
     double springTime = 0;

@@ -94,7 +94,7 @@ void NowBar::Refresh() {
     bool enabled = settings["ShowNowBar"].Bool(true);
     largeCover = settings["NowBarLargeCover"].Bool(false);
     if (!probe && session) media = session->Read();
-    bool wanted = enabled && media.active;
+    bool wanted = enabled && media.active && !concealed;
     if (!wanted) {
         if (shown) {
             FrameClock::Instance().Stop(this);

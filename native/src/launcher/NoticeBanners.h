@@ -21,6 +21,8 @@ namespace otb {
 // so these stay quiet then.
 class NoticeBanners {
 public:
+    // No popups of its own: Windows shows its toasts and this app does not mask them yet.
+    static inline bool muted = false;
     NoticeBanners();
     ~NoticeBanners();
     // A new snapshot from the feed.

@@ -1,7 +1,7 @@
 #include "launcher/NoticeBanners.h"
+#include "shell/DataStore.h"
 
 #include <windowsx.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 
@@ -57,14 +57,7 @@ bool AppAllows(const std::wstring& appId) {
 
 // The C# One TaskBar shows its own popups while it runs.
 bool ClassicRunning() {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
-    bool found = false;
-    PROCESSENTRY32W entry{sizeof(entry)};
-    for (BOOL more = Process32FirstW(snapshot, &entry); more && !found; more = Process32NextW(snapshot, &entry))
-        found = _wcsicmp(entry.szExeFile, L"OneTaskBar.exe") == 0;
-    CloseHandle(snapshot);
-    return found;
+    return data::CSharpRunning();
 }
 
 MONITORINFO Primary() {
@@ -111,6 +104,7 @@ void NoticeBanners::Purge() {
 
 void NoticeBanners::Observe(const NotificationFeed::State& state) {
     Purge();
+    if (muted) return;
     if (state.access != NotificationFeed::Access::Allowed) return;
     std::set<std::wstring> current;
     for (const auto& item : state.items) current.insert(Key(item));

@@ -594,7 +594,30 @@ int Dock::HitStatus(int x) const {
     return kClock;
 }
 
+void Dock::Conceal(bool fullscreen, bool tray) {
+    bool was = concealedFull || concealedTray;
+    concealedFull = fullscreen;
+    concealedTray = tray;
+    bool now = concealedFull || concealedTray;
+    if (was == now) return;
+    if (now) {
+        previews.Close();
+        HideTip();
+        start.Hide();
+        apps.Hide();
+        status.Hide();
+    } else {
+        start.Show();
+        apps.Show();
+        status.Show();
+    }
+}
+
 void Dock::ClickStatus(int part) {
+    if (part == kTray && trayAction) {
+        trayAction();
+        return;
+    }
     if ((part == kQuick || part == kPower) && quickAction) {
         quickAction();
         return;
@@ -887,6 +910,10 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case kAppbarMessage:
         if (w == ABN_POSCHANGED) Layout();
+        if (w == ABN_FULLSCREENAPP) {
+            Conceal(l != 0, concealedTray);
+            if (fullscreenChanged) fullscreenChanged(l != 0);
+        }
         return true;
     case WM_DISPLAYCHANGE:
         Layout();

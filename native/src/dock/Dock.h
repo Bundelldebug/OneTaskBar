@@ -56,6 +56,12 @@ public:
     void SetQuickAction(std::function<void()> action) { quickAction = std::move(action); }
     // The clock opens the notification centre (DockStatusItems "clock" -> ToggleNotifications).
     void SetNoticeAction(std::function<void()> action) { noticeAction = std::move(action); }
+    // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
+    void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
+    // Put away while a fullscreen window is in front, or while the Windows taskbar is shown.
+    void Conceal(bool fullscreen, bool tray);
+    // Replace mode: the shell reports a fullscreen window coming or going.
+    std::function<void(bool fullscreen)> fullscreenChanged;
     // The badge on the clock: 0 hides it.
     void SetNoticeCount(int count);
     // DockLayout.StartX and .Y in DIPs of the primary monitor: the start piece's left and the pills' top (the Now Bar
@@ -138,7 +144,8 @@ private:
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;
-    std::function<void()> quickAction, noticeAction;
+    std::function<void()> quickAction, noticeAction, trayAction;
+    bool concealedFull = false, concealedTray = false;
     int noticeCount = 0;
     // RuntimeDockOrder: running apps that are not pinned keep the slot they got when they first appeared, in order of
     // their process start, so starting another app never moves them.

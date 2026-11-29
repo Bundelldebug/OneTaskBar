@@ -1,0 +1,41 @@
+#pragma once
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+
+#include "shell/StartKey.h"
+
+namespace otb {
+
+// The app's hidden top-level window: `--stop` closes it, a sign-out or shutdown reaches it, and with `replace` it
+// keeps Explorer's taskbar away (shell/Takeover) and listens for the Windows key (shell/StartKey).
+class AppControl {
+public:
+    static constexpr wchar_t kClass[] = L"OneTaskBar.Native.Control";
+    // `replace` takes Explorer's taskbar until this object goes.
+    explicit AppControl(bool replace);
+    ~AppControl();
+    AppControl(const AppControl&) = delete;
+    AppControl& operator=(const AppControl&) = delete;
+
+    // Windows key alone (false) or Win+S (true).
+    std::function<void(bool search)> startKey;
+    // The Windows taskbar was shown or hidden again (ShowTray).
+    std::function<void(bool shown)> trayShown;
+    // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
+    void ShowTray();
+
+private:
+    static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
+    LRESULT Message(UINT message, WPARAM w, LPARAM l);
+    void EndTray();
+
+    HWND window = nullptr;
+    bool replace = false, tray = false;
+    ULONGLONG trayUsed = 0;
+    UINT taskbarCreated = 0;
+    std::unique_ptr<StartKey> keys;
+};
+
+}  // namespace otb

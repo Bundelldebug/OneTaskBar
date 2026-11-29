@@ -1,0 +1,183 @@
+#include "shell/Takeover.h"
+
+#include <shellapi.h>
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "core/Log.h"
+
+namespace otb {
+
+namespace {
+
+// The C# TaskbarMask's window properties.
+constexpr wchar_t kState[] = L"OneTaskBar.TaskbarMask.v1", kColor[] = L"OneTaskBar.TaskbarMaskColor.v1";
+constexpr LONG_PTR kMarker = 1 << 16, kWasLayered = 1 << 17, kWasTransparent = 1 << 18;
+
+std::wstring StateFile() { return DataFolder() + L"\\taskbar-state.txt"; }
+
+std::vector<HWND> Taskbars() {
+    std::vector<HWND> found;
+    if (HWND main = FindWindowW(L"Shell_TrayWnd", nullptr)) found.push_back(main);
+    for (HWND next = nullptr; (next = FindWindowExW(nullptr, next, L"Shell_SecondaryTrayWnd", nullptr)) != nullptr;) found.push_back(next);
+    return found;
+}
+
+bool Masked(HWND window) {
+    COLORREF color;
+    BYTE alpha = 255;
+    DWORD flags = 0;
+    return (reinterpret_cast<LONG_PTR>(GetPropW(window, kState)) & kMarker) && (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_LAYERED) &&
+           GetLayeredWindowAttributes(window, &color, &alpha, &flags) && alpha == 0 && (flags & LWA_ALPHA);
+}
+
+void Unmask(HWND window) {
+    LONG_PTR saved = reinterpret_cast<LONG_PTR>(GetPropW(window, kState));
+    if (!(saved & kMarker)) return;
+    LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE) & ~LONG_PTR(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    if (saved & kWasLayered) style |= WS_EX_LAYERED;
+    if (saved & kWasTransparent) style |= WS_EX_TRANSPARENT;
+    SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+    if (saved & kWasLayered)
+        SetLayeredWindowAttributes(window, COLORREF(reinterpret_cast<LONG_PTR>(GetPropW(window, kColor))), BYTE(saved & 255), DWORD((saved >> 8) & 3));
+    RemovePropW(window, kState);
+    RemovePropW(window, kColor);
+}
+
+void Mask(HWND window) {
+    if (Masked(window)) return;
+    LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (!GetPropW(window, kState)) {
+        COLORREF color = 0;
+        BYTE alpha = 255;
+        DWORD flags = LWA_ALPHA;
+        if ((style & WS_EX_LAYERED) && !GetLayeredWindowAttributes(window, &color, &alpha, &flags)) return;
+        LONG_PTR saved = kMarker | ((style & WS_EX_LAYERED) ? kWasLayered : 0) | ((style & WS_EX_TRANSPARENT) ? kWasTransparent : 0) |
+                         (LONG_PTR(flags) << 8) | alpha;
+        if (!SetPropW(window, kColor, reinterpret_cast<HANDLE>(LONG_PTR(color))) || !SetPropW(window, kState, reinterpret_cast<HANDLE>(saved))) return;
+    }
+    SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    if (!SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA)) Unmask(window);
+}
+
+UINT BarState() {
+    APPBARDATA data{sizeof(data)};
+    return UINT(SHAppBarMessage(ABM_GETSTATE, &data));
+}
+
+void SetBarState(UINT state) {
+    APPBARDATA data{sizeof(data)};
+    data.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    data.lParam = LPARAM(state);
+    if (data.hWnd) SHAppBarMessage(ABM_SETSTATE, &data);
+}
+
+// The saved state, or -1.
+int Saved() {
+    HANDLE file = CreateFileW(StateFile().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return -1;
+    char text[16]{};
+    DWORD read = 0;
+    ReadFile(file, text, sizeof(text) - 1, &read, nullptr);
+    CloseHandle(file);
+    return read && text[0] >= '0' && text[0] <= '9' ? text[0] - '0' : -1;
+}
+
+bool Save(UINT state) {
+    HANDLE file = CreateFileW(StateFile().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    char text = char('0' + (state & 3));
+    DWORD written = 0;
+    bool done = WriteFile(file, &text, 1, &written, nullptr) && written == 1;
+    CloseHandle(file);
+    return done;
+}
+
+bool revealed = false;
+
+}  // namespace
+
+void takeover::Take() {
+    // Without a record of how it was, the taskbar is left alone.
+    if (Saved() < 0 && !Save(BarState())) return;
+    revealed = false;
+    Maintain();
+    Log("takeover", "taken, was " + std::to_string(Saved()));
+}
+
+void takeover::Maintain() {
+    if (revealed || Saved() < 0) return;
+    if (!(BarState() & ABS_AUTOHIDE)) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
+    for (HWND window : Taskbars()) Mask(window);
+}
+
+void takeover::Restore() {
+    int saved = Saved();
+    for (HWND window : Taskbars()) Unmask(window);
+    if (saved >= 0) {
+        SetBarState(UINT(saved));
+        DeleteFileW(StateFile().c_str());
+        Log("takeover", "restored to " + std::to_string(saved));
+    }
+    revealed = false;
+}
+
+void takeover::Reveal(bool show) {
+    if (Saved() < 0) return;
+    revealed = show;
+    if (!show) {
+        Maintain();
+        return;
+    }
+    for (HWND window : Taskbars()) Unmask(window);
+    SetBarState(UINT(Saved()) & ~UINT(ABS_AUTOHIDE));
+}
+
+bool takeover::InUse() {
+    auto belongs = [](HWND window) {
+        for (HWND at = window; at; at = GetParent(at)) {
+            wchar_t name[96] = L"";
+            GetClassNameW(at, name, 96);
+            for (const wchar_t* mine : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow",
+                                        L"#32768", L"Xaml_WindowedPopupClass"})
+                if (wcscmp(name, mine) == 0) return true;
+        }
+        return false;
+    };
+    POINT at;
+    GetCursorPos(&at);
+    HWND under = WindowFromPoint(at);
+    return belongs(under) || belongs(GetForegroundWindow());
+}
+
+void takeover::StartGuard() {
+    wchar_t self[MAX_PATH] = L"";
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring command = L"\"" + std::wstring(self) + L"\" --guard " + std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW start{sizeof(start)};
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+}
+
+int takeover::Guard(DWORD process) {
+    HANDLE watched = OpenProcess(SYNCHRONIZE, FALSE, process);
+    if (watched) {
+        WaitForSingleObject(watched, INFINITE);
+        CloseHandle(watched);
+    }
+    // A clean exit has restored already; a newly started copy has taken over again and keeps it.
+    HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\OneTaskBar.Native");
+    if (running) {
+        CloseHandle(running);
+        return 0;
+    }
+    Restore();
+    return 0;
+}
+
+}  // namespace otb
