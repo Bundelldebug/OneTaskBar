@@ -1,4 +1,7 @@
 #include "island/Island.h"
+#include "shell/Icons.h"
+#include "ui/Glyphs.h"
+#include "ui/Draw.h"
 
 #include <windowsx.h>
 
@@ -16,6 +19,7 @@ namespace {
 // DIPs. The host is as large as the open card; only the shape takes the pointer.
 constexpr float kHostWidth = 360, kHostHeight = 244, kTopInset = 2, kHeight = 22;
 constexpr float kIdleWidth = 44, kMediaWidth = 164, kWideWidth = 208, kCardWidth = 360, kCardHeight = 204;
+constexpr float kNoticeHeight = 156;
 constexpr UINT_PTR kExpiry = 1;
 constexpr UINT kCollapseMessage = WM_APP + 51;
 Island* hooked = nullptr;
@@ -99,8 +103,8 @@ void Island::PlaceHost() {
 }
 
 D2D1_RECT_F Island::TargetShape(Kind kind) const {
-    float width = kind == Kind::Idle ? kIdleWidth : kind == Kind::Media ? kMediaWidth : kind == Kind::Card ? kCardWidth : kWideWidth;
-    float height = kind == Kind::Card ? kCardHeight : kHeight;
+    float width = kind == Kind::Idle ? kIdleWidth : kind == Kind::Media ? kMediaWidth : kind == Kind::Card || kind == Kind::Notice ? kCardWidth : kWideWidth;
+    float height = kind == Kind::Card ? kCardHeight : kind == Kind::Notice ? kNoticeHeight : kHeight;
     float left = (kHostWidth - width) / 2;
     return D2D1::RectF(left, kTopInset, left + width, kTopInset + height);
 }
@@ -147,6 +151,19 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_TIMER:
         if (w == kExpiry) {
             KillTimer(surface.Handle(), kExpiry);
+            if (content.kind == Kind::Notice) {
+                // The pointer on the card keeps it.
+                POINT at;
+                RECT window;
+                GetCursorPos(&at);
+                GetWindowRect(surface.Handle(), &window);
+                float scale = surface.Scale();
+                if (Inside(to, (at.x - window.left) / scale, (at.y - window.top) / scale)) {
+                    SetTimer(surface.Handle(), kExpiry, 2000, nullptr);
+                    return true;
+                }
+                Present(Resting(), 0);
+            }
             if (content.kind == Kind::Volume || content.kind == Kind::Charge) Present(Resting(), 0);
         }
         return true;
@@ -208,7 +225,27 @@ LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
+bool Island::ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open) {
+    if (content.kind == Kind::Card || !IsWindowVisible(surface.Handle())) return false;
+    notice = item;
+    openNotice = std::move(open);
+    bool shown = content.kind == Kind::Notice;
+    Present(Content{Kind::Notice, 0, false}, 7000);
+    if (shown) Render();
+    return true;
+}
+
 void Island::Press(float x, float y) {
+    if (content.kind == Kind::Notice) {
+        // The chevron at the top right folds it; anywhere else opens the sender.
+        bool fold = x >= to.right - 40 && y < to.top + 28;
+        auto open = openNotice;
+        NotificationFeed::Item item = notice;
+        KillTimer(surface.Handle(), kExpiry);
+        Present(Resting(), 0);
+        if (!fold && open) open(item);
+        return;
+    }
     if (content.kind == Kind::Media) {
         SetExpanded(true);
         return;
@@ -271,6 +308,7 @@ ID2D1Bitmap* Island::Cover(ID2D1DeviceContext* context) {
 void Island::Render() {
     surface.Draw([this](ID2D1DeviceContext* context) {
         bool card = content.kind == Kind::Card;
+        card = card || content.kind == Kind::Notice;
         float radius = card ? 34 : (current.bottom - current.top) / 2;
         auto shape = Squircle(current, std::min(radius, (current.bottom - current.top) / 2));
         if (!shape) return;
@@ -285,7 +323,8 @@ void Island::Render() {
         // The content waits until the shape is most of the way there, then fades in (120 ms delay, 200 ms fade).
         float alpha = float(std::clamp((contentAge - 0.12) / 0.2, 0.0, 1.0));
         if (alpha <= 0) return;
-        if (card) DrawCard(context, alpha);
+        if (content.kind == Kind::Notice) DrawNotice(context, alpha);
+        else if (card) DrawCard(context, alpha);
         else DrawPill(context, alpha);
     });
 }
@@ -313,6 +352,36 @@ void Island::DrawPill(ID2D1DeviceContext* context, float alpha) {
     std::wstring value = content.value < 0 ? L"" : std::to_wstring(content.muted ? 0 : content.value) + L"%";
     Text::Draw(context, value, Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing),
                D2D1::RectF(current.right - 60, top, current.right - 10, current.bottom), brush.Get());
+}
+
+void Island::DrawNotice(ID2D1DeviceContext* context, float alpha) {
+    // IslandNotificationView: a 28 row with the fold chevron, then (16 in, 12 up and down) the app's logo (36) beside
+    // the app (11), the title (14 semibold) and up to two lines of text (12).
+    const auto& card = current;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Color(0xFFFFFF, alpha), brush.Put());
+    D2D1_POINT_2F chevron = D2D1::Point2F(card.right - 26, card.top + 14);
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    context->SetTransform(D2D1::Matrix3x2F::Rotation(-90, chevron) * before);
+    glyphs::Draw(context, "chevron", Color(0xFFFFFF, alpha), chevron, 14);
+    context->SetTransform(before);
+    float left = card.left + 16, middle = card.top + 28 + (card.bottom - card.top - 28) / 2;
+    ID2D1Bitmap* logo = nullptr;
+    Com<ID2D1Bitmap> made;
+    if (notice.logo) {
+        context->CreateBitmapFromWicBitmap(notice.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
+        logo = made.Get();
+    } else if (!notice.appId.empty()) {
+        logo = Icons::Get(context, L"shell:AppsFolder\\" + notice.appId, int(36 * surface.Scale() + .5f));
+    }
+    if (logo) context->DrawBitmap(logo, D2D1::RectF(left, middle - 16, left + 36, middle + 20), alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    float x = left + 48, right = card.right - 16, top = middle - 38;
+    brush->SetColor(Color(0xFFFFFF, alpha * .8f));
+    Text::Draw(context, notice.app, Text::Format(11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading), D2D1::RectF(x, top, right, top + 16), brush.Get());
+    brush->SetColor(Color(0xFFFFFF, alpha));
+    Text::Draw(context, notice.title, Text::Format(14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading), D2D1::RectF(x, top + 19, right, top + 39), brush.Get());
+    draw::Label(context, notice.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x, top + 42, right, top + 78), Color(0xFFFFFF, alpha * .9f), true, true);
 }
 
 void Island::DrawCard(ID2D1DeviceContext* context, float alpha) {

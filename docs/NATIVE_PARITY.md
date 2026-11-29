@@ -52,7 +52,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
 ## Island, top bar, Dex
-- [~] Island: volume, charge. Missing: media, notifications, search, squircle island
+- [~] Island: volume, charge, media, notifications. Missing: search, squircle option details
 - [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
 - [~] Dex desktop style: the full-width bar (finder pill, start, app list, apps, desktops, show desktop), 42 DIP appbar, top bar with it, settings switch (probe picture on a data copy; not clicked). Missing: Dex panel sheets and motion, caption keys, snap menu, hover hints, light sheet palette
 

@@ -560,6 +560,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (!item.appId.empty()) LaunchApp(item.appId, L"");
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
+                popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };
                 notice->snapshot = [popups, &reading, &toasts, &top, &latest](const NotificationFeed::State& state) {
                     latest = state.items;
                     if (top) top->SetNotices(latest);

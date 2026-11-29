@@ -1,9 +1,11 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
+#include "system/NotificationFeed.h"
 #include "ui/Spring.h"
 
 namespace otb {
@@ -24,6 +26,9 @@ public:
 
     void ShowVolume(int volume, bool muted);
     void ShowCharge(int percent);
+    // A new Windows notification in place of its popup (IslandNotificationView) for 7 s; the pointer holds it, a press
+    // runs `open`, the chevron folds it. False while the island cannot take it (hidden or its card open).
+    bool ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open);
     void SetExpanded(bool expanded);
     D2D1_RECT_F Shape() const { return current; }
     HWND Handle() const { return surface.Handle(); }
@@ -32,7 +37,7 @@ public:
     const MediaSession::State& Media() const { return media; }
 
 private:
-    enum class Kind { Idle, Media, Volume, Charge, Card };
+    enum class Kind { Idle, Media, Volume, Charge, Card, Notice };
     struct Content {
         Kind kind = Kind::Idle;
         int value = 0;
@@ -49,6 +54,9 @@ private:
     void Render();
     void DrawPill(ID2D1DeviceContext* context, float alpha);
     void DrawCard(ID2D1DeviceContext* context, float alpha);
+    void DrawNotice(ID2D1DeviceContext* context, float alpha);
+    NotificationFeed::Item notice;
+    std::function<void(const NotificationFeed::Item&)> openNotice;
     void Press(float x, float y);
     ID2D1Bitmap* Cover(ID2D1DeviceContext* context);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);

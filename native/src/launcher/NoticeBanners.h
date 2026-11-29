@@ -29,6 +29,8 @@ public:
     // A new snapshot from the feed.
     void Observe(const NotificationFeed::State& state);
     std::function<void(const NotificationFeed::Item&)> open;
+    // The Dynamic Island takes a popup in place of the banner when this returns true.
+    std::function<bool(const NotificationFeed::Item&)> island;
     // The Fluid UI: the dock piece below the popups (screen pixels); a popup grows out of it and folds back into it.
     std::function<bool(RECT&)> bar;
     // --panel-probe: shows `item` as a new popup without the freshness, app and C# checks.
