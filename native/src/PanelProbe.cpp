@@ -169,6 +169,9 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     start.Open();
     Pump(700);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
+    start.ProbeRecent();
+    Pump(300);
+    SaveScreen(folder + L"\\native-panel-start-recent.png");
     start.HideNow();
     drawer.Open();
     Pump(700);

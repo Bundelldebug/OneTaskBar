@@ -28,6 +28,10 @@ public:
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);
     void ProbeMenu(int index) { Context(kTiles + index); }
+    // --panel-probe: the "더 보기" page of recent items.
+    void ProbeRecent() {
+        ShowRecent(true);
+    }
 
 private:
     enum Hot : int {
@@ -69,6 +73,11 @@ private:
     void DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button);
     void DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane);
     void PowerMenu();
+    // ShowRecentPage: up to 24 recent items in place of the pins; "‹ 뒤로" or Escape returns.
+    void ShowRecent(bool value);
+    void DrawRecentPage(ID2D1DeviceContext* context, float top, float right);
+    bool moreRecent = false;
+    int recentRow = 0, recentRows = 0;  // the first row shown on that page, and how many fit
     const std::vector<StartTile>& Current() const;
     const std::wstring& NameOf(const StartTile& tile) const;
 

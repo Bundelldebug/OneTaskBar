@@ -124,6 +124,7 @@ void StartMenu::Load() {
     };
     resolve(tiles);
     recent = ReadRecentItems(24);
+    moreRecent = false;
     phone = ReadPhone();
     phoneImage = {};
     searchField.Reset(surface.Handle());
@@ -219,8 +220,11 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
     Spot(kSearch, field);
 
     float y = kTop + kSearchHeight + kSearchGap;
-    const auto& list = Current();
-    if (openFolder.empty()) {
+    const std::vector<StartTile> none;
+    const auto& list = moreRecent ? none : Current();
+    if (moreRecent) {
+        DrawRecentPage(context, y, right);
+    } else if (openFolder.empty()) {
         // "고정됨" with the "모든 앱  ›" pill (Paint.Action: 11 pt, 12 DIP sides, 31 high, the card face).
         Label(context, L"고정됨", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading),
               material::Text(), false);
@@ -241,7 +245,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         Spot(kFolderName, nameBox);
         y += 40;
     }
-    y += kGridGap;
+    if (!moreRecent) y += kGridGap;
     float cell = (right - kLeft) / kColumns;
     int first = page * kPerPage;
     for (int i = first; i < int(list.size()) && i < first + kPerPage; ++i) {
@@ -250,7 +254,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         D2D1_RECT_F button = D2D1::RectF(x + 1, top + 1, x + cell - 1, top + kTileHeight - 1);
         Press(context, kTiles + i, button, [&] { DrawTile(context, list[i], button); });
     }
-    if (list.empty())
+    if (list.empty() && !moreRecent)
         Label(context, L"앱을 우클릭해 시작 화면에 고정해 보세요.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(kLeft, y, right, y + 40), material::Muted(), true, true);
     int shown = std::min<int>(kPerPage, int(list.size()) - first);
@@ -261,7 +265,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
               D2D1::RectF(kLeft, y, right, y + kPagination), material::Muted(), false);
         y += kPagination;
     }
-    if (openFolder.empty()) {
+    if (openFolder.empty() && !moreRecent) {
         y += kRecentHeadingTop;
         Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading),
               material::Text(), false);
@@ -326,6 +330,38 @@ void StartMenu::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     }
     Label(context, NameOf(tile), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
           D2D1::RectF(button.left + 4, icon.bottom + 7, button.right - 4, icon.bottom + 37), material::Text(), true, true);
+}
+
+void StartMenu::ShowRecent(bool value) {
+    moreRecent = value;
+    recentRow = 0;
+    ResetPresses();
+    Render();
+}
+
+void StartMenu::DrawRecentPage(ID2D1DeviceContext* context, float top, float right) {
+    float y = top + kRecentHeadingTop;
+    Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading), material::Text(), false);
+    std::wstring back = L"‹  뒤로";
+    float pill = TextWidth(back, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+    D2D1_RECT_F action = D2D1::RectF(right - 8 - pill, y + 1.5f, right - 8, y + 32.5f);
+    Press(context, kRecentMore, action, [&] {
+        material::Card(context, action, 15.5f);
+        Label(context, back, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(), false);
+    });
+    y += kHeading + kRecentHeadingGap;
+    // Whole rows down to the footer; the wheel moves by a row.
+    float bottom = height - kBottomMargin - kFooterHeight - kFooterGap;
+    recentRows = std::max(1, int((bottom - y) / kRecentRow));
+    float half = (right - kLeft) / 2;
+    for (int i = recentRow * 2; i < int(recent.size()) && i < (recentRow + recentRows) * 2; ++i) {
+        float x = kLeft + (i % 2) * half, itemTop = y + (i / 2 - recentRow) * kRecentRow;
+        D2D1_RECT_F button = D2D1::RectF(x + 1, itemTop + 1, x + half - 1, itemTop + 57);
+        Press(context, kRecent + i, button, [&] { DrawRecent(context, recent[i], button); });
+    }
+    if (recent.empty())
+        Label(context, L"Windows에서 기록한 최근 항목이 여기에 표시됩니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(kLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
 }
 
 void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button) {
@@ -470,11 +506,15 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
 
 bool StartMenu::Enabled(int id) const {
     if (id >= kPhoneShortcut && id < kPhoneShortcut + 4) return phone.actions.count(kPhoneRoutes[id - kPhoneShortcut]) > 0;
-    if (id == kRecentMore) return recent.size() > size_t(kRecentShown);
+    if (id == kRecentMore) return moreRecent || recent.size() > size_t(kRecentShown);
     return true;
 }
 
 bool StartMenu::Back() {
+    if (moreRecent) {
+        ShowRecent(false);
+        return true;
+    }
     if (openFolder.empty()) return false;
     CommitName();
     OpenFolder(L"");
@@ -482,6 +522,14 @@ bool StartMenu::Back() {
 }
 
 void StartMenu::Wheel(int delta) {
+    if (moreRecent) {
+        int rows = int(recent.size() + 1) / 2;
+        int first = std::clamp(recentRow + (delta < 0 ? 1 : -1), 0, std::max(0, rows - recentRows));
+        if (first == recentRow) return;
+        recentRow = first;
+        Render();
+        return;
+    }
     // Pages of pins, like the C# pager arrows.
     int pages = int(Current().size() + kPerPage - 1) / kPerPage;
     int next = std::clamp(page + (delta < 0 ? 1 : -1), 0, std::max(0, pages - 1));
@@ -529,6 +577,11 @@ void StartMenu::PowerMenu() {
 }
 
 void StartMenu::Pressed(int id) {
+    if (id == kRecentMore) {
+        CommitName();
+        ShowRecent(!moreRecent);
+        return;
+    }
     if (id == kFolderName) {
         EditName();
         return;
