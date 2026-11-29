@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "system/AppVolumes.h"
 #include "system/AudioOutputs.h"
 #include "system/BluetoothDevices.h"
 #include "system/MediaSession.h"
@@ -31,10 +32,12 @@ public:
     void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
+    // The sound page's per-app volume list; back returns to the outputs.
+    void ShowApps(bool on);
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800 };
-    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
+    enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice, AppHint, App };
     struct Line {
         Row kind;
         std::wstring text;
@@ -101,6 +104,11 @@ private:
     MediaSession::State media;
     int volume = 0;
     bool muted = false;
+    bool appsPage = false;
+    std::vector<AppVolume> appVolumes;
+    std::vector<D2D1_RECT_F> appRects;  // each app's slider
+    int draggedApp = -1;
+    void AppVolumeAt(float x);
     D2D1_RECT_F volumeRect{};
     Com<ID2D1Bitmap> coverBitmap;
     Com<IWICBitmapSource> coverSource;

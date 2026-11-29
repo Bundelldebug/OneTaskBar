@@ -8,6 +8,7 @@
 
 #include "core/Log.h"
 #include "search/SearchData.h"
+#include "shell/Icons.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -98,7 +99,7 @@ std::wstring DetailPanel::Title() const {
     // DetailWindow.PageName.
     if (page == L"wifi") return L"Wi-Fi";
     if (page == L"bluetooth") return L"블루투스";
-    if (page == L"sound") return L"소리 및 출력";
+    if (page == L"sound") return appsPage ? L"앱별 음량" : L"소리 및 출력";
     if (page == L"power") return L"배터리 및 전원";
     if (page == L"focus") return L"집중 타이머";
     return L"디스플레이";
@@ -106,6 +107,9 @@ std::wstring DetailPanel::Title() const {
 
 void DetailPanel::Load() {
     scroll = 0;
+    appsPage = false;
+    draggedApp = -1;
+    appVolumes.clear();
     asking = -1;
     password.Clear();
     status.clear();
@@ -306,6 +310,15 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
             for (size_t i = 0; i < peers.size(); ++i)
                 if (peers[i].paired == registered) add(Row::Peer, peers[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
         }
+    } else if (page == L"sound" && appsPage) {
+        // AppVolumeView: a hint (12) over one #303236 card (radius 23, 5 in) of the apps' rows (50, 2 apart), or a note.
+        if (appVolumes.empty()) {
+            std::wstring none = L"소리를 내는 앱이 없습니다. 앱에서 소리를 재생하면 여기에 나타납니다";
+            add(Row::AppHint, none, -1, TextHeight(none, 13, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120), 10, 4);
+        } else {
+            add(Row::AppHint, L"앱 아이콘을 누르면 그 앱만 음소거됩니다", 0, TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 8);
+            for (size_t i = 0; i < appVolumes.size(); ++i) add(Row::App, appVolumes[i].name, int(i), 50, i ? 1.f : 6.f, i + 1 == appVolumes.size() ? 6.f : 1.f);
+        }
     } else if (page == L"sound") {
         // AudioOutputView: what plays (34 cover or the volume glyph, title and artist, play key; 4 in, 18 under it),
         // then the outputs with the current one first on its own #303236 card (82 high: name, then the volume bar
@@ -359,6 +372,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
 
     float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
     peerRects.clear();
+    appRects.assign(appVolumes.size(), D2D1_RECT_F{});
     auto lines = Lines(inner);
     listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
     viewHeight = listBottom - listTop;
@@ -370,6 +384,38 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         D2D1_RECT_F box = D2D1::RectF(left, top, right, top + line.height);
         if (box.bottom < listTop || box.top > listBottom) continue;
         switch (line.kind) {
+        case Row::AppHint:
+            Label(context, line.text, line.index == 0 ? 12.f : 13.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top, box.right - 5, box.bottom),
+                  OutputMuted(), true, true);
+            break;
+        case Row::App: {
+            const AppVolume& app = appVolumes[line.index];
+            if (line.index == 0) {
+                // The card under all the rows.
+                float rows = float(appVolumes.size()) * 50 + float(appVolumes.size() - 1) * 2;
+                Com<ID2D1SolidColorBrush> card;
+                context->CreateSolidColorBrush(Argb(255, 0x30, 0x32, 0x36), card.Put());
+                context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top - 6, box.right, box.top + rows + 6), 23, 23), card.Get());
+            }
+            float mid = (box.top + box.bottom) / 2, cx = box.left + 5 + 24;
+            Press(context, kAppMutes + line.index, D2D1::RectF(cx - 20, mid - 20, cx + 20, mid + 20), [&] {
+                ID2D1Bitmap* icon = Icons::Get(context, app.path, int(std::lround(26 * surface.Scale())), L"", false);
+                if (icon)
+                    context->DrawBitmap(icon, D2D1::RectF(cx - 13, mid - 13, cx + 13, mid + 13), app.muted ? .45f : 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                else
+                    glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(cx, mid), 20);
+                if (app.muted) glyphs::Draw(context, "mute", OutputInk(), D2D1::Point2F(cx + 10, mid + 10), 16);
+            });
+            float textLeft = box.left + 5 + 48, textRight = box.right - 5 - 8;
+            float nameHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+            float top = mid - (nameHeight + 3 + 22) / 2;
+            Label(context, app.name, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + nameHeight), OutputInk(), false, true);
+            D2D1_RECT_F slider = D2D1::RectF(textLeft, top + nameHeight + 3, textRight, top + nameHeight + 25);
+            appRects[line.index] = slider;
+            Spot(kVolume, slider);
+            DrawGlassSlider(context, slider, app.muted ? 0 : int(std::lround(app.level * 100)), nullptr);
+            break;
+        }
         case Row::Action:
             // Paint.Action: a pill card (Glass95 card and rim), 13 pt words 13 in.
             Press(context, line.index >= 0 ? line.index : kRadio, box, [&] {
@@ -637,6 +683,28 @@ void DetailPanel::VolumeAt(float x) {
     Render();
 }
 
+void DetailPanel::ShowApps(bool on) {
+    if (page != L"sound" || appsPage == on) return;
+    appsPage = on;
+    scroll = 0;
+    draggedApp = -1;
+    if (on) appVolumes = AppVolumes();
+    else LoadOutputs();
+    volumeRect = D2D1_RECT_F{};
+    ResetPresses();
+    Render();
+}
+
+void DetailPanel::AppVolumeAt(float x) {
+    if (draggedApp < 0 || draggedApp >= int(appVolumes.size()) || draggedApp >= int(appRects.size())) return;
+    D2D1_RECT_F rect = appRects[draggedApp];
+    float level = std::clamp((x - rect.left) / std::max(1.f, rect.right - rect.left), 0.f, 1.f);
+    // Moving the slider of a muted app brings its sound back.
+    AppVolume& app = appVolumes[draggedApp];
+    app.Apply(level, level > 0 ? false : app.muted);
+    Render();
+}
+
 void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     // The sound page's top: ArtworkPalette.OutputSurface (the cover blurred, radius 16 on 96 px) at .45, 260 high,
     // fading from 170/255 to nothing downwards, inside the panel's corners.
@@ -677,6 +745,17 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
 
 bool DetailPanel::Pointer(UINT message, float x, float y) {
     if (message == WM_LBUTTONDOWN) {
+        if (appsPage) {
+            for (size_t i = 0; i < appRects.size(); ++i) {
+                const D2D1_RECT_F& rect = appRects[i];
+                if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue;
+                draggedApp = int(i);
+                SetCapture(surface.Handle());
+                AppVolumeAt(x);
+                return true;
+            }
+            return false;
+        }
         if (page == L"sound" && x >= volumeRect.left && x < volumeRect.right && y >= volumeRect.top && y < volumeRect.bottom) {
             dragging = true;
             SetCapture(surface.Handle());
@@ -684,6 +763,15 @@ bool DetailPanel::Pointer(UINT message, float x, float y) {
             return true;
         }
         return false;
+    }
+    if (draggedApp >= 0) {
+        if (message != WM_MOUSEMOVE && message != WM_LBUTTONUP) return false;
+        AppVolumeAt(x);
+        if (message == WM_LBUTTONUP) {
+            draggedApp = -1;
+            if (GetCapture() == surface.Handle()) ReleaseCapture();
+        }
+        return true;
     }
     if (!dragging) return false;
     if (message == WM_MOUSEMOVE) {
@@ -734,6 +822,14 @@ void DetailPanel::SelectPeer(int index, bool menu) {
 }
 
 void DetailPanel::Pressed(int id) {
+    if (id >= kAppMutes) {
+        size_t index = id - kAppMutes;
+        if (index < appVolumes.size()) {
+            appVolumes[index].Apply(appVolumes[index].level, !appVolumes[index].muted);
+            Render();
+        }
+        return;
+    }
     if (id >= kPlans) {
         size_t index = id - kPlans;
         if (index < plans.size()) {
@@ -771,11 +867,13 @@ void DetailPanel::Pressed(int id) {
     }
     switch (id) {
     case kBack:
-        if (back) back();
+        if (appsPage) ShowApps(false);
+        else if (back) back();
         else Close();
         break;
     case kRescan:
-        if (page == L"sound") LoadOutputs();
+        if (appsPage) appVolumes = AppVolumes();
+        else if (page == L"sound") LoadOutputs();
         else Rescan();
         Render();
         break;
@@ -807,9 +905,7 @@ void DetailPanel::Pressed(int id) {
         if (audio) audio->SetMuted(!muted);
         break;
     case kAppVolumes:
-        // The per-app volume page is not native yet; Windows' own volume mixer stands in.
-        Close();
-        shell::Open(L"ms-settings:apps-volume");
+        ShowApps(true);
         break;
     case kPasswordConnect:
         Connect(asking, password.Committed());
@@ -820,6 +916,10 @@ void DetailPanel::Pressed(int id) {
 }
 
 bool DetailPanel::Back() {
+    if (appsPage) {
+        ShowApps(false);
+        return true;
+    }
     // Escape closes the password card first.
     if (asking >= 0) {
         asking = -1;

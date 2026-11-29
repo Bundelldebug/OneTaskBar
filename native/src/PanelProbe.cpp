@@ -208,6 +208,9 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     detail.OpenPage(L"sound");
     Pump(900);
     bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
+    detail.ShowApps(true);
+    Pump(500);
+    SaveScreen(folder + L"\\native-panel-apps.png");
     detail.HideNow();
     Pump(300);
     detail.OpenPage(L"power");
