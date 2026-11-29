@@ -38,6 +38,8 @@ public:
     void SetDockGlass() { dockGlass = true; }
     void SetPlateOpacity(float opacity);
     void SetBackdropOpacity(float opacity);
+    // A piece with its own background keeps no live blur, whatever opacity motion asks for.
+    void SetBackdropHidden(bool hidden);
     // Makes DWM read the live backdrop again, shortly after a window that lay under this one went away: it can keep the
     // picture it took with that window still there (the tint and saturation then show twice).
     void Resample();
@@ -82,6 +84,8 @@ private:
     D2D1_RECT_F glassShape{};
     float glassRadius = -1;
     bool dockGlass = false;
+    bool backdropHidden = false;
+    float backdropOpacity = 1;
     int backdropKey = 0;
     MessageFn message;
 };

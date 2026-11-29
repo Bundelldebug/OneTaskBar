@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "ui/Fluid.h"
+#include "ui/DockLook.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
 
@@ -117,11 +118,13 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
     // PanelMaterial.PanelSurface in the dark colour mode: #0D1014 at 88 % (panels and popups; the light mode keeps the
     // thin dark film). The dock pieces (no edge) keep their own.
     bool deep = style::Dark() && edge;
+    D2D1_COLOR_F tinted{};
+    bool coloured = edge && dock_look::PanelFill(style::Dark(), tinted);
     if (!style::Glass95()) {
         // Before 9.5: PanelMaterial.Surface(true, modern: false), black at 30 %, no GlassLens; panels keep the window's
         // #38FFFFFF .7 border, the dock has none.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        Flat(context, box, r, deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
+        Flat(context, box, r, coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 0, 0, 0), 1);
         if (!edge) return;
         Com<ID2D1SolidColorBrush> line;
         context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), line.Put());
@@ -130,7 +133,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         return;
     }
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
+    context->CreateSolidColorBrush(coloured ? tinted : deep ? Argb(224, 13, 16, 20) : Argb(77, 18, 23, 32), brush.Put());
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
@@ -138,6 +141,14 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
 }
 
 void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    float own = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
+    // The user's own background or tuned tint comes before every version's glass.
+    if (dock_look::PaintDock(context, box, own)) {
+        int mode = dock_look::Mode();
+        if (mode == dock_look::Solid || mode == dock_look::Picture) Rim(context, box, own);
+        else if (mode == dock_look::Glass && style::Glass95()) LensRim(context, box, own);
+        return;
+    }
     if (style::Fluid() || style::DockDark()) {
         GlassPlate(context, box, radius, false);
         return;

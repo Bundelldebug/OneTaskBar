@@ -7,6 +7,7 @@
 #include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
 #include "launcher/LauncherPanel.h"
+#include "ui/DockLook.h"
 #include "launcher/TileDrag.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
@@ -56,6 +57,9 @@ private:
 
     void Load() override;
     D2D1_SIZE_F Preferred() override;
+    bool TunedPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, float radius) const override {
+        return dock_look::PaintStart(context, shape, radius);
+    }
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
     // StartWindow.PinMenu: the app menu and the folder entries (launcher/FolderMenu).

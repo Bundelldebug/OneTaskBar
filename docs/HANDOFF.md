@@ -322,3 +322,5 @@ ight-light, opens ms-settings:nightlight; off by default, added through the togg
 - Native, same night: chosen notification sound; light mode and 60 Hz limit; dark colour mode (UITheme 2, or Windows dark apps): panels and popups at #0D1014 88 %, light words, dark notification cards. Not tried: a real theme change while running.
 
 - Native light dock (Claude Code, 2026-11-30): in the light colour mode C# draws the dock as pale glass (DockAppearance.Glass, #4DDEE7ED..) with adaptive ink; the native dock was always dark glass. Now follows it, with SeparateDockTheme / DockTheme. This PC (Windows light) shows the change; screenshot checked over a dark wallpaper. Not compared with a running C# dock this time.
+
+- Native dock backgrounds and tints (Claude Code, 2026-11-30): `ui/DockLook` (C# DockAppearance, SurfaceMaterial, PanelTint): solid colour, picture (read on first draw; loading at settings time crashed before WIC existed), icons only, tuned dock and Start tints, panels in the dock colour. Seen on a data copy: four dock looks, tinted Start and quick settings. Material blur radius is not applied (only 0 = no blur on the dock).

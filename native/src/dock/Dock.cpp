@@ -22,6 +22,7 @@
 #include "shell/StartData.h"
 #include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
+#include "ui/DockLook.h"
 #include "ui/Material.h"
 #include "ui/Shapes.h"
 #include "ui/Style.h"
@@ -248,7 +249,10 @@ void Dock::Layout() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     // DockSizing: the whole dock is drawn at the chosen size.
-    for (Surface* piece : {&start, &apps, &status}) piece->SetZoom(style::DockZoom());
+    for (Surface* piece : {&start, &apps, &status}) {
+        piece->SetZoom(style::DockZoom());
+        piece->SetBackdropHidden(!dock_look::Blurred());
+    }
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;
     appFirst = kSearchX + (searchButton ? kSearchWidth : 0) + (desktopsButton ? kSearchWidth : 0);
@@ -633,6 +637,8 @@ void Dock::SampleInk() {
     // DockAdaptiveInk.RefreshInk: every second on AC, two on battery, read off the interface thread.
     SetTimer(status.Handle(), kInkTimer, OnBattery() ? 2000 : 1000, nullptr);
     if (inkBusy) return;
+    // A solid or picture background keeps Glass95.DockForeground (DockAdaptiveInk is off).
+    if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
     std::array<RECT, 3> areas{};
     HWND windows[3] = {start.Handle(), apps.Handle(), status.Handle()};
     for (int i = 0; i < 3; ++i)
@@ -652,7 +658,7 @@ void Dock::UseInk(const double* values) {
         double sampled = values[piece];
         if (sampled < 0) continue;
         // The screen there is the picture behind plus the glass tint (30 % of a dark or pale tint): take it back out.
-        double coverage = .3, own = style::DockDark() ? .1 : .9;
+        double coverage = dock_look::Mode() == dock_look::IconsOnly ? 0 : .3, own = style::DockDark() ? .1 : .9;
         double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
         bool wasLight = !darkInk[piece];
         // Two thresholds, so a value near the middle cannot make the text flip back and forth.
@@ -1298,8 +1304,10 @@ void Dock::ReadSettings() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // Glass95.DockForeground until the backdrop is read: dark words on the pale dock, white on the dark one.
     style::Reload();
-    for (int piece = 0; piece < 3; ++piece)
-        if (!inkKnown[piece]) darkInk[piece] = !style::DockDark() && !style::Fluid();
+    for (int piece = 0; piece < 3; ++piece) {
+        inkKnown[piece] = false;
+        darkInk[piece] = dock_look::Mode() != dock_look::IconsOnly && !style::DockDark() && !style::Fluid();
+    }
     hoverGrow = settings["Hover"].Bool(true);
     runningDots = settings["RunningDots"].Bool(true);
     seconds = settings["Seconds"].Bool(true);

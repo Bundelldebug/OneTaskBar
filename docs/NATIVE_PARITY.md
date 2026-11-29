@@ -21,7 +21,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
 - [~] Size (`DockScalePercent`) done, Now Bar and panels follow it; left / top / right edges, monitor choice, secondary monitors missing; no settings slider yet
-- [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid / custom / image background missing; adaptive ink done
+- [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [ ] Overflow when full, drop an app to split or pop up
 - [ ] Notification-count dot parity
@@ -71,7 +71,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `NativeTrayOverflow`, `PanelsUseDockColor`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `TrayPanelPercent`, `FullscreenBand`, `SquircleIsland`, `DockMaterialCustom`, `StartMaterialCustom`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `WidgetGlass`, `WidgetOpacity`, `DesktopPowerWatts`, `QuickGalaxyBuds`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
   - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

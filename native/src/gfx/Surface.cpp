@@ -232,7 +232,14 @@ void Surface::SetPlateOpacity(float opacity) {
 }
 
 void Surface::SetBackdropOpacity(float opacity) {
-    if (backdrop) AsVisual(backdrop)->put_Opacity(opacity);
+    backdropOpacity = opacity;
+    if (backdrop) AsVisual(backdrop)->put_Opacity(backdropHidden ? 0 : opacity);
+}
+
+void Surface::SetBackdropHidden(bool hidden) {
+    if (hidden == backdropHidden) return;
+    backdropHidden = hidden;
+    SetBackdropOpacity(backdropOpacity);
 }
 
 void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle) {

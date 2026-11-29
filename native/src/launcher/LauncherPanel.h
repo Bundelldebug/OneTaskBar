@@ -78,7 +78,10 @@ protected:
     // A panel that keeps PanelMaterial's plain dark glass under the Fluid light (the notification centre).
     virtual bool PlainTint() const { return false; }
     // A panel with its own solid surface instead of the glass tint and rim (the sound page): true with its colour.
-    virtual bool SolidPlate(D2D1_COLOR_F&) const { return false; }    virtual void Wheel(int) {}
+    virtual bool SolidPlate(D2D1_COLOR_F&) const { return false; }
+    // A tint the user set for this panel (StartMaterialCustom), drawn instead of the glass.
+    virtual bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const { return false; }
+    virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}
     virtual bool Extra(UINT, WPARAM, LPARAM, LRESULT&) { return false; }

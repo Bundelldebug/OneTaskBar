@@ -128,7 +128,7 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
             context->FillRoundedRectangle(D2D1::RoundedRect(shape, radius, radius), fill.Get());
             return;
         }
-        material::GlassPlate(context, shape, radius, true, legibility);
+        if (!TunedPlate(context, shape, radius)) material::GlassPlate(context, shape, radius, true, legibility);
         Lights(context, shape, radius);
     });
 }
