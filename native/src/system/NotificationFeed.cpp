@@ -1,3 +1,6 @@
+#include <shobjidl.h>
+
+#include "shell/Icons.h"
 #include "system/NotificationFeed.h"
 
 #include <roapi.h>
@@ -129,12 +132,13 @@ Com<IWICBitmapSource> DecodeStream(IInspectable* stream) {
         FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
         FAILED(wic->CreateBitmapFromSource(converter.Get(), WICBitmapCacheOnLoad, copy.Put())))
         return result;
+    copy = TrimIconPadding(copy);
     copy->AddRef();
     result = Com<IWICBitmapSource>(copy.Get());
     return result;
 }
 
-// The app's logo (C# NotificationService icon: AppDisplayInfo.GetLogo(48 x 48)), once per app.
+// The app's logo (C# NotificationService icon: AppDisplayInfo.GetLogo(256 x 256)), once per app.
 void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std::wstring& appId, IAppDisplayInfo* display) {
     {
         std::lock_guard<std::mutex> lock(shared->gate);
@@ -142,7 +146,7 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
         shared->logos[appId] = Com<IWICBitmapSource>();
     }
     Com<IInspectable> reference;
-    HRESULT got = display->GetLogo(SizeF{48, 48}, reference.Put());
+    HRESULT got = display->GetLogo(SizeF{256, 256}, reference.Put());
     if (FAILED(got) || !reference) {
         return;
     }
@@ -161,6 +165,14 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
             Log("notifications", std::string("logo not decoded") + (stream ? "" : " (no stream)"));
             return;
         }
+        // C# NotificationIcons.Best: under 128 px the installed app's own icon is the sharper picture (the panels draw
+        // it when an item has no logo).
+        UINT w = 0, h = 0;
+        logo->GetSize(&w, &h);
+        Com<IShellItem> installed;
+        if (std::min(w, h) < 128 && !appId.empty() &&
+            SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + appId).c_str(), nullptr, __uuidof(IShellItem), installed.PutVoid())))
+            return;
         std::lock_guard<std::mutex> lock(s->gate);
         s->logos[appId] = logo;
         for (auto& item : s->state.items)

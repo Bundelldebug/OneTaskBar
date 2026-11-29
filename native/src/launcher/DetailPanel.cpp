@@ -6,9 +6,11 @@
 
 #include <windowsx.h>
 
+#include "core/Json.h"
 #include "core/Log.h"
 #include "search/SearchData.h"
 #include "shell/Icons.h"
+#include "ui/MediaCard.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -20,6 +22,8 @@
 #include "system/AudioWatcher.h"
 
 namespace otb {
+
+std::wstring LegacyDataFolder();
 
 using draw::Label;
 using draw::TextHeight;
@@ -350,7 +354,8 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
 }
 
 void DetailPanel::Content(ID2D1DeviceContext* context) {
-    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    // The sound page is always dark (AudioOutputView.Ink / Muted).
+    D2D1_COLOR_F ink = page == L"sound" ? OutputInk() : material::Text(), soft = page == L"sound" ? OutputMuted() : material::Muted();
     float left = kMargin, right = width - kMargin, inner = right - left;
     if (page == L"sound") DrawWash(context);
     // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
@@ -433,8 +438,8 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             }
             D2D1_RECT_F words = D2D1::RectF(inside.left + 43, inside.top, inside.right - 38, inside.bottom);
             Press(context, kMediaApp, words, [&] {
-                float titleHeight = TextHeight(line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
-                float artistHeight = media.artist.empty() ? 0 : TextHeight(media.artist, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+                float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);  // one line, trimmed
+                float artistHeight = media.artist.empty() ? 0 : TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
                 float top = mid - (titleHeight + artistHeight) / 2;
                 Label(context, line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(words.left, top, words.right, top + titleHeight), OutputInk(), false, true);
                 if (!media.artist.empty())
@@ -705,6 +710,13 @@ void DetailPanel::AppVolumeAt(float x) {
     Render();
 }
 
+bool DetailPanel::SolidPlate(D2D1_COLOR_F& colour) const {
+    if (page != L"sound") return false;
+    bool blurred = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["Blur"].Bool(true);
+    colour = D2D1::ColorF(0x0C / 255.f, 0x0D / 255.f, 0x10 / 255.f, blurred ? 0xF2 / 255.f : 1.f);
+    return true;
+}
+
 void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     // The sound page's top: ArtworkPalette.OutputSurface (the cover blurred, radius 16 on 96 px) at .45, 260 high,
     // fading from 170/255 to nothing downwards, inside the panel's corners.
@@ -894,7 +906,7 @@ void DetailPanel::Pressed(int id) {
     case kMediaApp:
         if (!media.appId.empty()) {
             Close();
-            LaunchApp(media.appId, L"");
+            MediaCard::OpenApp(media.appId);
         }
         break;
     case kSamsungOpen:

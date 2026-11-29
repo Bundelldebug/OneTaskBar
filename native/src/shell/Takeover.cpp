@@ -121,6 +121,8 @@ void takeover::MaskWindow(HWND window) {
 
 void takeover::UnmaskWindow(HWND window) { Unmask(window); }
 
+void takeover::Hide(HWND window) { Mask(window); }
+
 void takeover::Restore() {
     // The overflow may have been left transparent by a tray panel.
     for (const wchar_t* name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"})

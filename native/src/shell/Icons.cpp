@@ -5,6 +5,8 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <map>
 #include <mutex>
 #include <set>
@@ -35,7 +37,7 @@ Com<ID2D1Bitmap> FromWic(ID2D1DeviceContext* context, IWICBitmapSource* source) 
 }
 
 // The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
-Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) {
+Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
     Com<IWICBitmap> bitmap;
     // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
@@ -77,6 +79,8 @@ Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) {
     return bitmap;
 }
 
+Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) { return TrimIconPadding(LoadRaw(source, pixels)); }
+
 struct Prefetched {
     std::mutex gate;
     std::map<std::wstring, Com<IWICBitmap>> ready;
@@ -86,6 +90,55 @@ Prefetched& PrefetchState() {
     return state;
 }
 }  // namespace
+
+Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
+    if (!source) return source;
+    UINT w = 0, h = 0;
+    Com<IWICImagingFactory> wic;
+    if (FAILED(source->GetSize(&w, &h)) || w < 2 || h < 2 || w > 2048 || h > 2048 ||
+        FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())))
+        return source;
+    Com<IWICBitmapSource> from(source.Get());
+    source->AddRef();
+    if (w > 256 || h > 256) {
+        Com<IWICBitmapScaler> scaler;
+        UINT longest = std::max(w, h);
+        UINT sw = std::max(1u, w * 256 / longest), sh = std::max(1u, h * 256 / longest);
+        if (FAILED(wic->CreateBitmapScaler(scaler.Put())) || FAILED(scaler->Initialize(source.Get(), sw, sh, WICBitmapInterpolationModeFant))) return source;
+        from = {};
+        scaler->QueryInterface(__uuidof(IWICBitmapSource), from.PutVoid());
+        w = sw;
+        h = sh;
+    }
+    Com<IWICFormatConverter> converter;
+    std::vector<BYTE> pixels(size_t(w) * h * 4);
+    if (FAILED(wic->CreateFormatConverter(converter.Put())) ||
+        FAILED(converter->Initialize(from.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
+        FAILED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data())))
+        return source;
+    int left = int(w), top = int(h), right = -1, bottom = -1;
+    for (int y = 0; y < int(h); y++)
+        for (int x = 0; x < int(w); x++) {
+            if (pixels[(size_t(y) * w + x) * 4 + 3] <= 24) continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+        }
+    if (right < left) return source;
+    int pad = std::max(1, int(std::ceil(std::max(right - left + 1, bottom - top + 1) * .025)));
+    left = std::max(0, left - pad);
+    top = std::max(0, top - pad);
+    right = std::min(int(w) - 1, right + pad);
+    bottom = std::min(int(h) - 1, bottom + pad);
+    if (left == 0 && top == 0 && right == int(w) - 1 && bottom == int(h) - 1) return source;
+    int cw = right - left + 1, ch = bottom - top + 1;
+    Com<IWICBitmap> cut;
+    if (FAILED(wic->CreateBitmapFromMemory(UINT(cw), UINT(ch), GUID_WICPixelFormat32bppPBGRA, w * 4, UINT(pixels.size() - (size_t(top) * w + left) * 4),
+                                           pixels.data() + (size_t(top) * w + left) * 4, cut.Put())))
+        return source;
+    return cut;
+}
 
 void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
     if (wanted.empty()) return;

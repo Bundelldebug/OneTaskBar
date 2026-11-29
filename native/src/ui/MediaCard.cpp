@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "shell/Icons.h"
+#include "shell/Pins.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -125,6 +126,19 @@ void MediaCard::OpenApp(const std::wstring& appId) {
         return text;
     };
     std::wstring wanted = lower(appId);
+    if (wanted.empty()) return;
+    // A pinned app may publish an id its windows do not carry: its executable names them too.
+    std::wstring program;
+    for (const auto& pin : LoadDockPins())
+        if (lower(pin.appId) == wanted) program = lower(pin.executable);
+    for (const auto& window : ListAppWindows(true)) {
+        std::wstring executable = lower(window.executable);
+        size_t slash = executable.find_last_of(L"\\/");
+        std::wstring file = slash == std::wstring::npos ? executable : executable.substr(slash + 1);
+        if (lower(window.appId) != wanted && file != wanted && (program.empty() || executable != program)) continue;
+        ActivateWindow(window.handle);
+        return;
+    }
     if (wanted.size() < 4 || wanted.compare(wanted.size() - 4, 4, L".exe") != 0) {
         LaunchApp(appId, L"");
         return;

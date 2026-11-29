@@ -16,6 +16,8 @@ void Maintain();
 // The same mask on another of Explorer's windows (the tray overflow), only while the taskbar is taken; and undone.
 void MaskWindow(HWND window);
 void UnmaskWindow(HWND window);
+// Masks whether or not the taskbar is taken over (the notification centre while an entry is pressed there).
+void Hide(HWND window);
 // Back as it was; the saved state is forgotten. Safe without a Take.
 void Restore();
 // The taskbar's own auto-hide as the user had it (and has it set here): the dock follows it.

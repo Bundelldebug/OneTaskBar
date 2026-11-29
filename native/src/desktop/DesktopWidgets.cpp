@@ -1,3 +1,4 @@
+#include "ui/MediaCard.h"
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
@@ -306,12 +307,12 @@ void DesktopWidgets::Paint(Widget& widget) {
 }
 
 void DesktopWidgets::Act(int id) {
-    // The player keys go to the media session; its cover opens the playing app (an AppsFolder id, as C#
-    // OpenMediaApplication for packaged and registered apps); the search tile opens the native search.
+    // The player keys go to the media session; its cover brings the playing app forward (C# OpenMediaApplication);
+    // the search tile opens the native search.
     if (id == 20 && session) session->Previous();
     else if (id == 21 && session) session->PlayPause();
     else if (id == 22 && session) session->Next();
-    else if (id == 23 && !media.appId.empty()) shell::Open(L"shell:AppsFolder\\" + media.appId);
+    else if (id == 23 && !media.appId.empty()) MediaCard::OpenApp(media.appId);
     else if (id == 30 && openSearch) openSearch();
 }
 

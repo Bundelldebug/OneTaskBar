@@ -548,7 +548,7 @@ void QuickPanel::Shortcut(const std::wstring& key) {
     // The Samsung apps (OpenSamsungFeature / OpenQuickDevices).
     if (std::wstring app = toggles::AppFor(key); !app.empty()) {
         Close();
-        LaunchApp(app, L"");
+        MediaCard::OpenApp(app);
         return;
     }
     std::wstring target;

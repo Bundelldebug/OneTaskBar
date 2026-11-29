@@ -1,11 +1,15 @@
 #pragma once
+#include <windows.h>
+
 #include <string>
+
+#include "system/NotificationFeed.h"
 
 namespace otb::activation {
 
-// C# NotificationActivation.Open: the notification's own action, as pressing it in Windows would run it. The toast is
-// found in the sending app's history by its words; its protocol link is opened, or its arguments go to the app's toast
-// activator. Without either, the app itself is started. Runs on its own thread.
-void Open(const std::wstring& appId, const std::wstring& title, const std::wstring& body);
-
+// C# NotificationActivation.Open: the notification's own action, as pressing it in Windows would run it. Its toast is
+// read from Windows' notification database (or the sender's history): a protocol link is opened, or its arguments go
+// to the app's toast activator. An app with neither gets the entry pressed in the Windows notification centre; the
+// app is only started when that cannot be opened. Runs on its own thread.
+void Open(const NotificationFeed::Item& item);
 }  // namespace otb::activation

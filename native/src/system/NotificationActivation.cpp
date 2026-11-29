@@ -19,6 +19,8 @@
 #include "core/Log.h"
 #include "shell/AppWindows.h"
 #include "shell/PackageLogo.h"
+#include "system/NotificationCenterRoute.h"
+#include "system/Sqlite.h"
 
 // Named, not anonymous: GCC devirtualises calls through COM interfaces it believes are local to this file.
 namespace otb::activation::detail {
@@ -152,6 +154,55 @@ Payload Read(const std::wstring& appId, const std::wstring& words) {
     return result;
 }
 
+// NativeToastAssets.Read: this notification's own XML from Windows' database, read only.
+Payload Stored(const std::wstring& appId, UINT32 id, const std::wstring& words) {
+    Payload payload;
+    Sqlite& sql = Sqlite::Library();
+    wchar_t user[MAX_PATH]{};
+    if (!sql.ready || !GetEnvironmentVariableW(L"USERPROFILE", user, MAX_PATH)) return payload;
+    auto utf8 = [](const std::wstring& text) {
+        int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+        std::string result(size_t(std::max(0, length)), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), result.data(), length, nullptr, nullptr);
+        return result;
+    };
+    std::string file = utf8(std::wstring(user) + L"\\AppData\\Local\\Microsoft\\Windows\\Notifications\\wpndatabase.db");
+    std::string sender = utf8(appId);
+    void* database = nullptr;
+    void* statement = nullptr;
+    if (sql.open(file.c_str(), &database, 1, nullptr) == 0) {
+        sql.busy(database, 30);
+        const char* query =
+            "SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId=h.RecordId "
+            "WHERE n.Id=?1 AND h.PrimaryId=?2 LIMIT 1";
+        if (sql.prepare(database, query, -1, &statement, nullptr) == 0) {
+            sql.bindNumber(statement, 1, static_cast<long long>(id));
+            sql.bind(statement, 2, sender.data(), int(sender.size()), Sqlite::Transient());
+            if (sql.step(statement) == 100) {
+                int size = sql.columnBytes(statement, 0);
+                const auto* bytes = static_cast<const unsigned char*>(sql.columnBlob(statement, 0));
+                if (bytes && size > 1 && size <= 524288) {
+                    std::wstring xml;
+                    if ((bytes[0] == 255 && bytes[1] == 254) || bytes[1] == 0) {
+                        xml.assign(reinterpret_cast<const wchar_t*>(bytes), size_t(size) / sizeof(wchar_t));
+                    } else {
+                        const char* narrow = reinterpret_cast<const char*>(bytes);
+                        int length = MultiByteToWideChar(CP_UTF8, 0, narrow, size, nullptr, 0);
+                        xml.resize(size_t(std::max(0, length)));
+                        MultiByteToWideChar(CP_UTF8, 0, narrow, size, xml.data(), length);
+                    }
+                    if (!xml.empty() && xml.front() == 0xFEFF) xml.erase(0, 1);
+                    while (!xml.empty() && !xml.back()) xml.pop_back();
+                    payload = Parse(xml, words);
+                }
+            }
+        }
+    }
+    if (statement) sql.finalize(statement);
+    if (database) sql.close(database);
+    return payload;
+}
+
 bool ParseClsid(std::wstring text, CLSID& id) {
     if (text.empty()) return false;
     if (text.front() != L'{') text = L"{" + text + L"}";
@@ -202,8 +253,9 @@ bool Activator(const std::wstring& appId, CLSID& id) {
     return false;
 }
 
-bool Invoke(const std::wstring& appId, const std::wstring& words) {
-    Payload payload = Read(appId, words);
+bool Invoke(const std::wstring& appId, UINT32 notification, const std::wstring& words) {
+    Payload payload = Stored(appId, notification, words);
+    if (!payload.found) payload = Read(appId, words);
     if (!payload.found) return false;
     AllowSetForegroundWindow(ASFW_ANY);
     if (payload.type == L"protocol") {
@@ -225,15 +277,18 @@ bool Invoke(const std::wstring& appId, const std::wstring& words) {
 
 namespace otb::activation {
 
-void Open(const std::wstring& appId, const std::wstring& title, const std::wstring& body) {
-    if (appId.empty()) return;
-    std::thread([appId, words = title + body] {
+void Open(const NotificationFeed::Item& item) {
+    if (item.appId.empty()) return;
+    notification_center::Entry entry{item.app, item.title, item.body, item.created};
+    std::thread([appId = item.appId, id = item.id, entry] {
         HRESULT ready = RoInitialize(RO_INIT_MULTITHREADED);
-        bool opened = detail::Invoke(appId, words);
-        Log("notification", opened ? "opened its own action" : "opened the app");
-        if (!opened) LaunchApp(appId, L"");
+        if (detail::Invoke(appId, id, entry.title + entry.body)) {
+            Log("notification", "opened its own action");
+        } else if (!notification_center::Open(entry)) {
+            Log("notification", "opened the app");
+            LaunchApp(appId, L"");
+        }
         if (SUCCEEDED(ready)) RoUninitialize();
     }).detach();
 }
-
 }  // namespace otb::activation

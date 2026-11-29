@@ -77,7 +77,8 @@ protected:
     virtual void Leaving() {}
     // A panel that keeps PanelMaterial's plain dark glass under the Fluid light (the notification centre).
     virtual bool PlainTint() const { return false; }
-    virtual void Wheel(int) {}
+    // A panel with its own solid surface instead of the glass tint and rim (the sound page): true with its colour.
+    virtual bool SolidPlate(D2D1_COLOR_F&) const { return false; }    virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}
     virtual bool Extra(UINT, WPARAM, LPARAM, LRESULT&) { return false; }

@@ -121,6 +121,13 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
     D2D1_RECT_F shape = D2D1::RectF(panel.left, panel.top + originY, panel.right, panel.bottom + originY);
     surface.SetGlassShape(shape, radius);
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        D2D1_COLOR_F solid{};
+        if (SolidPlate(solid)) {
+            Com<ID2D1SolidColorBrush> fill;
+            context->CreateSolidColorBrush(solid, fill.Put());
+            context->FillRoundedRectangle(D2D1::RoundedRect(shape, radius, radius), fill.Get());
+            return;
+        }
         material::GlassPlate(context, shape, radius, true, legibility);
         Lights(context, shape, radius);
     });

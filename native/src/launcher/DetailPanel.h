@@ -53,7 +53,8 @@ private:
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;
     bool Plain(int id) const override { return id == kPasswordBox || id == kVolume; }
-    bool Pointer(UINT message, float x, float y) override;
+    // C# DetailWindow's sound page (not Dex): AudioOutputView.Glass / Solid, dark whatever the theme.
+    bool SolidPlate(D2D1_COLOR_F& colour) const override;    bool Pointer(UINT message, float x, float y) override;
     bool Back() override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;

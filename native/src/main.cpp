@@ -32,6 +32,7 @@
 #include "launcher/QuickModel.h"
 #include "launcher/QuickToggles.h"
 #include "system/NotificationActivation.h"
+#include "system/NotificationCenterRoute.h"
 #include "system/OsdGate.h"
 #include "system/ToastGate.h"
 #include "launcher/NoticeBanners.h"
@@ -221,12 +222,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     // --restore does that now.
     if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) {
         int code = takeover::Guard(DWORD(wcstoul(arguments.c_str() + at + 8, nullptr, 10)));
+        notification_center::Recover();
         OsdGate::Recover();
         ToastGate::Recover();
         return code;
     }
+    // --center-test: looks up the test notification "OneTaskBar 확인" in the Windows centre without pressing it.
+    if (arguments.find(L"--center-test") != std::wstring::npos) {
+        HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        bool reached = notification_center::Open({L"Windows PowerShell", L"OneTaskBar 확인", L"알림 열기 검사"}, false);
+        if (SUCCEEDED(ready)) CoUninitialize();
+        return reached ? 0 : 1;
+    }
     if (arguments.find(L"--restore") != std::wstring::npos) {
         takeover::Restore();
+        notification_center::Recover();
         ToastGate::Recover();
         OsdGate::Recover();
         return 0;
@@ -612,7 +622,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 banners.reset(new NoticeBanners());
                 NoticeBanners* popups = banners.get();
                 popups->open = [](const NotificationFeed::Item& item) {
-                    activation::Open(item.appId, item.title, item.body);
+                    activation::Open(item);
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };

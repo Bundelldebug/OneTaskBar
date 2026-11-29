@@ -3,15 +3,19 @@
 #include <inspectable.h>
 #include <roapi.h>
 #include <shcore.h>
+#include <shlwapi.h>
 #include <winstring.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
 #include <mutex>
+#include <thread>
+#include <vector>
 
 #include "core/Log.h"
 #include "system/WinRt.h"
+#include "system/YouTubeArtwork.h"
 
 namespace otb {
 
@@ -139,13 +143,75 @@ struct MediaSession::Shared {
     EventToken currentToken{}, propertiesToken{}, playbackToken{}, timelineToken{};
     INT64 start = 0, end = 0;  // the timeline's ends, for seeking
     unsigned request = 0;  // the newest property read; older completions are dropped
-
+    std::wstring sharpKey;  // the track whose large YouTube cover was loaded or is being looked for
+    Com<IWICBitmapSource> sharpCover;
     void Post() {
         if (alive) PostMessageW(target, kMediaMessage, 0, 0);
     }
 };
 
 namespace {
+
+// A stream's picture, premultiplied and independent of the stream; `longest` bounds it (0: as it is).
+Com<IWICBitmapSource> Picture(IStream* stream, UINT longest) {
+    Com<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid()))) return {};
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICBitmapScaler> scaler;
+    Com<IWICFormatConverter> converter;
+    Com<IWICBitmap> copy;
+    UINT w = 0, h = 0;
+    if (FAILED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, decoder.Put())) ||
+        FAILED(decoder->GetFrame(0, frame.Put())) || FAILED(frame->GetSize(&w, &h)) || !w || !h || FAILED(wic->CreateFormatConverter(converter.Put())))
+        return {};
+    IWICBitmapSource* from = frame.Get();
+    UINT largest = std::max(w, h);
+    if (longest && largest > longest) {
+        if (FAILED(wic->CreateBitmapScaler(scaler.Put())) ||
+            FAILED(scaler->Initialize(frame.Get(), std::max(1u, w * longest / largest), std::max(1u, h * longest / largest), WICBitmapInterpolationModeFant)))
+            return {};
+        from = scaler.Get();
+    }
+    if (FAILED(converter->Initialize(from, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
+        FAILED(wic->CreateBitmapFromSource(converter.Get(), WICBitmapCacheOnLoad, copy.Put())))
+        return {};
+    copy->AddRef();
+    return Com<IWICBitmapSource>(copy.Get());
+}
+
+// C# SystemServices with ArtworkUpgradeSchedule: the large cover is looked for now and, as the browser may write its
+// history late, 2 and 6 seconds later.
+void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wstring& key, const std::wstring& appId, const std::wstring& title) {
+    std::thread([shared, key, appId, title] {
+        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        for (DWORD wait : {0u, 2000u, 6000u}) {
+            Sleep(wait);
+            {
+                std::lock_guard<std::mutex> lock(shared->gate);
+                if (!shared->alive || shared->sharpKey != key) break;
+            }
+            std::vector<unsigned char> bytes = youtube::Read(appId, title);
+            if (bytes.empty()) continue;
+            IStream* stream = SHCreateMemStream(bytes.data(), UINT(bytes.size()));
+            if (!stream) break;
+            Com<IWICBitmapSource> picture = Picture(stream, 1280);
+            stream->Release();
+            UINT w = 0, h = 0;
+            if (!picture || FAILED(picture->GetSize(&w, &h)) || w < 480 || h < 270) continue;
+            std::lock_guard<std::mutex> lock(shared->gate);
+            if (shared->sharpKey == key) {
+                shared->sharpCover = picture;
+                shared->state.cover = picture;
+                ++shared->state.version;
+                shared->Post();
+                Log("media", "large cover " + std::to_string(w) + "x" + std::to_string(h));
+            }
+            break;
+        }
+        if (SUCCEEDED(init)) CoUninitialize();
+    }).detach();
+}
 
 void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned request, IInspectable* thumbnail) {
     if (!thumbnail) return;
@@ -157,21 +223,12 @@ void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned reques
         if (!stream) return;
         Com<IStream> classic;
         if (FAILED(CreateStreamOverRandomAccessStream(stream, __uuidof(IStream), classic.PutVoid()))) return;
-        Com<IWICImagingFactory> wic;
-        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid()))) return;
-        Com<IWICBitmapDecoder> decoder;
-        Com<IWICBitmapFrameDecode> frame;
-        Com<IWICFormatConverter> converter;
-        Com<IWICBitmap> copy;
-        if (FAILED(wic->CreateDecoderFromStream(classic.Get(), nullptr, WICDecodeMetadataCacheOnLoad, decoder.Put())) ||
-            FAILED(decoder->GetFrame(0, frame.Put())) || FAILED(wic->CreateFormatConverter(converter.Put())) ||
-            FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
-            FAILED(wic->CreateBitmapFromSource(converter.Get(), WICBitmapCacheOnLoad, copy.Put())))
-            return;
+        Com<IWICBitmapSource> picture = Picture(classic.Get(), 0);
+        if (!picture) return;
         std::lock_guard<std::mutex> lock(shared->gate);
         if (request != shared->request) return;
-        shared->state.cover = Com<IWICBitmapSource>(copy.Get());
-        copy->AddRef();
+        if (shared->sharpCover) return;  // the large cover of this track is already up
+        shared->state.cover = picture;
         ++shared->state.version;
         shared->Post();
     });
@@ -280,9 +337,17 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
             }
             shared->state.title = Text(title);
             shared->state.artist = Text(artist);
-            shared->state.cover.Reset();
+            const std::wstring app = shared->state.appId, name = shared->state.title;
+            std::wstring key = app + L"|" + name + L"|" + shared->state.artist;
+            bool permitted = !name.empty() && youtube::Allowed(app, name);
+            bool fresh = permitted && key != shared->sharpKey;
+            if (!permitted || fresh) shared->sharpCover.Reset();
+            shared->sharpKey = permitted ? key : L"";
+            if (shared->sharpCover) shared->state.cover = shared->sharpCover;
+            else shared->state.cover.Reset();
             ++shared->state.version;
             shared->Post();
+            if (fresh) Sharpen(shared, key, app, name);
         }
         Decode(shared, request, thumbnail.Get());
     });

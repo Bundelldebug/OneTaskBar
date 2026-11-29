@@ -439,7 +439,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
 void NoticePanel::OpenItem(const NotificationFeed::Item& item) {
     // The notification's own action, or the sending app.
     Close();
-    activation::Open(item.appId, item.title, item.body);
+    activation::Open(item);
 }
 
 void NoticePanel::Menu(int id) {
