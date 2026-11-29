@@ -85,6 +85,9 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
             }
         }
         return 0;
+    case kWidgetsMessage:
+        if (addWidgets) addWidgets();
+        return 0;
     case kSettingsMessage:
         if (openSettings) openSettings();
         return 0;

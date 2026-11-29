@@ -32,6 +32,9 @@ public:
     // `--settings` from another start of the app.
     std::function<void()> openSettings;
     static constexpr UINT kSettingsMessage = WM_APP + 92;
+    // --open-panel widgets (the desktop's right-click entry).
+    std::function<void()> addWidgets;
+    static constexpr UINT kWidgetsMessage = WM_APP + 93;
     // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
     void ShowTray();
 

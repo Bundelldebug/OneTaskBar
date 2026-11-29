@@ -26,6 +26,8 @@ public:
     void Rebuild();
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
+    // The desktop's right-click entry: the widget gallery as a menu at the pointer.
+    void AddMenu();
     // The settings page: "위젯 정리" and "기본 배치로 바꾸기" (DesktopWidgetLayouts.Default). False when nothing was saved.
     bool ArrangeNow();
     bool ResetDefault();

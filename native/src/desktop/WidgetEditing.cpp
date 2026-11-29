@@ -240,6 +240,25 @@ void DesktopWidgets::Menu(Widget& widget) {
     }
 }
 
+void DesktopWidgets::AddMenu() {
+    if (!data::Writable() || widgets.size() >= kLimit) return;
+    const auto& families = Families();
+    std::vector<GlassMenuItem> menu;
+    for (size_t f = 0; f < families.size(); ++f) {
+        GlassMenuItem item{0, families[f].title};
+        item.id = 1000 + int(f);
+        for (size_t i = 0; i < families[f].spans.size(); ++i) item.children.push_back({200 + int(f) * 10 + int(i), SpanLabel(families[f].spans[i])});
+        menu.push_back(item);
+    }
+    POINT at;
+    GetCursorPos(&at);
+    int choice = glass_menu::Run(menu, at);
+    if (choice < 200 || choice >= 1000) return;
+    size_t f = size_t(choice - 200) / 10, i = size_t(choice - 200) % 10;
+    // The nearest free place to where the menu was opened.
+    if (f < families.size() && i < families[f].spans.size()) Add(families[f].key, families[f].spans[i], (at.x - origin.x) / scale, (at.y - origin.y) / scale);
+}
+
 // A new size is a new tile at the nearest free place from where it was.
 void DesktopWidgets::Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span) {
     float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');

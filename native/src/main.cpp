@@ -254,6 +254,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                                 ? std::wstring::npos
                                 : arguments.find_first_not_of(L"0123456789", at + 8) - at);
     }
+    // --open-panel widgets: the desktop's right-click entry asks the running app for the widget menu.
+    if (arguments.find(L"--open-panel widgets") != std::wstring::npos) {
+        if (HWND control = FindWindowW(AppControl::kClass, nullptr)) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(control, AppControl::kWidgetsMessage, 0, 0);
+        }
+        return 0;
+    }
     // The installed copy takes the app's identity first (Windows notifications need it).
     // --settings: the running app opens its settings window (a first start opens it itself).
     if (arguments.find(L"--settings") != std::wstring::npos) {
@@ -987,6 +995,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     options->Reload();
                 };
                 if (control) control->openSettings = showSettings;
+                if (control)
+                    control->addWidgets = [&widgets] {
+                        if (widgets) widgets->AddMenu();
+                    };
                 options->state = [replace](const std::string& name) { return name == "replace" && replace; };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
                 options->action = [app](const std::string& name, int value) { return SettingsAction(app, name, value); };
