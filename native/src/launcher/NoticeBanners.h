@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/FluidUnfold.h"
 #include "system/NotificationFeed.h"
 
 namespace otb {
@@ -28,6 +29,8 @@ public:
     // A new snapshot from the feed.
     void Observe(const NotificationFeed::State& state);
     std::function<void(const NotificationFeed::Item&)> open;
+    // The Fluid UI: the dock piece below the popups (screen pixels); a popup grows out of it and folds back into it.
+    std::function<bool(RECT&)> bar;
     // --panel-probe: shows `item` as a new popup without the freshness, app and C# checks.
     void Probe(const NotificationFeed::Item& item);
 

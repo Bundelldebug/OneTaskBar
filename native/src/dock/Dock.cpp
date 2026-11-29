@@ -300,6 +300,10 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     return true;
 }
 
+bool Dock::BarRect(RECT& box) const {
+    return !concealedFull && !concealedTray && status.Visible() && GetWindowRect(status.Handle(), &box);
+}
+
 void Dock::Take(DockPart part, float k, const void* holder) {
     // A panel still folding away must not take the dock back from the one that is opening.
     if (holder != planned) return;

@@ -483,6 +483,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 popups->open = [](const NotificationFeed::Item& item) {
                     if (!item.appId.empty()) LaunchApp(item.appId, L"");
                 };
+                popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 notice->snapshot = [popups](const NotificationFeed::State& state) { popups->Observe(state); };
                 // The clocks of the notification centre and quick settings open the calendar beside them.
                 calendar.reset(new CalendarPanel());

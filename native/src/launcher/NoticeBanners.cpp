@@ -13,6 +13,7 @@
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
+#include "ui/Style.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -77,6 +78,9 @@ struct NoticeBanners::Banner {
     double progress = 0, from = 0, to = 1, elapsed = 0;
     bool closing = false, hovered = false, tracking = false;
     D2D1_RECT_F closeKey{};
+    std::unique_ptr<FluidUnfold> unfold;  // the Fluid UI's arrival
+    Bud source{};
+    int legibility = 0;
 
     const NotificationFeed::Item& Entry() const { return entries.front(); }
     float DesiredHeight() const { return Entry().body.empty() ? 98.f : 126.f; }
@@ -84,6 +88,12 @@ struct NoticeBanners::Banner {
         // The card itself moves: 8 DIP to the right when hidden.
         MONITORINFO monitor = Primary();
         float scale = surface.Scale(), shown = float(std::clamp(progress, 0.0, 1.0));
+        if (unfold) {
+            // The outline does the moving; the card stays at its place.
+            SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int(x * scale + .5f), monitor.rcMonitor.top + int(y * scale + .5f), 0, 0,
+                         SWP_NOSIZE | SWP_NOACTIVATE);
+            return;
+        }
         SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + (1 - shown) * 8) * scale + .5f), monitor.rcMonitor.top + int(y * scale + .5f), 0, 0,
                      SWP_NOSIZE | SWP_NOACTIVATE);
         surface.SetPlateOpacity(shown);
@@ -203,6 +213,7 @@ void NoticeBanners::Paint(Banner* banner) {
     surface.SetGlassShape(shape, kRadius);
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
     int legibility = readability::At(surface.Handle(), surface.Scale());
+    banner->legibility = legibility;
     surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
@@ -271,6 +282,13 @@ void NoticeBanners::Layout() {
         Paint(banner);
         if (!banner->surface.Visible()) {
             banner->progress = 0;
+            if (style::Fluid() && style::Animations() && bar && bar(banner->source.source)) {
+                banner->unfold = std::make_unique<FluidUnfold>();
+                banner->source.neck = true;
+                banner->surface.SetPlateOpacity(0);
+                banner->surface.SetBackdropOpacity(0);
+                banner->surface.SetContentMotion(0, 1, .5f, .5f, 0);
+            }
             banner->Move();
             banner->surface.Show();
             Animate(banner, true);
@@ -286,12 +304,36 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
     banner->from = banner->progress;
     banner->to = in ? 1 : 0;
     banner->elapsed = 0;
+    if (banner->unfold) {
+        RECT card;
+        GetWindowRect(banner->surface.Handle(), &card);
+        banner->unfold->Begin(card, kRadius, &banner->source, banner->legibility);
+        banner->surface.SetPlateOpacity(0);
+        banner->surface.SetBackdropOpacity(0);
+        SetWindowPos(banner->surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     FrameClock::Instance().Run(banner, [this, banner](double seconds) {
         banner->elapsed += seconds;
-        double length = banner->to == 1 ? .28 : .16, t = std::min(1.0, banner->elapsed / length);
-        banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
+        bool unfolding = banner->unfold != nullptr;
+        double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
+        double t = std::min(1.0, banner->elapsed / length);
+        if (unfolding) {
+            double at = banner->to == 1 ? t * FluidUnfold::kTotal : FluidUnfold::kBack * (1 - t);
+            banner->unfold->Frame(at);
+            banner->surface.SetContentMotion(FluidUnfold::Content(at), 1, .5f, .5f, 0);
+        } else {
+            banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
+        }
         banner->Move();
         if (t < 1) return true;
+        if (unfolding) {
+            banner->progress = banner->to;
+            if (banner->to == 1) {
+                banner->surface.SetPlateOpacity(1);
+                banner->surface.SetBackdropOpacity(1);
+            }
+            banner->unfold->Hide();
+        }
         if (banner->to == 0) {
             banner->surface.Hide();
             // Parked; freed on the next snapshot, outside this step.
@@ -315,6 +357,7 @@ void NoticeBanners::Close(Banner* banner, bool animate) {
         return;
     }
     FrameClock::Instance().Stop(banner);
+    if (banner->unfold) banner->unfold->Hide();
     banner->surface.Hide();
     auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
     if (found != visible.end()) {

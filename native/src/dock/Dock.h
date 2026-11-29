@@ -80,6 +80,8 @@ public:
     // status pill loses that width from its own side.
     bool PlanBud(DockPart part, const void* holder, Bud& bud);
     DockPart Taken() const { return taken; }
+    // The status pill on screen, for the popups that grow out of it; false while the dock is put away.
+    bool BarRect(RECT& box) const;
 
 private:
     void Layout();
