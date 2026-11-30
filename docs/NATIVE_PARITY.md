@@ -20,7 +20,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
-- [~] Size (`DockScalePercent`) with settings slider, all four edges and chosen monitor implemented; Now Bar and panels follow. Secondary-monitor docks remain missing. Four-edge own-window geometry and UI 9.5 / Fluid screenshots checked; real appbars and auto-hide on side edges not tried.
+- [~] Size (`DockScalePercent`) with settings slider, all four edges, monitor selection and secondary docks implemented; Now Bar and panels follow the pressed dock. Four-edge own-window geometry and UI 9.5 / Fluid screenshots checked. Selection/filter and routing/shared-session fixtures pass; actual second monitor, mixed DPI, hotplug, real appbars and side auto-hide not tried.
 - [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [~] Overflow when full ("more" panel; seen on a probe with eight places, not pressed; no drag out of the panel, none in the Dex bar); drag an app off the dock to open it on a half or as a popup (`--drop-test` on a window of its own; no real drag tried)
@@ -72,10 +72,10 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Settings the native app does not act on are gathered on the "미구현 기능" page: `SecondaryDockOpenWindowsOnly`, `DesktopMenuEntry`, `MediaWindowAnimation`, `MediaFlightToIsland`, admin windows, `Language`. Fullscreen media and the side capsule returned to Media.
+  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, `MediaWindowAnimation`, `MediaFlightToIsland`, admin windows, `Language`. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
   - Buttons that only explain: admin windows; the lock screen picture of a wallpaper preset is not applied
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Welcome window and languages (English, Japanese, Chinese) missing
-- [~] Dock position and monitor: all four edges and a chosen monitor. Side hit areas, drag coordinates, tray, previews, overflow and panels follow the edge. One display; real appbars, auto-hide and multi-monitor use not verified. Docks on other monitors remain missing.
+- [~] Dock position and monitor: all four edges, all/primary/chosen monitor and secondary docks. Per-monitor media hosts share the session; panels follow the pressed dock, and the optional secondary-window filter follows window moves. One display; physical multi-monitor, mixed DPI, hotplug, real appbars and auto-hide not verified.
 - [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing
 - [~] Duo status icon, Windows tray choice, Start material without blur, window drop: ported; no real presses tried
