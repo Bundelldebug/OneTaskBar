@@ -406,7 +406,6 @@ Section Desktop(const Writer& w) {
 
     rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
-    rows.back().missing = true;
     rows.push_back(PrefSlider(w, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
     rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
     rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));

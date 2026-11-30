@@ -14,6 +14,7 @@
 #include "gfx/WinComp.h"
 #include "dock/TrayPanel.h"
 #include "dock/FullscreenBand.h"
+#include "dock/DockDisplays.h"
 #include "desktop/FullscreenMedia.h"
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
@@ -649,6 +650,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
+            std::unique_ptr<DockDisplays> displays;
             FullscreenBand band;
             FullscreenMedia screenMedia;
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
@@ -813,8 +815,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
                 nowBar->spaceChanged = [owner](float length) { owner->SetMediaSpace(length); };
-                nowBar->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
-                quick->openFullscreen = nowBar->openFullscreen;
+                nowBar->openFullscreen = [&screenMedia, bar = nowBar.get()] { screenMedia.Open(bar->Handle()); };
+                quick->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                 screenMedia.invokeAction = [panel](const std::wstring& key) { panel->InvokeAction(key); };
                 screenMedia.openSearch = [openSearch] { openSearch(L""); };
                 // The desktop widgets in the desktop's icon view; the search widget opens the search.
@@ -889,7 +891,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->SetNotices(latest);
                 };
                 makeTop();
-                if (control) control->desktopChanged = [&widgets, &top] {
+                if (control) control->desktopChanged = [&widgets, &top, &displays] {
+                    if (displays) displays->Rebuild();
                     if (widgets) widgets->Rebuild();
                     if (top) top->Refresh();
                 };
@@ -1037,7 +1040,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed](const std::string& key) {
+                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays](const std::string& key) {
+                    if (displays) displays->ApplySettings();
                     if (installed && (key == "GroupAppsByStartMenu" || key == "AutoFolderApps")) installed->ApplySetting(key.c_str());
                     if (key == "DexDesktop" || key == "DesktopStyle") {
                         style::Reload();
@@ -1202,6 +1206,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     finder->HideNow();
                     panel->Open();
                 });
+                displays = std::make_unique<DockDisplays>(*dock, *nowBar, replace, [&screenMedia](HWND from) { screenMedia.Open(from); });
+                displays->beforeRebuild = [menu, apps, finder, panel, page, centre] {
+                    for (LauncherPanel* open : {static_cast<LauncherPanel*>(menu), static_cast<LauncherPanel*>(apps), static_cast<LauncherPanel*>(finder),
+                                                 static_cast<LauncherPanel*>(panel), static_cast<LauncherPanel*>(page), static_cast<LauncherPanel*>(centre)})
+                        open->HideNow();
+                };
             }
             if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
                 RunDockProbe(*dock);
@@ -1230,6 +1240,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             LauncherPanel::barArea = nullptr;
             trayPanel.reset();
             top.reset();
+            displays.reset();
             nowBar.reset();
             calendar.reset();
             banners.reset();

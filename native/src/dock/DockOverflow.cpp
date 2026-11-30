@@ -59,6 +59,7 @@ void DockOverflowPanel::Place() {
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
     float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / scale, screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / scale;
     int count = int(entries.size());

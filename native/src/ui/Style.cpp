@@ -67,6 +67,15 @@ HMONITOR style::DockMonitor() {
     return search.found ? search.found : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
 }
 
+namespace {
+HMONITOR panelMonitor = nullptr;
+}
+HMONITOR style::PanelMonitor() {
+    MONITORINFO info{sizeof(info)};
+    return panelMonitor && GetMonitorInfoW(panelMonitor, &info) ? panelMonitor : DockMonitor();
+}
+void style::UsePanelMonitor(HMONITOR monitor) { panelMonitor = monitor; }
+
 void style::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // PreferenceData: UIVersion defaults to 85.

@@ -38,6 +38,9 @@ inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLif
 inline float DockBelow() { return dockEdge == 3 ? DockReserved() : 0.f; }
 // DockMonitor: the monitor the dock and its panels are on; the primary one when unset or not connected.
 HMONITOR DockMonitor();
+// Panels follow the dock the user last pressed; the configured dock monitor stays independent.
+HMONITOR PanelMonitor();
+void UsePanelMonitor(HMONITOR monitor);
 // Motion.Enabled: the Animations switch.
 bool Animations();
 // AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).

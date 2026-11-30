@@ -63,10 +63,10 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     style::dockLift = 0;
     if (replace) {
         UINT side = left ? ABE_LEFT : ABE_RIGHT;
-        if (appbar && (reservedSide != side || reservedMonitor != style::DockMonitor()))
+        if (appbar && (reservedSide != side || reservedMonitor != Monitor()))
             Reserve(0);
         reservedSide = side;
-        reservedMonitor = style::DockMonitor();
+        reservedMonitor = Monitor();
         int band = behindDock || autoHide ? 0 : int(68 * s + .5f);
         if (band != reservedBand)
             Reserve(band);

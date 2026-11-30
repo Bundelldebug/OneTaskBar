@@ -38,7 +38,7 @@ std::wstring DockIconSource(const Pin& pin);
 // band itself as an appbar.
 class Dock {
 public:
-    explicit Dock(bool replace);
+    explicit Dock(bool replace, HMONITOR monitor = nullptr);
     ~Dock();
 
     // For probes: the current items and the apps pill's window.
@@ -70,7 +70,8 @@ public:
     void SetNoticeAction(std::function<void()> action) { noticeAction = std::move(action); }
     // The status shortcuts other than show desktop (DockStatusItems), by key.
     std::function<void(const std::wstring& key)> shortcut;
-    HWND StatusWindow() const { return status.Handle(); }
+    HWND StatusWindow() const { return Origin()->status.Handle(); }
+    HMONITOR Monitor() const;
     // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
@@ -79,7 +80,7 @@ public:
     std::function<void()> desktopsAction;
     // The Dex bar's app list key.
     std::function<void()> appsAction;
-    void ClosePreviews() { previews.Close(); }
+    void ClosePreviews() { Origin()->previews.Close(); }
     // Put away while a fullscreen window is in front, or while the Windows taskbar is shown.
     void Conceal(bool fullscreen, bool tray);
     // Replace mode: the taskbar's auto-hide (DockAutoHide) puts the dock away until the edge is touched.
@@ -106,7 +107,7 @@ public:
     // returned functions: the start button and the search button go, the quick settings column and the clock go and the
     // status pill loses that width from its own side.
     bool PlanBud(DockPart part, const void* holder, Bud& bud);
-    DockPart Taken() const { return taken; }
+    DockPart Taken() const { return Origin()->taken; }
     // BatteryAnimation in the status pill (a charger was connected).
     void PlayCharge();
     // The status pill on screen, for the popups that grow out of it; false while the dock is put away.
@@ -115,6 +116,15 @@ public:
     void SetMediaSpace(float length);
 
 private:
+    friend class DockDisplays;
+    Dock* Origin() const;
+    void Select();
+    static inline Dock* selected = nullptr;
+    Dock* master = nullptr;
+    HMONITOR fixedMonitor = nullptr;
+    std::function<void()> pinsMirror;
+    std::function<void(int)> noticeMirror;
+    std::function<void(bool)> trayMirror, autoHideMirror;
     void Layout();
     void LayoutSide(const MONITORINFO& info);
     void DrawSideStatus();
@@ -275,6 +285,7 @@ private:
     // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
     bool searchButton = true, desktopsButton = true, behindDock = false;
     bool systemStart = false;  // NativeStartButton: the start piece shows Windows' mark and opens Windows Start
+    bool localWindowsOnly = false;
     float appFirst = 94, desktopsX = 52;
     // DockStatusItems, DockClockMode and the status capsule's columns.
     std::vector<std::wstring> extras;

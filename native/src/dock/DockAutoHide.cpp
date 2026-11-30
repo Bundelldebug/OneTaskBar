@@ -22,7 +22,10 @@ constexpr ULONGLONG kHideDelay = 900;
 LRESULT CALLBACK Dock::EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (message == WM_MOUSEMOVE) {
-        if (auto* dock = reinterpret_cast<Dock*>(GetWindowLongPtrW(window, GWLP_USERDATA))) dock->Reveal();
+        if (auto* dock = reinterpret_cast<Dock*>(GetWindowLongPtrW(window, GWLP_USERDATA))) {
+            dock->Select();
+            dock->Reveal();
+        }
         return 0;
     }
     return DefWindowProcW(window, message, w, l);
@@ -31,6 +34,7 @@ LRESULT CALLBACK Dock::EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM
 void Dock::SetAutoHide(bool value) {
     if (value == autoHide) return;
     autoHide = value;
+    if (autoHideMirror) autoHideMirror(value);
     Log("dock", value ? "auto-hide on" : "auto-hide off");
     if (autoHide) {
         if (!edge) {
@@ -70,6 +74,10 @@ void Dock::SetAutoHide(bool value) {
 }
 
 void Dock::Reveal() {
+    if (Origin() != this) {
+        Origin()->Reveal();
+        return;
+    }
     if (!autoHide || concealedFull || concealedTray) return;
     usedAt = GetTickCount64();
     SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);

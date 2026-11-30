@@ -54,6 +54,7 @@ public:
     float Scale() const { return scale; }
     // Draws everything this much larger than its DIPs say (the dock size setting); Scale() includes it.
     void SetZoom(float factor);
+    void UseMonitorDpi(HMONITOR monitor);
     bool Visible() const { return shown; }
     int PixelWidth() const { return pixelWidth; }
     int PixelHeight() const { return pixelHeight; }

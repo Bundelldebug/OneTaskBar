@@ -1,0 +1,45 @@
+#pragma once
+#include <memory>
+#include <functional>
+#include <vector>
+#include "dock/Dock.h"
+#include "launcher/NowBar.h"
+
+namespace otb {
+
+// DockDisplays.cs: selection follows device names, and a disconnected selection falls back to the primary screen.
+class DockDisplays {
+public:
+    struct Display { HMONITOR handle = nullptr; std::wstring device; bool primary = false; };
+    static std::vector<Display> Resolve(const std::vector<Display>& screens, const std::wstring& selection);
+    static std::vector<Dock::Item> OpenOn(std::vector<Dock::Item> items, const std::function<bool(HWND)>& onScreen);
+    static bool CheckSelection();
+    static bool CheckRouting();
+    DockDisplays(Dock& primary, NowBar& media, bool replace, std::function<void(HWND)> fullscreen);
+    ~DockDisplays();
+    void Rebuild();
+    void ApplySettings();
+    std::function<void()> beforeRebuild;
+    size_t Count() const { return others.size(); }
+
+private:
+    struct Entry {
+        Display display;
+        std::unique_ptr<Dock> dock;
+        std::unique_ptr<NowBar> media;
+    };
+    static void CALLBACK Moved(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
+    void RefreshWindows();
+    void FoldMedia(NowBar* keep);
+    void WatchPlacement(bool enabled);
+    Dock& primary;
+    NowBar& media;
+    bool replace;
+    std::function<void(HWND)> fullscreen;
+    std::vector<Entry> others;
+    HWINEVENTHOOK moved = nullptr, location = nullptr;
+    HMONITOR configured = nullptr;
+    bool rebuilding = false;
+    static inline DockDisplays* active = nullptr;
+};
+}  // namespace otb

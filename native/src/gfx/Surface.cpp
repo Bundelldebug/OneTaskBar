@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include <shellscalingapi.h>
 
 #include "gfx/BackdropEffect.h"
 #include "ui/Style.h"
@@ -132,6 +133,15 @@ void Surface::SetZoom(float factor) {
     zoom = factor;
     scale = GetDpiForWindow(window) / 96.f * zoom;
     glassRadius = -1;  // the clip is in pixels
+}
+
+void Surface::UseMonitorDpi(HMONITOR monitor) {
+    UINT x = 96, y = 96;
+    if (!monitor || FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y))) return;
+    float next = x / 96.f * zoom;
+    if (std::abs(next - scale) < .001f) return;
+    scale = next;
+    glassRadius = -1;
 }
 
 void Surface::Resample() {

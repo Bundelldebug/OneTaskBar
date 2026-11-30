@@ -122,11 +122,12 @@ void WindowPreviews::Rebuild() {
     width = 24 + float(pages > 1 ? pageSize : int(tiles.size())) * (tileWidth + 8);
     back = D2D1::RectF(width - 12 - 3 - 60, 9, width - 12 - 3 - 30, 9 + 26);
     next = D2D1::RectF(width - 12 - 3 - 30, 9, width - 12 - 3, 9 + 26);
-    float scale = surface.Scale();
-    int pw = int(std::lround(width * scale)), ph = int(std::lround(kHeight * scale));
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    surface.UseMonitorDpi(monitor);
+    float scale = surface.Scale();
+    int pw = int(std::lround(width * scale)), ph = int(std::lround(kHeight * scale));
     RECT placed = DockBeside(anchor, pw, ph, info.rcWork, style::dockEdge, int(std::lround(12 * scale)));
     surface.Place(placed.left, placed.top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, kHeight);

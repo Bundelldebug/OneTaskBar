@@ -67,11 +67,12 @@ void TrayPanel::Present() {
     int rows = (count + columns - 1) / columns;
     width = columns * 48 * zoom + 26 * zoom;
     height = rows * 48 * zoom + 26 * zoom;
-    float scale = surface.Scale();
-    int pw = int(std::lround(width * scale)), ph = int(std::lround(height * scale)), gap = int(std::lround(8 * scale));
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    surface.UseMonitorDpi(monitor);
+    float scale = surface.Scale();
+    int pw = int(std::lround(width * scale)), ph = int(std::lround(height * scale)), gap = int(std::lround(8 * scale));
     // TrayPlacement.Target: centred on the chevron, 8 beyond it, 8 inside the monitor.
     RECT placed = DockBeside(anchor, pw, ph, info.rcMonitor, under ? 1 : style::dockEdge, gap);
     surface.Place(placed.left, placed.top, pw, ph);

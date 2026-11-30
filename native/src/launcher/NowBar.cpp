@@ -32,18 +32,6 @@ constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kStatusWidth = 306;
 constexpr double kOmega = 36;
 NowBar* hooked = nullptr;
 
-struct Spot {
-    D2D1_RECT_F rect;
-    int id;
-};
-std::vector<Spot> spots;
-
-MONITORINFO Primary() {
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(style::DockMonitor(), &info);
-    return info;
-}
-
 double Smooth(double t) {
     t = std::clamp(t, 0.0, 1.0);
     return t * t * (3 - 2 * t);
@@ -51,12 +39,20 @@ double Smooth(double t) {
 
 }  // namespace
 
-NowBar::NowBar(std::function<float()> start, std::function<float()> top) : dockStart(std::move(start)), dockTop(std::move(top)) {
+NowBar::NowBar(std::function<float()> start, std::function<float()> top, NowBar* shared)
+    : sourceBar(shared), dockStart(std::move(start)), dockTop(std::move(top)) {
     surface.reset(new Surface(L"One TaskBar · Native media player", false, true));
     surface->OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     HWND window = surface->Handle();
-    session.reset(new MediaSession(window));
+    session = shared ? shared->session : std::make_shared<MediaSession>(window);
     audio.reset(new AudioWatcher(window));
+}
+
+HWND NowBar::Handle() const { return surface->Handle(); }
+MONITORINFO NowBar::Screen() const {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor ? monitor() : style::DockMonitor(), &info);
+    return info;
 }
 
 NowBar::~NowBar() {
@@ -78,7 +74,7 @@ NowBar::Box NowBar::Fit(bool open) const {
     // NowBarLayout.Fit, bottom dock: the capsule on the dock's line from 12 in, as wide as its title needs (132 at
     // least) up to 24 before the start piece and the status pill's width; the player 8 above it (below at a top dock), 400 wide, 130 high or
     // the large cover (120 to 288, by the room above) + 178.
-    MONITORINFO info = Primary();
+    MONITORINFO info = Screen();
     float s = surface->Scale();
     float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / s;
     if (style::DockVertical()) {
@@ -122,7 +118,9 @@ void NowBar::Refresh() {
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);
     surface->SetZoom(style::DockZoom());
-    if (!probe && session) media = session->Read();
+    surface->UseMonitorDpi(monitor ? monitor() : style::DockMonitor());
+    if (sourceBar) media = sourceBar->media;
+    else if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
     if (spaceChanged) spaceChanged(wanted ? (sideCapsule ? 88.f : 44.f) : 0.f);
     if (!wanted) {
@@ -138,6 +136,7 @@ void NowBar::Refresh() {
             titleTimer = false;
             KillTimer(surface->Handle(), player.Timer());
         }
+        if (observed) observed();
         return;
     }
     // The player's large cover follows the track.
@@ -161,6 +160,8 @@ void NowBar::Refresh() {
     }
     player.Update(surface->Handle(), expanded, media);
     UpdateActivity();
+    if (!moving) Paint();
+    if (observed) observed();
 }
 
 void NowBar::UpdateActivity() {
@@ -178,7 +179,11 @@ void NowBar::UpdateActivity() {
 }
 
 void NowBar::Retarget(const Box& box) {
-    if (std::abs(box.x - target.x) < .1f && std::abs(box.y - target.y) < .1f && std::abs(box.w - target.w) < .1f && std::abs(box.h - target.h) < .1f && moving) return;
+    bool sameTarget = std::abs(box.x - target.x) < .1f && std::abs(box.y - target.y) < .1f &&
+                      std::abs(box.w - target.w) < .1f && std::abs(box.h - target.h) < .1f;
+    bool sameCurrent = std::abs(box.x - current.x) < .1f && std::abs(box.y - current.y) < .1f &&
+                       std::abs(box.w - current.w) < .1f && std::abs(box.h - current.h) < .1f;
+    if (sameTarget && (moving || sameCurrent)) return;
     from = current;
     target = box;
     springTime = 0;
@@ -210,6 +215,7 @@ void NowBar::Retarget(const Box& box) {
 
 void NowBar::SetExpanded(bool value) {
     if (!shown || expanded == value) return;
+    if (value && expanding) expanding();
     expanded = value;
     fadeAt = GetTickCount64() / 1000.0;
     spots.clear();
@@ -233,7 +239,7 @@ void NowBar::Place() {
     float left = std::min({folded.x, opened.x, current.x}), top = std::min({folded.y, opened.y, current.y});
     float right = std::max({folded.x + folded.w, opened.x + opened.w, current.x + current.w});
     float bottom = std::max({folded.y + folded.h, opened.y + opened.h, current.y + current.h});
-    MONITORINFO info = Primary();
+    MONITORINFO info = Screen();
     float s = surface->Scale();
     Box next{std::floor(left * s) / s, std::floor(top * s) / s, 0, 0};
     next.w = std::ceil(right * s) / s - next.x;
@@ -367,6 +373,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_LBUTTONDOWN:
+        style::UsePanelMonitor(monitor ? monitor() : style::DockMonitor());
         if (expanded && player.Down(x, y, media)) {
             seeking = true;
             SetCapture(surface->Handle());
@@ -445,7 +452,7 @@ LRESULT CALLBACK NowBar::OutsideHook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         NowBar* bar = hooked;
-        MONITORINFO info = Primary();
+        MONITORINFO info = bar->Screen();
         float s = bar->surface->Scale();
         float x = (data->pt.x - info.rcMonitor.left) / s, y = (data->pt.y - info.rcMonitor.top) / s;
         const Box& c = bar->current;

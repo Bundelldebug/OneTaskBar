@@ -1,0 +1,282 @@
+#include "dock/DockDisplays.h"
+#include <algorithm>
+#include "core/Json.h"
+#include "core/Log.h"
+#include "shell/Pins.h"
+#include "ui/Style.h"
+
+namespace otb {
+namespace {
+std::vector<DockDisplays::Display> Screens() {
+    std::vector<DockDisplays::Display> result;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM context) -> BOOL {
+        auto& screens = *reinterpret_cast<std::vector<DockDisplays::Display>*>(context);
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        if (GetMonitorInfoW(monitor, &info))
+            screens.push_back({monitor, info.szDevice, (info.dwFlags & MONITORINFOF_PRIMARY) != 0});
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&result));
+    return result;
+}
+}  // namespace
+
+HMONITOR Dock::Monitor() const {
+    MONITORINFO info{sizeof(info)};
+    return fixedMonitor && GetMonitorInfoW(fixedMonitor, &info) ? fixedMonitor : style::DockMonitor();
+}
+Dock* Dock::Origin() const {
+    return !master && selected && selected->master == this ? selected : const_cast<Dock*>(this);
+}
+void Dock::Select() {
+    selected = this;
+    style::UsePanelMonitor(Monitor());
+}
+
+std::vector<DockDisplays::Display> DockDisplays::Resolve(const std::vector<Display>& screens, const std::wstring& selection) {
+    if (selection.empty())
+        return screens;
+    auto primary = std::find_if(screens.begin(), screens.end(), [](const auto& screen) { return screen.primary; });
+    if (primary == screens.end())
+        primary = screens.begin();
+    if (primary == screens.end())
+        return {};
+    std::wstring device = selection == L"@primary" ? primary->device : selection;
+    for (const auto& screen : screens)
+        if (_wcsicmp(screen.device.c_str(), device.c_str()) == 0)
+            return {screen};
+    return {*primary};
+}
+std::vector<Dock::Item> DockDisplays::OpenOn(std::vector<Dock::Item> items, const std::function<bool(HWND)>& onScreen) {
+    items.erase(std::remove_if(items.begin(), items.end(), [&](const auto& item) {
+        return !std::any_of(item.windows.begin(), item.windows.end(), onScreen);
+    }), items.end());
+    return items;
+}
+
+DockDisplays::DockDisplays(Dock& main, NowBar& bar, bool replace, std::function<void(HWND)> full)
+    : primary(main), media(bar), replace(replace), fullscreen(std::move(full)) {
+    primary.pinsMirror = [this] {
+        for (auto& entry : others) {
+            entry.dock->pins = LoadDockPins();
+            entry.dock->Refresh();
+        }
+    };
+    primary.noticeMirror = [this](int count) {
+        for (auto& entry : others)
+            entry.dock->SetNoticeCount(count);
+    };
+    primary.trayMirror = [this](bool shown) {
+        for (auto& entry : others) {
+            entry.dock->Conceal(entry.dock->concealedFull, shown);
+            entry.media->Conceal(shown || entry.dock->concealedFull);
+        }
+    };
+    primary.autoHideMirror = [this](bool value) {
+        for (auto& entry : others)
+            entry.dock->SetAutoHide(value);
+    };
+    media.observed = [this] {
+        for (auto& entry : others)
+            entry.media->Reload();
+    };
+    media.expanding = [this] { FoldMedia(&media); };
+    active = this;
+    Rebuild();
+}
+DockDisplays::~DockDisplays() {
+    if (moved)
+        UnhookWinEvent(moved);
+    if (location)
+        UnhookWinEvent(location);
+    if (active == this)
+        active = nullptr;
+    primary.pinsMirror = nullptr;
+    primary.noticeMirror = nullptr;
+    primary.trayMirror = nullptr;
+    primary.autoHideMirror = nullptr;
+    media.observed = nullptr;
+    media.expanding = nullptr;
+    if (!others.empty() && beforeRebuild)
+        beforeRebuild();
+    others.clear();
+    style::UsePanelMonitor(primary.Monitor());
+}
+
+void DockDisplays::FoldMedia(NowBar* keep) {
+    if (keep != &media)
+        media.Fold();
+    for (auto& entry : others)
+        if (entry.media.get() != keep)
+            entry.media->Fold();
+}
+
+void DockDisplays::Rebuild() {
+    if (rebuilding)
+        return;
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    auto connected = Screens();
+    auto wanted = Resolve(connected, settings["DockMonitor"].String());
+    wanted.erase(std::remove_if(wanted.begin(), wanted.end(), [&](const auto& screen) { return screen.handle == primary.Monitor(); }), wanted.end());
+    bool same = wanted.size() == others.size() && configured == primary.Monitor();
+    for (size_t i = 0; same && i < wanted.size(); ++i)
+        same = wanted[i].handle == others[i].display.handle && wanted[i].device == others[i].display.device;
+    bool watch = connected.size() > 1 && (!wanted.empty() || settings["SecondaryDockOpenWindowsOnly"].Bool(false));
+    if (same) {
+        WatchPlacement(watch);
+        return;
+    }
+    rebuilding = true;
+    struct Reset { bool& flag; ~Reset() { flag = false; } } reset{rebuilding};
+    configured = primary.Monitor();
+    // Old animation, appbar and backdrop owners retire before replacements are created.
+    if (!others.empty() && beforeRebuild)
+        beforeRebuild();
+    others.clear();
+    style::UsePanelMonitor(primary.Monitor());
+    for (const auto& display : wanted) {
+        Entry entry;
+        entry.display = display;
+        entry.dock = std::make_unique<Dock>(replace, display.handle);
+        Dock* dock = entry.dock.get();
+        dock->master = &primary;
+        dock->startAction = [this] {
+            if (primary.startAction)
+                primary.startAction();
+        };
+        dock->searchAction = [this] {
+            if (primary.searchAction)
+                primary.searchAction();
+        };
+        dock->quickAction = [this] {
+            if (primary.quickAction)
+                primary.quickAction();
+        };
+        dock->noticeAction = [this] {
+            if (primary.noticeAction)
+                primary.noticeAction();
+        };
+        dock->trayAction = [this] {
+            if (primary.trayAction)
+                primary.trayAction();
+        };
+        dock->desktopsAction = [this] {
+            if (primary.desktopsAction)
+                primary.desktopsAction();
+        };
+        dock->appsAction = [this] {
+            if (primary.appsAction)
+                primary.appsAction();
+        };
+        dock->shortcut = [this](const std::wstring& key) {
+            if (primary.shortcut)
+                primary.shortcut(key);
+        };
+        dock->panelsOpen = [this] { return primary.panelsOpen && primary.panelsOpen(); };
+        dock->SetNoticeCount(primary.noticeCount);
+        dock->SetAutoHide(primary.autoHide);
+        dock->Conceal(false, primary.concealedTray);
+        entry.media = std::make_unique<NowBar>([dock] { return dock->StartX(); }, [dock] { return dock->Top(); }, &media);
+        NowBar* bar = entry.media.get();
+        bar->monitor = [dock] { return dock->Monitor(); };
+        bar->spaceChanged = [dock](float length) { dock->SetMediaSpace(length); };
+        bar->openSound = [this] {
+            if (media.openSound)
+                media.openSound();
+        };
+        bar->openFullscreen = [this, bar] {
+            if (fullscreen)
+                fullscreen(bar->Handle());
+        };
+        bar->expanding = [this, bar] { FoldMedia(bar); };
+        dock->panelsOpen = [this, bar] { return (primary.panelsOpen && primary.panelsOpen()) || bar->Expanded(); };
+        dock->shownChanged = [bar](bool shown) { bar->Conceal(!shown); };
+        dock->fullscreenChanged = [bar](bool full) { bar->Conceal(full); };
+        bar->Conceal(primary.concealedTray);
+        others.push_back(std::move(entry));
+    }
+    Log("dock-displays", "secondary hosts=" + std::to_string(others.size()));
+    WatchPlacement(watch);
+}
+void DockDisplays::WatchPlacement(bool enabled) {
+    if (!enabled) {
+        if (moved)
+            UnhookWinEvent(moved);
+        if (location)
+            UnhookWinEvent(location);
+        moved = location = nullptr;
+    } else {
+        if (!moved)
+            moved = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, nullptr, &Moved, 0, 0,
+                                           WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        if (!location)
+            location = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, &Moved, 0, 0,
+                                                  WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    }
+}
+void DockDisplays::ApplySettings() {
+    style::Reload();
+    Rebuild();
+    for (auto& entry : others) {
+        entry.dock->ApplySettings();
+        entry.media->Reload();
+    }
+}
+void DockDisplays::RefreshWindows() {
+    if (others.empty() && !primary.localWindowsOnly)
+        return;
+    constexpr UINT kRefresh = WM_APP + 150;
+    PostMessageW(primary.AppsWindow(), kRefresh, 0, 0);
+    for (auto& entry : others)
+        PostMessageW(entry.dock->AppsWindow(), kRefresh, 0, 0);
+}
+void CALLBACK DockDisplays::Moved(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
+    if (active && window && object == OBJID_WINDOW && child == 0 && GetAncestor(window, GA_ROOT) == window)
+        active->RefreshWindows();
+}
+
+bool DockDisplays::CheckSelection() {
+    std::vector<Display> screens{{nullptr, L"one", false}, {nullptr, L"two", true}, {nullptr, L"three", false}};
+    bool valid = Resolve(screens, L"").size() == 3 && Resolve(screens, L"@primary").front().device == L"two" &&
+                 Resolve(screens, L"THREE").front().device == L"three" && Resolve(screens, L"disconnected").front().device == L"two" &&
+                 Resolve({}, L"@primary").empty();
+    Dock::Item pinned, here, there;
+    pinned.pinned = true;
+    here.windows = {reinterpret_cast<HWND>(1), reinterpret_cast<HWND>(2)};
+    there.windows = {reinterpret_cast<HWND>(2)};
+    auto filtered = OpenOn({pinned, here, there}, [](HWND window) { return window == reinterpret_cast<HWND>(1); });
+    valid = valid && filtered.size() == 1 && filtered.front().windows == here.windows;
+    std::reverse(screens.begin(), screens.end());
+    valid = valid && Resolve(screens, L"@primary").front().device == L"two" && Resolve(screens, L"one").front().device == L"one";
+    Log("dock-displays-test", valid ? "selection/filter PASS" : "selection/filter FAIL");
+    return valid;
+}
+
+bool DockDisplays::CheckRouting() {
+    // Both hosts use the available screen. This checks ownership/routing, not a physical second display.
+    Dock primary(false);
+    bool valid = true;
+    int calls = 0;
+    {
+        Dock secondary(false, primary.Monitor());
+        secondary.master = &primary;
+        primary.startAction = [&] {
+            ++calls;
+            valid = valid && primary.Origin() == &secondary && style::PanelMonitor() == secondary.Monitor();
+        };
+        secondary.startAction = [&] { primary.startAction(); };
+        SendMessageW(secondary.start.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 20));
+        SendMessageW(secondary.start.Handle(), WM_LBUTTONUP, 0, MAKELPARAM(20, 20));
+        Bud bud;
+        valid = valid && calls == 1 && primary.PlanBud(DockPart::Start, &calls, bud);
+        if (bud.release)
+            bud.release();
+        NowBar source([&] { return primary.StartX(); }, [&] { return primary.Top(); });
+        NowBar mirror([&] { return secondary.StartX(); }, [&] { return secondary.Top(); }, &source);
+        valid = valid && source.session == mirror.session && mirror.sourceBar == &source;
+    }
+    valid = valid && primary.Origin() == &primary;
+    Log("dock-displays-test", valid ? "own-window routing/shared media PASS" : "own-window routing/shared media FAIL");
+    return valid;
+}
+}  // namespace otb

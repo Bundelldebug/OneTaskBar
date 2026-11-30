@@ -1,5 +1,6 @@
 #include "system/SoundFile.h"
 #include "dock/Dock.h"
+#include "dock/DockDisplays.h"
 
 #include <shellapi.h>
 #include <commctrl.h>
@@ -135,8 +136,8 @@ float Dock::SlideOf(const std::wstring& key) const {
     return found == slides.end() ? 0.f : found->second.value;
 }
 
-Dock::Dock(bool replace)
-    : replace(replace),
+Dock::Dock(bool replace, HMONITOR monitor)
+    : fixedMonitor(monitor), replace(replace),
       start(L"One TaskBar · Native start", false, true),
       apps(L"One TaskBar · Native apps", false, true),
       status(L"One TaskBar · Native status", false, true) {
@@ -160,6 +161,10 @@ Dock::Dock(bool replace)
 }
 
 Dock::~Dock() {
+    if (selected == this) selected = nullptr;
+    for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
+                            static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
+        FrameClock::Instance().Stop(key);
     FrameClock::Instance().Stop(&slideAway);
     if (edge) DestroyWindow(edge);
     DeregisterShellHookWindow(apps.Handle());
@@ -171,8 +176,13 @@ Dock::~Dock() {
 }
 
 void Dock::ReloadPins() {
+    if (master) {
+        master->ReloadPins();
+        return;
+    }
     pins = LoadDockPins();
     Refresh();
+    if (pinsMirror) pinsMirror();
 }
 
 void Dock::Refresh() {
@@ -213,6 +223,12 @@ void Dock::Refresh() {
         owner->windows.push_back(window.handle);
         if (window.started && (!owner->started || window.started < owner->started)) owner->started = window.started;
     }
+    if (localWindowsOnly) {
+        HMONITOR here = Monitor();
+        next = DockDisplays::OpenOn(std::move(next), [here](HWND window) {
+            return MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == here;
+        });
+    }
     // Pins follow the saved dock order (unknown keys keep their place at the end), then come the running apps that
     // are not pinned, after the divider, in RuntimeDockOrder: kept slots first, newcomers by process start.
     std::stable_sort(next.begin(), next.end(), [](const Item& a, const Item& b) { return DockRank(a.pin.key) < DockRank(b.pin.key); });
@@ -246,12 +262,13 @@ void Dock::Refresh() {
 }
 
 void Dock::Layout() {
-    HMONITOR monitor = style::DockMonitor();
+    HMONITOR monitor = Monitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     // DockSizing: the whole dock is drawn at the chosen size.
     for (Surface* piece : {&start, &apps, &status}) {
         piece->SetZoom(style::DockZoom());
+        piece->UseMonitorDpi(monitor);
         piece->SetBackdropHidden(!dock_look::Blurred());
     }
     float scale = apps.Scale();
@@ -340,7 +357,7 @@ void Dock::Reserve(int heightPixels) {
         return;
     }
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(reservedMonitor ? reservedMonitor : style::DockMonitor(), &info);
+    GetMonitorInfoW(reservedMonitor ? reservedMonitor : Monitor(), &info);
     if (!appbar && !SHAppBarMessage(ABM_NEW, &data)) return;
     appbar = true;
     data.uEdge = reservedSide;
@@ -359,6 +376,7 @@ void Dock::Reserve(int heightPixels) {
 }
 
 bool Dock::SearchContains(POINT screen) const {
+    if (Origin() != this) return Origin()->SearchContains(screen);
     RECT box;
     if (!(searchButton || style::dexStyle) || !GetWindowRect(apps.Handle(), &box)) return false;
     float s = apps.Scale();
@@ -372,11 +390,13 @@ bool Dock::SearchContains(POINT screen) const {
 }
 
 bool Dock::StatusContains(POINT screen) const {
+    if (Origin() != this) return Origin()->StatusContains(screen);
     RECT box;
     return GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
 }
 
 bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
+    if (Origin() != this) return Origin()->PlanBud(part, holder, bud);
     if (style::dexStyle) return false;
     if (concealedFull || concealedTray || part == DockPart::None || (part == DockPart::Search && !searchButton)) return false;
     Surface& piece = part == DockPart::Start ? start : part == DockPart::Search ? apps : status;
@@ -496,6 +516,7 @@ void Dock::ReleaseTaken(const void* holder) {
 }
 
 bool Dock::StartContains(POINT screen) const {
+    if (Origin() != this) return Origin()->StartContains(screen);
     RECT box;
     if (style::dexStyle) {
         // The start and app list keys are the bar's own toggles, not presses outside their panels.
@@ -880,6 +901,7 @@ int Dock::HitStatus(int x) const {
 }
 
 void Dock::Conceal(bool fullscreen, bool tray) {
+    if (tray != concealedTray && trayMirror) trayMirror(tray);
     bool was = concealedFull || concealedTray;
     concealedFull = fullscreen;
     concealedTray = tray;
@@ -1044,6 +1066,7 @@ void Dock::AppMenu(Item item) {
 }
 
 void Dock::Click(int index) {
+    Select();
     if (index == kDexStartSlot) {
         if (startAction) startAction();
         else SendWinKey(0);
@@ -1115,6 +1138,12 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return false;
     }
     switch (message) {
+    case WM_APP + 150: {
+        MSG pending;
+        while (PeekMessageW(&pending, apps.Handle(), WM_APP + 150, WM_APP + 150, PM_REMOVE)) {}
+        SetTimer(apps.Handle(), 7, 120, nullptr);
+        return true;
+    }
     case WM_HOTKEY:
         DragEnd(false);
         return true;
@@ -1122,6 +1151,11 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!dragKey.empty() && reinterpret_cast<HWND>(l) != apps.Handle()) DragEnd(false);
         return false;
     case WM_TIMER:
+        if (w == 7) {
+            KillTimer(apps.Handle(), 7);
+            Refresh();
+            return true;
+        }
         if (w == kAutoHideTimer) {
             CheckAutoHide();
             return true;
@@ -1254,6 +1288,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
+    if (message == WM_LBUTTONDOWN) Select();
     switch (message) {
     case WM_MOUSEMOVE:
         if (!startTracking) {
@@ -1307,6 +1342,7 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
 }
 
 bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if (message == WM_LBUTTONDOWN) Select();
     switch (message) {
     case WM_TIMER:
         if (w == kClockTimer) {
@@ -1423,6 +1459,9 @@ void Dock::ReadSettings() {
     desktopsButton = settings["DockDesktopsButton"].Bool(true);
     behindDock = settings["MaximizedBehindDock"].Bool(false);
     systemStart = settings["NativeStartButton"].Bool(false);
+    MONITORINFO display{sizeof(display)};
+    localWindowsOnly = settings["SecondaryDockOpenWindowsOnly"].Bool(false) && GetMonitorInfoW(Monitor(), &display) &&
+                       !(display.dwFlags & MONITORINFOF_PRIMARY);
     clockMode = std::clamp(int(settings["DockClockMode"].Number(0)), 0, 2);
     // DockStatusItems.Clean: known keys, once each, four at most.
     extras.clear();
@@ -1450,9 +1489,11 @@ void Dock::SetNoticeCount(int count) {
     if (count == noticeCount) return;
     noticeCount = count;
     DrawStatus();
+    if (noticeMirror) noticeMirror(count);
 }
 
 RECT Dock::TrayChevron() const {
+    if (Origin() != this) return Origin()->TrayChevron();
     RECT box{};
     GetWindowRect(status.Handle(), &box);
     float scale = status.Scale();

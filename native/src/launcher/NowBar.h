@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "system/MediaSession.h"
 #include "ui/MediaCard.h"
@@ -21,13 +22,17 @@ class Surface;
 class NowBar {
 public:
     // `dockStart` / `dockTop`: where the dock's start piece begins and its top (DIPs), read each time it is placed.
-    NowBar(std::function<float()> dockStart, std::function<float()> dockTop);
+    NowBar(std::function<float()> dockStart, std::function<float()> dockTop, NowBar* shared = nullptr);
     ~NowBar();
     // The output key: the sound page.
     std::function<void()> openSound;
     // The right-click menu's "전체화면 미디어".
     std::function<void()> openFullscreen;
     std::function<void(float)> spaceChanged;
+    std::function<HMONITOR()> monitor;
+    std::function<void()> observed, expanding;
+    HWND Handle() const;
+    bool Expanded() const { return expanded; }
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
     // Its settings changed.
@@ -43,6 +48,7 @@ public:
     }
 
 private:
+    friend class DockDisplays;
     enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
@@ -55,11 +61,13 @@ private:
     void Place();
     void Paint();
     void UpdateActivity();
+    MONITORINFO Screen() const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     std::unique_ptr<Surface> surface;
-    std::unique_ptr<MediaSession> session;
+    std::shared_ptr<MediaSession> session;
+    NowBar* sourceBar = nullptr;
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State media;
     MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt}, 2};
@@ -86,6 +94,8 @@ private:
     float compactFade = 1, playerFade = 0;  // the capsule's words and the player's content
     double fadeAt = 0;
     int down = 0;
+    struct Spot { D2D1_RECT_F rect; int id; };
+    std::vector<Spot> spots;
     bool seeking = false;
     HHOOK outside = nullptr;
 };

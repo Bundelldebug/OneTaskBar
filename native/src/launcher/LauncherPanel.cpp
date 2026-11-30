@@ -52,7 +52,8 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
 }
 
 void LauncherPanel::Place() {
-    HMONITOR monitor = style::DockMonitor();
+    HMONITOR monitor = topSide ? style::DockMonitor() : style::PanelMonitor();
+    surface.UseMonitorDpi(monitor);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float s = surface.Scale();

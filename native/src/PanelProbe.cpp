@@ -28,6 +28,7 @@
 #include "dock/WindowDrop.h"
 #include <dwmapi.h>
 #include "dock/FullscreenBand.h"
+#include "dock/DockDisplays.h"
 
 namespace otb {
 
@@ -237,7 +238,7 @@ bool RunDockEdgesTest() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     Json original;
     if (!data::Load(L"settings.json", original)) return false;
-    bool passed = true;
+    bool passed = DockDisplays::CheckSelection();
     for (int side : {0, 2, 1, 3}) {
         Json fixture = original;
         fixture.Set("DockEdge", Json::Of(double(side)));
@@ -246,10 +247,15 @@ bool RunDockEdgesTest() {
         fixture.Set("UIVersion", Json::Of(GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FLUID", nullptr, 0) ? 100.0 : 95.0));
         if (!data::Save(L"settings.json", fixture)) { passed = false; break; }
         style::Reload();
+        if (side == 0) passed = DockDisplays::CheckRouting() && passed;
         {
             Dock dock(false);
             NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
             bar.spaceChanged = [&dock](float length) { dock.SetMediaSpace(length); };
+            DockDisplays displays(dock, bar, false, [](HWND) {});
+            displays.Rebuild();
+            displays.ApplySettings();
+            Log("dock-displays-test", "actual secondary hosts=" + std::to_string(displays.Count()));
             bar.ProbeShow(false);
             Pump(700);
             std::string result = dock.CheckGeometry();
