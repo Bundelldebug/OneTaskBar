@@ -44,6 +44,8 @@ public:
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.
     void ProbeSample(bool unfold);
+    // --panel-probe: folds or unfolds the group, as a press on it does.
+    void ProbeGroup(const std::wstring& key);
     // --panel-probe: that sample item with its text shown whole.
     void ProbeDetail(UINT32 id) { full.insert(id); }
     // The probe: the first card as a drag of `offset` would hold it (no input is sent).
@@ -110,6 +112,16 @@ private:
     NotificationFeed::State notices;
     DoNotDisturb::State quiet;
     std::set<std::wstring> expanded;
+    // NotificationStackView.Rebuild: a group that unfolds, folds or shows more morphs from the height it had (280 ms)
+    // while its cards fade in from .65 (210 ms).
+    struct Reshaping {
+        float from = 0;
+        Tween t;
+    };
+    std::map<std::wstring, Reshaping> reshaping;
+    std::map<std::wstring, float> shownHeights;
+    void Reshape(const std::wstring& key);
+    float ShownHeight(const std::wstring& key, float target, float* fade = nullptr) const;
     std::map<IWICBitmapSource*, Com<ID2D1Bitmap>> logos;
     ID2D1DeviceContext* logoContext = nullptr;
     std::vector<std::pair<D2D1_RECT_F, int>> hits;  // card areas for the right-click menu

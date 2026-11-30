@@ -45,6 +45,8 @@ public:
     std::function<void(const std::string&)> preferenceChanged;
     // --panel-probe: edit mode (1), the toggle group's contents (2) or the add picker (3); nothing is saved.
     void ProbeEdit(int stage);
+    // --panel-probe: unfolds or folds the toggle group, as its bar does.
+    void ProbeExpand() { ToggleExpanded(); }
 
 private:
     // A widget's rectangle on its way to a new place (board coordinates, unscrolled).
@@ -149,6 +151,11 @@ private:
     Drag drag;
     std::vector<std::wstring> pickable;
     std::vector<std::pair<std::wstring, D2D1_RECT_F>> memberRects;
+    // ExpandToggles: where each member's circle was drawn (from the group's corner), and where it moves from while the
+    // group folds or unfolds (300 ms; members and names that were not there fade in over 220 ms).
+    std::map<std::wstring, D2D1_POINT_2F> memberCentres, expandFrom;
+    Tween expandMotion;
+    void ToggleExpanded();
     TextField search{40};
     float pickScroll = 0, pickRows = 0, pickView = 0;
     D2D1_RECT_F pickBox{}, searchBox{};

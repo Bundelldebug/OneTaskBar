@@ -9,6 +9,7 @@
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
 #include "system/NotificationActivation.h"
+#include "gfx/FrameClock.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -59,7 +60,44 @@ std::wstring AppKey(const NotificationFeed::Item& item) {
 
 NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · Native notifications", kRadius, Style::Rise) {}
 
-NoticePanel::~NoticePanel() = default;
+NoticePanel::~NoticePanel() { FrameClock::Instance().Stop(&reshaping); }
+
+void NoticePanel::Reshape(const std::wstring& key) {
+    auto before = shownHeights.find(key);
+    if (before == shownHeights.end()) return;
+    Reshaping& motion = reshaping[key];
+    motion.from = before->second;
+    motion.t = Tween{};
+    motion.t.value = 0;
+    motion.t.Start(1, .28, 1);
+    FrameClock::Instance().Run(&reshaping, [this](double seconds) {
+        bool moving = false;
+        for (auto& [name, item] : reshaping) {
+            item.t.Step(seconds);
+            moving = moving || item.t.Moving();
+        }
+        if (surface.Visible()) Render();
+        return moving && surface.Visible();
+    });
+}
+
+// Motion.Morph: SwiftEase with the 9.5 interface, else the smooth spring.
+float NoticePanel::ShownHeight(const std::wstring& key, float target, float* fade) const {
+    if (fade) *fade = 1;
+    auto motion = reshaping.find(key);
+    if (motion == reshaping.end() || !motion->second.t.Moving()) return target;
+    const Tween& t = motion->second.t;
+    double progress = t.elapsed / t.duration;
+    double eased = style::Glass95() && !style::Fluid() ? SwiftPosition(progress) : SpringPosition(progress, 1);
+    if (fade) *fade = .65f + .35f * float(SpringPosition(std::min(1.0, t.elapsed / .21), 1));
+    return motion->second.from + (target - motion->second.from) * float(eased);
+}
+
+void NoticePanel::ProbeGroup(const std::wstring& key) {
+    Reshape(key);
+    if (!expanded.erase(key)) expanded.insert(key);
+    Render();
+}
 
 void NoticePanel::Start() {
     HWND window = surface.Handle();
@@ -107,6 +145,8 @@ void NoticePanel::Load() {
     feed->Refresh();
     scroll = 0;
     swipe = Swipe{};
+    reshaping.clear();
+    shownHeights.clear();
     if (!probe) {
         expanded.clear();
         full.clear();
@@ -386,7 +426,8 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     auto groups = allowed ? Groups() : std::vector<Group>{};
     float total = 0;
     for (size_t i = 0; i < groups.size(); ++i)
-        total += expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false) : DrawCapsule(context, groups[i], int(i), 0, false);
+        total += ShownHeight(groups[i].key, expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false)
+                                                                                                       : DrawCapsule(context, groups[i], int(i), 0, false));
     // The media card first while something plays (non-Dex): 130 high, radius 28, 12 above the cards.
     float mediaSpace = media.active ? 130.f + 12 : 0.f;
     listHeight = total + mediaSpace;
@@ -426,11 +467,18 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         for (size_t i = 0; i < groups.size(); ++i) {
             bool open = expanded.count(groups[i].key) && groups[i].items.size() > 1;
             float h = open ? DrawExpanded(context, groups[i], int(i), y, false) : DrawCapsule(context, groups[i], int(i), y, false);
-            if (y + h >= listTop && y <= listBottom) {
+            float fade = 1, shown = ShownHeight(groups[i].key, h, &fade);
+            bool morphing = shown != h || fade < 1;
+            if (y + shown >= listTop && y <= listBottom) {
+                if (morphing)
+                    context->PushLayer(D2D1::LayerParameters1(D2D1::RectF(0, y, width, y + shown), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), fade),
+                                       nullptr);
                 if (open) DrawExpanded(context, groups[i], int(i), y, true);
                 else DrawCapsule(context, groups[i], int(i), y, true);
+                if (morphing) context->PopLayer();
             }
-            y += h;
+            shownHeights[groups[i].key] = shown;
+            y += shown;
         }
     }
     viewer.End(context);
@@ -474,6 +522,9 @@ void NoticePanel::Pressed(int id) {
     auto groups = Groups();
     if (id >= kMore) {
         size_t index = id - kMore;
+        for (const auto& group : groups)
+            for (int item : group.items)
+                if (size_t(item) == index) Reshape(group.key);
         if (index < notices.items.size() && !full.erase(notices.items[index].id)) full.insert(notices.items[index].id);
         ResetPresses();
         Render();
@@ -486,7 +537,10 @@ void NoticePanel::Pressed(int id) {
     }
     if (id >= kHeaders) {
         size_t index = id - kHeaders;
-        if (index < groups.size()) expanded.erase(groups[index].key);
+        if (index < groups.size()) {
+            Reshape(groups[index].key);
+            expanded.erase(groups[index].key);
+        }
         ResetPresses();
         Render();
         return;
@@ -496,6 +550,7 @@ void NoticePanel::Pressed(int id) {
         if (index >= groups.size()) return;
         // A folded group unfolds; a single notification opens.
         if (groups[index].items.size() > 1) {
+            Reshape(groups[index].key);
             expanded.insert(groups[index].key);
             ResetPresses();
             Render();

@@ -228,6 +228,14 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     quick.Open();
     Pump(900);
     bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
+    // The toggle group unfolding: on the way and settled, then folded again.
+    quick.ProbeExpand();
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-quick-unfolding.png");
+    Pump(700);
+    SaveScreen(folder + L"\\native-panel-quick-unfolded.png");
+    quick.ProbeExpand();
+    Pump(500);
     // Edit mode, the group's contents and the add picker (nothing is saved).
     const wchar_t* edits[] = {L"\\native-panel-quick-edit.png", L"\\native-panel-quick-contents.png", L"\\native-panel-quick-picker.png"};
     for (int stage = 1; stage <= 3; ++stage) {
@@ -300,6 +308,12 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     notice.Open();
     Pump(900);
     SaveScreen(folder + L"\\native-panel-notice-expanded.png");
+    // The group folding: on the way.
+    notice.ProbeGroup(L"id:browser");
+    Pump(70);
+    SaveScreen(folder + L"\\native-panel-notice-folding.png");
+    Pump(400);
+    SaveScreen(folder + L"\\native-panel-notice-folded.png");
     notice.HideNow();
     Pump(200);
     notice.ProbeSample(false);

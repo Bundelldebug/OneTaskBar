@@ -67,7 +67,10 @@ QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · Native quick settings"
     };
 }
 
-QuickPanel::~QuickPanel() { FrameClock::Instance().Stop(&frames); }
+QuickPanel::~QuickPanel() {
+    FrameClock::Instance().Stop(&frames);
+    FrameClock::Instance().Stop(&expandFrom);
+}
 
 void QuickPanel::LoadLayout() {
     board.Load();
@@ -76,6 +79,22 @@ void QuickPanel::LoadLayout() {
 }
 
 int QuickPanel::GroupRows() const { return std::clamp((int(members.size()) + 3) / 4 + 1, 2, 5); }
+
+void QuickPanel::ToggleExpanded() {
+    expandFrom = memberCentres;
+    expanded = !expanded;
+    groupScroll = 0;
+    expandMotion = Tween{};
+    expandMotion.value = 0;
+    expandMotion.Start(1, .3, 1);
+    ResetPresses();
+    Render();
+    FrameClock::Instance().Run(&expandFrom, [this](double seconds) {
+        expandMotion.Step(seconds);
+        if (surface.Visible()) Render();
+        return expandMotion.Moving() && surface.Visible();
+    });
+}
 
 std::vector<QuickSlot> QuickPanel::Presented() const {
     // PresentLayout: an idle 4x2 media row shrinks to one row (not while editing) and the expanded group grows.
@@ -410,6 +429,20 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
     float size = std::clamp((width - kLeft - kRight - 30) / 4 - 8, 28.f, 48.f);
     if (tall) context->PushAxisAlignedClip(D2D1::RectF(rect.left, rect.top + 4, rect.right, rect.bottom - (contents ? 28.f : 18.f)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     float clipTop = tall ? rect.top : rect.top, clipBottom = rect.bottom - (contents ? 28.f : tall ? 18.f : 0.f);
+    bool unfolding = expandMotion.Moving();
+    float moved = unfolding ? expandMotion.value : 1.f;
+    // The 220 ms fade inside the 300 ms move.
+    float fading = unfolding ? float(SpringPosition(std::min(1.0, expandMotion.elapsed / .22), 1)) : 1.f;
+    std::map<std::wstring, D2D1_POINT_2F> centres;
+    auto faded = [&](float opacity, const std::function<void()>& draw) {
+        if (opacity >= 1) {
+            draw();
+            return;
+        }
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), opacity), nullptr);
+        draw();
+        context->PopLayer();
+    };
     for (int i = 0; i < visible; ++i) {
         const toggles::Spec* spec = toggles::Find(members[i]);
         if (!spec) continue;
@@ -422,6 +455,13 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             cy = drag.at.y;
         }
         bool on = On(members[i]);
+        centres[members[i]] = D2D1::Point2F(cx - rect.left, cy - rect.top);
+        auto before = unfolding ? expandFrom.find(members[i]) : expandFrom.end();
+        bool arriving = unfolding && before == expandFrom.end();
+        if (unfolding && !arriving) {
+            cx += (rect.left + before->second.x - cx) * (1 - moved);
+            cy += (rect.top + before->second.y - cy) * (1 - moved);
+        }
         D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
         auto body = [&] {
             Com<ID2D1SolidColorBrush> fill;
@@ -432,18 +472,23 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             if (!DrawBuds(context, members[i], on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
                 glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
         };
-        if (contents) {
-            memberRects.emplace_back(members[i], D2D1::RectF(cx - cell / 2, cy - size / 2, cx + cell / 2, cy + size / 2 + (tall ? 22 : 0)));
-            body();
-        } else {
-            Press(context, kToggles + i, circle, body);
-            if (tall) memberRects.emplace_back(members[i], circle);
-        }
+        faded(arriving ? fading : 1.f, [&] {
+            if (contents) {
+                memberRects.emplace_back(members[i], D2D1::RectF(cx - cell / 2, cy - size / 2, cx + cell / 2, cy + size / 2 + (tall ? 22 : 0)));
+                body();
+            } else {
+                Press(context, kToggles + i, circle, body);
+                if (tall) memberRects.emplace_back(members[i], circle);
+            }
+        });
         if (tall)
-            Label(context, spec->title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, cy + size / 2 + 6, cx + cell / 2, cy + size / 2 + 22),
-                  material::Muted(), false, true);
+            faded(fading, [&] {
+                Label(context, spec->title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, cy + size / 2 + 6, cx + cell / 2, cy + size / 2 + 22),
+                      material::Muted(), false, true);
+            });
     }
     if (tall) context->PopAxisAlignedClip();
+    memberCentres = std::move(centres);
     float mid = (rect.left + rect.right) / 2;
     if (members.empty())
         Label(context, L"단독 토글에서 ‘그룹에 넣기’를 선택하세요", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, draw::Inset(rect, 10, 10), material::Muted(), true);
@@ -671,10 +716,7 @@ void QuickPanel::Pressed(int id) {
             Render();
             break;
         }
-        expanded = !expanded;
-        groupScroll = 0;
-        ResetPresses();
-        Render();
+        ToggleExpanded();
         break;
     case kEdit:
         SetEditing(!editing);

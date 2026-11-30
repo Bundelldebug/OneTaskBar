@@ -13,7 +13,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [ ] Liquid glass and still refraction options (`LiquidGlass.cs`, `RefractionGlass.cs`, `GlassLens.cs`)
 - [x] 9.5 row reveal on panel open (`Motion.Reveal`): notification centre, calendar, quick settings pages
 - [~] 9.5 button press spring (`Motion.Press`), launcher open / close, panel morph, dock hover / click bounce
-- [ ] Page transitions inside panels (settings pages, calendar month slide, toggle expansion, notification stack morph)
+- [~] Page transitions inside panels: settings pages, toggle group unfolding and notification stack morph done (mid-motion probe pictures); the calendar month slide is Dex-only in C# and waits for the Dex panels
 - [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
 - [x] Charging animation in the dock battery pill and its setting (`BatteryAnimation.cs`)
 - [x] Animations off, light mode (no liquid edge, flare or pulse) and the 60 Hz limit (frame clock); not measured on screen

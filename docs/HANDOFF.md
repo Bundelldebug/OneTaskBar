@@ -329,3 +329,4 @@ ight-light, opens ms-settings:nightlight; off by default, added through the togg
 - Native dock overflow (Claude Code, 2026-11-30): `dock/DockOverflow` + `DockOverflowRow` (C# DockOverflow / DockLayout.Capacity). Probe `native-panel-dock-overflow.png` on a data copy; hover, press and right click not tried. Also fixed a probe-only crash in TileDrag::Follow (real pointer over a panel during the inputless drag probe).
 - Native idle after the dock, widget and overflow work (installed C4146096E40FFD92, 60 s after 60 s): CPU 0.125 s (0.21 % of one core), WS 191.5 MB, private 141.5 MB, 36 threads.
 - Owner decision 2026-11-30: keep showing widgets saved for a disconnected monitor on the only display (native differs from C#, which hides them).
+- Native in-panel motion (Claude Code, 2026-11-30): quick toggle group unfold (members move 300 ms, new ones and names fade 220 ms) and notification group / detail height morph (280 ms). Seen on probe frames, not by a real press.
