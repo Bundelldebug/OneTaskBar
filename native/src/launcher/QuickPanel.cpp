@@ -192,7 +192,7 @@ void QuickPanel::ReadBluetooth() {
 }
 
 D2D1_SIZE_F QuickPanel::Preferred() {
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();

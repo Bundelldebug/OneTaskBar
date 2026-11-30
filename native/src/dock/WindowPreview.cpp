@@ -1,4 +1,5 @@
 #include "dock/WindowPreview.h"
+#include "ui/Style.h"
 
 #include <windowsx.h>
 
@@ -125,7 +126,7 @@ void WindowPreviews::Rebuild() {
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    int x = (anchor.left + anchor.right) / 2 - pw / 2, y = anchor.top - int(std::lround(12 * scale)) - ph;
+    int x = (anchor.left + anchor.right) / 2 - pw / 2, y = style::DockAtTop() ? anchor.bottom + int(std::lround(12 * scale)) : anchor.top - int(std::lround(12 * scale)) - ph;
     x = std::clamp<int>(x, info.rcWork.left, std::max<int>(info.rcWork.left, info.rcWork.right - pw));
     y = std::max<int>(y, info.rcWork.top);
     surface.Place(x, y, pw, ph);

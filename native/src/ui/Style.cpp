@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <string>
 
 #include "core/Json.h"
 #include "gfx/FrameClock.h"
@@ -43,13 +44,38 @@ bool Weak() {
 }
 bool liquid = false;
 float dockZoom = 1;
+std::wstring dockDisplay;  // DockMonitor: a device name, or "@primary" / empty
 }  // namespace
+
+HMONITOR style::DockMonitor() {
+    struct Search {
+        const std::wstring* name;
+        HMONITOR found;
+    } search{&dockDisplay, nullptr};
+    if (!dockDisplay.empty() && dockDisplay != L"@primary")
+        EnumDisplayMonitors(
+            nullptr, nullptr,
+            [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+                auto* wanted = reinterpret_cast<Search*>(data);
+                MONITORINFOEXW info{};
+                info.cbSize = sizeof(info);
+                if (!GetMonitorInfoW(monitor, &info) || CompareStringOrdinal(info.szDevice, -1, wanted->name->c_str(), -1, TRUE) != CSTR_EQUAL) return TRUE;
+                wanted->found = monitor;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&search));
+    return search.found ? search.found : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+}
 
 void style::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // PreferenceData: UIVersion defaults to 85.
     version = int(settings["UIVersion"].Number(85));
     dexStyle = version >= 95 && settings["DexDesktop"].Bool(false);
+    dockEdge = !dexStyle && int(settings["DockEdge"].Number(3)) == 1 ? 1 : 3;
+    // The top bar and the island hold a 26 DIP band at the top.
+    dockInset = settings["TopStatusBar"].Bool(false) || settings["DynamicIsland"].Bool(false) ? 26.f : 0.f;
+    dockDisplay = settings["DockMonitor"].String();
     // Motion.Enabled: the app's setting and Windows' own "animation effects".
     BOOL system = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &system, 0);

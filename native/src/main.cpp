@@ -854,7 +854,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             panel->HideNow();
                             page->HideNow();
                             centre->HideNow();
-                            tray->Toggle(owner->TrayChevron(), false);
+                            tray->Toggle(owner->TrayChevron(), style::DockAtTop());
                         });
                     }
                     control->trayShown = [owner, bar, &top](bool shown) {
@@ -960,11 +960,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "TopStatusBar") {
                         makeTop();
+                        // A dock at the top stands below the bar.
+                        style::Reload();
+                        owner->ApplySettings();
+                        media->Reload();
                         return;
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DesktopPowerWatts") {
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();

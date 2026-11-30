@@ -219,6 +219,8 @@ private:
     float appsWidth = 0, startDip = 0, topDip = 0;
     bool appbar = false;
     int reservedBand = 0;  // pixels the appbar holds
+    UINT reservedSide = 3;  // ABE_BOTTOM or ABE_TOP
+    HMONITOR reservedMonitor = nullptr;
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
     std::map<std::wstring, unsigned long long> launching;
     std::string loggedOrder;

@@ -1,4 +1,5 @@
 #pragma once
+#include <windows.h>
 
 namespace otb {
 
@@ -25,7 +26,17 @@ inline bool dexStyle = false;
 // How far (DIPs) the dock stands above the screen's edge: a preview dock that leaves Windows' taskbar sits on top of
 // it, and panels have to open above it there too.
 inline float dockLift = 0;
-inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLift; }
+// DockEdge: 1 the dock is at the top, 3 at the bottom (the left and right edges are not drawn yet and stay at the
+// bottom; the Dex bar is always at the bottom). At the top it stands `dockInset` DIPs lower, below the top status bar
+// or the Dynamic Island.
+inline int dockEdge = 3;
+inline float dockInset = 0;
+inline bool DockAtTop() { return dockEdge == 1; }
+// The band between the dock's screen edge and its far side, and the part of it at the foot of the screen.
+inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
+inline float DockBelow() { return DockAtTop() ? 0.f : DockReserved(); }
+// DockMonitor: the monitor the dock and its panels are on; the primary one when unset or not connected.
+HMONITOR DockMonitor();
 // Motion.Enabled: the Animations switch.
 bool Animations();
 // AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).

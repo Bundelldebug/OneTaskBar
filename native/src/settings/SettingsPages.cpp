@@ -419,6 +419,7 @@ Section Desktop(const Writer& w) {
                         "PanelsUseDockColor", false));
     rows.push_back(Chips(L"작업표시줄 위치", {L"왼쪽", L"위쪽", L"오른쪽", L"아래쪽"}, 4,
                          [w] { return std::clamp(w.prefs().Int("DockEdge", 3), 0, 3); }, [w](int value) { w.Set("DockEdge", value); }));
+    rows.back().detail = L"네이티브 버전의 왼쪽·오른쪽은 아직 아래에 표시합니다";
     rows.push_back(Chips(L"작업표시줄 배경", {L"기본 재질", L"단색", L"이미지", L"아이콘만"}, 4,
                          [w] {
                              int kind = std::clamp(w.prefs().Int("DockBackgroundKind", 0), 0, 3);

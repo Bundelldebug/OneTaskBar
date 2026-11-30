@@ -1,4 +1,5 @@
 #include "launcher/CalendarPanel.h"
+#include "ui/Style.h"
 
 #include <algorithm>
 #include <string>
@@ -62,7 +63,7 @@ void CalendarPanel::Load() {
 D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1_RECT_F& work) {
     // ToggleCalendar: 12 left of the panel that opened it with the same top; right of it when there is no room; inside
     // the work area by 8.
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float s = surface.Scale();

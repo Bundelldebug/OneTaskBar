@@ -64,6 +64,8 @@ protected:
     // Where the panel goes, in DIPs of the monitor, given its size: by default LauncherPlacement.Fit (centred above
     // the dock band). `work` is the monitor's work area in the same DIPs.
     virtual D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work);
+    // Whether the place for a bottom dock is mirrored for a dock at the top (not for panels placed beside another).
+    virtual bool Mirrors() const { return true; }
     // Draws the content over the glass. Buttons go through Press so they react to the pointer.
     virtual void Content(ID2D1DeviceContext* context) = 0;
     // A button was clicked.

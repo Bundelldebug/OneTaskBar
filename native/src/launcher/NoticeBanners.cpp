@@ -90,7 +90,7 @@ bool ClassicRunning() {
 
 MONITORINFO Primary() {
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::DockMonitor(), &info);
     return info;
 }
 
@@ -375,7 +375,7 @@ void NoticeBanners::LayoutCompact() {
     float s = visible.front()->surface.Scale();
     float screenWidth = (monitor.rcMonitor.right - monitor.rcMonitor.left) / s, screenHeight = (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s;
     float width = std::min(330.f, screenWidth - 24);
-    float bottom = std::min((monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14, screenHeight - style::DockReserved() - 10);
+    float bottom = std::min((monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14, screenHeight - style::DockBelow() - 10);
     std::vector<Banner*> overflow;
     for (size_t i = visible.size(); i-- > 0;) {
         Banner* banner = visible[i].get();
@@ -428,7 +428,7 @@ void NoticeBanners::Layout() {
     float workBottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s, screenBottom = (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s;
     float workWidth = (monitor.rcWork.right - monitor.rcWork.left) / s;
     float width = std::min(370.f, workWidth - 24), x = workRight - width - 12;
-    float bottom = std::min(workBottom - 12, screenBottom - style::DockReserved() - 10), top = workTop + 12;
+    float bottom = std::min(workBottom - 12, screenBottom - style::DockBelow() - 10), top = workTop + 12;
     std::vector<Banner*> overflow;
     for (size_t i = visible.size(); i-- > 0;) {
         Banner* banner = visible[i].get();

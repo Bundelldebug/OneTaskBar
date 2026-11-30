@@ -51,7 +51,7 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
 }
 
 void LauncherPanel::Place() {
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float s = surface.Scale();
@@ -60,6 +60,13 @@ void LauncherPanel::Place() {
     float right = std::min(sw, (info.rcWork.right - info.rcMonitor.left) / s);
     float bottom = std::min(sh, (info.rcWork.bottom - info.rcMonitor.top) / s);
     // Above the dock band (68 DIP at 100 %), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
+    // For a dock at the top everything is computed upside down (the work area's foot becomes the top) and turned back.
+    bool mirrored = style::DockAtTop() && Mirrors() && !topSide;
+    if (mirrored) {
+        float foot = bottom;
+        top = std::max(0.f, sh - foot);
+        bottom = sh;
+    }
     bottom = std::min(bottom, sh - style::DockReserved());
     float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
     D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
@@ -67,6 +74,7 @@ void LauncherPanel::Place() {
     width = std::min(preferred.width, std::max(1.f, work.right - work.left));
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
+    if (mirrored) at.y = sh - at.y - height;
     if (topSide) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.

@@ -206,7 +206,7 @@ void BudsPopup::Present(const Info& info) {
     height = picture ? 94.f : 82.f;
     float bottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14;
     if (monitor.dwFlags & MONITORINFOF_PRIMARY)
-        bottom = std::min(bottom, (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s - style::DockReserved() - 10);
+        bottom = std::min(bottom, (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s - style::DockBelow() - 10);
     x = ((monitor.rcMonitor.right - monitor.rcMonitor.left) / s - width) / 2;
     y = bottom - height;
     surface->Place(screen.left + int(x * s + .5f), screen.top + int((y + 12) * s + .5f), int(width * s + .5f), int(height * s + .5f));

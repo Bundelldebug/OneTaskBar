@@ -246,7 +246,7 @@ void Dock::Refresh() {
 }
 
 void Dock::Layout() {
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     // DockSizing: the whole dock is drawn at the chosen size.
@@ -280,14 +280,25 @@ void Dock::Layout() {
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
     float x = std::max(66.f, std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
+    const bool atTop = style::DockAtTop();
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
-    style::dockLift = replace ? 0.f : float(info.rcMonitor.bottom - info.rcWork.bottom) / (scale / style::DockZoom());
+    style::dockLift = replace ? 0.f : float(atTop ? info.rcWork.top - info.rcMonitor.top : info.rcMonitor.bottom - info.rcWork.bottom) / (scale / style::DockZoom());
     int top = bottom - height;
+    // Under the top bar or the island (their band is `dockInset` unzoomed DIPs).
+    int inset = int(style::dockInset * scale / style::DockZoom() + .5f);
+    if (atTop) top = (replace ? info.rcMonitor.top : info.rcWork.top) + inset + int(kBottom * scale);
     startDip = (x - kStartGap - kStartSize) * style::DockZoom();
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
     auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace) {
         int band = behindDock || autoHide ? 0 : height + int(kBottom * 2 * scale);
+        // The top bar's own appbar already holds its band; the island has none.
+        if (band && atTop && inset && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) band += inset;
+        // Another edge or monitor: the old band goes first.
+        UINT side = atTop ? ABE_TOP : ABE_BOTTOM;
+        if (appbar && (side != reservedSide || monitor != reservedMonitor)) Reserve(0);
+        reservedSide = side;
+        reservedMonitor = monitor;
         if (band != reservedBand) Reserve(band);
     }
     int startSize = int(kStartSize * scale + .5f);
@@ -295,7 +306,7 @@ void Dock::Layout() {
     startTop = top + int(2 * scale + .5f);
     if (edge) {
         int strip = std::max(2, int(2 * scale / style::DockZoom() + .5f));
-        SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
+        SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, atTop ? info.rcMonitor.top : info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
                      SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
     }
     start.Place(px(x - kStartGap - kStartSize), top + int(2 * scale + .5f), startSize, startSize);
@@ -313,7 +324,7 @@ void Dock::Layout() {
 }
 
 void Dock::Reserve(int heightPixels) {
-    // The bottom band of the primary display, kept clear of maximised windows like the Windows taskbar's.
+    // The dock's band of its display, kept clear of maximised windows like the Windows taskbar's.
     APPBARDATA data{sizeof(data)};
     data.hWnd = apps.Handle();
     data.uCallbackMessage = kAppbarMessage;
@@ -323,16 +334,19 @@ void Dock::Reserve(int heightPixels) {
         reservedBand = 0;
         return;
     }
-    HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
+    GetMonitorInfoW(reservedMonitor ? reservedMonitor : style::DockMonitor(), &info);
     if (!appbar && !SHAppBarMessage(ABM_NEW, &data)) return;
     appbar = true;
-    data.uEdge = ABE_BOTTOM;
+    data.uEdge = reservedSide;
     data.rc = info.rcMonitor;
-    data.rc.top = data.rc.bottom - heightPixels;
+    auto hold = [&] {
+        if (reservedSide == ABE_TOP) data.rc.bottom = data.rc.top + heightPixels;
+        else data.rc.top = data.rc.bottom - heightPixels;
+    };
+    hold();
     SHAppBarMessage(ABM_QUERYPOS, &data);
-    data.rc.top = data.rc.bottom - heightPixels;
+    hold();
     SHAppBarMessage(ABM_SETPOS, &data);
     reservedBand = heightPixels;
 }
@@ -900,13 +914,14 @@ void Dock::ShowTip() {
     tool.hwnd = apps.Handle();
     tool.lpszText = text.data();
     SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&tool));
-    // Above the pointer (the dock is at the screen's foot, so the tooltip flips over the pointer as WPF's does).
+    // Above the pointer (the dock is at the screen's foot, so the tooltip flips over the pointer as WPF's does), or
+    // below it when the dock is at the top.
     POINT cursor;
     GetCursorPos(&cursor);
     SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&tool));
     RECT box;
     GetWindowRect(tip, &box);
-    int x = cursor.x - (box.right - box.left) / 2, y = cursor.y - (box.bottom - box.top) - 8;
+    int x = cursor.x - (box.right - box.left) / 2, y = style::DockAtTop() ? cursor.y + 20 : cursor.y - (box.bottom - box.top) - 8;
     SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
 }
 

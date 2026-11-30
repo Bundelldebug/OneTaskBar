@@ -38,7 +38,7 @@ std::vector<Spot> spots;
 
 MONITORINFO Primary() {
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::DockMonitor(), &info);
     return info;
 }
 
@@ -73,7 +73,7 @@ void NowBar::ProbeShow(bool open) {
 
 NowBar::Box NowBar::Fit(bool open) const {
     // NowBarLayout.Fit, bottom dock: the capsule on the dock's line from 12 in, as wide as its title needs (132 at
-    // least) up to 24 before the start piece and the status pill's width; the player 8 above it, 400 wide, 130 high or
+    // least) up to 24 before the start piece and the status pill's width; the player 8 above it (below at a top dock), 400 wide, 130 high or
     // the large cover (120 to 288, by the room above) + 178.
     MONITORINFO info = Primary();
     float s = surface->Scale();
@@ -89,6 +89,14 @@ NowBar::Box NowBar::Fit(bool open) const {
     float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;
     if (cover < 120) cover = 0;
     float popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, cy - 8 - 12));
+    if (style::DockAtTop()) {
+        float screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
+        float below = cy + kCompact + 8, room = screenHeight - below - 12;
+        cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, room - 178))) : 0;
+        if (cover < 120) cover = 0;
+        popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, room));
+        if (open) return Box{12, below, popupWidth, popupHeight};
+    }
     if (open) return Box{12, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
     return Box{kMargin, cy, compact, kCompact};
 }
@@ -250,7 +258,7 @@ void NowBar::Paint() {
             player.DrawSurface(context, shape, kRadius, media, .2f * .94f);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
             Box folded = Fit(false);
-            float cy = shape.bottom - kCompact / 2, left = shape.left + 10;
+            float cy = style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2, left = shape.left + 10;
             bool circle = folded.w < 84;
             D2D1_RECT_F cover = D2D1::RectF(left, cy - 14, left + 28, cy + 14);
             if (player.Cover()) {
@@ -267,12 +275,12 @@ void NowBar::Paint() {
             context->PopLayer();
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
-            if (!expanded) spots.push_back(Spot{D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
+            if (!expanded) spots.push_back(Spot{style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
         }
         if (playerFade > 0) {
             // The player keeps its own size and rises with the shape's bottom; the shape cuts it while it moves.
             Box opened = Fit(true);
-            D2D1_RECT_F card = D2D1::RectF(shape.left, shape.bottom - opened.h, shape.left + opened.w, shape.bottom);
+            D2D1_RECT_F card = style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.left + opened.w, shape.top + opened.h) : D2D1::RectF(shape.left, shape.bottom - opened.h, shape.left + opened.w, shape.bottom);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), playerFade), nullptr);
             MediaCard::Hooks hooks;
             hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {

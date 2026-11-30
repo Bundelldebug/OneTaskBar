@@ -10,6 +10,7 @@
 #include "dock/Dock.h"
 #include "gfx/FrameClock.h"
 #include "ui/Motion.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -142,7 +143,7 @@ void Dock::Present(bool show) {
 
 void Dock::ApplyPresence() {
     float s = apps.Scale();
-    int shift = int((1 - presence) * 8 * s + .5f);
+    int shift = int((1 - presence) * 8 * s + .5f) * (style::DockAtTop() ? -1 : 1);
     struct Piece {
         Surface* surface;
         int top;
