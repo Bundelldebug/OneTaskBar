@@ -37,8 +37,6 @@ public:
     float PillContent(double at) const;
     // Where a panel's ring waits (panel DIPs): where the element it will become is going to be.
     D2D1_POINT_2F waitAt{};
-    // The element of the popup the ring becomes (popup DIPs); empty for none.
-    D2D1_RECT_F mark{};
     // C# FluidBud's wavefront at `at`: -1 while the content is still hidden, then 0..1 as the picture comes in from the
     // bar's side.
     float Wave(double at) const;

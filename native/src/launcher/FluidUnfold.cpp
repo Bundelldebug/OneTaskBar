@@ -88,20 +88,15 @@ float FluidUnfold::PillFrame(double at) {
             context->FillRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), white.Get());
         }
         fluid_look::Wipe(context, shape, corner, head);
-        // The ring waits in the empty outline, then becomes the circle round the sender's picture.
+        // The ring waits in the empty outline, then opens into it.
         float shown = Smooth(.14, .2, at), time = float(std::clamp((at - .34) / (kBack - .34), 0.0, 1.0));
         D2D1_POINT_2F centre = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);
         float ring = std::min(11.f, std::min(w, h) * .3f), turn = float(at) * 2.6f;
-        bool marked = mark.right > mark.left;
-        // With a picture to become, it waits where the picture goes.
-        if (marked)
-            centre = D2D1::Point2F(Mix(centre.x, panel.left + (mark.left + mark.right) / 2, grow), Mix(centre.y, panel.top + (mark.top + mark.bottom) / 2, grow));
-        D2D1_RECT_F to = marked ? D2D1::RectF(panel.left + mark.left, panel.top + mark.top, panel.left + mark.right, panel.top + mark.bottom) : panel;
         if (shown <= 0) return;
         if (time <= 0) fluid_look::Orb(context, centre, ring, turn, shown);
         else if (time < 1)
-            fluid_look::Morph(context, centre, ring, to, marked ? (to.bottom - to.top) / 2 : radius, float(SpringPosition(time, .86)), 1, turn, false,
-                              marked ? 1.f : 1 - time);
+            fluid_look::Morph(context, centre, ring, panel, radius, float(SpringPosition(time, .86)), 1, turn, false,
+                              1 - time);
     });
     return std::clamp(leave, 0.f, 1.f);
 }

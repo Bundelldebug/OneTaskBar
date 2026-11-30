@@ -247,7 +247,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     for (const auto& [id, glyph] : tools) {
         D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - tool) / 2, x + tool, headerTop + (kHeader + tool) / 2);
         Press(context, id, key, [&] {
-        Element(context, elementCount + 1 + float(tools.size() - 1 - (id == kHome ? 0 : id == kPower ? 1 : 2)) * .6f, key, tool / 2, [&] {
+        Bare(context, elementCount + 1 + float(tools.size() - 1 - (id == kHome ? 0 : id == kPower ? 1 : 2)) * .6f, key, [&] {
             D2D1_POINT_2F middle = D2D1::Point2F(key.left + tool / 2, key.top + tool / 2);
             // The Samsung settings key carries the app's own icon at 24 (QuickGridState.SamsungIcon).
             if (id == kSamsung && !classic) {

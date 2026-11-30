@@ -733,6 +733,17 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
     fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, 1 - .38f * float(Smooth(.7, 1, p)));
 }
 
+void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
+    if (!style::Fluid()) {
+        body();
+        return;
+    }
+    double seconds = !Splits() ? 100 : Arrived();
+    double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
+    if (p >= 1) body();
+    else if (float head = float(Smooth(.52, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, body);
+}
+
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
     if (inert) {
         body();

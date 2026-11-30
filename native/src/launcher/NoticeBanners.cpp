@@ -123,7 +123,6 @@ struct NoticeBanners::Banner {
     bool closing = false, hovered = false, tracking = false;
     bool compact = false;  // Galaxy Connect's small popup
     D2D1_RECT_F closeKey{};
-    D2D1_RECT_F mark{};  // the circle round the sender's picture (Fluid)
     std::unique_ptr<FluidUnfold> unfold;  // the Fluid UI's arrival
     Bud source{};
     int legibility = 0;
@@ -334,8 +333,6 @@ void NoticeBanners::Paint(Banner* banner) {
         if (pill && entry.logo && fluid::IconGlows()) IconSpill(context, entry.logo.Get(), shape, std::min(Radius(), height / 2));
         // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
         if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        banner->mark = pill && picture ? D2D1::RectF(14.5f, y + 1.5f, 54.5f, y + 41.5f) : D2D1_RECT_F{};
-        if (banner->mark.right > 0) fluid_look::Rim(context, banner->mark, 20, 1.8f, .1f);
         Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), muted, false, true);
         y += senderHeight + 5;
         float titleHeight = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
@@ -370,7 +367,6 @@ void NoticeBanners::PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID
     if (picture)
         context->DrawBitmap(picture, D2D1::RectF(left + 1, height / 2 - 13, left + 27, height / 2 + 13), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     float x = left + icon;
-    banner->mark = D2D1_RECT_F{};
     Label(context, entry.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, y, x + column - 8, y + titleHeight), title, false);
     if (!entry.body.empty())
         Label(context, entry.body, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, y + titleHeight + 2, x + column, y + block), words, false);
@@ -473,7 +469,6 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         RECT card;
         GetWindowRect(banner->surface.Handle(), &card);
         banner->unfold->pill = true;
-        banner->unfold->mark = banner->mark;
         banner->unfold->Begin(card, std::min(banner->Corner(), banner->height / 2), &banner->source, banner->legibility);
         banner->surface.SetPlateOpacity(0);
         banner->surface.SetBackdropOpacity(0);

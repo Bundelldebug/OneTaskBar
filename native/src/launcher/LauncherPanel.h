@@ -116,6 +116,8 @@ protected:
     // One element of such a panel: the first grows out of the ring, each later one buds off the nearest earlier one on a
     // liquid thread, as a glass outline its content then fills. The rim of light stays round it.
     void Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body);
+    // An element without an outline of its own (bare glyph keys): its content only comes in with the others.
+    void Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body);
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
     // What a scrolled list draws outside its view takes no clicks: cuts the hit areas added since `from` to `view`.
