@@ -73,6 +73,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
+  - 2026-11-30 qualification: isolated model round-trip covers 120 rows / 342 values (0 failures), with system actions routed to an inert host; 21 functional cases remain deferred. This does not certify every consumer. Sparse fullscreen action slots and transient file replacement fixed; open-reader, short-lock retry and persistent-lock preservation cases pass. See `.qa-data/native-release-qualification/rows-final-02/summary.json` and root VALIDATION.
   - Every settings row is on its own page; the "미구현 기능" page appears only while a row is marked missing (none now).
   - The lock screen picture of a wallpaper preset is not applied.
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Languages (`Language`: auto, ko, en, ja, zh) apply at the text drawing and date sites (C# tables plus `LocNative.cpp`; two settings pages seen in English on a data copy, ja/zh checked as text only, other panels not looked at). Welcome window missing

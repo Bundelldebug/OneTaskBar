@@ -765,7 +765,9 @@ Section Media(const Writer& w) {
             [w, actions, values, slot](int index) {
                 auto next = actions();
                 next[size_t(slot)] = values[size_t(index)];
-                next.erase(std::remove(next.begin(), next.end(), std::wstring()), next.end());
+                // The second picker keeps slot 1 even when slot 0 is empty. Only trailing empty slots are omitted.
+                while (!next.empty() && next.back().empty())
+                    next.pop_back();
                 w.Set("FullscreenActions", next);
             }));
     }

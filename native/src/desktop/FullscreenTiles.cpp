@@ -293,7 +293,7 @@ void FullscreenTiles::Chooser(ID2D1DeviceContext* c, float width, float top, flo
         auto span = std::find(family.spans.begin(), family.spans.end(), L"2x2");
         options.push_back({family.title, std::wstring(family.key) + L":" + (span == family.spans.end() ? family.spans.front() : *span)});
     }
-    if (savedActions.size() < 2) {
+    if (std::count_if(savedActions.begin(), savedActions.end(), [](const std::wstring& key) { return toggles::Find(key) != nullptr; }) < 2) {
         for (const auto& key : toggles::Order()) {
             const auto* spec = toggles::Find(key);
             if (!spec || std::find(savedActions.begin(), savedActions.end(), key) != savedActions.end())
@@ -445,7 +445,11 @@ void FullscreenTiles::Activate(const Spot& spot) {
         choosing = false;
         bool action = spot.value.find(L':') == std::wstring::npos;
         auto list = action ? savedActions : savedTiles;
-        list.push_back(spot.value);
+        auto vacant = action ? std::find(list.begin(), list.end(), std::wstring()) : list.end();
+        if (vacant != list.end())
+            *vacant = spot.value;
+        else
+            list.push_back(spot.value);
         Save(list, action);
     }
     if (redraw)

@@ -24,6 +24,7 @@
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "settings/IconStudio.h"
+#include "settings/SettingsChecks.h"
 #include "settings/SettingsWindow.h"
 #include "settings/SettingsActions.h"
 #include "system/SoftwareUpdate.h"
@@ -313,6 +314,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     }
     // The chosen UI version and Animations switch (read again before every panel opens).
     style::Reload();
+    if (arguments.find(L"--rows-test") != std::wstring::npos)
+        return settings::CheckRows() ? 0 : 1;
     if (arguments.find(L"--data-test") != std::wstring::npos) {
         // Pins, unpins, hides and shows a made-up app in a copy of the data (ONETASKBAR_DATA_FOLDER only), logging each
         // result; the C# files of the PC are never touched by this.

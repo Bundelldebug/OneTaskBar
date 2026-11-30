@@ -62,18 +62,42 @@ bool data::Save(const std::wstring& name, const Json& value) {
         Log("data", "C# app running, not written: " + Narrow(name));
         return false;
     }
-    std::wstring folder = LegacyDataFolder(), path = folder + L"\\" + name, temporary = path + L".native-tmp";
+    std::wstring folder = LegacyDataFolder(), path = folder + L"\\" + name;
+    std::wstring temporary = path + L".native-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                             std::to_wstring(GetCurrentThreadId()) + L".tmp";
+    std::wstring backup = temporary + L".previous";
     CreateDirectoryW(folder.c_str(), nullptr);
     std::string text = value.Serialize();
     FILE* file = _wfopen(temporary.c_str(), L"wb");
     if (!file) return false;
     bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
     written = std::fclose(file) == 0 && written;
-    if (!written || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    DWORD error = ERROR_SUCCESS;
+    bool replaced = false;
+    for (int attempt = 0; written && attempt < 4; ++attempt) {
+        bool exists = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        bool moved = exists ? ReplaceFileW(path.c_str(), temporary.c_str(), backup.c_str(), 0, nullptr, nullptr) != FALSE
+                            : MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+        if (moved) {
+            replaced = true;
+            break;
+        }
+        error = GetLastError();
+        if (attempt == 3 || (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION &&
+                             error != ERROR_UNABLE_TO_REMOVE_REPLACED))
+            break;
+        // Readers and scanners may hold a file briefly. Keep the old file intact until replacement succeeds.
+        Sleep(7u << attempt);
+    }
+    if (!written || !replaced) {
+        if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES &&
+            !MoveFileExW(backup.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            Log("data", "original retained for recovery: " + Narrow(backup));
         DeleteFileW(temporary.c_str());
-        Log("data", "write failed: " + Narrow(name));
+        Log("data", "write failed: " + Narrow(name) + ", error " + std::to_string(error));
         return false;
     }
+    DeleteFileW(backup.c_str());
     Log("data", "saved " + Narrow(name));
     return true;
 }

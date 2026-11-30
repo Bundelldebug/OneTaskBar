@@ -132,13 +132,26 @@ Json Json::Parse(const std::string& utf8) {
 }
 
 Json Json::ReadFile(const std::wstring& path) {
-    FILE* file = _wfopen(path.c_str(), L"rb");
-    if (!file) return Json();
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return Json();
     std::string data;
     char buffer[16384];
-    size_t read;
-    while ((read = std::fread(buffer, 1, sizeof(buffer), file)) > 0) data.append(buffer, read);
-    std::fclose(file);
+    DWORD read = 0;
+    bool complete = true;
+    for (;;) {
+        if (!::ReadFile(file, buffer, sizeof(buffer), &read, nullptr)) {
+            complete = false;
+            break;
+        }
+        if (!read)
+            break;
+        data.append(buffer, read);
+    }
+    CloseHandle(file);
+    if (!complete)
+        return Json();
     return Parse(data);
 }
 
