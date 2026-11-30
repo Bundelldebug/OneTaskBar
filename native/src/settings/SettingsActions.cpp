@@ -89,7 +89,10 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     }
     if (name == "sound-notification") return Preview("NotificationSoundFile");
     if (name == "sound-charge") return Preview("ChargeSoundFile");
-    if (name == "widgets-add") return L"바탕화면 위젯을 우클릭하면 추가·크기 변경·제거할 수 있습니다";
+    if (name == "widgets-add") {
+        if (!widgets) return L"바탕화면 위젯이 꺼져 있습니다";
+        return widgets->OpenGallery() ? L"" : L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
+    }
     if (name == "widgets-arrange") return widgets && widgets->ArrangeNow() ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "widgets-default") return widgets && widgets->ResetDefault() ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "fullscreen-media") return L"네이티브 버전에는 아직 전체화면 미디어가 없습니다";

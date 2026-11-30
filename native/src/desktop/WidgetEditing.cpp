@@ -14,6 +14,7 @@
 #include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
 #include "ui/GlassMenu.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -38,13 +39,13 @@ const std::vector<Family>& Families() {
         {L"gauges", L"배터리 상태(원형)", {L"2x1", L"2x2", L"4x1"}},
         {L"power-list", L"배터리 상태(목록형)", {L"2x2", L"4x2"}},
         {L"calendar", L"달력", {L"2x2", L"4x4"}},
+        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}},
         {L"clock-digital", L"디지털 시계", {L"2x1", L"2x2", L"4x1", L"4x2", L"1x1"}},
         {L"clock-analog", L"아날로그 시계", {L"2x1", L"2x2", L"1x1"}},
         {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
         {L"player", L"플레이어", {L"2x2", L"4x1"}},
         {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"search", L"검색", {L"2x1", L"4x1"}},
-        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}}};
+        {L"search", L"검색", {L"2x1", L"4x1"}}};
     return list;
 }
 
@@ -224,7 +225,7 @@ void DesktopWidgets::ArrangeScreen(int screen) {
 
 void DesktopWidgets::Menu(Widget& widget) {
     if (!data::Writable()) return;
-    std::vector<GlassMenuItem> menu, add;
+    std::vector<GlassMenuItem> menu;
     const auto& families = Families();
     // Sizes of this widget's family.
     std::wstring own = std::to_wstring(widget.tile.columns) + L"x" + std::to_wstring(widget.tile.rows);
@@ -233,58 +234,63 @@ void DesktopWidgets::Menu(Widget& widget) {
             for (size_t i = 0; i < family.spans.size(); ++i)
                 menu.push_back({100 + int(i), L"크기 " + SpanLabel(family.spans[i]), family.spans[i] == own ? "next" : nullptr});
     if (!menu.empty()) menu.push_back({});
-    for (size_t f = 0; f < families.size(); ++f) {
-        GlassMenuItem item{0, families[f].title};
-        item.id = 1000 + int(f);
-        for (size_t i = 0; i < families[f].spans.size(); ++i) item.children.push_back({200 + int(f) * 10 + int(i), SpanLabel(families[f].spans[i])});
-        add.push_back(item);
-    }
-    GlassMenuItem gallery{3, L"위젯 추가"};
-    gallery.children = add;
-    gallery.enabled = widgets.size() < kLimit;
-    menu.push_back(gallery);
+    menu.push_back({3, L"위젯 추가"});
     menu.push_back({1, L"정리"});
     menu.push_back({2, L"제거"});
     POINT at;
     GetCursorPos(&at);
     std::wstring id = widget.id, family = widget.tile.family;
-    Area here{widget.x, widget.y, widget.width, widget.height};
-    int screen = widget.screen;
     int choice = glass_menu::Run(menu, at);
     if (choice == 1) {
         Arrange();
     } else if (choice == 2) {
         Remove(id);
-    } else if (choice >= 200 && choice < 1000) {
-        size_t f = size_t(choice - 200) / 10, i = size_t(choice - 200) % 10;
-        if (f < families.size() && i < families[f].spans.size()) Add(families[f].key, families[f].spans[i], screen, here.x, here.y);
+    } else if (choice == 3) {
+        OpenGallery(at);
     } else if (choice >= 100 && choice < 200) {
         for (const auto& known : families)
             if (family == known.key && size_t(choice - 100) < known.spans.size()) Resize(id, family, known.spans[size_t(choice - 100)]);
     }
 }
 
-void DesktopWidgets::AddMenu() {
-    if (!data::Writable() || widgets.size() >= kLimit) return;
-    const auto& families = Families();
-    std::vector<GlassMenuItem> menu;
-    for (size_t f = 0; f < families.size(); ++f) {
-        GlassMenuItem item{0, families[f].title};
-        item.id = 1000 + int(f);
-        for (size_t i = 0; i < families[f].spans.size(); ++i) item.children.push_back({200 + int(f) * 10 + int(i), SpanLabel(families[f].spans[i])});
-        menu.push_back(item);
-    }
-    POINT at;
-    GetCursorPos(&at);
-    int choice = glass_menu::Run(menu, at);
-    if (choice < 200 || choice >= 1000) return;
-    size_t f = size_t(choice - 200) / 10, i = size_t(choice - 200) % 10;
-    // The nearest free place to where the menu was opened, on that monitor.
+bool DesktopWidgets::OpenGallery(std::optional<POINT> anchor) {
+    if (!data::Writable()) return false;
+    ShowGallery(anchor);
+    return true;
+}
+
+void DesktopWidgets::ProbeGallery(bool open) {
+    if (open) ShowGallery(std::nullopt);
+    else if (gallery) gallery->Hide();
+}
+
+void DesktopWidgets::ShowGallery(std::optional<POINT> anchor) {
     if (screens.empty()) screens = ReadWidgetScreens();
-    if (screens.empty() || f >= families.size() || i >= families[f].spans.size()) return;
-    int target = WidgetScreenAt(screens, at);
-    const WidgetScreen& screen = screens[size_t(target)];
-    Add(families[f].key, families[f].spans[i], target, (at.x - screen.work.left) / screen.scale, (at.y - screen.work.top) / screen.scale);
+    if (screens.empty()) return;
+    if (!gallery) {
+        std::vector<WidgetGallery::Choice> choices;
+        for (const auto& family : Families())
+            for (const auto& span : family.spans) choices.push_back({family.key, span, std::wstring(family.title) + L" " + SpanLabel(span)});
+        gallery = std::make_unique<WidgetGallery>(std::move(choices));
+        gallery->add = [this](const std::wstring& family, const std::wstring& span, int screen, std::optional<POINT> at) -> std::wstring {
+            if (!data::Writable()) return L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
+            if (widgets.size() >= kLimit) return L"위젯은 " + std::to_wstring(kLimit) + L"개까지 둘 수 있습니다";
+            if (screens.empty()) screens = ReadWidgetScreens();
+            if (screen < 0 || size_t(screen) >= screens.size()) return L"";
+            // The nearest free place to where the desktop menu was opened, else from the top left.
+            float x = kStep, y = kStep;
+            if (at) {
+                x = (at->x - screens[size_t(screen)].work.left) / screens[size_t(screen)].scale;
+                y = (at->y - screens[size_t(screen)].work.top) / screens[size_t(screen)].scale;
+            }
+            Add(family, span, screen, x, y);
+            for (const auto& known : Families())
+                if (family == known.key) return std::wstring(known.title) + L" " + SpanLabel(span) + L" 위젯을 추가했습니다";
+            return L"";
+        };
+    }
+    gallery->scheme = TileScheme::Plain(style::Dark());  // TileScheme.Desktop
+    gallery->Open(screens, anchor);
 }
 
 // A new size is a new tile at the nearest free place from where it was.

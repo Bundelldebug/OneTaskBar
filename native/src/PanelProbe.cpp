@@ -371,6 +371,12 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(700);
         SaveScreen(folder + L"\\native-panel-banner-compact.png");
     }
+    // The widget gallery (nothing is added).
+    widgets.ProbeGallery(true);
+    Pump(1500);
+    SaveScreen(folder + L"\\native-panel-widget-gallery.png");
+    widgets.ProbeGallery(false);
+    Pump(300);
     // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
     detail.OpenPage(L"bluetooth");
     Pump(2000);

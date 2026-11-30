@@ -3,10 +3,12 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "desktop/Wallpaper.h"
+#include "desktop/WidgetGallery.h"
 #include "desktop/WidgetScreens.h"
 #include "desktop/WidgetTiles.h"
 
@@ -27,8 +29,11 @@ public:
     void Rebuild();
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
-    // The desktop's right-click entry: the widget gallery as a menu at the pointer.
-    void AddMenu();
+    // The widget gallery (C# DesktopWidgetGallery); `anchor`: where the desktop menu was opened. False when widgets
+    // cannot be changed now.
+    bool OpenGallery(std::optional<POINT> anchor = std::nullopt);
+    // --panel-probe: the gallery open (nothing is added).
+    void ProbeGallery(bool open);
     // The settings page: "위젯 정리" and "기본 배치로 바꾸기" (DesktopWidgetLayouts.Default). False when nothing was saved.
     bool ArrangeNow();
     bool ResetDefault();
@@ -57,11 +62,13 @@ private:
     void Menu(Widget& widget);
     void Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span);
     void Add(const std::wstring& family, const std::wstring& span, int screen, float nearX, float nearY);
+    void ShowGallery(std::optional<POINT> anchor);
     void Remove(const std::wstring& id);
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
 
     std::vector<std::unique_ptr<Widget>> widgets;
     std::vector<WidgetScreen> screens;
+    std::unique_ptr<WidgetGallery> gallery;
     bool beside = false;
     // WidgetMaterial: the 9.5 glass, or the user's own opacity and wallpaper blur.
     bool glass = true;

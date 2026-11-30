@@ -1024,7 +1024,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 if (control) control->openSettings = showSettings;
                 if (control)
                     control->addWidgets = [&widgets] {
-                        if (widgets) widgets->AddMenu();
+                        if (widgets) {
+                            POINT at;
+                            GetCursorPos(&at);
+                            widgets->OpenGallery(at);
+                        }
                     };
                 options->state = [replace](const std::string& name) { return name == "replace" && replace; };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
