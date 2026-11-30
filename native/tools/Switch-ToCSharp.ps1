@@ -10,6 +10,8 @@ if (Test-Path -LiteralPath $native) {
     # Nothing to do after a clean stop; gives the taskbar back if the app had died with it hidden.
     & $native --restore
 }
+Unregister-ScheduledTask -TaskName 'OneTaskBar.Native' -Confirm:$false -ErrorAction SilentlyContinue
+# The Run value earlier switches wrote.
 Remove-ItemProperty -Path $run -Name 'OneTaskBarNative' -ErrorAction SilentlyContinue
 Enable-ScheduledTask -TaskName 'OneTaskBar.Startup' | Out-Null
 Start-ScheduledTask -TaskName 'OneTaskBar.Startup'

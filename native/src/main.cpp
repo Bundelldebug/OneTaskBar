@@ -45,6 +45,7 @@
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
 #include "shell/PackageIdentity.h"
+#include "shell/LogonTask.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/StartMenu.h"
@@ -488,6 +489,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         step("windows off", data::ApplyGroups(L"folder:windows:", windows, false, 1));
         return 0;
     }
+    // --startup-check: asks Task Scheduler to check the sign-in task's definition; nothing is registered.
+    if (arguments.find(L"--startup-check") != std::wstring::npos) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        return logon::Validate(true) ? 0 : 1;
+    }
     bool probe = arguments.find(L"--probe") != std::wstring::npos;
     bool glassDemo = arguments.find(L"--glass-demo") != std::wstring::npos;
     HANDLE single = CreateMutexW(nullptr, TRUE, kInstance);
@@ -506,6 +512,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         // The island only when the setting asks for it (the probe tests it either way).
         std::unique_ptr<Island> island;
         if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+        // Started by the sign-in task, this can come before Explorer's taskbar exists: how the taskbar was is only
+        // read, and the screen edge only taken, once it is there.
+        for (int waited = 0; replace && !FindWindowW(L"Shell_TrayWnd", nullptr) && waited < 60000; waited += 200) Sleep(200);
         std::unique_ptr<AppControl> control;
         if (!probe && !glassDemo) control = std::make_unique<AppControl>(replace);
         // As the taskbar the popups are this app's (Windows' own are masked) unless the setting keeps Windows'.

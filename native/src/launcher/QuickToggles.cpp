@@ -1,5 +1,7 @@
 #include "launcher/QuickToggles.h"
 
+#include "shell/LogonTask.h"
+
 #include <windows.h>
 
 #include <algorithm>
@@ -71,9 +73,6 @@ const wchar_t* const kPreferred[] = {L"mute", L"theme", L"dnd", L"efficiency", L
                                      L"native-switcher", L"native-center", L"native-quick", L"native-button", L"notification-sync", L"storage-share",
                                      L"camera-share"};
 
-constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t kRunValue[] = L"OneTaskBarNative";
-
 Json settings;
 std::map<std::wstring, std::wstring> installed;  // shortcut key -> AppsFolder id
 bool windowsDark = false, startup = false, awake = false;
@@ -128,23 +127,6 @@ bool Dark() {
     return mode == 2 || (mode != 1 && windowsDark);
 }
 
-bool StartupRegistered() { return RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS; }
-
-void SetStartup(bool value) {
-    HKEY key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) return;
-    if (value) {
-        wchar_t path[MAX_PATH];
-        if (GetModuleFileNameW(nullptr, path, MAX_PATH)) {
-            std::wstring command = L"\"" + std::wstring(path) + L"\" --replace";
-            RegSetValueExW(key, kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()), DWORD((command.size() + 1) * sizeof(wchar_t)));
-        }
-    } else {
-        RegDeleteValueW(key, kRunValue);
-    }
-    RegCloseKey(key);
-}
-
 }  // namespace
 
 const toggles::Spec* toggles::Find(const std::wstring& key) {
@@ -177,7 +159,7 @@ bool toggles::DefaultOutside(const std::wstring& key) {
 void toggles::Reload() {
     settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     windowsDark = ReadWindowsDark();
-    startup = StartupRegistered();
+    startup = logon::Enabled();
     FindApps();
 }
 
@@ -232,8 +214,8 @@ std::string toggles::Invoke(const std::wstring& key) {
         // QuickActions.SetAwake: held by the calling (UI) thread; ends with the process.
         if (SetThreadExecutionState(awake ? ES_CONTINUOUS : ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)) awake = !awake;
     } else if (key == L"startup") {
-        SetStartup(!startup);
-        startup = StartupRegistered();
+        logon::Set(!startup, GetCommandLineW() && wcsstr(GetCommandLineW(), L"--replace") != nullptr);
+        startup = logon::Enabled();
     }
     return "";
 }

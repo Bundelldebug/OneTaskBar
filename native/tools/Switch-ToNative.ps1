@@ -5,7 +5,6 @@ $build = Join-Path (Split-Path -Parent $PSScriptRoot) 'out\OneTaskBarNative.exe'
 $base = Join-Path $env:LOCALAPPDATA 'OneTaskBar'
 $classic = Join-Path $base 'App\OneTaskBar.exe'
 $native = Join-Path $base 'App\Native\OneTaskBarNative.exe'
-$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not (Test-Path -LiteralPath $build)) { throw 'Build the native app first (native\Build-Native.ps1).' }
 
 # The native app changes the same data files from now on: keep a copy of them as the C# app left them.
@@ -33,6 +32,17 @@ if (Get-Process OneTaskBarNative -ErrorAction SilentlyContinue) {
 }
 New-Item -ItemType Directory -Path (Split-Path -Parent $native) -Force | Out-Null
 Copy-Item -LiteralPath $build -Destination $native -Force
-Set-ItemProperty -Path $run -Name 'OneTaskBarNative' -Value ('"' + $native + '" --replace')
+# A sign-in task, not a Run value: Windows starts Run values one by one, minutes after sign-in.
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$task = @{
+    TaskName = 'OneTaskBar.Native'
+    Action = New-ScheduledTaskAction -Execute $native -Argument '--replace' -WorkingDirectory (Split-Path -Parent $native)
+    Trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
+    Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 5
+    Description = "One TaskBar sign-in startup, managed by the app's automatic startup setting."
+}
+Register-ScheduledTask @task -Force | Out-Null
+'sign-in task OneTaskBar.Native registered'
 cmd /c start '""' "$native" --replace
 'native app installed and started with --replace'

@@ -1,5 +1,7 @@
 #include "settings/SettingsActions.h"
 
+#include "shell/LogonTask.h"
+
 #include <windows.h>
 
 #include <thread>
@@ -20,18 +22,12 @@ namespace otb {
 
 namespace {
 
-constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t kRunValue[] = L"OneTaskBarNative";
-
 // Starts this program again to take over from this one, with or without the taskbar; the automatic start follows.
 std::wstring Restart(bool replace) {
     wchar_t path[MAX_PATH];
     if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) return L"다시 시작하지 못했습니다";
     std::wstring quoted = L"\"" + std::wstring(path) + L"\"";
-    if (RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
-        std::wstring command = quoted + (replace ? L" --replace" : L"");
-        RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, REG_SZ, command.c_str(), DWORD((command.size() + 1) * sizeof(wchar_t)));
-    }
+    logon::Update(replace);
     std::wstring line = quoted + (replace ? L" --replace" : L"") + L" --settings --after " + std::to_wstring(GetCurrentProcessId());
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
