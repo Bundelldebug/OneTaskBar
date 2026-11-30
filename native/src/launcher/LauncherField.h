@@ -20,7 +20,8 @@ public:
 
     // Empty and focused, with the caret blinking (call when the panel opens).
     void Reset(HWND window);
-    void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    // `arrived`: seconds into a Fluid panel's arrival (see LauncherPanel::Arrived); 100 once there.
+    void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, double arrived = 100);
     // Keyboard, IME and the blink timer.
     bool Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Focus(HWND window) { field.Focus(window, true); }

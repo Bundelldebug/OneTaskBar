@@ -185,6 +185,19 @@ void Surface::SetContentMotion(float opacity, float value, float originX, float 
     visual->put_Offset(wc::N::Vector3{0, shiftY * scale, 0});
 }
 
+void Surface::SetContentClip(ID2D1Geometry* outline) {
+    if (!content.visual) return;
+    if (!outline) {
+        AsVisual(content.visual)->put_Clip(nullptr);
+        return;
+    }
+    Com<ID2D1TransformedGeometry> pixels;
+    Graphics::Instance().D2DFactory()->CreateTransformedGeometry(outline, D2D1::Matrix3x2F::Scale(scale, scale), pixels.Put());
+    if (!pixels) return;
+    auto clip = wc::Compositor::Instance().GeometryClip(pixels.As<ID2D1Geometry>().Get());
+    if (clip) AsVisual(content.visual)->put_Clip(clip.Get());
+}
+
 void Surface::Show() {
     if (shown) return;
     ShowWindow(window, SW_SHOWNOACTIVATE);

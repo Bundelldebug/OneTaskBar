@@ -428,3 +428,14 @@ Owner request: fix Start / search / all apps turning into bare glass and the slo
 - Volume bar: each step took 39 ms on the UI thread, now 2.3 ms (`--hud-test`); brightness follows the Windows power notification (11edd78). Real keys were not pressed.
 - Membrane: `fluid_look::Membrane` (rounded sheet, flared foot, groove) drives the panel arrival and departure, and a page replacing quick settings changes the old sheet into its own. Checked on a screen recording (`ONETASKBAR_PROBE_FILM=1` with `Test-Panels.ps1`) for Start, quick settings and the power page. Not seen: dark mode, side or top dock, real clicks.
 - Not ported from the film: the side wave wiping in from the left, the upright capsule that widens into a typing pill, the blurred photo fields. Popups (volume bar, menus, notices) keep their bead and ghost motions, without the groove.
+
+## Fluid motion rebuild and the remaining film motions (Claude Code, 2026-11-30)
+
+Owner request: carry on porting the film and make the animation properly finished. `native/` only; not pushed or published.
+- Panels: content rides up on the sheet from the first frames and is cut by its outline (`Surface::SetContentClip`, one frame behind while growing so it cannot stick out); shorter timeline (.46 s open, .26 s close) on a critically damped curve. Pieces arrive filled; the empty outlines, the left-to-right wipe and the light band over pieces are gone.
+- Search fields stand up as a capsule with the caret, then widen.
+- Side wave: a quick settings page change carries the groove and ring on the left edge.
+- Start, all apps and search now change into one another instead of rising from the dock again; a dock part the new screen does not take is given back.
+- Popups through `FluidArrival` (volume bar, menus, previews, tray, Alt+Tab, Buds) grow carved, ring in the groove; .5 s.
+- Checked on screen recordings of the film probe on a data copy (bottom dock, light mode): Start, Start to all apps to search, quick settings to the power page, volume bar. Not checked: real clicks, the dock's start piece coming back after a switch (read in code only), menus and other popups by eye, dark mode, side or top dock.
+- Not ported: the film's blurred photo backgrounds (panels already show the live screen blurred). Notification popups and the Now Bar keep their earlier motion.

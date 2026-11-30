@@ -495,7 +495,11 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Log("panel-probe", "film start");
         start.Open();
         Pump(1600);
-        start.Close();
+        drawer.OpenReplacing(start);
+        Pump(1200);
+        search.OpenWith(L"", &drawer);
+        Pump(1200);
+        search.Close();
         Pump(900);
         quick.Open();
         Pump(1500);
@@ -503,6 +507,9 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(1500);
         detail.Close();
         Pump(900);
+        Hud hud;
+        hud.Show(false, 40, false);
+        Pump(1200);
         Log("panel-probe", "film done");
         return;
     }

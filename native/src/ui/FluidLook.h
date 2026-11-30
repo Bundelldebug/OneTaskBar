@@ -47,6 +47,8 @@ struct Sheet {
     float base = 0;    // above 0 the foot flares outwards by this; below 0 it is a rounded corner of this radius
     float groove = 0;  // how deep the groove in the top edge is
     float grooveAt = 0, grooveWidth = 96;
+    float side = 0;  // how deep the groove in the left edge is
+    float sideAt = 0, sideWidth = 96;
 };
 Com<ID2D1PathGeometry> Membrane(ID2D1DeviceContext* context, const Sheet& sheet);
 // An empty glass outline waiting to be filled.
@@ -60,6 +62,9 @@ void Sweep(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, fl
 void Arrive(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, double seconds, const std::function<void()>& body);
 // A row of words on the membrane coming in from the left behind a soft edge.
 void Reveal(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float head, const std::function<void()>& body);
+// A text field arriving `seconds` into its panel's arrival: the part of `box` it covers, an upright capsule first and
+// then the whole of it.
+D2D1_RECT_F Typing(const D2D1_RECT_F& box, double seconds);
 // How long Arrive takes.
 constexpr double kArriveSeconds = .48;
 

@@ -240,6 +240,14 @@ Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const S
     };
     sink->BeginFigure(D2D1::Point2F(l - side, b), D2D1_FIGURE_BEGIN_FILLED);
     curve(l - side + side * k, b, l, b - foot + foot * k, l, b - foot);
+    float tall = std::min(sheet.sideWidth, h - top - foot);
+    if (sheet.side > .5f && tall > 24) {
+        float deep = std::min(sheet.side * std::min(1.f, tall / sheet.sideWidth), w / 2);
+        float at = std::clamp(sheet.sideAt, t + top + tall / 2, std::max(t + top + tall / 2, b - foot - tall / 2));
+        sink->AddLine(D2D1::Point2F(l, at + tall / 2));
+        curve(l, at + tall / 4, l + deep, at + tall / 4, l + deep, at);
+        curve(l + deep, at - tall / 4, l, at - tall / 4, l, at - tall / 2);
+    }
     sink->AddLine(D2D1::Point2F(l, t + top));
     curve(l, t + top - top * k, l + top - top * k, t, l + top, t);
     float wide = std::min(sheet.grooveWidth, w - 2 * top);
@@ -257,6 +265,13 @@ Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const S
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     sink->Close();
     return path;
+}
+
+D2D1_RECT_F fluid_look::Typing(const D2D1_RECT_F& box, double seconds) {
+    double t = std::clamp((seconds - .12) / .38, 0.0, 1.0);
+    float k = 1 - float((1 - t) * (1 - t) * (1 - t));
+    float narrow = std::min(26.f, box.right - box.left);
+    return D2D1::RectF(box.left, box.top, box.left + narrow + (box.right - box.left - narrow) * k, box.bottom);
 }
 
 void fluid_look::Ghost(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {

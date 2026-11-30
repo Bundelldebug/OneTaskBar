@@ -12,6 +12,7 @@ namespace otb {
 namespace {
 
 constexpr float kBead = 28;
+constexpr float kGroove = 12;
 
 float Smooth(double from, double to, double value) {
     float t = float(std::clamp((value - from) / (to - from), 0.0, 1.0));
@@ -39,27 +40,58 @@ void FluidArrival::Stop() {
 
 bool FluidArrival::Running() const { return at < kTotal; }
 
-float FluidArrival::Head() const { return Smooth(.18, .52, at); }
+float FluidArrival::Head() const { return Smooth(.1, .34, at); }
 
 D2D1_RECT_F FluidArrival::Shape(const D2D1_RECT_F& box) const {
     if (!Running()) return box;
     float w = box.right - box.left, h = box.bottom - box.top, bead = std::min({kBead, w, h});
     // Wide first, then tall: the bead stretches into a bar and the bar opens.
-    float across = float(SpringPosition(std::clamp(at / .44, 0.0, 1.0), .78));
-    float down = float(SpringPosition(std::clamp((at - .05) / .44, 0.0, 1.0), .8));
+    float across = float(SpringPosition(std::clamp(at / .36, 0.0, 1.0), .82));
+    float down = float(SpringPosition(std::clamp((at - .03) / .38, 0.0, 1.0), .86));
     float width = std::min(w, bead + (w - bead) * across), height = std::min(h, bead + (h - bead) * down);
     float cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2;
     return D2D1::RectF(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2);
 }
 
+float FluidArrival::Grooved() const { return Smooth(.03, .1, at) * (1 - Smooth(.18, .34, at)); }
+
+fluid_look::Sheet FluidArrival::Outline(const D2D1_RECT_F& box, float radius) const {
+    fluid_look::Sheet sheet;
+    sheet.box = Shape(box);
+    float w = sheet.box.right - sheet.box.left, h = sheet.box.bottom - sheet.box.top;
+    float round = std::min({radius, w / 2, h / 2});
+    sheet.top = round;
+    sheet.base = -round;
+    // Only a popup with room for it is carved.
+    if (box.right - box.left >= 120 && box.bottom - box.top >= 40) {
+        sheet.groove = kGroove * Grooved();
+        sheet.grooveAt = (sheet.box.left + sheet.box.right) / 2;
+        sheet.grooveWidth = 64;
+    }
+    return sheet;
+}
+
 void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius, int legibility) const {
-    D2D1_RECT_F shape = Shape(box);
-    float round = std::min({radius, (shape.right - shape.left) / 2, (shape.bottom - shape.top) / 2});
-    surface.SetGlassShape(shape, round);
+    if (!Running()) {
+        float round = std::min({radius, (box.right - box.left) / 2, (box.bottom - box.top) / 2});
+        surface.SetGlassShape(box, round);
+        surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, box, round, true, legibility); });
+        return;
+    }
+    fluid_look::Sheet sheet = Outline(box, radius);
+    Com<ID2D1PathGeometry> outline;
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
-        material::GlassPlate(context, shape, round, true, legibility);
-        if (Running()) fluid_look::Rim(context, shape, round, 1.4f, float(at) * .9f, 1 - Smooth(.45, kTotal, at));
+        outline = fluid_look::Membrane(context, sheet);
+        if (!outline) return;
+        fluid_look::Field(context, sheet.box, outline.Get(), fluid_look::FieldAlpha(legibility));
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
+        if (line) context->DrawGeometry(outline.Get(), line.Get(), .8f);
+        // The light round the rim waits for the groove to have closed.
+        float rim = Smooth(.2, .34, at) * (1 - Smooth(.34, kTotal, at));
+        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.top, 1.4f, float(at) * .9f, rim);
     });
+    if (outline) surface.SetGlassOutline(outline.Get());
 }
 
 void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, const std::function<void()>& body) const {
@@ -67,15 +99,28 @@ void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
         body();
         return;
     }
+    fluid_look::Sheet sheet = Outline(box, radius);
     float head = Head();
-    D2D1_RECT_F shape = Shape(box);
-    D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    if (head > 0) fluid_look::Reveal(context, box, head, body);
-    else context->Clear(D2D1::ColorF(0, 0.f));
-    // The ring in the bead, leaving as the content comes.
-    float ring = 1 - Smooth(.16, .28, at);
-    if (ring > 0) fluid_look::Orb(context, centre, 9, float(at) * 2.6f, ring);
-    if (at > .2) fluid_look::Sweep(context, shape, radius, float((at - .2) / (kTotal - .2)));
+    context->Clear(D2D1::ColorF(0, 0.f));
+    if (head > 0) {
+        // Cut by the sheet, rising a little into place.
+        if (Com<ID2D1PathGeometry> outline = fluid_look::Membrane(context, sheet)) {
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), head), nullptr);
+            D2D1_MATRIX_3X2_F outer;
+            context->GetTransform(&outer);
+            context->SetTransform(D2D1::Matrix3x2F::Translation(0, 8 * (1 - head)) * outer);
+            body();
+            context->SetTransform(outer);
+            context->PopLayer();
+        }
+    }
+    // The ring in the bead, going up into the groove and leaving with it.
+    float ring = Smooth(0, .04, at) * (1 - Smooth(.18, .3, at));
+    if (ring > 0) {
+        float middle = (box.top + box.bottom) / 2;
+        float y = sheet.groove > 0 || box.bottom - box.top >= 40 ? middle + (sheet.box.top + sheet.groove - 9 - middle) * Smooth(.02, .12, at) : middle;
+        fluid_look::Orb(context, D2D1::Point2F((box.left + box.right) / 2, y), 8, float(at) * 2.6f, ring);
+    }
 }
 
 }  // namespace otb

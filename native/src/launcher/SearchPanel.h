@@ -21,7 +21,7 @@ public:
     SearchPanel();
     ~SearchPanel() override;
     // Opens with this question already typed (from Start or all apps), or empty.
-    void OpenWith(const std::wstring& query);
+    void OpenWith(const std::wstring& query, LauncherPanel* from = nullptr);
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
 
 private:

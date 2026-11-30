@@ -4,11 +4,12 @@
 #include <functional>
 
 #include "gfx/Surface.h"
+#include "ui/FluidLook.h"
 
 namespace otb {
 
 // The Fluid UI's arrival for the small windows (menus, the volume bar, previews, popups): a bead of glass with the
-// ring in it grows into the window's shape, then a light runs across it and the content comes in behind. Outside the
+// ring in it grows into the window's shape, carved on top where the ring rides, and the content comes up inside it. Outside the
 // Fluid UI, and with animations off, everything is simply drawn as it is.
 class FluidArrival {
 public:
@@ -30,8 +31,10 @@ public:
     void Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, const std::function<void()>& body) const;
 
 private:
-    static constexpr double kTotal = .7;
+    static constexpr double kTotal = .5;
     D2D1_RECT_F Shape(const D2D1_RECT_F& box) const;
+    float Grooved() const;  // how open the groove is, 0..1
+    fluid_look::Sheet Outline(const D2D1_RECT_F& box, float radius) const;
 
     double at = kTotal;
     std::function<void()> repaint;

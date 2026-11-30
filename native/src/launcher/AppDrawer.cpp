@@ -276,7 +276,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     float searchWidth = std::max(200.f, std::min(kSearchWidth, width - 112));
     float searchTop = countTop - 8 - kSearchHeight;
     D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + kSearchHeight);
-    searchField.Draw(context, field);
+    searchField.Draw(context, field, Arrived());
     Spot(kSearch, field);
 
     // The grid between the header and the search field; an open folder puts its heading (42, 8 below) on top.

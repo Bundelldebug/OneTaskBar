@@ -732,25 +732,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 start->SetBud(budOf(DockPart::Start));
                 search->SetBud(budOf(DockPart::Search));
-                // "모든 앱" replaces Start at once with the all-apps screen (ToggleDrawer hides Start immediately).
-                start->SetAllApps([menu, apps, finder] {
-                    menu->HideNow();
-                    finder->HideNow();
-                    apps->Open();
-                });
-                // ToggleSearch: the other launcher panels go at once and the search opens, with the typed text if any.
+                // One launcher screen takes another's place (in the Fluid UI its sheet changes into the next one's).
+                auto showApps = [menu, apps, finder] {
+                    LauncherPanel* from = nullptr;
+                    if (menu->Visible()) from = menu;
+                    else if (finder->Visible()) from = finder;
+                    if (from != menu) menu->HideNow();
+                    if (from != finder) finder->HideNow();
+                    if (from) apps->OpenReplacing(*from);
+                    else apps->Open();
+                };
+                start->SetAllApps(showApps);
+                // ToggleSearch: the other launcher panels go and the search opens, with the typed text if any.
                 auto openSearch = [menu, apps, finder](const std::wstring& text) {
-                    menu->HideNow();
-                    apps->HideNow();
-                    finder->OpenWith(text);
+                    LauncherPanel* from = nullptr;
+                    if (menu->Visible()) from = menu;
+                    else if (apps->Visible()) from = apps;
+                    if (from != menu) menu->HideNow();
+                    if (from != apps) apps->HideNow();
+                    finder->OpenWith(text, from);
                 };
                 start->SetSearch(openSearch);
                 drawer->SetSearch(openSearch);
-                search->SetAppScreen([menu, apps, finder] {
-                    finder->HideNow();
-                    menu->HideNow();
-                    apps->Open();
-                });
+                search->SetAppScreen(showApps);
                 // The installed apps are read again as the C# app does (new ones join the app screen).
                 if (replace) {
                     installed.reset(new CatalogRefresh());
@@ -777,14 +781,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     finder->HideNow();
                     menu->Toggle();
                 });
-                dock->appsAction = [menu, apps, finder] {
-                    if (apps->Visible()) {
-                        apps->Close();
-                        return;
-                    }
-                    menu->HideNow();
-                    finder->HideNow();
-                    apps->Open();
+                dock->appsAction = [apps, showApps] {
+                    if (apps->Visible()) apps->Close();
+                    else showApps();
                 };
                 // A dock pin changed from a Start or all-apps menu: the dock reads its pins again.
                 dockPinsChanged = [owner] { owner->ReloadPins(); };

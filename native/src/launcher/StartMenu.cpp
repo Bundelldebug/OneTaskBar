@@ -231,7 +231,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
 
     // The search field (LauncherSearchField with the keyboard in it).
     D2D1_RECT_F field = D2D1::RectF(kLeft, kTop, right, kTop + kSearchHeight);
-    searchField.Draw(context, field);
+    searchField.Draw(context, field, Arrived());
     Spot(kSearch, field);
 
     float y = kTop + kSearchHeight + kSearchGap;

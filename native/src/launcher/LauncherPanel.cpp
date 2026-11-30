@@ -217,6 +217,7 @@ void LauncherPanel::BeginUnfold() {
         orbAt = D2D1::Point2F((first.left + first.right) / 2, (first.top + first.bottom) / 2);
     }
     unfold->waitAt = orbAt;
+    lastCut.Reset();
     unfold->Begin(panelScreen, radius, bud.take || bud.sheet ? &bud : nullptr, legibility);
     ShowUnfoldFrame();
 }
@@ -225,13 +226,17 @@ void LauncherPanel::ShowUnfoldFrame() {
     float taken = unfold->Frame(bloom);
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
-    float front = unfold->Wave(bloom);
-    Motion(front < 0 ? 0.f : 1.f, 1, .5f, .5f, 0);
-    if (!closing && front >= 0 && arriving < 0) arriving = 0;
-    if (front >= 0 && (front < 1 || wave < 1)) {
-        wave = front < 1 ? front : 2;
-        Render();
-    }
+    // What is shown rides on the sheet: its top edge carries it up, and the outline cuts it.
+    float ride = std::max(0.f, unfold->Shape().top);
+    float shown = float(Smooth(.03, .17, bloom));
+    Com<ID2D1Geometry> cut = unfold->Cut(ride);
+    bool late = !closing && lastCut;
+    float rode = late ? lastRide : ride;
+    if (auto use = late ? lastCut : cut) surface.SetContentClip(use.Get());
+    Motion(shown, 1, .5f, .5f, rode);
+    lastCut = cut;
+    lastRide = ride;
+    if (!closing && arriving < 0 && arriving != -2 && bloom >= .05) arriving = 0;
 }
 
 bool LauncherPanel::StepUnfold(double seconds) {
@@ -252,10 +257,7 @@ bool LauncherPanel::StepUnfold(double seconds) {
     if (bloom < FluidUnfold::kTotal) return true;
     // The outline has arrived: the panel takes its own glass back.
     bloom = -1;
-    if (wave < 1) {
-        wave = 2;
-        Render();
-    }
+    surface.SetContentClip(nullptr);
     bud.carried = false;
     if (bud.take) bud.take(1);
     Motion(1, 1, .5f, .5f, 0);
@@ -277,7 +279,7 @@ void LauncherPanel::EndUnfold(bool release) {
     if (!budded) return;
     budded = false;
     bloom = -1;
-    wave = 2;
+    surface.SetContentClip(nullptr);
     FrameClock::Instance().Stop(unfold.get());
     unfold->Hide();
     if (release && bud.release) bud.release();
@@ -290,13 +292,18 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     style::Reload();
     if (style::Fluid() && style::Animations() && old.surface.Visible()) {
         // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
+        auto held = old.bud.release;
         old.bud.take = nullptr;
         old.bud.release = nullptr;
         old.keepOnce = true;
         morphFrom = old.panelScreen;
         Open();
         morphFrom = RECT{};
-        old.HideNow();
+        // (Giving back does nothing once another panel holds the part.)
+        if (held && !bud.take) held();
+        old.EndUnfold(false);
+        old.FadeAway();
+        SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return;
     }
     // PanelMorph (taking the other panel's outline over) is 9.5's.
@@ -335,6 +342,7 @@ void LauncherPanel::FadeAway() {
 }
 
 void LauncherPanel::Open() {
+    if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) return;
     bool reopening = surface.Visible() && closing;
     closing = false;
@@ -590,18 +598,9 @@ void LauncherPanel::Render() {
     if (!elements.empty()) lastElements = std::move(elements);
     elements.clear();
     surface.Draw([&](ID2D1DeviceContext* context) {
-        if (wave < 1) Revealed(context);
-        else Content(context);
+        Content(context);
         DrawOrb(context);
     });
-}
-
-void LauncherPanel::Revealed(ID2D1DeviceContext* context) {
-    // The content comes up out of the black as the membrane arrives.
-    float shown = std::clamp(wave * 1.4f, 0.f, 1.f);
-    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
-    Content(context);
-    context->PopLayer();
 }
 
 bool LauncherPanel::StepArrival(double seconds) {
@@ -620,7 +619,8 @@ bool LauncherPanel::StepArrival(double seconds) {
         orbSpun += seconds;
         if (orbMorph >= 0) orbMorph += seconds;
         // It turns at least a moment, and as long as there is something to wait for (8 s at most).
-        else if (orbSpun >= .26 && (!FluidLoading() || orbSpun > 8)) orbMorph = 0;
+        else if (orbSpun < .05 && !FluidLoading()) orbMorph = kMorphSeconds;
+        else if (!FluidLoading() || orbSpun > 8) orbMorph = 0;
     }
     if (rows || ring) Render();
     return arriving >= 0 || (!Splits() && orbMorph < kMorphSeconds);
@@ -643,34 +643,23 @@ void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
         if (arriving >= 0 && arriving < kSplitStart) fluid_look::Orb(context, orbAt, 11, .55f + float(arriving) * 2.2f);
         return;
     }
-    D2D1_RECT_F box{};
-    float corner = 0;
-    bool own = OrbTarget(box, corner) && box.right > box.left && box.bottom > box.top;
-    if (!own) {
-        box = D2D1::RectF(1, 1, width - 1, height - 1);
-        corner = radius - 1;
-    }
-    // Where the unfold's own ring was, going on from its turn.
-    D2D1_POINT_2F centre = orbAt;
-    constexpr float ring = 11;
-    float turn = .55f + float(orbSpun) * 2.2f;
-    if (orbMorph < 0) {
-        if (own) fluid_look::Hollow(context, D2D1::RectF(box.left - 3, box.top - 3, box.right + 3, box.bottom + 3), corner + 3);
-        fluid_look::Orb(context, centre, ring, turn);
-        return;
-    }
-    float time = float(std::min(1.0, orbMorph / kMorphSeconds));
-    if (time < 1)
-        fluid_look::Morph(context, centre, ring, box, corner, float(SpringPosition(time, .86)), time, turn, own, own ? 1.f : 1 - time * time);
-    else if (own)
-        fluid_look::Rim(context, box, corner, 1.6f, turn);
+    if (orbMorph >= kMorphSeconds) return;
+    float gone = orbMorph < 0 ? 0.f : float(orbMorph / kMorphSeconds);
+    fluid_look::Orb(context, orbAt, 11 * (1 + .4f * gone), .55f + float(orbSpun) * 2.2f, 1 - gone);
 }
 
 void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body) {
     if (budded && !closing && arriving != -2) {
-        // The Fluid UI: the words come in from the left, a row after a row.
-        float head = arriving < 0 ? 0.f : float(std::clamp((arriving - .05 * std::min(index, 8)) / .3, 0.0, 1.0));
-        fluid_look::Reveal(context, D2D1::RectF(0, 0, width, height), head, body);
+        // The Fluid UI: a row after a row settles up into its place out of nothing.
+        float t = arriving < 0 ? 0.f : float(std::clamp((arriving - .03 * std::min(index, 8)) / .32, 0.0, 1.0));
+        float k = 1 - (1 - t) * (1 - t) * (1 - t);
+        D2D1_MATRIX_3X2_F outer;
+        context->GetTransform(&outer);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0, 14 * (1 - k)) * outer);
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), k), nullptr);
+        body();
+        context->PopLayer();
+        context->SetTransform(outer);
         return;
     }
     if (rise < 0 || !style::Glass95()) {
@@ -705,54 +694,18 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
     }
     if (seconds < 0 || p <= 0) return;
 
-    // Where it comes from: the nearest element before it, or the ring.
-    D2D1_POINT_2F to = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-    D2D1_RECT_F parent = D2D1::RectF(orbAt.x - 11, orbAt.y - 11, orbAt.x + 11, orbAt.y + 11);
-    bool fromRing = true;
-    float nearest = 1e12f;
-    for (const auto& [other, box] : lastElements) {
-        if (other >= order) break;
-        float dx = (box.left + box.right) / 2 - to.x, dy = (box.top + box.bottom) / 2 - to.y;
-        // Not the card an element sits inside: it buds off a neighbour or an earlier piece.
-        if (box.left <= rect.left && box.right >= rect.right && box.top <= rect.top && box.bottom >= rect.bottom) continue;
-        if (dx * dx + dy * dy < nearest) {
-            nearest = dx * dx + dy * dy;
-            parent = box;
-            fromRing = false;
-        }
-    }
-    // First a bead swells on the parent's side that faces its place, then it draws away as an empty pill, and last a
-    // light runs along it from the left and leaves the content behind.
-    float pw = parent.right - parent.left, ph = parent.bottom - parent.top;
-    D2D1_POINT_2F from = D2D1::Point2F((parent.left + parent.right) / 2, (parent.top + parent.bottom) / 2);
-    float dx = to.x - from.x, dy = to.y - from.y;
-    float reach = std::min(1.f, std::min(std::fabs(dx) > .1f ? pw / 2 / std::fabs(dx) : 1e6f, std::fabs(dy) > .1f ? ph / 2 / std::fabs(dy) : 1e6f));
-    float bead = fromRing ? 11.f : std::min(7.f, std::min({w, h, pw, ph}) * .24f);
-    float drop = fromRing ? bead : bead * float(Smooth(0, .16, p));
-    D2D1_POINT_2F start = fromRing ? from : D2D1::Point2F(from.x + dx * reach, from.y + dy * reach);
-    float k = float(SpringPosition(std::clamp((p - .1) / .54, 0.0, 1.0), .8));
-    auto mix = [k](float a, float b) { return a + (b - a) * k; };
-    D2D1_RECT_F shape = D2D1::RectF(mix(start.x - drop, rect.left), mix(start.y - drop, rect.top), mix(start.x + drop, rect.right), mix(start.y + drop, rect.bottom));
-    if (shape.right - shape.left < 2 || shape.bottom - shape.top < 2) return;
-    float r = std::min(mix(drop, corner), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
-
-    // The thread still holding it to the parent, thinning as they part.
-    if (!fromRing) {
-        float gapAcross = std::max(shape.left - parent.right, parent.left - shape.right);
-        float gapDown = std::max(shape.top - parent.bottom, parent.top - shape.bottom);
-        bool across = gapAcross > gapDown;
-        float gap = across ? gapAcross : gapDown;
-        float side = across ? std::min(ph, shape.bottom - shape.top) : std::min(pw, shape.right - shape.left);
-        float held = (1 - float(Smooth(.26, .5, p))) * (1 - std::clamp(gap / 28.f, 0.f, 1.f));
-        if (gap > -4) fluid_look::Thread(context, parent, shape, across, std::min(side * .62f, 30.f) * held, 1);
-    }
-    fluid_look::Ghost(context, shape, r, 1 - float(Smooth(.7, 1, p)));
-    float head = float(Smooth(.52, 1, p));
-    if (head > 0) {
-        fluid_look::Reveal(context, rect, head, body);
-        fluid_look::Sweep(context, shape, r, head);
-    }
-    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, 1 - .38f * float(Smooth(.7, 1, p)));
+    float k = float(SpringPosition(float(p), .82));
+    float shown = float(Smooth(0, .45, p));
+    D2D1_POINT_2F centre = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    // Narrow first and from a little below, as a drop spreads into a pill.
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(.82f + .18f * k, .9f + .1f * k, centre) * D2D1::Matrix3x2F::Translation(0, 12 * (1 - k)) * outer);
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
+    body();
+    context->PopLayer();
+    fluid_look::Rim(context, rect, corner, 1.1f, turn + float(1 - p) * .6f, shown * (1 - .38f * float(Smooth(.7, 1, p))));
+    context->SetTransform(outer);
 }
 
 void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
@@ -763,7 +716,11 @@ void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RE
     double seconds = !Splits() ? 100 : Arrived();
     double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
     if (p >= 1) body();
-    else if (float head = float(Smooth(.52, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, body);
+    else if (float shown = float(Smooth(0, .45, p)); seconds >= 0 && shown > 0) {
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
+        body();
+        context->PopLayer();
+    }
 }
 
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {

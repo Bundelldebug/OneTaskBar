@@ -39,7 +39,7 @@ public:
     // fading out and shrinking 3.5 % over the first half, without its glass. Falls back to Open when the outlines
     // differ other than in height above.
     void OpenReplacing(LauncherPanel& old);
-    bool Visible() const { return surface.Visible() && !closing; }
+    bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
@@ -94,7 +94,6 @@ protected:
 
     void Render();
     // The unfold's wavefront: the content masked behind it and the band of light over it (C# ShowContent, FluidFlare).
-    void Revealed(ID2D1DeviceContext* context);
     // The lights of a panel that has just opened, over its glass (C# GlassLens).
     void Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);
     bool StepLights(double seconds);
@@ -185,9 +184,10 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
-    float wave = 2;         // the wavefront over the content; 2 when there is none
-    static constexpr double kArrivalSeconds = 1.7;
-    static constexpr double kSplitStart = .2, kSplitStep = .032, kSplitSeconds = .46;
+    Com<ID2D1Geometry> lastCut;  // the frame before's outline, and how far down the content was then
+    float lastRide = 0;
+    static constexpr double kArrivalSeconds = .95;
+    static constexpr double kSplitStart = .06, kSplitStep = .018, kSplitSeconds = .34;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
     double arriving = -1;  // the rows' clock after an unfold; -1 before it, -2 when done
     bool StepArrival(double seconds);

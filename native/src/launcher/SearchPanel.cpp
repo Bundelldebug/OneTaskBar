@@ -58,12 +58,13 @@ SearchPanel::~SearchPanel() {
     if (fileCancel) *fileCancel = true;
 }
 
-void SearchPanel::OpenWith(const std::wstring& text) {
+void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
     if (Visible()) {
         field.SetText(text);
         return;
     }
-    Open();
+    if (from) OpenReplacing(*from);
+    else Open();
     if (!text.empty()) field.SetText(text);
 }
 
@@ -282,17 +283,23 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
-        context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
-        fluid_look::Rim(context, box, 22, 1.6f, .08f, field.Focused() ? 1.f : .6f);
+        D2D1_RECT_F shown = Arrived() < .5 ? fluid_look::Typing(box, Arrived()) : box;
+        float round = std::min(22.f, (shown.right - shown.left) / 2);
+        context->FillRoundedRectangle(D2D1::RoundedRect(shown, round, round), brush.Get());
+        fluid_look::Rim(context, shown, round, 1.6f, .08f, field.Focused() ? 1.f : .6f);
     } else {
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
         brush->SetColor(field.Focused() ? D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1) : D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
     }
+    // While the field widens out of its upright capsule, its words come out with it.
+    bool growing = style::Fluid() && Arrived() < .5;
+    if (growing) context->PushAxisAlignedClip(D2D1::RectF(box.left + 4, box.top, std::max(box.left + 4, fluid_look::Typing(box, Arrived()).right - 12), box.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
     glyphs::Draw(context, "search", material::Text(), D2D1::Point2F(box.left + 14 + 13, fieldTop + kFieldHeight / 2), 18);
     bool typed = !field.Shown().empty();
     field.Draw(context, D2D1::RectF(box.left + 14 + 26 + 6, fieldTop, box.right - 10 - 30, fieldTop + kFieldHeight), 14, material::Text(),
                L"앱, 설정 및 파일 검색", material::Muted());
+    if (growing) context->PopAxisAlignedClip();
     Spot(kField, box);
     if (typed) {
         D2D1_RECT_F clear = D2D1::RectF(box.right - 10 - 28, fieldTop + 9, box.right - 10 - 2, fieldTop + 35);

@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
 
+#include "core/Com.h"
+
 #include "gfx/Surface.h"
 
 namespace otb {
@@ -20,7 +22,7 @@ struct Bud {
 class FluidUnfold {
 public:
     // The arrival's timeline in seconds; closing walks it back from kBack in kCloseSeconds.
-    static constexpr double kTotal = .62, kBack = .54, kCloseSeconds = .34;
+    static constexpr double kTotal = .46, kBack = .46, kCloseSeconds = .26;
 
     FluidUnfold();
     // `panel` in screen pixels; `bud` may be null (the drop). `legibility` as material::GlassPlate's level.
@@ -38,9 +40,8 @@ public:
     float PillContent(double at) const;
     // Where a panel's ring waits (panel DIPs): where the element it will become is going to be.
     D2D1_POINT_2F waitAt{};
-    // C# FluidBud's wavefront at `at`: -1 while the content is still hidden, then 0..1 as the picture comes in from the
-    // bar's side.
-    float Wave(double at) const;
+    // The last frame's outline cut for a layer whose own origin lies at the panel's top left, moved down by `ride`.
+    Com<ID2D1Geometry> Cut(float ride) const;
     // The outline of the last frame in the panel's own DIPs, and its corner.
     D2D1_RECT_F Shape() const { return drawnShape; }
     float Corner() const { return drawnCorner; }
@@ -48,6 +49,7 @@ public:
 private:
     float PillFrame(double at);
     Surface surface;
+    Com<ID2D1PathGeometry> drawn;  // the last frame's outline, in the outline window
     D2D1_RECT_F panel{}, source{}, drawnShape{};
     float drawnCorner = 0;
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
