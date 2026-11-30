@@ -136,6 +136,8 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
     // Panel DIPs; the window may have room above the panel (originY).
     D2D1_RECT_F shape = D2D1::RectF(panel.left, panel.top + originY, panel.right, panel.bottom + originY);
     surface.SetGlassShape(shape, radius);
+    surface.SetBackdropBlur(BackdropBlur());
+    surface.SetBackdropHidden(!Blurred());
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
         D2D1_COLOR_F solid{};
         if (!style::Fluid() && SolidPlate(solid)) {
@@ -144,7 +146,6 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
             context->FillRoundedRectangle(D2D1::RoundedRect(shape, radius, radius), fill.Get());
             return;
         }
-        surface.SetBackdropHidden(!Blurred());
         if (!TunedPlate(context, shape, radius)) material::GlassPlate(context, shape, radius, true, legibility);
         refraction::Draw(context, rimStill.Get(), shape);
         Lights(context, shape, radius);

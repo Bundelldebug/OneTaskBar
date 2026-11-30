@@ -11,6 +11,7 @@
 #include "launcher/StartMenu.h"
 
 namespace otb {
+bool SaveProbeScreen(const std::wstring& path);
 
 // --panel-probe: opens Start and then all apps by itself and saves a screenshot of each to the data folder
 // (native-panel-start.png, native-panel-drawer.png), then the search empty and with "qmfkdnwj" typed

@@ -29,6 +29,12 @@ try {
         throw 'Settings model probe exceeded 45 seconds'
     }
     $rows = Get-Content -LiteralPath (Join-Path $target 'settings-rows.json') -Raw | ConvertFrom-Json
+    $major = [Diagnostics.FileVersionInfo]::GetVersionInfo($build).FileMajorPart
+    $expectedUi = if ($major -ge 10) { $UIVersion } else { [Math]::Min($UIVersion, 95) }
+    $fluidRowsShown = @($rows.rows | Where-Object { $_.section -eq '플루이드 UI' -and $_.sectionVisible }).Count -gt 0
+    $gatePassed = ($rows.fluidAvailable -eq ($major -ge 10)) -and ($rows.beta -eq ($major -ge 10)) -and
+        ($rows.effectiveUiVersion -eq $expectedUi) -and ($rows.savedUiVersion -eq $UIVersion) -and
+        ($fluidRowsShown -eq ($expectedUi -ge 100))
     $result = [ordered]@{
         scope = $rows.scope; version = $rows.version; uiVersion = $UIVersion
         executable = $build; sha256 = (Get-FileHash -LiteralPath $build).Hash
@@ -36,11 +42,14 @@ try {
         rows = $rows.rows.Count; checked = $rows.checked; failed = $rows.failed
         runtimeCasesOutstanding = $rows.runtimeCasesOutstanding; restored = $rows.restored
         storagePassed = $rows.storagePassed
+        beta = $rows.beta; fluidAvailable = $rows.fluidAvailable
+        savedUiVersion = $rows.savedUiVersion; effectiveUiVersion = $rows.effectiveUiVersion
+        versionGatePassed = $gatePassed
         inputCopySha256 = $before
     }
     $result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $target 'summary.json') -Encoding utf8
     $result | ConvertTo-Json
-    if ($process.ExitCode -ne 0) { throw 'Settings model probe failed; inspect settings-rows.json and native.log' }
+    if ($process.ExitCode -ne 0 -or -not $gatePassed) { throw 'Settings model/version probe failed; inspect settings-rows.json and native.log' }
 } finally {
     $env:ONETASKBAR_DATA_FOLDER = $oldData
     $env:ONETASKBAR_REPORT_FOLDER = $oldReport

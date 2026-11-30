@@ -13,6 +13,7 @@
 #include "shell/Pins.h"
 #include "ui/Fluid.h"
 #include "ui/Motion.h"
+#include "system/SoftwareUpdate.h"
 
 namespace otb {
 
@@ -80,7 +81,7 @@ void style::UsePanelMonitor(HMONITOR monitor) { panelMonitor = monitor; }
 void style::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // PreferenceData: UIVersion defaults to 85.
-    version = int(settings["UIVersion"].Number(85));
+    version = update::EffectiveUi(int(settings["UIVersion"].Number(85)));
     dexStyle = version >= 95 && settings["DexDesktop"].Bool(false);
     dockEdge = dexStyle ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
     // The top bar and the island hold a 26 DIP band at the top.

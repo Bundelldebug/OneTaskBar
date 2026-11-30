@@ -10,18 +10,34 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+set(OTB_VERSION "10.0.2" CACHE STRING "Native release version")
+set(OTB_BUILD_CODE "A1A1" CACHE STRING "Native release build code")
+if(NOT OTB_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+  message(FATAL_ERROR "OTB_VERSION must have three numeric components")
+endif()
+set(OTB_VERSION_TUPLE "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
+if(NOT OTB_BUILD_CODE MATCHES "^[A-Z][0-9][A-Z][0-9]$")
+  message(FATAL_ERROR "OTB_BUILD_CODE must be a build code such as A1A1")
+endif()
+set(OTB_PRODUCT "${OTB_VERSION} ${OTB_BUILD_CODE}")
+set(OTB_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/res/app.manifest")
+configure_file(res/app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/app.rc @ONLY)
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
-add_executable(OneTaskBarNative WIN32 ${SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/res/app.rc)
+add_executable(OneTaskBarNative WIN32 ${SOURCES} ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
 # C++ only: windres cannot take an include path with a space in it ("One Taskbar").
 target_include_directories(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 # In MinGW `boolean` and `BYTE` are both unsigned char, so windows.foundation.h defines IReference<unsigned char>
 # twice; the boolean copy is skipped (this app never uses IReference<boolean>).
 target_compile_definitions(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 ____FIReference_1_boolean_INTERFACE_DEFINED__>)
-# The native app's own version (also in res/app.rc): shown in the settings and compared by the update check.
-set(OTB_PRODUCT "10.0.2 A1A1")
+# The same version is used by the generated resource and the update/feature gates.
 set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/system/SoftwareUpdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "OTB_PRODUCT=\"${OTB_PRODUCT}\"")
 target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8>)
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)
+# WinLibs inserts its own manifest through GCC specs. Keep only our PerMonitorV2 manifest; never modify the toolchain.
+execute_process(COMMAND ${CMAKE_CXX_COMPILER} -dumpspecs OUTPUT_VARIABLE OTB_GCC_SPECS COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "%{!shared:%:if-exists(default-manifest.o%s)}" "" OTB_GCC_SPECS "${OTB_GCC_SPECS}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs "${OTB_GCC_SPECS}")
+target_link_options(OneTaskBarNative PRIVATE "-specs=${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs")
 target_link_libraries(OneTaskBarNative PRIVATE ole32 version comctl32 winhttp cfgmgr32 bthprops secur32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof comdlg32 winmm
   runtimeobject coremessaging wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid xmllite taskschd wininet)

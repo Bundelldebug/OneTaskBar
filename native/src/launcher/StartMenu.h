@@ -62,6 +62,7 @@ private:
         return dock_look::PaintStart(context, shape, radius);
     }
     bool Blurred() const override { return dock_look::StartBlurred(); }
+    float BackdropBlur() const override { return dock_look::StartBlur(); }
     void Content(ID2D1DeviceContext* context) override;
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
         box = searchField.drawn;

@@ -1,7 +1,7 @@
 # One TaskBar Native (C++ rewrite)
 
 The owner asked (2026-11-27) to recreate One TaskBar on Win32 with DirectX and chose a full C++ rewrite. The C# app
-(`../src`) stays the app in daily use until the native one reaches feature parity; the native app reads the C# app's
+(`../src`) remains the behavioural reference; the native app is now used daily and reads the C# app's
 data files and writes them only while the C# app is not running. Working rules: [AGENTS.md](AGENTS.md).
 
 ## Build
@@ -11,7 +11,18 @@ MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio
 ```powershell
 ./native/Build-Native.ps1          # -> native/out/OneTaskBarNative.exe (static C++ runtime, system DLLs only)
 ./native/Build-Native.ps1 -Clean
+./native/Build-Native.ps1 -Version 9.5.15 -BuildCode A1A1 -OutputDirectory native/out/stable
 ```
+
+The native version is independent of the C# app. CMake generates both the PE resource and update metadata from the
+same version. Major 9 builds retain UI 8.5/9.0/9.5; a saved Fluid choice is kept but shown as 9.5 until a major 10 build
+runs again. Build/output overrides must stay under `native/` (use ignored `native/out/` for frozen candidates).
+
+Settings qualification: `tools/Test-SettingsRows.ps1` inventories the real settings model and checks persistence on a
+data copy; its report explicitly lists deferred actions. `tools/Test-NativeProbe.ps1 -Mode options -Report ...` renders
+all visible settings sections and checks actual custom blur on owned windows. `-Mode wallpaper` checks the Windows API
+without changing wallpaper. These fixtures do not certify unexercised hardware/system actions. Reports must stay in
+the checkout; prefer a fresh directory under `.qa-data/`. The About index is 12 when no missing-function page exists.
 
 ## Run
 

@@ -4,6 +4,13 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"설정을 읽지 못했습니다", L"Could not read settings", L"設定を読み込めませんでした", L"无法读取设置"},
+    {L"설정 창을 찾지 못했습니다", L"Settings window is unavailable", L"設定ウィンドウが見つかりません", L"设置窗口不可用"},
+    {L"프리셋을 적용하는 중입니다", L"Applying preset", L"プリセットを適用しています", L"正在应用预设"},
+    {L"잠금화면을 바꾸지 못했습니다. 파일과 Windows 개인 설정을 확인해 주세요.",
+     L"Could not change the lock screen. Check the file and Windows personalization settings.",
+     L"ロック画面を変更できませんでした。ファイルとWindowsの個人用設定を確認してください。",
+     L"无法更改锁屏。请检查文件和 Windows 个性化设置。"},
     {L"재생 중인 미디어가 없습니다", L"Nothing is playing", L"再生中のメディアはありません", L"没有正在播放的媒体"},
     {L"시간", L"h", L"時間", L"小时"},
     {L"현재 시간대", L"Current time zone", L"現在のタイムゾーン", L"当前时区"},

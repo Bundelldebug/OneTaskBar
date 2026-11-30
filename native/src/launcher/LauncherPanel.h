@@ -85,6 +85,7 @@ protected:
     virtual bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const { return false; }
     // False: no live blur behind (a tuned material without it).
     virtual bool Blurred() const { return true; }
+    virtual float BackdropBlur() const { return -1; }
     virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}

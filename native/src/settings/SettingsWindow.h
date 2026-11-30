@@ -31,7 +31,7 @@ public:
     std::function<void(const std::wstring& place, std::function<void(const std::wstring&)> done)> place;
     std::function<void(bool betas, std::function<void(const std::wstring&)> done)> update;
     // --panel-probe: shows a page scrolled to `scroll`, in the dark or light palette (-1 follows the setting).
-    void ProbePage(int index, float scroll);
+    bool ProbePage(int index, float scroll);
     int ProbePages() const { return int(sections.size()); }
     HWND Handle() const { return surface.Handle(); }
     void Hide();

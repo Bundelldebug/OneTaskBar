@@ -13,6 +13,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Style.h"
+#include "system/SoftwareUpdate.h"
 
 namespace otb {
 
@@ -27,7 +28,7 @@ constexpr UINT_PTR kBlink = 1;
 // Owners of the window's own controls.
 const char kCloseKey = 0, kExitKey = 0, kEntryKey = 0, kVersionKey = 0, kSearchKey = 0, kDropKey = 0;
 constexpr int kVersions[] = {85, 90, 95, 100};
-const wchar_t* const kVersionNames[] = {L"8.5", L"9.0", L"9.5 베타", L"플루이드 베타"};
+const wchar_t* const kVersionNames[] = {L"8.5", L"9.0", L"9.5", L"플루이드 베타"};
 const wchar_t* const kVersionNotes[] = {
     L"묶음 중심의 기본 빠른 설정입니다. 밝기·음량과 보조 버튼이 같은 줄에 표시됩니다.",
     L"항목별 이동·크기 조절과 독립된 보조 버튼을 지원합니다. 미디어에 웨이브 재생바가 표시됩니다.",
@@ -35,7 +36,10 @@ const wchar_t* const kVersionNotes[] = {
     L"베타 · 9.5 다음 인터페이스입니다. 모든 패널의 유리 아래에 따뜻한 빛이 고이고 테두리가 빛을 받으며, 다이나믹 아일랜드가 스프링처럼 늘어났다 "
     L"돌아옵니다. 리퀴드 글래스가 항상 켜집니다."};
 constexpr UINT32 kColors[] = {0x3478FD, 0xEF741D, 0x7868CF, 0x55AF39, 0x6D63B9, 0xDA9B20, 0x3B92CC, 0x5DA540, 0x7868CF};
-int VersionIndex(int version) { return version >= 100 ? 3 : version >= 95 ? 2 : version >= 90 ? 1 : 0; }
+int VersionIndex(int version) {
+    version = update::EffectiveUi(version);
+    return version >= 100 ? 3 : version >= 95 ? 2 : version >= 90 ? 1 : 0;
+}
 
 bool SystemDark() {
     DWORD light = 1, size = sizeof(light);
@@ -142,14 +146,15 @@ void SettingsWindow::Hide() {
     surface.Hide();
 }
 
-void SettingsWindow::ProbePage(int index, float scroll) {
-    if (index < 0 || index >= int(sections.size())) return;
+bool SettingsWindow::ProbePage(int index, float scroll) {
+    if (index < 0 || index >= int(sections.size()) || !SectionShown(index)) return false;
     page = index;
     previous = -1;
     Render();
     float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
     pageScroll.value = pageScroll.from = pageScroll.to = std::min(scroll, limit);
     Render();
+    return true;
 }
 
 void SettingsWindow::Place() {
@@ -290,7 +295,7 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
     if (query.empty()) {
         Words(context, L"UI 버전", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
         y += 26;
-        int version = prefs.Int("UIVersion", 85);
+        int version = update::EffectiveUi(prefs.Int("UIVersion", 85));
         int chosen = VersionIndex(version);
         float words = 301 - 195;
         float text = Paragraph(nullptr, kVersionNotes[chosen], 13, 0, 0, words, palette.text);
@@ -298,8 +303,9 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
         float tall = 4 + 12 + 44 + row + 14 + 4;
         Fill(context, D2D1::RectF(kLeft, y, right, y + tall), kCard, palette.card);
         D2D1_RECT_F combo = D2D1::RectF(47, y + 16, right - 18, y + 60);
-        std::vector<std::wstring> names(std::begin(kVersionNames), std::end(kVersionNames));
+        std::vector<std::wstring> names(std::begin(kVersionNames), std::begin(kVersionNames) + (update::FluidAvailable() ? 4 : 3));
         painter.ComboBox(combo, &kVersionKey, names, chosen, [this](int index) {
+            if (index < 0 || index >= (update::FluidAvailable() ? 4 : 3)) return;
             if (VersionIndex(prefs.Int("UIVersion", 85)) == index) return;
             int next = kVersions[index];
             if (!prefs.Edit([next](Json& data) { data.Set("UIVersion", Json::Of(double(next))); })) {

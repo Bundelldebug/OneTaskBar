@@ -272,6 +272,7 @@ void Dock::Layout() {
         piece->SetZoom(style::DockZoom());
         piece->UseMonitorDpi(monitor);
         piece->SetBackdropHidden(!dock_look::Blurred());
+        piece->SetBackdropBlur(dock_look::Blur());
     }
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;

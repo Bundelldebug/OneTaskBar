@@ -19,6 +19,7 @@
 #include "shell/Takeover.h"
 #include "system/SoundFile.h"
 #include "system/Weather.h"
+#include "system/WallpaperPreset.h"
 #include "ui/Draw.h"
 
 namespace otb {
@@ -44,20 +45,20 @@ std::wstring Restart(bool replace) {
     return L"";
 }
 
-// WallpaperPreset.Apply: the saved desktop picture. The lock screen is not changed by the native app yet.
-std::wstring ApplyWallpaper() {
+std::wstring ApplyWallpaper(SettingsWindow* window) {
     Json settings;
-    data::Load(L"settings.json", settings);
+    if (!data::Load(L"settings.json", settings))
+        return L"설정을 읽지 못했습니다";
     std::wstring desktop = settings["PresetDesktopWallpaper"].String(), lock = settings["PresetLockScreen"].String();
-    if (desktop.empty() && lock.empty()) return L"저장한 프리셋이 없습니다";
-    std::wstring result;
-    if (!desktop.empty()) {
-        if (GetFileAttributesW(desktop.c_str()) == INVALID_FILE_ATTRIBUTES) result += L"배경화면 파일을 찾을 수 없습니다. ";
-        else if (!SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, desktop.data(), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE))
-            result += L"배경화면을 바꾸지 못했습니다. ";
-    }
-    if (!lock.empty()) result += L"잠금화면은 네이티브 버전에서 아직 바꾸지 못합니다.";
-    return result.empty() ? L"프리셋을 적용했습니다" : result;
+    if (desktop.empty() && lock.empty())
+        return L"저장한 프리셋이 없습니다";
+    if (!window)
+        return L"설정 창을 찾지 못했습니다";
+    std::thread([window, desktop, lock] {
+        std::wstring result = wallpaper::Apply(desktop, lock);
+        window->Post([window, result] { window->Say(result); });
+    }).detach();
+    return L"프리셋을 적용하는 중입니다";
 }
 
 std::wstring Preview(const char* fileKey) {
@@ -82,7 +83,7 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
         if (app.iconEditor) app.iconEditor();
         return L"";
     }
-    if (name == "wallpaper-apply") return ApplyWallpaper();
+    if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
     if (name == "notification-access") {
         if (app.notices) app.notices->RequestAccess();
         shell::Open(L"ms-settings:privacy-notifications");

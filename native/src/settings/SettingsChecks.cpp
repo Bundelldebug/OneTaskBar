@@ -106,14 +106,15 @@ bool CheckRows() {
     auto sections = BuildSections(context);
     Json rows = Json::Array();
     int checked = 0, failed = 0, deferred = 0;
-    std::function<void(const std::wstring&, std::vector<Block>&)> walk;
-    walk = [&](const std::wstring& section, std::vector<Block>& blocks) {
+    std::function<void(const std::wstring&, bool, std::vector<Block>&)> walk;
+    walk = [&](const std::wstring& section, bool sectionShown, std::vector<Block>& blocks) {
         for (auto& block : blocks) {
-            walk(section, block.children);
+            walk(section, sectionShown, block.children);
             if (!block.set && !block.submit)
                 continue;
             Json row = Json::Object();
             row.Set("section", Json::Of(section));
+            row.Set("sectionVisible", Json::Of(sectionShown));
             row.Set("title", Json::Of(block.title));
             row.Set("kind", Json::Of(Widen(KindName(block.kind))));
             row.Set("visible", Json::Of(!block.visible || block.visible()));
@@ -185,11 +186,16 @@ bool CheckRows() {
         }
     };
     for (auto& section : sections)
-        walk(section.name, section.blocks);
+        walk(section.name, !section.visible || section.visible(), section.blocks);
     bool restored = data::Save(L"settings.json", original);
+    prefs.Load();
     Json result = Json::Object();
     result.Set("scope", Json::Of(std::wstring(L"settings model only; not whole-product certification")));
     result.Set("version", Json::Of(update::Detail()));
+    result.Set("beta", Json::Of(update::Beta()));
+    result.Set("fluidAvailable", Json::Of(update::FluidAvailable()));
+    result.Set("savedUiVersion", Number(prefs.Int("UIVersion", 85)));
+    result.Set("effectiveUiVersion", Number(style::Version()));
     result.Set("checked", Number(checked));
     result.Set("failed", Number(failed));
     result.Set("runtimeCasesOutstanding", Number(deferred));

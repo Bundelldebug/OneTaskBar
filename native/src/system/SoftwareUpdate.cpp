@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <optional>
@@ -54,7 +55,10 @@ bool Newer(const Release& first, const Release& second) {
     return SuffixKey(first.suffix) > SuffixKey(second.suffix);
 }
 
-Release Installed() { return Parse(OTB_PRODUCT).value_or(Release{}); }
+const Release& Installed() {
+    static const Release installed = Parse(OTB_PRODUCT).value_or(Release{});
+    return installed;
+}
 
 std::wstring Wide(const std::string& text) { return std::wstring(text.begin(), text.end()); }  // ASCII only
 
@@ -132,7 +136,9 @@ std::wstring Escape(const std::wstring& text) {
 
 std::wstring update::Current() { return Shown(Installed(), false); }
 std::wstring update::Detail() { return Shown(Installed(), true); }
-bool update::Beta() { return std::string(OTB_PRODUCT).find("Beta") != std::string::npos; }
+bool update::Beta() { return Installed().version[0] >= 10; }
+bool update::FluidAvailable() { return Installed().version[0] >= 10; }
+int update::EffectiveUi(int requested) { return FluidAvailable() ? requested : std::min(requested, 95); }
 
 std::wstring update::FeedbackAddress(int uiVersion) {
     OSVERSIONINFOW system{};

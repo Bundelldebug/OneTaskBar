@@ -38,6 +38,8 @@ public:
     void DrawPlate(const DrawFn& draw);
     // The dock pieces use the liquid glass's lighter blur.
     void SetDockGlass() { dockGlass = true; }
+    // -1 restores the selected UI's default; non-negative values apply the custom material's actual radius.
+    void SetBackdropBlur(float radius) { customBlur = radius; }
     void SetPlateOpacity(float opacity);
     void SetBackdropOpacity(float opacity);
     // A piece with its own background keeps no live blur, whatever opacity motion asks for.
@@ -89,6 +91,7 @@ private:
     D2D1_RECT_F glassShape{};
     float glassRadius = -1;
     bool dockGlass = false;
+    float customBlur = -1;
     bool backdropHidden = false;
     float backdropOpacity = 1;
     int backdropKey = 0;

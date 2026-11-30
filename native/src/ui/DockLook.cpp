@@ -107,6 +107,7 @@ void dock_look::Reload(const Json& settings) {
 int dock_look::Mode() { return look.mode; }
 
 bool dock_look::Blurred() { return look.mode == Glass && !(look.dockTuned && look.dockBlur == 0); }
+float dock_look::Blur() { return look.dockTuned && look.mode == Glass ? float(std::clamp(look.dockBlur, 0, 40)) : -1.f; }
 
 bool dock_look::PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
     if (look.mode == IconsOnly) return true;
@@ -139,6 +140,7 @@ bool dock_look::PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
 }
 
 bool dock_look::StartBlurred() { return !(look.startTuned && look.startBlur == 0); }
+float dock_look::StartBlur() { return look.startTuned ? float(std::clamp(look.startBlur, 0, 40)) : -1.f; }
 
 bool dock_look::PaintStart(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
     if (!look.startTuned) return false;

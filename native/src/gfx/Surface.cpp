@@ -244,7 +244,13 @@ void Surface::UpdateBackdrop() {
     if (!backdrop) return;
     float blur = 0, saturation = 1;
     bool vivid = style::LiquidBackdrop(dockGlass, blur, saturation);
-    int key = vivid ? int(blur) * 1000 + int(saturation * 100) : 0;
+    bool custom = customBlur >= 0;
+    if (custom) {
+        blur = std::clamp(customBlur, 0.f, 40.f);
+        saturation = 1;
+        vivid = blur > 0;
+    }
+    int key = (custom ? 100000 : 0) + (vivid ? int(blur) * 1000 + int(saturation * 100) : 0);
     if (key == backdropKey) return;
     backdropKey = key;
     auto live = wc::Compositor::Instance().HostBackdrop();

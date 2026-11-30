@@ -21,7 +21,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
 - [~] Size (`DockScalePercent`) with settings slider, all four edges, monitor selection and secondary docks implemented; Now Bar and panels follow the pressed dock. Four-edge own-window geometry and UI 9.5 / Fluid screenshots checked. Selection/filter and routing/shared-session fixtures pass; actual second monitor, mixed DPI, hotplug, real appbars and side auto-hide not tried.
-- [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
+- [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done; dock and Start custom blur radii 0/2/16/40 reach the composition effect and differ on screen (2026-11-30 qualification); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [~] Overflow when full ("more" panel; seen on a probe with eight places, not pressed; no drag out of the panel, none in the Dex bar); drag an app off the dock to open it on a half or as a popup (`--drop-test` on a window of its own; no real drag tried)
 - [x] Notification-count dot on the dock clock
@@ -70,12 +70,14 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Widget gallery sheet with search, live previews and monitor key (probe picture; adding not pressed)
 - [ ] Selection toolbar, corner-drag resize, quick-toggle widgets
 - [~] Desktop menu entry (`shell/DesktopMenuEntry`): written only when the owner turns the switch, by a copy Task Scheduler starts outside the package; the switch shows the real registry. Not tried: never turned on
+  - Superseding owner report, 2026-11-30: desktop-menu launch and administrator-window minimize/restore/Alt+Tab work on installed stage 1. Agent did not turn switches or approve UAC. Helper copy retains that installed version until the owner toggles it off/on.
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
   - 2026-11-30 qualification: isolated model round-trip covers 120 rows / 342 values (0 failures), with system actions routed to an inert host; 21 functional cases remain deferred. This does not certify every consumer. Sparse fullscreen action slots and transient file replacement fixed; open-reader, short-lock retry and persistent-lock preservation cases pass. See `.qa-data/native-release-qualification/rows-final-02/summary.json` and root VALIDATION.
   - Every settings row is on its own page; the "미구현 기능" page appears only while a row is marked missing (none now).
-  - The lock screen picture of a wallpaper preset is not applied.
+  - Lock-screen preset application ported to the C# Windows API on a worker. Factory, Unicode file resolution and missing-file handling pass; actual image change awaits owner verification. Desktop preset behaviour retained.
+  - Native stable major 9 caps the effective UI to 9.5 and hides Fluid while preserving saved UI=100. Generated PE/update versions agree for 10.0.2 A1A1 and 9.5.15 A1A1; new model and screen probes pass both.
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Languages (`Language`: auto, ko, en, ja, zh) apply at the text drawing and date sites (C# tables plus `LocNative.cpp`; two settings pages seen in English on a data copy, ja/zh checked as text only, other panels not looked at). Welcome window missing
 - [~] Dock position and monitor: all four edges, all/primary/chosen monitor and secondary docks. Per-monitor media hosts share the session; panels follow the pressed dock, and the optional secondary-window filter follows window moves. One display; physical multi-monitor, mixed DPI, hotplug, real appbars and auto-hide not verified.
 - [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)

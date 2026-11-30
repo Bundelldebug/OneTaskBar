@@ -12,6 +12,9 @@ std::wstring Current();
 // With the build code: "10.0.2 A1A1".
 std::wstring Detail();
 bool Beta();
+// Availability follows the product major version; a saved Fluid choice survives a stable run unchanged.
+bool FluidAvailable();
+int EffectiveUi(int requested);
 // A new GitHub issue with the build details filled in; nothing is sent until Submit is pressed there.
 std::wstring FeedbackAddress(int uiVersion);
 // Asks GitHub for the newest release (betas too when chosen) and returns the line to show. Blocks: call on a worker.

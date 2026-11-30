@@ -1,8 +1,8 @@
 [CmdletBinding()]
-param([string]$Report = '.qa-data/native-apply')
+param([string]$Report = '.qa-data/native-apply', [string]$Executable = '')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$build = Join-Path $repo 'native\out\OneTaskBarNative.exe'
+$build = if ($Executable) { (Resolve-Path -LiteralPath $Executable).Path } else { Join-Path $repo 'native\out\OneTaskBarNative.exe' }
 $installed = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\App\Native\OneTaskBarNative.exe'
 $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Report)
 if (-not $target.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Reports must stay in this checkout' }

@@ -486,7 +486,7 @@ Section FluidPage(const Writer& w) {
                         L"알림 팝업과 다이나믹 아일랜드 알림이 앱 아이콘의 주요 색으로 빛납니다. 끄면 위에서 고른 색을 씁니다. 글로우가 없음이면 적용되지 않습니다",
                         "FluidIconGlow", true));
     Section section{L"플루이드 UI", "brightness", std::move(rows)};
-    section.visible = [w] { return w.prefs().Int("UIVersion", 85) >= 100; };
+    section.visible = [w] { return update::EffectiveUi(w.prefs().Int("UIVersion", 85)) >= 100; };
     return section;
 }
 

@@ -134,6 +134,8 @@ void ProbeDragged(Panel& panel, const std::wstring& base) {
 
 }  // namespace
 
+bool SaveProbeScreen(const std::wstring& path) { return SaveScreen(path); }
+
 void RunBudsProbe(BudsPopup& card) {
     card.Probe();
     Pump(2600);
