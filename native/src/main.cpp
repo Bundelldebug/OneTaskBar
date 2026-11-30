@@ -17,6 +17,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "ui/TouchChecks.h"
+#include "ui/IconShape.h"
 #include "dock/TrayPanel.h"
 #include "dock/FullscreenBand.h"
 #include "dock/DockDisplays.h"
@@ -349,6 +350,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         wc::Compositor::Instance().Create();
         bool passed = StartMenu::CheckPhoneSetting();
         ClearPhone();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--icons-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = iconshape::Check();
         Icons::Clear();
         wc::Compositor::Instance().Release();
         Graphics::Instance().Release();
@@ -1252,6 +1264,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays](const std::string& key) {
+                    if (key == "SquircleIcons")
+                        Icons::Clear();
                     if (displays) displays->ApplySettings();
                     if (installed && (key == "GroupAppsByStartMenu" || key == "AutoFolderApps")) installed->ApplySetting(key.c_str());
                     if (key == "DexDesktop" || key == "DesktopStyle") {
@@ -1305,7 +1319,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     if (key == "SquircleIcons") {
-                        Icons::Clear();
                         media->Reload();
                         owner->ApplySettings();
                         return;
@@ -1370,11 +1383,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
                 app.fullscreenMedia = [&screenMedia] { screenMedia.Open(nullptr); };
-                app.iconEditor = [&studio, owner, media = nowBar.get()] {
+                app.iconEditor = [&studio, &displays, owner, media = nowBar.get()] {
                     if (!studio) {
                         studio = std::make_unique<IconStudio>();
-                        studio->changed = [owner, media] {
+                        studio->changed = [&displays, owner, media] {
                             Icons::Clear();
+                            if (displays)
+                                displays->ApplySettings();
                             media->Reload();
                             owner->ApplySettings();
                         };

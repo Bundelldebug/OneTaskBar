@@ -11,6 +11,7 @@
 
 #include "core/Log.h"
 #include "launcher/FolderMenu.h"
+#include "launcher/FolderIcon.h"
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
@@ -40,34 +41,6 @@ constexpr UINT kThumbMessage = WM_APP + 51;
 const wchar_t* kPhoneRoutes[] = {L"messages", L"calling", L"photos", L"filetransfer"};
 
 }  // namespace
-
-void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale) {
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(material::Wash(0x32 / 255.f), brush.Put());
-    float size = icon.right - icon.left;
-    bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
-    if (category) {
-        // LargeFolderIcon: 64 with padding 5 and a 3x3 grid of 16 icons (1 margin) in 54.
-        context->FillRoundedRectangle(D2D1::RoundedRect(icon, 16, 16), brush.Get());
-        float cell = 54.f / 3, left = icon.left + 5, top = icon.top + 5;
-        for (size_t i = 0; i < tile.children.size() && i < 9; ++i) {
-            float cx = left + (i % 3) * cell + cell / 2, cy = top + (i / 3) * cell + cell / 2;
-            if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(16 * pixelScale + .5f), tile.children[i].Identity()))
-                context->DrawBitmap(bitmap, D2D1::RectF(cx - 8, cy - 8, cx + 8, cy + 8), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        }
-        return;
-    }
-    // FolderIcon(tile, size): radius round(11 x), a round(32 x) grid of four icons at round(13 x), x = size / 40.
-    float scale = std::max(.5f, size / 40), inner = std::round(32 * scale), small = std::round(13 * scale), corner = std::round(11 * scale);
-    context->FillRoundedRectangle(D2D1::RoundedRect(icon, corner, corner), brush.Get());
-    float left = icon.left + (size - inner) / 2, top = icon.top + (size - inner) / 2, cell = inner / 2;
-    for (size_t i = 0; i < tile.children.size() && i < 4; ++i) {
-        float cx = left + (i % 2) * cell + cell / 2, cy = top + (i / 2) * cell + cell / 2;
-        if (auto* bitmap = Icons::Get(context, tile.children[i].IconSource(), int(small * pixelScale + .5f), tile.children[i].Identity()))
-            context->DrawBitmap(bitmap, D2D1::RectF(cx - small / 2, cy - small / 2, cx + small / 2, cy + small / 2), 1,
-                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-    }
-}
 
 StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · start menu", kRadius) {
     searchField.redraw = [this] {

@@ -117,3 +117,9 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [x] Owner-corrected layout: flat left categories, right-side titled cards for related settings. Existing keys, category indices and defaults retained. Optional version preview, category descriptions and cached localized keyword/initial/keyboard-layout search with F3/Ctrl+F.
 - [x] Beta Fluid cached field/rim, chained card arrival, title reveal and open/close fades; correct input gating, dark/reloaded palette, disabled-animation and stable UI95 behavior. Offscreen card paint skipped; hidden frame clock and paint caches released.
 - [x] Both channels: 9 actual input + 13 navigation + 15 motion/state checks, paired paint/cache checks and 398 saved-value cases pass. Screens and actual clock-driven light/dark frames inspected. Applied beta 7AB1A1C5...5829280. Exact hashes, failure and private reports in HANDOFF / VALIDATION. Environmental actions are not implied tested; items 10–13 remain active.
+
+### Owner item 10 — squircle and folder icons, 2026-12-01
+
+- [x] Identity-aware themed cache, plain separation, retry after a missing icon becomes available and cache-clear before all-dock refresh. Icon editor refreshes secondary docks too. User rules and artwork retained.
+- [x] Shared app/folder superellipse; 48-DIP apps/folders in all apps, 40 in Start, proportional 2x2/3x3 child grids. Geometry reused/released.
+- [x] Both channels 18/18 actual bitmap/cache checks; comparison image and normal drawer image inspected. Full beta panel session 52 pictures PASS on the preceding build; final hashes/check scope in HANDOFF/VALIDATION. Applied beta 2338C6B8...9F24BDBE. Additional physical monitor verification remains unperformed. Items 11–13 follow.

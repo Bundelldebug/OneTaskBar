@@ -1,0 +1,209 @@
+#include "ui/IconShape.h"
+#include "ui/Material.h"
+#include "ui/Draw.h"
+#include "ui/Style.h"
+#include "launcher/FolderIcon.h"
+#include "shell/Icons.h"
+#include "shell/Pins.h"
+#include "shell/DataStore.h"
+#include "gfx/Surface.h"
+#include "core/Json.h"
+#include "core/Log.h"
+#include "PanelProbe.h"
+
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+namespace otb {
+namespace {
+void Pump(DWORD milliseconds) {
+    auto end = GetTickCount64() + milliseconds;
+    while (GetTickCount64() < end) {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            DispatchMessageW(&message);
+        Sleep(8);
+    }
+}
+Com<ID2D1Bitmap> Hold(ID2D1Bitmap* bitmap) {
+    if (bitmap)
+        bitmap->AddRef();
+    return Com<ID2D1Bitmap>(bitmap);
+}
+std::vector<BYTE> Pixels(ID2D1Bitmap* bitmap, int size) {
+    std::vector<BYTE> pixels(size_t(size) * size * 4);
+    auto image = iconshape::ReadBack(bitmap, size);
+    if (!image || FAILED(image->CopyPixels(nullptr, size * 4, UINT(pixels.size()), pixels.data())))
+        pixels.clear();
+    return pixels;
+}
+Com<ID2D1Bitmap> Paint(ID2D1DeviceContext* context, int size, const std::function<void()>& body) {
+    Com<ID2D1Bitmap1> image;
+    auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if (FAILED(context->CreateBitmap(D2D1::SizeU(size, size), nullptr, 0, properties, image.Put())))
+        return {};
+    context->SetTarget(image.Get());
+    context->SetTransform(D2D1::Matrix3x2F::Identity());
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    body();
+    HRESULT done = context->EndDraw();
+    context->SetTarget(nullptr);
+    return SUCCEEDED(done) ? image.As<ID2D1Bitmap>() : Com<ID2D1Bitmap>();
+}
+}
+
+bool iconshape::Check() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
+    Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    auto rulePath = std::filesystem::path(LegacyDataFolder()) / L"icon-overrides" / L"icons.json";
+    bool hadRules = std::filesystem::exists(rulePath);
+    Json originalRules = Json::ReadFile(rulePath.wstring());
+    std::filesystem::create_directories(rulePath.parent_path());
+    Json fixture = original;
+    fixture.Set("SquircleIcons", Json::Of(true));
+    bool passed = data::Save(L"settings.json", fixture);
+    style::Reload();
+    Json checks = Json::Array();
+    auto record = [&](const wchar_t* name, bool ok) {
+        Json check = Json::Object();
+        check.Set("name", Json::Of(std::wstring(name)));
+        check.Set("passed", Json::Of(ok));
+        checks.Push(std::move(check));
+        passed = passed && ok;
+    };
+    Json rules = Json::Array();
+    for (auto [identity, color] : {std::pair{L"fixture:red", L"#EE2020"}, std::pair{L"fixture:blue", L"#2040EE"}}) {
+        Json rule = Json::Object();
+        rule.Set("Identity", Json::Of(std::wstring(identity)));
+        rule.Set("Mode", Json::Of(2.0));
+        rule.Set("Color", Json::Of(std::wstring(color)));
+        rule.Set("ArtworkPercent", Json::Of(40.0));
+        rules.Push(std::move(rule));
+    }
+    record(L"Per-app fixture rules saved", data::Save(L"icon-overrides\\icons.json", rules));
+    ReloadRules();
+    Icons::Clear();
+    Com<ID2D1DeviceContext> context;
+    Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
+    std::wstring latePath = LegacyDataFolder() + L"\\native-late-icon-fixture.exe";
+    if (context) {
+        wchar_t executable[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, executable, MAX_PATH);
+        auto red = Hold(Icons::Get(context.Get(), executable, 64, L"fixture:red"));
+        auto blue = Hold(Icons::Get(context.Get(), executable, 64, L"fixture:blue"));
+        auto redAgain = Icons::Get(context.Get(), executable, 64, L"FIXTURE:RED");
+        auto a = Pixels(red.Get(), 64), b = Pixels(blue.Get(), 64);
+        size_t edge = (8 * 64 + 32) * 4;
+        record(L"One executable keeps different per-app icon rules", a.size() > edge + 3 && b.size() > edge + 3 &&
+               a[edge + 2] > a[edge] + 80 && b[edge] > b[edge + 2] + 80);
+        record(L"The same identity ignoring case reuses its bitmap", red && redAgain == red.Get());
+        auto plainA = Icons::Get(context.Get(), executable, 64, L"fixture:red", false);
+        auto plainB = Icons::Get(context.Get(), executable, 64, L"fixture:blue", false);
+        record(L"Plain shell icons share their own unthemed cache", plainA && plainA == plainB && plainA != red.Get());
+        auto plainPixels = Pixels(plainA, 64);
+        auto originalIcon = Icons::Original(executable, 64);
+        auto automatic = originalIcon ? Theme(context.Get(), originalIcon.Get(), 64, L"fixture:auto", true) : Com<ID2D1Bitmap>();
+        record(L"Automatic theme produces a reusable app bitmap", bool(automatic));
+        fixture.Set("SquircleIcons", Json::Of(false));
+        bool disabled = data::Save(L"settings.json", fixture);
+        Icons::Clear();
+        auto off = Icons::Get(context.Get(), executable, 64, L"fixture:blue");
+        record(L"Turning squircle off restores the original artwork", disabled && !plainPixels.empty() && Pixels(off, 64) == plainPixels);
+        fixture.Set("SquircleIcons", Json::Of(true));
+        record(L"Squircle fixture restored", data::Save(L"settings.json", fixture));
+        Icons::Clear();
+        // Empty child images isolate the actual folder background from miniature artwork.
+        StartTile folder;
+        folder.key = L"folder:fixture";
+        for (int child = 0; child < 9; ++child)
+            folder.children.push_back(StartTile{});
+        std::vector<Com<ID2D1Bitmap>> folders;
+        for (bool category : {false, true}) {
+            folder.key = category ? L"folder:auto:fixture" : L"folder:fixture";
+            for (int size : {40, 48, 80, 96}) {
+                auto image = Paint(context.Get(), size, [&] {
+                    DrawFolderIcon(context.Get(), folder, D2D1::RectF(0, 0, float(size), float(size)), float(size) / 48);
+                });
+                auto pixels = Pixels(image.Get(), size);
+                auto app = Pixels(blue.Get(), size);
+                int folderMax = 0, mismatched = 0;
+                for (size_t index = 3; index < pixels.size(); index += 4)
+                    folderMax = std::max(folderMax, int(pixels[index]));
+                if (pixels.size() == app.size() && folderMax > 0) {
+                    for (size_t index = 3; index < pixels.size(); index += 4)
+                        if ((int(pixels[index]) * 4 > folderMax) != (app[index] > 63))
+                            ++mismatched;
+                } else {
+                    mismatched = size * size;
+                }
+                std::wstring title = (category ? L"Automatic" : L"Manual") + std::wstring(L" folder matches the app outline at ") + std::to_wstring(size) + L" px";
+                record(title.c_str(), folderMax > 0 && mismatched < size * size * .04);
+                if (size == 96) {
+                    StartTile populated = folder;
+                    for (auto& child : populated.children) {
+                        child.target = executable;
+                        child.executable = executable;
+                    }
+                    folders.push_back(Paint(context.Get(), size, [&] {
+                        DrawFolderIcon(context.Get(), populated, D2D1::RectF(0, 0, float(size), float(size)), 2);
+                    }));
+                }
+            }
+        }
+        {
+            Surface scene(L"One TaskBar icon and folder checks", false);
+            scene.Place(500, 250, 850, 320);
+            scene.Draw([&](ID2D1DeviceContext* draw) {
+                Com<ID2D1SolidColorBrush> ground;
+                draw->CreateSolidColorBrush(D2D1::ColorF(.18f, .2f, .24f), ground.Put());
+                draw->FillRectangle(D2D1::RectF(0, 0, 850, 320), ground.Get());
+                std::vector<ID2D1Bitmap*> pictures{red.Get(), blue.Get(), folders.size() > 0 ? folders[0].Get() : nullptr,
+                                                folders.size() > 1 ? folders[1].Get() : nullptr};
+                const wchar_t* labels[] = {L"App identity A", L"App identity B", L"Manual folder", L"Automatic folder"};
+                for (size_t index = 0; index < pictures.size(); ++index) {
+                    float left = 36 + float(index) * 200;
+                    if (pictures[index])
+                        draw->DrawBitmap(pictures[index], D2D1::RectF(left + 30, 60, left + 126, 156), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                    draw::Label(draw, labels[index], 15, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                                D2D1::RectF(left, 180, left + 160, 220), D2D1::ColorF(1, 1, 1), false);
+                }
+            });
+            scene.Show();
+            Pump(150);
+            record(L"Actual app and folder comparison screenshot saved", SaveProbeScreen(DataFolder() + L"\\icons-and-folders.png"));
+            scene.Hide();
+        }
+        DeleteFileW(latePath.c_str());
+        bool initiallyMissing = Icons::Get(context.Get(), latePath, 48) == nullptr;
+        bool copied = CopyFileW(executable, latePath.c_str(), FALSE);
+        bool boundedRetry = copied && Icons::Get(context.Get(), latePath, 48) == nullptr;
+        Pump(5150);
+        record(L"A missing icon is retried after becoming available without clearing all icons",
+               initiallyMissing && boundedRetry && Icons::Get(context.Get(), latePath, 48));
+    } else {
+        record(L"Own graphics context available", false);
+    }
+    Icons::Clear();
+    DeleteFileW(latePath.c_str());
+    bool restored = data::Save(L"settings.json", original);
+    if (hadRules)
+        restored = data::Save(L"icon-overrides\\icons.json", originalRules) && restored;
+    else
+        restored = DeleteFileW(rulePath.c_str()) && restored;
+    ReloadRules();
+    style::Reload();
+    record(L"Isolated settings and icon rules restored", restored &&
+           Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize() &&
+           (hadRules ? Json::ReadFile(rulePath.wstring()).Serialize() == originalRules.Serialize() : !std::filesystem::exists(rulePath)));
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("scope", Json::Of(std::wstring(L"Actual shared-device bitmaps, per-identity cache and folder pixels; inert copy never executed; own window/data copy")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"icons.json", std::ios::binary) << report.Serialize();
+    return passed;
+}
+}  // namespace otb

@@ -11,6 +11,8 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <tuple>
+#include <cwctype>
 
 #include "core/Json.h"
 #include "core/Log.h"
@@ -21,8 +23,13 @@
 namespace otb {
 
 namespace {
-std::map<std::wstring, Com<ID2D1Bitmap>>& Cache() {
-    static std::map<std::wstring, Com<ID2D1Bitmap>> cache;
+using IconKey = std::tuple<std::wstring, int, std::wstring, bool>;
+struct CachedIcon {
+    Com<ID2D1Bitmap> bitmap;
+    ULONGLONG retry = 0;
+};
+std::map<IconKey, CachedIcon>& Cache() {
+    static std::map<IconKey, CachedIcon> cache;
     return cache;
 }
 
@@ -172,10 +179,17 @@ int squircle = -1;  // the SquircleIcons option, read again after Clear
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity, bool themed) {
     if (source.empty()) return nullptr;
     std::wstring key = source + L"|" + std::to_wstring(pixels);
-    std::wstring cacheKey = themed ? key : key + L"|plain";
+    std::wstring who = !identity.empty() ? identity : source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
+    std::wstring normalized = themed ? who : L"";
+    std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](wchar_t value) { return wchar_t(std::towlower(value)); });
+    IconKey cacheKey{source, pixels, std::move(normalized), themed};
     auto& cache = Cache();
     auto found = cache.find(cacheKey);
-    if (found != cache.end()) return found->second.Get();
+    if (found != cache.end()) {
+        if (found->second.bitmap || GetTickCount64() < found->second.retry)
+            return found->second.bitmap.Get();
+        cache.erase(found);
+    }
     Com<IWICBitmap> raw;
     {
         auto& state = PrefetchState();
@@ -191,11 +205,13 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     if (raw) {
         // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
-        std::wstring who = !identity.empty() ? identity : source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
         bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
     }
     if (!bitmap) Log("icons", "no icon for " + Narrow(source));
-    return (cache[cacheKey] = bitmap).Get();
+    auto& entry = cache[std::move(cacheKey)];
+    entry.bitmap = std::move(bitmap);
+    entry.retry = entry.bitmap ? 0 : GetTickCount64() + 5000;
+    return entry.bitmap.Get();
 }
 
 namespace {

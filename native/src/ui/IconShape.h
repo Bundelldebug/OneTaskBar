@@ -21,6 +21,9 @@ Com<ID2D1Bitmap> Theme(ID2D1DeviceContext* context, IWICBitmapSource* original, 
 
 // The squircle outline in a box (the C# SquircleGeometry.Create).
 Com<ID2D1PathGeometry> Squircle(const D2D1_RECT_F& box);
+// Same outline as the themed app bitmap, using a shared unit path rather than rebuilding it each frame.
+void FillSquircle(ID2D1DeviceContext* context, const D2D1_RECT_F& box, ID2D1Brush* brush);
+bool Check();  // isolated --icons-test
 
 // The icon editor's rule: 0 automatic, 1 the original, 2 a tile of the original, 3 a tile of an own image, 4 the
 // own image as it is; the tile's colour (the artwork's without one) and how much of the tile the picture takes.

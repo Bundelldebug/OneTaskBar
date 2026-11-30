@@ -122,8 +122,4 @@ private:
     void ReloadTiles();
 };
 
-// StartWindow.FolderIcon: a #32FFFFFF square (radius 11 at 40, scaled) with four apps in a 2x2 grid; category folders
-// (keys "folder:auto:...") use LargeFolderIcon: 64, radius 16, nine apps at 16 in a 54 grid.
-void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale);
-
 }  // namespace otb

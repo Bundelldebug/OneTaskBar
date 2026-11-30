@@ -10,6 +10,8 @@ namespace otb {
 // App icons as Direct2D bitmaps, from the shell's own image factory (the same icon Explorer and Start show), cached
 // per source and size. A source is "shell:AppsFolder\<AppUserModelID>" or a file path. Bitmaps belong to the shared
 // Direct2D device, so any surface's context can draw them.
+// Themed entries also include the case-insensitive app identity; missing icons retry after five seconds on a later
+// request. Plain artwork stays separate from themed entries.
 // C# AppIcons.Normalize: at most 256 px, the transparent padding around the artwork removed (2.5 % kept). The same
 // bitmap comes back when there is nothing to cut.
 Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source);

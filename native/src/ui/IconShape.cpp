@@ -184,6 +184,10 @@ Com<ID2D1DeviceContext>& OffscreenContext() {
     static Com<ID2D1DeviceContext> context;
     return context;
 }
+Com<ID2D1PathGeometry>& UnitOutline() {
+    static Com<ID2D1PathGeometry> outline;
+    return outline;
+}
 ID2D1Device*& OffscreenOwner() {
     static ID2D1Device* owner = nullptr;
     return owner;
@@ -204,6 +208,7 @@ ID2D1DeviceContext* Offscreen() {
 }  // namespace
 
 void iconshape::Release() {
+    UnitOutline().Reset();
     OffscreenContext() = {};
     OffscreenOwner() = nullptr;
 }
@@ -226,6 +231,20 @@ Com<ID2D1PathGeometry> iconshape::Squircle(const D2D1_RECT_F& box) {
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     sink->Close();
     return path;
+}
+
+void iconshape::FillSquircle(ID2D1DeviceContext* context, const D2D1_RECT_F& box, ID2D1Brush* brush) {
+    auto& outline = UnitOutline();
+    if (!outline)
+        outline = Squircle(D2D1::RectF(0, 0, 100, 100));
+    if (!outline || !brush)
+        return;
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    context->SetTransform(D2D1::Matrix3x2F::Scale((box.right - box.left) / 100, (box.bottom - box.top) / 100) *
+                          D2D1::Matrix3x2F::Translation(box.left, box.top) * before);
+    context->FillGeometry(outline.Get(), brush);
+    context->SetTransform(before);
 }
 
 namespace {

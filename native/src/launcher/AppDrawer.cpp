@@ -5,7 +5,7 @@
 #include <cmath>
 
 #include "gfx/FrameClock.h"
-#include "launcher/StartMenu.h"
+#include "launcher/FolderIcon.h"
 #include "launcher/FolderMenu.h"
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
@@ -325,21 +325,17 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
 }
 
 void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& cell) {
-    // Cell: padding 7 4; an app icon at 48 (7 above and below) or a folder at 64 (-1 above and below), then the name at
-    // 12 pt, centred, wrapped, 34 DIP at most.
+    // Apps and both folder kinds share the same 48-DIP icon slot and label baseline.
     float cx = (cell.left + cell.right) / 2;
     float scale = surface.Scale();
-    float labelTop;
+    D2D1_RECT_F icon = D2D1::RectF(cx - 24, cell.top + 11, cx + 24, cell.top + 59);
     if (tile.Folder()) {
-        D2D1_RECT_F icon = D2D1::RectF(cx - 32, cell.top + 4 - 1, cx + 32, cell.top + 4 - 1 + 64);
         DrawFolderIcon(context, tile, icon, scale);
-        labelTop = icon.bottom - 1;
     } else {
-        D2D1_RECT_F icon = D2D1::RectF(cx - 24, cell.top + 4 + 7, cx + 24, cell.top + 4 + 7 + 48);
         if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(48 * scale + .5f), tile.Identity()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        labelTop = icon.bottom + 7;
     }
+    float labelTop = icon.bottom + 7;
     Label(context, NameOf(tile), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cell.left + 7, labelTop, cell.right - 7, labelTop + 34),
           material::Text(), true, true);
 }

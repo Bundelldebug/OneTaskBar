@@ -106,6 +106,13 @@ actual category targets, search shortcuts and translated names. `SettingsMotion.
 open/close fades. `SettingsMotionChecks.cpp` records actual clock-driven card/page frames, input gating, disabled
 motion, dark mode and hide cleanup through `-Mode preferences`. `-Mode options` includes navigation/input checks.
 
+Native squircle/folder icons: `shell/Icons.cpp` keys themed entries by source, size and app identity; keep plain
+entries separate and allow missing sources to retry. `ui/IconShape.cpp` owns the app mask and shared unit outline;
+`launcher/FolderIcon.cpp` scales manual/automatic child grids to that outline. AppDrawer uses one 48-DIP slot for apps
+and folders, Start uses 40. Clear the cache before refreshing all docks after a preference/editor change.
+`Test-NativeProbe.ps1 -Mode icons` exercises identity rules, off/on, transient source availability and actual folder
+pixels at multiple sizes; it copies an inert executable for its shell icon and never runs that copy.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the
