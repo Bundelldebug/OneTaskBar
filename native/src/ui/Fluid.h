@@ -16,6 +16,9 @@ D2D1_COLOR_F Glow(int alpha);
 D2D1_COLOR_F Pale(int alpha);
 // Whether a notification glows in its icon's own colour (the glow is on and FluidIconGlow).
 bool IconGlows();
+// A colour of the Fluid design (drawn for the orange glow) in the chosen one: its hue turned as far as the glow is from
+// orange and its saturation scaled; grey while the glow is off.
+D2D1_COLOR_F Tint(D2D1_COLOR_F colour);
 // The wallpaper light itself, whatever glow is chosen.
 D2D1_COLOR_F WallpaperLight();
 

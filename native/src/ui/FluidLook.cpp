@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/Com.h"
+#include "ui/Fluid.h"
 
 namespace otb {
 
@@ -11,7 +12,8 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+// The design's colours, turned to the chosen glow.
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return fluid::Tint(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f)); }
 
 float Smooth(double a, double b, double x) {
     double t = std::clamp((x - a) / (b - a), 0.0, 1.0);

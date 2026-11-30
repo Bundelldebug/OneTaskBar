@@ -136,6 +136,27 @@ void fluid::Reload(const Json& settings) {
     }
 }
 
+D2D1_COLOR_F fluid::Tint(D2D1_COLOR_F c) {
+    const UINT32 chosen = automatic ? FromWallpaper() : colour;
+    const double gr = ((chosen >> 16) & 255) / 255.0, gg = ((chosen >> 8) & 255) / 255.0, gb = (chosen & 255) / 255.0;
+    const double top = std::max({gr, gg, gb}), span = top - std::min({gr, gg, gb});
+    // The design's own glow, 0xFF8A3D: hue 23.8 degrees, saturation .76.
+    const double turn = span > .02 ? Hue(gr, gg, gb, top, span) * 60 - 23.8 : 0;
+    const double scale = !on || span <= .02 ? 0 : std::min(1.15, span / top / .76);
+    const double max = std::max({c.r, c.g, c.b}), delta = max - std::min({c.r, c.g, c.b});
+    if (delta < .004) return c;  // whites and greys stay
+    double hue = std::fmod(Hue(c.r, c.g, c.b, max, delta) * 60 + turn + 720, 360.0);
+    const double chroma = std::min(max, delta * scale), x = chroma * (1 - std::abs(std::fmod(hue / 60, 2.0) - 1)), m = max - chroma;
+    double r = 0, g = 0, b = 0;
+    if (hue < 60) r = chroma, g = x;
+    else if (hue < 120) r = x, g = chroma;
+    else if (hue < 180) g = chroma, b = x;
+    else if (hue < 240) g = x, b = chroma;
+    else if (hue < 300) r = x, b = chroma;
+    else r = chroma, b = x;
+    return D2D1::ColorF(float(r + m), float(g + m), float(b + m), c.a);
+}
+
 D2D1_COLOR_F fluid::WallpaperLight() { return D2D1::ColorF(FromWallpaper()); }
 
 D2D1_COLOR_F fluid::Glow(int alpha) { return D2D1::ColorF(automatic ? FromWallpaper() : colour, on ? alpha / 255.f : 0.f); }
