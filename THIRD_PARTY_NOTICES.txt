@@ -91,3 +91,7 @@ No Android/Xposed/Compose or React/SVG runtime code or binaries from these proje
 are incorporated or executed. Existing slider shapes and content are retained.
 
 Weather data: Open-Meteo / https://open-meteo.com / CC BY 4.0. Requested only after the user enters a location or turns on the PC location. The Weather Channel is used only with an API key the user supplies from The Weather Company.
+
+Native (C++) build runtime, statically linked: GCC libstdc++ and libgcc (GPL-3.0 with the GCC Runtime Library
+Exception 3.1), the mingw-w64 runtime and winpthreads (MIT and public domain notices of the mingw-w64 project,
+https://www.mingw-w64.org/).

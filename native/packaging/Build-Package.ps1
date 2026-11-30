@@ -1,0 +1,109 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A1',
+    [switch]$Beta,
+    [Parameter(Mandatory)][string]$Output
+)
+# Builds the native exe, the portable zip, the setup program and their checksums into $Output, then checks that the
+# setup and the zip carry the same files.
+$ErrorActionPreference = 'Stop'
+$native = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent $native
+$Output = [IO.Path]::GetFullPath($Output)
+$release = Join-Path $Output 'release'
+$payload = Join-Path $Output 'payload'
+if (Test-Path -LiteralPath $Output) { throw 'Choose a new output directory.' }
+New-Item -ItemType Directory -Path $release, (Join-Path $payload 'assets') -Force | Out-Null
+$channel = if ($Beta) { 'beta' } else { 'stable' }
+$built = Join-Path $native ('out\package-' + $channel)
+& (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -OutputDirectory $built `
+    -BuildDirectory (Join-Path $native ('.build/package-' + $channel)) | Out-Null
+$exe = Join-Path $built 'OneTaskBarNative.exe'
+$product = $Version + ' ' + $BuildCode + $(if ($Beta) { ' Beta' } else { '' })
+
+$sources = [ordered]@{
+    'OneTaskBarNative.exe'    = $exe
+    'Install.ps1'             = Join-Path $PSScriptRoot 'Install.ps1'
+    'Uninstall.ps1'           = Join-Path $PSScriptRoot 'Uninstall.ps1'
+    'Uninstall.cmd'           = Join-Path $PSScriptRoot 'Uninstall.cmd'
+    'Register-Identity.ps1'   = Join-Path $PSScriptRoot 'Register-Identity.ps1'
+    'IdentityPackage.ps1'     = Join-Path $native 'tools\IdentityPackage.ps1'
+    'Package.appxmanifest'    = Join-Path $root 'Package.appxmanifest'
+    'README.md'               = Join-Path $PSScriptRoot 'README.md'
+    'LICENSE'                 = Join-Path $root 'LICENSE'
+    'THIRD_PARTY_NOTICES.txt' = Join-Path $root 'THIRD_PARTY_NOTICES.txt'
+    'assets/OneTaskBar.ico'          = Join-Path $root 'assets\OneTaskBar.ico'
+    'assets/StoreLogo.png'           = Join-Path $root 'assets\StoreLogo.png'
+    'assets/Square150x150Logo.png'   = Join-Path $root 'assets\Square150x150Logo.png'
+    'assets/Square44x44Logo.png'     = Join-Path $root 'assets\Square44x44Logo.png'
+}
+$files = foreach ($name in $sources.Keys) {
+    $source = $sources[$name]
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { $source = Join-Path $root ('dist\' + $name.Replace('/', '\')) }
+    $target = Join-Path $payload $name
+    # Windows PowerShell 5.1 reads a script without a byte order mark as ANSI.
+    if ($name -like '*.ps1') {
+        [IO.File]::WriteAllText($target, [IO.File]::ReadAllText($source), (New-Object Text.UTF8Encoding $true))
+    } else {
+        Copy-Item -LiteralPath $source -Destination $target
+    }
+    [ordered]@{ path = $name; sha256 = (Get-FileHash -LiteralPath $target).Hash }
+}
+$description = [ordered]@{ flavor = 'native-cpp'; version = $product; files = @($files) } | ConvertTo-Json -Depth 4
+[IO.File]::WriteAllText((Join-Path $payload 'payload.json'), $description, (New-Object Text.UTF8Encoding $false))
+$names = @($sources.Keys) + 'payload.json'
+
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$zip = Join-Path $release 'OneTaskBar-Portable-x64.zip'
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($name in $names) {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $payload $name), $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally { $archive.Dispose() }
+
+$info = Join-Path $Output 'AssemblyInfo.cs'
+[IO.File]::WriteAllText($info, @"
+using System.Reflection;
+[assembly: AssemblyTitle("One TaskBar")]
+[assembly: AssemblyProduct("One TaskBar")]
+[assembly: AssemblyCompany("OneTaskBar contributors")]
+[assembly: AssemblyCopyright("Copyright 2026 OneTaskBar contributors. MIT License.")]
+[assembly: AssemblyVersion("$Version.0")]
+[assembly: AssemblyFileVersion("$Version.0")]
+[assembly: AssemblyInformationalVersion("$product")]
+"@, (New-Object Text.UTF8Encoding $true))
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$setup = Join-Path $release 'OneTaskBar-Setup.exe'
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /define:NATIVE_APP `
+    /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
+    /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll `
+    "/win32manifest:$root\OneTaskBar.manifest" "/win32icon:$root\assets\OneTaskBar.ico" `
+    "/resource:$zip,OneTaskBar.Payload.zip" "/out:$setup" (Join-Path $root 'tools\Setup.cs') $info
+if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+
+$lines = foreach ($file in $setup, $zip) { (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() + '  ' + (Split-Path -Leaf $file) }
+[IO.File]::WriteAllLines((Join-Path $release 'SHA256SUMS.txt'), [string[]]$lines, [Text.Encoding]::ASCII)
+
+# The setup's own extraction must give exactly the payload that was listed.
+$extracted = Join-Path $Output 'verified'
+$verify = Start-Process -FilePath $setup -ArgumentList @('--verify-payload', ('"' + $extracted + '"')) -PassThru -WindowStyle Hidden
+if (-not $verify.WaitForExit(60000)) { throw 'Setup verification timed out' }
+if ($verify.ExitCode -ne 0) { throw 'Setup verification failed' }
+$staged = @(Get-ChildItem -LiteralPath $extracted -Recurse -File)
+if ($staged.Count -ne $names.Count) { throw ('Unexpected staged file count: ' + $staged.Count) }
+foreach ($name in $names) {
+    if ((Get-FileHash -LiteralPath (Join-Path $extracted $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $payload $name)).Hash) { throw ('Staged file mismatch: ' + $name) }
+}
+$report = [ordered]@{
+    passed = $true; product = $product; files = $names.Count
+    exeSha256 = (Get-FileHash -LiteralPath $exe).Hash
+    setupSha256 = (Get-FileHash -LiteralPath $setup).Hash
+    zipSha256 = (Get-FileHash -LiteralPath $zip).Hash
+    setupVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup).ProductVersion
+    exeVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
+    signature = (Get-AuthenticodeSignature -LiteralPath $setup).Status.ToString()
+}
+$report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'verification.json') -Encoding UTF8
+$report | ConvertTo-Json
