@@ -198,8 +198,8 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
-    static constexpr double kArrivalSeconds = 2.1;
-    static constexpr double kSplitStart = .08, kSplitStep = .045, kSplitSeconds = .55;
+    static constexpr double kArrivalSeconds = 1.3;
+    static constexpr double kSplitStart = .05, kSplitStep = .026, kSplitSeconds = .4;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
     int pressOrder = 0;      // buttons seen in this draw, to keep their turns apart
     bool inElement = false;  // inside an element: its buttons are not elements of their own
