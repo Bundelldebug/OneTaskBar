@@ -90,6 +90,10 @@ Native touch/drag: start at `native/src/ui/TouchInput.*`, then `gfx/Surface.cpp`
 Use `Test-NativeProbe.ps1 -Mode touch`; settings touch controls are also in `-Mode options`. Packet replay is not
 physical-digitizer verification. Input handlers must use the active contact position/button, not just the mouse cursor.
 
+Native Start phone panel: `StartMenu::Load` caches `StartPhonePanel`, `Preferred` removes the column width and
+`Content` skips the phone when off. `StartMenuChecks.cpp` / `Test-NativeProbe.ps1 -Mode start-phone` checks the actual
+panel and image lifetime. Keep the absent-key default on; never parse the preference again on every paint.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the

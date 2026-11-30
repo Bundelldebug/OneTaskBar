@@ -129,7 +129,13 @@ void StartMenu::Load() {
     resolve(tiles);
     recent = ReadRecentItems(24);
     moreRecent = false;
-    phone = ReadPhone();
+    phoneEnabled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["StartPhonePanel"].Bool(true);
+    if (phoneEnabled) {
+        phone = ReadPhone();
+    } else {
+        phone = PhoneSnapshot{};
+        ClearPhone();
+    }
     phoneImage = {};
     searchField.Reset(surface.Handle());
     openFolder.clear();
@@ -198,9 +204,10 @@ const std::wstring& StartMenu::NameOf(const StartTile& tile) const {
 }
 
 D2D1_SIZE_F StartMenu::Preferred() {
+    float wantedWidth = phoneEnabled ? kWidth : kWidth - kPhoneWidth;
     // StartWindow.PreferredHomeHeight: the content's height, with room for at least four rows of recent items. An open
     // folder keeps the home height.
-    if (!openFolder.empty()) return D2D1::SizeF(kWidth, homeHeight);
+    if (!openFolder.empty()) return D2D1::SizeF(wantedWidth, homeHeight);
     const auto& list = Current();
     int shown = std::min<int>(kPerPage, int(list.size()));
     int rows = (std::max(0, shown) + kColumns - 1) / kColumns;
@@ -209,11 +216,11 @@ D2D1_SIZE_F StartMenu::Preferred() {
     float recentHeight = std::max(recentRows * kRecentRow + 3.f, 4 * (56 + 3) + 3.f);
     body += kRecentHeadingTop + kHeading + kRecentHeadingGap + recentHeight;
     homeHeight = std::max(kMinHeight, std::ceil(kTop + kSearchHeight + kSearchGap + body + kFooterGap + kFooterHeight + kBottomMargin));
-    return D2D1::SizeF(kWidth, homeHeight);
+    return D2D1::SizeF(wantedWidth, homeHeight);
 }
 
 void StartMenu::Content(ID2D1DeviceContext* context) {
-    bool wide = width >= 830;
+    bool wide = phoneEnabled && width >= 830;
     float right = width - (wide ? kPhoneWidth : 0) - kLeft;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(material::Text(), brush.Put());
@@ -585,6 +592,8 @@ void StartMenu::PowerMenu() {
 }
 
 void StartMenu::Pressed(int id) {
+    if (!phoneEnabled && id >= kPhoneReload && id <= kPhoneOpen)
+        return;
     if (id == kRecentMore) {
         CommitName();
         ShowRecent(!moreRecent);

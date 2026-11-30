@@ -34,6 +34,10 @@ public geocoder query; `-Mode notice` waits for the full arrival before saving i
 the production message loop before a ten-second settle and thirty-second sample. No global input or memory trimming;
 the elevated helper and physical sign-in are outside this measurement.
 
+Settings > 시작과 검색 > 시작 화면에 휴대폰 영역 표시 controls the Start phone column (`StartPhonePanel`, default on).
+Turning it off opens a narrower Start menu with the same app grid and skips the phone read/image cache. The isolated
+`Test-NativeProbe.ps1 -Mode start-phone` checks the default, off and on states, pictures, saved settings and pin preservation.
+
 ## Run
 
 | Arguments | What it does |

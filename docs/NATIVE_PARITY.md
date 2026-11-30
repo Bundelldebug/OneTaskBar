@@ -101,3 +101,8 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [x] Shared touch routing, tap/scroll/hold-drag, direct sliders, cancellation, contact-aware launcher/dock/widget drag and context positioning. Existing keys/layout formats retained; Quick panning cannot modify audio/brightness via wheel behavior.
 - [x] Owned-window packet checks 14/14, real settings input paths 9/9, full panel session 52 fresh images, no stall lines. Actual tile reorder writes only the copy; cancellation preserves saved order. Applied 2F9F16CE...FE4C1434.
 - [x] Owner reports normal physical settings scroll, hold-and-move app drag and slider drag after applying item 7. Capture loss/secondary contacts remain packet checks; touch keyboard and additional displays are untested. Detailed hashes/reports/failure in root VALIDATION and HANDOFF. Items 8–13 remain active.
+
+### Owner item 8 / issue #32 — Start phone-panel option, 2026-11-30
+
+- [x] `StartPhonePanel` switch in 시작과 검색, absent key defaults on. Off removes the column and its hit targets, shrinks Start while preserving the app grid/pins, skips phone reads and releases cached images. On restores it on the next open. Native en/ja/zh wording included.
+- [x] Beta/stable actual on-off-on checks, 940/662/940 DIP, 35/28/35 targets, cache release, restored data and unchanged pins; two beta pictures inspected. Settings model/storage 398/398 each; stable Fluid gate retained. Applied beta 0F60BA43...13765519. See HANDOFF and VALIDATION for exact hashes/private reports. No GitHub issue write/publication. Items 9–13 remain active.

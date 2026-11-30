@@ -30,6 +30,7 @@ public:
     // --panel-probe: the first folder opened with its name being edited, then the tile menu of the shown tile `index`
     // (modal until the probe cancels it). False when there is no folder.
     bool ProbeFolder(bool edit);
+    static bool CheckPhoneSetting();
     void ProbeMenu(int index) { Context(kTiles + index); }
     // --panel-probe: a tile held over another, without input.
     void ProbeDrag(size_t from, size_t to, bool combine) { drag.Probe(from, to, combine); }
@@ -109,6 +110,7 @@ private:
     int page = 0;
     float homeHeight = 620;
     PhoneSnapshot phone;
+    bool phoneEnabled = true;
     Com<ID2D1Bitmap> phoneImage;
     std::function<void()> allApps;
     std::function<void()> settings;

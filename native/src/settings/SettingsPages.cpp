@@ -638,6 +638,7 @@ Section Panels(const Writer& w) {
 
 Section Launcher(const Writer& w) {
     std::vector<Block> rows;
+    rows.push_back(Pref(w, L"시작 화면에 휴대폰 영역 표시", L"끄면 휴대폰과 연결 영역 없이 시작 화면이 더 작게 열립니다", "StartPhonePanel", true));
     rows.push_back(Choice(w, L"독의 시작 버튼", L"버튼 모양과 눌렀을 때 열 화면", "NativeStartButton", false, L"One Taskbar", L"Windows 시작"));
     rows.push_back(Choice(w, L"키보드 시작 키", L"Windows 키만 눌렀을 때 열 화면", "NativeStartKey", true, L"One Taskbar", L"Windows 시작"));
     rows.push_back(Choice(w, L"검색 버튼", L"독과 앱 화면의 검색 버튼에서 열 화면", "NativeSearch", false, L"런처 검색", L"Windows 검색"));

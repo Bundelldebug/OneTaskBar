@@ -343,6 +343,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return settings::CheckRows() ? 0 : 1;
     if (arguments.find(L"--services-test") != std::wstring::npos)
         return settings::CheckServices() ? 0 : 1;
+    if (arguments.find(L"--start-phone-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = StartMenu::CheckPhoneSetting();
+        ClearPhone();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--touch-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();

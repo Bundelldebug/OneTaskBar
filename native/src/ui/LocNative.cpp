@@ -4,6 +4,11 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"시작 화면에 휴대폰 영역 표시", L"Show phone panel in Start", L"スタートにスマートフォンのパネルを表示", L"在开始菜单中显示手机面板"},
+    {L"끄면 휴대폰과 연결 영역 없이 시작 화면이 더 작게 열립니다",
+     L"Turn off to open a smaller Start menu without the Phone Link panel",
+     L"オフにすると、スマートフォン連携パネルのないコンパクトなスタートが開きます",
+     L"关闭后，开始菜单将不显示手机连接面板，并以更小的尺寸打开"},
     {L"개", L"", L"個", L"个"},
     {L"분", L" min", L"分", L"分钟"},
     {L"초", L" s", L"秒", L"秒"},
