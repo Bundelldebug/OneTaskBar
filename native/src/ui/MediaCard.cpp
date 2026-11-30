@@ -334,11 +334,29 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     ID2D1Bitmap* logo = media.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + media.appId, int(std::lround(14 * dpiScale)));
     D2D1_RECT_F foldKey{};
 
+    bool making = arriving && ringed;
+    auto born = [&](float shown, const std::function<void()>& body) {
+        if (!making) {
+            body();
+            return;
+        }
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
+        body();
+        context->PopLayer();
+    };
+
     if (poster) {
         // The cover (an edge-long square, centred, radius 20) with a shade over its lower 100 (clear to #E1000000) and the
         // words at its foot (12 in, 16 up): the title (14 to 20 semibold by the cover) with the logo, the artist (12).
         float px = (rect.left + rect.right - posterEdge) / 2, py = rect.top + 12;
         D2D1_RECT_F cover = D2D1::RectF(px, py, px + posterEdge, py + posterEdge);
+        D2D1_MATRIX_3X2_F still;
+        context->GetTransform(&still);
+        if (making) {
+            float k = float(SpringPosition(std::clamp((since - .14) / .3, 0.0, 1.0), .82));
+            context->SetTransform(D2D1::Matrix3x2F::Scale(.9f + .1f * k, .9f + .1f * k, D2D1::Point2F((cover.left + cover.right) / 2, (cover.top + cover.bottom) / 2)) * still);
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), stage(.14, .14)), nullptr);
+        }
         draw::Cover(context, coverBitmap.Get(), cover, 20);
         Com<ID2D1RoundedRectangleGeometry> clip;
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(cover, 20, 20), clip.Put());
@@ -369,6 +387,10 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             artistLine.Draw(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink);
         else artistLine.Rest();
         if (ids.fold) foldKey = D2D1::RectF(cover.right - 28, cover.top, cover.right, cover.top + 28);
+        if (making) {
+            context->PopLayer();
+            context->SetTransform(still);
+        }
         if (ids.art) hooks.spot(ids.art, cover);
     }
 
@@ -379,12 +401,12 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     bool phones = output.find(L"Buds") != std::wstring::npos || output.find(L"buds") != std::wstring::npos || output.find(L"헤드") != std::wstring::npos ||
                   output.find(L"이어") != std::wstring::npos;
     float routeY = y0 + rows[0] / 2;
-    glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14);
-    revealed(D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), .08, [&] {
+    born(stage(.2, .1), [&] { glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14); });
+    revealed(D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ringed ? .2 : .08, [&] {
         Label(context, output, poster ? 11.f : 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
     });
     D2D1_RECT_F outputKey = D2D1::RectF(right - 32, routeY - 14, right - 4, routeY + 14);
-    hooks.press(ids.output, outputKey, [&] { glyphs::Draw(context, "audio-output", ink, D2D1::Point2F(right - 18, routeY), 19); });
+    born(stage(.22, .1), [&] { hooks.press(ids.output, outputKey, [&] { glyphs::Draw(context, "audio-output", ink, D2D1::Point2F(right - 18, routeY), 19); }); });
 
     // The title line (not with the poster): the source app's logo (font + 5 wide, 4 before the words) and
     // "title · artist", centred, 13 semibold.
@@ -420,13 +442,15 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     bool seekable = media.canSeek && media.duration > 0;
     if (seekable) hooks.spot(ids.seek, seekRect);
     double value = SeekValue(media);
-    revealed(seekRect, .26, [&] { DrawWave(context, seekRect, value, seekable); });
+    revealed(seekRect, ringed ? .24 : .26, [&] { DrawWave(context, seekRect, value, seekable); });
     std::wstring elapsed = media.duration > 0 ? Clock(value * media.duration) : L"실시간";
     std::wstring total = media.duration > 0 ? Clock(media.duration) : L"";
     float timesTop = y2 + rows[2] - times;
-    Label(context, elapsed, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, timesTop - 1, left + width / 2, timesTop + 14), ink, false, true);
-    if (!total.empty())
-        Label(context, total, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(left + width / 2, timesTop - 1, right, timesTop + 14), ink, false, true);
+    born(stage(.26, .12), [&] {
+        Label(context, elapsed, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, timesTop - 1, left + width / 2, timesTop + 14), ink, false, true);
+        if (!total.empty())
+            Label(context, total, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(left + width / 2, timesTop - 1, right, timesTop + 14), ink, false, true);
+    });
 
     // The transport: previous 28, play 32 and next 28 (#24FFFFFF circles, 16 apart) centred; shuffle (18 to 26, glyph
     // 18) at the left, #54FFFFFF while shuffling; a key the app does not allow at .35.
@@ -462,21 +486,43 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             glyphs::Draw(context, glyph, WithAlpha(ink, alpha), D2D1::Point2F(cx, cy), glyphSize);
         });
     };
-    key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false);
+    born(stage(.3, .14), [&] { key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false); });
     // The side keys start inside the play key and draw out of it on liquid threads.
-    float parted = arriving ? float(SpringPosition(std::clamp((since - .16) / .5, 0.0, 1.0), .72)) : 1;
+    float parted = arriving ? float(SpringPosition(std::clamp((since - (ringed ? .44 : .16)) / .5, 0.0, 1.0), .72)) : 1;
     float reach = (big / 2 + gap + small / 2) * parted;
-    if (parted < .98f) {
+    if (parted < .98f && parted > .02f) {
         D2D1_RECT_F core = D2D1::RectF(mid - big / 2, cy - big / 2, mid + big / 2, cy + big / 2);
         for (float side : {-1.f, 1.f}) {
             D2D1_RECT_F piece = D2D1::RectF(mid + side * reach - small / 2, cy - small / 2, mid + side * reach + small / 2, cy + small / 2);
             fluid_look::Thread(context, core, piece, true, small * .5f * std::max(0.f, 1 - parted), 1);
         }
     }
-    key(ids.previous, "previous", mid - reach, small, keyGlyph, media.canPrevious, false, true);
-    key(ids.play, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true);
-    key(ids.next, "next", mid + reach, small, keyGlyph, media.canNext, false, true);
-    if (arriving) fluid_look::Sweep(context, rect, corner, float(std::clamp(since / .7, 0.0, 1.0)));
+    // While the ring is still on its way there is no key yet; the play key is what it turns into, and the others come
+    // out of that.
+    born(stage(.44, .06), [&] {
+        key(ids.previous, "previous", mid - reach, small, keyGlyph, media.canPrevious, false, true);
+        key(ids.next, "next", mid + reach, small, keyGlyph, media.canNext, false, true);
+    });
+    born(stage(.38, .1), [&] { key(ids.play, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true); });
+    if (making && since < .5) {
+        // Its way: out of the groove in the edge, past the cover and the timeline, to the play key.
+        float high = rect.bottom - rect.top;
+        D2D1_POINT_2F way[4] = {D2D1::Point2F((rect.left + rect.right) / 2, rect.top + 11), D2D1::Point2F(rect.left + 44, rect.top + high * .24f),
+                                D2D1::Point2F((rect.left + rect.right) / 2, rect.top + high * .6f), D2D1::Point2F(mid, cy)};
+        double t = std::max(0.0, since);
+        int leg = t < .17 ? 0 : t < .25 ? 1 : 2;
+        float along = leg == 0 ? stage(.09, .08) : leg == 1 ? stage(.17, .08) : stage(.25, .09);
+        D2D1_POINT_2F at = D2D1::Point2F(way[leg].x + (way[leg + 1].x - way[leg].x) * along, way[leg].y + (way[leg + 1].y - way[leg].y) * along);
+        float turn = float(t) * 2.4f;
+        if (t < .34) {
+            fluid_look::Orb(context, at, 11, turn);
+        } else {
+            float grown = float(SpringPosition(std::clamp((t - .34) / .16, 0.0, 1.0), .86));
+            float radius = 11 + (big / 2 - 11) * grown;
+            fluid_look::Rim(context, D2D1::RectF(mid - radius, cy - radius, mid + radius, cy + radius), radius, 4.6f - 3.4f * grown, turn, 1 - .4f * grown);
+        }
+    }
+    if (arriving && !ringed) fluid_look::Sweep(context, rect, corner, float(std::clamp(since / .7, 0.0, 1.0)));
     // The arrival needs a frame every 16 ms; afterwards the wave's own pace is enough.
     if (host && arriving != fast) {
         fast = arriving;

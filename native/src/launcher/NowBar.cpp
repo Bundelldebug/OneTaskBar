@@ -68,7 +68,7 @@ void NowBar::ProbeShow(bool open, bool cover) {
     media = MediaCard::Sample();
     if (!cover) media.cover.Reset();
     Refresh();
-    if (open) SetExpanded(true);
+    SetExpanded(open);
 }
 
 NowBar::Box NowBar::Fit(bool open) const {
@@ -240,17 +240,23 @@ void NowBar::Retarget(const Box& box) {
         // NowBar.Frame: one critically damped spring (omega 36) from where the shape was to where it should be;
         // the capsule's words fade out in 90 ms / in in 160, the player's content in in 210 / out in 90.
         springTime += seconds;
-        double t = springTime, p = 1 - (1 + kOmega * t) * std::exp(-kOmega * t);
-        bool settled = p > .998;
-        if (settled) p = 1;
-        current = Box{float(from.x + (target.x - from.x) * p), float(from.y + (target.y - from.y) * p), float(from.w + (target.w - from.w) * p),
-                      float(from.h + (target.h - from.h) * p)};
+        auto spring = [](double time, double omega) { return time <= 0 ? 0.0 : 1 - (1 + omega * time) * std::exp(-omega * time); };
+        double t = springTime, across = spring(t, kOmega), down = across;
+        // The Fluid UI pours: opening widens first and then rises, folding drops first and then narrows.
+        if (style::Fluid()) {
+            across = expanded ? spring(t, 30) : spring(t - .05, 30);
+            down = expanded ? spring(t - .04, 28) : spring(t, 34);
+        }
+        bool settled = std::min(across, down) > .998;
+        if (settled) across = down = 1;
+        current = Box{float(from.x + (target.x - from.x) * across), float(from.y + (target.y - from.y) * down),
+                      float(from.w + (target.w - from.w) * across), float(from.h + (target.h - from.h) * down)};
         double since = GetTickCount64() / 1000.0 - fadeAt;
         compactFade = float(expanded ? 1 - Smooth(since / .09) : Smooth(since / .16));
         playerFade = float(expanded ? Smooth(since / .21) : 1 - Smooth(since / .09));
         Place();
         Paint();
-        bool fading = since < .21;
+        bool fading = since < (style::Fluid() ? .4 : .21);
         if (settled && !fading) {
             moving = false;
             Place();
@@ -275,6 +281,7 @@ void NowBar::SetExpanded(bool value) {
         outside = nullptr;
         if (hooked == this) hooked = nullptr;
     }
+    player.ringed = true;
     player.Update(surface->Handle(), expanded, media);
     Retarget(Fit(value));
     UpdateActivity();
@@ -297,14 +304,32 @@ void NowBar::Place() {
     }
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
     surface->SetGlassShape(shape, kRadius);
-    surface->SetInputArea(shape);
+    // The window region is applied at once while the picture follows a frame later: cutting it to a shrinking shape would
+    // square off the picture still on screen, so while moving it covers where the shape starts and ends.
+    D2D1_RECT_F area = shape;
+    if (moving)
+        for (const Box& end : {from, target})
+            area = D2D1::RectF(std::min(area.left, end.x - host.x), std::min(area.top, end.y - host.y), std::max(area.right, end.x - host.x + end.w),
+                               std::max(area.bottom, end.y - host.y + end.h));
+    surface->SetInputArea(area);
     // NowBar.ApplyPalette: the glass is the cover's palette (ArtworkPalette.Glass), neutral without a cover.
     if (!toneKnown || paletteOf != media.cover.Get()) {
         paletteOf = media.cover.Get();
         tone = ArtworkPalette::Read(media.cover.Get()).background;
         toneKnown = true;
     }
+    // Fluid: while it opens, the ring that will make the player rides in a groove in the growing edge; the groove
+    // closes as the ring leaves it.
+    double opening = GetTickCount64() / 1000.0 - fadeAt - .08;
+    fluid_look::Sheet sheet;
+    sheet.box = shape;
+    sheet.corner = kRadius;
+    sheet.at = (shape.left + shape.right) / 2;
+    if (style::Fluid() && style::Animations() && expanded && fadeAt > 0 && !style::DockVertical() && !style::DockAtTop() && shape.bottom - shape.top > 70)
+        sheet.depth = 23 * float(1 - Smooth((opening - .08) / .1));
+    Com<ID2D1PathGeometry> carved;
     surface->DrawPlate([&](ID2D1DeviceContext* context) {
+        if (sheet.depth > .5f) carved = fluid_look::Membrane(context, sheet);
         D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 220 / 255.f)},
                                       {1.f, D2D1::ColorF(std::round(tone.r * 255 * .78f) / 255, std::round(tone.g * 255 * .78f) / 255, std::round(tone.b * 255 * .78f) / 255, 220 / 255.f)}};
         Com<ID2D1GradientStopCollection> collection;
@@ -312,10 +337,14 @@ void NowBar::Place() {
         context->CreateGradientStopCollection(stops, 2, collection.Put());
         if (collection)
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shape.top), D2D1::Point2F(0, shape.bottom)), collection.Get(), glass.Put());
-        if (glass) context->FillRoundedRectangle(D2D1::RoundedRect(shape, kRadius, kRadius), glass.Get());
+        if (glass) {
+            if (carved) context->FillGeometry(carved.Get(), glass.Get());
+            else context->FillRoundedRectangle(D2D1::RoundedRect(shape, kRadius, kRadius), glass.Get());
+        }
         // The Fluid rim, its colours going round as the bar opens or folds.
-        if (style::Fluid()) fluid_look::Rim(context, shape, kRadius, 1.2f, current.h * .004f, .75f);
+        if (style::Fluid() && !carved) fluid_look::Rim(context, shape, kRadius, 1.2f, current.h * .004f, .75f);
     });
+    if (carved) surface->SetGlassOutline(carved.Get());
 }
 
 void NowBar::Paint() {
@@ -378,6 +407,21 @@ void NowBar::Paint() {
             context->PopLayer();
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
+            // Folding: the ring carries the player back into the capsule and settles round the cover.
+            double folding = GetTickCount64() / 1000.0 - fadeAt;
+            if (style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
+                float k = float(Smooth((folding - .03) / .2));
+                D2D1_POINT_2F middle = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);
+                D2D1_POINT_2F home = D2D1::Point2F(left + 14, cy);
+                if (folding < .24) {
+                    fluid_look::Orb(context, D2D1::Point2F(middle.x + (home.x - middle.x) * k, middle.y + (home.y - middle.y) * k), 11, float(folding) * 3);
+                } else {
+                    float settle = float(Smooth((folding - .24) / .14));
+                    float radius = 11 + 5 * settle;
+                    fluid_look::Rim(context, D2D1::RectF(home.x - radius, home.y - radius, home.x + radius, home.y + radius), circle ? radius : 9.f, 2.4f,
+                                    float(folding) * 3, 1 - settle);
+                }
+            }
             if (!expanded) spots.push_back(Spot{side ? shape : style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
         }
         if (playerFade > 0) {

@@ -39,6 +39,9 @@ public:
     bool Tick(HWND window, bool shown, const MediaSession::State& media);
     // A fresh opening: the wave starts flat, and in the Fluid UI the card arrives `delay` seconds from now.
     void Reset(double delay = 0);
+    // Fluid: the ring goes through the card making it, ends as the play key, and the side keys come out of that
+    // (the Now Bar player).
+    bool ringed = false;
     // --panel-probe: the C# media9 check's sample track.
     static MediaSession::State Sample();
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
