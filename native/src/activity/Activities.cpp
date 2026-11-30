@@ -1,6 +1,7 @@
 #include "activity/Activities.h"
 
 #include <shlobj.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 
 #include <algorithm>
@@ -141,7 +142,30 @@ struct Folder {
     bool subtree;     // watch below it (the Snipping Tool makes its folder only when it records)
     std::wstring in;  // the folder under `path` to look in, empty: `path` itself
     bool dated;       // only names a recorder dates itself (OBS: "2026-11-30 12-00-00.mkv")
+    int deeper = 0;   // folders below it that hold recordings too (ShareX's dated subfolders)
 };
+
+// ShareX records into its screenshots folder: its own default, or the one set in its configuration.
+std::wstring ShareXFolder(const std::wstring& documents) {
+    Json config = Json::ReadFile(documents + L"\\ShareX\\ApplicationConfig.json");
+    if (!config["UseCustomScreenshotsPath"].Bool(false)) return documents + L"\\ShareX\\Screenshots";
+    std::wstring path = config["CustomScreenshotsPath"].String();
+    auto replace = [&path](const wchar_t* name, REFKNOWNFOLDERID id) {
+        size_t at = path.find(name);
+        if (at == std::wstring::npos) return;
+        PWSTR folder = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &folder))) path.replace(at, wcslen(name), folder);
+        CoTaskMemFree(folder);
+    };
+    replace(L"%Desktop%", FOLDERID_Desktop);
+    replace(L"%Documents%", FOLDERID_Documents);
+    replace(L"%MyDocuments%", FOLDERID_Documents);
+    replace(L"%MyVideos%", FOLDERID_Videos);
+    replace(L"%MyPictures%", FOLDERID_Pictures);
+    wchar_t expanded[32768];
+    DWORD length = ExpandEnvironmentStringsW(path.c_str(), expanded, 32768);
+    return length > 1 && length <= 32768 ? std::wstring(expanded) : path;
+}
 
 std::vector<Folder> Folders() {
     std::wstring override_ = Environment(L"ONETASKBAR_RECORDINGS_FOLDER");
@@ -161,6 +185,11 @@ std::vector<Folder> Folders() {
         folders.push_back({videos, false, L"", true});
     }
     if (!local.empty()) folders.push_back({local + L"\\Packages\\Microsoft.ScreenSketch_8wekyb3d8bbwe\\TempState", true, L"Recordings", false});
+    std::wstring documents = known(FOLDERID_Documents);
+    if (!documents.empty() && GetFileAttributesW((documents + L"\\ShareX").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        std::wstring sharex = ShareXFolder(documents);
+        if (!sharex.empty()) folders.push_back({sharex, true, L"", false, 2});
+    }
     return folders;
 }
 
@@ -187,24 +216,29 @@ bool Held(const std::wstring& path) {
     return GetLastError() == ERROR_SHARING_VIOLATION;
 }
 
+void Look(const std::wstring& path, bool dated, int deeper, Recording& newest) {
+    WIN32_FIND_DATAW data;
+    HANDLE find = FindFirstFileW((path + L"\\*").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return;
+    do {
+        std::wstring name = data.cFileName;
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (deeper > 0 && name != L"." && name != L"..") Look(path + L"\\" + name, dated, deeper - 1, newest);
+            continue;
+        }
+        if (!Video(name) || (dated && !Dated(name))) continue;
+        long long created = (long long)(data.ftCreationTime.dwHighDateTime) << 32 | data.ftCreationTime.dwLowDateTime;
+        // Old files are never a running recording; skipping them spares the open.
+        if (Since(created) > 24 * 3600 || (newest.active && created < newest.started)) continue;
+        if (Held(path + L"\\" + name)) newest = Recording{true, path + L"\\" + name, created};
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+}
+
 Recording Scan(const std::vector<Folder>& folders) {
     Recording newest;
-    for (const auto& folder : folders) {
-        std::wstring path = folder.in.empty() ? folder.path : folder.path + L"\\" + folder.in;
-        WIN32_FIND_DATAW data;
-        HANDLE find = FindFirstFileW((path + L"\\*").c_str(), &data);
-        if (find == INVALID_HANDLE_VALUE) continue;
-        do {
-            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            std::wstring name = data.cFileName;
-            if (!Video(name) || (folder.dated && !Dated(name))) continue;
-            long long created = (long long)(data.ftCreationTime.dwHighDateTime) << 32 | data.ftCreationTime.dwLowDateTime;
-            // Old files are never a running recording; skipping them spares the open.
-            if (Since(created) > 24 * 3600 || (newest.active && created < newest.started)) continue;
-            if (Held(path + L"\\" + name)) newest = Recording{true, path + L"\\" + name, created};
-        } while (FindNextFileW(find, &data));
-        FindClose(find);
-    }
+    for (const auto& folder : folders)
+        Look(folder.in.empty() ? folder.path : folder.path + L"\\" + folder.in, folder.dated, folder.deeper, newest);
     return newest;
 }
 
@@ -216,6 +250,7 @@ void Watching(HWND target) {
                                                      FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
         if (change != INVALID_HANDLE_VALUE) handles.push_back(change);
     }
+    Log("activity", "watching " + std::to_string(handles.size() - 1) + " of " + std::to_string(folders.size()) + " recording folders");
     Recording last;
     ULONGLONG scanned = 0;
     while (true) {
@@ -369,6 +404,25 @@ void Close(Kind kind) {
     Changed();
 }
 
+// The running ShareX takes its start/stop recording task from a second start and ends what it records.
+bool StopShareX() {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    bool asked = false;
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !asked; more = Process32NextW(snapshot, &entry)) {
+        if (_wcsicmp(entry.szExeFile, L"ShareX.exe") != 0) continue;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        wchar_t path[MAX_PATH];
+        DWORD length = MAX_PATH;
+        if (process && QueryFullProcessImageNameW(process, 0, path, &length))
+            asked = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", path, L"-ScreenRecorder", nullptr, SW_SHOWNOACTIVATE)) > 32;
+        if (process) CloseHandle(process);
+    }
+    CloseHandle(snapshot);
+    return asked;
+}
+
 void StopRecording() {
     if (!model.recording.active) return;
     std::wstring file = model.recording.file;
@@ -385,6 +439,13 @@ void StopRecording() {
         SendInput(6, keys, sizeof(INPUT));
         return;
     }
+    // ShareX, if it is what records: its start/stop task ends the running recording.
+    std::wstring sharex = Environment(L"ONETASKBAR_RECORDINGS_FOLDER");
+    PWSTR documents = nullptr;
+    if (sharex.empty() && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents))) sharex = ShareXFolder(documents);
+    CoTaskMemFree(documents);
+    CharLowerBuffW(sharex.data(), DWORD(sharex.size()));
+    if (!sharex.empty() && file.rfind(sharex + L"\\", 0) == 0 && StopShareX()) return;
     // No outside stop for the Snipping Tool or others: their window comes forward.
     const wchar_t* program = file.find(L"screensketch") != std::wstring::npos || file.find(L"screen recordings") != std::wstring::npos ? L"SnippingTool.exe" : L"obs64.exe";
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
