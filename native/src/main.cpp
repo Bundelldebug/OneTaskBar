@@ -148,13 +148,13 @@ void RunProbe(Island& island) {
     result.Check(FrameClock::Instance().Frames() - framesBefore >= 20, "animationRanFrames");
     POINT tile = IslandPoint(island, wide.left + 49, (wide.top + wide.bottom) / 2);
     COLORREF tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(GetRValue(tileColor) > 180 && GetGValue(tileColor) > 180, "volumeSegmentsLit");
+    result.Check(GetRValue(tileColor) > 180 && GetGValue(tileColor) > 180, "volumeBarFilled");
     island.ShowCharge(77);
     pump(700);
     auto charge = island.Shape();
     tile = IslandPoint(island, charge.left + 49, (charge.top + charge.bottom) / 2);
     tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120, "chargeSegmentsGreen");
+    result.Check(GetBValue(tileColor) > 180 && GetRValue(tileColor) < 120, "chargeBarBlue");
     pump(3400);
     result.Check(island.Shape().right - island.Shape().left < 50, "returnsToIdle");
     double cpu = ProcessCpuMs();
@@ -1218,6 +1218,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     hud.reset(new Hud());
                     hud->busy = [panel] { return panel->Visible(); };
                     hud->island = [&island] { return island != nullptr; };
+                    hud->islandLight = [&island](int percent) { return island && island->ShowBrightness(percent); };
                     Hud* bar = hud.get();
                     osd.reset(new OsdGate([bar] { return bar->Replace(); }));
                 }

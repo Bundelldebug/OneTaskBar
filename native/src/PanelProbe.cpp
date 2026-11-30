@@ -377,6 +377,9 @@ void RunIslandTest() {
     island.ShowVolume(42, false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
+    island.ShowBrightness(80);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-brightness.png");
     Pump(1500);
     island.SetExpanded(true);
     Pump(900);

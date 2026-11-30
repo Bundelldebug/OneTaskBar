@@ -2,6 +2,7 @@
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 
+#include <algorithm>
 #include <functional>
 
 #include "gfx/Graphics.h"
@@ -13,7 +14,8 @@ constexpr float kHostWidth = 380, kHostHeight = 200, kTopInset = 1, kHeight = 24
 // The opened cards are drawn on a design two thirds their size and shown this much larger.
 constexpr float kCardDesign = 1.5f;
 constexpr float kIdleWidth = 46, kCompactWidth = 108, kSatelliteGap = 6;
-constexpr float kLevelWidth = 184, kLevelHeight = 38;
+// Volume, brightness and charging: one pill, the keyboard bar's slider inside the island's black.
+constexpr float kLevelWidth = 236, kLevelHeight = 42, kLevelInset = 4;
 constexpr float kCardWidth = 360, kMediaCardHeight = 192, kActivityCardHeight = 96, kCardRadius = 38;
 constexpr float kNoticeWidth = 360, kNoticeHeight = 156;
 // The squircle island's cards, from the phone videos.
@@ -23,6 +25,13 @@ constexpr float kSquircleActivityWidth = 330, kSquircleActivityHeight = 88;
 constexpr float kBandHeight = 26;
 
 inline bool Inside(const D2D1_RECT_F& box, float x, float y) { return x >= box.left && x < box.right && y >= box.top && y < box.bottom; }
+
+// A black outline's edge, given more steps than the one pixel of anti-aliasing: a faint line of `ink` along it.
+inline void SoftEdge(ID2D1DeviceContext* context, ID2D1Geometry* shape, float scale, D2D1_COLOR_F ink = D2D1::ColorF(0, 0, 0, .34f)) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(ink, brush.Put());
+    if (brush && shape) context->DrawGeometry(shape, brush.Get(), 1.f / std::max(1.f, scale));
+}
 
 // Draws `body` inside `clip` at `opacity`, blurred by `blur` DIPs while that is more than a hair.
 inline void Soft(ID2D1DeviceContext* context, float blur, float opacity, ID2D1Geometry* clip, const std::function<void()>& body) {

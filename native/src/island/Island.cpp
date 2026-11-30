@@ -395,6 +395,14 @@ void Island::ShowVolume(int volume, bool muted) {
     Present(Content{Kind::Volume, std::clamp(volume, 0, 100), muted}, 1600);
 }
 
+bool Island::ShowBrightness(int percent) {
+    if (content.kind == Kind::Card || !IsWindowVisible(surface.Handle())) return false;
+    Content next{Kind::Volume, std::clamp(percent, 0, 100)};
+    next.light = true;
+    Present(next, 1600);
+    return true;
+}
+
 void Island::ShowCharge(int percent) {
     if (content.kind == Kind::Card) return;
     Present(Content{Kind::Charge, percent, false}, 3000);
@@ -527,6 +535,8 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
         before = content;
         swapDirection = 0;
         for (Marquee* marquee : {&pillTitle, &lineTitle, &cardTitle, &cardArtist}) marquee->Rest();
+        // Charging fills from empty; a level that comes up shows where it already is.
+        levelShown = next.kind == Kind::Charge ? 0.f : float(next.muted ? 0 : next.value);
         if (squircled && before.kind == Kind::Compact && next.kind == Kind::Compact) swapDirection = next.source > before.source ? 1 : -1;
     }
     content = next;
@@ -549,7 +559,11 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
             return;
         }
         FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+    } else if (next.kind == Kind::Volume && style::Animations()) {
+        // The fill runs to the new level.
+        FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
     } else {
+        levelShown = float(next.muted ? 0 : std::max(0, next.value));
         Render();
     }
 }
@@ -559,6 +573,11 @@ bool Island::Step(double seconds) {
     contentAge += seconds;
     neighbourAge += seconds;
     current = Mix(from, to, float(spring.Value()));
+    bool level = content.kind == Kind::Volume || content.kind == Kind::Charge;
+    float aim = !level || content.muted ? 0.f : float(std::max(0, content.value));
+    // The charge rises more slowly than a held key moves.
+    if (level) levelShown += (aim - levelShown) * float(1 - std::exp(-seconds * (content.kind == Kind::Charge ? 4.5 : 20)));
+    if (std::abs(aim - levelShown) < .25f) levelShown = aim;
     LARGE_INTEGER a, b, frequency;
     QueryPerformanceCounter(&a);
     Render();
@@ -566,7 +585,9 @@ bool Island::Step(double seconds) {
     QueryPerformanceFrequency(&frequency);
     renderMs += double(b.QuadPart - a.QuadPart) * 1000 / double(frequency.QuadPart);
     ++renderCount;
-    bool settled = spring.AtRest() && contentAge > .42 && neighbourAge > .42;
+    // The charging light runs for as long as the pill shows it.
+    bool settled = spring.AtRest() && contentAge > .42 && neighbourAge > .42 && (!level || levelShown == aim) &&
+                   !(content.kind == Kind::Charge && contentAge < 3.0);
     if (settled) {
         current = to;
         Render();
@@ -631,10 +652,16 @@ void Island::Render() {
                 D2D1_RECT_F circle = Satellite(current, i, grown);
                 float half = (circle.right - circle.left) / 2;
                 context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(circle.left + half, circle.top + half), half, half), black.Get());
+                Com<ID2D1EllipseGeometry> ring;
+                Graphics::Instance().D2DFactory()->CreateEllipseGeometry(D2D1::Ellipse(D2D1::Point2F(circle.left + half, circle.top + half), half, half), ring.Put());
+                SoftEdge(context, ring.Get(), surface.Scale());
                 DrawSatellite(context, circle, neighbours[i], Smooth((neighbourAge - .12) / .22));
             }
         }
         context->FillRoundedRectangle(D2D1::RoundedRect(current, radius, radius), black.Get());
+        Com<ID2D1RoundedRectangleGeometry> edge;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(current, radius, radius), edge.Put());
+        SoftEdge(context, edge.Get(), surface.Scale());
         if (content.kind == Kind::Idle) return;
         // The content waits until the shape is most of the way there, then comes in out of a blur.
         float shown = Smooth((contentAge - .1) / .24);

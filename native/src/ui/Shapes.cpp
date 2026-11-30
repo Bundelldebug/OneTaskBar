@@ -6,7 +6,7 @@
 namespace otb {
 
 namespace {
-constexpr int kSteps = 16;
+constexpr int kSteps = 48;  // fine enough that no facet shows on the largest card
 
 struct Table {
     float cosine[kSteps + 1], sine[kSteps + 1];

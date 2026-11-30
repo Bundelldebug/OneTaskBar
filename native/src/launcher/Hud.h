@@ -27,6 +27,9 @@ public:
     std::function<bool()> busy;
     // The Dynamic Island shows volume itself while it is on.
     std::function<bool()> island;
+    // The island takes the brightness level too; false while it cannot, and the bar shows it.
+    std::function<bool(int percent)> islandLight;
+    ULONGLONG islandLightAt = 0;  // when the island last showed the brightness
 
     // Windows' own bar is about to show: true when this one shows instead.
     bool Replace();

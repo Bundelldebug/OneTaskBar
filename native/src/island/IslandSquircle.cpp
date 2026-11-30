@@ -242,11 +242,16 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
 
     // The rim in the cover's colour and the slivers come after the words.
     float dress = now.kind == Kind::Compact ? Smooth((contentAge - .26) / .15) : 0;
-    if (dress > 0 && now.source == Source::Media && !pressed) {
-        D2D1_RECT_F out = D2D1::RectF(current.left - 1.5f, current.top - 1, current.right + 1.5f, current.bottom + 1.5f);
-        Fill(context, out, (out.bottom - out.top) / 2, D2D1::ColorF(rim.r * .72f, rim.g * .72f, rim.b * .72f, dress));
-    }
     Fill(context, current, radius, face);
+    if (auto edge = Outline(current, radius)) SoftEdge(context, edge.Get(), surface.Scale());
+    if (dress > 0 && now.source == Source::Media && !pressed) {
+        // An even line round the pill (the screen's top edge leaves a pixel above it).
+        D2D1_RECT_F out = D2D1::RectF(current.left - .5f, current.top - .5f, current.right + .5f, current.bottom + .5f);
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(D2D1::ColorF(rim.r * .72f, rim.g * .72f, rim.b * .72f, dress), line.Put());
+        auto shape = Outline(out, radius + .5f);
+        if (line && shape) context->DrawGeometry(shape.Get(), line.Get(), 1.2f);
+    }
     if (dress > 0) {
         for (int side : {-1, 1}) {
             D2D1_RECT_F box;

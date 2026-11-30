@@ -28,6 +28,8 @@ public:
     ~Island();
 
     void ShowVolume(int volume, bool muted);
+    // The keyboard's brightness in place of the bar at the bottom; false while the island cannot take it.
+    bool ShowBrightness(int percent);
     void ShowCharge(int percent);
     // A new Windows notification in place of its popup (IslandNotificationView) for 7 s; the pointer holds it, a press
     // runs `open`, the chevron folds it. False while the island cannot take it (hidden or its card open).
@@ -61,6 +63,7 @@ private:
         int value = 0;
         bool muted = false;
         Source source = Source::None;
+        bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
     enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput };
@@ -147,6 +150,7 @@ private:
     Spring spring;
     double contentAge = 10;    // seconds since the content changed
     double neighbourAge = 10;  // since the neighbours changed
+    float levelShown = 0;      // the level pill's fill, 0..100, easing to the value
     Content content;
     std::vector<Spot> spots;
     UINT clockPeriod = 0, barsPeriod = 0;

@@ -117,20 +117,59 @@ void Island::DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
 }
 
 void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    // The mark, then sixteen segments, filled up to the level.
-    float middle = (box.top + box.bottom) / 2;
+    // The keyboard bar's slider inside the island: the whole pill is the bar, filled to the level.
+    D2D1_RECT_F track = D2D1::RectF(box.left + kLevelInset, box.top + kLevelInset, box.right - kLevelInset, box.bottom - kLevelInset);
+    float height = track.bottom - track.top, width = track.right - track.left, radius = height / 2, middle = (track.top + track.bottom) / 2;
     bool charge = content.kind == Kind::Charge;
-    const wchar_t* sign = charge ? L"\xEA93" : content.muted || content.value == 0 ? L"\xE74F" : L"\xE767";
-    Sign(context, sign, 16, D2D1::RectF(box.left + 14, box.top, box.left + 38, box.bottom), White());
-    int value = content.value < 0 ? 0 : content.muted ? 0 : std::min(100, content.value);
-    D2D1_COLOR_F lit = charge ? Rgb(0x30D158) : White();
-    float left = box.left + 46, right = box.right - 18, step = (right - left + 1.2f) / 16;
-    for (int i = 0; i < 16; ++i) {
-        D2D1_RECT_F part = D2D1::RectF(left + i * step, middle - 2, left + (i + 1) * step - 1.2f, middle + 2);
-        Round(context, part, .6f, White(.2f));
-        float full = std::clamp(value * 16 / 100.f - i, 0.f, 1.f);
-        if (full > 0) Round(context, D2D1::RectF(part.left, part.top, part.left + (part.right - part.left) * full, part.bottom), .6f, lit);
+    Round(context, track, radius, White(.16f));
+    Com<ID2D1RoundedRectangleGeometry> outline;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(track, radius, radius), outline.Put());
+    float fill = width * std::clamp(levelShown, 0.f, 100.f) / 100.f;
+    // A little of it still reads as a round end.
+    D2D1_RECT_F filled = D2D1::RectF(track.left, track.top, track.left + (fill > 0 ? std::max(fill, height) : 0), track.bottom);
+    auto inside = [&](ID2D1Geometry* clip, const std::function<void()>& body) {
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip), nullptr);
+        body();
+        context->PopLayer();
+    };
+    Com<ID2D1RoundedRectangleGeometry> level;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, radius, radius), level.Put());
+    if (charge) {
+        // Blue, with the light of the charging animation running along it.
+        if (fill > 0) {
+            float run = float(std::fmod(GetTickCount64() / 1600.0, 1.0));
+            float blend = (std::sin(run * 6.2831853f) + 1) / 2;
+            auto mix = [blend](UINT a, UINT b) {
+                D2D1_COLOR_F x = Rgb(a), y = Rgb(b);
+                return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
+            };
+            D2D1_GRADIENT_STOP stops[] = {{0.f, mix(0x1D4EF6, 0x1B8CF1)}, {.5f, mix(0x1BA8F1, 0x2A5CF6)}, {1.f, mix(0x2A5CF6, 0x36C6F4)}};
+            Com<ID2D1GradientStopCollection> collection;
+            Com<ID2D1LinearGradientBrush> blue;
+            context->CreateGradientStopCollection(stops, 3, collection.Put());
+            if (collection)
+                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(filled.left, 0), D2D1::Point2F(filled.right, 0)),
+                                                   collection.Get(), blue.Put());
+            if (blue) inside(outline.Get(), [&] { context->FillRoundedRectangle(D2D1::RoundedRect(filled, radius, radius), blue.Get()); });
+        }
+        std::wstring label = content.value >= 0 ? std::to_wstring(content.value) + L"%" : L"–";
+        float centre = (box.left + box.right) / 2;
+        glyphs::Draw(context, "bolt", White(), D2D1::Point2F(centre - 25, middle), 15);
+        draw::Label(context, label, 15, DWRITE_FONT_WEIGHT_BOLD, Align::Center, D2D1::RectF(centre - 22, track.top, centre + 34, track.bottom), White(), false);
+        return;
     }
+    if (fill > 0) inside(outline.Get(), [&] { Round(context, filled, radius, White(.96f)); });
+    const char* glyph = content.light ? "brightness" : content.muted || content.value == 0 ? "mute" : content.value <= 33 ? "volume-low" : "volume";
+    D2D1_POINT_2F mark = D2D1::Point2F(track.left + height / 2 + 2, middle);
+    std::wstring number = style::ValueNumbers() ? std::to_wstring(content.muted ? 0 : std::max(0, content.value)) : std::wstring();
+    D2D1_RECT_F place = D2D1::RectF(track.right - 44, track.top, track.right - 12, track.bottom);
+    // Light on the dark track, dark where the white fill covers it.
+    auto words = [&](D2D1_COLOR_F ink) {
+        glyphs::Draw(context, glyph, ink, mark, height * .5f + 1);
+        if (!number.empty()) draw::Label(context, number, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, place, ink, false);
+    };
+    words(White());
+    if (fill > 0) inside(level.Get(), [&] { words(Rgb(0x232A35)); });
 }
 
 void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {

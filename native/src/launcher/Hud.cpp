@@ -53,7 +53,7 @@ void Hud::Reported(int value) {
     reportedAt = GetTickCount64();
     // Only a change a key asked for: Windows has just brought up its bar, or ours is still up showing brightness (a held
     // key does not bring Windows' bar up again). The adaptive brightness changes the level without either.
-    bool showing = surface.Visible() && !showingVolume, wanted = asked && reportedAt - asked < 1200;
+    bool showing = (surface.Visible() && !showingVolume) || (islandLightAt && reportedAt - islandLightAt < 1600), wanted = asked && reportedAt - asked < 1200;
     if ((showing || wanted) && !(busy && busy())) {
         brightnessAsked = false;
         Show(true, value, false);
@@ -161,6 +161,10 @@ void Hud::Render(bool brightness, int value, bool muted) {
 }
 
 void Hud::Show(bool brightness, int value, bool muted) {
+    if (brightness && islandLight && islandLight(value)) {
+        islandLightAt = GetTickCount64();
+        return;
+    }
     bool visible = surface.Visible();
     // Settings and the screen behind are read when the bar comes up, not for each step of a held key: both hold up the
     // thread that also serves the keyboard hook.
