@@ -168,6 +168,13 @@ void RunTopProbe(TopBar& top) {
         top.openCalendar();
         Pump(600);
     }
+    if (top.openNotices) {
+        top.openNotices();
+        Pump(1500);
+        SaveScreen(folder + L"/native-panel-top-notices.png");
+        top.openNotices();
+        Pump(600);
+    }
     Log("panel-probe", "top bar done");
 }
 

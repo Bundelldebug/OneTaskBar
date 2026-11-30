@@ -81,7 +81,8 @@ void LauncherPanel::Place() {
     if (mirrored) at.y = sh - at.y - height;
     if (style::DockVertical() && Mirrors() && !topSide)
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
-    if (topSide) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
+    // (3: under the top bar, at a place of its own.)
+    if (topSide == 1 || topSide == 2) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
     originY = 0;
@@ -181,7 +182,9 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
 
 void LauncherPanel::BeginUnfold() {
     bud = Bud{};
-    if (!budPlan || !budPlan(this, bud)) bud = Bud{};
+    // Under the top bar the drop comes out of the bar where it was pressed; the dock below gives nothing up.
+    if (topSide) bud.source = TopPart();
+    else if (!budPlan || !budPlan(this, bud)) bud = Bud{};
     if (!IsRectEmpty(&morphFrom)) {
         // The dock part stays as it was given up; only the outline starts from the replaced panel.
         bud.source = morphFrom;
@@ -216,7 +219,7 @@ void LauncherPanel::BeginUnfold() {
     ringStart = inside(width / 2, height - 11);
     if (bud.sheet) {
         if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
-    } else if (bud.take) {
+    } else if (!IsRectEmpty(&bud.source)) {
         ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
     }
     if (RingFromTop() && !bud.sheet) ringStart = inside(width / 2, 0);
@@ -228,8 +231,19 @@ void LauncherPanel::BeginUnfold() {
     unfold->waitAt = ringStart;
     unfold->ringTaken = false;
     unfold->ringAmount = 1;
-    unfold->Begin(panelScreen, radius, bud.take || bud.sheet ? &bud : nullptr, legibility);
+    unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
     ShowUnfoldFrame();
+}
+
+RECT LauncherPanel::TopPart() const {
+    float s = surface.Scale();
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    // The pointer, while it is on the bar over this panel; else (a key, a probe) the middle of the panel's side of it.
+    bool onBar = pointer.y < panelScreen.top && pointer.x >= panelScreen.left - LONG(60 * s) && pointer.x <= panelScreen.right + LONG(60 * s);
+    LONG x = onBar ? pointer.x : (panelScreen.left + panelScreen.right) / 2;
+    LONG y = panelScreen.top - LONG(17 * s);
+    return RECT{x - LONG(20 * s), y - LONG(9 * s), x + LONG(20 * s), y + LONG(9 * s)};
 }
 
 void LauncherPanel::ShowUnfoldFrame() {
@@ -363,8 +377,7 @@ void LauncherPanel::Open() {
     keepOnce = false;
     topSide = topNext;
     topNext = 0;
-    // Under the top bar there is no dock part to unfold from.
-    bool unfolds = style::Fluid() && style::Animations() && !topSide;
+    bool unfolds = style::Fluid() && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -447,11 +460,12 @@ void LauncherPanel::Close() {
         // Closing goes back into the dock, whatever the panel opened out of.
         if (bud.sheet) {
             Bud part{};
-            if (budPlan && budPlan(this, part)) bud.source = part.source;
+            if (topSide) bud.source = TopPart();
+            else if (budPlan && budPlan(this, part)) bud.source = part.source;
             bud.sheet = false;
-            unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+            unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
         } else if (bloom < 0) {
-            unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+            unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
         }
         bloom = foldFrom;
         surface.SetPlateOpacity(0);

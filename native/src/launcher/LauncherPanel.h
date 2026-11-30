@@ -224,6 +224,7 @@ private:
     double folding = 0, foldFrom = 0, foldSpan = 0;  // the way back: elapsed, where it began, how long it takes
     std::function<bool(POINT)> ownedArea;
     int topNext = 0, topSide = 0;
+    RECT TopPart() const;  // the place on the top bar a panel under it comes out of
 };
 
 }  // namespace otb

@@ -1475,7 +1475,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
                 if (top) RunTopProbe(*top);
-                RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
+                // ONETASKBAR_PROBE_TOP: the top bar alone.
+                if (!GetEnvironmentVariableW(L"ONETASKBAR_PROBE_TOP", nullptr, 0)) RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
                 if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MEASURE", nullptr, 0)) {
                     nowBar->Fold();
                     Log("panel-probe", "runtime-ready: panels closed, sample media in resting capsule");

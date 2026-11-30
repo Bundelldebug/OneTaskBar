@@ -496,6 +496,7 @@ void TopBar::Press(int id) {
         GetWindowRect(right->Handle(), &box);
         for (const Part& part : parts)
             if (part.id == kChip) drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
+        drop->FromTop(3);
         drop->Play(media);
         break;
     }
