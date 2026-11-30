@@ -449,3 +449,13 @@ Owner request: an eight-point Fluid guide (the ring creates the elements; panels
 - Desktop menu entry and administrator window support ported (`shell/DesktopMenuEntry`, `shell/AdminSupport`, `shell/OutsideRun`). Both run only when the owner turns the switch in settings; this reverses the earlier "an agent cannot do this" note, as the owner asked for the features. **Neither was turned on**: no registry write, no UAC prompt, no helper run. Unverified: the whole elevated path (consent, helper start, Alt+Tab over an elevated game, restore/minimise) and the written menu entry. The helper is a copy in `Program Files\OneTaskBar Helper`, so it keeps its old version until the switch is turned off and on. The two new status lines are Korean only.
 - The native version is its own now (`native/CMakeLists.txt`, `res/app.rc`): 10.0.2 A1A1. The C# `AssemblyInfo.cs` and the package manifest are unchanged.
 - Idle CPU/memory regression since the Fluid work is still open; no new measurement.
+
+## Idle CPU and memory since Fluid (Claude Code, 2026-11-30)
+
+Owner request: investigate the idle CPU/memory increase noted after the Fluid work. `native/` only; not pushed or published.
+- CPU: the earlier 2.3-3.7 % of one core was not reproduced. Build 786104EA measured 0.31-0.82 % fresh or settled (pre-Fluid builds: 0.44-0.49 %). Cause of the earlier readings unknown; no CPU change made.
+- Memory: fresh start matches pre-Fluid (private about 142 MB). Eight rounds of Start / all apps / search / quick settings + sound page / notification centre on a data copy rise once and then level off (Fluid 265-290 MB, UI 9.5 about 215 MB); handles and GDI stay flat, so no leak. The extra was mostly GPU driver and compositor working buffers.
+- Fix (`f81f92d`): 4 s after the last window goes away, `Graphics::RestSoon` trims the composition device, clears the D3D context and calls `IDXGIDevice3::Trim`. This releases driver buffers; no working-set trimming. Probe after the rounds: 275 to 212 MB, 267 to 210 MB; Start and quick settings drew normally afterwards (screenshots).
+- Installed `97577229FD774E25308148A9930A123B6856288DF9816FD17E08006BFD2CB4F4` from `f81f92d`. After the owner's own use (media, fullscreen media, panels): 60 s at 0.60 % of one core, working set 257 MB, private 231 MB (previous build after use: 283 / 247). A sample taken during active use with media read 20.9 % / private 441 MB; it is not an idle figure and was not broken down.
+- Panel open times logged after the change (10 opens, median 32 ms) were no slower than before (median 47 ms).
+- Not done: idle with media playing and the Now Bar wave has not been measured separately.
