@@ -124,6 +124,11 @@ struct ITimelineProperties : IInspectable {
 struct IReferenceBoolean : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_Value(boolean*) = 0;
 };
+// IReference<MediaPlaybackAutoRepeatMode>: the same layout, an INT32 value. It must stay in this named namespace as
+// every WinRT interface here: declared locally, GCC takes it for a class it knows all of and calls into nowhere.
+struct IReferenceMode : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_Value(INT32*) = 0;
+};
 struct IStreamReference : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE OpenReadAsync(IAsyncOperation** operation) = 0;
 };
@@ -268,10 +273,6 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
             if (SUCCEEDED(playback->get_IsShuffleActive(shuffle.Put())) && shuffle &&
                 SUCCEEDED(reinterpret_cast<IReferenceBoolean*>(shuffle.Get())->get_Value(&on)))
                 next.shuffling = on;
-            // IReference<MediaPlaybackAutoRepeatMode>: the same layout, an INT32 value.
-            struct IReferenceMode : IInspectable {
-                virtual HRESULT STDMETHODCALLTYPE get_Value(INT32*) = 0;
-            };
             Com<IInspectable> mode;
             INT32 repeat = 0;
             if (SUCCEEDED(playback->get_AutoRepeatMode(mode.Put())) && mode &&

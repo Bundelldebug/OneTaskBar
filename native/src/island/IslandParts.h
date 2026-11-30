@@ -9,14 +9,16 @@
 namespace otb::island {
 
 // DIPs. The host is as large as the biggest card; only the shapes take the pointer.
-constexpr float kHostWidth = 380, kHostHeight = 186, kTopInset = 1, kHeight = 24;
+constexpr float kHostWidth = 380, kHostHeight = 200, kTopInset = 1, kHeight = 24;
+// The opened cards are drawn on a design two thirds their size and shown this much larger.
+constexpr float kCardDesign = 1.5f;
 constexpr float kIdleWidth = 46, kCompactWidth = 108, kSatelliteGap = 6;
 constexpr float kLevelWidth = 184, kLevelHeight = 38;
-constexpr float kCardWidth = 240, kMediaCardHeight = 128, kActivityCardHeight = 64, kCardRadius = 26;
+constexpr float kCardWidth = 360, kMediaCardHeight = 192, kActivityCardHeight = 96, kCardRadius = 38;
 constexpr float kNoticeWidth = 360, kNoticeHeight = 156;
 // The squircle island's cards, from the phone videos.
-constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 50, kSquircleCardTop = 12;
-constexpr float kSquircleActivityWidth = 260, kSquircleActivityHeight = 72;
+constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 46, kSquircleCardTop = 12;
+constexpr float kSquircleActivityWidth = 330, kSquircleActivityHeight = 88;
 // The safe area above maximized windows (the top bar's height).
 constexpr float kBandHeight = 26;
 

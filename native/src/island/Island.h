@@ -8,6 +8,7 @@
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
+#include "ui/Marquee.h"
 #include "ui/Spring.h"
 
 namespace otb {
@@ -114,6 +115,13 @@ private:
     void SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     bool squircled = false;
+    // Titles wider than their place run back and forth; `scrolls` keeps the picture being redrawn while one does.
+    Marquee pillTitle, lineTitle, cardTitle, cardArtist;
+    bool scrolls = false;
+    void Scroll(ID2D1DeviceContext* context, Marquee& marquee, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box,
+                D2D1_COLOR_F color, bool centred);
+    // After drawing a card on its design: the places pressed are scaled with it.
+    void Enlarge(size_t first, D2D1_POINT_2F from, float scale);
     Content before;           // what the shape is changing from
     int swapDirection = 0;    // a squircle pill changing activity: where the new one comes from
     bool pressed = false;

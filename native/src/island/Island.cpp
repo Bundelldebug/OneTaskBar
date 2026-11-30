@@ -22,7 +22,7 @@ namespace otb {
 using namespace island;
 
 namespace {
-constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3;
+constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3, kScroll = 9;
 constexpr UINT kCollapseMessage = WM_APP + 51;
 constexpr UINT kBandMessage = WM_APP + 152;
 Island* hooked = nullptr;
@@ -308,7 +308,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         result = TRUE;
         return true;
     case WM_TIMER:
-        if (w == kBars || w == kClock) {
+        if (w == kBars || w == kClock || w == kScroll) {
             if (w == kClock) activities = activity::List();
             // Nothing to draw while a fullscreen window has the island hidden.
             if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
@@ -527,6 +527,7 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
     if (!same) {
         before = content;
         swapDirection = 0;
+        for (Marquee* marquee : {&pillTitle, &lineTitle, &cardTitle, &cardArtist}) marquee->Rest();
         if (squircled && before.kind == Kind::Compact && next.kind == Kind::Compact) swapDirection = next.source > before.source ? 1 : -1;
     }
     content = next;
@@ -587,9 +588,32 @@ ID2D1Bitmap* Island::Cover(ID2D1DeviceContext* context) {
     return cover.Get();
 }
 
+void Island::Scroll(ID2D1DeviceContext* context, Marquee& marquee, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box,
+                    D2D1_COLOR_F color, bool centred) {
+    marquee.Draw(context, text, size, weight, box, color, centred);
+    scrolls = scrolls || marquee.Moving();
+}
+
+void Island::Enlarge(size_t first, D2D1_POINT_2F from, float scale) {
+    for (size_t i = first; i < spots.size(); ++i) {
+        D2D1_RECT_F& r = spots[i].rect;
+        r = D2D1::RectF(from.x + (r.left - from.x) * scale, from.y + (r.top - from.y) * scale, from.x + (r.right - from.x) * scale,
+                        from.y + (r.bottom - from.y) * scale);
+    }
+}
+
 void Island::Render() {
     surface.SetBackdropHidden(true);
     spots.clear();
+    scrolls = false;
+    // A title found running is drawn again thirty times a second until it has stopped.
+    struct Pace {
+        Island& island;
+        ~Pace() {
+            if (island.scrolls) SetTimer(island.surface.Handle(), kScroll, 33, nullptr);
+            else KillTimer(island.surface.Handle(), kScroll);
+        }
+    } pace{*this};
     if (squircled) {
         surface.Draw([&](ID2D1DeviceContext* context) { RenderSquircle(context); });
         return;

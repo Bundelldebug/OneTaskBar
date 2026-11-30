@@ -34,11 +34,37 @@ D2D1_COLOR_F Blend(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float k) {
     return D2D1::ColorF(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a + (b.a - a.a) * k);
 }
 
+// The phone's outlines are soft: a corner that reaches half the height is a plain round end, as the Dynamic Island's
+// pill, and larger shapes turn on a gentle superellipse.
+constexpr double kSoft = 2.6, kTile = 3.2;
+
+Com<ID2D1Geometry> Outline(const D2D1_RECT_F& box, float radius) {
+    float half = std::min(box.right - box.left, box.bottom - box.top) / 2;
+    Com<ID2D1Geometry> shape;
+    if (radius >= half - .5f) {
+        Com<ID2D1RoundedRectangleGeometry> round;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, half, half), round.Put());
+        if (round) round->QueryInterface(__uuidof(ID2D1Geometry), reinterpret_cast<void**>(shape.Put()));
+    } else {
+        auto path = Squircle(box, radius, kSoft);
+        if (path) path->QueryInterface(__uuidof(ID2D1Geometry), reinterpret_cast<void**>(shape.Put()));
+    }
+    return shape;
+}
+
 void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
     if (box.right - box.left < 1 || box.bottom - box.top < 1) return;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(color, brush.Put());
-    auto shape = Squircle(box, std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2));
+    auto shape = Outline(box, radius);
+    if (brush && shape) context->FillGeometry(shape.Get(), brush.Get());
+}
+
+// The tile of a cover or an activity: a squircle even when it is as tall as the pill.
+void Tile(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    auto shape = Squircle(box, radius, kTile);
     if (brush && shape) context->FillGeometry(shape.Get(), brush.Get());
 }
 
@@ -50,10 +76,10 @@ void Disc(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float radius, D2D1_
 
 // The cover filling `box`, as a squircle.
 void Art(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT_F& box, float radius, float opacity = 1) {
-    auto shape = Squircle(box, radius);
+    auto shape = Squircle(box, radius, kTile);
     if (!shape) return;
     if (!bitmap) {
-        Fill(context, box, radius, Rgb(0x3A3F4A, opacity));
+        Tile(context, box, radius, Rgb(0x3A3F4A, opacity));
         return;
     }
     auto size = bitmap->GetSize();
@@ -80,12 +106,12 @@ UINT TileColour(activity::Kind kind) { return activity::Colour(kind); }
 }  // namespace
 
 D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
-    float width = kHeight, height = kHeight, top = kTopInset;
+    float width = kIdleWidth, height = kHeight, top = kTopInset;
     switch (of.kind) {
     case Kind::Idle:
         break;
     case Kind::Compact:
-        width = of.source == Source::Media ? 112.f : 84.f;
+        width = kCompactWidth;
         break;
     case Kind::Volume:
     case Kind::Charge:
@@ -164,7 +190,7 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
     // The pill's old or new content, laid out in `box`.
     auto draw = [&](const Content& what, const D2D1_RECT_F& box, float opacity, const D2D1_RECT_F& within, float corner) {
         if (opacity <= 0 || what.kind == Kind::Idle) return;
-        auto clip = Squircle(within, std::min(corner, (within.bottom - within.top) / 2));
+        auto clip = Outline(within, std::min(corner, (within.bottom - within.top) / 2));
         if (!clip) return;
         content = what;
         Soft(context, (1 - opacity) * 6, opacity, clip.Get(), [&] {
@@ -258,22 +284,22 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
             draw::Label(context, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, area, White(), false);
             return;
         }
-        D2D1_GRADIENT_STOP stops[] = {{0.f, White()}, {.62f, White()}, {1.f, White(0)}};
+        // A title too long for the pill runs, fading at the right edge.
+        D2D1_GRADIENT_STOP stops[] = {{0.f, White()}, {.78f, White()}, {1.f, White(0)}};
         Com<ID2D1GradientStopCollection> collection;
         Com<ID2D1LinearGradientBrush> fade;
         context->CreateGradientStopCollection(stops, 3, collection.Put());
         if (collection)
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(left, 0), D2D1::Point2F(right, 0)), collection.Get(), fade.Put());
         context->PushLayer(D2D1::LayerParameters1(area, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1, fade.Get()), nullptr);
-        draw::Label(context, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, box.top, left + wide + 4, box.bottom), White(),
-                    false);
+        Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, area, White(), false);
         context->PopLayer();
         return;
     }
     const activity::Item* item = Activity(content.source);
     if (!item) return;
     D2D1_RECT_F tile = D2D1::RectF(box.left + 2, middle - (high - 4) / 2, box.left + high - 2, middle + (high - 4) / 2);
-    Fill(context, tile, (high - 4) / 2, Rgb(TileColour(item->kind)));
+    Tile(context, tile, (high - 4) / 2, Rgb(TileColour(item->kind)));
     glyphs::Draw(context, activity::Glyph(item->kind), White(), D2D1::Point2F((tile.left + tile.right) / 2, middle), 12);
     draw::Label(context, activity::Text(*item), 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(tile.right + 2, box.top, box.right - 9, box.bottom),
                 item->running ? White() : White(.6f), false);
@@ -304,7 +330,7 @@ void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     glyphs::Draw(context, "audio-output", White(), D2D1::Point2F(x + 321, y + 22), 18);
     spots.push_back(Spot{D2D1::RectF(x + 303, y + 6, x + 341, y + 40), kOutput});
     std::wstring line = L"♪  " + media.title + (media.artist.empty() ? L"" : L"  •  " + media.artist);
-    draw::Label(context, line, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x + 24, y + 36, box.right - 24, y + 54), White(), false);
+    Scroll(context, lineTitle, line, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(x + 24, y + 36, box.right - 24, y + 54), White(), true);
     spots.push_back(Spot{D2D1::RectF(x, y, box.right - 60, y + 54), kHead});
 
     // The progress with its waves and the ringed knob.

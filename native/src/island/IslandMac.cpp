@@ -133,11 +133,16 @@ void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     }
 }
 
-void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    float x = box.left, y = box.top;
+void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
+    float x = shape.left, y = shape.top, scale = (shape.right - shape.left) / (kCardWidth / kCardDesign);
+    D2D1_RECT_F box = D2D1::RectF(x, y, x + (shape.right - shape.left) / scale, y + (shape.bottom - shape.top) / scale);
+    D2D1_MATRIX_3X2_F kept;
+    context->GetTransform(&kept);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(x, y)) * kept);
+    size_t first = spots.size();
     Art(context, Cover(context), D2D1::RectF(x + 13, y + 22, x + 55, y + 50), 5);
-    draw::Label(context, media.title, 12, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, D2D1::RectF(x + 63, y + 22, x + 196, y + 38), White(), false);
-    draw::Label(context, media.artist, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x + 63, y + 38, x + 196, y + 54), White(.55f), false);
+    Scroll(context, cardTitle, media.title, 12, DWRITE_FONT_WEIGHT_BOLD, D2D1::RectF(x + 63, y + 22, x + 196, y + 38), White(), false);
+    Scroll(context, cardArtist, media.artist, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(x + 63, y + 38, x + 196, y + 54), White(.55f), false);
     DrawBars(context, D2D1::Point2F(x + 215, y + 34), 14, White(.85f));
     spots.push_back(Spot{D2D1::RectF(x, y, box.right, y + 60), kHead});
     // Elapsed, the thick bar, what is left.
@@ -205,11 +210,19 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) 
     spots.push_back(Spot{D2D1::RectF(x + 38, row - 18, x + 78, row + 18), kBack});
     spots.push_back(Spot{D2D1::RectF(x + 100, row - 18, x + 140, row + 18), kPlay});
     spots.push_back(Spot{D2D1::RectF(x + 162, row - 18, x + 202, row + 18), kForward});
+    context->SetTransform(kept);
+    Enlarge(first, D2D1::Point2F(x, y), scale);
 }
 
-void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
     const activity::Item* item = Activity(content.source);
     if (!item) return;
+    float scale = (shape.bottom - shape.top) / (kActivityCardHeight / kCardDesign);
+    D2D1_RECT_F box = D2D1::RectF(shape.left, shape.top, shape.left + (shape.right - shape.left) / scale, shape.top + (shape.bottom - shape.top) / scale);
+    D2D1_MATRIX_3X2_F kept;
+    context->GetTransform(&kept);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(shape.left, shape.top)) * kept);
+    size_t first = spots.size();
     float middle = (box.top + box.bottom) / 2, x = box.left + 14;
     auto key = [&](int id, const wchar_t* sign, D2D1_COLOR_F face, D2D1_COLOR_F ink) {
         Disc(context, D2D1::Point2F(x + 18, middle), 18, face);
@@ -227,6 +240,8 @@ void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& bo
     }
     draw::Label(context, activity::Text(*item, content.source == Source::Stopwatch), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
                 D2D1::RectF(x - 2, box.top, box.right - 18, box.bottom), content.source == Source::Recording ? kRed : kOrange, false);
+    context->SetTransform(kept);
+    Enlarge(first, D2D1::Point2F(shape.left, shape.top), scale);
 }
 
 void Island::DrawNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& card) {

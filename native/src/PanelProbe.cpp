@@ -340,12 +340,22 @@ void RunBandTest() {
     DestroyWindow(own);
 }
 
+namespace {
+// With a long sample title (ONETASKBAR_PROBE_LONG) the island stays until the title has run, for a second picture.
+void PumpLongTitle(const wchar_t* name) {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) return;
+    Pump(2200);
+    SaveScreen(DataFolder() + name);
+}
+}  // namespace
+
 void RunIslandTest() {
     Island island;
     Pump(700);
     island.ProbeMedia(MediaCard::Sample());
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-media.png");
+    PumpLongTitle(L"\\native-panel-island-media-run.png");
     island.ShowCharge(77);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-charge.png");
@@ -356,6 +366,7 @@ void RunIslandTest() {
     island.SetExpanded(true);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-card.png");
+    PumpLongTitle(L"\\native-panel-island-card-run.png");
     island.SetExpanded(false);
     Pump(900);
     // Activities of its own only on a test data folder (it closes them again).
