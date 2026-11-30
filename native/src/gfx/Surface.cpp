@@ -278,6 +278,17 @@ void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircl
     if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
 }
 
+void Surface::SetGlassOutline(ID2D1Geometry* outline) {
+    if (!glass || !backdrop || !outline) return;
+    // The next rounded shape is applied again.
+    glassRadius = -1;
+    Com<ID2D1TransformedGeometry> pixels;
+    Graphics::Instance().D2DFactory()->CreateTransformedGeometry(outline, D2D1::Matrix3x2F::Scale(scale, scale), pixels.Put());
+    if (!pixels) return;
+    auto clip = wc::Compositor::Instance().GeometryClip(pixels.As<ID2D1Geometry>().Get());
+    if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
+}
+
 void Surface::SetInputArea(const D2D1_RECT_F& area) {
     RECT next{LONG(area.left * scale), LONG(area.top * scale), LONG(area.right * scale + 1), LONG(area.bottom * scale + 1)};
     if (EqualRect(&next, &input)) return;

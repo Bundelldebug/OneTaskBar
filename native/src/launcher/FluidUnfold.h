@@ -9,6 +9,7 @@ namespace otb {
 struct Bud {
     RECT source{};          // the part in screen pixels
     bool carried = false;   // the part is already taken (a page replacing quick settings)
+    bool sheet = false;     // `source` is the panel being replaced: its sheet changes shape into the new one
     std::function<void(float)> take;  // 0..1: how far the dock has given the part up
     std::function<void()> release;    // the dock goes back to its own shape
 };
@@ -50,7 +51,7 @@ private:
     D2D1_RECT_F panel{}, source{}, drawnShape{};
     float drawnCorner = 0;
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
-    bool fromPart = false;
+    bool fromPart = false, fromSheet = false;
     int legibility = 0;
 };
 

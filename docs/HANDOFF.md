@@ -420,3 +420,11 @@ Owner request: refine the native Fluid UI from https://www.red-dot.org/project/f
 - Fluid film read through (86 s): the day field is warmer and stronger and its cards nearly solid white. The tilted ring/notch shapes of the film are not ported.
 - Stalls: quick settings asked the power service (RPC) on every frame for the efficiency tile, which hung `--panel-probe` past 100 s (the owner saw it freeze). The answer is now cached and read on a worker; the probe finished in 79 s with no stall over 200 ms. `[stall]` lines in native.log now record anything holding the UI thread 200 ms or more. The power page still reads modes and plans on the UI thread once a second while shown.
 - Not checked by eye: battery key press, Start home key, header keys. Idle CPU/memory regression since Fluid is still open.
+
+## Blank panels, volume bar, membrane transitions (Claude Code, 2026-11-30)
+
+Owner request: fix Start / search / all apps turning into bare glass and the slow volume and brightness bar; port the film's carved groove, ring and motions ("effectively a rebuild", keep functions, continuity and unity). `native/` only; not pushed or published.
+- Blank panels: reproduced with the stress probe (8 of 9 shots blank), fixed, 9 of 9 drawn (b649db1).
+- Volume bar: each step took 39 ms on the UI thread, now 2.3 ms (`--hud-test`); brightness follows the Windows power notification (11edd78). Real keys were not pressed.
+- Membrane: `fluid_look::Membrane` (rounded sheet, flared foot, groove) drives the panel arrival and departure, and a page replacing quick settings changes the old sheet into its own. Checked on a screen recording (`ONETASKBAR_PROBE_FILM=1` with `Test-Panels.ps1`) for Start, quick settings and the power page. Not seen: dark mode, side or top dock, real clicks.
+- Not ported from the film: the side wave wiping in from the left, the upright capsule that widens into a typing pill, the blurred photo fields. Popups (volume bar, menus, notices) keep their bead and ghost motions, without the groove.

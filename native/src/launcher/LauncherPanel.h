@@ -159,6 +159,7 @@ private:
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     Style style;
+    RECT morphFrom{};  // while opening in another panel's place: its outline
     std::vector<SpotRect> spots;
     std::map<int, ButtonPress> presses;
     int hover = kNone, down = kNone;

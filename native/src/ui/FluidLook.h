@@ -39,6 +39,16 @@ void Morph(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float ring, const 
            bool hide, float opacity = 1);
 // Clears the content drawn so far inside `area`, back to the plate beneath it.
 void Hollow(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float radius);
+// The film's membrane: a sheet with rounded shoulders that can flare into the edge it rises from, and carry a groove in
+// its top edge. A short narrow one with a wide flare is the bell the ring first rises in.
+struct Sheet {
+    D2D1_RECT_F box{};
+    float top = 0;     // the shoulders' radius
+    float base = 0;    // above 0 the foot flares outwards by this; below 0 it is a rounded corner of this radius
+    float groove = 0;  // how deep the groove in the top edge is
+    float grooveAt = 0, grooveWidth = 96;
+};
+Com<ID2D1PathGeometry> Membrane(ID2D1DeviceContext* context, const Sheet& sheet);
 // An empty glass outline waiting to be filled.
 void Ghost(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);
 // The white face filling `box` from the left as `head` goes 0..1, with the soft light at its front.

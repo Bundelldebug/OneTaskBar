@@ -31,6 +31,8 @@ public:
     void Draw(const DrawFn& draw);
     // Glass windows only: the live blur shows inside this rounded rectangle (DIPs; WPF CornerRadius), or a squircle.
     void SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle = false);
+    // The same for any outline, given in DIPs.
+    void SetGlassOutline(ID2D1Geometry* outline);
     // Glass windows only: a drawn layer between the blur and the content, for the tint and rim, so the content can move
     // (SetContentMotion) while the glass stays.
     void DrawPlate(const DrawFn& draw);

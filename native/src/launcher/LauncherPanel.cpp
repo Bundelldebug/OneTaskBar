@@ -181,6 +181,11 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
 void LauncherPanel::BeginUnfold() {
     bud = Bud{};
     if (!budPlan || !budPlan(this, bud)) bud = Bud{};
+    if (!IsRectEmpty(&morphFrom)) {
+        // The dock part stays as it was given up; only the outline starts from the replaced panel.
+        bud.source = morphFrom;
+        bud.sheet = true;
+    }
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
     FrameClock::Instance().Stop(unfold.get());
     budded = true;
@@ -212,7 +217,7 @@ void LauncherPanel::BeginUnfold() {
         orbAt = D2D1::Point2F((first.left + first.right) / 2, (first.top + first.bottom) / 2);
     }
     unfold->waitAt = orbAt;
-    unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+    unfold->Begin(panelScreen, radius, bud.take || bud.sheet ? &bud : nullptr, legibility);
     ShowUnfoldFrame();
 }
 
@@ -288,7 +293,9 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         old.bud.take = nullptr;
         old.bud.release = nullptr;
         old.keepOnce = true;
+        morphFrom = old.panelScreen;
         Open();
+        morphFrom = RECT{};
         old.HideNow();
         return;
     }
@@ -418,7 +425,15 @@ void LauncherPanel::Close() {
         foldSpan = std::max(.06, FluidUnfold::kCloseSeconds * foldFrom / FluidUnfold::kBack);
         folding = 0;
         FrameClock::Instance().Stop(unfold.get());
-        if (bloom < 0) unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+        // Closing goes back into the dock, whatever the panel opened out of.
+        if (bud.sheet) {
+            Bud part{};
+            if (budPlan && budPlan(this, part)) bud.source = part.source;
+            bud.sheet = false;
+            unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+        } else if (bloom < 0) {
+            unfold->Begin(panelScreen, radius, bud.take ? &bud : nullptr, legibility);
+        }
         bloom = foldFrom;
         surface.SetPlateOpacity(0);
         surface.SetBackdropOpacity(0);

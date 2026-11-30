@@ -490,6 +490,22 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
+    // ONETASKBAR_PROBE_FILM: arrivals, a page change and departures at rest in between, for a screen recording.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
+        Log("panel-probe", "film start");
+        start.Open();
+        Pump(1600);
+        start.Close();
+        Pump(900);
+        quick.Open();
+        Pump(1500);
+        detail.OpenPage(L"power", &quick);
+        Pump(1500);
+        detail.Close();
+        Pump(900);
+        Log("panel-probe", "film done");
+        return;
+    }
     if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STRESS", nullptr, 0)) {
         ProbePanelStress(start, folder + L"\\native-stress-start");
         ProbePanelStress(drawer, folder + L"\\native-stress-apps");
