@@ -276,6 +276,14 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         toneColor = palette.background;
     }
     DrawSurface(context, rect, corner, media, .94f);
+    // Without a cover the card has no surface of its own; its light words need a dark one in the Fluid light mode.
+    if (!media.cover && style::Day()) {
+        D2D1_COLOR_F neutral = ArtworkPalette::Neutral().background;
+        neutral.a = 220 / 255.f;
+        Com<ID2D1SolidColorBrush> tone;
+        context->CreateSolidColorBrush(neutral, tone.Put());
+        if (tone) context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), tone.Get());
+    }
     // The Fluid UI's arrival, on opening and again for each new track: a light runs across the card, the words and the
     // wave come in behind it from the left, and the side keys part from the play key.
     double now = GetTickCount64() / 1000.0;

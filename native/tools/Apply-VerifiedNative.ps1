@@ -12,6 +12,8 @@ New-Item -ItemType Directory -Force $target | Out-Null
 $backup = Join-Path $target 'previous.exe'
 Copy-Item -LiteralPath $installed -Destination $backup -Force
 $expected = (Get-FileHash -LiteralPath $build).Hash
+# Start-Process fails on the installed exe from some agent shells (0xfffffffe); cmd's start does not.
+function Start-Installed { cmd /c start '""' "`"$installed`"" --replace }
 $stopped = $false
 try {
     & $build --stop
@@ -19,7 +21,7 @@ try {
     if (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue) { throw 'Native app did not stop' }
     $stopped = $true
     Copy-Item -LiteralPath $build -Destination $installed -Force
-    Start-Process -FilePath $installed -ArgumentList '--replace' -WindowStyle Hidden | Out-Null
+    Start-Installed
     Start-Sleep -Seconds 3
     $running = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
     $actual = (Get-FileHash -LiteralPath $installed).Hash
@@ -34,7 +36,7 @@ try {
         Wait-Process -Name OneTaskBarNative -Timeout 12 -ErrorAction SilentlyContinue
         if (-not (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue)) {
             Copy-Item -LiteralPath $backup -Destination $installed -Force
-            Start-Process -FilePath $installed -ArgumentList '--replace' -WindowStyle Hidden | Out-Null
+            Start-Installed
         }
     }
     throw

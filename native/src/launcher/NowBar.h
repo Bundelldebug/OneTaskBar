@@ -41,7 +41,7 @@ public:
     // C# MediaCapsulePose: the capsule gives a little as the window from `source` arrives; below 0 it lets go.
     void FlightBump(double progress, POINT source);
     // --panel-probe: plays the sample track, then opens.
-    void ProbeShow(bool open);
+    void ProbeShow(bool open, bool cover = true);
     // Its settings changed.
     void Reload() { Refresh(); }
     // Folds the open player (another surface takes the screen).

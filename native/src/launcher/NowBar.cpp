@@ -63,9 +63,10 @@ NowBar::~NowBar() {
     if (hooked == this) hooked = nullptr;
 }
 
-void NowBar::ProbeShow(bool open) {
+void NowBar::ProbeShow(bool open, bool cover) {
     probe = true;
     media = MediaCard::Sample();
+    if (!cover) media.cover.Reset();
     Refresh();
     if (open) SetExpanded(true);
 }
@@ -332,6 +333,9 @@ void NowBar::Paint() {
     float s = surface->Scale();
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
     std::wstring device = audio ? audio->DeviceName() : L"";
+    // The bar is the cover's dark glass in every colour mode, so its words and marks stay light (never the Fluid light
+    // mode's dark ink).
+    const D2D1_COLOR_F light = D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f);
     surface->Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1RoundedRectangleGeometry> clip;
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, kRadius, kRadius), clip.Put());
@@ -350,17 +354,19 @@ void NowBar::Paint() {
             if (player.Cover()) {
                 draw::Cover(context, player.Cover(), cover, circle ? 14.f : 8.f);
             } else {
-                material::Film(context, cover, 8);
-                glyphs::Draw(context, "volume", material::Text(), D2D1::Point2F(left + 14, cy), 16);
+                Com<ID2D1SolidColorBrush> face;
+                context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .12f), face.Put());
+                if (face) context->FillRoundedRectangle(D2D1::RoundedRect(cover, 8, 8), face.Get());
+                glyphs::Draw(context, "volume", light, D2D1::Point2F(left + 14, cy), 16);
             }
             if (!circle) {
                 std::wstring title = media.title.empty() ? L"미디어" : media.title;
                 if (expanded) capsuleTitle.Rest();
-                else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
+                else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), light, false);
             }
             if (sideCapsule) {
                 Com<ID2D1SolidColorBrush> ink;
-                context->CreateSolidColorBrush(material::Text(), ink.Put());
+                context->CreateSolidColorBrush(light, ink.Put());
                 if (ink) {
                     for (int i = 0; i < 4; ++i) {
                         float high = float(4 + (media.playing ? (std::sin(activityTime * 6 + i * 1.3) + 1) * 7 : 0));

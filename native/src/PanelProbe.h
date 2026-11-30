@@ -28,6 +28,8 @@ bool RunFullscreenTest();
 bool RunDockEdgesTest();
 // A window of our own folds into the sample media capsule and opens out again, twice, with pauses for a recording.
 bool RunFlightTest();
+// The folded Now Bar alone, with and without a cover (native-panel-nowbar-ink-1.png, -2.png).
+void RunNowBarInkTest();
 
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.

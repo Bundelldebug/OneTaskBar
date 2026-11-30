@@ -263,6 +263,23 @@ bool RunFlightTest() {
     return passed;
 }
 
+void RunNowBarInkTest() {
+    style::Reload();
+    for (int round = 1; round <= 2; ++round) {
+        NowBar bar([] { return 700.f; }, [] {
+            HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+            MONITORINFO info{sizeof(info)};
+            GetMonitorInfoW(monitor, &info);
+            UINT x = 96, y = 96;
+            GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
+            return (info.rcMonitor.bottom - info.rcMonitor.top) * 96.f / y - 56;
+        });
+        bar.ProbeShow(false, round == 1);
+        Pump(1400);
+        SaveScreen(DataFolder() + L"\\native-panel-nowbar-ink-" + std::to_wstring(round) + L".png");
+    }
+}
+
 void RunBandTest() {
     WNDCLASSW browser{};
     browser.lpfnWndProc = DefWindowProcW;
