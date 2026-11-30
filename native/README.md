@@ -24,6 +24,11 @@ all visible settings sections and checks actual custom blur on owned windows. `-
 without changing wallpaper. These fixtures do not certify unexercised hardware/system actions. Reports must stay in
 the checkout; prefer a fresh directory under `.qa-data/`. The About index is 12 when no missing-function page exists.
 
+`tools/Test-NativeSession.ps1 -Mode Panels -Report ...` runs the full shell on a data copy, then verifies that the
+installed app and guard restart with the original hash. `-Mode Recovery` checks real taskbar restoration through an
+isolated guard control window (no global keys). `Test-NativeProbe.ps1 -Mode services` uses a silent WAV and a fixed
+public geocoder query; `-Mode notice` waits for the full arrival before saving its two notification fixtures.
+
 ## Run
 
 | Arguments | What it does |

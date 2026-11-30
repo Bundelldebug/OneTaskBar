@@ -1,0 +1,137 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Panels','Recovery')][Parameter(Mandatory)][string]$Mode,
+    [Parameter(Mandatory)][string]$Report,
+    [string]$Executable = 'native/out/beta/OneTaskBarNative.exe',
+    [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
+    [ValidateSet('Full','Stress','Folders')][string]$Scenario = 'Full'
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$build = (Resolve-Path -LiteralPath $Executable).Path
+$installed = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\App\Native\OneTaskBarNative.exe'
+$target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Report)
+if (-not $target.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Reports must stay inside this checkout' }
+if (Test-Path (Join-Path $target 'summary.json')) { throw 'Use a fresh report directory' }
+$ownerHash = (Get-FileHash -LiteralPath $installed).Hash
+$owner = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+if ($owner.Count -ne 2) { throw 'Expected the installed app and guard before starting' }
+if (Get-Process -Name OneTaskBar -ErrorAction SilentlyContinue) { throw 'The C# app is running' }
+$data = Join-Path $target 'data'
+New-Item -ItemType Directory -Force $data | Out-Null
+$source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\Data'
+Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
+$settingsPath = Join-Path $data 'settings.json'
+$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
+$settings.UIVersion = $UIVersion
+$settings.WeatherAutoLocation = $false
+$settings.WeatherPlace = $null
+$settings.EmergencyExit = $false
+$settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class NativeSessionState {
+ [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+ [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action,uint count,out Rect rect,uint flags);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+ [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtr(IntPtr hwnd,int index);
+ [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr hwnd,out uint color,out byte alpha,out uint flags);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint message,IntPtr w,IntPtr l);
+}
+'@
+function Read-DesktopState {
+    $rect = [NativeSessionState+Rect]::new()
+    if (-not [NativeSessionState]::SystemParametersInfo(48,0,[ref]$rect,0)) { throw 'Could not read work area' }
+    $tray = [NativeSessionState]::FindWindow('Shell_TrayWnd',[NullString]::Value)
+    [uint32]$color = 0; [byte]$alpha = 0; [uint32]$flags = 0
+    $layered = [NativeSessionState]::GetLayeredWindowAttributes($tray,[ref]$color,[ref]$alpha,[ref]$flags)
+    [ordered]@{ workArea = @($rect.Left,$rect.Top,$rect.Right,$rect.Bottom); taskbarStyle = [NativeSessionState]::GetWindowLongPtr($tray,-20).ToInt64(); layered = $layered; alpha = [int]$alpha; flags = $flags; color = $color }
+}
+function Close-Fixture($process) {
+    if (-not $process -or $process.HasExited) { return }
+    $control = [NativeSessionState]::FindWindow('OneTaskBar.Native.Control',[NullString]::Value)
+    [uint32]$windowProcess = 0
+    $null = [NativeSessionState]::GetWindowThreadProcessId($control,[ref]$windowProcess)
+    if ($windowProcess -eq $process.Id) { $null = [NativeSessionState]::PostMessage($control,16,[IntPtr]::Zero,[IntPtr]::Zero) }
+    if (-not $process.WaitForExit(8000)) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
+}
+$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE')
+$oldEnvironment = @{}
+foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
+$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; passed = $false; ownerRestored = $false }
+$probe = $null
+try {
+    & $installed --stop
+    foreach ($process in $owner) { $null = $process.WaitForExit(10000) }
+    if (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed }) { throw 'Installed app did not stop' }
+    $result.before = Read-DesktopState
+    $env:ONETASKBAR_DATA_FOLDER = $data
+    $env:ONETASKBAR_REPORT_FOLDER = $target
+    $env:ONETASKBAR_PROBE_STYLE = if ($Scenario -ne 'Folders') { '1' } else { $null }
+    $env:ONETASKBAR_PROBE_STRESS = if ($Scenario -eq 'Stress') { '1' } else { $null }
+    $env:ONETASKBAR_GUARD_PROBE = if ($Mode -eq 'Recovery') { '1' } else { $null }
+    $arguments = if ($Mode -eq 'Recovery') { @('--replace','--unpackaged') } else { @('--panel-probe','--unpackaged') }
+    $probe = Start-Process -FilePath $build -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    if ($Mode -eq 'Panels') {
+        if (-not $probe.WaitForExit(115000)) { throw 'Panel probe exceeded 115 seconds' }
+        $result.exitCode = $probe.ExitCode
+        $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
+        $log = Get-Content (Join-Path $target 'native.log') -Raw
+        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log.Contains('widget edits PASS') } else { $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
+        $result.passed = $probe.ExitCode -eq 0 -and $complete -and $log -notmatch '\[data\] write failed|\[app\] failed:'
+    } else {
+        $fixtureWindow = [IntPtr]::Zero
+        for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            $fixtureWindow = [NativeSessionState]::FindWindowEx([IntPtr](-3),[IntPtr]::Zero,'OneTaskBar.Native.GuardFixture',[NullString]::Value)
+            if ($fixtureWindow -ne [IntPtr]::Zero) { break }
+            if ($probe.HasExited) { throw 'Recovery fixture exited before its guard was ready' }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($fixtureWindow -eq [IntPtr]::Zero) { throw 'No isolated guard control window' }
+        [uint32]$guardProcessId = 0
+        $null = [NativeSessionState]::GetWindowThreadProcessId($fixtureWindow,[ref]$guardProcessId)
+        $guard = Get-Process -Id $guardProcessId
+        if ($guard.Path -ne $build) { throw 'Guard path mismatch' }
+        $guardInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$guardProcessId"
+        if ($guardInfo.ParentProcessId -ne $probe.Id -or $guardInfo.CommandLine -notmatch "--guard $($probe.Id)(?:\s|$)") { throw 'Guard does not belong to the fixture' }
+        Start-Sleep -Seconds 2
+        $result.during = Read-DesktopState
+        $result.takeoverActive = $result.during.layered -and $result.during.alpha -eq 0 -and ($result.during.taskbarStyle -band 32) -ne 0
+        $null = [NativeSessionState]::PostMessage($fixtureWindow,0x8001,[IntPtr]::Zero,[IntPtr]::Zero)
+        Start-Sleep -Milliseconds 350
+        $result.disabledIgnored = -not $probe.HasExited
+        $settings.EmergencyExit = $true
+        $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
+        $null = [NativeSessionState]::PostMessage($fixtureWindow,0x8001,[IntPtr]::Zero,[IntPtr]::Zero)
+        $result.mainEnded = $probe.WaitForExit(6000)
+        $result.guardEnded = $guard.WaitForExit(6000)
+        $result.after = Read-DesktopState
+        $result.exactDesktopRestore = ($result.before | ConvertTo-Json -Compress) -eq ($result.after | ConvertTo-Json -Compress)
+        $result.passed = $result.takeoverActive -and $result.disabledIgnored -and $result.mainEnded -and $result.guardEnded -and $result.exactDesktopRestore
+        $result.scope = 'Own guard window triggers the same emergency queue path; physical shortcut was not pressed'
+    }
+} catch {
+    $result.error = $_.Exception.Message
+} finally {
+    Close-Fixture $probe
+    if ($Mode -eq 'Recovery' -and $probe) {
+        $guards = @(Get-CimInstance Win32_Process -Filter "Name='OneTaskBarNative.exe'" | Where-Object { $_.ExecutablePath -eq $build -and $_.CommandLine -match "--guard $($probe.Id)(?:\s|$)" })
+        foreach ($entry in $guards) { Wait-Process -Id $entry.ProcessId -Timeout 6 -ErrorAction SilentlyContinue }
+        & $build --restore --unpackaged
+    }
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$oldEnvironment[$name]) }
+    if (-not (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })) {
+        cmd /c start '""' "`"$installed`"" --replace
+    }
+    Start-Sleep -Seconds 3
+    $running = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+    $result.ownerRestored = $running.Count -eq 2 -and (Get-FileHash -LiteralPath $installed).Hash -eq $ownerHash
+    $result.ownerProcesses = @($running.Id)
+    $result.ownerSha256 = $ownerHash
+    $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $target 'summary.json') -Encoding utf8
+    $result | ConvertTo-Json -Depth 6
+}
+if (-not $result.passed -or -not $result.ownerRestored) { throw 'Native session check failed; see summary.json' }

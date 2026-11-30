@@ -235,10 +235,16 @@ bool RunFlightTest() {
     SetForegroundWindow(own);
     Pump(1500);
     int bumps = 0;
+    bool enabled = true;
+    std::unique_ptr<Island> flightIsland;
     MediaFlight::Hooks hooks;
-    hooks.enabled = [] { return true; };
+    hooks.enabled = [&enabled] { return enabled; };
     hooks.media = [own](HWND window) { return window == own; };
-    hooks.target = [&bar](HMONITOR on, RECT& rect, HWND& owner) {
+    hooks.target = [&bar, &flightIsland](HMONITOR on, RECT& rect, HWND& owner) {
+        if (flightIsland) {
+            owner = flightIsland->Handle();
+            return flightIsland->FlightTarget(on, rect);
+        }
         owner = bar.Handle();
         return bar.FlightTarget(on, rect);
     };
@@ -249,6 +255,11 @@ bool RunFlightTest() {
     MediaFlight flight(std::move(hooks));
     bool passed = true;
     for (int round = 0; round < 2; ++round) {
+        if (round == 1) {
+            flightIsland = std::make_unique<Island>();
+            flightIsland->ProbeMedia(MediaCard::Sample());
+            Pump(900);
+        }
         bool watched = flight.Watch(own);
         Pump(600);
         ShowWindow(own, SW_MINIMIZE);
@@ -261,9 +272,18 @@ bool RunFlightTest() {
         Pump(1800);
         bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
-                               " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps));
+                               " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps) +
+                               (flightIsland ? " target island" : " target Now Bar"));
         passed = passed && watched && left && landed && back && done;
     }
+    enabled = false;
+    flight.Refresh();
+    ShowWindow(own, SW_MINIMIZE);
+    Pump(180);
+    bool disabled = !flight.Flying() && !flight.PrepareRestore(own);
+    ShowWindow(own, SW_RESTORE);
+    Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
+    passed = disabled && passed;
     DestroyWindow(own);
     return passed;
 }

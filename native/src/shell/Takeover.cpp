@@ -207,6 +207,18 @@ void WaitOrEmergency(HANDLE watched) {
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
     guardThread = GetCurrentThreadId();
     HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, EmergencyHook, GetModuleHandleW(nullptr), 0);
+    HWND fixture = nullptr;
+    if (GetEnvironmentVariableW(L"ONETASKBAR_GUARD_PROBE", nullptr, 0) &&
+        GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
+        WNDCLASSW type{};
+        type.lpfnWndProc = DefWindowProcW;
+        type.hInstance = GetModuleHandleW(nullptr);
+        type.lpszClassName = L"OneTaskBar.Native.GuardFixture";
+        RegisterClassW(&type);
+        fixture = CreateWindowExW(0, type.lpszClassName, L"isolated guard check", 0, 0, 0, 0, 0,
+                                  HWND_MESSAGE, nullptr, type.hInstance, nullptr);
+        Log("guard-probe", fixture ? "control ready" : "control failed " + std::to_string(GetLastError()));
+    }
     for (bool done = false; !done;) {
         DWORD woke = MsgWaitForMultipleObjectsEx(1, &watched, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (woke != WAIT_OBJECT_0 + 1) break;
@@ -221,6 +233,7 @@ void WaitOrEmergency(HANDLE watched) {
         }
     }
     if (hook) UnhookWindowsHookEx(hook);
+    if (fixture) DestroyWindow(fixture);
 }
 
 }  // namespace
@@ -232,18 +245,22 @@ void takeover::StartGuard() {
     STARTUPINFOW start{sizeof(start)};
     PROCESS_INFORMATION process{};
     if (CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) {
+        Log("guard", "started " + std::to_string(process.dwProcessId));
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
-    }
+    } else
+        Log("guard", "start failed " + std::to_string(GetLastError()));
 }
 
 int takeover::Guard(DWORD process) {
+    Log("guard", "watching " + std::to_string(process));
     HANDLE watched = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, process);
     if (!watched) watched = OpenProcess(SYNCHRONIZE, FALSE, process);
     if (watched) {
         WaitOrEmergency(watched);
         CloseHandle(watched);
-    }
+    } else
+        Log("guard", "cannot watch " + std::to_string(GetLastError()));
     // A clean exit has restored already; a newly started copy has taken over again and keeps it.
     HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\OneTaskBar.Native");
     if (running) {

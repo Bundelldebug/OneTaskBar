@@ -320,11 +320,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return wallpaper::CheckApis() ? 0 : 1;
     if (arguments.find(L"--rows-test") != std::wstring::npos)
         return settings::CheckRows() ? 0 : 1;
+    if (arguments.find(L"--services-test") != std::wstring::npos)
+        return settings::CheckServices() ? 0 : 1;
     if (arguments.find(L"--options-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
         bool passed = settings::ProbeWindow();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--notice-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = RunNoticeTest();
         Icons::Clear();
         Graphics::Instance().Release();
         RoUninitialize();
