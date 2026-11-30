@@ -34,6 +34,13 @@ RECT Expected(const RECT& icon, HWND minimized) {
     RECT work = info.rcWork;
     LONG width = work.right - work.left, height = work.bottom - work.top;
     RECT guess{work.left + width * 22 / 100, work.top + height * 16 / 100, work.right - width * 22 / 100, work.bottom - height * 16 / 100};
+    // One that is only behind others stays where it is.
+    if (minimized && !IsIconic(minimized)) {
+        MONITORINFO there{sizeof(there)};
+        GetMonitorInfoW(MonitorFromWindow(minimized, MONITOR_DEFAULTTONEAREST), &there);
+        RECT box = Frame(minimized), inside{};
+        return IntersectRect(&inside, &box, &there.rcMonitor) ? inside : guess;
+    }
     WINDOWPLACEMENT placement{sizeof(placement)};
     if (!minimized || !GetWindowPlacement(minimized, &placement)) return guess;
     MONITORINFO there{sizeof(there)};

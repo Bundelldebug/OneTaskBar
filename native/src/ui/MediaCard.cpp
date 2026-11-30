@@ -1,4 +1,5 @@
 #include "ui/MediaCard.h"
+#include "dock/Dock.h"
 #include "ui/Style.h"
 #include "ui/Motion.h"
 #include "ui/FluidLook.h"
@@ -159,6 +160,24 @@ std::vector<HWND> WindowsOf(const std::wstring& wanted) {
     return found;
 }
 
+// The dock's arrival (a sheet out of an icon) from the live activity; false when there is none, and then the caller
+// opens the app itself. `window` is null for a launch.
+bool Arrive(const std::wstring& appId, HWND window, std::function<void()> restore) {
+    POINT at{};
+    GetCursorPos(&at);
+    RECT from{};
+    if (!openingApp || !mediaArrivalFrom || !mediaArrivalFrom(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), from)) return false;
+    std::wstring wanted = Lower(appId);
+    Pin pin{appId, appId, appId, L"", L""};
+    if (window && wanted.size() > 4 && wanted.compare(wanted.size() - 4, 4, L".exe") == 0) {
+        for (const auto& open : ListAppWindows(true))
+            if (open.handle == window) pin = Pin{appId, appId, L"", L"", open.executable};
+    }
+    for (const auto& each : LoadDockPins())
+        if (Lower(each.appId) == wanted) pin = each;
+    return openingApp(pin, from, window, std::move(restore));
+}
+
 }  // namespace
 
 bool MediaCard::Plays(HWND window, const std::wstring& appId) {
@@ -172,10 +191,15 @@ void MediaCard::OpenApp(const std::wstring& appId) {
     std::wstring wanted = Lower(appId);
     if (wanted.empty()) return;
     for (HWND window : WindowsOf(wanted)) {
-        ActivateWindow(window);
+        // A window the flight folded opens out of the capsule again. Any other one that is not in front comes out of
+        // the live activity as an app opened from the dock does.
+        if (IsIconic(window) && restoringWindow && restoringWindow(window)) return;
+        bool front = !IsIconic(window) && GetForegroundWindow() == window;
+        if (front || !Arrive(appId, window, [window] { ActivateWindow(window); })) ActivateWindow(window);
         return;
     }
     if (wanted.size() < 4 || wanted.compare(wanted.size() - 4, 4, L".exe") != 0) {
+        Arrive(appId, nullptr, nullptr);
         LaunchApp(appId, L"");
         return;
     }
@@ -184,6 +208,7 @@ void MediaCard::OpenApp(const std::wstring& appId) {
         std::wstring id = lower(app.appId);
         size_t slash = id.find_last_of(L"\\/");
         if ((slash == std::wstring::npos ? id : id.substr(slash + 1)) == wanted) {
+            Arrive(app.appId, nullptr, nullptr);
             LaunchApp(app.appId, L"");
             return;
         }

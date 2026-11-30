@@ -1444,6 +1444,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (alive) flightBar->FlightBump(progress, from);
                         if (progress < 0 || !alive) flightBar = nullptr;
                     };
+                    mediaArrivalFrom = [target = hooks.target](HMONITOR on, RECT& from) {
+                        if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true)) return false;
+                        HWND owner = nullptr;
+                        if (!target(on, from, owner)) {
+                            POINT at{};
+                            GetCursorPos(&at);
+                            from = RECT{at.x - 22, at.y - 22, at.x + 22, at.y + 22};
+                        }
+                        return true;
+                    };
                     flight = std::make_unique<MediaFlight>(std::move(hooks));
                     MediaFlight* flying = flight.get();
                     bar->mediaChanged = [flying] { flying->Refresh(); };
@@ -1509,6 +1519,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             restoringWindow = nullptr;
             flightHolds = nullptr;
             openingApp = nullptr;
+            mediaArrivalFrom = nullptr;
             if (nowBar) {
                 nowBar->mediaChanged = nullptr;
                 nowBar->reserve = nullptr;

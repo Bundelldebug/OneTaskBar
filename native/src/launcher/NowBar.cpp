@@ -196,10 +196,11 @@ NowBar::Line NowBar::DockLine() const {
 }
 
 bool NowBar::FlightTarget(HMONITOR on, RECT& rect) const {
-    if (!shown || expanded || (moving && !receiving)) return false;
+    if (!shown || expanded) return false;
     MONITORINFO info = Screen();
     if (on && MonitorFromRect(&info.rcMonitor, MONITOR_DEFAULTTONEAREST) != on) return false;
-    const Box& box = receiving ? rest : current;
+    // A press on the cover folds the player and opens the app at once: while folding, the place it folds to.
+    const Box box = receiving ? rest : moving ? Fit(false) : current;
     float s = surface->Scale();
     rect.left = info.rcMonitor.left + LONG(box.x * s + .5f);
     rect.top = info.rcMonitor.top + LONG(box.y * s + .5f);

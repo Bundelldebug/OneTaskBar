@@ -279,6 +279,12 @@ bool RunFlightTest() {
         bool left = flight.Flying();
         Pump(1500);
         bool landed = !flight.Flying();
+        // As a press on the cover does it: the open player starts folding and the window is asked back at once.
+        if (!flightIsland) {
+            bar.ProbeShow(true);
+            Pump(900);
+            bar.ProbeShow(false);
+        }
         // The flight restores the window itself once its picture has arrived.
         bool back = flight.PrepareRestore(own) && flight.Flying() && IsIconic(own);
         Pump(1800);
@@ -442,6 +448,14 @@ void RunLaunchTest() {
     Log("launch-test", "maximized restore");
     bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_RESTORE); });
     Pump(1800);
+    // A window only behind another one (a cover pressed for an app that is open): its sheet goes to where it is.
+    HWND front = CreateWindowExW(0, L"Static", L"One TaskBar launch test cover", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 150, 1700, 1100, nullptr,
+                                 nullptr, GetModuleHandleW(nullptr), nullptr);
+    Pump(700);
+    Log("launch-test", "behind");
+    bloom.Open(pin, icon, own, [own] { SetWindowPos(own, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); });
+    Pump(1800);
+    DestroyWindow(front);
     Log("launch-test", "done");
     SHAppBarMessage(ABM_REMOVE, &bar);
     DestroyWindow(listener);

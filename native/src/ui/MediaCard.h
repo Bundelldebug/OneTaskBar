@@ -16,6 +16,10 @@ namespace otb {
 // "title · artist" with the app's logo, the MediaWave timeline with the times, shuffle and previous / play / next.
 // The host owns the window: it registers the keys through `press` / `spot`, forwards pointer messages for seeking and
 // the wave timer, and runs the commands the card returns.
+// Where a playing app's window comes out of when its cover is pressed (the live activity, else the pointer), in screen
+// pixels; false when the media window animation is off.
+inline std::function<bool(HMONITOR on, RECT& from)> mediaArrivalFrom;
+
 class MediaCard {
 public:
     struct Ids {
