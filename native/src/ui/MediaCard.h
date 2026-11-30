@@ -37,8 +37,8 @@ public:
     void Update(HWND window, bool shown, const MediaSession::State& media);
     // The timer: steps the wave; true when the host should draw again.
     bool Tick(HWND window, bool shown, const MediaSession::State& media);
-    // A fresh opening: the wave starts flat.
-    void Reset();
+    // A fresh opening: the wave starts flat, and in the Fluid UI the card arrives `delay` seconds from now.
+    void Reset(double delay = 0);
     // --panel-probe: the C# media9 check's sample track.
     static MediaSession::State Sample();
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
@@ -84,6 +84,10 @@ private:
     Marquee titleLine, artistLine;
     HWND host = nullptr;
     bool scrolls = false;
+    // The Fluid arrival: when it began (seconds, GetTickCount64), the track it showed, and the quick timer it needs.
+    double arriveAt = 0;
+    std::wstring track;
+    bool fast = false;
 };
 
 }  // namespace otb

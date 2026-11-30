@@ -130,9 +130,16 @@ void WindowPreviews::Rebuild() {
     y = std::max<int>(y, info.rcWork.top);
     surface.Place(x, y, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, kHeight);
-    surface.SetGlassShape(shape, kRadius);
     int legibility = readability::At(surface.Handle(), surface.Scale());
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    // Moving on to the next app's windows does not start the entrance again.
+    if (!surface.Visible()) {
+        arrival.Begin([this, shape, legibility] {
+            arrival.Glass(surface, shape, kRadius, legibility);
+            Render();
+            UpdateThumbnails();
+        });
+    }
+    arrival.Glass(surface, shape, kRadius, legibility);
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     surface.SetContentMotion(1, 1, .5f, 1, 0);
@@ -163,7 +170,7 @@ void WindowPreviews::UpdateThumbnails() {
         properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
         properties.rcDestination = RECT{LONG(std::lround((tile.image.left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
                                         LONG(std::lround((tile.image.left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
-        properties.opacity = 255;
+        properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
         properties.fVisible = TRUE;
         properties.fSourceClientAreaOnly = TRUE;
         DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
@@ -172,6 +179,7 @@ void WindowPreviews::UpdateThumbnails() {
 
 void WindowPreviews::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
+        arrival.Content(context, D2D1::RectF(0, 0, width, kHeight), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f), brush.Put());
@@ -182,7 +190,7 @@ void WindowPreviews::Render() {
         if (pages > 1) {
             auto key = [&](const D2D1_RECT_F& box, const wchar_t* glyph, bool enabled, bool hot) {
                 if (hot && enabled) {
-                    brush->SetColor(D2D1::ColorF(1, 1, 1, .1f));
+                    brush->SetColor(material::Wash(.1f));
                     context->FillRoundedRectangle(D2D1::RoundedRect(box, 8, 8), brush.Get());
                 }
                 draw::Label(context, glyph, 15, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, material::Text(enabled ? 1.f : .4f), false);
@@ -194,19 +202,20 @@ void WindowPreviews::Render() {
             const Tile& tile = tiles[i];
             bool hot = int(i) == hoverTile;
             if (hot) {
-                brush->SetColor(D2D1::ColorF(1, 1, 1, .08f));
+                brush->SetColor(material::Wash(.08f));
                 context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tile.box.left, tile.box.top + 26, tile.box.right, tile.box.bottom), 10, 10), brush.Get());
             }
             draw::Label(context, tile.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(tile.box.left + 5, tile.box.top + 3, tile.box.right - 31, tile.box.top + 23), text,
                         false);
             if (hot && hoverClose) {
-                brush->SetColor(D2D1::ColorF(1, 1, 1, .12f));
+                brush->SetColor(material::Wash(.12f));
                 context->FillRoundedRectangle(D2D1::RoundedRect(tile.close, 12, 12), brush.Get());
             }
             glyphs::Draw(context, "close", text, D2D1::Point2F((tile.close.left + tile.close.right) / 2, (tile.close.top + tile.close.bottom) / 2), 12);
             brush->SetColor(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f));
             context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, kRadius, kRadius), brush.Get());
         }
+        });
     });
 }
 

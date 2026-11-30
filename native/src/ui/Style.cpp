@@ -83,6 +83,7 @@ bool style::Fluid() { return version >= 100; }
 bool style::Animations() { return animations; }
 bool style::Light() { return light; }
 bool style::Dark() { return dark; }
+bool style::Day() { return Fluid() && !dark; }
 bool style::DockDark() { return dockDark; }
 bool style::ValueNumbers() { return numbers; }
 float style::DockZoom() { return dockZoom; }

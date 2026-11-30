@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "ui/FluidArrival.h"
 #include "gfx/Surface.h"
 #include "system/AudioWatcher.h"
 #include "system/Brightness.h"
@@ -46,7 +47,10 @@ private:
     int volume = -1;
     bool silent = false, showingVolume = false, brightnessAsked = false;
     ULONGLONG shownVolumeAt = 0, switchedAt = 0;
+    bool lastBrightness = false, lastMuted = false;
+    int lastValue = 0;
     Tween fade;
+    FluidArrival arrival;  // the Fluid UI's entrance
 };
 
 }  // namespace otb

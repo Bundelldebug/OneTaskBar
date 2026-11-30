@@ -54,16 +54,14 @@ constexpr float kGap = 10, kControl = 60;
 constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-// Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), ControlWhite / OnLight (an on one).
+// Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
 D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
 D2D1_COLOR_F FlatInactive() {
     // A step lighter than the Fluid UI's cards.
-    if (style::Fluid()) return Argb(0x24, 255, 255, 255);
+    if (style::Fluid()) return material::Wash(0x24 / 255.f);
     return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0);
 }
-D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
-D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 
 }  // namespace
 
@@ -169,7 +167,7 @@ void QuickPanel::Load() {
     if (!session) session.reset(new MediaSession(window));
     if (!probeMedia) media = session->Read();
     // The wave starts flat each time the panel opens and grows in once it shows (the first timer tick).
-    player.Reset();
+    player.Reset(.5);
     player.Update(window, true, media);
     if (!wifi) wifi.reset(new WifiWatcher(window));
     network = wifi->Read();
@@ -415,15 +413,15 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
     D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
     Press(context, (solo ? kTiles : kCircles) + index, circle, [&] {
         Com<ID2D1SolidColorBrush> fill;
-        context->CreateSolidColorBrush(on ? ControlWhite() : FlatInactive(), fill.Put());
+        context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
         if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
         if (slot.key == L"mute") glyph = muted ? "mute" : "volume";
         WifiMark mark;
         mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
-        if (!DrawBuds(context, slot.key, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f))
-            glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
+        if (!DrawBuds(context, slot.key, on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f))
+            glyphs::Draw(context, glyph, on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f, slot.key == L"wifi" ? &mark : nullptr);
     });
     if (!available) context->PopLayer();
 }
@@ -499,12 +497,12 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
         D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
         auto plain = [&] {
             Com<ID2D1SolidColorBrush> fill;
-            context->CreateSolidColorBrush(on ? ControlWhite() : FlatInactive(), fill.Put());
+            context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
-            if (!DrawBuds(context, members[i], on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
-                glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
+            if (!DrawBuds(context, members[i], on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
+                glyphs::Draw(context, glyph, on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
         };
         // In the Fluid UI each circle is its own piece, budding off the one before inside the card.
         auto body = [&] {
@@ -542,7 +540,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             return;
         }
         Com<ID2D1SolidColorBrush> bar;
-        context->CreateSolidColorBrush(Argb(0x88, 255, 255, 255), bar.Put());
+        context->CreateSolidColorBrush(material::Wash(0x88 / 255.f), bar.Put());
         float y = (handle.top + handle.bottom) / 2;
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(mid - 13.5f, y - 1.25f, mid + 13.5f, y + 1.25f), 1.25f, 1.25f), bar.Get());
     });

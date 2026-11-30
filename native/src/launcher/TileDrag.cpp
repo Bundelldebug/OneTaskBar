@@ -1,4 +1,5 @@
 #include "launcher/TileDrag.h"
+#include "ui/Material.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,7 @@ void TileDrag::Draw(ID2D1DeviceContext* context, const std::wstring& key, const 
     // The folder it would join (#38FFFFFF, the button's 18 corners).
     if (!group.empty() && SameKey(group, key)) {
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x38 / 255.f), brush.Put());
+        context->CreateSolidColorBrush(material::Wash(0x38 / 255.f), brush.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(rect, 18, 18), brush.Get());
     }
     bool held = dragging && SameKey(source, key);

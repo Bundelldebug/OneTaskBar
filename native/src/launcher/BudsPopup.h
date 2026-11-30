@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "ui/FluidArrival.h"
 #include "core/Com.h"
 #include "gfx/Surface.h"
 #include "system/NotificationFeed.h"
@@ -50,6 +51,7 @@ private:
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
 
     std::unique_ptr<Surface> surface;
+    FluidArrival arrival;  // the Fluid UI's entrance
     Info current;
     Com<IWICBitmapSource> picture;
     std::wstring pictureModel;

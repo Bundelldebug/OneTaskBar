@@ -95,10 +95,14 @@ void Hud::Opacity(float value) {
 void Hud::Render(bool brightness, int value, bool muted) {
     float s = surface.Scale(), height = style::Version() >= 90 ? 60.f : 62.f, radius = height / 2;
     D2D1_RECT_F box = D2D1::RectF(0, 0, kWidth, height);
-    surface.SetGlassShape(box, radius);
     int legibility = readability::At(surface.Handle(), s);
-    // Modern bars before 9.5 have no border; the 9.5 one has the single outer edge.
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, box, radius, style::Glass95() || style::Version() < 90, legibility); });
+    if (style::Fluid()) {
+        arrival.Glass(surface, box, radius, legibility);
+    } else {
+        surface.SetGlassShape(box, radius);
+        // Modern bars before 9.5 have no border; the 9.5 one has the single outer edge.
+        surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, box, radius, style::Glass95() || style::Version() < 90, legibility); });
+    }
     const char* glyph = "brightness";
     if (!brightness) {
         const char* device = muted || value <= 0 ? nullptr : OutputKind(audio->DeviceName());
@@ -106,9 +110,11 @@ void Hud::Render(bool brightness, int value, bool muted) {
     }
     int shown = muted ? 0 : value;
     surface.Draw([&](ID2D1DeviceContext* context) {
+        arrival.Content(context, box, radius, [&] {
         // From 9.0 the slider is the whole bar; before it is inset in the panel, on the dark track.
         if (style::Version() >= 90) DrawGlassSlider(context, box, shown, glyph, false);
         else DrawClassicSlider(context, D2D1::RectF(10, 9, kWidth - 10, height - 9), shown, glyph);
+        });
     });
 }
 
@@ -130,6 +136,11 @@ void Hud::Show(bool brightness, int value, bool muted) {
     int width = int(kWidth * s + .5f), tall = int(height * s + .5f);
     surface.Place(screen.left + (screen.right - screen.left - width) / 2, screen.bottom - int((bottom + 20) * s + .5f) - tall, width, tall);
     FrameClock::Instance().Stop(this);
+    // A bar already on screen only takes the new level; the entrance is for a bar that was away.
+    if (!visible) arrival.Begin([this] { Render(lastBrightness, lastValue, lastMuted); });
+    lastBrightness = brightness;
+    lastValue = value;
+    lastMuted = muted;
     Render(brightness, value, muted);
     Opacity(1);
     surface.Show();

@@ -261,7 +261,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     Press(context, kClose, close, [&] {
         // Paint.Button's own face: #1CFFFFFF, corners 18.
         Com<ID2D1SolidColorBrush> face;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x1C / 255.f), face.Put());
+        context->CreateSolidColorBrush(material::Wash(0x1C / 255.f), face.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(close, 18, 18), face.Get());
         glyphs::Draw(context, "close", material::Text(), D2D1::Point2F(close.left + 20, kTop + kHeader / 2), 19);
     });
@@ -279,7 +279,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + kFieldHeight);
     fieldBox = box;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x20 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
@@ -317,9 +317,9 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         auto highlight = [&](float radius) {
             if (!chosen) return;
             Com<ID2D1SolidColorBrush> mark;
-            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x35 / 255.f), mark.Put());
+            context->CreateSolidColorBrush(material::Wash(0x35 / 255.f), mark.Put());
             context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
-            mark->SetColor(D2D1::ColorF(1, 1, 1, 0xA0 / 255.f));
+            mark->SetColor(material::Wash(0xA0 / 255.f));
             context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(r, .5f, .5f), radius, radius), mark.Get(), 1);
         };
         switch (item.kind) {
@@ -334,7 +334,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
             break;
         case kSeparator: {
             Com<ID2D1SolidColorBrush> line;
-            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x24 / 255.f), line.Put());
+            context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), line.Put());
             context->FillRectangle(r, line.Get());
             break;
         }
@@ -414,12 +414,12 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                     draw::Cover(context, picture, thumb, 15);
                 } else {
                     Com<ID2D1SolidColorBrush> blank;
-                    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x24 / 255.f), blank.Put());
+                    context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), blank.Put());
                     context->FillRoundedRectangle(D2D1::RoundedRect(thumb, 15, 15), blank.Get());
                 }
                 if (chosen) {
                     Com<ID2D1SolidColorBrush> mark;
-                    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0xA0 / 255.f), mark.Put());
+                    context->CreateSolidColorBrush(material::Wash(0xA0 / 255.f), mark.Put());
                     context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, .5f, .5f), 15, 15), mark.Get(), 1);
                 }
                 Label(context, item.text, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left, thumb.bottom + 5, r.left + 126, thumb.bottom + 21),

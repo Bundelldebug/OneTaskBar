@@ -1341,7 +1341,7 @@ void Dock::ReadSettings() {
     style::Reload();
     for (int piece = 0; piece < 3; ++piece) {
         inkKnown[piece] = false;
-        darkInk[piece] = dock_look::Mode() != dock_look::IconsOnly && !style::DockDark() && !style::Fluid();
+        darkInk[piece] = dock_look::Mode() != dock_look::IconsOnly && (style::Fluid() ? style::Day() : !style::DockDark());
     }
     hoverGrow = settings["Hover"].Bool(true);
     runningDots = settings["RunningDots"].Bool(true);

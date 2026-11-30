@@ -31,8 +31,6 @@ constexpr float kLeft = 20, kTop = 22, kRight = 20, kBottom = 16;
 constexpr UINT_PTR kClockTimer = 101;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
-D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 // NotificationStyle (light): the card, its ink and muted ink.
 // NotificationStyle: pale cards with dark words, or #C92A3331 with light ones in the dark mode.
 D2D1_COLOR_F CardFace() { return style::Fluid() ? fluid_look::Pill() : style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
@@ -386,12 +384,12 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     Press(context, kDisturb, dnd, [&] {
         if (quiet.enabled) {
             Com<ID2D1SolidColorBrush> white;
-            context->CreateSolidColorBrush(ControlWhite(), white.Put());
+            context->CreateSolidColorBrush(material::OnFace(), white.Put());
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx, dy), 21, 21), white.Get());
         } else {
             material::Film(context, dnd, 21);
         }
-        glyphs::Draw(context, "dnd", quiet.enabled ? OnLight() : ink, D2D1::Point2F(dx, dy), 20);
+        glyphs::Draw(context, "dnd", quiet.enabled ? material::OnInk() : ink, D2D1::Point2F(dx, dy), 20);
     });
 
     // "알림  N" (17 semibold) and "모두 지우기" (11, padding 12 7) on a 39 row, 6 / 3 in, 7 above the list.

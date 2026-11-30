@@ -30,6 +30,11 @@ void Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, floa
 // Glass95 light palette text colours: Text #F5F7FC, Muted #D1D9E7.
 D2D1_COLOR_F Text(float alpha = 1);
 D2D1_COLOR_F Muted(float alpha = 1);
+// A faint face, line or hover mark: white on dark glass, the ink on the Fluid light field.
+D2D1_COLOR_F Wash(float alpha);
+// The face of a switched-on control and the glyph on it: white with dark ink, in the Fluid light mode black with white.
+D2D1_COLOR_F OnFace(float alpha = 1);
+D2D1_COLOR_F OnInk(float alpha = 1);
 
 }  // namespace material
 

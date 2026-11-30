@@ -21,7 +21,7 @@ DockOverflowPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
 
 D2D1_COLOR_F Ink(float alpha) {
-    return style::DockDark() || style::Fluid() ? D2D1::ColorF(0xFFFFFF, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
+    return (style::Fluid() ? !style::Day() : style::DockDark()) ? D2D1::ColorF(0xFFFFFF, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
 }
 
 }  // namespace

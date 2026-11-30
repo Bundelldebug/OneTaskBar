@@ -1,4 +1,7 @@
 #include "ui/MediaCard.h"
+#include "ui/Style.h"
+#include "ui/Motion.h"
+#include "ui/FluidLook.h"
 #include "search/SearchData.h"
 #include "shell/AppWindows.h"
 
@@ -80,7 +83,9 @@ double MediaCard::SeekValue(const MediaSession::State& media) const {
     return media.duration > 0 ? media.Current() / media.duration : 0;
 }
 
-void MediaCard::Reset() {
+void MediaCard::Reset(double delay) {
+    arriveAt = GetTickCount64() / 1000.0 + delay;
+    track.clear();
     waveStrength = waveFrom = waveTarget = 0;
     titleLine.Rest();
     artistLine.Rest();
@@ -101,8 +106,9 @@ void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media
         titleLine.Rest();
         artistLine.Rest();
         scrolls = false;
+        fast = false;
     }
-    bool needed = playing || waveStrength > .001 || scrolls;
+    bool needed = playing || waveStrength > .001 || scrolls || fast;
     if (needed && !waveRunning) {
         if (!waveStart) waveStart = GetTickCount64();
         SetTimer(window, timer, 33, nullptr);
@@ -248,6 +254,22 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         toneColor = palette.background;
     }
     DrawSurface(context, rect, corner, media, .94f);
+    // The Fluid UI's arrival, on opening and again for each new track: a light runs across the card, the words and the
+    // wave come in behind it from the left, and the side keys part from the play key.
+    double now = GetTickCount64() / 1000.0;
+    std::wstring playingNow = media.title + L'\n' + media.artist;
+    if (!track.empty() && track != playingNow) arriveAt = now;
+    track = playingNow;
+    double since = style::Fluid() && style::Animations() ? now - arriveAt : 100;
+    bool arriving = since < .9;
+    auto stage = [since](double from, double span) {
+        double t = std::clamp((since - from) / span, 0.0, 1.0);
+        return float(t * t * (3 - 2 * t));
+    };
+    auto revealed = [&](const D2D1_RECT_F& area, double from, const std::function<void()>& body) {
+        if (arriving) fluid_look::Reveal(context, area, stage(from, .45), body);
+        else body();
+    };
     D2D1_COLOR_F ink = ControlWhite();
     // MediaPlayerModern rows. Poster (the large cover, CompactMedia off): margin 14 12; {cover, 28, 56, 70}: the cover
     // with the words over its shade, the route, the timeline (16-high times), the transport (36 / 44 keys, 22 apart).
@@ -328,7 +350,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
                   output.find(L"이어") != std::wstring::npos;
     float routeY = y0 + rows[0] / 2;
     glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14);
-    Label(context, output, poster ? 11.f : 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
+    revealed(D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), .08, [&] {
+        Label(context, output, poster ? 11.f : 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
+    });
     D2D1_RECT_F outputKey = D2D1::RectF(right - 32, routeY - 14, right - 4, routeY + 14);
     hooks.press(ids.output, outputKey, [&] { glyphs::Draw(context, "audio-output", ink, D2D1::Point2F(right - 18, routeY), 19); });
 
@@ -341,7 +365,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         float titleWidth = std::min(TextWidth(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
         float lineLeft = left + (width - symbol - titleWidth) / 2, titleY = lineTop + lineHeight / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(lineLeft, titleY - 7, lineLeft + 14, titleY + 7), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        titleLine.Draw(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink);
+        revealed(D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), .18, [&] {
+            titleLine.Draw(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, lineTop, lineLeft + symbol + titleWidth, lineTop + lineHeight), ink);
+        });
         artistLine.Rest();
         if (ids.art) hooks.spot(ids.art, D2D1::RectF(left, lineTop, right, lineTop + lineHeight));
     }
@@ -364,7 +390,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     bool seekable = media.canSeek && media.duration > 0;
     if (seekable) hooks.spot(ids.seek, seekRect);
     double value = SeekValue(media);
-    DrawWave(context, seekRect, value, seekable);
+    revealed(seekRect, .26, [&] { DrawWave(context, seekRect, value, seekable); });
     std::wstring elapsed = media.duration > 0 ? Clock(value * media.duration) : L"실시간";
     std::wstring total = media.duration > 0 ? Clock(media.duration) : L"";
     float timesTop = y2 + rows[2] - times;
@@ -396,6 +422,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
                 face->SetColor(Argb(0x24, 255, 255, 255));
                 face->SetOpacity(alpha);
                 context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), face.Get());
+                if (style::Fluid()) fluid_look::Rim(context, box, size / 2, 1, cx * .004f, .6f * alpha);
             } else if (selected) {
                 face->SetColor(Argb(0x54, 255, 255, 255));
                 face->SetOpacity(alpha);
@@ -406,9 +433,27 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         });
     };
     key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false);
-    key(ids.previous, "previous", mid - big / 2 - gap - small / 2, small, keyGlyph, media.canPrevious, false, true);
+    // The side keys start inside the play key and draw out of it on liquid threads.
+    float parted = arriving ? float(SpringPosition(std::clamp((since - .16) / .5, 0.0, 1.0), .72)) : 1;
+    float reach = (big / 2 + gap + small / 2) * parted;
+    if (parted < .98f) {
+        D2D1_RECT_F core = D2D1::RectF(mid - big / 2, cy - big / 2, mid + big / 2, cy + big / 2);
+        for (float side : {-1.f, 1.f}) {
+            D2D1_RECT_F piece = D2D1::RectF(mid + side * reach - small / 2, cy - small / 2, mid + side * reach + small / 2, cy + small / 2);
+            fluid_look::Thread(context, core, piece, true, small * .5f * std::max(0.f, 1 - parted), 1);
+        }
+    }
+    key(ids.previous, "previous", mid - reach, small, keyGlyph, media.canPrevious, false, true);
     key(ids.play, media.playing ? "pause" : "play", mid, big, 20, media.canPlay, false, true);
-    key(ids.next, "next", mid + big / 2 + gap + small / 2, small, keyGlyph, media.canNext, false, true);
+    key(ids.next, "next", mid + reach, small, keyGlyph, media.canNext, false, true);
+    if (arriving) fluid_look::Sweep(context, rect, corner, float(std::clamp(since / .7, 0.0, 1.0)));
+    // The arrival needs a frame every 16 ms; afterwards the wave's own pace is enough.
+    if (host && arriving != fast) {
+        fast = arriving;
+        if (!waveStart) waveStart = GetTickCount64();
+        SetTimer(host, timer, arriving ? 16 : 33, nullptr);
+        waveRunning = true;
+    }
     scrolls = titleLine.Moving() || artistLine.Moving();
     if (scrolls && host && !waveRunning) {
         if (!waveStart) waveStart = GetTickCount64();

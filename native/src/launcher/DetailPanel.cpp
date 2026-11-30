@@ -34,13 +34,11 @@ namespace {
 constexpr float kWidth = 380, kHeight = 540, kRadius = 30, kMargin = 20, kHeader = 44, kHeaderGap = 12;
 constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutputMessage = WM_APP + 76, kLinkMessage = WM_APP + 77, kSamsungMessage = WM_APP + 78;
 // AudioOutputView colours.
-D2D1_COLOR_F OutputInk() { return D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
-D2D1_COLOR_F OutputMuted() { return D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
+D2D1_COLOR_F OutputInk() { return style::Day() ? material::Text() : D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
+D2D1_COLOR_F OutputMuted() { return style::Day() ? material::Muted() : D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
 constexpr UINT_PTR kSpinTimer = 95, kReloadTimer = 92, kBlinkTimer = 93, kTickTimer = 94;  // 91: LauncherPanel
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
-D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 
 // ScanIndicator: "M6,6 A8,8 0 1 1 4,15 M6,2 L6,7 11,7" on a 24 grid, 1.8 round strokes, a turn every 850 ms.
 void DrawScanIndicator(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float size, float angle) {
@@ -60,7 +58,7 @@ void DrawScanIndicator(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float 
     Com<ID2D1StrokeStyle> stroke;
     factory->CreateStrokeStyle(style, nullptr, 0, stroke.Put());
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(ControlWhite(), brush.Put());
+    context->CreateSolidColorBrush(material::OnFace(), brush.Put());
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);
     float scale = size / 24;
@@ -487,7 +485,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                     Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
                 });
                 Com<ID2D1SolidColorBrush> line;
-                context->CreateSolidColorBrush(Argb(255, 0x38, 0x3B, 0x40), line.Put());
+                context->CreateSolidColorBrush(style::Day() ? material::Wash(.2f) : Argb(255, 0x38, 0x3B, 0x40), line.Put());
                 context->FillRectangle(D2D1::RectF(box.left + 47, box.bottom + 2, box.right - 8, box.bottom + 2.7f), line.Get());
             }
             break;
@@ -534,10 +532,10 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
                 Press(context, kSamsungModes + id, key, [&] {
                     Com<ID2D1SolidColorBrush> face;
-                    context->CreateSolidColorBrush(selected ? ControlWhite() : Argb(0x30, 0, 0, 0), face.Put());
+                    context->CreateSolidColorBrush(selected ? material::OnFace() : Argb(0x30, 0, 0, 0), face.Put());
                     face->SetOpacity(enabled || selected ? 1 : .55f);
                     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
-                    glyphs::Draw(context, glyphsFor[id], selected ? OnLight() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
+                    glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
                 });
                 Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
             }
@@ -549,13 +547,13 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             Press(context, kModes + line.index, box, [&] {
                 if (selected) {
                     Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
                     context->FillRoundedRectangle(D2D1::RoundedRect(box, line.height / 2, line.height / 2), white.Get());
                 } else {
                     material::Film(context, box, line.height / 2);
                 }
                 Label(context, (selected ? L"✓  " : L"") + line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom),
-                      selected ? OnLight() : ink, false);
+                      selected ? material::OnInk() : ink, false);
             });
             break;
         }
@@ -568,10 +566,10 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
                 if (peer.connected) {
                     Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
                     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
                 }
-                glyphs::Draw(context, peer.icon, peer.connected ? OnLight() : ink, D2D1::Point2F(bx, mid), 27);
+                glyphs::Draw(context, peer.icon, peer.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 27);
                 std::wstring state = peer.State();
                 auto weight = peer.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
                 float nameHeight = TextHeight(peer.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
@@ -591,13 +589,13 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
                 if (network.connected) {
                     Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(ControlWhite(), white.Put());
+                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
                     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
                 }
                 WifiMark mark;
                 mark.bars = network.signal >= 75 ? 3 : network.signal >= 40 ? 2 : network.signal > 0 ? 1 : 0;
                 mark.generation = network.generation;
-                glyphs::Draw(context, "wifi", network.connected ? OnLight() : ink, D2D1::Point2F(bx, mid), 29, &mark);
+                glyphs::Draw(context, "wifi", network.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 29, &mark);
                 std::wstring state = std::wstring(network.connected ? L"연결됨 · " : L"") +
                                      (network.generation >= 4 ? L"Wi-Fi " + std::to_wstring(network.generation) : L"Wi-Fi") + L" · " +
                                      (network.secure ? L"보안" : L"공개");

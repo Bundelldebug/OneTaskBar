@@ -83,7 +83,7 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
         fluid_look::Field(context, box, box, r, fluid_look::FieldAlpha(level));
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .1f), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
         auto inside = D2D1::RectF(box.left + .4f, box.top + .4f, box.right - .4f, box.bottom - .4f);
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - .4f, r - .4f), line.Get(), .8f);
         return;
@@ -173,7 +173,7 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     radius = std::min(radius, std::min(w, h) / 2);
     if (style::Fluid()) {
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .07f * opacity), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .7f : .07f) * opacity), line.Put());
         auto inside = D2D1::RectF(box.left + .325f, box.top + .325f, box.right - .325f, box.bottom - .325f);
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, radius - .325f, radius - .325f), line.Get(), .65f);
         return;
@@ -190,12 +190,24 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .325f, radius - .325f), rim.Get(), .65f);
 }
 
+D2D1_COLOR_F material::Wash(float alpha) {
+    return style::Day() ? D2D1::ColorF(0x1B1E26, alpha * .55f) : D2D1::ColorF(1, 1, 1, alpha);
+}
+D2D1_COLOR_F material::OnFace(float alpha) {
+    return style::Day() ? D2D1::ColorF(0x15171C, alpha) : D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f, alpha);
+}
+D2D1_COLOR_F material::OnInk(float alpha) {
+    return style::Day() ? D2D1::ColorF(1, 1, 1, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
+}
+
 D2D1_COLOR_F material::Text(float alpha) {
+    if (style::Day()) return D2D1::ColorF(0x1B1E26, alpha);
     // Glass95.Text, before 9.5 PanelMaterial's white; PanelMaterial.DarkText in the dark mode.
     if (style::Dark()) return D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFA / 255.f, alpha);
     return style::Glass95() ? D2D1::ColorF(0xF5 / 255.f, 0xF7 / 255.f, 0xFC / 255.f, alpha) : D2D1::ColorF(1, 1, 1, alpha);
 }
 D2D1_COLOR_F material::Muted(float alpha) {
+    if (style::Day()) return D2D1::ColorF(0x565C69, alpha);
     if (style::Dark()) return D2D1::ColorF(0xCD / 255.f, 0xD4 / 255.f, 0xDE / 255.f, alpha);
     return style::Glass95() ? D2D1::ColorF(0xD1 / 255.f, 0xD9 / 255.f, 0xE7 / 255.f, alpha) : D2D1::ColorF(0xDB / 255.f, 0xE3 / 255.f, 0xDF / 255.f, alpha);
 }

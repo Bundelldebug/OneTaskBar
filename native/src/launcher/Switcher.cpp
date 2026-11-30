@@ -96,9 +96,20 @@ void WindowSwitcher::Arrange() {
     int x = int(std::lround(info.rcWork.left + (room - width) / 2 * scale)), y = int(std::lround(info.rcWork.top + top * scale));
     surface.Place(x, y, int(std::lround(width * scale)), int(std::lround(height * scale)));
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    surface.SetGlassShape(shape, kRadius);
     int legibility = readability::At(surface.Handle(), surface.Scale());
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    if (!surface.Visible()) {
+        arrival.Begin([this, shape, legibility] {
+            arrival.Glass(surface, shape, kRadius, legibility);
+            // The thumbnails are DWM's, so they are faded in with the rest.
+            DWM_THUMBNAIL_PROPERTIES properties{};
+            properties.dwFlags = DWM_TNP_OPACITY;
+            properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
+            for (auto& tile : tiles)
+                if (tile.thumbnail) DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
+            Render();
+        });
+    }
+    arrival.Glass(surface, shape, kRadius, legibility);
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     surface.SetContentMotion(1, 1, .5f, 0, 0);
@@ -145,7 +156,7 @@ void WindowSwitcher::Page() {
             properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
             properties.rcDestination = RECT{LONG(std::lround((tile.image.left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
                                             LONG(std::lround((tile.image.left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
-            properties.opacity = 255;
+            properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
             properties.fVisible = TRUE;
             properties.fSourceClientAreaOnly = TRUE;
             DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
@@ -156,6 +167,7 @@ void WindowSwitcher::Page() {
 
 void WindowSwitcher::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
+        arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
@@ -190,6 +202,7 @@ void WindowSwitcher::Render() {
             draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
                         D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
         }
+        });
     });
 }
 

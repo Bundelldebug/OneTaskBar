@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "ui/FluidArrival.h"
 #include "gfx/Surface.h"
 #include "system/TrayIcons.h"
 #include "ui/Motion.h"
@@ -41,6 +42,7 @@ private:
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     Surface surface;
+    FluidArrival arrival;  // the Fluid UI's entrance
     std::unique_ptr<TraySession> session;
     std::vector<TrayIconItem> items;
     std::vector<Com<ID2D1Bitmap>> bitmaps;

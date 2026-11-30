@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "core/Com.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -18,7 +19,7 @@ D2D1_COLOR_F Ink(float alpha = 1);
 D2D1_COLOR_F Faded(float alpha = 1);
 
 // How solid the field lies over the blurred screen; `level` (readability) makes it more so over a bright one.
-inline float FieldAlpha(int level) { return level <= 0 ? .64f : level == 1 ? .72f : .8f; }
+inline float FieldAlpha(int level) { return (level <= 0 ? .64f : level == 1 ? .72f : .8f) + (style::Day() ? .1f : 0); }
 // The field behind everything: slate teal, plum and ember in soft pools, laid over `panel`; `shape` (or the rounded
 // `area`) is the part of it to fill.
 void Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID2D1Geometry* shape, float alpha = 1);

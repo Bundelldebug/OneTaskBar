@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/FluidArrival.h"
 #include "gfx/Surface.h"
 
 namespace otb {
@@ -44,6 +45,7 @@ private:
     int HitTile(float x, float y, bool& onClose) const;
 
     Surface surface;
+    FluidArrival arrival;  // the Fluid UI's entrance
     std::wstring key, name, shownKey;
     std::vector<HWND> sources;
     std::vector<Tile> tiles;

@@ -13,6 +13,7 @@
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
 #include "ui/Style.h"
+#include "ui/FluidLook.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -58,6 +59,7 @@ NowBar::NowBar(std::function<float()> start, std::function<float()> top) : dockS
 
 NowBar::~NowBar() {
     FrameClock::Instance().Stop(this);
+    FrameClock::Instance().Stop(&sweep);
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
 }
@@ -173,7 +175,7 @@ void NowBar::SetExpanded(bool value) {
     fadeAt = GetTickCount64() / 1000.0;
     spots.clear();
     if (value) {
-        player.Reset();
+        player.Reset(.08);
         hooked = this;
         if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &NowBar::OutsideHook, GetModuleHandleW(nullptr), 0);
     } else {
@@ -218,11 +220,23 @@ void NowBar::Place() {
         if (collection)
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shape.top), D2D1::Point2F(0, shape.bottom)), collection.Get(), glass.Put());
         if (glass) context->FillRoundedRectangle(D2D1::RoundedRect(shape, kRadius, kRadius), glass.Get());
+        // The Fluid rim, its colours going round as the bar opens or folds.
+        if (style::Fluid()) fluid_look::Rim(context, shape, kRadius, 1.2f, current.h * .004f, .75f);
     });
 }
 
 void NowBar::Paint() {
     spots.clear();
+    if (style::Fluid() && style::Animations() && shown && !expanded && media.title != swept) {
+        swept = media.title;
+        sweepFrom = GetTickCount64();
+        sweep = 0;
+        FrameClock::Instance().Run(&sweep, [this](double) {
+            sweep = std::min(1.f, float(GetTickCount64() - sweepFrom) / 800.f);
+            if (shown) Paint();
+            return sweep < 1;
+        });
+    }
     float s = surface->Scale();
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
     std::wstring device = audio ? audio->DeviceName() : L"";
@@ -251,6 +265,8 @@ void NowBar::Paint() {
                 else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
             }
             context->PopLayer();
+            // A new track arrives under a light running along the capsule.
+            if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
             if (!expanded) spots.push_back(Spot{D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
         }
         if (playerFade > 0) {

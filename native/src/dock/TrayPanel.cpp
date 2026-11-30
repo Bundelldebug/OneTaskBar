@@ -76,9 +76,12 @@ void TrayPanel::Present() {
     y = std::clamp<int>(y, info.rcMonitor.top + gap, std::max<int>(info.rcMonitor.top + gap, info.rcMonitor.bottom - ph - gap));
     surface.Place(x, y, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    surface.SetGlassShape(shape, kRadius);
     int legibility = readability::At(surface.Handle(), surface.Scale());
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    arrival.Begin([this, shape, legibility] {
+        arrival.Glass(surface, shape, kRadius, legibility);
+        Render();
+    });
+    arrival.Glass(surface, shape, kRadius, legibility);
     leaving = false;
     shown = Tween{};
     shown.value = shown.from = shown.to = 0;
@@ -138,6 +141,7 @@ void TrayPanel::End() {
     KillTimer(surface.Handle(), kHideTimer);
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&presses);
+    arrival.Stop();
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     Tip(-1);
@@ -147,10 +151,11 @@ void TrayPanel::End() {
 
 void TrayPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
+        arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         if (bitmaps.size() != items.size()) bitmaps.assign(items.size(), Com<ID2D1Bitmap>());
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .09f), brush.Put());
+        context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
         float cell = 48 * zoom, margin = 12 * zoom, icon = 26 * zoom;
         for (int i = 0; i < int(items.size()); ++i) {
             float x = margin + (i % columns) * cell, y = margin + (i / columns) * cell;
@@ -176,6 +181,7 @@ void TrayPanel::Render() {
             }
             context->SetTransform(before);
         }
+        });
     });
 }
 

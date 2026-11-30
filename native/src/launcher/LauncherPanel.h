@@ -176,7 +176,7 @@ private:
     bool budded = false;    // this opening unfolds, and closing folds back
     float wave = 2;         // the wavefront over the content; 2 when there is none
     static constexpr double kArrivalSeconds = 1.7;
-    static constexpr double kSplitStart = .2, kSplitStep = .042, kSplitSeconds = .52;
+    static constexpr double kSplitStart = .2, kSplitStep = .032, kSplitSeconds = .46;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
     double arriving = -1;  // the rows' clock after an unfold; -1 before it, -2 when done
     bool StepArrival(double seconds);

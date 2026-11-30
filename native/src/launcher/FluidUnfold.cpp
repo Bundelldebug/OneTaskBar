@@ -144,7 +144,7 @@ float FluidUnfold::Frame(double at) {
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
         fluid_look::Field(context, shape, shape, corner, fluid_look::FieldAlpha(legibility));
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .1f * Smooth(.3, .5, at)), line.Put());
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .75f : .1f) * Smooth(.3, .5, at)), line.Put());
         if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), line.Get(), .8f);
         if (light) light(context, shape, corner);
         // The ring waits in the membrane while it takes its shape.

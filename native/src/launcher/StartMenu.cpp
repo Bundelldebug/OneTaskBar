@@ -52,7 +52,7 @@ const wchar_t* kPhoneRoutes[] = {L"messages", L"calling", L"photos", L"filetrans
 
 void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& icon, float pixelScale) {
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x32 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(material::Wash(0x32 / 255.f), brush.Put());
     float size = icon.right - icon.left;
     bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
     if (category) {
@@ -422,7 +422,7 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
     std::wstring openText = phone.available ? L"휴대폰과 연결 열기  ›" : L"휴대폰 연결하기  ›";
     Press(context, kPhoneOpen, open, [&] {
         Com<ID2D1SolidColorBrush> fill;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x18 / 255.f), fill.Put());
+        context->CreateSolidColorBrush(material::Wash(0x18 / 255.f), fill.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(open, 19, 19), fill.Get());
         material::Rim(context, open, 19);
         Label(context, openText, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(open.left + 12, open.top, open.right - 12, open.bottom),
@@ -461,7 +461,7 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
         context->CreateSolidColorBrush(D2D1::ColorF(0x10 / 255.f, 0x17 / 255.f, 0x13 / 255.f), brush.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(frame, 9, 9), brush.Get());
         draw::Cover(context, phoneImage.Get(), D2D1::RectF(cx - 23, y + 4, cx + 23, y + 104), 6);
-        brush->SetColor(D2D1::ColorF(1, 1, 1, 0x65 / 255.f));
+        brush->SetColor(material::Wash(0x65 / 255.f));
         context->DrawRoundedRectangle(D2D1::RoundedRect(Inset(frame, .75f, .75f), 8.25f, 8.25f), brush.Get(), 1.5f);
     } else {
         glyphs::Draw(context, "phone", material::Text(), D2D1::Point2F(cx, y + 54), 76);

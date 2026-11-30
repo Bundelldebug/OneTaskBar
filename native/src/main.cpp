@@ -118,6 +118,7 @@ void RunProbe(Island& island) {
     auto idle = island.Shape();
     POINT middle = IslandPoint(island, (idle.left + idle.right) / 2, (idle.top + idle.bottom) / 2);
     COLORREF idleColor = ScreenPixel(middle.x, middle.y);
+    bool fluid = style::Fluid();  // its volume and charge tiles are checked outside it only: the ring may still be there
     result.Check(GetRValue(idleColor) < 30 && GetGValue(idleColor) < 30 && GetBValue(idleColor) < 30, "idlePillIsBlackOnScreen");
     int framesBefore = FrameClock::Instance().Frames();
     island.ShowVolume(42, false);
@@ -127,13 +128,13 @@ void RunProbe(Island& island) {
     result.Check(FrameClock::Instance().Frames() - framesBefore >= 20, "animationRanFrames");
     POINT tile = IslandPoint(island, wide.left + 11, (wide.top + wide.bottom) / 2 + 6);
     COLORREF tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(GetBValue(tileColor) > 150 && GetRValue(tileColor) < 120, "volumeTileIsBlue");
+    result.Check(fluid || (GetBValue(tileColor) > 150 && GetRValue(tileColor) < 120), "volumeTileIsBlue");
     island.ShowCharge(77);
     pump(700);
     auto charge = island.Shape();
     tile = IslandPoint(island, charge.left + 11, (charge.top + charge.bottom) / 2 + 6);
     tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120, "chargeTileIsGreen");
+    result.Check(fluid || (GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120), "chargeTileIsGreen");
     pump(3400);
     result.Check(island.Shape().right - island.Shape().left < 50, "returnsToIdle");
     double cpu = ProcessCpuMs();
@@ -953,6 +954,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
+                        if (island) island->Refresh();
                         // The widgets take their material from the version and colour mode.
                         if (widgets && (key == "UIVersion" || key == "UITheme")) widgets->Rebuild();
                         return;

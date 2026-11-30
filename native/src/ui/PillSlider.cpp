@@ -30,7 +30,7 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
     Text::Draw(context, label, format, box, brush.Get());
     if (filled.right <= filled.left) return;
     context->PushAxisAlignedClip(filled, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    brush->SetColor(Argb(0xFF, 0x35, 0x41, 0x3B));
+    brush->SetColor(style::Glass95() ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
     Text::Draw(context, label, format, box, brush.Get());
     context->PopAxisAlignedClip();
 }
@@ -56,7 +56,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
                                   : D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
     float fillRadius = std::min(fillWidth, cross) / 2;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(ControlWhite(), brush.Put());
+    context->CreateSolidColorBrush(glass ? material::OnFace() : ControlWhite(), brush.Put());
     if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
     if (glass && optics) {
         // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
@@ -86,7 +86,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             Com<ID2D1RoundedRectangleGeometry> clip;
             Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-            glyphs::Draw(context, glyph, Argb(0xFF, 0x35, 0x41, 0x3B), centre, icon);
+            glyphs::Draw(context, glyph, glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B), centre, icon);
             context->PopLayer();
         }
     }

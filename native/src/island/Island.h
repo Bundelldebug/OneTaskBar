@@ -30,6 +30,8 @@ public:
     // runs `open`, the chevron folds it. False while the island cannot take it (hidden or its card open).
     bool ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open);
     void SetExpanded(bool expanded);
+    // Draws again after the version or colour mode changed.
+    void Refresh() { Render(); }
     D2D1_RECT_F Shape() const { return current; }
     HWND Handle() const { return surface.Handle(); }
     float Scale() const { return surface.Scale(); }
@@ -52,6 +54,10 @@ private:
     D2D1_RECT_F TargetShape(Kind kind) const;
     bool Step(double seconds);
     void Render();
+    // The Fluid UI's arrival: the ring waits where the picture will be and becomes its outline.
+    void DrawArrival(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);
+    // Words that come in from the left behind the arrival; plain in the other versions.
+    void Arriving(ID2D1DeviceContext* context, const D2D1_RECT_F& area, double from, const std::function<void()>& body);
     void DrawPill(ID2D1DeviceContext* context, float alpha);
     void DrawCard(ID2D1DeviceContext* context, float alpha);
     void DrawNotice(ID2D1DeviceContext* context, float alpha);
@@ -72,6 +78,7 @@ private:
     D2D1_RECT_F from{}, to{}, current{};
     Spring spring;
     double contentAge = 1;  // seconds since the content changed
+    bool plated = false;    // the Fluid UI's black base is on the plate layer
     Content content;
     HHOOK outside = nullptr;
     double renderMs = 0;

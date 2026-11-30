@@ -108,7 +108,10 @@ bool Enabled() {
 
 BudsPopup::BudsPopup() {}
 
-BudsPopup::~BudsPopup() { FrameClock::Instance().Stop(this); }
+BudsPopup::~BudsPopup() {
+    arrival.Stop();
+    FrameClock::Instance().Stop(this);
+}
 
 void BudsPopup::Connected(const std::wstring& name, const std::wstring& detail) {
     if (!Enabled()) return;
@@ -215,6 +218,7 @@ void BudsPopup::Present(const Info& info) {
         progress = 0;
         Move();
         surface->Show();
+        arrival.Begin([this] { Paint(); });
     }
     Animate(true);
     Log("buds", info.native ? "popup from Samsung's notification" : "popup");
@@ -222,10 +226,10 @@ void BudsPopup::Present(const Info& info) {
 
 void BudsPopup::Paint() {
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    surface->SetGlassShape(shape, kRadius);
     legibility = readability::At(surface->Handle(), surface->Scale());
-    surface->DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    arrival.Glass(*surface, shape, kRadius, legibility);
     surface->Draw([&](ID2D1DeviceContext* context) {
+        arrival.Content(context, shape, kRadius, [&] {
         // Padding 21 14 35 14; the picture 62 in a 74 column; the name (15 semibold), and 5 under it the orange
         // Bluetooth badge (20) with the state (12); the X (11 in a 24 key) 6 from the top and 7 from the right.
         float left = 21, right = width - 35;
@@ -247,6 +251,7 @@ void BudsPopup::Paint() {
         glyphs::Draw(context, "bluetooth", Argb(255, 0x16, 0x18, 0x1C), D2D1::Point2F(left + 10, top + 35), 13);
         Label(context, current.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 26, top + 25, right, top + 45), Argb(255, 0xC4, 0xC7, 0xCE), false);
         glyphs::Draw(context, "close", Argb(255, 0xC4, 0xC7, 0xCE), D2D1::Point2F(width - 19, 18), 11);
+        });
     });
 }
 

@@ -36,7 +36,7 @@ void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     float height = box.bottom - box.top;
     drawn = box;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x20 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
         context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());

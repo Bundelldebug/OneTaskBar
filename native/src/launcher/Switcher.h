@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/FluidArrival.h"
 #include "gfx/Surface.h"
 #include "search/SearchData.h"
 #include "shell/AppWindows.h"
@@ -53,6 +54,7 @@ private:
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     Surface surface;
+    FluidArrival arrival;  // the Fluid UI's entrance
     std::vector<AppWindow> items;
     std::vector<Tile> tiles;
     std::vector<CatalogApp> catalog;

@@ -11,6 +11,8 @@ int Version();
 // Glass95.Enabled: UI 9.5 or later.
 bool Glass95();
 bool Fluid();
+// The Fluid UI's light mode (pale field, dark words); its dark mode is the same design on the deep field.
+bool Day();
 // SliderValueNumbers: the level written on the volume and brightness sliders.
 bool ValueNumbers();
 // LiquidGlass.Radius and Boost: the blur (pixels) and saturation lift of the liquid or Fluid glass over the live

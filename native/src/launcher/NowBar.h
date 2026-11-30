@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "system/MediaSession.h"
 #include "ui/MediaCard.h"
@@ -70,6 +71,10 @@ private:
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
     Box current, from, target, host;
     double springTime = 0;
+    // The Fluid light that runs along the capsule for a new track (0..1).
+    std::wstring swept;
+    unsigned long long sweepFrom = 0;
+    float sweep = 1;
     bool moving = false;
     float compactFade = 1, playerFade = 0;  // the capsule's words and the player's content
     double fadeAt = 0;

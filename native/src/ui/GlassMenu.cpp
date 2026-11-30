@@ -1,3 +1,6 @@
+#include "gfx/FrameClock.h"
+#include "gfx/FramePacer.h"
+#include "ui/FluidArrival.h"
 #include "ui/GlassMenu.h"
 
 #include <windowsx.h>
@@ -37,6 +40,7 @@ struct State {
     int openParent = -1;   // the main row whose submenu shows
     int pendingParent = -1;  // the main row whose submenu waits for the hover delay
     int chosen = 0;
+    FluidArrival arrivals[2];
     bool done = false, swallowUp = false;
     HHOOK mouse = nullptr, keys = nullptr;
 };
@@ -48,6 +52,7 @@ bool Separator(const GlassMenuItem& item) { return item.text.empty(); }
 void Render(int index) {
     Level& level = active->levels[index];
     level.surface->Draw([&](ID2D1DeviceContext* context) {
+        active->arrivals[index].Content(context, D2D1::RectF(0, 0, level.width, level.height), style::Glass95() ? kRadius : 18, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0x22 / 255.f), brush.Put());
@@ -75,6 +80,7 @@ void Render(int index) {
             }
             draw::Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(row.left + kLeft + kIconColumn, row.top, right, row.bottom), ink, false);
         }
+        });
     });
 }
 
@@ -131,9 +137,13 @@ void Show(int index, int x, int top, POINT anchor, bool flipLeftFrom, int leftEd
     level.surface->Place(x, top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, level.width, level.height);
     float radius = style::Glass95() ? kRadius : 18;  // MenuTheme
-    level.surface->SetGlassShape(shape, radius);
     int legibility = readability::At(level.surface->Handle(), scale);
-    level.surface->DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, radius, true, legibility); });
+    FluidArrival& arrival = active->arrivals[index];
+    arrival.Begin([index, shape, radius, legibility] {
+        active->arrivals[index].Glass(*active->levels[index].surface, shape, radius, legibility);
+        Render(index);
+    });
+    arrival.Glass(*level.surface, shape, radius, legibility);
     level.surface->SetPlateOpacity(1);
     level.surface->SetBackdropOpacity(1);
     level.surface->SetContentMotion(1, 1, .5f, 0, 0);
@@ -328,6 +338,22 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
     bool quit = false;
     int code = 0;
     while (!state.done) {
+        auto& clock = FrameClock::Instance();
+        if (clock.Active()) {
+            while (!state.done && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.message == WM_QUIT) {
+                    quit = true;
+                    code = int(message.wParam);
+                    state.done = true;
+                    break;
+                }
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            clock.Tick();
+            FramePacer::Instance().Wait();
+            continue;
+        }
         BOOL got = GetMessageW(&message, nullptr, 0, 0);
         if (got <= 0) {
             quit = got == 0;
@@ -337,6 +363,7 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    for (auto& arrival : state.arrivals) arrival.Stop();
     if (state.mouse) UnhookWindowsHookEx(state.mouse);
     if (state.keys) UnhookWindowsHookEx(state.keys);
     KillTimer(main.surface->Handle(), kSubmenuTimer);
