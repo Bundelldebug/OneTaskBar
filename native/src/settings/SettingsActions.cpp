@@ -168,6 +168,24 @@ SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> don
     }).detach();
 }
 
+void InstallUpdate(SettingsWindow& window, std::function<void(const std::wstring&, bool done)> report) {
+    SettingsWindow* owner = &window;
+    std::thread([owner, report] {
+        auto say = [owner, report](const std::wstring& text, bool done) { owner->Post([report, text, done] { report(text, done); }); };
+        update::Offer offer = update::Pending();
+        if (!update::Download(offer, update::SetupFile(), [&say](int percent) { say(L"업데이트를 내려받는 중 " + std::to_wstring(percent) + L"%", false); })) {
+            say(L"업데이트를 내려받지 못했거나 파일이 릴리스와 일치하지 않아 설치하지 않았습니다.", true);
+            return;
+        }
+        say(L"설치를 시작합니다. 잠시 후 앱이 다시 시작됩니다.", false);
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        outside::Result result = outside::Run(L"--install-update " + std::wstring(offer.sha256.begin(), offer.sha256.end()), 60);
+        CoUninitialize();
+        // The setup program may close this app before its answer is read.
+        if (result != outside::Result::kDone) say(L"설치를 시작하지 못했습니다. 릴리스 페이지에서 받아 주세요.", true);
+    }).detach();
+}
+
 void FindWeatherPlace(SettingsWindow& window, const std::wstring& typed, std::function<void(const std::wstring&)> done) {
     std::wstring name = typed;
     while (!name.empty() && name.front() == L' ') name.erase(name.begin());

@@ -94,6 +94,7 @@ struct Host {
     std::function<void(const std::wstring& place, std::function<void(const std::wstring&)> done)> place;
     // "업데이트 확인": asks GitHub on a worker; calls `done` with the line to show.
     std::function<void(bool betas, std::function<void(const std::wstring&)> done)> update;
+    std::function<void(std::function<void(const std::wstring&, bool done)> report)> install;
 };
 
 struct Context {

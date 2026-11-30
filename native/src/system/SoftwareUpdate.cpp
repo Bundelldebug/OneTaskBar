@@ -1,11 +1,14 @@
 #include "system/SoftwareUpdate.h"
 
 #include <windows.h>
+#include <bcrypt.h>
+#include <shlobj.h>
 #include <winhttp.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <mutex>
 #include <optional>
 #include <regex>
 
@@ -23,6 +26,39 @@ struct Release {
     std::array<int, 3> version{};
     std::string suffix;
     bool installer = false;
+    update::Offer setup;
+};
+
+constexpr unsigned long long kMaxSetup = 64ull * 1024 * 1024;
+const wchar_t* const kDownloadPrefix = L"https://github.com/Bundelldebug/OneTaskBar/releases/download/";
+std::mutex pendingGuard;
+update::Offer pending;
+
+class Sha256 {
+public:
+    Sha256() {
+        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0)
+            BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0);
+    }
+    ~Sha256() {
+        if (hash) BCryptDestroyHash(hash);
+        if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+    }
+    bool Add(const char* data, DWORD size) { return hash && BCryptHashData(hash, PUCHAR(data), size, 0) == 0; }
+    std::string Hex() {
+        BYTE digest[32];
+        if (!hash || BCryptFinishHash(hash, digest, sizeof(digest), 0) != 0) return std::string();
+        std::string text;
+        for (BYTE value : digest) {
+            text += "0123456789abcdef"[value >> 4];
+            text += "0123456789abcdef"[value & 15];
+        }
+        return text;
+    }
+
+private:
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
 };
 
 // "9.5.13-A1Z8", "v10.0.0-A1A9-beta" or "10.0.1 A1A1 Beta": the numbers, then one lowercase letter or a build code.
@@ -69,38 +105,52 @@ std::wstring Shown(const Release& release, bool detail) {
     return text;
 }
 
-// HTTPS GET from api.github.com, 15 s limit, at most 8 MiB; nothing about this PC or its user is sent.
-std::string Get(const wchar_t* path) {
-    std::string body;
+// HTTPS GET, 15 s limit per step; redirects stay HTTPS; nothing about this PC or its user is sent. `sink` takes the
+// body piece by piece and returns false to give up. True when the whole body of a 200 answer was taken.
+bool Fetch(const std::wstring& address, const wchar_t* headers, const std::function<bool(const char*, DWORD)>& sink) {
+    URL_COMPONENTS parts{sizeof(parts)};
+    parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = DWORD(-1);
+    if (!WinHttpCrackUrl(address.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return false;
+    std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+    std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength + parts.dwExtraInfoLength);
+    bool whole = false;
     HINTERNET session = WinHttpOpen(L"OneTaskBar-Updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!session) return body;
-    WinHttpSetTimeouts(session, 15000, 15000, 15000, 15000);
-    HINTERNET connection = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    if (!session) return false;
+    WinHttpSetTimeouts(session, 15000, 15000, 15000, 30000);
+    HINTERNET connection = WinHttpConnect(session, host.c_str(), parts.nPort, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
     DWORD status = 0, size = sizeof(status);
-    if (request && WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", DWORD(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    if (request && WinHttpSendRequest(request, headers, DWORD(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(request, nullptr) &&
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX) &&
         status == 200) {
         for (;;) {
             DWORD available = 0, read = 0;
-            if (!WinHttpQueryDataAvailable(request, &available)) {
-                body.clear();
+            if (!WinHttpQueryDataAvailable(request, &available)) break;
+            if (available == 0) {
+                whole = true;
                 break;
             }
-            if (available == 0) break;
             std::string chunk(available, '\0');
-            if (body.size() + available > 8u * 1024 * 1024 || !WinHttpReadData(request, chunk.data(), available, &read) || read == 0) {
-                body.clear();
-                break;
-            }
-            body.append(chunk.data(), read);
+            if (!WinHttpReadData(request, chunk.data(), available, &read) || read == 0 || !sink(chunk.data(), read)) break;
         }
     }
     if (status != 200) Log("update", "request failed, status " + std::to_string(status));
     if (request) WinHttpCloseHandle(request);
     if (connection) WinHttpCloseHandle(connection);
     WinHttpCloseHandle(session);
+    return whole;
+}
+
+// From api.github.com, at most 8 MiB.
+std::string Get(const wchar_t* path) {
+    std::string body;
+    bool whole = Fetch(std::wstring(L"https://api.github.com") + path, L"Accept: application/vnd.github+json\r\n", [&body](const char* data, DWORD size) {
+        if (body.size() + size > 8u * 1024 * 1024) return false;
+        body.append(data, size);
+        return true;
+    });
+    if (!whole) body.clear();
     return body;
 }
 
@@ -108,8 +158,16 @@ std::optional<Release> Read(const Json& entry) {
     std::wstring tag = entry["tag_name"].String();
     auto release = Parse(std::string(tag.begin(), tag.end()));
     if (!release) return release;
-    for (const auto& asset : entry["assets"].Items())
-        if (asset["name"].String() == L"OneTaskBar-Setup.exe") release->installer = true;
+    for (const auto& asset : entry["assets"].Items()) {
+        if (asset["name"].String() != L"OneTaskBar-Setup.exe") continue;
+        release->installer = true;
+        std::wstring url = asset["browser_download_url"].String(), digest = asset["digest"].String();
+        double size = asset["size"].Number(0);
+        if (url.rfind(kDownloadPrefix, 0) != 0 || digest.rfind(L"sha256:", 0) != 0 || size <= 0 || size > double(kMaxSetup)) continue;
+        std::string hex;
+        for (size_t i = 7; i < digest.size(); ++i) hex += char(std::tolower(int(digest[i] & 0x7f)));
+        release->setup = update::Offer{url, hex, static_cast<unsigned long long>(size)};
+    }
     return release;
 }
 
@@ -172,8 +230,84 @@ std::wstring update::Check(bool betas) {
     if (!best) return L"릴리스 정보를 읽지 못했습니다.";
     Log("update", "newest release " + std::to_string(best->version[0]) + "." + std::to_string(best->version[1]) + "." + std::to_string(best->version[2]) + " " +
                       best->suffix + (beta ? " beta" : "") + ", this build " OTB_PRODUCT);
-    if (!Newer(*best, Installed())) return L"최신 버전을 사용 중입니다.";
-    return L"새 버전 " + Shown(*best, true) + (beta ? L" Beta" : L"") + L"이 있습니다. 릴리스 페이지에서 받아 주세요.";
+    bool newer = Newer(*best, Installed());
+    {
+        std::lock_guard<std::mutex> lock(pendingGuard);
+        pending = newer ? best->setup : Offer{};
+    }
+    if (newer) Log("update", best->setup.Ready() ? "setup offered, " + std::to_string(best->setup.size) + " bytes" : std::string("no verifiable setup"));
+    if (!newer) return L"최신 버전을 사용 중입니다.";
+    return L"새 버전 " + Shown(*best, true) + (beta ? L" Beta" : L"") + L"이 있습니다.";
+}
+
+update::Offer update::Pending() {
+    std::lock_guard<std::mutex> lock(pendingGuard);
+    return pending;
+}
+
+std::wstring update::SetupFile() {
+    PWSTR local = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_NO_PACKAGE_REDIRECTION, nullptr, &local))) return L"";
+    std::wstring folder = std::wstring(local) + L"\\OneTaskBar\\Updates";
+    CoTaskMemFree(local);
+    return folder + L"\\OneTaskBar-Setup.exe";
+}
+
+bool update::Download(const Offer& offer, const std::wstring& file, const std::function<void(int)>& progress) {
+    if (!offer.Ready() || offer.size > kMaxSetup || file.empty()) return false;
+    std::wstring folder = file.substr(0, file.find_last_of(L'\\'));
+    SHCreateDirectoryExW(nullptr, folder.c_str(), nullptr);
+    HANDLE output = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (output == INVALID_HANDLE_VALUE) return false;
+    Sha256 sha;
+    unsigned long long total = 0;
+    int shown = -1;
+    bool whole = Fetch(offer.url, L"Accept: */*\r\n", [&](const char* data, DWORD size) {
+        total += size;
+        DWORD written = 0;
+        if (total > offer.size || !sha.Add(data, size) || !WriteFile(output, data, size, &written, nullptr) || written != size) return false;
+        int percent = int(total * 100 / offer.size);
+        if (percent != shown && progress) progress(shown = percent);
+        return true;
+    });
+    CloseHandle(output);
+    bool good = whole && total == offer.size && sha.Hex() == offer.sha256;
+    if (!good) DeleteFileW(file.c_str());
+    Log("update", std::string(good ? "download verified, " : "download refused, ") + std::to_string(total) + " bytes");
+    return good;
+}
+
+std::string update::Hash(const std::wstring& file) {
+    HANDLE input = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (input == INVALID_HANDLE_VALUE) return std::string();
+    Sha256 sha;
+    std::string chunk(1 << 16, '\0');
+    DWORD read = 0;
+    BOOL ok = FALSE;
+    while ((ok = ReadFile(input, chunk.data(), DWORD(chunk.size()), &read, nullptr)) && read > 0) sha.Add(chunk.data(), read);
+    CloseHandle(input);
+    return ok ? sha.Hex() : std::string();
+}
+
+bool update::DownloadSelfTest(const std::wstring& folder) {
+    const wchar_t* path = L"/repos/Bundelldebug/OneTaskBar/releases/latest";
+    std::string body = Get(path);
+    if (body.empty()) return false;
+    Sha256 sha;
+    sha.Add(body.data(), DWORD(body.size()));
+    Offer offer{std::wstring(L"https://api.github.com") + path, sha.Hex(), body.size()};
+    std::wstring file = folder + L"\\download-test.bin";
+    int last = 0;
+    bool right = Download(offer, file, [&last](int percent) { last = percent; }) && Hash(file) == offer.sha256 && last == 100;
+    Offer wrong = offer;
+    wrong.sha256[0] = wrong.sha256[0] == '0' ? '1' : '0';
+    bool refused = !Download(wrong, file, nullptr) && GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES;
+    wrong = offer;
+    wrong.size -= 1;
+    bool short_ = !Download(wrong, file, nullptr) && GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES;
+    Log("update", std::string("download test: verified ") + (right ? "1" : "0") + " wrong hash refused " + (refused ? "1" : "0") +
+                      " wrong size refused " + (short_ ? "1" : "0"));
+    return right && refused && short_;
 }
 
 }  // namespace otb

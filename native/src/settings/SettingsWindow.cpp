@@ -89,6 +89,9 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
     host.update = [this](bool betas, std::function<void(const std::wstring&)> done) {
         if (update) update(betas, std::move(done));
     };
+    host.install = [this](std::function<void(const std::wstring&, bool)> report) {
+        if (install) install(std::move(report));
+    };
 }
 
 void SettingsWindow::Open() {

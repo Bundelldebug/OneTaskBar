@@ -107,6 +107,10 @@ bool CheckRows() {
         actions.push_back("update");
         done(L"fixture");
     };
+    host.install = [&](std::function<void(const std::wstring&, bool)> report) {
+        actions.push_back("install-update");
+        report(L"fixture", true);
+    };
     Context context;
     context.prefs = &prefs;
     context.host = &host;

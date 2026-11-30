@@ -915,6 +915,21 @@ Section About(const Writer& w) {
             w.context.refresh();
         });
     }, 12, 2, 12, 12));
+    // A newer release was found: the installed copy installs it itself.
+    Block install = Buttons({L"업데이트 설치"}, [w](int) {
+        if (asking || !w.context.host->install) return;
+        asking = true;
+        answer = L"업데이트를 내려받는 중 0%";
+        w.context.refresh();
+        w.context.host->install([w](const std::wstring& text, bool done) {
+            if (done) asking = false;
+            answer = text;
+            w.context.refresh();
+        });
+    }, 12, 2, 12, 12);
+    install.stretch = true;
+    install.visible = [] { return update::Pending().Ready() && maintenance::CanInstallUpdate(); };
+    rows.push_back(install);
     // Only while an earlier C# installation is still beside this one.
     static bool classic = false;
     classic = maintenance::ClassicPresent();

@@ -33,5 +33,7 @@ void FindWeatherPlace(SettingsWindow& window, const std::wstring& name, std::fun
 // "admin" and "desktop-menu": done outside the package on a worker; returns the line to show meanwhile.
 std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool on);
 void CheckForUpdate(SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done);
+// "업데이트 설치": downloads and verifies what the check found, then has it run outside the package.
+void InstallUpdate(SettingsWindow& window, std::function<void(const std::wstring&, bool done)> report);
 
 }  // namespace otb

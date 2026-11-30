@@ -30,6 +30,8 @@ public:
     std::function<bool(const std::string& name)> state;
     std::function<void(const std::wstring& place, std::function<void(const std::wstring&)> done)> place;
     std::function<void(bool betas, std::function<void(const std::wstring&)> done)> update;
+    // `report`: a line to show, and whether it is the last one.
+    std::function<void(std::function<void(const std::wstring&, bool done)> report)> install;
     // --panel-probe: shows a page scrolled to `scroll`, in the dark or light palette (-1 follows the setting).
     bool ProbePage(int index, float scroll);
     int ProbePages() const { return int(sections.size()); }

@@ -297,6 +297,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         outside::Finish(arguments, result);
         return result == outside::Result::kDone ? 0 : 1;
     }
+    if (arguments.find(L"--install-update ") != std::wstring::npos) {
+        outside::Result result = maintenance::RunInstallUpdate(arguments);
+        outside::Finish(arguments, result);
+        return result == outside::Result::kDone ? 0 : 1;
+    }
     if (arguments.find(L"--remove-classic") != std::wstring::npos) {
         outside::Result result = maintenance::RunRemoveClassic();
         outside::Finish(arguments, result);
@@ -695,6 +700,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             Log("update", utf8);
         }
         return 0;
+    }
+    // --download-test: the update download's checks, on a test data folder only.
+    if (arguments.find(L"--download-test") != std::wstring::npos) {
+        wchar_t folder[MAX_PATH] = {};
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", folder, MAX_PATH)) return 2;
+        return update::DownloadSelfTest(folder) ? 0 : 1;
     }
     // --startup-check: asks Task Scheduler to check the sign-in task's definition; nothing is registered.
     if (arguments.find(L"--startup-check") != std::wstring::npos) {
@@ -1350,6 +1361,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     return SettingsAction(app, name, value);
                 };
                 options->update = [options](bool betas, std::function<void(const std::wstring&)> done) { CheckForUpdate(*options, betas, std::move(done)); };
+                options->install = [options](std::function<void(const std::wstring&, bool)> report) { InstallUpdate(*options, std::move(report)); };
                 options->place = [options](const std::wstring& name, std::function<void(const std::wstring&)> done) {
                     FindWeatherPlace(*options, name, std::move(done));
                 };

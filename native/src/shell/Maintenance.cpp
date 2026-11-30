@@ -9,6 +9,7 @@
 
 #include "core/Log.h"
 #include "shell/LogonTask.h"
+#include "system/SoftwareUpdate.h"
 
 namespace otb::maintenance {
 
@@ -79,6 +80,32 @@ bool ClassicPresent() {
     if (!Installed() || !File(Folder() + L"\\Remove-Classic.ps1")) return false;
     std::wstring app = InstalledApp();
     return File(app + L"\\OneTaskBar.exe") || File(app + L"\\Uninstall.ps1");
+}
+
+bool CanInstallUpdate() { return Installed(); }
+
+outside::Result RunInstallUpdate(const std::wstring& commandLine) {
+    std::wstring word = outside::Word(commandLine, L"--install-update"), file = update::SetupFile();
+    std::string expected;
+    for (wchar_t c : word) expected += char(c & 0x7f);
+    if (!Installed() || file.empty() || expected.size() != 64 || update::Hash(file) != expected) {
+        Log("maintenance", "update not started: the setup program is not the verified one");
+        return outside::Result::kFailed;
+    }
+    // The user's own shortcuts stay as they are.
+    std::wstring line = L"\"" + file + L"\" --quiet --no-shortcut";
+    std::wstring folder = file.substr(0, file.find_last_of(L'\\'));
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(file.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_BREAKAWAY_FROM_JOB, nullptr, folder.c_str(), &startup, &process) &&
+        !CreateProcessW(file.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, folder.c_str(), &startup, &process)) {
+        Log("maintenance", "update not started " + std::to_string(GetLastError()));
+        return outside::Result::kFailed;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    Log("maintenance", "update setup started");
+    return outside::Result::kDone;
 }
 
 bool BeginLinkNotifications(HWND target, UINT message) {
