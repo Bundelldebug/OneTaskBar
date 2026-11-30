@@ -271,6 +271,7 @@ void MaterialBlocks(std::vector<Block>& rows, const Writer& w, bool dock) {
     Block second = PrefSlider(w, name + L" 블러 강도", "photo", blur, 16, 0, 40, 1, L"");
     second.enabled = enabled;
     second.faded = false;
+    second.missing = !dock;
     rows.push_back(second);
     rows.push_back(Buttons({L"기본 재질로 되돌리기"}, [w, custom, color, opacity, blur, dock](int) {
         w.Write(
@@ -365,6 +366,7 @@ Section Desktop(const Writer& w) {
                         "MaximizedBehindDock", false));
     rows.push_back(Pref(w, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
                         "DockWindowDrop", true));
+    rows.back().missing = true;
     rows.push_back(Toggle(L"작업표시줄 단색 배경", L"하단 작업표시줄을 블러 없는 회색 단색으로 표시합니다",
                           [w] { return w.prefs().Flag("DockSolidBackground", false) ? 1 : 0; },
                           [w](int value) {
@@ -405,6 +407,7 @@ Section Desktop(const Writer& w) {
 
     rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
+    rows.back().missing = true;
     rows.push_back(PrefSlider(w, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
     rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
     rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
@@ -496,12 +499,14 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"스퀘어클 아일랜드",
                         L"다이나믹 아일랜드를 스퀘어클 모양으로 바꾸고, 앨범·상태 아이콘과 제목을 함께 표시합니다. 다른 작업이 함께 있으면 왼쪽에 작은 아일랜드가 나옵니다",
                         "SquircleIsland", false));
+    rows.back().missing = true;
     rows.push_back(Pref(w, L"상단 상태 표시줄",
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
                         "TopStatusBar", false));
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));
+    rows.back().missing = true;
     return {L"다이나믹 아일랜드와 상단바", "notification", std::move(rows)};
 }
 
@@ -525,9 +530,11 @@ Section Display(const Writer& w) {
                         L"패널과 알림 팝업의 가장자리에서 뒤 화면이 휘어 보이게 합니다. 창이 뜨는 순간의 가장자리를 한 번 읽어 그리며, 독과 Now Bar는 제외됩니다. 리퀴드 글래스가 켜져 있어야 하고 기본은 꺼짐입니다",
                         "LiquidRefraction", false));
     rows.back().visible = glass;
+    rows.back().missing = true;
     rows.push_back(Pref(w, L"스퀘어클 앱 아이콘", L"독·시작·앱·검색에 적용합니다. 이미 스퀘어클인 아이콘은 유지합니다", "SquircleIcons", false));
     rows.push_back(Buttons({L"아이콘 편집기"}, [w](int) { w.Act("icon-editor"); }, 15, 4, 15, 12));
     rows.push_back(Pref(w, L"듀오 스타일 상태 아이콘", L"배터리 원 게이지 · Wi-Fi · 음량 네 점을 하나로 표시합니다", "DuoStatusIcon", false));
+    rows.back().missing = true;
 
     // StatusItemsSetting: the choices, at most four, in the order chosen.
     Block expander{Kind::Expander};
@@ -620,6 +627,7 @@ Section Panels(const Writer& w) {
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
     rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
+    rows.back().missing = true;
     rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) < 90; };
     rows.push_back(Note(L"9.0에서는 주변 기기 연결과 Galaxy Buds를 각각 배치할 수 있습니다. 빠른 설정의 배치 편집 → 항목 추가에서 선택하세요.", 15, 12, 15, 12));
@@ -646,6 +654,7 @@ Section Widgets(const Writer& w) {
     rows.push_back(Heading(L"위젯 배치"));
     rows.push_back(Pref(w, L"바탕화면 위젯 표시", L"시계, 배터리, 미디어와 빠른 설정 기능을 바탕화면에 배치합니다", "DesktopWidgets", false));
     rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
+    rows.back().missing = true;
     rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [w](int button) {
         w.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
     }, 12, 10, 12, 12));
@@ -703,6 +712,7 @@ Section Media(const Writer& w) {
                 },
                 "YouTubeHighResArtwork");
         }));
+    size_t flight = rows.size();
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
@@ -791,6 +801,8 @@ Section Media(const Writer& w) {
             }));
     }
 
+    for (size_t i = flight; i < rows.size(); ++i) rows[i].missing = true;
+
     rows.push_back(Heading(L"시계와 날씨"));
     rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
                              {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
@@ -852,6 +864,7 @@ Section Hardware(const Writer& w) {
                           L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
                           [w] { return w.context.host->state && w.context.host->state("admin") ? 1 : 0; },
                           [w](int value) { w.Act("admin", value); }));
+    rows.back().missing = true;
     Block power{Kind::Power};
     power.title = L"배터리 없는 PC 전력 표시";
     power.detail = L"0: 숨김 · 1~9999 W: 직접 입력한 값 (실시간 측정 아님)";
@@ -890,6 +903,7 @@ Section About(const Writer& w) {
                            });
     language.detail = L"인터페이스 표시 언어를 고릅니다. 바꾸면 열려 있는 화면에 바로 적용됩니다.";
     language.bottom = 6;
+    language.missing = true;
     rows.push_back(language);
     wchar_t exe[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -926,6 +940,25 @@ Section About(const Writer& w) {
     return {L"소프트웨어 정보", "settings", std::move(rows)};
 }
 
+// Moves every block marked `missing` onto one page, under its own section's name, and drops headings left with nothing
+// under them.
+Section Gather(std::vector<Section>& sections) {
+    std::vector<Block> gathered;
+    gathered.push_back(Note(L"네이티브 버전에서 아직 동작하지 않는 설정입니다. 바꾼 값은 저장되며, 기능이 구현되면 원래 위치로 돌아갑니다.", 17, 12, 17, 6));
+    for (auto& section : sections) {
+        std::vector<Block> kept, moved;
+        for (auto& block : section.blocks) (block.missing ? moved : kept).push_back(std::move(block));
+        for (size_t i = kept.size(); i-- > 0;)
+            if (kept[i].kind == Kind::Heading && (i + 1 == kept.size() || kept[i + 1].kind == Kind::Heading))
+                kept.erase(kept.begin() + std::ptrdiff_t(i));
+        section.blocks = std::move(kept);
+        if (moved.empty()) continue;
+        gathered.push_back(Heading(section.name));
+        for (auto& block : moved) gathered.push_back(std::move(block));
+    }
+    return {L"미구현 기능", "focus", std::move(gathered)};
+}
+
 }  // namespace
 
 std::vector<Section> BuildSections(const Context& context) {
@@ -945,6 +978,9 @@ std::vector<Section> BuildSections(const Context& context) {
     sections.push_back(Hardware(w));
     sections.push_back(Recovery(w));
     sections.push_back(About(w));
+    // Just above the software information, only while something is left.
+    Section missing = Gather(sections);
+    if (missing.blocks.size() > 1) sections.insert(sections.end() - 1, std::move(missing));
     return sections;
 }
 

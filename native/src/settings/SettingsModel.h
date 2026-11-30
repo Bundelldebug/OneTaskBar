@@ -54,6 +54,9 @@ struct Block {
     float size = 13;  // Note
     bool muted = true;
     int field = -1;  // Input, Power: the window's text box
+    // The native app does not act on it yet: shown on the "미구현 기능" page instead of its own. Dropping the mark when
+    // the feature arrives puts it back where C# has it.
+    bool missing = false;
 };
 
 struct Section {
