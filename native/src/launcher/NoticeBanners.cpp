@@ -25,6 +25,7 @@ namespace otb {
 
 using draw::Label;
 using draw::TextHeight;
+using draw::TextWidth;
 
 namespace {
 
@@ -93,6 +94,22 @@ MONITORINFO Primary() {
     return info;
 }
 
+bool Contains(const std::wstring& text, const wchar_t* part) { return FindStringOrdinal(FIND_FROMSTART, text.c_str(), -1, part, -1, TRUE) >= 0; }
+
+// NotificationBanners.IsGalaxyConnect.
+bool IsGalaxyConnect(const NotificationFeed::Item& item) {
+    const std::wstring &id = item.appId, &app = item.app;
+    if (Contains(id, L"SamsungContinuityService") || app == L"갤럭시 커넥트" || CompareStringOrdinal(app.c_str(), -1, L"Galaxy Connect", -1, TRUE) == CSTR_EQUAL)
+        return true;
+    if (Contains(id, L"SAMSUNGELECTRONICS") || Contains(app, L"Samsung") || Contains(app, L"삼성") || Contains(app, L"갤럭시")) {
+        std::wstring text = item.title + L" " + item.body;
+        for (const wchar_t* part : {L"저장공간", L"카메라 공유", L"카메라를 공유", L"Storage sharing", L"Camera sharing", L"Share storage", L"Share camera"})
+            if (Contains(text, part)) return true;
+    }
+    // Only Samsung Internet's helper reports here; the browser's own notifications use the normal path.
+    return Contains(id, L"SamsungAccountPluginforSa") || Contains(app, L"Browser Helper") || Contains(id, L"SamsungBrowserHelper");
+}
+
 }  // namespace
 
 struct NoticeBanners::Banner {
@@ -102,6 +119,7 @@ struct NoticeBanners::Banner {
     float x = 0, y = 0, width = 370, height = 98;
     double progress = 0, from = 0, to = 1, elapsed = 0;
     bool closing = false, hovered = false, tracking = false;
+    bool compact = false;  // Galaxy Connect's small popup
     D2D1_RECT_F closeKey{};
     D2D1_RECT_F mark{};  // the circle round the sender's picture (Fluid)
     std::unique_ptr<FluidUnfold> unfold;  // the Fluid UI's arrival
@@ -109,7 +127,8 @@ struct NoticeBanners::Banner {
     int legibility = 0;
 
     const NotificationFeed::Item& Entry() const { return entries.front(); }
-    float DesiredHeight() const { return Entry().body.empty() ? 98.f : 126.f; }
+    float DesiredHeight() const { return compact ? (Entry().body.empty() ? 54.f : 68.f) : (Entry().body.empty() ? 98.f : 126.f); }
+    float Corner() const { return compact ? 22.f : Radius(); }
     void Move() {
         // The card itself moves: 8 DIP to the right when hidden.
         MONITORINFO monitor = Primary();
@@ -120,7 +139,9 @@ struct NoticeBanners::Banner {
                          SWP_NOSIZE | SWP_NOACTIVATE);
             return;
         }
-        SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + (1 - shown) * 8) * scale + .5f), monitor.rcMonitor.top + int(y * scale + .5f), 0, 0,
+        // From the right, or (the small popup) up from 16 below.
+        float slideX = compact ? 0 : (1 - shown) * 8, slideY = compact ? (1 - shown) * 16 : 0;
+        SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + slideX) * scale + .5f), monitor.rcMonitor.top + int((y + slideY) * scale + .5f), 0, 0,
                      SWP_NOSIZE | SWP_NOACTIVATE);
         surface.SetPlateOpacity(shown);
         surface.SetBackdropOpacity(shown);
@@ -175,8 +196,8 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
 
 void NoticeBanners::Show(const NotificationFeed::Item& item) {
     Cue(item);
-    if (buds && buds(item)) return;
-    if (island && island(item)) return;
+    bool connect = IsGalaxyConnect(item);
+    if (!connect && ((buds && buds(item)) || (island && island(item)))) return;
     for (auto& banner : visible)
         if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {
             banner->entries.insert(banner->entries.begin(), item);
@@ -187,6 +208,7 @@ void NoticeBanners::Show(const NotificationFeed::Item& item) {
     auto made = std::make_unique<Banner>();
     Banner* banner = made.get();
     banner->entries.push_back(item);
+    banner->compact = connect;
     banner->expires = GetTickCount64() + 7000;
     banner->surface.OnMessage([this, banner](UINT message, WPARAM w, LPARAM l, LRESULT& result) -> bool {
         float s = banner->surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
@@ -258,19 +280,19 @@ void NoticeBanners::Paint(Banner* banner) {
     Surface& surface = banner->surface;
     float s = surface.Scale(), width = banner->width, height = banner->height;
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    surface.SetGlassShape(shape, Radius());
+    surface.SetGlassShape(shape, banner->Corner());
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
     int legibility = readability::At(surface.Handle(), surface.Scale());
     banner->legibility = legibility;
     bool pill = style::Fluid();
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
         if (!pill) {
-            material::GlassPlate(context, shape, kRadius, true, legibility);
+            material::GlassPlate(context, shape, banner->compact ? 22.f : kRadius, true, legibility);
             return;
         }
         Com<ID2D1SolidColorBrush> face;
         context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
-        float r = std::min(Radius(), height / 2);
+        float r = std::min(banner->Corner(), height / 2);
         if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());
     });
     D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
@@ -286,6 +308,10 @@ void NoticeBanners::Paint(Banner* banner) {
             picture = made.Get();
         } else if (!entry.appId.empty()) {
             picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * s + .5f));
+        }
+        if (banner->compact) {
+            PaintCompact(banner, context, picture);
+            return;
         }
         bool icon = picture != nullptr;
         float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
@@ -314,6 +340,85 @@ void NoticeBanners::Paint(Banner* banner) {
     });
 }
 
+void NoticeBanners::PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID2D1Bitmap* picture) {
+    // No app name: the icon (26 in its 28 box, 9 before the words) and the title (13 semibold) over the body (11.5),
+    // centred together in the card's padding 14 9 30 9.
+    const auto& entry = banner->Entry();
+    float width = banner->width, height = banner->height;
+    bool pill = style::Fluid();
+    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
+                 words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
+    if (pill && entry.logo && fluid::IconGlows())
+        IconSpill(context, entry.logo.Get(), D2D1::RectF(0, 0, width, height), std::min(banner->Corner(), height / 2));
+    float icon = picture ? 37.f : 0.f, room = std::max(1.f, width - 44 - icon);
+    float titleWidth = TextWidth(entry.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8;
+    float bodyWidth = entry.body.empty() ? 0 : TextWidth(entry.body, 11.5f, DWRITE_FONT_WEIGHT_NORMAL);
+    float column = std::min(room, std::max(titleWidth, bodyWidth) + 1);
+    float left = 14 + std::max(0.f, (width - 44 - icon - column) / 2);
+    float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 100, 20);
+    float bodyHeight = entry.body.empty() ? 0 : TextHeight(L"가", 11.5f, DWRITE_FONT_WEIGHT_NORMAL, 100, 18);
+    float block = titleHeight + 2 + bodyHeight, y = (height - block) / 2;
+    if (picture)
+        context->DrawBitmap(picture, D2D1::RectF(left + 1, height / 2 - 13, left + 27, height / 2 + 13), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    float x = left + icon;
+    banner->mark = D2D1_RECT_F{};
+    Label(context, entry.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, y, x + column - 8, y + titleHeight), title, false);
+    if (!entry.body.empty())
+        Label(context, entry.body, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, y + titleHeight + 2, x + column, y + block), words, false);
+    banner->closeKey = D2D1::RectF(width - 7 - 28, 7, width - 7, 35);
+    glyphs::Draw(context, "close", muted, D2D1::Point2F(width - 7 - 14, 21), 13);
+}
+
+void NoticeBanners::LayoutCompact() {
+    // Centred above the dock, stacking upward 8 apart (NotificationBanners.LayoutCompact).
+    MONITORINFO monitor = Primary();
+    float s = visible.front()->surface.Scale();
+    float screenWidth = (monitor.rcMonitor.right - monitor.rcMonitor.left) / s, screenHeight = (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s;
+    float width = std::min(330.f, screenWidth - 24);
+    float bottom = std::min((monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14, screenHeight - style::DockReserved() - 10);
+    std::vector<Banner*> overflow;
+    for (size_t i = visible.size(); i-- > 0;) {
+        Banner* banner = visible[i].get();
+        if (banner->closing || !banner->compact) continue;
+        float h = banner->DesiredHeight();
+        if (bottom - h < 12) {
+            overflow.push_back(banner);
+            continue;
+        }
+        Present(banner, int((screenWidth - width) / 2), int(bottom - h), int(width), int(h));
+        bottom -= h + 8;
+    }
+    for (Banner* banner : overflow) Close(banner, false);
+}
+
+void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height) {
+    MONITORINFO monitor = Primary();
+    float s = banner->surface.Scale();
+    bool resized = banner->width != width || banner->height != height || !banner->surface.Visible();
+    banner->x = float(x);
+    banner->y = float(y);
+    banner->width = float(width);
+    banner->height = float(height);
+    if (resized)
+        banner->surface.Place(monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(y * s + .5f), int(width * s + .5f), int(height * s + .5f));
+    Paint(banner);
+    if (!banner->surface.Visible()) {
+        banner->progress = 0;
+        // The small popup slides up; it does not unfold from the bar.
+        if (!banner->compact && style::Fluid() && style::Animations() && bar && bar(banner->source.source)) {
+            banner->unfold = std::make_unique<FluidUnfold>();
+            banner->surface.SetPlateOpacity(0);
+            banner->surface.SetBackdropOpacity(0);
+            banner->surface.SetContentMotion(0, 1, .5f, .5f, 0);
+        }
+        banner->Move();
+        banner->surface.Show();
+        Animate(banner, true);
+    } else {
+        banner->Move();
+    }
+}
+
 void NoticeBanners::Layout() {
     // Bottom right beside the status area, above the dock band, stacking upward 9 apart (NotificationBanners.Layout).
     if (visible.empty()) return;
@@ -327,38 +432,17 @@ void NoticeBanners::Layout() {
     std::vector<Banner*> overflow;
     for (size_t i = visible.size(); i-- > 0;) {
         Banner* banner = visible[i].get();
-        if (banner->closing) continue;
+        if (banner->closing || banner->compact) continue;
         float h = banner->DesiredHeight();
         if (bottom - h < top) {
             overflow.push_back(banner);
             continue;
         }
-        bool resized = banner->width != width || banner->height != h || !banner->surface.Visible();
-        banner->x = x;
-        banner->y = bottom - h;
-        banner->width = width;
-        banner->height = h;
+        Present(banner, int(x), int(bottom - h), int(width), int(h));
         bottom -= h + 9;
-        if (resized) {
-            banner->surface.Place(monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(banner->y * s + .5f), int(width * s + .5f), int(h * s + .5f));
-        }
-        Paint(banner);
-        if (!banner->surface.Visible()) {
-            banner->progress = 0;
-            if (style::Fluid() && style::Animations() && bar && bar(banner->source.source)) {
-                banner->unfold = std::make_unique<FluidUnfold>();
-                banner->surface.SetPlateOpacity(0);
-                banner->surface.SetBackdropOpacity(0);
-                banner->surface.SetContentMotion(0, 1, .5f, .5f, 0);
-            }
-            banner->Move();
-            banner->surface.Show();
-            Animate(banner, true);
-        } else {
-            banner->Move();
-        }
     }
     for (Banner* banner : overflow) Close(banner, false);
+    if (!visible.empty()) LayoutCompact();
 }
 
 void NoticeBanners::Animate(Banner* banner, bool in) {
@@ -371,7 +455,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         GetWindowRect(banner->surface.Handle(), &card);
         banner->unfold->pill = true;
         banner->unfold->mark = banner->mark;
-        banner->unfold->Begin(card, std::min(Radius(), banner->height / 2), &banner->source, banner->legibility);
+        banner->unfold->Begin(card, std::min(banner->Corner(), banner->height / 2), &banner->source, banner->legibility);
         banner->surface.SetPlateOpacity(0);
         banner->surface.SetBackdropOpacity(0);
         SetWindowPos(banner->surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

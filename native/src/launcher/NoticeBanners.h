@@ -17,6 +17,9 @@ namespace otb {
 // stacked upward 9 apart, one per app (a newer one from the same app takes its place and counts "알림 N개"). It
 // slides 8 DIP in from the right while fading in (280 ms) and back out (160 ms); hovering keeps it; its X only hides
 // it (the history keeps the notification); a click opens the sending app.
+// Galaxy Connect's phone notifications (and Samsung's storage / camera sharing and browser helper) are small instead:
+// 330 wide, 54 or 68 high, radius 22, centred words, rising from the bottom centre above the dock, and never taken by
+// the island or the Buds popup.
 // Only notifications that arrive while the app runs count (the first snapshot is the baseline), only those created in
 // the last 25 s, and only for apps Windows lets show banners. While the C# One TaskBar runs it shows its own popups,
 // so these stay quiet then.
@@ -44,6 +47,9 @@ private:
     void Show(const NotificationFeed::Item& item);
     void Layout();
     void Paint(Banner* banner);
+    void PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID2D1Bitmap* picture);
+    void LayoutCompact();
+    void Present(Banner* banner, int x, int y, int width, int height);
     void Animate(Banner* banner, bool in);
     void Close(Banner* banner, bool animate);
     void Purge();

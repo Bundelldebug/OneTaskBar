@@ -359,6 +359,18 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     banners.Probe(notice.SampleItem());
     Pump(700);
     SaveScreen(folder + L"\\native-panel-banner.png");
+    // And Galaxy Connect's small popup at the bottom centre.
+    {
+        NotificationFeed::Item connect = notice.SampleItem();
+        connect.id += 7;
+        connect.app = L"Galaxy Connect";
+        connect.appId = L"probe.galaxy.connect";
+        connect.title = L"새 사진이 도착했습니다";
+        connect.body = L"휴대전화에서 보낸 알림";
+        banners.Probe(connect);
+        Pump(700);
+        SaveScreen(folder + L"\\native-panel-banner-compact.png");
+    }
     // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
     detail.OpenPage(L"bluetooth");
     Pump(2000);
