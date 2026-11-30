@@ -757,6 +757,13 @@ void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F
     context->SetTransform(outer);
 }
 
+void LauncherPanel::ClipSpots(size_t from, const D2D1_RECT_F& view) {
+    for (size_t i = from; i < spots.size(); ++i) {
+        D2D1_RECT_F& r = spots[i].rect;
+        r = D2D1::RectF(std::max(r.left, view.left), std::max(r.top, view.top), std::min(r.right, view.right), std::min(r.bottom, view.bottom));
+    }
+}
+
 int LauncherPanel::HitTest(float x, float y) const {
     for (auto it = spots.rbegin(); it != spots.rend(); ++it)
         if (x >= it->rect.left && x < it->rect.right && y >= it->rect.top && y < it->rect.bottom) return it->id;

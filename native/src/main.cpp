@@ -616,10 +616,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         bool replace = arguments.find(L"--replace") != std::wstring::npos && !data::CSharpRunning() && !probe && !glassDemo;
         // The island only when the setting asks for it (the probe tests it either way).
         std::unique_ptr<Island> island;
+        Island::holdsBand = replace;
         if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
         // Started by the sign-in task, this can come before Explorer's taskbar exists: how the taskbar was is only
         // read, and the screen edge only taken, once it is there.
         for (int waited = 0; replace && !FindWindowW(L"Shell_TrayWnd", nullptr) && waited < 60000; waited += 200) Sleep(200);
+        // The taskbar may only now exist.
+        if (island) island->Refresh();
         std::unique_ptr<AppControl> control;
         if (!probe && !glassDemo) control = std::make_unique<AppControl>(replace);
         // As the taskbar the popups are this app's (Windows' own are masked) unless the setting keeps Windows'.
@@ -928,7 +931,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->SetNotices(latest);
                 };
                 makeTop();
-                if (control) control->desktopChanged = [&widgets, &top, &displays] {
+                if (control) control->desktopChanged = [&widgets, &top, &displays, &island] {
+                    if (island) island->Refresh();
                     if (displays) displays->Rebuild();
                     if (widgets) widgets->Rebuild();
                     if (top) top->Refresh();
@@ -1086,6 +1090,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         media->Reload();
                         makeTop();
                         // A style also turns the island on or off.
+                        if (island) island->Refresh();
                         bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
                         if (wanted && !island) island = std::make_unique<Island>();
                         else if (!wanted) island.reset();
@@ -1097,6 +1102,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "TopStatusBar") {
                         makeTop();
+                        if (island) island->Refresh();
                         // A dock at the top stands below the bar.
                         style::Reload();
                         owner->ApplySettings();
@@ -1139,8 +1145,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
-                    } else if (key == "SquircleIsland") {
-                        if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
@@ -1160,6 +1164,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     options->Open();
                 };
                 quick->openSettings = showSettings;
+                menu->SetSettings(showSettings);
                 openAppSettings = showSettings;
                 quick->preferenceChanged = [options](const std::string& key) {
                     if (options->changed) options->changed(key);

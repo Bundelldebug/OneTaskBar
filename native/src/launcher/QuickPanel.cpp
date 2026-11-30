@@ -318,7 +318,9 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
     scroll = std::clamp(scroll, 0.f, std::max(0.f, boardHeight - viewHeight));
     sliderRects[0] = sliderRects[1] = D2D1_RECT_F{};
     memberRects.clear();
-    viewer.Begin(context, D2D1::RectF(0, boardTop, width, boardBottom), scroll, boardHeight);
+    const size_t scrolled = SpotCount();
+    const D2D1_RECT_F scrolledView = D2D1::RectF(0, boardTop, width, boardBottom);
+    viewer.Begin(context, scrolledView, scroll, boardHeight);
     // The widget being dragged is drawn last (SetZIndex 5).
     std::vector<size_t> spatial(shown.size());
     for (size_t i = 0; i < spatial.size(); ++i) spatial[i] = i;
@@ -351,6 +353,7 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
             Element(context, currentTurn, rect, round ? std::min(rw, rh) / 2 : 32.f, [&] { DrawWidget(context, slot, int(i), rect); });
         }
     viewer.End(context);
+    ClipSpots(scrolled, scrolledView);
     animateFrames = surface.Visible();
 }
 

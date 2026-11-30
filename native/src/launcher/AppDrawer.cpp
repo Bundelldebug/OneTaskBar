@@ -302,7 +302,9 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
         float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
         drag.Slot(list[i].key, list[i].Folder(), D2D1::RectF(x + 2, y + 2, x + cellWidth - 2, y + kCellHeight - 2));
     }
-    viewer.Begin(context, D2D1::RectF(0, top, width, bottom), scroll, rows * kCellHeight);
+    const size_t scrolled = SpotCount();
+    const D2D1_RECT_F scrolledView = D2D1::RectF(0, top, width, bottom);
+    viewer.Begin(context, scrolledView, scroll, rows * kCellHeight);
     for (int i = 0; i < int(list.size()); ++i) {
         float x = gridLeft + (i % columns) * cellWidth, y = top + (i / columns) * kCellHeight - scroll;
         // A tile sliding under the drag may come from outside the shown rows.
@@ -319,6 +321,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
         });
     }
     viewer.End(context);
+    ClipSpots(scrolled, scrolledView);
 }
 
 void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& cell) {

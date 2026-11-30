@@ -384,7 +384,9 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     viewHeight = listBottom - listTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     RevealRow(context, 2, [&] {
-    viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
+    const size_t scrolled = SpotCount();
+    const D2D1_RECT_F scrolledView = D2D1::RectF(0, listTop, width, listBottom);
+    viewer.Begin(context, scrolledView, scroll, listHeight);
     firstCard = D2D1_RECT_F{};
     for (const auto& line : lines) {
         float top = listTop + line.top - scroll;
@@ -513,7 +515,8 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             material::Film(context, box, 22);
             bool connected = false;
             int level = BatteryLevel(connected);
-            DrawBatteryPill(context, D2D1::RectF(box.left + 13, box.top + 13, box.left + 13 + 140, box.top + 13 + 40), level, connected);
+            const float middle = (box.left + box.right) / 2;
+            DrawBatteryPill(context, D2D1::RectF(middle - 70, box.top + 13, middle + 70, box.top + 13 + 40), level, connected);
             break;
         }
         case Row::Samsung: {
@@ -638,6 +641,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         }
     }
     viewer.End(context);
+    ClipSpots(scrolled, scrolledView);
     });
 }
 

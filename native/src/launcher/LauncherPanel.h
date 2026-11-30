@@ -118,6 +118,9 @@ protected:
     void Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body);
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
+    // What a scrolled list draws outside its view takes no clicks: cuts the hit areas added since `from` to `view`.
+    void ClipSpots(size_t from, const D2D1_RECT_F& view);
+    size_t SpotCount() const { return spots.size(); }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
     // While set, Press only draws (a tile in quick settings' edit mode takes no clicks).
     bool inert = false;

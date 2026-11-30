@@ -308,7 +308,9 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     float left = (width - viewer.Taken(bottom - top, contentHeight) - cardsWidth) / 2;
     float maxScroll = std::max(0.f, contentHeight - (bottom - top));
     scroll = std::clamp(offset.value, 0.f, maxScroll);
-    viewer.Begin(context, D2D1::RectF(0, top, width - kLeft, bottom), scroll, contentHeight);
+    const size_t scrolled = SpotCount();
+    const D2D1_RECT_F scrolledView = D2D1::RectF(0, top, width - kLeft, bottom);
+    viewer.Begin(context, scrolledView, scroll, contentHeight);
     float scale = surface.Scale();
     for (const auto& item : items) {
         D2D1_RECT_F r = D2D1::RectF(left + item.rect.left, top + item.rect.top - scroll, left + item.rect.right, top + item.rect.bottom - scroll);
@@ -429,6 +431,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         }
     }
     viewer.End(context);
+    ClipSpots(scrolled, scrolledView);
 }
 
 void SearchPanel::Launch(const std::function<void()>& action, const std::wstring& fallback) {

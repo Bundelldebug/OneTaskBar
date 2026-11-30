@@ -665,6 +665,12 @@ void StartMenu::Pressed(int id) {
         Close();
         shell::Open(L"ms-settings:mobile-devices-addphone-direct");
         break;
+    case kTools + 2:
+        if (settings) {
+            Close();
+            settings();
+        }
+        break;
     case kTools + 3:
         PowerMenu();
         break;

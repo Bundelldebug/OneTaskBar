@@ -443,7 +443,9 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     listHeight = total + mediaSpace;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     auto list = [&] {
-    viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
+    const size_t scrolled = SpotCount();
+    const D2D1_RECT_F scrolledView = D2D1::RectF(0, listTop, width, listBottom);
+    viewer.Begin(context, scrolledView, scroll, listHeight);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
         // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
@@ -492,6 +494,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         }
     }
     viewer.End(context);
+    ClipSpots(scrolled, scrolledView);
     };
     if (style::Fluid()) list();
     else RevealRow(context, 2, list);
