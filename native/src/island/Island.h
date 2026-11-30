@@ -63,7 +63,7 @@ private:
         Source source = Source::None;
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kPause, kReset, kClose, kStop, kHead, kShuffle, kRepeat, kOutput };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput };
     struct Spot {
         D2D1_RECT_F rect;
         int id;

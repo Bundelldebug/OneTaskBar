@@ -361,11 +361,9 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_RBUTTONUP: {
-        // A timer or a stopwatch from the island itself.
+        // The Clock app's timer and stopwatch, from the island itself.
         if (content.kind == Kind::Card) SetExpanded(false);
-        POINT at;
-        GetCursorPos(&at);
-        ActivityChips::StartMenu(at);
+        activity::OpenClock();
         return true;
     }
     case kCollapseMessage:
@@ -511,9 +509,10 @@ void Island::Press(float x, float y) {
         }
         return;
     }
-    if (id == kPause) activity::TogglePause(kind);
-    else if (id == kReset) activity::Reset(kind);
-    else if (id == kClose) activity::Close(kind);
+    if (id == kOpen) {
+        SetExpanded(false);
+        activity::OpenClock();
+    } else if (id == kClose) activity::Dismiss(kind);
     else if (id == kStop) {
         SetExpanded(false);
         activity::StopRecording();

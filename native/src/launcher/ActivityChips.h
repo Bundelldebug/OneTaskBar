@@ -47,8 +47,6 @@ public:
     bool Expanded() const { return open >= 0; }
     // The room these need beside the media capsule, for the media capsule's own width.
     float Reserved(float gap, bool media) const;
-    // The right-click menu that starts a timer or a stopwatch, at a screen point; false when dismissed.
-    static bool StartMenu(POINT at);
     // The chips' length down a side dock.
     float SideLength(bool media) const;
     std::function<void()> expanding;

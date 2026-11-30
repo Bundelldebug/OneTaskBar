@@ -972,26 +972,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     media->placed = [beside] { beside->Refresh(); };
                     media->unfolding = [beside] { beside->Fold(); };
                     media->folded = [beside] { beside->Fold(); };
-                    media->starting = [] {
-                        POINT at;
-                        GetCursorPos(&at);
-                        ActivityChips::StartMenu(at);
-                    };
+                    media->starting = [] { activity::OpenClock(); };
                     beside->changed = [media] { media->Reload(); };
                     beside->expanding = [media] { media->Fold(); };
                     owner->laidOut = [media] { media->Reload(); };
-                    activity::OnTimerDone([&island, popups](int total) {
-                        PlaySoundW(L"C:\\Windows\\Media\\Alarm01.wav", nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-                        NotificationFeed::Item done;
-                        done.id = 0x7FFFFFF0;
-                        done.app = loc::T(L"타이머");
-                        done.title = loc::T(L"타이머가 끝났습니다");
-                        done.body = total >= 60 ? std::to_wstring(total / 60) + loc::T(L"분") : std::to_wstring(total) + loc::T(L"초");
-                        FILETIME now;
-                        GetSystemTimeAsFileTime(&now);
-                        done.created = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
-                        if (!island || !island->ShowNotice(done, [](const NotificationFeed::Item&) {})) popups->Probe(done);
-                    });
                     media->Reload();
                 }
                 quick->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
@@ -1515,7 +1499,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 nowBar->unfolding = nowBar->folded = nullptr;
             }
             if (dock) dock->laidOut = nullptr;
-            activity::OnTimerDone(nullptr);
             Island::openSound = nullptr;
             flight.reset();
             displays.reset();

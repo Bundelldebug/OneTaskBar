@@ -643,16 +643,10 @@ void QuickPanel::Toggle(const std::wstring& key) {
 }
 
 void QuickPanel::Shortcut(const std::wstring& key) {
-    // The live activities: the timer asks for its length first; the stopwatch starts at once.
-    if (key == L"timer") {
-        POINT at;
-        GetCursorPos(&at);
-        if (ActivityChips::StartMenu(at)) Close();
-        return;
-    }
-    if (key == L"stopwatch") {
+    // The live activities come from the Clock app: both keys open it.
+    if (key == L"timer" || key == L"stopwatch") {
         Close();
-        activity::StartStopwatch();
+        activity::OpenClock();
         return;
     }
     if (key == L"media-screen") {

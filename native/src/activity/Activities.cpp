@@ -11,6 +11,7 @@
 #include <mutex>
 #include <thread>
 
+#include "activity/ClockApp.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
@@ -19,10 +20,9 @@ namespace otb {
 namespace activity {
 namespace {
 
-constexpr UINT kRecordingMessage = WM_APP + 1;
-constexpr UINT_PTR kDone = 1;
+constexpr UINT kScanMessage = WM_APP + 1;
 
-// UTC, in 100 ns units, so a running timer survives a restart.
+// UTC, in 100 ns units, as the Clock app and the file times are.
 long long Now() {
     FILETIME time;
     GetSystemTimeAsFileTime(&time);
@@ -37,26 +37,23 @@ struct Recording {
 };
 
 struct Model {
-    bool timer = false, timerRunning = false;
-    int total = 0;
-    double left = 0;     // when paused; while running, what was left at `since`
-    long long since = 0;
-    bool watch = false, watchRunning = false;
-    double elapsed = 0;  // before `watchSince`
-    long long watchSince = 0;
+    clock_app::State clock;
     Recording recording;
+    // What was taken off the bar: the start and the value it had then.
+    long long hiddenTimer[2] = {-1, -1}, hiddenWatch[2] = {-1, -1};
+    bool probing = false;
 };
 
 Model model;
 std::vector<HWND> watchers;
-std::function<void(int)> done;
 HWND host = nullptr;
 bool loaded = false;
 
 std::thread scanner;
 HANDLE stop = nullptr;
 std::mutex gate;
-Recording found;  // the scanner's answer, under `gate`
+Recording found;  // the scanner's answers, under `gate`
+clock_app::State clockFound;
 // A way out that skipped Shutdown (a test mode) must still end the scanner before the program tears down.
 struct Joiner {
     ~Joiner() {
@@ -71,68 +68,21 @@ std::wstring Environment(const wchar_t* name) {
     return length > 0 && length < 32768 ? std::wstring(value, length) : std::wstring();
 }
 
-// Beside the app's other state; a test's data folder takes it along.
-std::wstring StateFile() {
-    return (Environment(L"ONETASKBAR_DATA_FOLDER").empty() ? DataFolder() : LegacyDataFolder()) + L"\\activities.json";
+bool Same(const clock_app::State& a, const clock_app::State& b) {
+    return a.timer == b.timer && a.timerRunning == b.timerRunning && a.duration == b.duration && a.remaining == b.remaining &&
+           a.timerStart == b.timerStart && a.watch == b.watch && a.watchRunning == b.watchRunning && a.elapsed == b.elapsed &&
+           a.watchStart == b.watchStart;
 }
 
-void Save() {
-    Json root = Json::Object();
-    if (model.timer) {
-        Json timer = Json::Object();
-        timer.Set("total", Json::Of(double(model.total)));
-        timer.Set("left", Json::Of(model.left));
-        timer.Set("since", Json::Of(model.timerRunning ? std::to_wstring(model.since) : std::wstring()));
-        root.Set("timer", timer);
-    }
-    if (model.watch) {
-        Json watch = Json::Object();
-        watch.Set("elapsed", Json::Of(model.elapsed));
-        watch.Set("since", Json::Of(model.watchRunning ? std::to_wstring(model.watchSince) : std::wstring()));
-        root.Set("stopwatch", watch);
-    }
-    std::string text = root.Serialize();
-    std::wstring path = StateFile(), temporary = path + L".tmp";
-    FILE* file = _wfopen(temporary.c_str(), L"wb");
-    if (!file) return;
-    bool written = fwrite(text.data(), 1, text.size(), file) == text.size();
-    fclose(file);
-    if (written) MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+double TimerLeft() {
+    const clock_app::State& clock = model.clock;
+    double left = double(clock.remaining > 0 ? clock.remaining : clock.duration) / 1e7;
+    return clock.timerRunning ? left - Since(clock.timerStart) : left;
 }
-
-double TimerLeft() { return model.timerRunning ? model.left - Since(model.since) : model.left; }
-double WatchElapsed() { return model.elapsed + (model.watchRunning ? Since(model.watchSince) : 0); }
+double WatchElapsed() { return double(model.clock.elapsed) / 1e7 + (model.clock.watchRunning ? Since(model.clock.watchStart) : 0); }
 
 void Tell() {
     for (HWND window : watchers) PostMessageW(window, kChangedMessage, 0, 0);
-}
-
-void Arm() {
-    if (!host) return;
-    KillTimer(host, kDone);
-    if (!model.timer || !model.timerRunning) return;
-    // At most a minute at a time: the clock may be changed and the PC may sleep.
-    double left = std::clamp(TimerLeft(), 0.0, 60.0);
-    SetTimer(host, kDone, UINT(left * 1000) + 15, nullptr);
-}
-
-void Changed() {
-    Save();
-    Arm();
-    Tell();
-}
-
-void Expire() {
-    if (!model.timer || !model.timerRunning) return;
-    if (TimerLeft() > .05) {
-        Arm();
-        return;
-    }
-    int total = model.total;
-    model.timer = false;
-    Changed();
-    Log("activity", "timer done " + std::to_string(total));
-    if (done) done(total);
 }
 
 // --- Screen recordings: a video file that a recorder still holds open for writing. ---
@@ -245,48 +195,79 @@ Recording Scan(const std::vector<Folder>& folders) {
 void Watching(HWND target) {
     std::vector<Folder> folders = Folders();
     std::vector<HANDLE> handles{stop};
+    constexpr DWORD kNames = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
     for (const auto& folder : folders) {
-        HANDLE change = FindFirstChangeNotificationW(folder.path.c_str(), folder.subtree,
-                                                     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
+        HANDLE change = FindFirstChangeNotificationW(folder.path.c_str(), folder.subtree, kNames);
         if (change != INVALID_HANDLE_VALUE) handles.push_back(change);
     }
     Log("activity", "watching " + std::to_string(handles.size() - 1) + " of " + std::to_string(folders.size()) + " recording folders");
+    // The Clock app's settings folder, last of the handles.
+    const std::wstring clockFile = clock_app::File();
+    size_t clockHandle = 0;
+    size_t slash = clockFile.rfind(L'\\');
+    if (slash != std::wstring::npos) {
+        HANDLE change = FindFirstChangeNotificationW(clockFile.substr(0, slash).c_str(), FALSE, FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
+        if (change != INVALID_HANDLE_VALUE) {
+            clockHandle = handles.size();
+            handles.push_back(change);
+        }
+    }
     Recording last;
-    ULONGLONG scanned = 0;
+    clock_app::State clock;
+    ULONGLONG scanned = 0, read = 0;
+    bool first = true;
     while (true) {
-        // Idle until a folder changes; while a recording runs, look once a second whether its file was let go.
-        DWORD result = WaitForMultipleObjects(DWORD(handles.size()), handles.data(), FALSE, last.active ? 1000 : INFINITE);
+        // A change in a folder wakes it. The hive is written back late, so the clock is also looked at on its own: every
+        // 2 s while something of it shows, else every 6 s. A running recording is looked at every second.
+        DWORD wait = last.active ? 1000 : clockFile.empty() ? INFINITE : clock.timer || clock.watch ? 2000 : 6000;
+        DWORD result = first ? WAIT_TIMEOUT : WaitForMultipleObjects(DWORD(handles.size()), handles.data(), FALSE, wait);
         if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) break;
+        bool recordings = first || (result == WAIT_TIMEOUT && last.active);
         if (result > WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + handles.size()) {
             FindNextChangeNotification(handles[result - WAIT_OBJECT_0]);
+            recordings = result - WAIT_OBJECT_0 != clockHandle;
             // A recorder writes several times a second: at most two looks a second.
             ULONGLONG since = GetTickCount64() - scanned;
-            if (since < 500 && WaitForSingleObject(stop, DWORD(500 - since)) == WAIT_OBJECT_0) break;
+            if (recordings && since < 500 && WaitForSingleObject(stop, DWORD(500 - since)) == WAIT_OBJECT_0) break;
         }
-        Recording next = Scan(folders);
-        scanned = GetTickCount64();
-        if (next.active == last.active && next.file == last.file) continue;
-        last = next;
+        bool changed = false;
+        if (recordings) {
+            Recording next = Scan(folders);
+            scanned = GetTickCount64();
+            changed = next.active != last.active || next.file != last.file;
+            last = next;
+        }
+        if (!clockFile.empty() && (first || GetTickCount64() - read >= 1500)) {
+            clock_app::State next = clock;
+            ULONGLONG began = GetTickCount64();
+            bool opened = clock_app::Read(clockFile, next);
+            read = GetTickCount64();
+            if (first) Log("activity", std::string("clock ") + (opened ? "read in " + std::to_string(read - began) + " ms" : "not readable"));
+            changed = changed || !Same(next, clock);
+            clock = next;
+        }
+        first = false;
+        if (!changed) continue;
         {
             std::lock_guard<std::mutex> lock(gate);
-            found = next;
+            found = last;
+            clockFound = clock;
         }
-        PostMessageW(target, kRecordingMessage, 0, 0);
+        PostMessageW(target, kScanMessage, 0, 0);
     }
     for (size_t i = 1; i < handles.size(); ++i) FindCloseChangeNotification(handles[i]);
 }
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_TIMER && w == kDone) {
-        Expire();
-        return 0;
-    }
-    if (message == kRecordingMessage) {
+    if (message == kScanMessage) {
+        bool was = model.recording.active;
         {
             std::lock_guard<std::mutex> lock(gate);
             model.recording = found;
+            if (!model.probing) model.clock = clockFound;
         }
-        Log("activity", model.recording.active ? "recording " + Narrow(model.recording.file) : "recording ended");
+        if (was != model.recording.active)
+            Log("activity", model.recording.active ? "recording " + Narrow(model.recording.file) : "recording ended");
         Tell();
         return 0;
     }
@@ -296,31 +277,12 @@ LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
 void Start() {
     if (loaded) return;
     loaded = true;
-    Json root = Json::ReadFile(StateFile());
-    const Json& timer = root["timer"];
-    if (!timer.IsNull()) {
-        model.timer = true;
-        model.total = int(timer["total"].Number(0));
-        model.left = timer["left"].Number(0);
-        model.since = _wtoi64(timer["since"].String().c_str());
-        model.timerRunning = model.since > 0;
-        // One that ran out while the app was away is simply gone.
-        if (model.total <= 0 || TimerLeft() <= 0) model.timer = model.timerRunning = false;
-    }
-    const Json& watch = root["stopwatch"];
-    if (!watch.IsNull()) {
-        model.watch = true;
-        model.elapsed = watch["elapsed"].Number(0);
-        model.watchSince = _wtoi64(watch["since"].String().c_str());
-        model.watchRunning = model.watchSince > 0;
-    }
     WNDCLASSW type{};
     type.lpfnWndProc = Procedure;
     type.hInstance = GetModuleHandleW(nullptr);
     type.lpszClassName = L"OneTaskBar.Activities";
     RegisterClassW(&type);
     host = CreateWindowExW(0, type.lpszClassName, L"One TaskBar · activities", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
-    Arm();
     stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     scanner = std::thread(Watching, host);
 }
@@ -337,71 +299,44 @@ void Unwatch(HWND window) { watchers.erase(std::remove(watchers.begin(), watcher
 std::vector<Item> List() {
     Start();
     std::vector<Item> items;
+    const clock_app::State& clock = model.clock;
     if (model.recording.active) items.push_back(Item{Kind::Recording, true, std::max(0.0, Since(model.recording.started)), 0, model.recording.file});
-    if (model.timer) items.push_back(Item{Kind::Timer, model.timerRunning, std::max(0.0, TimerLeft()), double(model.total), L""});
-    if (model.watch) items.push_back(Item{Kind::Stopwatch, model.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
+    bool hidden = model.hiddenTimer[0] == clock.timerStart && model.hiddenTimer[1] == clock.remaining;
+    if (clock.timer && !hidden && TimerLeft() > 0)
+        items.push_back(Item{Kind::Timer, clock.timerRunning, TimerLeft(), double(clock.duration) / 1e7, L""});
+    hidden = model.hiddenWatch[0] == clock.watchStart && model.hiddenWatch[1] == clock.elapsed;
+    if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
     return items;
 }
 
 bool Any() { return !List().empty(); }
 
-void StartTimer(int seconds) {
-    Start();
-    model.timer = model.timerRunning = true;
-    model.total = std::clamp(seconds, 1, 24 * 3600 - 1);
-    model.left = model.total;
-    model.since = Now();
-    Changed();
-}
+void OpenClock() { clock_app::Open(); }
 
-void AddTime(int seconds) {
-    if (!model.timer) return;
-    double left = std::clamp(TimerLeft() + seconds, 1.0, double(24 * 3600 - 1));
-    model.total = std::max(model.total + seconds, int(std::ceil(left)));
-    model.left = left;
-    if (model.timerRunning) model.since = Now();
-    Changed();
-}
-
-void StartStopwatch() {
-    Start();
-    model.watch = model.watchRunning = true;
-    model.elapsed = 0;
-    model.watchSince = Now();
-    Changed();
-}
-
-void TogglePause(Kind kind) {
-    if (kind == Kind::Timer && model.timer) {
-        if (model.timerRunning) model.left = std::max(0.0, TimerLeft());
-        else model.since = Now();
-        model.timerRunning = !model.timerRunning;
-        Changed();
-    } else if (kind == Kind::Stopwatch && model.watch) {
-        if (model.watchRunning) model.elapsed = WatchElapsed();
-        else model.watchSince = Now();
-        model.watchRunning = !model.watchRunning;
-        Changed();
+void Dismiss(Kind kind) {
+    if (kind == Kind::Timer) {
+        model.hiddenTimer[0] = model.clock.timerStart;
+        model.hiddenTimer[1] = model.clock.remaining;
+    } else if (kind == Kind::Stopwatch) {
+        model.hiddenWatch[0] = model.clock.watchStart;
+        model.hiddenWatch[1] = model.clock.elapsed;
+    } else {
+        return;
     }
+    Tell();
 }
 
-void Reset(Kind kind) {
-    if (kind == Kind::Timer && model.timer) {
-        model.timerRunning = false;
-        model.left = model.total;
-        Changed();
-    } else if (kind == Kind::Stopwatch && model.watch) {
-        model.watchRunning = false;
-        model.elapsed = 0;
-        Changed();
+void Probe(bool show) {
+    Start();
+    model.probing = show;
+    model.clock = clock_app::State();
+    model.hiddenTimer[0] = model.hiddenWatch[0] = -1;
+    if (show) {
+        model.clock.timer = model.clock.timerRunning = model.clock.watch = model.clock.watchRunning = true;
+        model.clock.duration = 300ll * 10000000;
+        model.clock.timerStart = model.clock.watchStart = Now();
     }
-}
-
-void Close(Kind kind) {
-    if (kind == Kind::Timer) model.timer = model.timerRunning = false;
-    else if (kind == Kind::Stopwatch) model.watch = model.watchRunning = false;
-    else return;
-    Changed();
+    Tell();
 }
 
 // The running ShareX takes its start/stop recording task from a second start and ends what it records.
@@ -476,8 +411,6 @@ void StopRecording() {
     SetForegroundWindow(search.window);
 }
 
-void OnTimerDone(std::function<void(int)> handler) { done = std::move(handler); }
-
 std::wstring Text(const Item& item, bool tenths) {
     // A countdown shows the second it is in (4:59.2 reads 5:00).
     double value = item.kind == Kind::Timer ? std::ceil(item.seconds - .001) : item.seconds;
@@ -504,10 +437,10 @@ void Shutdown() {
     if (host) DestroyWindow(host);
     host = nullptr;
     watchers.clear();
-    done = nullptr;
     loaded = false;
     model = Model();
     found = Recording();
+    clockFound = clock_app::State();
 }
 
 bool SelfTest(std::string& report) {
@@ -527,30 +460,43 @@ bool SelfTest(std::string& report) {
             Sleep(10);
         }
     };
-    int finished = 0;
-    OnTimerDone([&](int total) { finished = total; });
-    Close(Kind::Timer);
-    Close(Kind::Stopwatch);
-    StartTimer(1);
-    StartStopwatch();
+    // The Clock app's timer and stopwatch, read from a hive of the same shape.
+    std::wstring clockFile = clock_app::File();
+    check(!clockFile.empty(), "clockFileNamed");
+    clock_app::State sample;
+    sample.timer = sample.watch = true;
+    sample.duration = 300ll * 10000000;
+    sample.timerStart = Now() - 100ll * 10000000;
+    sample.watchStart = Now() - 20ll * 10000000;
+    check(clock_app::WriteSample(clockFile, sample), "sampleWritten");
+    clock_app::State read;
+    check(clock_app::Read(clockFile, read) && read.timer && read.timerRunning && read.watch && read.watchRunning, "runningRead");
+    model.probing = true;
+    model.clock = read;
+    check(std::fabs(TimerLeft() - 200) < 2 && std::fabs(WatchElapsed() - 20) < 2, "runningTimes");
     check(List().size() >= 2, "bothListed");
-    pump(300);
-    TogglePause(Kind::Stopwatch);
-    double held = WatchElapsed();
-    pump(200);
-    check(std::fabs(WatchElapsed() - held) < .001 && held > .25 && held < 1, "pauseHolds");
-    // Saved and read back.
-    Json saved = Json::ReadFile(StateFile());
-    check(!saved["stopwatch"].IsNull() && !saved["timer"].IsNull(), "saved");
-    pump(900);
-    check(finished == 1 && !model.timer, "timerRunsOut");
-    Reset(Kind::Stopwatch);
-    check(WatchElapsed() == 0, "reset");
-    Close(Kind::Stopwatch);
-    Item sample{Kind::Timer, true, 299.2, 300, L""};
-    check(Text(sample) == L"05:00", "countdownText");
-    sample = Item{Kind::Stopwatch, true, 22.54, 0, L""};
-    check(Text(sample, true) == L"00:22.5" && Text(sample) == L"00:22", "stopwatchText");
+    Dismiss(Kind::Timer);
+    check(List().size() == 1, "dismissed");
+    // Paused: what is left is kept, and the stopwatch holds.
+    sample.timerStart = sample.watchStart = 0;
+    sample.remaining = 120ll * 10000000;
+    sample.elapsed = 45ll * 10000000;
+    check(clock_app::WriteSample(clockFile, sample) && clock_app::Read(clockFile, read), "pausedWritten");
+    model.clock = read;
+    check(read.timer && !read.timerRunning && !read.watchRunning && std::fabs(TimerLeft() - 120) < .001 && std::fabs(WatchElapsed() - 45) < .001, "pausedTimes");
+    // Reset: nothing is left over.
+    sample.remaining = sample.elapsed = 0;
+    check(clock_app::WriteSample(clockFile, sample) && clock_app::Read(clockFile, read) && !read.timer && !read.watch, "resetGone");
+    // The watcher finds a change by itself.
+    model.probing = false;
+    sample.watchStart = Now();
+    clock_app::WriteSample(clockFile, sample);
+    pump(7000);
+    check(model.clock.watch && model.clock.watchRunning, "watcherReads");
+    Item sampleText{Kind::Timer, true, 299.2, 300, L""};
+    check(Text(sampleText) == L"05:00", "countdownText");
+    sampleText = Item{Kind::Stopwatch, true, 22.54, 0, L""};
+    check(Text(sampleText, true) == L"00:22.5" && Text(sampleText) == L"00:22", "stopwatchText");
     // A recording is a video held open for writing, and ends when it is let go.
     std::wstring folder = Environment(L"ONETASKBAR_RECORDINGS_FOLDER");
     if (!folder.empty()) {
@@ -565,7 +511,6 @@ bool SelfTest(std::string& report) {
         check(!model.recording.active, "recordingEnded");
         DeleteFileW(path.c_str());
     }
-    OnTimerDone(nullptr);
     return all;
 }
 

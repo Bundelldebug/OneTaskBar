@@ -234,8 +234,7 @@ void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& sh
         key(kStop, L"\xE71A", kRed, White());
         draw::Label(context, loc::T(L"화면 녹화"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 4, box.top, x + 90, box.bottom), White(), false);
     } else {
-        key(kPause, item->running ? L"\xE769" : L"\xE768", Rgb(0xFF9F0A, .28f), kOrange);
-        key(kReset, L"\xE72C", White(.16f), White());
+        key(kOpen, L"\xE8A7", Rgb(0xFF9F0A, .28f), kOrange);
         key(kClose, L"\xE711", White(.16f), White());
     }
     draw::Label(context, activity::Text(*item, content.source == Source::Stopwatch), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,

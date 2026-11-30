@@ -35,7 +35,7 @@ public:
     // The live activities beside it: the room they take from the capsule's, and a note after it is placed again.
     std::function<float(float gap, bool media)> reserve;
     std::function<void()> placed;
-    std::function<void()> starting;  // the menu's timer or stopwatch was chosen
+    std::function<void()> starting;  // the menu's Clock entry was chosen
     std::function<void()> unfolding, folded;
     // The capsule's place on the dock line, in DIPs at the dock size.
     struct Line {

@@ -378,8 +378,7 @@ void RunIslandTest() {
     Pump(900);
     // Activities of its own only on a test data folder (it closes them again).
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
-    activity::StartStopwatch();
-    activity::StartTimer(300);
+    activity::Probe(true);
     Pump(1200);
     SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
     island.SetExpanded(true);
@@ -391,8 +390,7 @@ void RunIslandTest() {
     island.ProbeSwitch(1);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
-    activity::Close(activity::Kind::Timer);
-    activity::Close(activity::Kind::Stopwatch);
+    activity::Probe(false);
     Pump(600);
     activity::Shutdown();
 }
@@ -421,8 +419,7 @@ void RunChipsTest() {
     bar.placed = [&chips] { chips.Refresh(); };
     chips.changed = [&bar] { bar.Reload(); };
     dock.laidOut = [&bar] { bar.Reload(); };
-    activity::StartStopwatch();
-    activity::StartTimer(300);
+    activity::Probe(true);
     Pump(1500);
     SaveScreen(DataFolder() + L"\\native-panel-chips.png");
     chips.ProbeOpen(0);
@@ -449,8 +446,7 @@ void RunChipsTest() {
         CloseHandle(recording);
         DeleteFileW(file.c_str());
     }
-    activity::Close(activity::Kind::Timer);
-    activity::Close(activity::Kind::Stopwatch);
+    activity::Probe(false);
     Pump(600);
     bar.placed = nullptr;
     bar.reserve = nullptr;

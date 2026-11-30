@@ -7,9 +7,8 @@
 
 namespace otb {
 
-// The live activities beside the media: the app's own timer and stopwatch, and a screen recording found on disk
-// (the file a recorder is still writing). Windows publishes no state for other apps' timers or recordings, so the
-// timer and stopwatch are started here and a recording is recognised by its open video file. Lives on the UI thread.
+// The live activities beside the media: the Windows Clock app's timer and stopwatch (read, never written), and a screen
+// recording found on disk (the file a recorder is still writing). Lives on the UI thread.
 namespace activity {
 
 // In the order they are kept when not all of them fit.
@@ -33,18 +32,12 @@ void Unwatch(HWND window);
 std::vector<Item> List();
 bool Any();
 
-void StartTimer(int seconds);
-void AddTime(int seconds);  // to the timer
-void StartStopwatch();
-void TogglePause(Kind kind);
-// Timer: back to its full length, paused. Stopwatch: back to zero, paused.
-void Reset(Kind kind);
-void Close(Kind kind);
+// The Clock app, where its timer and stopwatch are started, paused and reset.
+void OpenClock();
+// Takes a timer or stopwatch off the bar until the Clock app starts, pauses or resets it again.
+void Dismiss(Kind kind);
 // Stops the recording where that can be asked for (Game Bar), else brings the recorder forward.
 void StopRecording();
-
-// Called once when the timer runs out (the item is gone by then).
-void OnTimerDone(std::function<void(int total)> done);
 
 // "4:59", "1:02:03"; a stopwatch with `tenths` gives "00:22.5".
 std::wstring Text(const Item& item, bool tenths = false);
@@ -56,7 +49,10 @@ UINT Colour(Kind kind);
 // Stops the folder watcher (before exit).
 void Shutdown();
 
-// --activity-test: starts, pauses, reads and times out on the clock; true when all of it holds.
+// A running 5 minute timer and stopwatch of the probe's own (false: gone again), whatever the Clock app holds.
+void Probe(bool show);
+
+// --activity-test: reads a made-up Clock file and watches a recording; true when all of it holds.
 bool SelfTest(std::string& report);
 
 }  // namespace activity

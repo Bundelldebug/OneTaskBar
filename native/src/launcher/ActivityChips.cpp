@@ -9,7 +9,6 @@
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "ui/Draw.h"
-#include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
@@ -25,7 +24,7 @@ constexpr float kCardWidth = 304, kCardHeight = 68;
 constexpr UINT_PTR kClock = 1;
 constexpr UINT kOutside = WM_APP + 99;
 // Spots: chips are 100 + index; the card's keys are below.
-enum : int { kPause = 1, kReset, kClose, kStop, kCard, kChip = 100 };
+enum : int { kOpen = 1, kClose, kStop, kCard, kChip = 100 };
 ActivityChips* hooked = nullptr;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
@@ -269,8 +268,7 @@ void ActivityChips::Paint() {
             draw::Label(context, loc::T(L"화면 녹화"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 2, box.top, x + 100, box.bottom),
                         Rgb(0xFFFFFF, alpha), false);
         } else {
-            key(kPause, item.running ? L"\xE769" : L"\xE768", Rgb(0xFF9F0A, .28f), orange);
-            key(kReset, L"\xE72C", Rgb(0xFFFFFF, .16f), light);
+            key(kOpen, L"\xE8A7", Rgb(0xFF9F0A, .28f), orange);
             key(kClose, L"\xE711", Rgb(0xFFFFFF, .16f), light);
         }
         D2D1_COLOR_F ink = item.kind == activity::Kind::Recording ? Rgb(0xFF453A, alpha) : Rgb(0xFF9F0A, alpha);
@@ -329,20 +327,6 @@ void ActivityChips::Animate() {
     });
 }
 
-bool ActivityChips::StartMenu(POINT at) {
-    std::vector<GlassMenuItem> timers;
-    const int minutes[] = {1, 3, 5, 10, 15, 30, 60};
-    for (int value : minutes) timers.push_back(GlassMenuItem{value, std::to_wstring(value) + loc::T(L"분")});
-    GlassMenuItem timer{1000, loc::T(L"타이머")};
-    timer.children = timers;
-    std::vector<GlassMenuItem> entries{timer, GlassMenuItem{1001, loc::T(L"스톱워치 시작")}};
-    int choice = glass_menu::Run(entries, at);
-    if (choice == 1001) activity::StartStopwatch();
-    else if (choice > 0 && choice < 1000) activity::StartTimer(choice * 60);
-    else return false;
-    return true;
-}
-
 void ActivityChips::Tick() {
     // The times move with the clock; the list changes by message.
     items = activity::List();
@@ -374,12 +358,13 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         pressed = 0;
         if (id && id == was) {
             if (id >= kChip) Open(id - kChip);
-            else if (open >= 0 && id == kPause) activity::TogglePause(openKind);
-            else if (open >= 0 && id == kReset) activity::Reset(openKind);
-            else if (open >= 0 && id == kClose) {
+            else if (open >= 0 && id == kOpen) {
+                Fold();
+                activity::OpenClock();
+            } else if (open >= 0 && id == kClose) {
                 activity::Kind kind = openKind;
                 Fold();
-                activity::Close(kind);
+                activity::Dismiss(kind);
             } else if (open >= 0 && id == kStop) {
                 Fold();
                 activity::StopRecording();
@@ -392,9 +377,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_RBUTTONUP: {
         Fold();
-        POINT at;
-        GetCursorPos(&at);
-        StartMenu(at);
+        activity::OpenClock();
         return true;
     }
     case WM_TIMER:

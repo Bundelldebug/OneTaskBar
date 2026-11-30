@@ -1,0 +1,169 @@
+#include "activity/ClockApp.h"
+
+#include <shellapi.h>
+
+#include <cstdint>
+
+#include <cstring>
+#include <map>
+#include <vector>
+
+namespace otb {
+namespace clock_app {
+namespace {
+
+// An ApplicationDataCompositeValue as the hive keeps it: entries of [size][property type][name length][name][value],
+// each padded to 8 bytes. Only the whole numbers are wanted here.
+constexpr DWORD kComposite = 0x5f5e10d;
+constexpr uint32_t kInt32 = 4, kUInt32 = 5, kInt64 = 6;
+
+std::map<std::wstring, long long> Numbers(const BYTE* data, size_t size) {
+    std::map<std::wstring, long long> numbers;
+    size_t at = 0;
+    while (at + 12 <= size) {
+        uint32_t length, type, letters;
+        memcpy(&length, data + at, 4);
+        memcpy(&type, data + at + 4, 4);
+        memcpy(&letters, data + at + 8, 4);
+        if (length < 16 || length > size - at || letters > 200) break;
+        size_t value = 12 + (size_t(letters) + 1) * 2;
+        size_t width = type == kInt64 ? 8 : type == kInt32 || type == kUInt32 ? 4 : 0;
+        if (width && value + width <= length) {
+            std::wstring name(letters, L'\0');
+            memcpy(&name[0], data + at + 12, size_t(letters) * 2);
+            long long number = 0;
+            if (width == 8) {
+                memcpy(&number, data + at + value, 8);
+            } else {
+                int32_t small = 0;
+                memcpy(&small, data + at + value, 4);
+                number = small;
+            }
+            numbers[name] = number;
+        }
+        at += (size_t(length) + 7) & ~size_t(7);
+    }
+    return numbers;
+}
+
+template <typename Each>
+void Values(HKEY root, const wchar_t* path, Each each) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, path, 0, KEY_READ, &key) != ERROR_SUCCESS) return;
+    std::vector<BYTE> data(4096);
+    for (DWORD index = 0; index < 64; ++index) {
+        wchar_t name[256];
+        DWORD length = 256, type = 0, size = DWORD(data.size());
+        LSTATUS status = RegEnumValueW(key, index, name, &length, nullptr, &type, data.data(), &size);
+        if (status == ERROR_NO_MORE_ITEMS) break;
+        if (status == ERROR_SUCCESS && type == kComposite) each(Numbers(data.data(), size));
+    }
+    RegCloseKey(key);
+}
+
+long long Now() {
+    FILETIME time;
+    GetSystemTimeAsFileTime(&time);
+    return (long long)(time.dwHighDateTime) << 32 | time.dwLowDateTime;
+}
+
+void Entry(std::vector<BYTE>& data, const wchar_t* name, uint32_t type, long long value) {
+    size_t letters = wcslen(name), width = type == kInt64 ? 8 : 4;
+    uint32_t head[3] = {uint32_t(12 + (letters + 1) * 2 + width), type, uint32_t(letters)};
+    size_t at = data.size();
+    data.resize(at + ((size_t(head[0]) + 7) & ~size_t(7)));
+    memcpy(&data[at], head, 12);
+    memcpy(&data[at + 12], name, letters * 2);
+    memcpy(&data[at + 12 + (letters + 1) * 2], &value, width);
+}
+
+}  // namespace
+
+std::wstring File() {
+    wchar_t value[32768];
+    DWORD length = GetEnvironmentVariableW(L"ONETASKBAR_CLOCK_FILE", value, 32768);
+    if (length > 0 && length < 32768) return std::wstring(value, length);
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return std::wstring();
+    length = GetEnvironmentVariableW(L"LOCALAPPDATA", value, 32768);
+    if (!length || length >= 32768) return std::wstring();
+    return std::wstring(value, length) + L"\\Packages\\Microsoft.WindowsAlarms_8wekyb3d8bbwe\\Settings\\settings.dat";
+}
+
+bool Read(const std::wstring& file, State& state) {
+    // RegLoadAppKey would make an empty hive where there is none.
+    if (file.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    HKEY root = nullptr;
+    if (RegLoadAppKeyW(file.c_str(), &root, KEY_READ, 0, 0) != ERROR_SUCCESS) return false;
+    State next;
+    long long soonest = 0, now = Now();
+    Values(root, L"LocalState\\Timers", [&](const std::map<std::wstring, long long>& numbers) {
+        auto get = [&](const wchar_t* name) {
+            auto found = numbers.find(name);
+            return found == numbers.end() ? 0ll : found->second;
+        };
+        long long duration = get(L"Duration"), start = get(L"StartTime"), remaining = get(L"RemainingTime");
+        if (duration <= 0) return;
+        bool running = start > 0;
+        // Reset timers hold nothing left over; run-out ones are the Clock app's to announce.
+        if (!running && (remaining <= 0 || remaining >= duration)) return;
+        long long left = (remaining > 0 ? remaining : duration) - (running ? now - start : 0);
+        if (left <= 0) return;
+        // The running one that ends first; a paused one only while none runs.
+        if (next.timer && (running < next.timerRunning || (running == next.timerRunning && left >= soonest))) return;
+        next.timer = true;
+        next.timerRunning = running;
+        next.duration = duration;
+        next.remaining = remaining;
+        next.timerStart = start;
+        soonest = left;
+    });
+    Values(root, L"LocalState\\Stopwatch", [&](const std::map<std::wstring, long long>& numbers) {
+        auto get = [&](const wchar_t* name) {
+            auto found = numbers.find(name);
+            return found == numbers.end() ? 0ll : found->second;
+        };
+        long long elapsed = get(L"ElapsedTime"), start = get(L"StartTime");
+        if (start <= 0 && elapsed <= 0) return;
+        next.watch = true;
+        next.watchRunning = start > 0;
+        next.elapsed = elapsed;
+        next.watchStart = start;
+    });
+    RegCloseKey(root);
+    state = next;
+    return true;
+}
+
+void Open() { ShellExecuteW(nullptr, L"open", L"ms-clock:", nullptr, nullptr, SW_SHOWNORMAL); }
+
+bool WriteSample(const std::wstring& file, const State& state) {
+    if (file.find(L"WindowsAlarms") != std::wstring::npos) return false;
+    HKEY root = nullptr;
+    if (RegLoadAppKeyW(file.c_str(), &root, KEY_ALL_ACCESS, 0, 0) != ERROR_SUCCESS) return false;
+    bool written = true;
+    auto put = [&](const wchar_t* path, const wchar_t* name, const std::vector<BYTE>* data) {
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(root, path, 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+            written = false;
+            return;
+        }
+        if (data) written = RegSetValueExW(key, name, 0, kComposite, data->data(), DWORD(data->size())) == ERROR_SUCCESS && written;
+        else RegDeleteValueW(key, name);
+        RegCloseKey(key);
+    };
+    std::vector<BYTE> timer, watch;
+    Entry(timer, L"Version", kUInt32, 1);
+    Entry(timer, L"Duration", kInt64, state.duration);
+    Entry(timer, L"StartTime", kInt64, state.timerStart);
+    Entry(timer, L"RemainingTime", kInt64, state.remaining);
+    Entry(watch, L"Version", kUInt32, 1);
+    Entry(watch, L"ElapsedTime", kInt64, state.elapsed);
+    Entry(watch, L"StartTime", kInt64, state.watchStart);
+    put(L"LocalState\\Timers", L"sample", state.timer ? &timer : nullptr);
+    put(L"LocalState\\Stopwatch", L"sample", state.watch ? &watch : nullptr);
+    RegCloseKey(root);
+    return written;
+}
+
+}  // namespace clock_app
+}  // namespace otb
