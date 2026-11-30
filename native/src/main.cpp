@@ -366,12 +366,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
-    if (arguments.find(L"--options-test") != std::wstring::npos) {
+    if (arguments.find(L"--options-test") != std::wstring::npos || arguments.find(L"--preferences-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
-        bool passed = settings::ProbeWindow();
+        bool passed = arguments.find(L"--preferences-test") != std::wstring::npos ? SettingsWindow::CheckWindow() : settings::ProbeWindow();
         Icons::Clear();
+        wc::Compositor::Instance().Release();
         Graphics::Instance().Release();
         RoUninitialize();
         return passed ? 0 : 1;

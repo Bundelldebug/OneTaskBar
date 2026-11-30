@@ -38,6 +38,10 @@ Settings > 시작과 검색 > 시작 화면에 휴대폰 영역 표시 controls 
 Turning it off opens a narrower Start menu with the same app grid and skips the phone read/image cache. The isolated
 `Test-NativeProbe.ps1 -Mode start-phone` checks the default, off and on states, pictures, saved settings and pin preservation.
 
+`Test-NativeProbe.ps1 -Mode preferences` compares cache-disabled/enabled rendering on the same visible settings
+window, checks bounded layout/brush caches and release after hiding, and restores the data copy. Its helper allocation
+counters and UI-thread submission timings do not represent whole-product idle CPU or memory.
+
 ## Run
 
 | Arguments | What it does |

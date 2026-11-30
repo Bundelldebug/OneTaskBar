@@ -13,6 +13,7 @@ namespace otb {
 class SettingsWindow {
 public:
     SettingsWindow();
+    ~SettingsWindow();
     void Open();
     // Reads settings.json again and redraws (something else changed a setting).
     void Reload();
@@ -36,6 +37,7 @@ public:
     bool ProbePage(int index, float scroll);
     int ProbePages() const { return int(sections.size()); }
     Json ProbeControls();  // messages to this own fixture window only, isolated data required
+    static bool CheckWindow();
     HWND Handle() const { return surface.Handle(); }
     void Hide();
 
@@ -65,6 +67,8 @@ private:
     std::vector<settings::Section> sections;
     settings::ViewState view;
     settings::Palette palette{};
+    settings::PaintCache paintCache;
+    bool paintCacheEnabled = true;  // disabled only by the isolated paired benchmark
     std::vector<settings::Spot> spots;
     TextField search;
     TextField* focused = nullptr;
@@ -79,7 +83,7 @@ private:
 
     settings::Key hover{nullptr, 0}, down{nullptr, 0};
     std::function<void(float, bool)> dragging;
-    bool tracking = false, running = false;
+    bool tracking = false, running = false, preparing = false;
 };
 
 }  // namespace otb

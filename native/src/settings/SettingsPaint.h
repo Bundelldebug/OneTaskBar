@@ -3,8 +3,15 @@
 
 #include "gfx/Graphics.h"
 #include "ui/Draw.h"
+#include "settings/SettingsCache.h"
 
 namespace otb::settings {
+
+struct PaintStats {
+    unsigned long long layouts = 0, brushes = 0;
+};
+// Scoped by an isolated settings-window benchmark; null leaves ordinary rendering unmeasured.
+void MeasurePaint(PaintStats* statistics);
 
 // AppSettingsPalette: the settings window's own colours, light or dark (Glass95.Dark).
 struct Palette {

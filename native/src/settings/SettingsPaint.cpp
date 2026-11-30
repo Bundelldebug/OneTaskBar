@@ -7,6 +7,20 @@
 #include "ui/Text.h"
 
 namespace otb::settings {
+namespace {
+thread_local PaintStats* measured = nullptr;
+}
+void MadePaintBrush() {
+    if (measured)
+        ++measured->brushes;
+}
+void MadePaintLayout() {
+    if (measured)
+        ++measured->layouts;
+}
+void MeasurePaint(PaintStats* statistics) {
+    measured = statistics;
+}
 
 Palette PaletteFor(bool dark) {
     if (dark)
@@ -26,15 +40,13 @@ D2D1_COLOR_F Argb(const std::wstring& value, UINT32 fallback) {
 
 void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
     if (!context) return;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(color, brush.Put());
+    auto brush = PaintBrush(context, color);
     context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
 }
 
 void Stroke(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color, float width) {
     if (!context) return;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(color, brush.Put());
+    auto brush = PaintBrush(context, color);
     float half = width / 2;
     D2D1_RECT_F inside = D2D1::RectF(box.left + half, box.top + half, box.right - half, box.bottom - half);
     context->DrawRoundedRectangle(D2D1::RoundedRect(inside, radius - half, radius - half), brush.Get(), width);
@@ -42,8 +54,7 @@ void Stroke(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D
 
 void Disc(ID2D1DeviceContext* context, float x, float y, float r, D2D1_COLOR_F color) {
     if (!context) return;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(color, brush.Put());
+    auto brush = PaintBrush(context, color);
     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), r, r), brush.Get());
 }
 
@@ -60,25 +71,30 @@ void Gradient(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius,
 
 void Words(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align, const D2D1_RECT_F& box,
            D2D1_COLOR_F color) {
-    if (context) draw::Label(context, text, size, weight, align, box, color, false);
+    if (!context || text.empty())
+        return;
+    TextStyle style{size, box.right - box.left, box.bottom - box.top, 0, weight, align, false, false, true};
+    auto layout = PaintLayout(loc::T(text), style);
+    if (!layout)
+        return;
+    auto brush = PaintBrush(context, color);
+    context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    context->DrawTextLayout(D2D1::Point2F(box.left, box.top), layout.Get(), brush.Get());
+    context->PopAxisAlignedClip();
 }
 
 float Paragraph(ID2D1DeviceContext* context, const std::wstring& source, float size, float x, float y, float width, D2D1_COLOR_F color,
                 float line, Align align, DWRITE_FONT_WEIGHT weight) {
     if (source.empty()) return 0;
     const std::wstring& text = loc::T(source);
-    auto* format = Text::Message(size, weight, align, true);
-    Com<IDWriteTextLayout> layout;
-    if (!format ||
-        FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, width, 4000, layout.Put())))
+    TextStyle style{size, width, 4000, line, weight, align, true, true, false};
+    auto layout = PaintLayout(text, style);
+    if (!layout)
         return 0;
-    layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-    if (line > 0) layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, line * .79f);
     DWRITE_TEXT_METRICS metrics{};
     layout->GetMetrics(&metrics);
     if (context) {
-        Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(color, brush.Put());
+        auto brush = PaintBrush(context, color);
         context->DrawTextLayout(D2D1::Point2F(x, y), layout.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
     return std::ceil(metrics.height);

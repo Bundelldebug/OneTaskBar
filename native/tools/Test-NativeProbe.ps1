@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',

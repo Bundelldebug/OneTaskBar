@@ -106,3 +106,8 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 
 - [x] `StartPhonePanel` switch in 시작과 검색, absent key defaults on. Off removes the column and its hit targets, shrinks Start while preserving the app grid/pins, skips phone reads and releases cached images. On restores it on the next open. Native en/ja/zh wording included.
 - [x] Beta/stable actual on-off-on checks, 940/662/940 DIP, 35/28/35 targets, cache release, restored data and unchanged pins; two beta pictures inspected. Settings model/storage 398/398 each; stable Fluid gate retained. Applied beta 0F60BA43...13765519. See HANDOFF and VALIDATION for exact hashes/private reports. No GitHub issue write/publication. Items 9–13 remain active.
+
+### Owner item 9A — settings paint optimization, 2026-12-01
+
+- [x] Per-window bounded text/layout and solid-brush reuse; same-device ownership, hide/retirement cleanup and no hidden repaint. Paired visible-window and nine actual input/material checks PASS. Desktop render submission 3.42→1.60 ms; widgets 1.51→0.82 ms, forty warm frames each. Measured helper creation calls fall to zero; no whole-product idle/RAM claim. Applied A6FF3679...85FD3D5; exact evidence in HANDOFF / VALIDATION.
+- [ ] Item 9 navigation grouping/findability and Fluid skin/motion are still active. The optimization subsection does not complete the requested settings redesign. Items 10–13 follow it.

@@ -96,6 +96,17 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
     };
 }
 
+SettingsWindow::~SettingsWindow() {
+    FrameClock::Instance().Stop(this);
+    KillTimer(surface.Handle(), kBlink);
+    surface.OnMessage({});
+    surface.Hide();
+    paintCache.Clear();
+    MSG pending;
+    while (PeekMessageW(&pending, surface.Handle(), WM_APP + 41, WM_APP + 41, PM_REMOVE))
+        delete reinterpret_cast<std::function<void()>*>(pending.lParam);
+}
+
 void SettingsWindow::Open() {
     style::Reload();
     prefs.Load();
@@ -123,7 +134,9 @@ void SettingsWindow::Open() {
         pageScroll.value = pageScroll.from = pageScroll.to = 0;
         listScroll = pageScroll;
         Place();
+        preparing = true;
         Render();
+        preparing = false;
         surface.Show();
     }
     SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
@@ -144,11 +157,12 @@ void SettingsWindow::Post(std::function<void()> work) {
 
 void SettingsWindow::Hide() {
     Focus(nullptr);
-    FrameClock::Instance().Stop(this);
-    running = false;
     view.combo = nullptr;
     view.presses.clear();
     surface.Hide();
+    FrameClock::Instance().Stop(this);
+    running = false;
+    paintCache.Clear();
 }
 
 bool SettingsWindow::ProbePage(int index, float scroll) {
@@ -368,11 +382,14 @@ void SettingsWindow::Animate() {
 }
 
 void SettingsWindow::Render() {
+    if (!surface.Visible() && !preparing)
+        return;
     int theme = prefs.Int("UITheme", 0);
     palette = PaletteFor(theme == 2 || (theme == 0 && SystemDark()));
     // The page the version change took away (the Fluid one).
     if (!sections.empty() && !SectionShown(page)) page = 0;
     surface.Draw([this](ID2D1DeviceContext* context) {
+        PaintScope cached(paintCache, context, paintCacheEnabled);
         spots.clear();
         D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
         Fill(context, all, 28, palette.surface);

@@ -94,6 +94,11 @@ Native Start phone panel: `StartMenu::Load` caches `StartPhonePanel`, `Preferred
 `Content` skips the phone when off. `StartMenuChecks.cpp` / `Test-NativeProbe.ps1 -Mode start-phone` checks the actual
 panel and image lifetime. Keep the absent-key default on; never parse the preference again on every paint.
 
+Native settings paint: `settings/SettingsCache.*` owns bounded DirectWrite layouts and Direct2D brushes for one window.
+Scope painting through `PaintScope`; brushes share only the same canonical ID2D1Device, never a different device.
+`Test-NativeProbe.ps1 -Mode preferences` measures the same visible window with caching bypassed/enabled. `-Mode options`
+checks the actual input/material paths. Keep raw submit-only reports separate from visible-window evidence.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the
