@@ -116,6 +116,38 @@ std::vector<DeviceLevel> ConnectedLevels() {
     return result;
 }
 
+ConnectedNames ConnectedCaptions() {
+    ConnectedNames result;
+    BLUETOOTH_DEVICE_SEARCH_PARAMS search{sizeof(search)};
+    search.fReturnConnected = TRUE;
+    search.fReturnAuthenticated = TRUE;
+    search.fReturnRemembered = TRUE;
+    BLUETOOTH_DEVICE_INFO device{sizeof(device)};
+    HBLUETOOTH_DEVICE_FIND find = BluetoothFindFirstDevice(&search, &device);
+    if (!find) return result;
+    // One entry per device: a dual-mode device lists a classic and an "LE " name, and the classic one is shown.
+    std::map<std::wstring, std::wstring> connected;
+    do {
+        if (device.fConnected && device.szName[0]) {
+            std::wstring name = device.szName, &kept = connected[Normalize(name)];
+            if (kept.empty() || name.size() < kept.size()) kept = name;
+        }
+        device.dwSize = sizeof(device);
+    } while (BluetoothFindNextDevice(find, &device));
+    BluetoothFindDeviceClose(find);
+    auto caption = [](const std::vector<std::wstring>& names) {
+        return names.empty() ? std::wstring() : names.size() == 1 ? names[0] : L"기기 " + std::to_wstring(names.size()) + L"개 연결됨";
+    };
+    std::vector<std::wstring> all, buds;
+    for (const auto& [key, name] : connected) {
+        all.push_back(name);
+        if (IsBuds(name)) buds.push_back(name);
+    }
+    result.all = caption(all);
+    result.buds = caption(buds);
+    return result;
+}
+
 int DeviceBattery(const std::wstring& name) {
     auto levels = WindowsLevels();
     auto found = levels.find(Normalize(name));

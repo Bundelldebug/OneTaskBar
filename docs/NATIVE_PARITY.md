@@ -24,12 +24,12 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [~] Overflow when full ("more" panel; seen on a probe with eight places, not pressed; no drag out of the panel, none in the Dex bar); drop an app to split or pop up missing
-- [ ] Notification-count dot parity
+- [x] Notification-count dot on the dock clock
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
 - [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
 - [~] All apps: tree, folders, hide. Drag reorder and folder drops (same); Windows Start menu and automatic folders; the installed apps are read again at start and when the screen opens (new apps join, removed ones leave)
-- [~] Search: apps, settings, files (Windows Search index, folder walk as fallback), web. Missing: full settings catalog
+- [x] Search: apps, settings, files (Windows Search index, folder walk as fallback), web, the C# settings catalog
 - [~] Icons: theme and squircle. Missing: icon editor, custom image picking
 - [x] Windows key options (native Start / search choice); the keys themselves not pressed
 

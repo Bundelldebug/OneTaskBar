@@ -16,6 +16,12 @@ struct DeviceLevel {
 };
 
 std::vector<DeviceLevel> ConnectedLevels();
+// BluetoothDeviceView.ConnectedCaption for the quick settings Bluetooth and Galaxy Buds tiles: the one connected
+// device's name or "기기 N개 연결됨"; empty when nothing (of that kind) is connected. Blocks briefly.
+struct ConnectedNames {
+    std::wstring all, buds;
+};
+ConnectedNames ConnectedCaptions();
 // The battery Windows has for the Bluetooth device of this name (0..100), or -1.
 int DeviceBattery(const std::wstring& name);
 // The PC's battery (0..100), or -1 when it has none.

@@ -186,6 +186,10 @@ private:
     float scroll = 0, boardHeight = 0, viewHeight = 0;
     ScrollView viewer;
     std::wstring samsungSettings;
+    // The connected Bluetooth devices for the tile captions, read on a worker thread.
+    std::wstring bluetoothNames, budsNames;
+    int bluetoothAge = 0;
+    void ReadBluetooth();
     BudsSymbol budsSymbol;
     // The Buds toggle's glyph from the Galaxy Wearable app when it has one.
     bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);

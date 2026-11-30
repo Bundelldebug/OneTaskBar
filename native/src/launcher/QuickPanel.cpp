@@ -1,5 +1,9 @@
 #include "launcher/QuickPanel.h"
 
+#include <thread>
+
+#include "system/DeviceLevels.h"
+
 #include <powrprof.h>
 #include <windowsx.h>
 
@@ -38,6 +42,8 @@ using draw::Label;
 using draw::TextWidth;
 
 namespace {
+
+constexpr UINT kBluetoothNames = WM_APP + 94;
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
 constexpr float kWidth = 380, kHeight = 650, kRadius = 30;
@@ -171,9 +177,19 @@ void QuickPanel::Load() {
     if (!disturb) disturb.reset(new DoNotDisturb(window));
     quiet = disturb->Read();
     disturb->Refresh();
+    ReadBluetooth();
     // The Samsung settings key shows only when the app is installed (QuickGridState: samsung.Visibility).
     samsungSettings = toggles::AppFor(L"samsung-settings");
     SetTimer(window, kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
+}
+
+void QuickPanel::ReadBluetooth() {
+    bluetoothAge = 0;
+    HWND window = surface.Handle();
+    std::thread([window] {
+        auto* names = new ConnectedNames(ConnectedCaptions());
+        if (!PostMessageW(window, kBluetoothNames, 0, reinterpret_cast<LPARAM>(names))) delete names;
+    }).detach();
 }
 
 D2D1_SIZE_F QuickPanel::Preferred() {
@@ -406,10 +422,10 @@ std::wstring QuickPanel::Caption(const std::wstring& key) const {
     // once its radio is known, else "연결 설정".
     bool wifiOn = radio.known ? radio.wifiOn : network.present;
     if (key == L"wifi") return network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
-    if (key == L"buds") return BudsOutput() ? L"연결됨" : L"연결 안 됨";
+    if (key == L"buds") return !budsNames.empty() ? budsNames : BudsOutput() ? L"연결됨" : L"연결 안 됨";
     if (toggles::Handles(key)) return toggles::Caption(key);
     if (key == L"dnd" || key == L"efficiency" || key == L"mute") return On(key) ? L"켜짐" : L"꺼짐";
-    if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? L"연결 안 됨" : L"꺼짐";
+    if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? bluetoothNames.empty() ? L"연결 안 됨" : bluetoothNames : L"꺼짐";
     return L"";
 }
 
@@ -956,6 +972,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             }
             SetTimer(surface.Handle(), kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
             if (disturb) disturb->Refresh();  // C# re-reads it every second while shown
+            if (++bluetoothAge >= 5) ReadBluetooth();
             Render();
             return true;
         }
@@ -964,6 +981,14 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         return false;
+    case kBluetoothNames: {
+        std::unique_ptr<ConnectedNames> names(reinterpret_cast<ConnectedNames*>(l));
+        if (names->all == bluetoothNames && names->buds == budsNames) return true;
+        bluetoothNames = names->all;
+        budsNames = names->buds;
+        if (surface.Visible()) Render();
+        return true;
+    }
     case AudioWatcher::kVolumeMessage:
         volume = int(w);
         muted = l != 0;
