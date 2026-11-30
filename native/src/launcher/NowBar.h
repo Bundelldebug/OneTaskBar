@@ -34,6 +34,8 @@ public:
     std::function<void()> mediaChanged;  // the media flight looks again
     HWND Handle() const;
     bool Expanded() const { return expanded; }
+    bool Active() const { return media.active; }
+    bool Playing() const { return media.playing; }
     // The app whose media shows, empty without one.
     std::wstring PlayingApp() const { return media.active ? media.appId : std::wstring(); }
     // The resting capsule in screen pixels, for a window flying into it; false while it is not one.

@@ -1359,17 +1359,37 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     flying->Refresh();
                 }
             }
+            if (control) {
+                control->runtimeState = [&] {
+                    UINT32 state = 0x01000000 | (UINT32(style::Version()) << 8);
+                    if (nowBar && nowBar->Active()) state |= 1;
+                    if (nowBar && nowBar->Playing()) state |= 2;
+                    if (nowBar && nowBar->Expanded()) state |= 4;
+                    if (island) state |= 8;
+                    if ((start && start->Visible()) || (drawer && drawer->Visible()) || (search && search->Visible()) ||
+                        (quick && quick->Visible()) || (detail && detail->Visible()) || (notice && notice->Visible()) ||
+                        (settings && IsWindowVisible(settings->Handle()))) state |= 16;
+                    if (replace) state |= 32;
+                    return state;
+                };
+            }
             if (dock && arguments.find(L"--dock-probe")
  != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
                 if (top) RunTopProbe(*top);
                 RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());
+                if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MEASURE", nullptr, 0)) {
+                    nowBar->Fold();
+                    Log("panel-probe", "runtime-ready: panels closed, sample media in resting capsule");
+                    code = RunMessageLoop();
+                }
             } else {
                 code = RunMessageLoop();
             }
             dockPinsChanged = nullptr;
             if (control) {
+                control->runtimeState = nullptr;
                 control->startKey = nullptr;
                 control->switchKey = nullptr;
                 control->taskViewKey = nullptr;

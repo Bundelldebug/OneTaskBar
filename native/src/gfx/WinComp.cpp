@@ -6,6 +6,7 @@
 
 #include "core/Log.h"
 #include "gfx/Graphics.h"
+#include "gfx/BackdropEffect.h"
 
 // ICompositionGraphicsDevice3, which MinGW's headers only name. A named namespace: GCC devirtualises calls through
 // interfaces declared in an anonymous one.
@@ -123,6 +124,7 @@ void Compositor::Trim() {
 }
 
 void Compositor::Release() {
+    ClearBackdropFactories();
     pathFactory.Reset();
     device.Reset();
     compositor.Reset();

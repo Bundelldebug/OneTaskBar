@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Panels','Recovery')][Parameter(Mandatory)][string]$Mode,
+    [ValidateSet('Panels','Recovery','Runtime')][Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/beta/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
-    [ValidateSet('Full','Stress','Folders')][string]$Scenario = 'Full'
+    [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
+    [ValidateRange(5,60)][int]$Seconds = 30
 )
 $ErrorActionPreference = 'Stop'
+if (($Mode -eq 'Runtime') -ne ($Scenario -in @('Fresh','Used'))) { throw 'Runtime requires Fresh or Used; other checks require Full, Stress or Folders' }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $build = (Resolve-Path -LiteralPath $Executable).Path
 $installed = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\App\Native\OneTaskBarNative.exe'
@@ -58,7 +60,7 @@ function Close-Fixture($process) {
     if ($windowProcess -eq $process.Id) { $null = [NativeSessionState]::PostMessage($control,16,[IntPtr]::Zero,[IntPtr]::Zero) }
     if (-not $process.WaitForExit(8000)) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
 }
-$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE')
+$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE')
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
 $result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; passed = $false; ownerRestored = $false }
@@ -73,9 +75,28 @@ try {
     $env:ONETASKBAR_PROBE_STYLE = if ($Scenario -ne 'Folders') { '1' } else { $null }
     $env:ONETASKBAR_PROBE_STRESS = if ($Scenario -eq 'Stress') { '1' } else { $null }
     $env:ONETASKBAR_GUARD_PROBE = if ($Mode -eq 'Recovery') { '1' } else { $null }
-    $arguments = if ($Mode -eq 'Recovery') { @('--replace','--unpackaged') } else { @('--panel-probe','--unpackaged') }
+    $env:ONETASKBAR_PROBE_MEASURE = if ($Mode -eq 'Runtime' -and $Scenario -eq 'Used') { '1' } else { $null }
+    $arguments = if ($Mode -eq 'Recovery' -or ($Mode -eq 'Runtime' -and $Scenario -eq 'Fresh')) { @('--replace','--unpackaged') } elseif ($Mode -eq 'Runtime') { @('--replace','--panel-probe','--unpackaged') } else { @('--panel-probe','--unpackaged') }
     $probe = Start-Process -FilePath $build -ArgumentList $arguments -WindowStyle Hidden -PassThru
-    if ($Mode -eq 'Panels') {
+    if ($Mode -eq 'Runtime') {
+        if ($Scenario -eq 'Used') {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 115; $attempt++) {
+                if ($probe.HasExited) { throw 'Runtime fixture exited before measurement' }
+                $logPath = Join-Path $target 'native.log'
+                if ((Test-Path -LiteralPath $logPath) -and (Get-Content -LiteralPath $logPath -Raw).Contains('runtime-ready:')) { $ready = $true; break }
+                Start-Sleep -Seconds 1
+            }
+            if (-not $ready) { throw 'Panel workload did not finish in 115 seconds' }
+        }
+        Start-Sleep -Seconds 10
+        $runtimePath = Join-Path $target 'runtime.json'
+        & (Join-Path $repo 'tools/Measure-Runtime.ps1') -Native -IsolatedFixture -Executable $build -Seconds $Seconds -Scenario $Scenario -Report $runtimePath
+        $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
+        $result.passed = $runtime.before.fixture -eq 'native-shell' -and $runtime.before.replacing -and -not $runtime.before.panelOpen -and -not $runtime.before.nowBarExpanded -and -not $runtime.after.panelOpen
+        $result.runtime = $runtime
+        $result.scope = if ($Scenario -eq 'Used') { 'Main and guard after the complete panel workload, sample media, real production message loop, ten seconds settled; administrator helper excluded' } else { 'Fresh main and guard, real media session state, ten seconds settled; administrator helper excluded' }
+    } elseif ($Mode -eq 'Panels') {
         if (-not $probe.WaitForExit(115000)) { throw 'Panel probe exceeded 115 seconds' }
         $result.exitCode = $probe.ExitCode
         $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
@@ -117,7 +138,7 @@ try {
     $result.error = $_.Exception.Message
 } finally {
     Close-Fixture $probe
-    if ($Mode -eq 'Recovery' -and $probe) {
+    if ($Mode -in @('Recovery','Runtime') -and $probe) {
         $guards = @(Get-CimInstance Win32_Process -Filter "Name='OneTaskBarNative.exe'" | Where-Object { $_.ExecutablePath -eq $build -and $_.CommandLine -match "--guard $($probe.Id)(?:\s|$)" })
         foreach ($entry in $guards) { Wait-Process -Id $entry.ProcessId -Timeout 6 -ErrorAction SilentlyContinue }
         & $build --restore --unpackaged

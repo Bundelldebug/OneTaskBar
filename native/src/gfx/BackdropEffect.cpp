@@ -6,7 +6,8 @@
 #include <windows.graphics.effects.h>
 #include <winstring.h>
 
-#include <map>
+#include <algorithm>
+#include <list>
 #include <utility>
 
 #include "core/Log.h"
@@ -173,16 +174,43 @@ Com<C::ICompositionEffectFactory> Factory(float blur, float saturation) {
 
 namespace otb::wc {
 
+namespace {
+struct FactoryEntry {
+    std::pair<int, int> key;
+    Com<C::ICompositionEffectFactory> factory;
+};
+// Composition surfaces use this on the UI thread. Brushes keep their own graph alive after an entry is evicted.
+std::list<FactoryEntry> factories;
+constexpr size_t kFactoryLimit = 8;
+}
+
+void ClearBackdropFactories() {
+    factories.clear();
+}
+
+size_t BackdropFactoryCount() {
+    return factories.size();
+}
+
 Com<C::ICompositionBrush> VividBackdrop(C::ICompositionBrush* backdrop, float blur, float saturation) {
-    static std::map<std::pair<int, int>, Com<C::ICompositionEffectFactory>> factories;
     Com<C::ICompositionBrush> result;
-    if (!backdrop) return result;
+    if (!backdrop)
+        return result;
     auto key = std::make_pair(int(blur * 10), int(saturation * 100));
-    auto found = factories.find(key);
-    if (found == factories.end()) found = factories.emplace(key, effects::Factory(blur, saturation)).first;
-    if (!found->second) return result;
+    auto found = std::find_if(factories.begin(), factories.end(), [&](const FactoryEntry& entry) { return entry.key == key; });
+    if (found == factories.end()) {
+        auto factory = effects::Factory(blur, saturation);
+        if (!factory)
+            return result;
+        factories.push_front({key, std::move(factory)});
+        if (factories.size() > kFactoryLimit)
+            factories.pop_back();
+    } else {
+        factories.splice(factories.begin(), factories, found);
+    }
     Com<C::ICompositionEffectBrush> brush;
-    if (FAILED(found->second->CreateBrush(brush.Put()))) return result;
+    if (FAILED(factories.front().factory->CreateBrush(brush.Put())))
+        return result;
     HSTRING_HEADER header;
     HSTRING name;
     WindowsCreateStringReference(L"Backdrop", 8, &header, &name);

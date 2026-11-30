@@ -4,6 +4,7 @@
 
 #include "core/Log.h"
 #include "gfx/WinComp.h"
+#include "gfx/BackdropEffect.h"
 
 namespace otb {
 
@@ -68,6 +69,7 @@ void Graphics::Rest() {
 }
 
 void Graphics::Release() {
+    wc::ClearBackdropFactories();
     composition.Reset();
     wic.Reset();
     write.Reset();

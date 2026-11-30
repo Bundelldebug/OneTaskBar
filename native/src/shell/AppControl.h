@@ -35,6 +35,9 @@ public:
     // --open-panel widgets (the desktop's right-click entry).
     std::function<void()> addWidgets;
     static constexpr UINT kWidgetsMessage = WM_APP + 93;
+    // Read-only runtime state bits (no titles, app names, notifications or user data).
+    std::function<UINT32()> runtimeState;
+    static constexpr UINT kRuntimeStateMessage = WM_APP + 95;
     // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
     void ShowTray();
 

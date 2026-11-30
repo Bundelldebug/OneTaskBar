@@ -81,7 +81,8 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == kKeepTimer) {
             takeover::Maintain();
-            admin::EnsureRunning();
+            if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+                admin::EnsureRunning();
         } else if (w == kDesktopTimer) {
             KillTimer(window, kDesktopTimer);
             if (desktopChanged) desktopChanged();
@@ -99,6 +100,8 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case kWidgetsMessage:
         if (addWidgets) addWidgets();
         return 0;
+    case kRuntimeStateMessage:
+        return runtimeState ? runtimeState() : 0;
     case kSettingsMessage:
         if (openSettings) openSettings();
         return 0;

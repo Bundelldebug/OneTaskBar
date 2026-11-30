@@ -29,6 +29,11 @@ installed app and guard restart with the original hash. `-Mode Recovery` checks 
 isolated guard control window (no global keys). `Test-NativeProbe.ps1 -Mode services` uses a silent WAV and a fixed
 public geocoder query; `-Mode notice` waits for the full arrival before saving its two notification fixtures.
 
+`Test-NativeSession.ps1 -Mode Runtime -Scenario Fresh` / `Used` measures the exact native main and recovery guard via
+`../tools/Measure-Runtime.ps1 -Native`. Used closes the full panel workload, folds the sample-media player and enters
+the production message loop before a ten-second settle and thirty-second sample. No global input or memory trimming;
+the elevated helper and physical sign-in are outside this measurement.
+
 ## Run
 
 | Arguments | What it does |

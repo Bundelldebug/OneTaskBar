@@ -87,6 +87,11 @@ Use this routing table before reading source. The probe runner prints one result
 
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
+For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the
+owned control window. `native/tools/Test-NativeSession.ps1 -Mode Runtime -Scenario Fresh` (or `Used`) creates the data
+copy, settles the normal message loop, measures, then restores the installed app. Used retains sample media after
+the full panel workload. Open panels or changed UI invalidate an idle comparison; the administrator helper is excluded.
+
 ```powershell
 ./tools/Measure-Runtime.ps1 -Executable 'C:\path\OneTaskBar\App\OneTaskBar.exe' -Seconds 30
 ```

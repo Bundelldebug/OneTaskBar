@@ -7,6 +7,7 @@
 #include "ui/Draw.h"
 #include "ui/Style.h"
 #include "gfx/FrameClock.h"
+#include "gfx/BackdropEffect.h"
 #include "core/Log.h"
 
 #include <cmath>
@@ -129,8 +130,27 @@ bool ProbeWindow() {
             glass.Show();
             Pump(220);
             double contrast = Contrast(RECT{200, 200, 700, 330});
-            if (radius == 2)
+            if (radius == 2) {
                 weak = contrast;
+                // Keep the displayed brush alive while more variants than the cache can retain are created.
+                auto live = wc::Compositor::Instance().HostBackdrop();
+                bool brushes = bool(live);
+                for (int value = 0; value <= 40; ++value)
+                    brushes = bool(wc::VividBackdrop(live.Get(), float(value), 1.f)) && brushes;
+                size_t retained = wc::BackdropFactoryCount();
+                wc::ClearBackdropFactories();
+                Pump(220);
+                double after = Contrast(RECT{200, 200, 700, 330});
+                bool valid = brushes && retained <= 8 && wc::BackdropFactoryCount() == 0 &&
+                             contrast > 1 && std::abs(after - contrast) < contrast * .05;
+                Json cache = Json::Object();
+                cache.Set("variantsCreated", Json::Of(41.0));
+                cache.Set("factoriesRetained", Json::Of(double(retained)));
+                cache.Set("displayedBrushAfterEvictionAndClear", Json::Of(valid));
+                cache.Set("contrastAfter", Json::Of(after));
+                materials.Push(std::move(cache));
+                passed = valid && passed;
+            }
             if (radius == 40)
                 strong = contrast;
             std::wstring name = L"material-blur-" + std::to_wstring(radius) + L".png";
