@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "ui/Loc.h"
 #include "dock/DuoStatus.h"
 #include <windowsx.h>
 #include <shellapi.h>
@@ -170,8 +171,8 @@ void Dock::DrawSideStatus() {
             SYSTEMTIME now{};
             GetLocalTime(&now);
             wchar_t time[40], date[40];
-            GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
-            GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"MM-dd", date, 40, nullptr);
+            GetTimeFormatEx(loc::Locale(), 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
+            GetDateFormatEx(loc::Locale(), 0, &now, L"MM-dd", date, 40, nullptr);
             std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
             draw::Label(c, text, 8.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
                         D2D1::RectF(1, clockX, 43, clockX + clockWidth), ink(), false);

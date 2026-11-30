@@ -1,4 +1,5 @@
 #include "launcher/QuickPanel.h"
+#include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
 #include <thread>
@@ -221,10 +222,9 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     // Header: the time (23 semibold, H:mm:ss) over the date (11, M월 d일 dddd); the keys at the right (32, glyph 21).
     SYSTEMTIME now;
     GetLocalTime(&now);
-    wchar_t time[32], date[64], day[32] = L"";
+    wchar_t time[32];
     swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
-    GetDateFormatEx(L"ko-KR", 0, &now, L"dddd", day, ARRAYSIZE(day), nullptr);
-    swprintf(date, ARRAYSIZE(date), L"%d월 %d일 %ls", now.wMonth, now.wDay, day);
+    const std::wstring date = loc::Date(now, L"M월 d일 dddd");
     float headerTop = kTop, headerLeft = kLeft + 4, headerRight = right - 2;
     float timeHeight = draw::TextHeight(time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), dateHeight = draw::TextHeight(date, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
     float blockTop = headerTop + (kHeader - timeHeight - dateHeight) / 2;

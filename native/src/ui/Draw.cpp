@@ -1,4 +1,5 @@
 #include "ui/Draw.h"
+#include "ui/Loc.h"
 
 #include <shellapi.h>
 
@@ -6,9 +7,10 @@
 
 namespace otb {
 
-void draw::Label(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align,
+void draw::Label(ID2D1DeviceContext* context, const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight, Align align,
                  const D2D1_RECT_F& box, D2D1_COLOR_F color, bool wrap, bool top) {
-    if (text.empty()) return;
+    if (source.empty()) return;
+    const std::wstring& text = loc::T(source);
     auto* format = Text::Message(size, weight, align, top);
     Com<IDWriteTextLayout> layout;
     if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, box.right - box.left,
@@ -26,7 +28,8 @@ void draw::Label(ID2D1DeviceContext* context, const std::wstring& text, float si
     context->PopAxisAlignedClip();
 }
 
-float draw::TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight) {
+float draw::TextWidth(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight) {
+    const std::wstring& text = loc::T(source);
     Com<IDWriteTextLayout> layout;
     auto* format = Text::Message(size, weight, Align::Leading);
     if (text.empty() || !format ||
@@ -37,7 +40,8 @@ float draw::TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT w
     return metrics.widthIncludingTrailingWhitespace;
 }
 
-float draw::TextHeight(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight) {
+float draw::TextHeight(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight) {
+    const std::wstring& text = loc::T(source);
     Com<IDWriteTextLayout> layout;
     auto* format = Text::Message(size, weight, Align::Center, true);
     if (text.empty() || !format ||

@@ -1,4 +1,5 @@
 #include "ui/TextField.h"
+#include "ui/Loc.h"
 
 #include <imm.h>
 
@@ -244,7 +245,8 @@ void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float 
     context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
     if (shown.empty() && !placeholder.empty()) {
         brush->SetColor(placeholderInk);
-        context->DrawTextW(placeholder.c_str(), UINT32(placeholder.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        const std::wstring& hint = loc::T(placeholder);
+        context->DrawTextW(hint.c_str(), UINT32(hint.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         brush->SetColor(ink);
     }
     Com<IDWriteTextLayout> layout;

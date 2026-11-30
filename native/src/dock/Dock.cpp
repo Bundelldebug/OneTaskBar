@@ -1,4 +1,5 @@
 #include "system/SoundFile.h"
+#include "ui/Loc.h"
 #include "dock/Dock.h"
 #include "dock/DockDisplays.h"
 
@@ -834,8 +835,8 @@ void Dock::DrawStatus() {
         SYSTEMTIME now;
         GetLocalTime(&now);
         wchar_t time[32] = L"", date[32] = L"";
-        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, this->seconds ? L"tt h:mm:ss" : L"tt h:mm", time, ARRAYSIZE(time));
-        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
+        GetTimeFormatEx(loc::Locale(), 0, &now, this->seconds ? L"tt h:mm:ss" : L"tt h:mm", time, ARRAYSIZE(time));
+        GetDateFormatEx(loc::Locale(), 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
         // DockClockMode: time over date, the time alone or the date alone.
         std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
         Com<IDWriteTextLayout> layout;

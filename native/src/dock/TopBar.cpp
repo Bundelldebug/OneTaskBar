@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "ui/Loc.h"
 
 #include <shellapi.h>
 #include <windowsx.h>
@@ -229,11 +230,8 @@ void TopBar::Layout() {
 
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    static const wchar_t* const days[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
     clock = ClockText(now);
-    wchar_t text[64];
-    swprintf(text, 64, L"%d월 %d일 %ls요일", int(now.wMonth), int(now.wDay), days[now.wDayOfWeek % 7]);
-    date = text;
+    date = loc::Date(now, L"M월 d일 dddd");
 
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 8;

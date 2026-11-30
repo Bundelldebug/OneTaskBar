@@ -1,4 +1,5 @@
 #include "system/SoundFile.h"
+#include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
 #include "shell/DataStore.h"
 
@@ -323,7 +324,7 @@ void NoticeBanners::Paint(Banner* banner) {
         }
         bool icon = picture != nullptr;
         float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
-        std::wstring sender = entry.app + (count > 1 ? L"  ·  알림 " + std::to_wstring(count) + L"개" : L"");
+        std::wstring sender = entry.app + (count > 1 ? L"  ·  알림 " + std::to_wstring(count) + (loc::Korean() ? L"개" : L"") : L"");
         // The words sit together, centred in the card between its paddings (the button centres its content).
         float senderHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
         float titleBlock = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));

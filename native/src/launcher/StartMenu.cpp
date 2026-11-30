@@ -1,4 +1,5 @@
 #include "launcher/StartMenu.h"
+#include "ui/Loc.h"
 
 #define SECURITY_WIN32
 #include <security.h>
@@ -398,7 +399,8 @@ void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, 
     FileTimeToLocalFileTime(&item.time, &local);
     FileTimeToSystemTime(&local, &when);
     wchar_t stamp[64];
-    swprintf(stamp, ARRAYSIZE(stamp), L"최근 열람 · %d월 %d일  %d:%02d", when.wMonth, when.wDay, when.wHour, when.wMinute);
+    swprintf(stamp, ARRAYSIZE(stamp), L"%ls · %ls  %d:%02d", loc::T(L"최근 열람").c_str(), loc::Date(when, L"M월 d일").c_str(), when.wHour,
+                 when.wMinute);
     float textLeft = inner.left + 58;
     Label(context, item.name, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy - 17, inner.right, cy + 1), material::Text(), false);
     Label(context, stamp, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy + 1, inner.right, cy + 16), material::Muted(), false);

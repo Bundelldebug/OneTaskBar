@@ -72,9 +72,9 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, admin windows, `Language`. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
+  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, admin windows. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
   - Buttons that only explain: admin windows; the lock screen picture of a wallpaper preset is not applied
-- [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Welcome window and languages (English, Japanese, Chinese) missing
+- [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Languages (`Language`: auto, ko, en, ja, zh) apply at the text drawing and date sites (C# tables plus `LocNative.cpp`; two settings pages seen in English on a data copy, ja/zh checked as text only, other panels not looked at). Welcome window missing
 - [~] Dock position and monitor: all four edges, all/primary/chosen monitor and secondary docks. Per-monitor media hosts share the session; panels follow the pressed dock, and the optional secondary-window filter follows window moves. One display; physical multi-monitor, mixed DPI, hotplug, real appbars and auto-hide not verified.
 - [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

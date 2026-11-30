@@ -1,4 +1,5 @@
 #include "ui/Style.h"
+#include "ui/Loc.h"
 #include "ui/BatteryPill.h"
 
 #include <windows.h>
@@ -98,6 +99,7 @@ void style::Reload() {
     int dockTheme = int(settings["DockTheme"].Number(0));
     dockDark = settings["SeparateDockTheme"].Bool(false) ? dockTheme == 2 || (dockTheme != 1 && WindowsDark()) : dark;
     dock_look::Reload(settings);
+    loc::Reload(settings);
     light = settings["LightEffects"].Bool(false) || Weak();
     // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
     FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));

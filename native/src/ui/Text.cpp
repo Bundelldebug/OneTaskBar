@@ -1,4 +1,5 @@
 #include "ui/Text.h"
+#include "ui/Loc.h"
 
 #include <map>
 #include <tuple>
@@ -65,9 +66,10 @@ IDWriteTextFormat* Text::Message(float size, DWRITE_FONT_WEIGHT weight, Align al
     return Make(MessageFamily(), size, weight, align, top);
 }
 
-void Text::Draw(ID2D1DeviceContext* context, const std::wstring& text, IDWriteTextFormat* format, const D2D1_RECT_F& box,
+void Text::Draw(ID2D1DeviceContext* context, const std::wstring& source, IDWriteTextFormat* format, const D2D1_RECT_F& box,
                 ID2D1Brush* brush) {
-    if (!format || text.empty()) return;
+    if (!format || source.empty()) return;
+    const std::wstring& text = loc::T(source);
     context->DrawText(text.c_str(), UINT32(text.size()), format, box, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 

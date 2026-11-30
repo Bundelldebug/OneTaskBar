@@ -1,4 +1,5 @@
 #include "settings/SettingsPaint.h"
+#include "ui/Loc.h"
 
 #include <cmath>
 #include <cwchar>
@@ -62,9 +63,10 @@ void Words(ID2D1DeviceContext* context, const std::wstring& text, float size, DW
     if (context) draw::Label(context, text, size, weight, align, box, color, false);
 }
 
-float Paragraph(ID2D1DeviceContext* context, const std::wstring& text, float size, float x, float y, float width, D2D1_COLOR_F color,
+float Paragraph(ID2D1DeviceContext* context, const std::wstring& source, float size, float x, float y, float width, D2D1_COLOR_F color,
                 float line, Align align, DWRITE_FONT_WEIGHT weight) {
-    if (text.empty()) return 0;
+    if (source.empty()) return 0;
+    const std::wstring& text = loc::T(source);
     auto* format = Text::Message(size, weight, align, true);
     Com<IDWriteTextLayout> layout;
     if (!format ||

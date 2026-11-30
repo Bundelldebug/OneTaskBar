@@ -1,4 +1,5 @@
 #include "launcher/NoticePanel.h"
+#include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
 #include <windowsx.h>
@@ -330,7 +331,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(CardFace(), brush.Put());
     context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
-    std::wstring heading = first.app + L"  ·  " + std::to_wstring(group.items.size()) + L"개";
+    std::wstring heading = first.app + L"  ·  " + std::to_wstring(group.items.size()) + (loc::Korean() ? L"개" : L"");
     D2D1_RECT_F header = D2D1::RectF(left + 13, card.top + 8, right - 38, card.top + 36);
     Press(context, kHeaders + index, header, [&] {
         float w = TextWidth(heading, 11, DWRITE_FONT_WEIGHT_NORMAL);
@@ -365,10 +366,9 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     // The header (79 with 13 under it, 5 / 3 in): the time and the date, centred together; do not disturb (42) at the right.
     SYSTEMTIME now;
     GetLocalTime(&now);
-    wchar_t time[32], date[64], day[32] = L"";
+    wchar_t time[32];
     swprintf(time, 32, L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
-    GetDateFormatEx(L"ko-KR", 0, &now, L"dddd", day, ARRAYSIZE(day), nullptr);
-    swprintf(date, 64, L"%d월 %d일 %ls", now.wMonth, now.wDay, day);
+    const std::wstring date = loc::Date(now, L"M월 d일 dddd");
     float headerTop = kTop, headerHeight = 79 - 13;
     float clockHeight = TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), dateHeight = TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
     float blockTop = headerTop + (headerHeight - clockHeight - dateHeight) / 2;

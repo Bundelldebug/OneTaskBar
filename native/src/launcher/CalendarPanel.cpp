@@ -1,4 +1,5 @@
 #include "launcher/CalendarPanel.h"
+#include "ui/Loc.h"
 #include "ui/Style.h"
 
 #include <algorithm>
@@ -92,8 +93,9 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
     float left = 18, right = width - 18, top = 18, bottom = height - 18;
     // The header (44, 10 under it): "yyyy년 M월" and the keys (32, glyphs 17).
-    wchar_t title[32];
-    swprintf(title, 32, L"%d년 %d월", shown.wYear, shown.wMonth);
+    SYSTEMTIME first = shown;
+    first.wDay = 1;
+    const std::wstring title = loc::Date(first, L"yyyy년 M월");
     D2D1_RECT_F previous = D2D1::RectF(right - 64, top + 6, right - 32, top + 38), next = D2D1::RectF(right - 32, top + 6, right, top + 38);
     RevealRow(context, 0, [&] {
     Label(context, title, 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right - 70, top + 44), ink, false);

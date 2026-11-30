@@ -1,4 +1,5 @@
 #include "desktop/WidgetTiles.h"
+#include "ui/Loc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,11 +37,6 @@ int Weekday(int year, int month, int day) {
     static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
     if (month < 3) year -= 1;
     return (year + year / 4 - year / 100 + year / 400 + t[month - 1] + day) % 7;
-}
-
-const wchar_t* DayName(int weekday) {
-    static const wchar_t* names[] = {L"일요일", L"월요일", L"화요일", L"수요일", L"목요일", L"금요일", L"토요일"};
-    return names[weekday];
 }
 
 }  // namespace
@@ -132,8 +128,8 @@ void WidgetTile::DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme
     // DigitalClockTile (2 x 2): the date ("M월 d일\ndddd", 14 semibold) 16 in from the top left; at the bottom left
     // (16 in, 14 up) the period (12, faint, 8 above the line's foot) and the time (h:mm, 38 semibold).
     float w = Width(), h = Height();
-    wchar_t date[64], time[16];
-    swprintf(date, 64, L"%d월 %d일\n%ls", now.wMonth, now.wDay, DayName(now.wDayOfWeek));
+    wchar_t time[16];
+    const std::wstring date = loc::Date(now, L"M월 d일\ndddd");
     swprintf(time, 16, L"%d:%02d", now.wHour % 12 == 0 ? 12 : now.wHour % 12, now.wMinute);
     const wchar_t* period = now.wHour < 12 ? L"오전" : L"오후";
     bool wide = columns == 4, tall = rows == 2;
@@ -172,9 +168,11 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
     D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
     D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
     float left = margin, right = w - margin, top = margin;
-    wchar_t title[32];
-    if (large || (calendarShift != 0 && year != now.wYear)) swprintf(title, 32, L"%d년 %d월", year, month);
-    else swprintf(title, 32, L"%d월", month);
+    SYSTEMTIME first{};
+    first.wYear = WORD(year);
+    first.wMonth = WORD(month);
+    first.wDay = 1;
+    const std::wstring title = loc::Date(first, large || (calendarShift != 0 && year != now.wYear) ? L"yyyy년 M월" : L"M월");
     float titleHeight = TextHeight(title, titleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), header = std::max(key, titleHeight);
     D2D1_RECT_F previous = D2D1::RectF(left, top + (header - key) / 2, left + key, top + (header + key) / 2);
     D2D1_RECT_F next = D2D1::RectF(right - key, previous.top, right, previous.bottom);

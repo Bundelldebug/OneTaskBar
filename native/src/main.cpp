@@ -7,6 +7,9 @@
 #include <memory>
 #include <string>
 
+#include <filesystem>
+#include <fstream>
+#include "ui/Loc.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
@@ -500,6 +503,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunNowBarInkTest();
         Graphics::Instance().Release();
         RoUninitialize();
+        return 0;
+    }
+    // --loc-test: native-loc-test.txt in the data folder (no window).
+    if (arguments.find(L"--loc-test") != std::wstring::npos) {
+        const std::wstring text = loc::Samples();
+        std::string utf8(size_t(WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr)), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), utf8.data(), int(utf8.size()), nullptr, nullptr);
+        std::ofstream((std::filesystem::path(DataFolder()) / L"native-loc-test.txt"), std::ios::binary) << utf8;
         return 0;
     }
     // --island-test: the island with a sample track (no input).
@@ -1094,13 +1105,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon") {
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
                         if (island) island->Refresh();
+                        if (key == "Language") makeTop();
                         // The widgets take their material from the version and colour mode.
-                        if (widgets && (key == "UIVersion" || key == "UITheme")) widgets->Rebuild();
+                        if (widgets && (key == "UIVersion" || key == "UITheme" || key == "Language")) widgets->Rebuild();
                         return;
                     }
                     if (key == "NativeNotifications" || key == "NotificationPopups") {

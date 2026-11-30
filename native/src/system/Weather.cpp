@@ -1,4 +1,5 @@
 #include "system/Weather.h"
+#include "ui/Loc.h"
 
 #include <winhttp.h>
 
@@ -380,7 +381,7 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
             int hour = 0, minute = 0;
             swscanf(text.c_str() + std::min<size_t>(text.size(), 11), L"%d:%d", &hour, &minute);
             wchar_t clock[32];
-            swprintf(clock, 32, L"%ls %d:%02d", hour < 12 ? L"오전" : L"오후", hour % 12 == 0 ? 12 : hour % 12, minute);
+            swprintf(clock, 32, L"%ls %d:%02d", loc::T(hour < 12 ? L"오전" : L"오후").c_str(), hour % 12 == 0 ? 12 : hour % 12, minute);
             rainText = clock;
         }
         ++seen;

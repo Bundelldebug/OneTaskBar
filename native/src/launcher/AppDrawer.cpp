@@ -1,4 +1,5 @@
 #include "launcher/AppDrawer.h"
+#include "ui/Loc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -257,7 +258,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     // "숨긴 앱 N개" / "숨긴 앱 감추기" (Paint.Action, 32 high, 8 left of the close pill) while there are hidden apps.
     int hiddenCount = HiddenPresent();
     if (hiddenCount > 0 || showHidden) {
-        std::wstring toggleText = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + L"개";
+        std::wstring toggleText = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + (loc::Korean() ? L"개" : L"");
         float togglePill = TextWidth(toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
         D2D1_RECT_F toggle = D2D1::RectF(close.left - 8 - togglePill, headerTop + 5, close.left - 8, headerTop + 37);
         Press(context, kHiddenToggle, toggle, [&] {

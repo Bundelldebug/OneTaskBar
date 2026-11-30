@@ -871,7 +871,6 @@ Section About(const Writer& w) {
                            });
     language.detail = L"인터페이스 표시 언어를 고릅니다. 바꾸면 열려 있는 화면에 바로 적용됩니다.";
     language.bottom = 6;
-    language.missing = true;
     rows.push_back(language);
     wchar_t exe[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);

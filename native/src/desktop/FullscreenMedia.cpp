@@ -1,4 +1,5 @@
 #include "desktop/FullscreenMedia.h"
+#include "ui/Loc.h"
 
 #include <windowsx.h>
 
@@ -196,10 +197,9 @@ void FullscreenMedia::Paint() {
 
         SYSTEMTIME now{};
         GetLocalTime(&now);
-        static const wchar_t* const days[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
-        wchar_t time[8], date[32];
+        wchar_t time[8];
         swprintf(time, 8, L"%d:%02d", now.wHour % 12 == 0 ? 12 : now.wHour % 12, int(now.wMinute));
-        swprintf(date, 32, L"%d월 %d일 %ls요일", int(now.wMonth), int(now.wDay), days[now.wDayOfWeek % 7]);
+        std::wstring date = loc::Date(now, L"M월 d일 dddd");
         float foldedTop = std::max(42.f, height * .12f), size = (64 - 32 * p) * clockScale;
         float line = foldedTop + 28 + (18 - foldedTop - 28) * p;
         float day = foldedTop + (18 + 32 * clockScale * 1.15f + 6 - foldedTop) * p;

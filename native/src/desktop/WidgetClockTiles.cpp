@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "core/Json.h"
+#include "ui/Loc.h"
 #include "desktop/WidgetTiles.h"
 #include "shell/Pins.h"
 #include "system/DeviceLevels.h"
@@ -22,7 +23,6 @@ using draw::TextWidth;
 namespace {
 
 constexpr double kPi = 3.14159265358979;
-const wchar_t* const kDays[] = {L"일요일", L"월요일", L"화요일", L"수요일", L"목요일", L"금요일", L"토요일"};
 
 // DualClockZones.All: Windows zone names and their Korean labels.
 std::wstring ZoneName(const std::wstring& id) {
@@ -218,7 +218,7 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
     SYSTEM_POWER_STATUS power{};
     if (!GetSystemPowerStatus(&power) || power.ACLineStatus != 0) hand(now.wSecond * 6, size * .42f, std::max(.6f, size * .006f), D2D1::ColorF(0xE5483B));
     if (rows == 2 || columns == 1) return;
-    std::wstring date = std::wstring(kDays[now.wDayOfWeek]) + L",\n" + std::to_wstring(now.wMonth) + L"월 " + std::to_wstring(now.wDay) + L"일";
+    const std::wstring date = loc::Date(now, L"dddd,\nM월 d일");
     Label(context, date, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(92, 0, w - 10, h), scheme.ink, true);
 }
 
@@ -237,10 +237,10 @@ void WidgetTile::DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme,
     bool known = TimeThere(id, there, hours);
     wchar_t gap[32] = L"";
     if (known) {
-        if (hours == std::floor(hours)) swprintf(gap, 32, L"%ls%.0f시간", hours >= 0 ? L"+" : L"", hours);
-        else swprintf(gap, 32, L"%ls%.1f시간", hours >= 0 ? L"+" : L"", hours);
+        if (hours == std::floor(hours)) swprintf(gap, 32, L"%ls%.0f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
+        else swprintf(gap, 32, L"%ls%.1f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
     }
-    auto longDate = [](const SYSTEMTIME& t) { return std::to_wstring(t.wMonth) + L"월 " + std::to_wstring(t.wDay) + L"일 " + kDays[t.wDayOfWeek]; };
+    auto longDate = [](const SYSTEMTIME& t) { return loc::Date(t, L"M월 d일 dddd"); };
     bool vertical = columns == 2 && rows == 2;
     float main = columns == 4 && rows == 2 ? 38.f : columns == 2 && rows == 1 ? 18.f : 28.f, placeSize = columns == 4 && rows == 2 ? 15.f : 11.f;
     bool noted = rows == 2 || columns == 4;
