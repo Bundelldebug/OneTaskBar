@@ -8,8 +8,8 @@
 
 namespace otb {
 
-// The C# settings window (WelcomeWindow with SettingsPages): "설정", the UI version card and the category list with
-// the search pill on the left, the chosen page on the right. It writes the C# settings.json.
+// Settings with the shared C# preference format: flat categories/search on the left and related control cards on
+// the right. The Fluid appearance and motion follow the selected UI version.
 class SettingsWindow {
 public:
     SettingsWindow();
@@ -37,11 +37,13 @@ public:
     bool ProbePage(int index, float scroll);
     int ProbePages() const { return int(sections.size()); }
     Json ProbeControls();  // messages to this own fixture window only, isolated data required
+    Json ProbeNavigation();
     static bool CheckWindow();
     HWND Handle() const { return surface.Handle(); }
     void Hide();
 
 private:
+    static bool CheckMotion();
     void Place();
     void Render();
     void Left(ID2D1DeviceContext* context);
@@ -50,11 +52,17 @@ private:
     float Page(ID2D1DeviceContext* context, int index, float scroll, std::vector<settings::Spot>& spots);
     void DropDown(ID2D1DeviceContext* context);
     void Edges(ID2D1DeviceContext* context, const D2D1_RECT_F& view, float offset, float extent);
-    std::vector<int> Matches() const;
+    const std::vector<int>& Matches() const;
+    void RebuildSearchIndex();
+    void RefreshMatches();
+    void RefreshAppearance();
     bool SectionShown(int index) const;
     void Choose(int index);
     void Search();
     void Animate();
+    void Dismiss();
+    void PreparePlate();
+    void ShowMotion();
     void Focus(TextField* field);
     bool FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     const settings::Spot* HitTest(float x, float y) const;
@@ -73,6 +81,12 @@ private:
     TextField search;
     TextField* focused = nullptr;
     std::wstring status, query;
+    struct SearchEntry {
+        std::wstring title, canonicalTitle, keywords, words, initials;
+    };
+    std::vector<SearchEntry> searchIndex;
+    std::vector<int> matching;
+    bool versionPreview = false;
 
     int page = 0, previous = -1;
     double turning = 0;      // seconds into the page change
@@ -84,6 +98,9 @@ private:
     settings::Key hover{nullptr, 0}, down{nullptr, 0};
     std::function<void(float, bool)> dragging;
     bool tracking = false, running = false, preparing = false;
+    bool plateDirty = true;
+    double opening = 1, closing = -1;
+    float shownOpacity = -1, closeFrom = 1;
 };
 
 }  // namespace otb

@@ -1,0 +1,128 @@
+#include "settings/SettingsWindow.h"
+#include "settings/SettingsLayout.h"
+#include "shell/DataStore.h"
+#include "shell/Pins.h"
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "ui/Style.h"
+#include "PanelProbe.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
+namespace otb {
+using namespace settings;
+using namespace settings::layout;
+namespace {
+void Advance(DWORD milliseconds) {
+    ULONGLONG end = GetTickCount64() + milliseconds;
+    while (GetTickCount64() < end) {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            DispatchMessageW(&message);
+        if (FrameClock::Instance().Active() && !FrameClock::Instance().Early())
+            FrameClock::Instance().Tick();
+        Sleep(6);
+    }
+}
+}
+
+bool SettingsWindow::CheckMotion() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
+    Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    Json fixture = original;
+    fixture.Set("Animations", Json::Of(true));
+    fixture.Set("LightEffects", Json::Of(false));
+    fixture.Set("UIVersion", Json::Of(100.0));
+    fixture.Set("UITheme", Json::Of(1.0));
+    bool passed = data::Save(L"settings.json", fixture);
+    Json checks = Json::Array(), frames = Json::Array();
+    auto record = [&](const wchar_t* name, bool ok) {
+        Json check = Json::Object();
+        check.Set("name", Json::Of(std::wstring(name)));
+        check.Set("passed", Json::Of(ok));
+        checks.Push(std::move(check));
+        passed = passed && ok;
+    };
+    {
+        SettingsWindow window;
+        window.action = [](const std::string&, int) { return std::wstring(); };
+        window.state = [](const std::string&) { return false; };
+        window.Open();
+        SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        bool fluid = style::Fluid();
+        auto capture = [&](const wchar_t* name) {
+            bool saved = SaveProbeScreen(DataFolder() + L"\\" + name + L".png");
+            Json frame = Json::Object();
+            frame.Set("name", Json::Of(std::wstring(name)));
+            frame.Set("arrivalSeconds", Json::Of(window.view.arrival));
+            frame.Set("opacity", Json::Of(double(window.shownOpacity)));
+            frame.Set("saved", Json::Of(saved));
+            frames.Push(std::move(frame));
+            passed = saved && passed;
+        };
+        auto rightTargets = [&] {
+            return std::count_if(window.spots.begin(), window.spots.end(), [](const Spot& spot) {
+                return spot.rect.left >= kPageLeft && spot.rect.top >= kBody;
+            });
+        };
+        Advance(120);
+        capture(L"settings-arrival-120");
+        record(L"An arriving Fluid card cannot receive input before it is visible", !fluid || rightTargets() == 0);
+        Advance(180);
+        capture(L"settings-arrival-300");
+        Advance(260);
+        capture(L"settings-arrival-560");
+        Advance(850);
+        capture(L"settings-arrival-settled");
+        record(L"Arrival settles and releases its frame-clock subscription",
+               window.shownOpacity == 1 && rightTargets() > 0 && !FrameClock::Instance().Running(&window));
+        record(L"Fluid availability follows the executable major version", fluid == update::FluidAvailable());
+        window.Choose(6);
+        record(L"A page change has no targets with stale animated coordinates", rightTargets() == 0);
+        Advance(300);
+        capture(L"settings-page-300");
+        Advance(1100);
+        capture(L"settings-page-settled");
+        record(L"The new page becomes interactive and then stops drawing", rightTargets() > 0 && !FrameClock::Instance().Running(&window));
+        fixture.Set("UITheme", Json::Of(2.0));
+        record(L"Dark fixture saved", data::Save(L"settings.json", fixture));
+        window.Reload();
+        Advance(100);
+        capture(L"settings-dark");
+        record(L"Dark mode uses light text", window.palette.text.r > .8f && window.palette.text.g > .8f);
+        window.Dismiss();
+        record(L"Fluid dismissal animates only when supported", fluid ? window.surface.Visible() && window.closing >= 0 : !window.surface.Visible());
+        Advance(280);
+        record(L"Dismissal retires input, paint resources and the frame clock", !window.surface.Visible() &&
+               window.paintCache.LayoutCount() == 0 && window.paintCache.BrushCount() == 0 && !FrameClock::Instance().Running(&window));
+        fixture.Set("Animations", Json::Of(false));
+        record(L"Disabled motion fixture saved", data::Save(L"settings.json", fixture));
+        window.Open();
+        Advance(60);
+        record(L"Disabled animations show the settled page immediately", window.view.arrival >= 1.1 && window.shownOpacity == 1 &&
+               rightTargets() > 0 && !FrameClock::Instance().Running(&window));
+        window.Dismiss();
+        record(L"Disabled animations hide immediately", !window.surface.Visible());
+        fixture.Set("UIVersion", Json::Of(95.0));
+        record(L"Classic UI fixture saved", data::Save(L"settings.json", fixture));
+        window.Open();
+        Advance(60);
+        capture(L"settings-classic-95");
+        record(L"UI 9.5 does not show Fluid settings or animation", !style::Fluid() && !window.SectionShown(1) && window.view.arrival >= 1.1);
+        window.Hide();
+    }
+    bool restored = data::Save(L"settings.json", original) && Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize();
+    style::Reload();
+    record(L"Original isolated settings restored", restored);
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("frames", std::move(frames));
+    report.Set("scope", Json::Of(std::wstring(L"Actual own-window animation clock and screenshots, isolated preferences, no global input")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"settings-motion.json", std::ios::binary) << report.Serialize();
+    return passed;
+}
+}  // namespace otb

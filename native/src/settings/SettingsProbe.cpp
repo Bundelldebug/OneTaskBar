@@ -70,7 +70,7 @@ bool ProbeWindow() {
     if (!data::Load(L"settings.json", original))
         return false;
     bool passed = true;
-    Json pictures = Json::Array(), materials = Json::Array(), controls = Json::Array();
+    Json pictures = Json::Array(), materials = Json::Array(), controls = Json::Array(), navigation = Json::Array();
     {
         SettingsWindow window;
         window.action = [](const std::string&, int) { return std::wstring(); };
@@ -82,6 +82,9 @@ bool ProbeWindow() {
         passed = data::Save(L"settings.json", original) && passed;
         window.Reload();
         style::Reload();
+        navigation = window.ProbeNavigation();
+        for (const auto& check : navigation.Items())
+            passed = check["passed"].Bool() && passed;
         SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         for (int page = 0; page < window.ProbePages(); ++page) {
             if (!window.ProbePage(page, 0))
@@ -172,6 +175,7 @@ bool ProbeWindow() {
     report.Set("pictures", std::move(pictures));
     report.Set("materials", std::move(materials));
     report.Set("controls", std::move(controls));
+    report.Set("navigation", std::move(navigation));
     std::ofstream(std::filesystem::path(DataFolder()) / L"settings-window.json", std::ios::binary) << report.Serialize();
     return passed;
 }

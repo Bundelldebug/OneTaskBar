@@ -42,6 +42,12 @@ Turning it off opens a narrower Start menu with the same app grid and skips the 
 window, checks bounded layout/brush caches and release after hiding, and restores the data copy. Its helper allocation
 counters and UI-thread submission timings do not represent whole-product idle CPU or memory.
 
+Settings retain a flat category list. Related options on the right are separated into titled cards; search supports
+translated labels, keywords, Korean initials and the alternate keyboard layout. The beta's Fluid UI adds its live
+blur/color field, rim, chained card arrival and window fades. `-Mode options` checks navigation and actual input;
+`-Mode preferences` also captures clock-driven transitions, dark/disabled states and release after closing. Stable
+major 9 keeps its own appearance and does not expose Fluid.
+
 ## Run
 
 | Arguments | What it does |

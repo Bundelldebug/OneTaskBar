@@ -64,6 +64,7 @@ struct Section {
     const char* icon;
     std::vector<Block> blocks;
     std::function<bool()> visible;  // the Fluid page only with the Fluid UI
+    std::wstring summary, keywords;
 };
 
 // settings.json as the window shows it: read on opening and after every change.

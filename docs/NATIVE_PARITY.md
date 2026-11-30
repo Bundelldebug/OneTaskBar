@@ -110,4 +110,10 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 ### Owner item 9A — settings paint optimization, 2026-12-01
 
 - [x] Per-window bounded text/layout and solid-brush reuse; same-device ownership, hide/retirement cleanup and no hidden repaint. Paired visible-window and nine actual input/material checks PASS. Desktop render submission 3.42→1.60 ms; widgets 1.51→0.82 ms, forty warm frames each. Measured helper creation calls fall to zero; no whole-product idle/RAM claim. Applied A6FF3679...85FD3D5; exact evidence in HANDOFF / VALIDATION.
-- [ ] Item 9 navigation grouping/findability and Fluid skin/motion are still active. The optimization subsection does not complete the requested settings redesign. Items 10–13 follow it.
+- [x] Item 9 completed in the following checkpoint; the owner requested grouping inside the right page, with a flat left category list.
+
+### Owner item 9 — settings cards, search and Fluid, 2026-12-01
+
+- [x] Owner-corrected layout: flat left categories, right-side titled cards for related settings. Existing keys, category indices and defaults retained. Optional version preview, category descriptions and cached localized keyword/initial/keyboard-layout search with F3/Ctrl+F.
+- [x] Beta Fluid cached field/rim, chained card arrival, title reveal and open/close fades; correct input gating, dark/reloaded palette, disabled-animation and stable UI95 behavior. Offscreen card paint skipped; hidden frame clock and paint caches released.
+- [x] Both channels: 9 actual input + 13 navigation + 15 motion/state checks, paired paint/cache checks and 398 saved-value cases pass. Screens and actual clock-driven light/dark frames inspected. Applied beta 7AB1A1C5...5829280. Exact hashes, failure and private reports in HANDOFF / VALIDATION. Environmental actions are not implied tested; items 10–13 remain active.

@@ -5,6 +5,7 @@
 
 #include "settings/SettingsArt.h"
 #include "ui/Glyphs.h"
+#include "ui/FluidLook.h"
 
 // Each block stands for one child of a C# settings page; the numbers are that child's margins and sizes in DIPs.
 
@@ -120,8 +121,13 @@ TextField* BlockPainter::Input(const D2D1_RECT_F& box, const void* owner, const 
 }
 
 float BlockPainter::Column(const std::vector<Block>& blocks, float left, float right, float y) {
+    return ColumnRange(blocks, 0, blocks.size(), left, right, y);
+}
+
+float BlockPainter::ColumnRange(const std::vector<Block>& blocks, size_t begin, size_t end, float left, float right, float y) {
     bool first = true, heading = true;
-    for (const auto& block : blocks) {
+    for (size_t index = begin; index < end; ++index) {
+        const auto& block = blocks[index];
         if (block.visible && !block.visible()) continue;
         if (!first && !heading) Fill(context, D2D1::RectF(left + 16, y - .3f, right - 16, y + .3f), 0, palette.stroke);
         bool dim = context && block.faded && block.enabled && !block.enabled();
@@ -137,6 +143,54 @@ float BlockPainter::Column(const std::vector<Block>& blocks, float left, float r
         }
         heading = block.kind == Kind::Heading;
         first = false;
+    }
+    return y;
+}
+
+float BlockPainter::Cards(const std::vector<Block>& blocks, float left, float right, float y) {
+    int arrived = 0;
+    float preceding = 0;
+    for (size_t begin = 0; begin < blocks.size();) {
+        size_t end = begin + 1;
+        while (end < blocks.size() && blocks[end].kind != Kind::Heading)
+            ++end;
+        bool visible = false;
+        for (size_t index = begin; index < end; ++index)
+            if (blocks[index].kind != Kind::Heading && (!blocks[index].visible || blocks[index].visible()))
+                visible = true;
+        if (visible) {
+            std::vector<Spot> unused;
+            BlockPainter measure(nullptr, palette, state, unused, clip);
+            float bottom = measure.ColumnRange(blocks, begin, end, left + 4, right - 4, y + 4) + 8;
+            if (context && bottom > clip.top && y < clip.bottom) {
+                auto box = D2D1::RectF(left, y, right, bottom);
+                auto body = [&] {
+                    Fill(context, box, 24, palette.card);
+                    if (style::Fluid())
+                        Stroke(context, box, 24, palette.stroke, .8f);
+                    ColumnRange(blocks, begin, end, left + 4, right - 4, y + 4);
+                };
+                if (style::Fluid() && style::Animations() && state.arrival < 1.1) {
+                    double time = state.arrival - .12 * arrived;
+                    if (arrived && time > 0 && time < .24) {
+                        float centre = (left + right) * .5f;
+                        float thickness = 9 * (1 - float(time / .24));
+                        fluid_look::Thread(context, D2D1::RectF(centre - 30, preceding - 12, centre + 30, preceding),
+                                           D2D1::RectF(centre - 28, y, centre + 28, y + 12), false, thickness, .8f);
+                    }
+                    size_t before = spots.size();
+                    fluid_look::Arrive(context, box, 24, time, body);
+                    if (time < fluid_look::kArriveSeconds)
+                        spots.resize(before);
+                } else {
+                    body();
+                }
+                preceding = bottom;
+                ++arrived;
+            }
+            y = bottom + 16;
+        }
+        begin = end;
     }
     return y;
 }

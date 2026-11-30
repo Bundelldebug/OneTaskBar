@@ -99,6 +99,13 @@ Scope painting through `PaintScope`; brushes share only the same canonical ID2D1
 `Test-NativeProbe.ps1 -Mode preferences` measures the same visible window with caching bypassed/enabled. `-Mode options`
 checks the actual input/material paths. Keep raw submit-only reports separate from visible-window evidence.
 
+Native settings layout/search/motion: `SettingsPages.cpp` defines the flat categories and related headings;
+`BlockPainter::Cards` turns right-page headings into separate cards, keeping nested expanders inside their card.
+`SettingsNavigation.cpp` builds the localized keyword/initial search index; `SettingsNavigationChecks.cpp` exercises
+actual category targets, search shortcuts and translated names. `SettingsMotion.cpp` owns the cached Fluid plate and
+open/close fades. `SettingsMotionChecks.cpp` records actual clock-driven card/page frames, input gating, disabled
+motion, dark mode and hide cleanup through `-Mode preferences`. `-Mode options` includes navigation/input checks.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the

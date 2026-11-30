@@ -116,11 +116,14 @@ bool SettingsWindow::CheckWindow() {
                     Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize();
     style::Reload();
     passed = passed && restored;
+    bool motionPassed = CheckMotion();
+    passed = passed && motionPassed;
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("restored", Json::Of(restored));
     report.Set("cacheBoundsAndRetainedLayoutPassed", Json::Of(cacheBounded));
     report.Set("hiddenResourcesReleased", Json::Of(hiddenReleased));
+    report.Set("motionPassed", Json::Of(motionPassed));
     report.Set("scenes", std::move(scenes));
     report.Set("scope", Json::Of(std::wstring(L"Warm settings-window render submission; own process/UI thread; no global input or forced collection; helper counters do not include other drawing modules")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"settings-performance.json", std::ios::binary) << report.Serialize();

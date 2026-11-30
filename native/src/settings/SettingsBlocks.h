@@ -36,6 +36,7 @@ struct Field {
 
 // What a page keeps between drawings.
 struct ViewState {
+    double arrival = 2;  // settled unless the Fluid page/window arrival starts it
     std::map<const Block*, Tween> toggles;
     std::map<Key, ButtonPress> presses;
     std::set<const Block*> expanded;
@@ -61,6 +62,8 @@ public:
     // The blocks from `y` down between `left` and `right` (the card's inner edges), with the separators; returns the
     // bottom.
     float Column(const std::vector<Block>& blocks, float left, float right, float y);
+    // Top-level headings divide a settings page into separate cards; nested expanders remain a column.
+    float Cards(const std::vector<Block>& blocks, float left, float right, float y);
 
     // Draws `body` with the button's press scale and opacity and adds its spot.
     void Button(const D2D1_RECT_F& box, Key key, const std::function<void()>& body, std::function<void()> click);
@@ -80,6 +83,7 @@ public:
     ViewState& state;
 
 private:
+    float ColumnRange(const std::vector<Block>& blocks, size_t begin, size_t end, float left, float right, float y);
     float One(const Block& block, float left, float right, float y, bool first);
     float Heading(const Block& block, float left, float right, float y, bool first);
     float Toggle(const Block& block, float left, float right, float y);
