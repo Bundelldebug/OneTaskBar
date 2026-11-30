@@ -3,7 +3,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdio>
 
+#include "core/Log.h"
 #include "gfx/FramePacer.h"
 
 namespace otb {
@@ -53,6 +55,24 @@ void FrameClock::Tick() {
     }
 }
 
+namespace {
+// Anything that holds the UI thread long enough to be felt is written down with what it was.
+constexpr ULONGLONG kStall = 200;
+
+void Dispatch(const MSG& message) {
+    const ULONGLONG began = GetTickCount64();
+    TranslateMessage(&message);
+    DispatchMessageW(&message);
+    const ULONGLONG took = GetTickCount64() - began;
+    if (took < kStall) return;
+    char window[96] = "", text[200];
+    if (message.hwnd) GetClassNameA(message.hwnd, window, ARRAYSIZE(window));
+    std::snprintf(text, sizeof(text), "%llu ms in message 0x%04x (wParam %llu) of %s", took, message.message,
+                  static_cast<unsigned long long>(message.wParam), message.hwnd ? window : "a hook or timer");
+    Log("stall", text);
+}
+}  // namespace
+
 int RunMessageLoop() {
     MSG message;
     for (;;) {
@@ -61,16 +81,16 @@ int RunMessageLoop() {
             // At rest: sleep until a message arrives.
             BOOL got = GetMessageW(&message, nullptr, 0, 0);
             if (got <= 0) return got == 0 ? int(message.wParam) : 1;
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
+            Dispatch(message);
             continue;
         }
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) return int(message.wParam);
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
+            Dispatch(message);
         }
+        const ULONGLONG began = GetTickCount64();
         clock.Tick();
+        if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
         // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
         FramePacer::Instance().Wait();
         while (clock.Early()) FramePacer::Instance().Wait();

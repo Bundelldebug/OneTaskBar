@@ -52,7 +52,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
 ## Island, top bar, Dex
-- [~] Island: volume, charge, media, notifications. Missing: search, squircle option details
+- [~] Island: volume, charge, media, notifications. Missing: search. The squircle option was removed from the native app at the owner's request (to be added again later)
 - [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
 - [~] Dex desktop style: the full-width bar (finder pill, start, app list, apps, desktops, show desktop), 42 DIP appbar, top bar with it, settings switch (probe picture on a data copy; not clicked). Missing: Dex panel sheets and motion, caption keys, snap menu, hover hints, light sheet palette
 
@@ -80,6 +80,6 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing
 - [~] Duo status icon, Windows tray choice, Start material without blur, window drop: ported; no real presses tried
 - [~] Fullscreen safe area (`FullscreenBand`): black band with the status bar over browsers and players (`--band-test`); not seen with a real fullscreen browser
-- [~] Island: classic capsule or squircle as `SquircleIsland` says (`--island-test`, sample track)
+- [~] Island: classic capsule (`--island-test`, sample track); the squircle option is removed for now
 - [~] Liquid glass refraction: panel rims and notification popups, a still read before they show (panel probe on a data copy; the light-mode popup tint was changed after that shot). Missing: dock, Now Bar, HUD
 - [x] Fullscreen media board: collapsed-screen widgets, two-row first-fit layout, quick launch keys, `media-screen`, app corners, in-place add/remove/resize/reorder and long-press editing. Native `--fullscreen-test` checks placement and data-copy edits and saves five screenshots; no real press or drag tried. Empty saved lists and unknown widget tokens survive.

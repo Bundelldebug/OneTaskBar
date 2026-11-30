@@ -3,6 +3,9 @@
 #include <windows.h>
 #include <powrprof.h>
 
+#include <atomic>
+#include <thread>
+
 namespace otb {
 
 namespace {
@@ -33,13 +36,31 @@ const Api& Load() {
 
 GUID previous{};  // the mode to go back to (GUID_NULL: balanced)
 
+// What the power service last answered. Asking it goes over RPC and can take seconds while the service is busy, and the
+// answer is wanted by every frame quick settings draws, so it is asked on a worker and kept.
+std::atomic<bool> efficient{false}, asking{false};
+std::atomic<ULONGLONG> asked{0};
+
+bool Ask() {
+    GUID current{};
+    bool value = Load().get && Load().get(&current) == ERROR_SUCCESS && IsEqualGUID(current, kEfficient);
+    efficient = value;
+    asked = GetTickCount64();
+    return value;
+}
+
 }  // namespace
 
 bool powermode::Available() { return Load().get && Load().set; }
 
 bool powermode::Efficient() {
-    GUID current{};
-    return Available() && Load().get(&current) == ERROR_SUCCESS && IsEqualGUID(current, kEfficient);
+    if (!Available()) return false;
+    if ((asked == 0 || GetTickCount64() - asked >= 2000) && !asking.exchange(true))
+        std::thread([] {
+            Ask();
+            asking = false;
+        }).detach();
+    return efficient;
 }
 
 bool powermode::SetEfficient(bool on) {
@@ -49,7 +70,7 @@ bool powermode::SetEfficient(bool on) {
     if (on && !IsEqualGUID(current, kEfficient)) previous = current;
     GUID target = on ? kEfficient : previous;
     if (Load().set(target) != ERROR_SUCCESS) return false;
-    return Efficient() == on;
+    return Ask() == on;
 }
 
 }  // namespace otb

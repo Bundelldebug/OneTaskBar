@@ -411,3 +411,12 @@ The owner asked to look at what Codex did and carry on. Codex's record matched t
 - Next: `Language`.
 - `Language` ported (2026-11-30): `ui/Loc.*`, generated `LocTables.cpp`, native-only wording in `LocNative.cpp`; the setting is back on the About page. Checked with `--loc-test` and English screenshots of the Desktop and About settings pages on a data copy. Not looked at: panels, widgets and the dock in another language, ja/zh on screen, clipping of longer wording (a panel covered the right side of the Desktop page picture, so wrapping there was not seen).
 - Left on the "미구현 기능" page: `DesktopMenuEntry` and administrator windows (neither can be done by an agent).
+
+## Bug list and Fluid refinement (Claude Code, 2026-11-30)
+
+Owner request: refine the native Fluid UI from https://www.red-dot.org/project/fluid-ai-design-system-90694 and fix eight bugs. All done in `native/` only; not pushed or published.
+- Quick settings battery key opened Windows settings (a scrolled-out tile took the press; `LauncherPanel::ClipSpots`); power page battery capsule centred; Start home key opens the app's settings; Dynamic Island reserves the 26 DIP top band; squircle island removed from the native app (owner will ask for it again); no Fluid ring on notification app icons or on the three quick settings header keys; Fluid colour choice works again (`fluid::Tint`).
+- Media window flight flies the window's own live DWM thumbnail instead of a screen copy, so nothing behind can show in it. A restore now flies first and opens the window on arrival. Perspective tilt and rounding of the old picture are gone. Checked with `--flight-test` recordings on an own window; not tried with a real player.
+- Fluid film read through (86 s): the day field is warmer and stronger and its cards nearly solid white. The tilted ring/notch shapes of the film are not ported.
+- Stalls: quick settings asked the power service (RPC) on every frame for the efficiency tile, which hung `--panel-probe` past 100 s (the owner saw it freeze). The answer is now cached and read on a worker; the probe finished in 79 s with no stall over 200 ms. `[stall]` lines in native.log now record anything holding the UI thread 200 ms or more. The power page still reads modes and plans on the UI thread once a second while shown.
+- Not checked by eye: battery key press, Start home key, header keys. Idle CPU/memory regression since Fluid is still open.

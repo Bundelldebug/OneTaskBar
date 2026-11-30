@@ -50,7 +50,7 @@ float Round(const D2D1_RECT_F& box, float radius) { return std::min(radius, std:
 
 }  // namespace
 
-D2D1_COLOR_F fluid_look::Card(float alpha) { return D2D1::ColorF(1, 1, 1, (style::Day() ? .55f : .085f) * alpha); }
+D2D1_COLOR_F fluid_look::Card(float alpha) { return D2D1::ColorF(1, 1, 1, (style::Day() ? .9f : .13f) * alpha); }
 D2D1_COLOR_F fluid_look::Pill(float alpha) {
     return style::Day() ? D2D1::ColorF(252 / 255.f, 252 / 255.f, 253 / 255.f, alpha) : D2D1::ColorF(38 / 255.f, 40 / 255.f, 52 / 255.f, alpha);
 }
@@ -63,7 +63,7 @@ D2D1_COLOR_F fluid_look::Faded(float alpha) {
 
 Com<ID2D1LinearGradientBrush> fluid_look::FieldBrush(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, float alpha) {
     D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, 36, 68, 82)}, {.38f, Argb(255, 36, 38, 52)}, {.68f, Argb(255, 62, 42, 58)}, {1.f, Argb(255, 100, 54, 40)}};
-    D2D1_GRADIENT_STOP day[] = {{0.f, Argb(255, 214, 232, 236)}, {.38f, Argb(255, 238, 236, 240)}, {.68f, Argb(255, 246, 228, 232)}, {1.f, Argb(255, 250, 214, 190)}};
+    D2D1_GRADIENT_STOP day[] = {{0.f, Argb(255, 233, 170, 136)}, {.38f, Argb(255, 236, 188, 168)}, {.68f, Argb(255, 236, 184, 164)}, {1.f, Argb(255, 238, 206, 192)}};
     if (style::Day()) return Linear(context, day, 4, D2D1::Point2F(panel.left, panel.top), D2D1::Point2F(panel.right, panel.bottom), alpha);
     return Linear(context, stops, 4, D2D1::Point2F(panel.left, panel.top), D2D1::Point2F(panel.right, panel.bottom), alpha);
 }
@@ -77,7 +77,7 @@ void fluid_look::Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID
         float x, y, across, down;
         int a, r, g, b;
     };
-    static const Pool day[] = {{.94f, .1f, .8f, .46f, 150, 244, 168, 128}, {.04f, .04f, .66f, .34f, 130, 156, 206, 222}, {.08f, .94f, .74f, .42f, 110, 250, 196, 164}};
+    static const Pool day[] = {{.98f, .08f, .92f, .56f, 255, 244, 241, 232}, {.02f, .22f, .74f, .46f, 170, 226, 128, 76}, {.12f, .92f, .82f, .44f, 140, 230, 140, 104}};
     static const Pool night[] = {{.94f, .1f, .8f, .46f, 158, 184, 98, 60}, {.04f, .04f, .66f, .34f, 112, 68, 134, 148}, {.08f, .94f, .74f, .42f, 108, 164, 120, 96}};
     for (const Pool& pool : style::Day() ? day : night) {
         D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(pool.a, pool.r, pool.g, pool.b)}, {.55f, Argb(pool.a / 2, pool.r, pool.g, pool.b)},
@@ -220,10 +220,10 @@ void fluid_look::Morph(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float 
 void fluid_look::Ghost(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
     if (opacity <= .01f || box.right - box.left < 3 || box.bottom - box.top < 3) return;
     float r = Round(box, radius);
-    Fill(context, box, r, D2D1::ColorF(1, 1, 1, (style::Day() ? .34f : .09f) * opacity));
+    Fill(context, box, r, D2D1::ColorF(1, 1, 1, (style::Day() ? .2f : .09f) * opacity));
     // A bright edge with a softer one just inside it.
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .46f * opacity), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .8f : .46f) * opacity), brush.Put());
     if (!brush) return;
     auto inset = [&](float by) { return D2D1::RectF(box.left + by, box.top + by, box.right - by, box.bottom - by); };
     context->DrawRoundedRectangle(D2D1::RoundedRect(inset(.6f), r - .6f, r - .6f), brush.Get(), 1.2f);

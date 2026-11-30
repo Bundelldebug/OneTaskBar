@@ -41,8 +41,15 @@ void Pump(DWORD milliseconds) {
     DWORD until = GetTickCount() + milliseconds;
     MSG message;
     while (GetTickCount() < until) {
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            const ULONGLONG began = GetTickCount64();
+            DispatchMessageW(&message);
+            if (GetTickCount64() - began >= 200)
+                Log("probe-stall", std::to_string(GetTickCount64() - began) + " ms in message " + std::to_string(message.message));
+        }
+        const ULONGLONG began = GetTickCount64();
         if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+        if (GetTickCount64() - began >= 200) Log("probe-stall", std::to_string(GetTickCount64() - began) + " ms in a frame");
         Sleep(4);
     }
 }
