@@ -247,14 +247,10 @@ bool RunFlightTest() {
         bool left = flight.Flying();
         Pump(1500);
         bool landed = !flight.Flying();
-        // An ordinary window comes back under the cover; a topmost one would lie over it.
-        SetWindowPos(own, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        flight.PrepareRestore(own);
-        bool back = flight.Flying();
-        ShowWindow(own, SW_RESTORE);
+        // The flight restores the window itself once its picture has arrived.
+        bool back = flight.PrepareRestore(own) && flight.Flying() && IsIconic(own);
         Pump(1800);
-        bool done = !flight.Flying();
-        SetWindowPos(own, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
                                " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps));
         passed = passed && watched && left && landed && back && done;

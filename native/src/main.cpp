@@ -1293,7 +1293,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     flight = std::make_unique<MediaFlight>(std::move(hooks));
                     MediaFlight* flying = flight.get();
                     bar->mediaChanged = [flying] { flying->Refresh(); };
-                    restoringWindow = [flying](HWND window) { flying->PrepareRestore(window); };
+                    restoringWindow = [flying](HWND window) { return flying->PrepareRestore(window); };
                     flying->Refresh();
                 }
             }

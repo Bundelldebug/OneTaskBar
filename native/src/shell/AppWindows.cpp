@@ -132,7 +132,7 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
 
 void ActivateWindow(HWND window) {
     if (IsIconic(window)) {
-        if (restoringWindow) restoringWindow(window);
+        if (restoringWindow && restoringWindow(window)) return;
         ShowWindowAsync(window, SW_RESTORE);
     }
     // The click on the dock was this process's input, which normally lets it hand the foreground over.
