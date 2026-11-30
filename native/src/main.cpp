@@ -454,6 +454,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --island-test: the island with a sample track (no input).
+    if (arguments.find(L"--island-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunIslandTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --band-test: the fullscreen safe area over a window of its own (no input).
     if (arguments.find(L"--band-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1058,6 +1068,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
+                    } else if (key == "SquircleIsland") {
+                        if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();

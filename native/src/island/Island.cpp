@@ -12,6 +12,10 @@
 #include "system/AudioWatcher.h"
 #include "ui/Shapes.h"
 #include "ui/Text.h"
+#include "ui/ArtworkPalette.h"
+#include "core/Json.h"
+#include "shell/DataStore.h"
+#include "shell/Pins.h"
 #include "ui/FluidLook.h"
 #include "ui/Motion.h"
 #include "ui/Style.h"
@@ -21,9 +25,10 @@ namespace otb {
 namespace {
 // DIPs. The host is as large as the open card; only the shape takes the pointer.
 constexpr float kHostWidth = 360, kHostHeight = 244, kTopInset = 2, kHeight = 22;
-constexpr float kIdleWidth = 44, kMediaWidth = 164, kWideWidth = 208, kCardWidth = 360, kCardHeight = 204;
+constexpr float kIdleWidth = 44, kBarsWidth = 88, kMediaWidth = 164, kWideWidth = 208, kCardWidth = 360, kCardHeight = 204;
 constexpr float kNoticeHeight = 156;
-constexpr UINT_PTR kExpiry = 1;
+constexpr UINT_PTR kExpiry = 1, kBars = 2;
+constexpr float kSatelliteGap = 5;
 constexpr UINT kCollapseMessage = WM_APP + 51;
 Island* hooked = nullptr;
 
@@ -76,6 +81,7 @@ Island::Island() : surface(L"One TaskBar · Native island", false, true) {
     spring.omega = 34;
     spring.damping = .86;
     spring.Reset(1);
+    ReadStyle();
     PlaceHost();
     current = from = to = TargetShape(Kind::Idle);
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
@@ -106,10 +112,42 @@ void Island::PlaceHost() {
 }
 
 D2D1_RECT_F Island::TargetShape(Kind kind) const {
-    float width = kind == Kind::Idle ? kIdleWidth : kind == Kind::Media ? kMediaWidth : kind == Kind::Card || kind == Kind::Notice ? kCardWidth : kWideWidth;
+    float width = kind == Kind::Idle ? kIdleWidth : kind == Kind::Media ? (squircle ? kMediaWidth : kBarsWidth) : kind == Kind::Card || kind == Kind::Notice ? kCardWidth : kWideWidth;
     float height = kind == Kind::Card ? kCardHeight : kind == Kind::Notice ? kNoticeHeight : kHeight;
     float left = (kHostWidth - width) / 2;
     return D2D1::RectF(left, kTopInset, left + width, kTopInset + height);
+}
+
+void Island::ReadStyle() { squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIsland"].Bool(false); }
+
+bool Island::Dressed() const { return style::Fluid() && !squircle; }
+
+void Island::Refresh() {
+    bool before = squircle;
+    ReadStyle();
+    if (before != squircle) {
+        satellite = satelliteLeaving = false;
+        from = current = to = TargetShape(content.kind);
+        surface.SetInputArea(to);
+    }
+    UpdateBars();
+    Render();
+}
+
+void Island::UpdateBars() {
+    bool want = !squircle && content.kind == Kind::Media && media.playing && style::Animations();
+    if (want == barsRunning) return;
+    barsRunning = want;
+    // Endless decoration: thirty frames a second look the same and cost far less.
+    if (want)
+        SetTimer(surface.Handle(), kBars, 33, nullptr);
+    else
+        KillTimer(surface.Handle(), kBars);
+}
+
+D2D1_RECT_F Island::SatelliteBox(const D2D1_RECT_F& main) const {
+    float left = main.left - kSatelliteGap - kHeight;
+    return D2D1::RectF(left, kTopInset, left + kHeight, kTopInset + kHeight);
 }
 
 Island::Content Island::Resting() const {
@@ -132,7 +170,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         std::wstring before = media.title;
         media = session->Read();
         // A new track arrives afresh in the Fluid UI.
-        if (style::Fluid() && media.title != before && (content.kind == Kind::Media || content.kind == Kind::Card)) {
+        if (Dressed() && media.title != before && (content.kind == Kind::Media || content.kind == Kind::Card)) {
             contentAge = 0;
             FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
         }
@@ -142,6 +180,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         // Only a resting island changes shape for the media; a moment of volume or charge keeps its place.
         if (content.kind == Kind::Idle || content.kind == Kind::Media) Present(Resting(), 0);
         else Render();
+        UpdateBars();
         return true;
     }
     case WM_POWERBROADCAST:
@@ -158,6 +197,11 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         result = TRUE;
         return true;
     case WM_TIMER:
+        if (w == kBars) {
+            // Nothing to draw while a fullscreen window has the island hidden.
+            if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
+            return true;
+        }
         if (w == kExpiry) {
             KillTimer(surface.Handle(), kExpiry);
             if (content.kind == Kind::Notice) {
@@ -194,6 +238,13 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     default:
         return false;
     }
+}
+
+void Island::ProbeMedia(const MediaSession::State& sample) {
+    media = sample;
+    media.version = coverVersion + 1;
+    Present(Resting(), 0);
+    UpdateBars();
 }
 
 void Island::ShowVolume(int volume, bool muted) {
@@ -270,6 +321,10 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
     bool sameKind = next.kind == content.kind;
     content = next;
     if (holdMilliseconds) SetTimer(surface.Handle(), kExpiry, holdMilliseconds, nullptr);
+    // Charging over music: the music moves into the small island on the left, and comes back afterwards.
+    bool second = squircle && next.kind == Kind::Charge && media.active && style::Animations();
+    satelliteLeaving = satellite && !second && !sameKind;
+    satellite = second;
     if (!sameKind) {
         // The words leave at once; the shape moves from wherever it is now.
         contentAge = 0;
@@ -277,7 +332,8 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
         to = TargetShape(next.kind);
         spring.Reset(0);
         spring.Target(1);
-        surface.SetInputArea(Union(from, to));
+        surface.SetInputArea(satellite ? Union(Union(from, to), SatelliteBox(to)) : Union(from, to));
+        UpdateBars();
         if (!style::Animations()) {
             spring.Reset(1);
             current = to;
@@ -303,9 +359,10 @@ bool Island::Step(double seconds) {
     QueryPerformanceFrequency(&frequency);
     renderMs += double(b.QuadPart - a.QuadPart) * 1000 / double(frequency.QuadPart);
     ++renderCount;
-    bool settled = spring.AtRest() && contentAge > (style::Fluid() ? .95 : .34);
+    bool settled = spring.AtRest() && contentAge > (Dressed() ? .95 : satellite || satelliteLeaving ? .4 : .34);
     if (settled) {
-        surface.SetInputArea(to);
+        satelliteLeaving = false;
+        surface.SetInputArea(satellite ? Union(to, SatelliteBox(to)) : to);
         Log("island", "motion frames=" + std::to_string(renderCount) + " avg render ms=" + std::to_string(renderMs / renderCount));
         renderMs = 0;
         renderCount = 0;
@@ -323,7 +380,7 @@ ID2D1Bitmap* Island::Cover(ID2D1DeviceContext* context) {
 }
 
 void Island::DrawArrival(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) {
-    if (!style::Fluid() || contentAge >= .62) return;
+    if (!Dressed() || contentAge >= .62) return;
     D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     float ring = std::min(12.f, (box.bottom - box.top) * .34f), turn = float(contentAge) * 2.6f;
     if (contentAge < .2) {
@@ -337,15 +394,62 @@ void Island::DrawArrival(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
 
 void Island::Arriving(ID2D1DeviceContext* context, const D2D1_RECT_F& area, double from, const std::function<void()>& body) {
     double t = std::clamp((contentAge - from) / .4, 0.0, 1.0);
-    if (style::Fluid() && t < 1) fluid_look::Reveal(context, area, float(t * t * (3 - 2 * t)), body);
+    if (Dressed() && t < 1) fluid_look::Reveal(context, area, float(t * t * (3 - 2 * t)), body);
     else body();
 }
 
+D2D1_COLOR_F Island::CoverRim(float alpha) {
+    if (rimVersion != media.version) {
+        rimVersion = media.version;
+        rim = media.cover ? ArtworkPalette::Read(media.cover.Get()).dominant : D2D1::ColorF(0x9A9AA0);
+    }
+    D2D1_COLOR_F tint = rim;
+    tint.a = alpha;
+    return tint;
+}
+
+void Island::DrawBars(ID2D1DeviceContext* context, float centre, float alpha) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Color(0xFFFFFF, alpha), brush.Put());
+    if (!brush) return;
+    double now = double(GetTickCount64());
+    float middle = (current.top + current.bottom) / 2, x = centre - 8.8f;
+    for (int i = 0; i < 4; ++i) {
+        // Each bar runs between its low point and full height at its own pace, as IslandActivity.
+        double low = .25 + i * .06, span = 350 + i * 65, scale = .3 + i * .12;
+        if (barsRunning) {
+            double phase = std::fmod(now - i * 80, span * 2) / span;
+            scale = low + (1 - low) * (phase < 1 ? phase : 2 - phase);
+        }
+        float half = float(7 * scale), left = x + i * 4.4f + 1;
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, middle - half, left + 2.4f, middle + half), 1.2f, 1.2f), brush.Get());
+    }
+}
+
+void Island::DrawSatellite(ID2D1DeviceContext* context) {
+    if (!satellite && !satelliteLeaving) return;
+    // It splits out from under the pill's left end with a little give, and slips back into it.
+    double t = std::clamp(contentAge / (satellite ? .38 : .26), 0.0, 1.0);
+    double out = satellite ? SpringPosition(t, .72) : 1 - t * t * t;
+    float alpha = float(std::clamp(satellite ? contentAge / .16 : 1 - t, 0.0, 1.0));
+    if (alpha <= 0) return;
+    D2D1_RECT_F box = SatelliteBox(current);
+    float tuck = float((kHeight + kSatelliteGap) * (1 - out));
+    box.left += tuck;
+    box.right += tuck;
+    auto shape = Squircle(box, kHeight / 2);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Color(0x000000, alpha), brush.Put());
+    if (!shape || !brush) return;
+    context->FillGeometry(shape.Get(), brush.Get());
+    DrawCover(context, Cover(context), D2D1::RectF(box.left + 3, box.top + 3, box.right - 3, box.bottom - 3), 8, alpha);
+}
+
 void Island::Render() {
-    bool fluid = style::Fluid();
+    bool fluid = Dressed();
     bool card = content.kind == Kind::Card || content.kind == Kind::Notice;
     float half = (current.bottom - current.top) / 2;
-    float radius = std::min(card ? 34 : half, half);
+    float radius = std::min(card ? (fluid ? 36.f : squircle ? 34.f : 29.f) : half, half);
     // The island is black in every version. The Fluid UI gives it a capsule outline with the iridescent rim, its
     // colours going round as the shape moves; that sits on the plate, so the arriving ring can open onto the black.
     surface.SetBackdropHidden(true);
@@ -358,12 +462,17 @@ void Island::Render() {
             fluid_look::Rim(context, current, radius, 1.1f, (current.right - current.left) * .002f, content.kind == Kind::Idle ? .45f : .8f);
             return;
         }
+        if (!squircle) {
+            context->FillRoundedRectangle(D2D1::RoundedRect(current, radius, radius), brush.Get());
+            return;
+        }
+        DrawSatellite(context);
         auto shape = Squircle(current, radius);
         if (!shape) return;
         context->FillGeometry(shape.Get(), brush.Get());
-        UINT rim = content.kind == Kind::Volume ? 0x3D8BFF : content.kind == Kind::Charge ? 0x34C759 : 0xFFFFFF;
-        float rimAlpha = content.kind == Kind::Idle ? .17f : content.kind == Kind::Media || card ? .3f : .56f;
-        brush->SetColor(Color(rim, rimAlpha));
+        // The rim takes the cover's colour; charging is green, everything else a faint white.
+        bool music = media.active && (content.kind == Kind::Media || content.kind == Kind::Card);
+        brush->SetColor(content.kind == Kind::Charge ? Color(0x34C759, .56f) : music ? CoverRim(content.kind == Kind::Card ? .44f : .78f) : Color(0xFFFFFF, .17f));
         context->DrawGeometry(shape.Get(), brush.Get(), 1.f);
     };
     if (fluid) {
@@ -392,6 +501,32 @@ void Island::DrawPill(ID2D1DeviceContext* context, float alpha) {
     D2D1_RECT_F tile = D2D1::RectF(current.left + 2, top + (height - 18) / 2, current.left + 20, top + (height + 18) / 2);
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(Color(0xFFFFFF, alpha), brush.Put());
+    if (!squircle) {
+        float middle = top + height / 2;
+        if (content.kind == Kind::Media) {
+            D2D1_RECT_F art = D2D1::RectF(current.left + 11, middle - 8, current.left + 27, middle + 8);
+            auto* bitmap = Cover(context);
+            Com<ID2D1BitmapBrush> picture;
+            if (bitmap && SUCCEEDED(context->CreateBitmapBrush(bitmap, picture.Put()))) {
+                auto size = bitmap->GetSize();
+                picture->SetTransform(D2D1::Matrix3x2F::Scale(16 / size.width, 16 / size.height) * D2D1::Matrix3x2F::Translation(art.left, art.top));
+                picture->SetOpacity(alpha);
+                context->FillRoundedRectangle(D2D1::RoundedRect(art, 5, 5), picture.Get());
+            }
+            DrawBars(context, current.right - 19, alpha);
+            DrawArrival(context, art, 5);
+            return;
+        }
+        const wchar_t* sign = content.kind == Kind::Charge ? L"\xEA93" : content.muted || content.value == 0 ? L"\xE74F" : L"\xE767";
+        D2D1_RECT_F icon = D2D1::RectF(current.left + 14, top, current.left + 44, current.bottom);
+        Text::Draw(context, sign, Text::Symbols(14), icon, brush.Get());
+        Text::Draw(context, content.kind == Kind::Charge ? L"충전 중" : L"음량", Text::Format(12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading),
+                   D2D1::RectF(icon.right, top, current.right - 54, current.bottom), brush.Get());
+        std::wstring amount = content.value < 0 ? L"" : std::to_wstring(content.muted ? 0 : content.value) + L"%";
+        Text::Draw(context, amount, Text::Format(13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing),
+                   D2D1::RectF(current.right - 54, top, current.right - 14, current.bottom), brush.Get());
+        return;
+    }
     if (content.kind == Kind::Media) {
         DrawCover(context, Cover(context), tile, 9, alpha);
         D2D1_RECT_F words = D2D1::RectF(tile.right + 7, top, current.right - 10, current.bottom);
@@ -400,8 +535,9 @@ void Island::DrawPill(ID2D1DeviceContext* context, float alpha) {
         return;
     }
     auto tileShape = Squircle(tile, 9);
-    brush->SetColor(Color(content.kind == Kind::Volume ? 0x2F7CF6 : 0x2FB566, alpha));
-    if (tileShape) context->FillGeometry(tileShape.Get(), brush.Get());
+    // Only charging has a tile (C# chargeTile); volume is the bare glyph.
+    brush->SetColor(Color(0x2FB566, alpha));
+    if (tileShape && content.kind == Kind::Charge) context->FillGeometry(tileShape.Get(), brush.Get());
     const wchar_t* glyph = content.kind == Kind::Charge ? L"" : content.muted || content.value == 0 ? L"" : L"";
     brush->SetColor(Color(0xFFFFFF, alpha));
     Text::Draw(context, glyph, Text::Symbols(11), tile, brush.Get());

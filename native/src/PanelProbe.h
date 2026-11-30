@@ -21,6 +21,8 @@ namespace otb {
 void RunDropTest();
 // The fullscreen safe area on a test window of our own: which classes count, and a screenshot of the band.
 void RunBandTest();
+// The island with a sample track: its pill, the volume and charge moments (screenshots, no input).
+void RunIslandTest();
 
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.

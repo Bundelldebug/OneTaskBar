@@ -16,6 +16,11 @@ public:
     // A key replaces an earlier step with the same key, so a retargeted animation never runs twice.
     void Run(const void* key, Step step);
     void Stop(const void* key);
+    bool Running(const void* key) const {
+        for (const auto& entry : steps)
+            if (entry.key == key) return true;
+        return false;
+    }
     bool Active() const { return !steps.empty(); }
     // One frame: advances every step by the real time since the last frame.
     void Tick();

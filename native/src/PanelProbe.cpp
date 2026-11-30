@@ -3,6 +3,8 @@
 #include "launcher/BudsPopup.h"
 
 #include "dock/TopBar.h"
+#include "island/Island.h"
+#include "ui/MediaCard.h"
 
 #include <windows.h>
 #include <psapi.h>
@@ -213,6 +215,20 @@ void RunBandTest() {
     }
     DestroyWindow(plain);
     DestroyWindow(own);
+}
+
+void RunIslandTest() {
+    Island island;
+    Pump(700);
+    island.ProbeMedia(MediaCard::Sample());
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-media.png");
+    island.ShowCharge(77);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-charge.png");
+    island.ShowVolume(42, false);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
 }
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {

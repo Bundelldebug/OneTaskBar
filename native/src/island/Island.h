@@ -12,10 +12,11 @@ namespace otb {
 
 class AudioWatcher;
 
-// The native Dynamic Island, in the squircle style: a black squircle at the top centre of the primary display.
-// - At rest a small pill; with media playing a wider pill with the cover tile and the title.
-// - Volume changes and plugging in the charger show a pill with a coloured tile, a label and a percentage for a moment,
-//   then the island goes back to what it showed.
+// The native Dynamic Island at the top centre of the primary display, black in every version.
+// - At rest a small pill; with media a wider pill: the cover and the playing bars, or with SquircleIsland a squircle
+//   with the cover tile, the title and a rim in the cover's colour.
+// - Volume changes and plugging in the charger show a pill with a glyph, a label and a percentage for a moment, then
+//   the island goes back to what it showed. A squircle island keeps the music in a small second island meanwhile.
 // - Pressing the media pill opens the card: cover, title, artist and previous / play-pause / next. A press outside
 //   the card closes it.
 // The shape springs first and the content fades in after it, as in the owner's One UI clips.
@@ -30,8 +31,10 @@ public:
     // runs `open`, the chevron folds it. False while the island cannot take it (hidden or its card open).
     bool ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open);
     void SetExpanded(bool expanded);
-    // Draws again after the version or colour mode changed.
-    void Refresh() { Render(); }
+    // --island-test: a sample track in place of the playing one.
+    void ProbeMedia(const MediaSession::State& sample);
+    // Draws again after the version, colour mode or SquircleIsland changed.
+    void Refresh();
     D2D1_RECT_F Shape() const { return current; }
     HWND Handle() const { return surface.Handle(); }
     float Scale() const { return surface.Scale(); }
@@ -65,6 +68,17 @@ private:
     std::function<void(const NotificationFeed::Item&)> openNotice;
     void Press(float x, float y);
     ID2D1Bitmap* Cover(ID2D1DeviceContext* context);
+    void ReadStyle();
+    // The Fluid UI's dress; the squircle island takes its place.
+    bool Dressed() const;
+    void UpdateBars();
+    void DrawBars(ID2D1DeviceContext* context, float centre, float alpha);
+    void DrawSatellite(ID2D1DeviceContext* context);
+    D2D1_RECT_F SatelliteBox(const D2D1_RECT_F& main) const;
+    D2D1_COLOR_F CoverRim(float alpha);
+    bool squircle = false, satellite = false, satelliteLeaving = false, barsRunning = false;
+    D2D1_COLOR_F rim{};
+    unsigned rimVersion = ~0u;
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     Surface surface;

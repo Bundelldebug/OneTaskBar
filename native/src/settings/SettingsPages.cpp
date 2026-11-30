@@ -497,7 +497,6 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"스퀘어클 아일랜드",
                         L"다이나믹 아일랜드를 스퀘어클 모양으로 바꾸고, 앨범·상태 아이콘과 제목을 함께 표시합니다. 다른 작업이 함께 있으면 왼쪽에 작은 아일랜드가 나옵니다",
                         "SquircleIsland", false));
-    rows.back().missing = true;
     rows.push_back(Pref(w, L"상단 상태 표시줄",
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
                         "TopStatusBar", false));
