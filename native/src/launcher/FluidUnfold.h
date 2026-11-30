@@ -32,16 +32,17 @@ public:
     void Hide();
     // Drawn over each frame's glass, in the outline's own place (the opening lights).
     std::function<void(ID2D1DeviceContext*, const D2D1_RECT_F&, float)> light;
-    // How much of a popup's content shows at `at` (it fades; panels use the wavefront below).
-    static float Content(double at);
     // A popup's arrival instead of a panel's: a drop buds out of the dock part, becomes an empty glass outline at the
     // popup's place and a bright front fills it white from the left.
     bool pill = false;
     float PillContent(double at) const;
-    // Where a panel's ring waits (panel DIPs): where the element it will become is going to be.
-    D2D1_POINT_2F waitAt{};
-    // The last frame's outline cut for a layer whose own origin lies at the panel's top left, moved down by `ride`.
-    Com<ID2D1Geometry> Cut(float ride) const;
+    // The panel's ring (panel DIPs): where it starts, and, once the panel draws it itself (`ringTaken`), where it is
+    // now and how much of it there is. The sheet is only carved where the ring is.
+    D2D1_POINT_2F waitAt{}, ring{};
+    bool ringTaken = false;
+    float ringAmount = 1;
+    // The last frame's outline cut for a layer whose own origin lies at the panel's top left.
+    Com<ID2D1Geometry> Cut() const;
     // The outline of the last frame in the panel's own DIPs, and its corner.
     D2D1_RECT_F Shape() const { return drawnShape; }
     float Corner() const { return drawnCorner; }

@@ -205,38 +205,45 @@ void LauncherPanel::BeginUnfold() {
     surface.SetPlateOpacity(0);
     surface.SetBackdropOpacity(0);
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) { Lights(context, box, corner); };
-    // The ring waits where what it will become is going to be (Open has drawn the content once).
-    D2D1_RECT_F element{};
-    float corner = 0;
-    orbAt = D2D1::Point2F(width / 2, 34);
-    if (OrbTarget(element, corner) && element.right > element.left && element.bottom > element.top)
-        orbAt = D2D1::Point2F((element.left + element.right) / 2, (element.top + element.bottom) / 2);
-    // A splitting panel's ring waits where its first element is.
-    if (Splits() && !elements.empty()) {
-        const D2D1_RECT_F& first = elements.begin()->second;
-        orbAt = D2D1::Point2F((first.left + first.right) / 2, (first.top + first.bottom) / 2);
+    // The ring begins where this came from: the place pressed in the panel being replaced, else the edge nearest the
+    // dock part, else the bottom.
+    float s = surface.Scale();
+    auto inside = [&](float x, float y) {
+        return D2D1::Point2F(std::clamp(x, 11.f, std::max(11.f, width - 11)), std::clamp(y, 11.f, std::max(11.f, height - 11)));
+    };
+    auto local = [&](float x, float y) { return inside((x - panelScreen.left) / s, (y - panelScreen.top) / s); };
+    ringStart = inside(width / 2, height - 11);
+    if (bud.sheet) {
+        if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
+    } else if (bud.take) {
+        ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
     }
-    unfold->waitAt = orbAt;
-    lastCut.Reset();
+    ringAt = ringStart;
+    ringActive = true;
+    focusBox = D2D1_RECT_F{};
+    focusMove = -1;
+    unfold->waitAt = ringStart;
+    unfold->ringTaken = false;
+    unfold->ringAmount = 1;
     unfold->Begin(panelScreen, radius, bud.take || bud.sheet ? &bud : nullptr, legibility);
     ShowUnfoldFrame();
 }
 
 void LauncherPanel::ShowUnfoldFrame() {
+    unfold->ringTaken = !closing && arriving != -1;
+    unfold->ring = ringAt;
+    unfold->ringAmount = !ringActive ? 0.f : orbMorph < 0 ? 1.f : float(std::max(0.0, 1 - orbMorph / .12));
     float taken = unfold->Frame(bloom);
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
-    // What is shown rides on the sheet: its top edge carries it up, and the outline cuts it.
-    float ride = std::max(0.f, unfold->Shape().top);
-    float shown = float(Smooth(.03, .17, bloom));
-    Com<ID2D1Geometry> cut = unfold->Cut(ride);
-    bool late = !closing && lastCut;
-    float rode = late ? lastRide : ride;
-    if (auto use = late ? lastCut : cut) surface.SetContentClip(use.Get());
-    Motion(shown, 1, .5f, .5f, rode);
-    lastCut = cut;
-    lastRide = ride;
-    if (!closing && arriving < 0 && arriving != -2 && bloom >= .05) arriving = 0;
+    // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
+    if (closing) {
+        if (auto cut = unfold->Cut()) surface.SetContentClip(cut.Get());
+    } else {
+        surface.SetContentClip(nullptr);
+    }
+    Motion(float(Smooth(.14, .3, bloom)), 1, .5f, .5f, 0);
+    if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
 }
 
 bool LauncherPanel::StepUnfold(double seconds) {
@@ -597,69 +604,171 @@ void LauncherPanel::Render() {
     spots.clear();
     if (!elements.empty()) lastElements = std::move(elements);
     elements.clear();
+    pressOrder = 0;
     surface.Draw([&](ID2D1DeviceContext* context) {
         Content(context);
         DrawOrb(context);
     });
+    TrackFocus();
+}
+
+// The frame follows its element as the list moves, and goes over to another one when the current one changes.
+void LauncherPanel::TrackFocus() {
+    if (!KeepsFocus() || !style::Fluid() || closing) return;
+    if (ringActive && budded) return;
+    D2D1_RECT_F box{};
+    float corner = 0;
+    if (!OrbTarget(box, corner) || box.right <= box.left || box.bottom <= box.top) return;
+    int key = FocusKey();
+    bool known = focusBox.right > focusBox.left;
+    if (known && key != focusKey && style::Animations()) {
+        focusFrom = focusBox;
+        focusFromCorner = focusCorner;
+        focusMove = 0;
+        Animate();
+    }
+    bool first = !known;
+    focusKey = key;
+    focusBox = box;
+    focusCorner = corner;
+    if (first) Animate();
 }
 
 bool LauncherPanel::StepArrival(double seconds) {
-    if (!budded || closing) {
-        arriving = -1;
-        return false;
+    bool moved = false;
+    if (focusMove >= 0) {
+        focusMove += seconds;
+        if (focusMove >= .6) focusMove = -1;
+        moved = true;
     }
-    // Not begun: it waits for the unfold's front.
-    if (arriving == -1) return false;
-    bool rows = arriving >= 0, ring = !Splits() && orbMorph < kMorphSeconds;
+    if (!budded || closing || arriving == -1) {
+        if (!budded || closing) arriving = -1;
+        if (moved) Render();
+        return focusMove >= 0;
+    }
+    bool rows = arriving >= 0, ring = ringActive;
     if (rows) {
         arriving += seconds;
         if (arriving >= kArrivalSeconds) arriving = -2;
     }
     if (ring) {
         orbSpun += seconds;
+        // Where the element being made now is; after the last one, where the current one is.
+        double turn = arriving < 0 ? 1e6 : (arriving - kSplitStart - .08) / kSplitStep;
+        auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+        D2D1_POINT_2F aim = ringStart;
+        double before = -5;
+        bool past = true;
+        for (const auto& [order, rect] : elements) {
+            D2D1_POINT_2F next = centre(rect);
+            if (order >= turn) {
+                float k = float(std::clamp((turn - before) / std::max(.01, order - before), 0.0, 1.0));
+                aim = D2D1::Point2F(aim.x + (next.x - aim.x) * k, aim.y + (next.y - aim.y) * k);
+                past = false;
+                break;
+            }
+            aim = next;
+            before = order;
+        }
+        D2D1_RECT_F box{};
+        float corner = 0;
+        if (past && OrbTarget(box, corner) && box.right > box.left) aim = centre(box);
+        float pull = 1 - std::exp(-float(seconds) * 18);
+        ringAt = D2D1::Point2F(ringAt.x + (aim.x - ringAt.x) * pull, ringAt.y + (aim.y - ringAt.y) * pull);
         if (orbMorph >= 0) orbMorph += seconds;
-        // It turns at least a moment, and as long as there is something to wait for (8 s at most).
-        else if (orbSpun < .05 && !FluidLoading()) orbMorph = kMorphSeconds;
-        else if (!FluidLoading() || orbSpun > 8) orbMorph = 0;
+        // It leaves for the frame when everything is made, and waits while something is still being looked for (8 s).
+        else if (past && (std::hypot(aim.x - ringAt.x, aim.y - ringAt.y) < 8 || arriving == -2) && (!FluidLoading() || orbSpun > 8))
+            orbMorph = 0;
+        if (orbMorph >= kMorphSeconds) ringActive = false;
     }
-    if (rows || ring) Render();
-    return arriving >= 0 || (!Splits() && orbMorph < kMorphSeconds);
+    if (rows || ring || moved) Render();
+    return arriving >= 0 || ringActive || focusMove >= 0;
 }
 
 void LauncherPanel::RestartOrb() {
-    if (!budded || closing || !surface.Visible()) return;
-    // A ring that is still waiting stays where it is.
-    if (orbMorph < 0) return;
+    if (!budded || closing || !surface.Visible() || ringActive) return;
     orbSpun = 0;
     orbMorph = -1;
-    orbAt = D2D1::Point2F(width / 2, 34);
+    ringStart = ringAt = D2D1::Point2F(width / 2, 34);
+    ringActive = true;
+    focusBox = D2D1_RECT_F{};
+    Animate();
+}
+
+D2D1_POINT_2F LauncherPanel::PressedPoint() const {
+    if (!PtInRect(&panelScreen, pressedAt)) return D2D1::Point2F(width / 2, height - 11);
+    float s = surface.Scale();
+    return D2D1::Point2F((pressedAt.x - panelScreen.left) / s, (pressedAt.y - panelScreen.top) / s);
+}
+
+void LauncherPanel::Recreate(D2D1_POINT_2F from) {
+    if (!budded || closing || !surface.Visible() || !style::Fluid() || !style::Animations()) return;
+    arriving = 0;
+    orbSpun = 0;
+    orbMorph = -1;
+    ringStart = ringAt = from;
+    ringActive = true;
+    focusBox = D2D1_RECT_F{};
+    focusMove = -1;
     Animate();
 }
 
 void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
-    if (!style::Fluid() || !budded || closing || arriving == -1) return;
-    if (Splits()) {
-        // It only waits until the first element grows out of it.
-        if (arriving >= 0 && arriving < kSplitStart) fluid_look::Orb(context, orbAt, 11, .55f + float(arriving) * 2.2f);
+    if (!style::Fluid() || closing) return;
+    constexpr float ring = 11;
+    float turn = .55f + float(orbSpun) * 2.2f;
+    auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    // The ring opening into an element's frame: `grown` 0 is the ring at `from`, 1 the frame with the element's own
+    // curve and line.
+    auto frame = [&](D2D1_POINT_2F from, const D2D1_RECT_F& box, float corner, float grown) {
+        auto mix = [grown](float a, float b) { return a + (b - a) * grown; };
+        D2D1_RECT_F shape = D2D1::RectF(mix(from.x - ring, box.left), mix(from.y - ring, box.top), mix(from.x + ring, box.right), mix(from.y + ring, box.bottom));
+        float r = std::max(0.f, std::min(mix(ring, corner), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2));
+        fluid_look::Rim(context, shape, r, mix(ring * .42f, 2.2f), turn, 1);
+    };
+    if (budded && ringActive) {
+        if (arriving == -1) return;  // the unfold draws it
+        if (orbMorph < 0) {
+            fluid_look::Orb(context, ringAt, ring, turn);
+            return;
+        }
+        float time = float(std::min(1.0, orbMorph / kMorphSeconds));
+        D2D1_RECT_F box{};
+        float corner = 0;
+        if (OrbTarget(box, corner) && box.right > box.left && box.bottom > box.top)
+            frame(ringAt, box, corner, float(SpringPosition(time, .86)));
+        else
+            fluid_look::Orb(context, ringAt, ring * (1 - .5f * time), turn, 1 - time);
         return;
     }
-    if (orbMorph >= kMorphSeconds) return;
-    float gone = orbMorph < 0 ? 0.f : float(orbMorph / kMorphSeconds);
-    fluid_look::Orb(context, orbAt, 11 * (1 + .4f * gone), .55f + float(orbSpun) * 2.2f, 1 - gone);
+    if (!KeepsFocus() || focusBox.right <= focusBox.left) return;
+    if (focusMove < 0) {
+        frame(centre(focusBox), focusBox, focusCorner, 1);
+        return;
+    }
+    // The old frame draws up into the ring, the ring crosses over, and opens round the new one.
+    D2D1_POINT_2F from = centre(focusFrom), to = centre(focusBox);
+    float t = float(focusMove);
+    if (t < .18f)
+        frame(from, focusFrom, focusFromCorner, 1 - float(Smooth(0, .18, t)));
+    else if (t < .34f) {
+        float k = float(Smooth(.18, .34, t));
+        fluid_look::Orb(context, D2D1::Point2F(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k), ring, turn + t * 3);
+    } else {
+        frame(to, focusBox, focusCorner, float(SpringPosition(std::clamp((t - .34) / .26, 0.0, 1.0), .86)));
+    }
 }
 
 void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body) {
     if (budded && !closing && arriving != -2) {
-        // The Fluid UI: a row after a row settles up into its place out of nothing.
+        // The Fluid UI: the words that are not made by the ring come up out of nothing, a row after a row.
         float t = arriving < 0 ? 0.f : float(std::clamp((arriving - .03 * std::min(index, 8)) / .32, 0.0, 1.0));
-        float k = 1 - (1 - t) * (1 - t) * (1 - t);
-        D2D1_MATRIX_3X2_F outer;
-        context->GetTransform(&outer);
-        context->SetTransform(D2D1::Matrix3x2F::Translation(0, 14 * (1 - k)) * outer);
-        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), k), nullptr);
+        if (index < 2 && arriving >= 0) t = std::max(t, .01f);
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
+                                                  std::max(t, 0.f)),
+                           nullptr);
         body();
         context->PopLayer();
-        context->SetTransform(outer);
         return;
     }
     if (rise < 0 || !style::Glass95()) {
@@ -676,7 +785,16 @@ void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std:
     context->SetTransform(outer);
 }
 
-void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body) {
+// The element code of before the film's rise: a bead swells off a neighbour, draws away as an empty pill and a light
+// fills it.
+void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body,
+                            bool keepRim) {
+    bool outer = inElement;
+    auto run = [&] {
+        inElement = true;
+        body();
+        inElement = outer;
+    };
     if (!style::Fluid()) {
         body();
         return;
@@ -685,27 +803,61 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
     float w = rect.right - rect.left, h = rect.bottom - rect.top;
     corner = std::min(corner, std::min(w, h) / 2);
     float turn = order * .11f;
-    double seconds = !Splits() ? 100 : Arrived();
+    double seconds = Arrived();
     double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
     if (p >= 1) {
-        body();
-        fluid_look::Rim(context, rect, corner, 1.1f, turn, .62f);
+        run();
+        if (keepRim) fluid_look::Rim(context, rect, corner, 1.1f, turn, .62f);
         return;
     }
     if (seconds < 0 || p <= 0) return;
 
-    float k = float(SpringPosition(float(p), .82));
-    float shown = float(Smooth(0, .45, p));
-    D2D1_POINT_2F centre = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-    // Narrow first and from a little below, as a drop spreads into a pill.
-    D2D1_MATRIX_3X2_F outer;
-    context->GetTransform(&outer);
-    context->SetTransform(D2D1::Matrix3x2F::Scale(.82f + .18f * k, .9f + .1f * k, centre) * D2D1::Matrix3x2F::Translation(0, 12 * (1 - k)) * outer);
-    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
-    body();
-    context->PopLayer();
-    fluid_look::Rim(context, rect, corner, 1.1f, turn + float(1 - p) * .6f, shown * (1 - .38f * float(Smooth(.7, 1, p))));
-    context->SetTransform(outer);
+    // Where it comes from: the nearest element before it, or the ring.
+    D2D1_POINT_2F to = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    D2D1_RECT_F parent = D2D1::RectF(ringStart.x - 11, ringStart.y - 11, ringStart.x + 11, ringStart.y + 11);
+    bool fromRing = true;
+    float nearest = 1e12f;
+    for (const auto& [other, box] : lastElements) {
+        if (other >= order) break;
+        float dx = (box.left + box.right) / 2 - to.x, dy = (box.top + box.bottom) / 2 - to.y;
+        // Not the card an element sits inside: it buds off a neighbour or an earlier piece.
+        if (box.left <= rect.left && box.right >= rect.right && box.top <= rect.top && box.bottom >= rect.bottom) continue;
+        if (dx * dx + dy * dy < nearest) {
+            nearest = dx * dx + dy * dy;
+            parent = box;
+            fromRing = false;
+        }
+    }
+    float pw = parent.right - parent.left, ph = parent.bottom - parent.top;
+    D2D1_POINT_2F from = D2D1::Point2F((parent.left + parent.right) / 2, (parent.top + parent.bottom) / 2);
+    float dx = to.x - from.x, dy = to.y - from.y;
+    float reach = std::min(1.f, std::min(std::fabs(dx) > .1f ? pw / 2 / std::fabs(dx) : 1e6f, std::fabs(dy) > .1f ? ph / 2 / std::fabs(dy) : 1e6f));
+    float bead = fromRing ? 11.f : std::min(7.f, std::min({w, h, pw, ph}) * .24f);
+    float drop = fromRing ? bead : bead * float(Smooth(0, .16, p));
+    D2D1_POINT_2F start = fromRing ? from : D2D1::Point2F(from.x + dx * reach, from.y + dy * reach);
+    float k = float(SpringPosition(std::clamp((p - .1) / .54, 0.0, 1.0), .8));
+    auto mix = [k](float a, float b) { return a + (b - a) * k; };
+    D2D1_RECT_F shape = D2D1::RectF(mix(start.x - drop, rect.left), mix(start.y - drop, rect.top), mix(start.x + drop, rect.right), mix(start.y + drop, rect.bottom));
+    if (shape.right - shape.left < 2 || shape.bottom - shape.top < 2) return;
+    float r = std::min(mix(drop, corner), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
+
+    // The thread still holding it to the parent, thinning as they part.
+    if (!fromRing) {
+        float gapAcross = std::max(shape.left - parent.right, parent.left - shape.right);
+        float gapDown = std::max(shape.top - parent.bottom, parent.top - shape.bottom);
+        bool across = gapAcross > gapDown;
+        float gap = across ? gapAcross : gapDown;
+        float side = across ? std::min(ph, shape.bottom - shape.top) : std::min(pw, shape.right - shape.left);
+        float held = (1 - float(Smooth(.26, .5, p))) * (1 - std::clamp(gap / 28.f, 0.f, 1.f));
+        if (gap > -4) fluid_look::Thread(context, parent, shape, across, std::min(side * .62f, 30.f) * held, 1);
+    }
+    fluid_look::Ghost(context, shape, r, 1 - float(Smooth(.7, 1, p)));
+    float head = float(Smooth(.52, 1, p));
+    if (head > 0) {
+        fluid_look::Reveal(context, rect, head, run);
+        fluid_look::Sweep(context, shape, r, head);
+    }
+    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, 1 - .38f * float(Smooth(.7, 1, p)));
 }
 
 void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
@@ -713,14 +865,16 @@ void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RE
         body();
         return;
     }
-    double seconds = !Splits() ? 100 : Arrived();
-    double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
-    if (p >= 1) body();
-    else if (float shown = float(Smooth(0, .45, p)); seconds >= 0 && shown > 0) {
-        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
+    bool outer = inElement;
+    auto run = [&] {
+        inElement = true;
         body();
-        context->PopLayer();
-    }
+        inElement = outer;
+    };
+    double seconds = Arrived();
+    double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
+    if (p >= 1) run();
+    else if (float head = float(Smooth(.52, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, run);
 }
 
 void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
@@ -729,9 +883,18 @@ void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F
         return;
     }
     spots.push_back(SpotRect{rect, id});
+    auto draw = [&] {
+        if (!style::Fluid() || !AutoElements() || inElement || Arrived() >= 100) {
+            body();
+            return;
+        }
+        float dx = (rect.left + rect.right) / 2 - ringStart.x, dy = (rect.top + rect.bottom) / 2 - ringStart.y;
+        float order = 24 * std::min(1.f, std::hypot(dx, dy) / std::max(1.f, std::hypot(width, height))) + .001f * float(pressOrder++ % 900);
+        Element(context, order, rect, std::min(22.f, (rect.bottom - rect.top) / 2), body, false);
+    };
     auto found = presses.find(id);
     if (found == presses.end() || found->second.AtRest()) {
-        body();
+        draw();
         return;
     }
     D2D1_MATRIX_3X2_F outer;
@@ -742,7 +905,7 @@ void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
                                               found->second.opacity.value),
                        nullptr);
-    body();
+    draw();
     context->PopLayer();
     context->SetTransform(outer);
 }
@@ -798,6 +961,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case WM_LBUTTONDOWN:
         if (closing) return true;
+        GetCursorPos(&pressedAt);
         down = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
         if (down != kNone && !Enabled(down)) down = kNone;
         if (down != kNone) {

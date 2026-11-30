@@ -354,7 +354,15 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
     return lines;
 }
 
+void DetailPanel::Current(const D2D1_RECT_F& box, float corner, int key) {
+    currentBox = box;
+    currentCorner = corner;
+    currentKey = key;
+}
+
 void DetailPanel::Content(ID2D1DeviceContext* context) {
+    currentBox = D2D1_RECT_F{};
+    currentKey = 0;
     // The sound page is always dark (AudioOutputView.Ink / Muted).
     D2D1_COLOR_F ink = page == L"sound" ? OutputInk() : material::Text(), soft = page == L"sound" ? OutputMuted() : material::Muted();
     float left = kMargin, right = width - kMargin, inner = right - left;
@@ -392,6 +400,14 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         float top = listTop + line.top - scroll;
         D2D1_RECT_F box = D2D1::RectF(left, top, right, top + line.height);
         if (box.bottom < listTop || box.top > listBottom) continue;
+        // Only what is wholly in view can be framed.
+        bool whole = box.top >= listTop - 1 && box.bottom <= listBottom + 1;
+        if (whole && line.kind == Row::App && line.index == touchedApp) Current(box, 23, 200 + line.index);
+        if (whole && line.kind == Row::Output && outputs[line.index].current) Current(box, 23, 100 + line.index);
+        if (whole && line.kind == Row::Network && networks[line.index].connected) Current(box, 18, 400 + line.index);
+        if (whole && line.kind == Row::Peer && peers[line.index].connected && currentKey == 0) Current(box, 18, 500 + line.index);
+        if (whole && line.kind == Row::Choice && modeKnown && IsEqualGUID(modes[line.index].id, selectedMode) && (touchedPlanMode || currentKey == 0))
+            Current(box, line.height / 2, 600 + line.index);
         if (firstCard.right <= 0 && line.kind != Row::Text && line.kind != Row::AppHint && box.top >= listTop && box.bottom <= listBottom) firstCard = box;
         switch (line.kind) {
         case Row::AppHint:
@@ -534,6 +550,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 float cx = box.left + 8 + cell * (id + .5f), top = box.top + 13;
                 bool selected = samsungState.selected == id, enabled = ready && !changingSamsung;
                 D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
+                if (selected && whole && !touchedPlanMode) Current(key, 21.5f, 300 + id);
                 Press(context, kSamsungModes + id, key, [&] {
                     Com<ID2D1SolidColorBrush> face;
                     context->CreateSolidColorBrush(selected ? material::OnFace() : Argb(0x30, 0, 0, 0), face.Put());
@@ -699,11 +716,14 @@ void DetailPanel::ShowApps(bool on) {
     if (page != L"sound" || appsPage == on) return;
     appsPage = on;
     scroll = 0;
+    touchedApp = 0;
     draggedApp = -1;
     if (on) appVolumes = AppVolumes();
     else LoadOutputs();
     volumeRect = D2D1_RECT_F{};
     ResetPresses();
+    // Another list in the same panel: the ring makes it, from the button that asked for it.
+    Recreate(PressedPoint());
     Render();
 }
 
@@ -769,6 +789,7 @@ bool DetailPanel::Pointer(UINT message, float x, float y) {
                 const D2D1_RECT_F& rect = appRects[i];
                 if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue;
                 draggedApp = int(i);
+                touchedApp = int(i);
                 SetCapture(surface.Handle());
                 AppVolumeAt(x);
                 return true;
@@ -844,6 +865,7 @@ void DetailPanel::Pressed(int id) {
     if (id >= kAppMutes) {
         size_t index = id - kAppMutes;
         if (index < appVolumes.size()) {
+            touchedApp = int(index);
             appVolumes[index].Apply(appVolumes[index].level, !appVolumes[index].muted);
             Render();
         }
@@ -861,6 +883,7 @@ void DetailPanel::Pressed(int id) {
     if (id >= kModes) {
         size_t index = id - kModes;
         if (index < modes.size()) {
+            touchedPlanMode = true;
             status = powermode::SetMode(modes[index].id) ? L"Windows 성능 모드를 적용했습니다."
                                                          : L"성능 모드를 변경하지 못했습니다: Windows가 선택한 모드를 적용하지 못했습니다. 현재 전원 관리 옵션을 확인해 주세요.";
             LoadPower();
@@ -869,6 +892,7 @@ void DetailPanel::Pressed(int id) {
         return;
     }
     if (id >= kSamsungModes) {
+        touchedPlanMode = false;
         ChangeSamsung(id - kSamsungModes);
         return;
     }

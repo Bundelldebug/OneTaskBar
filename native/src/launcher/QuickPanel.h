@@ -100,7 +100,7 @@ private:
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
     // The pieces come out of one another, from the first tile.
-    bool Splits() const override { return true; }
+    bool AutoElements() const override { return false; }
     void Pressed(int id) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kBrightness || id == kVolume || id == kMediaSeek; }

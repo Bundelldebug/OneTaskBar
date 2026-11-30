@@ -224,44 +224,40 @@ Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const S
     Com<ID2D1GeometrySink> sink;
     if (!factory || FAILED(factory->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return {};
     constexpr float k = .5523f;  // a quarter circle's control reach
-    float l = sheet.box.left, t = sheet.box.top, r = sheet.box.right, b = sheet.box.bottom;
-    float w = std::max(1.f, r - l), h = std::max(1.f, b - t);
-    float top = std::clamp(sheet.top, 0.f, w / 2), foot = std::fabs(sheet.base);
-    if (sheet.base < 0) foot = std::min(foot, w / 2);
-    // The shoulders and the foot share the height.
-    if (top + foot > h) {
-        float fit = h / (top + foot);
-        top *= fit;
-        foot *= fit;
-    }
-    float side = sheet.base < 0 ? -foot : foot;
-    auto curve = [&sink](float x1, float y1, float x2, float y2, float x, float y) {
-        sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), D2D1::Point2F(x, y)));
+    float l = sheet.box.left, t = sheet.box.top;
+    float w = std::max(1.f, sheet.box.right - l), h = std::max(1.f, sheet.box.bottom - t);
+    float r = l + w, b = t + h;
+    float rad = std::clamp(sheet.corner, 0.f, std::min(w, h) / 2);
+    auto point = [](float x, float y) { return D2D1::Point2F(x, y); };
+    auto curve = [&](D2D1_POINT_2F a, D2D1_POINT_2F c, D2D1_POINT_2F to) { sink->AddBezier(D2D1::BezierSegment(a, c, to)); };
+    // The groove, walking along its edge (`u`) and sinking inwards (`n`).
+    auto groove = [&](int edge, D2D1_POINT_2F u, D2D1_POINT_2F n) {
+        if (sheet.edge != edge || sheet.depth <= .5f) return;
+        bool flat = edge == 0 || edge == 3;
+        float from = (flat ? l : t) + rad, to = (flat ? r : b) - rad;
+        float wide = std::min(sheet.wide, to - from);
+        if (wide <= 28) return;
+        float deep = std::min(sheet.depth * std::min(1.f, wide / sheet.wide), (flat ? h : w) / 2);
+        float middle = std::clamp(sheet.at, from + wide / 2, std::max(from + wide / 2, to - wide / 2));
+        D2D1_POINT_2F c = flat ? point(middle, edge == 0 ? t : b) : point(edge == 1 ? l : r, middle);
+        auto at = [&](float along, float in) { return point(c.x + u.x * along + n.x * in, c.y + u.y * along + n.y * in); };
+        sink->AddLine(at(-wide / 2, 0));
+        curve(at(-wide / 4, 0), at(-wide / 4, deep), at(0, deep));
+        curve(at(wide / 4, deep), at(wide / 4, 0), at(wide / 2, 0));
     };
-    sink->BeginFigure(D2D1::Point2F(l - side, b), D2D1_FIGURE_BEGIN_FILLED);
-    curve(l - side + side * k, b, l, b - foot + foot * k, l, b - foot);
-    float tall = std::min(sheet.sideWidth, h - top - foot);
-    if (sheet.side > .5f && tall > 24) {
-        float deep = std::min(sheet.side * std::min(1.f, tall / sheet.sideWidth), w / 2);
-        float at = std::clamp(sheet.sideAt, t + top + tall / 2, std::max(t + top + tall / 2, b - foot - tall / 2));
-        sink->AddLine(D2D1::Point2F(l, at + tall / 2));
-        curve(l, at + tall / 4, l + deep, at + tall / 4, l + deep, at);
-        curve(l + deep, at - tall / 4, l, at - tall / 4, l, at - tall / 2);
-    }
-    sink->AddLine(D2D1::Point2F(l, t + top));
-    curve(l, t + top - top * k, l + top - top * k, t, l + top, t);
-    float wide = std::min(sheet.grooveWidth, w - 2 * top);
-    if (sheet.groove > .5f && wide > 24) {
-        float deep = std::min(sheet.groove * std::min(1.f, wide / sheet.grooveWidth), h / 2);
-        float at = std::clamp(sheet.grooveAt, l + top + wide / 2, std::max(l + top + wide / 2, r - top - wide / 2));
-        sink->AddLine(D2D1::Point2F(at - wide / 2, t));
-        curve(at - wide / 4, t, at - wide / 4, t + deep, at, t + deep);
-        curve(at + wide / 4, t + deep, at + wide / 4, t, at + wide / 2, t);
-    }
-    sink->AddLine(D2D1::Point2F(r - top, t));
-    curve(r - top + top * k, t, r, t + top - top * k, r, t + top);
-    sink->AddLine(D2D1::Point2F(r, b - foot));
-    curve(r, b - foot + foot * k, r + side - side * k, b, r + side, b);
+    sink->BeginFigure(point(l + rad, t), D2D1_FIGURE_BEGIN_FILLED);
+    groove(0, point(1, 0), point(0, 1));
+    sink->AddLine(point(r - rad, t));
+    curve(point(r - rad + rad * k, t), point(r, t + rad - rad * k), point(r, t + rad));
+    groove(2, point(0, 1), point(-1, 0));
+    sink->AddLine(point(r, b - rad));
+    curve(point(r, b - rad + rad * k), point(r - rad + rad * k, b), point(r - rad, b));
+    groove(3, point(-1, 0), point(0, -1));
+    sink->AddLine(point(l + rad, b));
+    curve(point(l + rad - rad * k, b), point(l, b - rad + rad * k), point(l, b - rad));
+    groove(1, point(0, -1), point(1, 0));
+    sink->AddLine(point(l, t + rad));
+    curve(point(l, t + rad - rad * k), point(l + rad - rad * k, t), point(l + rad, t));
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     sink->Close();
     return path;

@@ -30,6 +30,15 @@ public:
     DetailPanel();
     ~DetailPanel() override;
     // From quick settings the page takes its outline over (PanelMorph.Replace); `from` is that panel.
+    // --panel-probe: the app volume list, or the frame going to another row of it. Changes nothing.
+    void ProbeApps(int row) {
+        if (row < 0) {
+            ShowApps(true);
+            return;
+        }
+        touchedApp = row;
+        Render();
+    }
     void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
@@ -53,11 +62,20 @@ private:
     void Content(ID2D1DeviceContext* context) override;
     // The ring waits for a scan and becomes the first card of the list.
     D2D1_RECT_F firstCard{};
+    D2D1_RECT_F currentBox{};
+    float currentCorner = 23;
+    int currentKey = 0, touchedApp = 0;
+    bool touchedPlanMode = false;  // the Windows mode was chosen last, not the Samsung one
+    void Current(const D2D1_RECT_F& box, float corner, int key);
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
-        box = firstCard;
-        corner = std::min(23.f, (box.bottom - box.top) / 2);
+        bool current = currentBox.right > currentBox.left;
+        box = current ? currentBox : firstCard;
+        corner = std::min(current ? currentCorner : 23.f, (box.bottom - box.top) / 2);
         return true;
     }
+    // The frame stays on what is current: the output in use, the app last turned, the mode or network in effect.
+    bool KeepsFocus() const override { return currentBox.right > currentBox.left; }
+    int FocusKey() const override { return currentKey; }
     bool FluidLoading() const override { return scanning; }
     void Pressed(int id) override;
     bool Plain(int id) const override { return id == kPasswordBox || id == kVolume; }

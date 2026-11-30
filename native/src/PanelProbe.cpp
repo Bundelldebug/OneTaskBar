@@ -493,23 +493,29 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     // ONETASKBAR_PROBE_FILM: arrivals, a page change and departures at rest in between, for a screen recording.
     if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
         Log("panel-probe", "film start");
+        // 1 s: Start. 4 s: quick settings. 6.5 s: the sound page. 9 s: app volumes. 11 s: another row. 13.5 s: popup.
         start.Open();
-        Pump(1600);
-        drawer.OpenReplacing(start);
-        Pump(1200);
-        search.OpenWith(L"", &drawer);
-        Pump(1200);
-        search.Close();
-        Pump(900);
+        Pump(2000);
+        start.Close();
+        Pump(1000);
         quick.Open();
-        Pump(1500);
-        detail.OpenPage(L"power", &quick);
+        Pump(2500);
+        detail.OpenPage(L"sound", &quick);
+        Pump(2500);
+        detail.ProbeApps(-1);
+        Pump(2000);
+        detail.ProbeApps(1);
         Pump(1500);
         detail.Close();
-        Pump(900);
-        Hud hud;
-        hud.Show(false, 40, false);
-        Pump(1200);
+        Pump(1000);
+        NotificationFeed::Item note;
+        note.id = 91;
+        note.app = L"One TaskBar";
+        note.appId = L"probe.film";
+        note.title = L"알림 팝업 점검";
+        note.body = L"글자가 끝까지 또렷하게 보여야 합니다.";
+        banners.Probe(note);
+        Pump(2500);
         Log("panel-probe", "film done");
         return;
     }

@@ -301,7 +301,7 @@ void NoticeBanners::Paint(Banner* banner) {
         Com<ID2D1SolidColorBrush> face;
         context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
         float r = std::min(banner->Corner(), height / 2);
-        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());
+        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());        Com<ID2D1SolidColorBrush> edge;        context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());        auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);        if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(within, r - .6f, r - .6f), edge.Get(), 1.2f);
     });
     D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
                  words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
@@ -494,6 +494,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
                 banner->surface.SetPlateOpacity(1);
                 banner->surface.SetBackdropOpacity(1);
             }
+            if (banner->to == 1) banner->surface.SetContentMotion(1, 1, .5f, .5f, 0);
             banner->unfold->Hide();
         }
         if (banner->to == 0) {

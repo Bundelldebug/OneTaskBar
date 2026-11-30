@@ -60,13 +60,11 @@ fluid_look::Sheet FluidArrival::Outline(const D2D1_RECT_F& box, float radius) co
     sheet.box = Shape(box);
     float w = sheet.box.right - sheet.box.left, h = sheet.box.bottom - sheet.box.top;
     float round = std::min({radius, w / 2, h / 2});
-    sheet.top = round;
-    sheet.base = -round;
+    sheet.corner = round;
     // Only a popup with room for it is carved.
     if (box.right - box.left >= 120 && box.bottom - box.top >= 40) {
-        sheet.groove = kGroove * Grooved();
-        sheet.grooveAt = (sheet.box.left + sheet.box.right) / 2;
-        sheet.grooveWidth = 64;
+        sheet.depth = kGroove * Grooved();
+        sheet.at = (sheet.box.left + sheet.box.right) / 2;
     }
     return sheet;
 }
@@ -89,7 +87,7 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
         if (line) context->DrawGeometry(outline.Get(), line.Get(), .8f);
         // The light round the rim waits for the groove to have closed.
         float rim = Smooth(.2, .34, at) * (1 - Smooth(.34, kTotal, at));
-        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.top, 1.4f, float(at) * .9f, rim);
+        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.corner, 1.4f, float(at) * .9f, rim);
     });
     if (outline) surface.SetGlassOutline(outline.Get());
 }
@@ -118,7 +116,7 @@ void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     float ring = Smooth(0, .04, at) * (1 - Smooth(.18, .3, at));
     if (ring > 0) {
         float middle = (box.top + box.bottom) / 2;
-        float y = sheet.groove > 0 || box.bottom - box.top >= 40 ? middle + (sheet.box.top + sheet.groove - 9 - middle) * Smooth(.02, .12, at) : middle;
+        float y = sheet.depth > 0 || box.bottom - box.top >= 40 ? middle + (sheet.box.top + sheet.depth - 9 - middle) * Smooth(.02, .12, at) : middle;
         fluid_look::Orb(context, D2D1::Point2F((box.left + box.right) / 2, y), 8, float(at) * 2.6f, ring);
     }
 }

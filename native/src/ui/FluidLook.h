@@ -43,12 +43,11 @@ void Hollow(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float radius);
 // its top edge. A short narrow one with a wide flare is the bell the ring first rises in.
 struct Sheet {
     D2D1_RECT_F box{};
-    float top = 0;     // the shoulders' radius
-    float base = 0;    // above 0 the foot flares outwards by this; below 0 it is a rounded corner of this radius
-    float groove = 0;  // how deep the groove in the top edge is
-    float grooveAt = 0, grooveWidth = 96;
-    float side = 0;  // how deep the groove in the left edge is
-    float sideAt = 0, sideWidth = 96;
+    float corner = 0;
+    int edge = 0;      // which edge the groove is in: 0 top, 1 left, 2 right, 3 bottom
+    float depth = 0;   // how deep it is; 0 without one
+    float at = 0;      // where along that edge its middle is
+    float wide = 64;
 };
 Com<ID2D1PathGeometry> Membrane(ID2D1DeviceContext* context, const Sheet& sheet);
 // An empty glass outline waiting to be filled.

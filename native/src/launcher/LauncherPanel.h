@@ -110,11 +110,20 @@ protected:
     virtual bool FluidLoading() const { return false; }
     // Something is being waited for again (a new scan).
     void RestartOrb();
-    // Fluid: a panel whose elements come out of one another (the film's pieces budding off).
-    virtual bool Splits() const { return false; }
+    // Fluid: the ring makes every button of a panel one after another. False for a panel that names its own elements
+    // with Element() and their turns.
+    virtual bool AutoElements() const { return true; }
+    // The ring's frame stays round OrbTarget's element after the arrival, and goes over to the next one when FocusKey
+    // changes (another output device, another app's volume).
+    virtual bool KeepsFocus() const { return false; }
+    virtual int FocusKey() const { return 0; }
+    // The content is a new one (another list in the same panel): the ring makes it again, starting at `from`.
+    void Recreate(D2D1_POINT_2F from);
+    // Where the last button was pressed, in the panel's DIPs (its bottom centre when that was elsewhere).
+    D2D1_POINT_2F PressedPoint() const;
     // One element of such a panel: the first grows out of the ring, each later one buds off the nearest earlier one on a
     // liquid thread, as a glass outline its content then fills. The rim of light stays round it.
-    void Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body);
+    void Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body, bool keepRim = true);
     // An element without an outline of its own (bare glyph keys): its content only comes in with the others.
     void Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body);
     // A plain hit area (no motion).
@@ -184,16 +193,23 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
-    Com<ID2D1Geometry> lastCut;  // the frame before's outline, and how far down the content was then
-    float lastRide = 0;
     static constexpr double kArrivalSeconds = .95;
     static constexpr double kSplitStart = .06, kSplitStep = .018, kSplitSeconds = .34;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
+    int pressOrder = 0;      // buttons seen in this draw, to keep their turns apart
+    bool inElement = false;  // inside an element: its buttons are not elements of their own
+    D2D1_POINT_2F ringStart{}, ringAt{};  // where the ring began and where it is (window DIPs)
+    bool ringActive = false;
+    D2D1_RECT_F focusBox{}, focusFrom{};
+    float focusCorner = 0, focusFromCorner = 0;
+    int focusKey = 0;
+    double focusMove = -1;  // seconds into the ring going over to the next element
+    static inline POINT pressedAt{};  // where the last button was pressed, on the screen
+    void TrackFocus();
     double arriving = -1;  // the rows' clock after an unfold; -1 before it, -2 when done
     bool StepArrival(double seconds);
     static constexpr double kMorphSeconds = .36;
     double orbSpun = 0, orbMorph = -1;  // seconds waited; seconds into becoming the element
-    D2D1_POINT_2F orbAt{};              // where it waits (window DIPs)
     void DrawOrb(ID2D1DeviceContext* context);
     double lit = -1;        // seconds since the opening lights began; -1 without them
     float litFrom = .5f;    // where along the bottom the glow blooms

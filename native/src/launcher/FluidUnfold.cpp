@@ -35,13 +35,11 @@ float Glide(double start, double end, double at) {
 
 FluidUnfold::FluidUnfold() : surface(L"One TaskBar · Native unfold", true, true) {}
 
-float FluidUnfold::Content(double at) { return Smooth(.24, .48, at); }
-
-Com<ID2D1Geometry> FluidUnfold::Cut(float ride) const {
+Com<ID2D1Geometry> FluidUnfold::Cut() const {
     Com<ID2D1Geometry> cut;
     if (!drawn) return cut;
     Com<ID2D1TransformedGeometry> moved;
-    Graphics::Instance().D2DFactory()->CreateTransformedGeometry(drawn.Get(), D2D1::Matrix3x2F::Translation(-panel.left, -panel.top - ride), moved.Put());
+    Graphics::Instance().D2DFactory()->CreateTransformedGeometry(drawn.Get(), D2D1::Matrix3x2F::Translation(-panel.left, -panel.top), moved.Put());
     if (moved) cut = moved.As<ID2D1Geometry>();
     return cut;
 }
@@ -72,7 +70,8 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     surface.Show();
 }
 
-float FluidUnfold::PillContent(double at) const { return Smooth(.4, .6, at); }
+// The words are all there when the timeline ends: the popup keeps the last value.
+float FluidUnfold::PillContent(double at) const { return Smooth(.24, kTotal - .04, at); }
 
 float FluidUnfold::PillFrame(double at) {
     float cx = (source.left + source.right) / 2, base = source.top + (source.bottom - source.top) * .4f;
@@ -113,61 +112,57 @@ float FluidUnfold::PillFrame(double at) {
 
 float FluidUnfold::Frame(double at) {
     if (pill) return PillFrame(at);
-    // The film's rise as one smooth shape: a bell leaves the bar, widens into a sheet whose foot flares into the edge it
-    // stands on and whose top edge cradles the ring, lands softly and lets go. Closing walks it back.
-    float across, down, formed = 1;
-    if (fromPart) {
-        across = Glide(0, .4, at);
-        down = Glide(0, .46, at);
-    } else {
-        formed = Smooth(0, .07, at);
-        across = Glide(.03, .42, at);
-        down = Glide(.02, .46, at);
-    }
-    float taken = std::clamp(across, 0.f, 1.f);
-
-    float cx = (panel.left + panel.right) / 2;
-    D2D1_RECT_F from = source;
-    float shoulder, foot;
-    if (fromPart) {
-        shoulder = std::min(source.right - source.left, source.bottom - source.top) / 2;
-        foot = -shoulder;
-        if (fromSheet) shoulder = radius;
-    } else {
-        // The bell on the bar's edge.
-        float tall = 2 + 52 * formed;
-        from = D2D1::RectF(cx - 26, edge - tall, cx + 26, edge);
-        shoulder = 26;
-        foot = 38 * formed;
-    }
-    float detach = Smooth(.22, .44, at);
-    // Only a dock along the bottom is something the sheet can stand on and flare into.
-    bool grounded = !fromSheet && style::dockEdge == 3;
-    float rooted = fromPart ? Mix(from.bottom, edge, Smooth(0, .08, at)) : edge;
-    fluid_look::Sheet sheet;
-    sheet.box = D2D1::RectF(Mix(from.left, panel.left, across), Mix(from.top, panel.top, down), Mix(from.right, panel.right, across),
-                            grounded ? Mix(rooted, panel.bottom, detach) : Mix(from.bottom, panel.bottom, down));
-    if (sheet.box.right - sheet.box.left < 2) sheet.box.right = sheet.box.left + 2;
-    if (sheet.box.bottom - sheet.box.top < 2) sheet.box.bottom = sheet.box.top + 2;
-    float w = sheet.box.right - sheet.box.left, h = sheet.box.bottom - sheet.box.top;
-    sheet.top = Mix(shoulder, radius, across);
-    if (!grounded) sheet.base = fromSheet ? -radius : Mix(-shoulder, -radius, across);
-    else sheet.base = Mix(fromPart ? Mix(foot, 36, Smooth(0, .09, at)) : Mix(foot, 36, across), -radius, detach);
-    // The groove opens as the sheet leaves its first shape and has closed before it comes to rest. A sheet coming out
-    // of the dock carries it on top; one changing into another page carries it on the left, widening as it goes.
-    float open = Smooth(.03, .1, at) * (1 - Smooth(.17, .32, at)) * Smooth(70, 130, h);
+    // Out of the dock part comes only a drop with the ring in it. It rises clear of the bar and opens into the panel
+    // there: nothing wider than the part ever hangs on it. A sheet taking another's place changes shape straight over.
+    D2D1_POINT_2F home = D2D1::Point2F(panel.left + waitAt.x, panel.top + waitAt.y);
+    D2D1_RECT_F shape;
+    float corner, taken, across;
+    D2D1_POINT_2F drop = home;
     if (fromSheet) {
-        open = Smooth(.01, .1, at) * (1 - Smooth(.2, .36, at)) * Smooth(70, 130, h);
-        sheet.side = 22 * open;
-        sheet.sideWidth = Mix(70, 150, Smooth(.02, .24, at));
-        sheet.sideAt = (sheet.box.top + sheet.box.bottom) / 2;
+        across = Glide(0, .4, at);
+        float down = Glide(0, .44, at);
+        shape = D2D1::RectF(Mix(source.left, panel.left, across), Mix(source.top, panel.top, down), Mix(source.right, panel.right, across),
+                            Mix(source.bottom, panel.bottom, down));
+        corner = radius;
+        taken = across;
     } else {
-        sheet.groove = 20 * open;
-        sheet.grooveAt = (sheet.box.left + sheet.box.right) / 2;
+        float rise = Glide(0, .18, at);
+        across = Glide(.13, .44, at);
+        float down = Glide(.14, .46, at);
+        D2D1_POINT_2F from = fromPart ? D2D1::Point2F((source.left + source.right) / 2, (source.top + source.bottom) / 2) :
+                                        D2D1::Point2F((panel.left + panel.right) / 2, edge);
+        float inX = std::clamp(home.x, panel.left + 22, std::max(panel.left + 22, panel.right - 22));
+        float inY = std::clamp(home.y, panel.top + 22, std::max(panel.top + 22, panel.bottom - 22));
+        drop = D2D1::Point2F(Mix(from.x, inX, rise), Mix(from.y, inY, rise));
+        float size = Mix(14, 34, Smooth(0, .12, at));
+        shape = D2D1::RectF(Mix(drop.x - size / 2, panel.left, across), Mix(drop.y - size / 2, panel.top, down), Mix(drop.x + size / 2, panel.right, across),
+                            Mix(drop.y + size / 2, panel.bottom, down));
+        corner = Mix(size / 2, radius, std::min(1.f, across));
+        taken = rise;
     }
+    if (shape.right - shape.left < 2) shape.right = shape.left + 2;
+    if (shape.bottom - shape.top < 2) shape.bottom = shape.top + 2;
+    float w = shape.right - shape.left, h = shape.bottom - shape.top;
+    corner = std::max(0.f, std::min(corner, std::min(w, h) / 2));
 
-    D2D1_RECT_F shape = sheet.box;
-    float corner = std::max(0.f, std::min(sheet.top, std::min(w, h) / 2));
+    // The ring: in the drop at first, then at its own place in the sheet, then wherever the panel has taken it.
+    D2D1_POINT_2F at2 = home;
+    if (ringTaken) at2 = D2D1::Point2F(panel.left + ring.x, panel.top + ring.y);
+    else if (!fromSheet) {
+        float in = Smooth(.12, .22, at);
+        at2 = D2D1::Point2F(Mix(drop.x, home.x, in), Mix(drop.y, home.y, in));
+    }
+    // The groove is only where the ring is: in the edge it is near, as deep as it is near, and gone with it.
+    fluid_look::Sheet sheet;
+    sheet.box = shape;
+    sheet.corner = corner;
+    float off[4] = {at2.y - shape.top, at2.x - shape.left, shape.right - at2.x, shape.bottom - at2.y};
+    int nearest = int(std::min_element(off, off + 4) - off);
+    float depth = std::clamp(34 - std::max(off[nearest], 11.f), 0.f, 23.f) * (ringTaken ? ringAmount : 1.f);
+    sheet.edge = nearest;
+    sheet.depth = depth * Smooth(80, 170, std::min(w, h)) * (1 - Smooth(.38, .46, at));
+    sheet.at = nearest == 0 || nearest == 3 ? at2.x : at2.y;
+
     drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
     drawnCorner = corner;
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
@@ -176,16 +171,11 @@ float FluidUnfold::Frame(double at) {
         ID2D1Geometry* geometry = drawn.Get();
         fluid_look::Field(context, shape, geometry, fluid_look::FieldAlpha(legibility));
         Com<ID2D1SolidColorBrush> line;
-        float lined = std::max(open, Smooth(.2, .4, at));
+        float lined = std::max(Smooth(.04, .12, at), Smooth(.2, .4, at));
         context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .75f : .1f) * lined), line.Put());
         if (line) context->DrawGeometry(geometry, line.Get(), .8f);
         if (light) light(context, shape, corner);
-        // The ring rides in the bell and in the groove, and goes as the groove closes.
-        float ring = Smooth(.01, .05, at) * (1 - Smooth(fromSheet ? .22 : .18, fromSheet ? .32 : .27, at));
-        float size = std::min(11.f, std::min(w, h) * .3f);
-        D2D1_POINT_2F cradle = D2D1::Point2F(sheet.grooveAt, shape.top + Mix(std::min(h / 2, 24.f), sheet.groove - size - 2, open));
-        if (fromSheet) cradle = D2D1::Point2F(shape.left + sheet.side - size - 2, sheet.sideAt);
-        fluid_look::Orb(context, cradle, size, float(at) * 2.2f, ring);
+        if (!ringTaken) fluid_look::Orb(context, at2, std::min(11.f, std::min(w, h) * .3f), float(at) * 2.2f, Smooth(.01, .06, at));
     });
     if (drawn) surface.SetGlassOutline(drawn.Get());
     return taken;
