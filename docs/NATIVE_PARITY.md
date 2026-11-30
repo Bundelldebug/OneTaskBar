@@ -20,7 +20,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Dock (`Windows.cs`, `Dock*.cs`)
 - [x] Pins, running apps, order, drag reorder, context menu, window previews, tooltips, badge
-- [~] Size (`DockScalePercent`) done, Now Bar and panels follow it; left / top / right edges, monitor choice, secondary monitors missing; no settings slider yet
+- [~] Size (`DockScalePercent`) with settings slider, all four edges and chosen monitor implemented; Now Bar and panels follow. Secondary-monitor docks remain missing. Four-edge own-window geometry and UI 9.5 / Fluid screenshots checked; real appbars and auto-hide on side edges not tried.
 - [~] Auto-hide with reveal edge (follows the taskbar's own auto-hide) and maximised-behind-dock done; solid, picture and icons-only backgrounds and the tuned dock tint done (DockMaterialBlur only switches the blur off at 0); adaptive ink done
 - [~] Search / desktops buttons, status shortcuts and clock modes read from settings (task view opens Windows'); no settings UI; duo status icon missing
 - [~] Overflow when full ("more" panel; seen on a probe with eight places, not pressed; no drag out of the panel, none in the Dex bar); drag an app off the dock to open it on a half or as a popup (`--drop-test` on a window of its own; no real drag tried)
@@ -47,7 +47,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. A press opens its own action (not tried). The chosen notification sound plays (not heard; the setting is off here). Missing: compact popups
 - [~] Galaxy Buds connection popup (`system/BudsWatcher`, `launcher/BudsPopup`): connect events from the radio, Samsung's own notice, island, model picture. Missing: action buttons and wide picture of Samsung's notice; not tried with real Buds
 - [~] Calendar. Missing: wheel pickers
-- [~] Now Bar. Missing: side capsule, fullscreen media player and its tiles
+- [x] Now Bar side capsule (`NowBarSideCapsule`, off by default), inward-opening player, fullscreen media and its widgets. Checked on own-window probes; real presses not tried.
 - [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
@@ -72,14 +72,14 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Settings the native app does not act on are gathered on the "미구현 기능" page: `SecondaryDockOpenWindowsOnly`, `DesktopMenuEntry`, `MediaWindowAnimation`, `MediaFlightToIsland`, `NowBarSideCapsule`, fullscreen media widgets and quick launch keys, admin windows, `Language`
-  - Buttons that only explain: admin windows, fullscreen media; the lock screen picture of a wallpaper preset is not applied
+  - Settings the native app does not act on are gathered on the "미구현 기능" page: `SecondaryDockOpenWindowsOnly`, `DesktopMenuEntry`, `MediaWindowAnimation`, `MediaFlightToIsland`, admin windows, `Language`. Fullscreen media and the side capsule returned to Media.
+  - Buttons that only explain: admin windows; the lock screen picture of a wallpaper preset is not applied
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Welcome window and languages (English, Japanese, Chinese) missing
-- [~] Dock position and monitor: top edge and a chosen monitor (probe pictures of the panels at the top; one display, appbar and auto-hide at the top not seen). Left and right edges and docks on other monitors missing
+- [~] Dock position and monitor: all four edges and a chosen monitor. Side hit areas, drag coordinates, tray, previews, overflow and panels follow the edge. One display; real appbars, auto-hide and multi-monitor use not verified. Docks on other monitors remain missing.
 - [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing
 - [~] Duo status icon, Windows tray choice, Start material without blur, window drop: ported; no real presses tried
 - [~] Fullscreen safe area (`FullscreenBand`): black band with the status bar over browsers and players (`--band-test`); not seen with a real fullscreen browser
 - [~] Island: classic capsule or squircle as `SquircleIsland` says (`--island-test`, sample track)
 - [~] Liquid glass refraction: panel rims and notification popups, a still read before they show (panel probe on a data copy; the light-mode popup tint was changed after that shot). Missing: dock, Now Bar, HUD
-- [~] Fullscreen media: open and folded, from the Now Bar menu and Settings (`--fullscreen-test`, sample track; no real press). Missing: collapsed-screen widgets, quick launch keys, `media-screen` toggle, app corners
+- [x] Fullscreen media board: collapsed-screen widgets, two-row first-fit layout, quick launch keys, `media-screen`, app corners, in-place add/remove/resize/reorder and long-press editing. Native `--fullscreen-test` checks placement and data-copy edits and saves five screenshots; no real press or drag tried. Empty saved lists and unknown widget tokens survive.
