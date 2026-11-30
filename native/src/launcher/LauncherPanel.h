@@ -83,6 +83,8 @@ protected:
     virtual bool SolidPlate(D2D1_COLOR_F&) const { return false; }
     // A tint the user set for this panel (StartMaterialCustom), drawn instead of the glass.
     virtual bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const { return false; }
+    // False: no live blur behind (a tuned material without it).
+    virtual bool Blurred() const { return true; }
     virtual void Wheel(int) {}
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}

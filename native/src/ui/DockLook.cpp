@@ -17,6 +17,7 @@ struct Look {
     D2D1_COLOR_F solid{0xBA / 255.f, 0xC1 / 255.f, 0xC7 / 255.f, 1};
     std::wstring picture;
     bool dockTuned = false, startTuned = false, panelsTinted = false;
+    int startBlur = 16;
     D2D1_COLOR_F dockTint{}, startTint{};
     int dockBlur = 16;
 } look;
@@ -99,6 +100,7 @@ void dock_look::Reload(const Json& settings) {
     look.dockTuned = settings["DockMaterialCustom"].Bool(false) && Tuned(settings, "DockMaterialColor", L"#52616D", "DockMaterialOpacity", look.dockTint);
     look.startTuned = settings["StartMaterialCustom"].Bool(false) && Tuned(settings, "StartMaterialColor", L"#3D4854", "StartMaterialOpacity", look.startTint);
     look.dockBlur = int(settings["DockMaterialBlur"].Number(16));
+    look.startBlur = int(settings["StartMaterialBlur"].Number(16));
     look.panelsTinted = settings["PanelsUseDockColor"].Bool(false);
 }
 
@@ -135,6 +137,8 @@ bool dock_look::PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
     Fill(context, box, radius, look.solid);
     return true;
 }
+
+bool dock_look::StartBlurred() { return !(look.startTuned && look.startBlur == 0); }
 
 bool dock_look::PaintStart(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
     if (!look.startTuned) return false;

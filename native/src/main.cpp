@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/TrayPanel.h"
+#include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "settings/IconStudio.h"
@@ -815,6 +816,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (trayPanel) {
                         TrayPanel* tray = trayPanel.get();
                         top->openTray = [tray, bar, only] {
+                            if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeTrayOverflow"].Bool(false)) {
+                                ToggleWindowsTray();
+                                return;
+                            }
                             only(nullptr);
                             tray->Toggle(bar->TrayChevron(), true);
                         };
@@ -847,6 +852,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         // An overflow that cannot be read leaves the old way: the Windows taskbar for a while.
                         tray->failed = [keeper] { keeper->ShowTray(); };
                         dock->SetTrayAction([tray, owner, menu, apps, finder, panel, page, centre] {
+                            if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeTrayOverflow"].Bool(false)) {
+                                ToggleWindowsTray();
+                                return;
+                            }
                             owner->ClosePreviews();
                             menu->HideNow();
                             apps->HideNow();

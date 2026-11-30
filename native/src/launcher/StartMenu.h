@@ -60,6 +60,7 @@ private:
     bool TunedPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, float radius) const override {
         return dock_look::PaintStart(context, shape, radius);
     }
+    bool Blurred() const override { return dock_look::StartBlurred(); }
     void Content(ID2D1DeviceContext* context) override;
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
         box = searchField.drawn;

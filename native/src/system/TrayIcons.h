@@ -23,6 +23,9 @@ struct TrayIconItem {
     TrayIconImage image;
 };
 
+// NativeTrayOverflow: Windows' own overflow is opened (or closed when it is already open) and left alone.
+void ToggleWindowsTray();
+
 class TraySession {
 public:
     // The three messages posted to `notify`: wParam says which (below).

@@ -398,6 +398,25 @@ void ContextMenuKeys() {
 
 }  // namespace tray_detail
 
+void ToggleWindowsTray() {
+    AllowSetForegroundWindow(ASFW_ANY);
+    std::thread([] {
+        HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        tray_detail::UnmaskOverflow();
+        if (HWND open = tray_detail::Overflow()) {
+            ShowWindow(open, SW_HIDE);
+        } else {
+            IUIAutomation* automation = nullptr;
+            CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation));
+            // Opened the way the native panel opens it, then shown again.
+            if (!automation || !tray_detail::OpenOverflow(automation)) Log("tray", "Windows overflow did not open");
+            tray_detail::UnmaskOverflow();
+            if (automation) automation->Release();
+        }
+        if (SUCCEEDED(ready)) CoUninitialize();
+    }).detach();
+}
+
 struct TraySession::State {
     HWND notify = nullptr;
     UINT message = 0;

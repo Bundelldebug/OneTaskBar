@@ -22,6 +22,8 @@ bool Blurred();
 bool PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);
 // StartMaterialCustom: the Start menu's tuned tint; false when it keeps the panel glass.
 bool PaintStart(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);
+// A tuned Start with no blur (StartMaterialBlur 0); the amount itself is not applied.
+bool StartBlurred();
 // PanelsUseDockColor: the panels' fill (a darkened dock colour); false when off.
 bool PanelFill(bool dark, D2D1_COLOR_F& fill);
 

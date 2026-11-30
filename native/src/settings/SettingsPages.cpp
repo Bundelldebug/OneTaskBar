@@ -271,7 +271,6 @@ void MaterialBlocks(std::vector<Block>& rows, const Writer& w, bool dock) {
     Block second = PrefSlider(w, name + L" 블러 강도", "photo", blur, 16, 0, 40, 1, L"");
     second.enabled = enabled;
     second.faded = false;
-    second.missing = !dock;
     rows.push_back(second);
     rows.push_back(Buttons({L"기본 재질로 되돌리기"}, [w, custom, color, opacity, blur, dock](int) {
         w.Write(
@@ -626,7 +625,6 @@ Section Panels(const Writer& w) {
     rows.push_back(Choice(w, L"빠른 설정", L"Wi-Fi·소리·배터리 버튼에서 열 화면", "NativeQuickSettings", false));
     rows.push_back(Choice(w, L"데스크톱 전환", L"독 버튼과 Win+Tab에서 열 화면", "NativeTaskView", false));
     rows.push_back(Choice(w, L"숨겨진 트레이 아이콘", L"상태 영역의 화살표에서 열 화면", "NativeTrayOverflow", false));
-    rows.back().missing = true;
     rows.push_back(Pref(w, L"8.5에서 주변 기기 연결 대신 Galaxy Buds 열기", L"Galaxy Buds 앱 설치가 필요합니다", "QuickGalaxyBuds", false));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) < 90; };
     rows.push_back(Note(L"9.0에서는 주변 기기 연결과 Galaxy Buds를 각각 배치할 수 있습니다. 빠른 설정의 배치 편집 → 항목 추가에서 선택하세요.", 15, 12, 15, 12));
