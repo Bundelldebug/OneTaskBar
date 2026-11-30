@@ -183,4 +183,9 @@ float FluidUnfold::Frame(double at) {
 
 void FluidUnfold::Hide() { surface.Hide(); }
 
+void FluidUnfold::Fade(float opacity) {
+    surface.SetPlateOpacity(opacity);
+    surface.SetBackdropOpacity(opacity);
+}
+
 }  // namespace otb

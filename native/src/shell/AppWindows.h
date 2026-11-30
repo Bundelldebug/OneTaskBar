@@ -22,6 +22,8 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops = false);
 // Asked before a minimised window is restored here. True: the receiver (the media flight) restores it itself, by calling
 // ActivateWindow again once its picture has arrived.
 inline std::function<bool(HWND)> restoringWindow;
+// True when that receiver holds a picture of this window and will restore it its own way.
+inline std::function<bool(HWND)> flightHolds;
 // Brings a window to the front, restoring it when minimised.
 void ActivateWindow(HWND window);
 // Opens an app the way Start does: an AppUserModelID through shell:AppsFolder, otherwise the target or executable.

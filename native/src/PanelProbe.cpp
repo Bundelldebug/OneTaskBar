@@ -3,6 +3,7 @@
 
 #include "activity/Activities.h"
 #include "launcher/ActivityChips.h"
+#include "launcher/LaunchBloom.h"
 #include <shellscalingapi.h>
 #include "desktop/MediaFlight.h"
 #include "ui/Style.h"
@@ -393,6 +394,32 @@ void RunIslandTest() {
     activity::Probe(false);
     Pump(600);
     activity::Shutdown();
+}
+
+void RunLaunchTest() {
+    style::Reload();
+    auto pins = LoadDockPins();
+    Pin pin = pins.empty() ? Pin{L"test", L"시험 앱", L"", L"", L""} : pins.front();
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    LONG cx = (info.rcMonitor.left + info.rcMonitor.right) / 2, bottom = info.rcMonitor.bottom - 40;
+    RECT icon{cx - 22, bottom - 44, cx + 22, bottom};
+    HWND own = CreateWindowExW(0, L"Static", L"One TaskBar launch test", WS_OVERLAPPEDWINDOW, 300, 220, 1300, 900, nullptr, nullptr,
+                               GetModuleHandleW(nullptr), nullptr);
+    LaunchBloom bloom;
+    Pump(800);
+    Log("launch-test", std::string("shown ") + (bloom.Open(pin, icon, nullptr, nullptr) ? "yes" : "no"));
+    bloom.Expect(own);
+    Pump(1200);
+    ShowWindow(own, SW_SHOWNOACTIVATE);
+    SetWindowPos(own, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Pump(1500);
+    // The same for a minimised window brought back.
+    ShowWindow(own, SW_SHOWMINNOACTIVE);
+    Pump(900);
+    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_SHOWNOACTIVATE); });
+    Pump(1800);
+    DestroyWindow(own);
 }
 
 void RunChipsTest() {

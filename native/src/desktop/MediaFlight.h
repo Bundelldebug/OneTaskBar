@@ -56,6 +56,7 @@ public:
     void Refresh();
     // Before this app restores a minimised window. True: the flight opens it out and restores it itself when it arrives.
     bool PrepareRestore(HWND window);
+    bool Holds(HWND window) const;
     bool Flying() const { return flying; }
     // --flight-test: holds `window` ready now, without it having to be in front.
     bool Watch(HWND window);

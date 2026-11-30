@@ -225,6 +225,8 @@ void MediaFlight::Let() {
 
 bool MediaFlight::Watch(HWND window) { return Hold(window); }
 
+bool MediaFlight::Holds(HWND window) const { return held == window && armed == window && hooks.enabled(); }
+
 bool MediaFlight::PrepareRestore(HWND window) {
     // The flight's own restore passes through.
     if (opening) return false;

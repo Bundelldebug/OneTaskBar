@@ -31,6 +31,9 @@ enum class DockPart { None, Start, Search, Quick, Clock };
 enum StatusPart { kTray, kQuick, kPower, kClock, kExtra };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
+// A dock app is being launched, or its minimised window restored (`restore` does that): `icon` in screen pixels. True
+// when the receiver shows an arrival of its own, and then calls `restore` itself.
+inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std::function<void()> restore)> openingApp;
 
 // The native dock, in the One UI 9.5 Windows style: a start piece, a pill of pinned and running apps and a status
 // pill (volume, battery, clock), each a squircle of live blur along the bottom of the primary display.
@@ -191,6 +194,7 @@ private:
     void AnimateStatus();
     void Click(int index);
     void ClickItem(Item item);
+    RECT IconOnScreen(const Item& item) const;
     // The apps that do not fit (DockOverflow): `all` is the whole row, `items` what the dock shows of it.
     std::vector<Item> all, hidden;
     std::unique_ptr<DockOverflowPanel> overflow;

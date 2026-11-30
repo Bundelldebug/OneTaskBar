@@ -58,6 +58,7 @@
 #include "system/BudsWatcher.h"
 #include "system/CatalogRefresh.h"
 #include "launcher/NoticePanel.h"
+#include "launcher/LaunchBloom.h"
 #include "launcher/NowBar.h"
 #include "launcher/ActivityChips.h"
 #include "activity/Activities.h"
@@ -582,6 +583,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), utf8.data(), int(utf8.size()), nullptr, nullptr);
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-loc-test.txt"), std::ios::binary) << utf8;
         return passed ? 0 : 1;
+    }
+    // --launch-test: the arrival of an app opened from the dock, onto a window of its own (nothing is launched).
+    if (arguments.find(L"--launch-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunLaunchTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
     }
     // --activity-test: the live activities' clock and layout, on a test data folder only (it closes what runs).
     if (arguments.find(L"--activity-test") != std::wstring::npos) {
@@ -1437,9 +1448,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     MediaFlight* flying = flight.get();
                     bar->mediaChanged = [flying] { flying->Refresh(); };
                     restoringWindow = [flying](HWND window) { return flying->PrepareRestore(window); };
+                    flightHolds = [flying](HWND window) { return flying->Holds(window); };
                     flying->Refresh();
                 }
             }
+            LaunchBloom bloom;
+            openingApp = [&bloom](const Pin& pin, const RECT& icon, HWND minimized, std::function<void()> restore) {
+                return bloom.Open(pin, icon, minimized, std::move(restore));
+            };
             if (control) {
                 control->runtimeState = [&] {
                     UINT32 state = 0x01000000 | (UINT32(style::Version()) << 8);
@@ -1491,6 +1507,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             trayPanel.reset();
             top.reset();
             restoringWindow = nullptr;
+            flightHolds = nullptr;
+            openingApp = nullptr;
             if (nowBar) {
                 nowBar->mediaChanged = nullptr;
                 nowBar->reserve = nullptr;

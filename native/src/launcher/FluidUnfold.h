@@ -30,6 +30,7 @@ public:
     // Draws one moment of the timeline and returns how far the part has been taken (0..1).
     float Frame(double at);
     void Hide();
+    void Fade(float opacity);  // the whole outline
     // Drawn over each frame's glass, in the outline's own place (the opening lights).
     std::function<void(ID2D1DeviceContext*, const D2D1_RECT_F&, float)> light;
     // A popup's arrival instead of a panel's: a drop buds out of the dock part, becomes an empty glass outline at the

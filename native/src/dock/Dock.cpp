@@ -1106,6 +1106,19 @@ void Dock::Click(int index) {
     ClickItem(items[index]);
 }
 
+RECT Dock::IconOnScreen(const Item& item) const {
+    // Its place in the row; an app kept in the overflow comes out of the "more" key.
+    float x = moreX;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].pin.key == item.pin.key) x = ItemX(i);
+    D2D1_POINT_2F centre = AppPoint(x + pitch / 2, kHeight / 2);
+    RECT box{};
+    GetWindowRect(apps.Handle(), &box);
+    float s = apps.Scale();
+    LONG cx = box.left + LONG(centre.x * s), cy = box.top + LONG(centre.y * s), half = LONG(kIcon / 2 * s);
+    return RECT{cx - half, cy - half, cx + half, cy + half};
+}
+
 void Dock::ClickItem(Item item) {
     if (item.windows.empty()) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.
@@ -1114,6 +1127,7 @@ void Dock::ClickItem(Item item) {
         if (started != launching.end() && now - started->second < 6000) return;
         launching[item.pin.key] = now;
         Log("dock", "launch " + Narrow(item.pin.name));
+        if (openingApp) openingApp(item.pin, IconOnScreen(item), nullptr, nullptr);
         LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
         return;
     }
@@ -1132,7 +1146,9 @@ void Dock::ClickItem(Item item) {
             ActivateWindow(front == item.windows.end() ? item.windows.front() : *front);
         }
     } else {
-        ActivateWindow(item.windows.front());
+        HWND window = item.windows.front();
+        bool arrives = IsIconic(window) && openingApp && !(flightHolds && flightHolds(window));
+        if (!arrives || !openingApp(item.pin, IconOnScreen(item), window, [window] { ActivateWindow(window); })) ActivateWindow(window);
     }
 }
 
