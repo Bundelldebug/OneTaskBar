@@ -11,6 +11,8 @@
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "shell/Icons.h"
+#include "ui/Fluid.h"
+#include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
 #include "ui/FluidLook.h"
 #include "ui/Glyphs.h"
@@ -230,6 +232,25 @@ void NoticeBanners::Show(const NotificationFeed::Item& item) {
     Log("notifications", "popup");
 }
 
+namespace {
+
+// Fluid.IconGlowBrush: light of the sender's own colour spilling in from the icon side; none for a grey icon.
+void IconSpill(ID2D1DeviceContext* context, IWICBitmapSource* logo, const D2D1_RECT_F& card, float radius) {
+    D2D1_COLOR_F colour = ArtworkPalette::Read(logo).dominant;
+    if (std::max({colour.r, colour.g, colour.b}) - std::min({colour.r, colour.g, colour.b}) < 28 / 255.f) return;
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(colour.r, colour.g, colour.b, 150 / 255.f)}, {1.f, D2D1::ColorF(colour.r, colour.g, colour.b, 0)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1RadialGradientBrush> brush;
+    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    if (!collection) return;
+    float w = card.right - card.left, h = card.bottom - card.top;
+    context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(card.left + w * .08f, card.top + h * .6f), D2D1::Point2F(), w * .85f, h * 1.3f),
+                                       collection.Get(), brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
+}
+
+}  // namespace
+
 void NoticeBanners::Paint(Banner* banner) {
     // The card: #E6101216 with a .7 #36FFFFFF rim; the icon (32) in a 45 column, 4 down; the app (11, "· 알림 N개"),
     // the title (14 semibold, up to 39 high, 5 above and 3 below) and the body (12, up to 34 high); padding 17 14 33 13;
@@ -275,6 +296,7 @@ void NoticeBanners::Paint(Banner* banner) {
         float bodyBlock = entry.body.empty() ? 0 : std::min(34.f, TextHeight(entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, right - 4 - left), 200));
         float block = std::max(icon ? 39.f : 0.f, senderHeight + 5 + titleBlock + 3 + bodyBlock);
         float y = 14 + std::max(0.f, (height - 27 - block) / 2);
+        if (pill && entry.logo && fluid::IconGlows()) IconSpill(context, entry.logo.Get(), shape, std::min(Radius(), height / 2));
         // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
         if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         banner->mark = pill && picture ? D2D1::RectF(14.5f, y + 1.5f, 54.5f, y + 41.5f) : D2D1_RECT_F{};

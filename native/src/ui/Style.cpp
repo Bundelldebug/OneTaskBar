@@ -1,4 +1,5 @@
 #include "ui/Style.h"
+#include "ui/BatteryPill.h"
 
 #include <windows.h>
 
@@ -56,6 +57,7 @@ void style::Reload() {
     motion_enabled = animations;
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
+    desktopWatts = int(std::clamp(settings["DesktopPowerWatts"].Number(0), 0.0, 9999.0));
     int theme = int(settings["UITheme"].Number(0));
     dark = theme == 2 || (theme != 1 && WindowsDark());
     int dockTheme = int(settings["DockTheme"].Number(0));

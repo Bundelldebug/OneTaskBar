@@ -281,8 +281,9 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
         };
         bool connected = false;
         int level = BatteryLevel(connected);
-        if (level >= 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
+        if (level >= 0 || desktopWatts > 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
         text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") : L"배터리가 없는 PC · Windows 전원 관리를 사용합니다", 12, 10, 10);
+        if (level < 0 && desktopWatts > 0) text(L"표시된 W 값은 사용자가 직접 입력한 값이며 실시간 소비전력 측정값이 아닙니다.", 12, 10, 10);
         if (samsungState.available) {
             text(L"삼성 성능 모드", 12, 10, 10);
             add(Row::Samsung, L"", -1, 13 + 43 + 7 + TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 12, 0, 0);

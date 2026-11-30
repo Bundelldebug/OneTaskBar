@@ -113,10 +113,15 @@ UINT32 FromWallpaper() {
 
 }  // namespace
 
+bool iconColours = true;
+
+bool fluid::IconGlows() { return iconColours; }
+
 void fluid::Reload(const Json& settings) {
     int choice = int(settings["FluidGlow"].Number(0));
     if (choice < 0 || choice > kAuto) choice = 0;
     on = choice != kNone;
+    iconColours = on && settings["FluidIconGlow"].Bool(true);
     automatic = choice == kAuto;
     if (choice == kAuto) {
         colour = FromWallpaper();

@@ -948,9 +948,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         makeTop();
                         return;
                     }
-                    if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" ||
+                    if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-                        key == "DockDesktopsButton" || key == "MaximizedBehindDock") {
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DesktopPowerWatts") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();

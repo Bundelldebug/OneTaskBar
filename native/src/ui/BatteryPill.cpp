@@ -57,6 +57,15 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     float height = rect.bottom - rect.top, width = rect.right - rect.left;
     auto capsule = D2D1::RoundedRect(rect, height / 2, height / 2);
     Com<ID2D1SolidColorBrush> brush;
+    if (level < 0 && desktopWatts > 0) {
+        context->CreateSolidColorBrush(Hex(0xFF19221E), brush.Put());
+        context->FillRoundedRectangle(capsule, brush.Get());
+        std::wstring watts = std::to_wstring(desktopWatts) + L" W";
+        auto* digits = Text::Message(height * .55f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+        brush->SetColor(D2D1::ColorF(1, 1, 1));
+        Text::Draw(context, watts, digits, D2D1::RectF(rect.left, rect.top - 4, rect.right, rect.bottom + 4), brush.Get());
+        return;
+    }
     context->CreateSolidColorBrush(Hex(charge ? 0xFF5F7470 : 0x667B8581), brush.Put());
     context->FillRoundedRectangle(capsule, brush.Get());
     bool low = level >= 0 && level <= 20 && !connected && !charge;

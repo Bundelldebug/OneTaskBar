@@ -267,7 +267,8 @@ void Dock::Layout() {
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
     // DockLayout.StatusSize and the columns from the right.
     bool connected = false;
-    powerWidth = Battery(connected) >= 0 ? 58.f : 0.f;
+    // PowerDisplay.Slot: 58 for a battery, 78 for a typed-in wattage.
+    powerWidth = Battery(connected) >= 0 ? 58.f : desktopWatts > 0 ? 78.f : 0.f;
     clockWidth = clockMode == 1 ? 82.f : clockMode == 2 ? 76.f : 94.f;
     statusWidth = std::min(282.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58 - (94 - clockWidth) + kExtraWidth * float(extras.size());
     clockX = statusWidth - kStatusInset - clockWidth;
@@ -732,10 +733,10 @@ void Dock::DrawStatus() {
         });
         bool connected = false;
         int battery = Battery(connected);
-        if (battery >= 0 && powerWidth > 0) {
-            float cx = powerX + powerWidth / 2;
+        if (powerWidth > 0) {
+            float cx = powerX + powerWidth / 2, half = battery < 0 ? 35.f : 26.f;
             part(kPower, cx, [&] {
-                DrawBattery(context, D2D1::RectF(cx - 26, kHeight / 2 - 11.5f, cx + 26, kHeight / 2 + 11.5f), battery, connected,
+                DrawBattery(context, D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f), battery, connected,
                             charging >= 0 ? &charge : nullptr);
             });
         }

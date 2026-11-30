@@ -266,8 +266,8 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     float footer = height - kBottom - kFooter;
     bool connected = false;
     int level = BatteryLevel(connected);
-    if (level >= 0) {
-        D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + 62, footer + 28);
+    if (level >= 0 || desktopWatts > 0) {
+        D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + (level < 0 ? 70 : 62), footer + 28);
         Press(context, kBattery, pill, [&] { Element(context, elementCount + 2.4f, pill, 12.5f, [&] { DrawBatteryPill(context, pill, level, connected); }); });
     }
     std::wstring editText = editing ? L"완료" : L"배치 편집";

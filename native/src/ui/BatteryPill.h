@@ -18,4 +18,8 @@ bool ChargeAt(double seconds, BatteryCharge& charge);
 // The battery level (-1 without a battery) and whether the charger is connected.
 int BatteryLevel(bool& connected);
 
+// PowerDisplay: on a PC without a battery the capsule shows the watts the owner typed in (DesktopPowerWatts, 0 = none).
+// It is not a measurement.
+inline int desktopWatts = 0;
+
 }  // namespace otb
