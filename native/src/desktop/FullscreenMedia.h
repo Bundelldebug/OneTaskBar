@@ -10,6 +10,7 @@
 #include "desktop/FullscreenTiles.h"
 #include "desktop/FullscreenCorners.h"
 #include "gfx/Graphics.h"
+#include "ui/FluidLook.h"
 #include "system/MediaSession.h"
 
 namespace otb {
@@ -26,9 +27,13 @@ public:
     // On the monitor of `over` (the primary one when null).
     void Open(HWND over);
     void Close();
+    // As the close key does: under the Fluid UI the sheet sinks back first.
+    void Leave();
     bool Visible() const;
     // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
     void Probe(bool folded);
+    // --fullscreen-test filming: folds or opens with its motion.
+    void ProbeAim(bool folded) { Aim(folded); }
     void ProbeEditing();
     void ProbeAppPicker();
     void ProbeTilePicker() { tiles.ProbePicker(); }
@@ -47,6 +52,10 @@ private:
     void Paint();
     void Aim(bool folded);
     bool Step(double seconds);
+    // The Fluid arrival and departure: the sheet that rises from the bottom edge and what rides on it.
+    void Rise();
+    fluid_look::Sheet Outline() const;
+    float Stage(double from, double length) const;  // 0..1 for a piece arriving `from` seconds in
     void Press(int id);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int Hit(float x, float y) const;
@@ -71,6 +80,9 @@ private:
     double seekShown = 0;
     D2D1_RECT_F seekRect{};
     int down = kNone;
+    static constexpr double kArrive = .75, kDepart = .3;
+    // Seconds since the sheet began to rise, and since it began to sink (-1 while it stays).
+    double since = kArrive, depart = -1;
 };
 
 }  // namespace otb

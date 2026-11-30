@@ -585,7 +585,24 @@ bool RunFullscreenTest() {
                   cells[2].column == 3 && cells[2].row == .5f && cells[3].column == 2 && cells[3].row == 1 && cells[4].column == -1 &&
                   lone[1].column == 2 && lone[1].row == .5f;
     Log("fullscreen-test", packed ? "placement PASS" : "placement FAIL");
+    style::Reload();
     FullscreenMedia screen;
+    // ONETASKBAR_PROBE_FILM: the arrival, folding, opening and departure for a screen recording.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
+        Pump(1500);
+        Log("fullscreen-test", "film start");
+        screen.Open(nullptr);
+        screen.Probe(false);
+        Pump(2000);
+        screen.ProbeAim(true);
+        Pump(1500);
+        screen.ProbeAim(false);
+        Pump(1500);
+        screen.Leave();
+        Pump(1200);
+        Log("fullscreen-test", "film done");
+        return packed;
+    }
     screen.Open(nullptr);
     std::string edits = screen.CheckEdits();
     Log("fullscreen-test", "edits " + edits);
