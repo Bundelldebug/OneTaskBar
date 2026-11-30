@@ -18,6 +18,7 @@
 #include "settings/IconStudio.h"
 #include "settings/SettingsWindow.h"
 #include "settings/SettingsActions.h"
+#include "system/SoftwareUpdate.h"
 #include "search/SettingsCatalog.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
@@ -489,6 +490,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         CopyFileW((LegacyDataFolder() + L"\\apps-layout.json").c_str(), (LegacyDataFolder() + L"\\apps-layout.grouped.json").c_str(), FALSE);
         step("auto off", data::ApplyGroups(L"folder:auto:", kind, false, 3));
         step("windows off", data::ApplyGroups(L"folder:windows:", windows, false, 1));
+        return 0;
+    }
+    // --update-check: asks GitHub for the newest release, stable and beta, and logs the lines the window would show.
+    if (arguments.find(L"--update-check") != std::wstring::npos) {
+        for (bool betas : {false, true}) {
+            std::wstring line = update::Check(betas);
+            int length = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), int(line.size()), nullptr, 0, nullptr, nullptr);
+            std::string utf8(size_t(length), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, line.c_str(), int(line.size()), utf8.data(), length, nullptr, nullptr);
+            Log("update", utf8);
+        }
         return 0;
     }
     // --startup-check: asks Task Scheduler to check the sign-in task's definition; nothing is registered.
@@ -1029,6 +1041,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 if (arguments.find(L"--icon-editor") != std::wstring::npos) app.iconEditor();
                 options->action = [app](const std::string& name, int value) { return SettingsAction(app, name, value); };
+                options->update = [options](bool betas, std::function<void(const std::wstring&)> done) { CheckForUpdate(*options, betas, std::move(done)); };
                 options->place = [options](const std::wstring& name, std::function<void(const std::wstring&)> done) {
                     FindWeatherPlace(*options, name, std::move(done));
                 };

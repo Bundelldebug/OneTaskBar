@@ -17,6 +17,12 @@ target_include_directories(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${
 # In MinGW `boolean` and `BYTE` are both unsigned char, so windows.foundation.h defines IReference<unsigned char>
 # twice; the boolean copy is skipped (this app never uses IReference<boolean>).
 target_compile_definitions(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 ____FIReference_1_boolean_INTERFACE_DEFINED__>)
+# The version shown and compared by the update check follows the C# product version.
+set(OTB_ASSEMBLY ${CMAKE_CURRENT_SOURCE_DIR}/../src/AssemblyInfo.cs)
+file(STRINGS ${OTB_ASSEMBLY} OTB_PRODUCT_LINE REGEX "AssemblyInformationalVersion")
+string(REGEX REPLACE ".*AssemblyInformationalVersion\\(\"([^\"]*)\"\\).*" "\\1" OTB_PRODUCT "${OTB_PRODUCT_LINE}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OTB_ASSEMBLY})
+set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/system/SoftwareUpdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "OTB_PRODUCT=\"${OTB_PRODUCT}\"")
 target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8>)
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)

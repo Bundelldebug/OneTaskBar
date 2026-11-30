@@ -89,6 +89,8 @@ struct Host {
     std::function<bool(const std::string& name)> state;
     // "날씨 위치" 적용: looks the place up and stores it; calls `done` with the line to show.
     std::function<void(const std::wstring& place, std::function<void(const std::wstring&)> done)> place;
+    // "업데이트 확인": asks GitHub on a worker; calls `done` with the line to show.
+    std::function<void(bool betas, std::function<void(const std::wstring&)> done)> update;
 };
 
 struct Context {

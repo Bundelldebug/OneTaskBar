@@ -8,6 +8,7 @@
 
 #include "launcher/QuickToggles.h"
 #include "settings/SettingsModel.h"
+#include "system/SoftwareUpdate.h"
 #include "shell/DataStore.h"
 #include "shell/Takeover.h"
 
@@ -893,16 +894,33 @@ Section About(const Writer& w) {
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring folder = exe;
     folder = folder.substr(0, folder.find_last_of(L'\\') + 1);
-    rows.push_back(Info(L"현재 버전", L"One TaskBar 네이티브 (C++)"));
-    rows.push_back(Info(L"상세 버전", std::wstring(L"빌드 ") + TEXT(__DATE__)));
+    std::wstring beta = update::Beta() ? L" Beta" : L"";
+    rows.push_back(Info(L"현재 버전", L"One TaskBar " + update::Current() + beta + L" 네이티브"));
+    rows.push_back(Info(L"상세 버전", update::Detail() + beta + L" · 빌드 " + TEXT(__DATE__)));
     rows.push_back(Info(L"개발", L"OneTaskBar contributors · MIT 라이선스"));
     rows.push_back(Info(L"저장소", L"github.com/Bundelldebug/OneTaskBar"));
     rows.push_back(Info(L"설치 위치", folder));
     rows.push_back(Pref(w, L"베타 버전 받기", L"켜면 '업데이트 확인'이 베타(시험판) 릴리스도 찾습니다. 베타는 아직 다듬어지는 중일 수 있습니다", "BetaUpdates", false));
     rows.push_back(Note(L"업데이트는 직접 확인할 때만 GitHub에 접속합니다. 자동으로 확인하거나 정보를 보내지 않습니다.", 15, 10, 15, 4));
-    rows.push_back(Note(L"", 15, 2, 15, 4));  // the update check's answer line
+    // The update check's answer, kept while the app runs.
+    static std::wstring answer;
+    static bool asking = false;
+    Block line = Note(L"", 15, 2, 15, 4);
+    line.text = [] { return answer; };
+    line.muted = false;
+    rows.push_back(line);
     rows.push_back(Buttons({L"업데이트 확인", L"릴리스 페이지", L"피드백 보내기"}, [w](int button) {
-        w.Act(button == 0 ? "update-check" : button == 1 ? "releases" : "feedback");
+        if (button == 1) w.Act("releases");
+        if (button == 2) w.Act("feedback", w.prefs().Int("UIVersion", 95));
+        if (button != 0 || asking || !w.context.host->update) return;
+        asking = true;
+        answer = L"GitHub 릴리스를 확인하는 중…";
+        w.context.refresh();
+        w.context.host->update(w.prefs().Flag("BetaUpdates", false), [w](const std::wstring& text) {
+            asking = false;
+            answer = text;
+            w.context.refresh();
+        });
     }, 12, 2, 12, 12));
     return {L"소프트웨어 정보", "settings", std::move(rows)};
 }

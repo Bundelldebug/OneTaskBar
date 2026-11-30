@@ -1,4 +1,5 @@
 #include "settings/SettingsActions.h"
+#include "system/SoftwareUpdate.h"
 
 #include "shell/LogonTask.h"
 
@@ -65,9 +66,6 @@ std::wstring Preview(const char* fileKey) {
     return sound::Play(file) ? L"" : L"선택한 소리 파일을 재생하지 못했습니다. WAV 또는 MP3 파일을 선택해 주세요.";
 }
 
-// A new GitHub issue; nothing is sent until Submit is pressed there.
-const wchar_t* const kFeedback = L"https://github.com/Bundelldebug/OneTaskBar/issues/new?title=%5B%ED%94%BC%EB%93%9C%EB%B0%B1%5D%20";
-
 }  // namespace
 
 std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value) {
@@ -95,10 +93,17 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     if (name == "widgets-arrange") return widgets && widgets->ArrangeNow() ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "widgets-default") return widgets && widgets->ResetDefault() ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "fullscreen-media") return L"네이티브 버전에는 아직 전체화면 미디어가 없습니다";
-    if (name == "update-check") return L"네이티브 버전은 아직 업데이트를 확인하지 않습니다. 릴리스 페이지에서 확인해 주세요";
     if (name == "releases") shell::Open(L"https://github.com/Bundelldebug/OneTaskBar/releases");
-    if (name == "feedback") shell::Open(kFeedback);
+    if (name == "feedback") shell::Open(update::FeedbackAddress(value).c_str());
     return L"";
+}
+
+void CheckForUpdate(SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done) {
+    SettingsWindow* owner = &window;
+    std::thread([owner, betas, done] {
+        std::wstring line = update::Check(betas);
+        owner->Post([line, done] { done(line); });
+    }).detach();
 }
 
 void FindWeatherPlace(SettingsWindow& window, const std::wstring& typed, std::function<void(const std::wstring&)> done) {

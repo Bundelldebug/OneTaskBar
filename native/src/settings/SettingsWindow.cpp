@@ -82,6 +82,9 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
     host.place = [this](const std::wstring& text, std::function<void(const std::wstring&)> done) {
         if (place) place(text, std::move(done));
     };
+    host.update = [this](bool betas, std::function<void(const std::wstring&)> done) {
+        if (update) update(betas, std::move(done));
+    };
 }
 
 void SettingsWindow::Open() {

@@ -24,4 +24,7 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
 // "날씨 위치" 적용: looks the place up on a worker and saves it, as C# WeatherService.SetPlace.
 void FindWeatherPlace(SettingsWindow& window, const std::wstring& name, std::function<void(const std::wstring&)> done);
 
+// "업데이트 확인": the GitHub check on a worker, its answer given back on the window's thread.
+void CheckForUpdate(SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done);
+
 }  // namespace otb
