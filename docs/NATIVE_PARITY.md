@@ -30,7 +30,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
 - [~] All apps: tree, folders, hide. Drag reorder and folder drops (same); Windows Start menu and automatic folders; the installed apps are read again at start and when the screen opens (new apps join, removed ones leave)
 - [x] Search: apps, settings, files (Windows Search index, folder walk as fallback), web, the C# settings catalog
-- [~] Icons: theme and squircle. Missing: icon editor, custom image picking
+- [~] Icons: theme and squircle. icon editor (`settings/IconStudio`: five modes, own image, tile colour, size, PNG / ICO export; window checked on a data copy, nothing pressed)
 - [x] Windows key options (native Start / search choice); the keys themselves not pressed
 
 ## Quick settings (`Quick*.cs`, `DetailWindow.cs`)
@@ -71,7 +71,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `DesktopPowerWatts`, `FluidIconGlow`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
-  - Buttons that only explain: admin windows, icon editor, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
+  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
+  - Buttons that only explain: admin windows, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
 - [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing

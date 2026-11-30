@@ -26,6 +26,8 @@ public:
     // Decodes these (source, pixel size) icons on a background thread so a later Get finds them ready.
     static void Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted);
     static void Clear();
+    // The icon as the shell gives it (padding trimmed), without the theme, for the icon editor.
+    static Com<IWICBitmap> Original(const std::wstring& source, int pixels);
 };
 
 }  // namespace otb

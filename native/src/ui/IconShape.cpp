@@ -255,8 +255,10 @@ std::optional<D2D1_COLOR_F> ParseColor(const std::wstring& text) {
     return D2D1::ColorF(((value >> 16) & 255) / 255.f, ((value >> 8) & 255) / 255.f, (value & 255) / 255.f, a);
 }
 
+std::optional<std::map<std::wstring, Rule>> loadedRules;
+
 const std::map<std::wstring, Rule>& Rules() {
-    static std::map<std::wstring, Rule> rules = [] {
+    if (!loadedRules) loadedRules = [] {
         std::map<std::wstring, Rule> result;
         Json document = Json::ReadFile(LegacyDataFolder() + L"\\icon-overrides\\icons.json");
         for (const auto& row : document.Items()) {
@@ -275,7 +277,7 @@ const std::map<std::wstring, Rule>& Rules() {
         }
         return result;
     }();
-    return rules;
+    return *loadedRules;
 }
 
 Com<IWICBitmapSource> LoadImageFile(const std::wstring& path) {
@@ -386,26 +388,21 @@ Com<ID2D1Bitmap> Automatic(IWICBitmapSource* source, int pixels, bool compact, c
 
 }  // namespace
 
-Com<ID2D1Bitmap> iconshape::Theme(ID2D1DeviceContext* context, IWICBitmapSource* original, int pixels, const std::wstring& identity,
-                                  bool squircle) {
-    if (!original) return {};
-    // AppIconTheme.Resolve / Preview.
-    const Rule* rule = nullptr;
-    auto found = Rules().find(LowerText(identity));
-    if (found != Rules().end()) rule = &found->second;
+namespace {
+
+// AppIconTheme.Preview for one rule.
+Com<ID2D1Bitmap> Apply(ID2D1DeviceContext* context, IWICBitmapSource* original, int pixels, const std::wstring& identity, int mode,
+                       std::optional<D2D1_COLOR_F> colour, int percent, IWICBitmapSource* custom, bool squircle) {
     Com<ID2D1Bitmap> result;
-    if (rule && rule->mode == 1) return Plain(context, original);
-    if (rule && rule->mode >= 3) {
-        auto custom = LoadImageFile(rule->image);
-        if (custom && rule->mode == 4) return Plain(context, custom.Get());
-        if (custom) {
-            result = Tile(custom.Get(), pixels, rule->color, rule->percent);
-            return result ? result : Plain(context, custom.Get());
-        }
+    if (mode >= 3 && custom) {
+        if (mode == 4) return Plain(context, custom);
+        result = Tile(custom, pixels, colour, percent);
+        return result ? result : Plain(context, custom);
     }
-    if (!squircle) return Plain(context, original);
-    if (rule && rule->mode == 2) {
-        result = Tile(original, pixels, rule->color, rule->percent);
+    if (!original) return {};
+    if (mode == 1 || !squircle) return Plain(context, original);
+    if (mode == 2) {
+        result = Tile(original, pixels, colour, percent);
         return result ? result : Plain(context, original);
     }
     auto data = Sample(original);
@@ -415,5 +412,71 @@ Com<ID2D1Bitmap> iconshape::Theme(ID2D1DeviceContext* context, IWICBitmapSource*
     else result = Automatic(original, pixels, Compact(identity), analysis, data);
     return result ? result : Plain(context, original);
 }
+
+}  // namespace
+
+Com<ID2D1Bitmap> iconshape::Theme(ID2D1DeviceContext* context, IWICBitmapSource* original, int pixels, const std::wstring& identity,
+                                  bool squircle) {
+    if (!original) return {};
+    // AppIconTheme.Resolve: the saved rule, if any.
+    const Rule* rule = nullptr;
+    auto found = Rules().find(LowerText(identity));
+    if (found != Rules().end()) rule = &found->second;
+    Com<IWICBitmapSource> custom;
+    if (rule && rule->mode >= 3) custom = LoadImageFile(rule->image);
+    return Apply(context, original, pixels, identity, rule ? rule->mode : 0, rule ? rule->color : std::nullopt, rule ? rule->percent : 100, custom.Get(),
+                 squircle);
+}
+
+void iconshape::Draw(ID2D1DeviceContext* context, Com<ID2D1Bitmap>& result, IWICBitmapSource* original, int pixels, const std::wstring& identity,
+                     const Choice& choice, IWICBitmapSource* custom, bool squircle) {
+    result = Apply(context, original, pixels, identity, choice.mode, choice.colour, choice.percent, custom, squircle);
+}
+
+Com<IWICBitmapSource> iconshape::LoadImage(const std::wstring& path) { return LoadImageFile(path); }
+
+Com<IWICBitmap> iconshape::Raster(IWICBitmapSource* source, int size) {
+    Com<IWICBitmap> result;
+    if (!source) return result;
+    auto* wic = Graphics::Instance().Wic();
+    D2D1_SIZE_F full = SizeOf(source);
+    float fit = std::min(1.f, size / std::max(full.width, full.height));
+    Com<IWICBitmapScaler> scaler;
+    if (SUCCEEDED(wic->CreateBitmapScaler(scaler.Put())) &&
+        SUCCEEDED(scaler->Initialize(source, std::max(1u, UINT(full.width * fit + .5f)), std::max(1u, UINT(full.height * fit + .5f)),
+                                     WICBitmapInterpolationModeFant)))
+        wic->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, result.Put());
+    return result;
+}
+
+Com<IWICBitmap> iconshape::ReadBack(ID2D1Bitmap* bitmap, int size) {
+    Com<IWICBitmap> result;
+    auto* draw = Offscreen();
+    if (!draw || !bitmap || size < 1) return result;
+    auto format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    Com<ID2D1Bitmap1> target, readable;
+    D2D1_SIZE_U pixels = D2D1::SizeU(UINT32(size), UINT32(size));
+    if (FAILED(draw->CreateBitmap(pixels, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format), target.Put())) ||
+        FAILED(draw->CreateBitmap(pixels, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, format),
+                                  readable.Put())))
+        return result;
+    draw->SetTarget(target.Get());
+    draw->SetDpi(96, 96);
+    draw->BeginDraw();
+    draw->Clear(D2D1::ColorF(0, 0, 0, 0));
+    D2D1_SIZE_F full = bitmap->GetSize();
+    float fit = size / std::max(full.width, full.height), w = full.width * fit, h = full.height * fit;
+    draw->DrawBitmap(bitmap, D2D1::RectF((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    HRESULT done = draw->EndDraw();
+    draw->SetTarget(nullptr);
+    D2D1_MAPPED_RECT map{};
+    if (FAILED(done) || FAILED(readable->CopyFromBitmap(nullptr, target.Get(), nullptr)) || FAILED(readable->Map(D2D1_MAP_OPTIONS_READ, &map))) return result;
+    Graphics::Instance().Wic()->CreateBitmapFromMemory(UINT(size), UINT(size), GUID_WICPixelFormat32bppPBGRA, map.pitch, map.pitch * UINT(size), map.bits,
+                                                       result.Put());
+    readable->Unmap();
+    return result;
+}
+
+void iconshape::ReloadRules() { loadedRules.reset(); }
 
 }  // namespace otb

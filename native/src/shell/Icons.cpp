@@ -140,6 +140,8 @@ Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
     return cut;
 }
 
+Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) { return LoadWic(source, pixels); }
+
 void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
     if (wanted.empty()) return;
     // One background worker, at idle priority, so the panels open with their icons already decoded (the C# catalog

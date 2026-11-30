@@ -16,6 +16,7 @@ struct SettingsApp {
     NoticePanel* notices = nullptr;
     std::function<DesktopWidgets*()> widgets;  // they are built again when switched
     bool replacing = false;                    // started with --replace
+    std::function<void()> iconEditor;
 };
 
 // The line the settings window shows afterwards; empty for none.

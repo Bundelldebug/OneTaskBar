@@ -79,7 +79,10 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
         return L"";
     }
     if (name == "admin") return L"네이티브 버전에서는 관리자 권한 창 지원을 아직 켤 수 없습니다";
-    if (name == "icon-editor") return L"네이티브 버전에는 아직 아이콘 편집기가 없습니다";
+    if (name == "icon-editor") {
+        if (app.iconEditor) app.iconEditor();
+        return L"";
+    }
     if (name == "wallpaper-apply") return ApplyWallpaper();
     if (name == "notification-access") {
         if (app.notices) app.notices->RequestAccess();

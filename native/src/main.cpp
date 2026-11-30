@@ -15,6 +15,7 @@
 #include "dock/TrayPanel.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
+#include "settings/IconStudio.h"
 #include "settings/SettingsWindow.h"
 #include "settings/SettingsActions.h"
 #include "search/SettingsCatalog.h"
@@ -584,6 +585,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
             std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
+            std::unique_ptr<IconStudio> studio;
             std::unique_ptr<Hud> hud;
             std::unique_ptr<OsdGate> osd;
             std::unique_ptr<ToastGate> toasts;
@@ -1014,6 +1016,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                 options->state = [replace](const std::string& name) { return name == "replace" && replace; };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
+                app.iconEditor = [&studio, owner, media = nowBar.get()] {
+                    if (!studio) {
+                        studio = std::make_unique<IconStudio>();
+                        studio->changed = [owner, media] {
+                            Icons::Clear();
+                            media->Reload();
+                            owner->ApplySettings();
+                        };
+                    }
+                    studio->Open(style::Dark());
+                };
+                if (arguments.find(L"--icon-editor") != std::wstring::npos) app.iconEditor();
                 options->action = [app](const std::string& name, int value) { return SettingsAction(app, name, value); };
                 options->place = [options](const std::wstring& name, std::function<void(const std::wstring&)> done) {
                     FindWeatherPlace(*options, name, std::move(done));
