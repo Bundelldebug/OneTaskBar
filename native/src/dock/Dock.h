@@ -10,6 +10,7 @@
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
 #include "shell/AppWindows.h"
+#include "dock/WindowDrop.h"
 #include "shell/Pins.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
@@ -182,6 +183,20 @@ private:
     bool DragStart(int x, int y);
     void DragMove();
     void DragEnd(bool commit);
+    // DockWindowDrop: outside the dock the app's window would open where the preview shows.
+    void PlaceApp(const std::wstring& key, const WindowDropPlan& plan, HWND partner);
+    void PlaceWindow(const std::wstring& key);
+    bool windowDrop = true;
+    std::unique_ptr<WindowDropPreview> dropPreview;
+    WindowDropPlan dropPlan;
+    HWND dropPartner = nullptr;
+    // A drop on an app with no window yet: it is started and placed when its window comes (6.5 s).
+    struct PendingDrop {
+        std::wstring key;
+        WindowDropPlan plan;
+        HWND partner = nullptr;
+        int tries = 0;
+    } pendingDrop;
     DockDrop DropAt(POINT screen) const;
     // Keys and pinned state as they would stand after the drop.
     std::vector<std::pair<std::wstring, bool>> Arranged(const DockDrop& drop) const;

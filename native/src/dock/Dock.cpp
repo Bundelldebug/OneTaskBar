@@ -1126,6 +1126,10 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             ShowTip();
             return true;
         }
+        if (w == 0x6175) {  // kPlaceTimer (DockDrag.cpp): waiting for a dropped app's window.
+            PlaceWindow(pendingDrop.key);
+            return true;
+        }
         return false;
     case kRefreshMessage: {
         MSG pending;
@@ -1402,6 +1406,7 @@ void Dock::ReadSettings() {
     seconds = settings["Seconds"].Bool(true);
     noticeBadge = settings["NotificationBadge"].Bool(true);
     chargeAnimation = settings["ChargeAnimation"].Bool(true);
+    windowDrop = settings["DockWindowDrop"].Bool(true);
     duoStatus = settings["DuoStatusIcon"].Bool(false);
     duoPhase = -1;
     searchButton = settings["DockSearchButton"].Bool(true);

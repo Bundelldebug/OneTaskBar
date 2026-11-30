@@ -17,6 +17,9 @@ namespace otb {
 // (native-panel-search.png, native-panel-query.png), quick settings (native-panel-quick.png, with a sample track
 // native-panel-quick-media.png) and the Wi-Fi page after its scan (native-panel-wifi.png). It sends no input and connects
 // nothing.
+// --drop-test: the window drop previews (native-panel-drop-*.png) and a window of its own placed on the left half.
+void RunDropTest();
+
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.
 void RunTopProbe(TopBar& top);

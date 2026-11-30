@@ -2,7 +2,7 @@
 // ShellController.MoveDock / MoveDockGroup): the app's icon follows the pointer, its place stays dimmed and the others
 // slide (160 ms) to where they would end up; across the divider it also pins or unpins. Releasing outside the dock or
 // pressing Escape puts everything back. It starts only while the C# app is off, because the order and pins are its
-// files (shell/DataStore). Dropping on the desktop to open a window there (DockWindowDrop) is not ported.
+// files (shell/DataStore). Away from the dock (DockWindowDrop) it opens the app's window there instead.
 #include <windowsx.h>
 
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include "core/Log.h"
 #include "dock/Dock.h"
 #include "gfx/FrameClock.h"
+#include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
 
@@ -18,6 +19,7 @@ namespace otb {
 namespace {
 constexpr int kEscapeHotkey = 0x6174;
 constexpr float kGhost = 42;
+constexpr UINT_PTR kPlaceTimer = 0x6175;
 
 bool SameKey(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
 }  // namespace
@@ -49,6 +51,12 @@ bool Dock::DragStart(int x, int y) {
                     context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             });
     ghost->Show();
+    // The window that had the keyboard before the press shares the screen with a split.
+    dropPartner = GetForegroundWindow();
+    DWORD owner = 0;
+    GetWindowThreadProcessId(dropPartner, &owner);
+    if (owner == GetCurrentProcessId()) dropPartner = nullptr;
+    dropPlan = {};
     RegisterHotKey(apps.Handle(), kEscapeHotkey, MOD_NOREPEAT, VK_ESCAPE);
     DrawApps();
     return true;
@@ -59,7 +67,21 @@ void Dock::DragMove() {
     GetCursorPos(&at);
     int size = ghost->PixelWidth();
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
-    PreviewDrop(DropAt(at));
+    DockDrop drop = DropAt(at);
+    PreviewDrop(drop);
+    if (drop.inside || !windowDrop) {
+        dropPlan = {};
+        if (dropPreview) dropPreview->Hide();
+        return;
+    }
+    dropPlan = WindowDropPlan::At(at, dropPlan.kind);
+    for (const auto& item : items) {
+        if (!SameKey(item.pin.key, dragKey)) continue;
+        if (!dropPreview) dropPreview.reset(new WindowDropPreview());
+        dropPreview->Update(dropPlan, item.pin);
+        // The icon stays above the preview.
+        ghost->Show();
+    }
 }
 
 Dock::DockDrop Dock::DropAt(POINT screen) const {
@@ -172,7 +194,10 @@ void Dock::DragEnd(bool commit) {
     UnregisterHotKey(apps.Handle(), kEscapeHotkey);
     if (GetCapture() == apps.Handle()) ReleaseCapture();
     ghost->Hide();
+    if (dropPreview) dropPreview->Hide();
     FrameClock::Instance().Stop(&slides);
+    if (commit && !drop.inside && windowDrop && dropPlan.Valid()) PlaceApp(key, dropPlan, dropPartner);
+    dropPlan = {};
     std::vector<std::wstring> visible;
     for (const auto& item : items) visible.push_back(item.pin.key);
     const Item* moving = nullptr;
@@ -200,6 +225,57 @@ void Dock::DragEnd(bool commit) {
     } else {
         DrawApps();
     }
+}
+
+void Dock::PlaceApp(const std::wstring& key, const WindowDropPlan& plan, HWND partner) {
+    KillTimer(apps.Handle(), kPlaceTimer);
+    pendingDrop = {key, plan, partner, 0};
+    for (const auto& item : all) {
+        if (!SameKey(item.pin.key, key)) continue;
+        if (item.windows.empty()) LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
+    }
+    PlaceWindow(key);
+}
+
+// Places the pending app's window, or waits another 100 ms for it.
+void Dock::PlaceWindow(const std::wstring& key) {
+    HWND target = nullptr;
+    for (const auto& item : all) {
+        if (!SameKey(item.pin.key, key)) continue;
+        for (HWND window : item.windows)
+            if (IsWindow(window) && (!target || window == pendingDrop.partner)) target = window;
+    }
+    if (!target) {
+        if (++pendingDrop.tries > 65) {
+            KillTimer(apps.Handle(), kPlaceTimer);
+            Log("window-drop", "no window to place");
+            return;
+        }
+        SetTimer(apps.Handle(), kPlaceTimer, 100, nullptr);
+        return;
+    }
+    KillTimer(apps.Handle(), kPlaceTimer);
+    if (!CanArrangeWindow(target)) {
+        SetForegroundWindow(target);
+        Log("window-drop", "window cannot be resized");
+        return;
+    }
+    const WindowDropPlan& plan = pendingDrop.plan;
+    HWND partner = pendingDrop.partner;
+    // A split takes the window that had the keyboard to the other half, when it is a dock app on that monitor.
+    bool other = false;
+    if ((plan.kind == WindowDropPlan::Left || plan.kind == WindowDropPlan::Right) && partner != target && CanArrangeWindow(partner)) {
+        for (const auto& item : all)
+            other = other || std::find(item.windows.begin(), item.windows.end(), partner) != item.windows.end();
+        MONITORINFO info{sizeof(info)};
+        RECT both;
+        other = other && GetMonitorInfoW(MonitorFromWindow(partner, MONITOR_DEFAULTTONEAREST), &info) && IntersectRect(&both, &info.rcWork, &plan.work);
+    }
+    ArrangeWindowTo(target, plan.bounds);
+    if (other) ArrangeWindowTo(partner, plan.OtherHalf());
+    if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
+    SetForegroundWindow(target);
+    Log("window-drop", other ? "placed two" : "placed");
 }
 
 }  // namespace otb

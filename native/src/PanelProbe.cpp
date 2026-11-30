@@ -21,6 +21,8 @@
 #include "launcher/Hud.h"
 #include "shell/AppWindows.h"
 #include "ui/GlassMenu.h"
+#include "dock/WindowDrop.h"
+#include <dwmapi.h>
 
 namespace otb {
 
@@ -147,6 +149,37 @@ void RunTopProbe(TopBar& top) {
         Pump(600);
     }
     Log("panel-probe", "top bar done");
+}
+
+void RunDropTest() {
+    auto pins = LoadDockPins();
+    Pin pin = pins.empty() ? Pin{L"test", L"시험 앱", L"", L"", L""} : pins.front();
+    HWND own = CreateWindowExW(0, L"Static", L"One TaskBar drop test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 300, 200, 700, 500,
+                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    LONG middle = (info.rcWork.top + info.rcWork.bottom) / 2;
+    WindowDropPreview preview;
+    auto popup = WindowDropPlan::At(POINT{(info.rcWork.left + info.rcWork.right) / 2, middle}, WindowDropPlan::None);
+    preview.Update(popup, pin);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-drop-popup.png");
+    auto left = WindowDropPlan::At(POINT{info.rcWork.left + 20, middle}, popup.kind);
+    preview.Update(left, pin);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-drop-left.png");
+    preview.Hide();
+    bool arrangeable = CanArrangeWindow(own);
+    ArrangeWindowTo(own, left.bounds);
+    Pump(900);
+    RECT frame{};
+    DwmGetWindowAttribute(own, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame));
+    auto text = [](const RECT& r) {
+        return std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom);
+    };
+    Log("drop-test", "popup " + text(popup.bounds) + " left " + text(left.bounds) + " placed frame " + text(frame) +
+                         (arrangeable ? "" : " (not arrangeable)"));
+    DestroyWindow(own);
 }
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {

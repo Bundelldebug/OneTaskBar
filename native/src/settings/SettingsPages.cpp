@@ -365,7 +365,6 @@ Section Desktop(const Writer& w) {
                         "MaximizedBehindDock", false));
     rows.push_back(Pref(w, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
                         "DockWindowDrop", true));
-    rows.back().missing = true;
     rows.push_back(Toggle(L"작업표시줄 단색 배경", L"하단 작업표시줄을 블러 없는 회색 단색으로 표시합니다",
                           [w] { return w.prefs().Flag("DockSolidBackground", false) ? 1 : 0; },
                           [w](int value) {

@@ -453,6 +453,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --drop-test: the window drop previews and a window of its own placed on the left half (no input).
+    if (arguments.find(L"--drop-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunDropTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --apps-test: reads the installed apps and applies them to a copy of the data (ONETASKBAR_DATA_FOLDER), with both
     // folder options on and then off again; the counts go to the log.
     if (arguments.find(L"--apps-test") != std::wstring::npos) {
