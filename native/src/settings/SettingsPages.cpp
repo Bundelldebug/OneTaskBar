@@ -526,7 +526,6 @@ Section Display(const Writer& w) {
                         L"패널과 알림 팝업의 가장자리에서 뒤 화면이 휘어 보이게 합니다. 창이 뜨는 순간의 가장자리를 한 번 읽어 그리며, 독과 Now Bar는 제외됩니다. 리퀴드 글래스가 켜져 있어야 하고 기본은 꺼짐입니다",
                         "LiquidRefraction", false));
     rows.back().visible = glass;
-    rows.back().missing = true;
     rows.push_back(Pref(w, L"스퀘어클 앱 아이콘", L"독·시작·앱·검색에 적용합니다. 이미 스퀘어클인 아이콘은 유지합니다", "SquircleIcons", false));
     rows.push_back(Buttons({L"아이콘 편집기"}, [w](int) { w.Act("icon-editor"); }, 15, 4, 15, 12));
     rows.push_back(Pref(w, L"듀오 스타일 상태 아이콘", L"배터리 원 게이지 · Wi-Fi · 음량 네 점을 하나로 표시합니다", "DuoStatusIcon", false));

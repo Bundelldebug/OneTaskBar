@@ -170,6 +170,7 @@ private:
     bool replacePending = false, replacing = false;
     RECT replaceScreen{};
     double fade = -1;
+    Com<IWICBitmap> rimStill;  // LiquidRefraction: the edge read from the screen before the panel appeared
     int legibility = 0;      // readability::Level while the Fluid UI is chosen
     double brightness = -1;  // what it was read from
     RECT panelScreen{};      // the panel in screen pixels

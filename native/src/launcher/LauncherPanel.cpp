@@ -13,6 +13,7 @@
 #include "ui/Readability.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
+#include "ui/Refraction.h"
 
 namespace otb {
 
@@ -140,6 +141,7 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel) {
         }
         surface.SetBackdropHidden(!Blurred());
         if (!TunedPlate(context, shape, radius)) material::GlassPlate(context, shape, radius, true, legibility);
+        refraction::Draw(context, rimStill.Get(), shape);
         Lights(context, shape, radius);
     });
 }
@@ -266,6 +268,7 @@ void LauncherPanel::EndUnfold(bool release) {
 }
 
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
+    rimStill.Reset();
     topNext = old.topSide;
     style::Reload();
     if (style::Fluid() && style::Animations() && old.surface.Visible()) {
@@ -367,6 +370,13 @@ void LauncherPanel::Open() {
     GetCursorPos(&pointer);
     LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
     litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
+    if (!reopening) {
+        // The band behind the edge is read while the panel is not on the screen yet.
+        D2D1_COLOR_F solid{};
+        rimStill.Reset();
+        if (refraction::Enabled() && !PlainTint() && !SolidPlate(solid))
+            rimStill = refraction::Still(panelScreen, radius * surface.Scale(), surface.Scale(), !style::Day(), true);
+    }
     Render();
     if (unfolds && !reopening) BeginUnfold();
     else StepMotion(0);

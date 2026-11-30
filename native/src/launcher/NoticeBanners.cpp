@@ -20,6 +20,7 @@
 #include "ui/Readability.h"
 #include "ui/Style.h"
 #include "ui/Motion.h"
+#include "ui/Refraction.h"
 
 namespace otb {
 
@@ -128,6 +129,7 @@ struct NoticeBanners::Banner {
 
     const NotificationFeed::Item& Entry() const { return entries.front(); }
     float DesiredHeight() const { return compact ? (Entry().body.empty() ? 54.f : 68.f) : (Entry().body.empty() ? 98.f : 126.f); }
+    Com<IWICBitmap> still;  // LiquidRefraction
     float Corner() const { return compact ? 22.f : Radius(); }
     void Move() {
         // The card itself moves: 8 DIP to the right when hidden.
@@ -285,7 +287,13 @@ void NoticeBanners::Paint(Banner* banner) {
     int legibility = readability::At(surface.Handle(), surface.Scale());
     banner->legibility = legibility;
     bool pill = style::Fluid();
+    surface.SetBackdropHidden(bool(banner->still));
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        // LiquidRefraction: the whole card is the still of what was behind it.
+        if (banner->still) {
+            refraction::Draw(context, banner->still.Get(), shape);
+            return;
+        }
         if (!pill) {
             material::GlassPlate(context, shape, banner->compact ? 22.f : kRadius, true, legibility);
             return;
@@ -401,6 +409,16 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     banner->height = float(height);
     if (resized)
         banner->surface.Place(monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(y * s + .5f), int(width * s + .5f), int(height * s + .5f));
+    if (!banner->surface.Visible()) {
+        banner->still.Reset();
+        if (!banner->compact && refraction::Enabled()) {
+            RECT place{monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(y * s + .5f), 0, 0};
+            place.right = place.left + int(width * s + .5f);
+            place.bottom = place.top + int(height * s + .5f);
+            // Light words need the dark tint; the Fluid light mode has dark words.
+            banner->still = refraction::Still(place, std::min(banner->Corner(), height / 2.f) * s, s, !style::Day(), false);
+        }
+    }
     Paint(banner);
     if (!banner->surface.Visible()) {
         banner->progress = 0;
