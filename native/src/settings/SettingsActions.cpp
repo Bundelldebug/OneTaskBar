@@ -1,6 +1,8 @@
 #include "settings/SettingsActions.h"
 #include "system/SoftwareUpdate.h"
 
+#include "shell/AdminSupport.h"
+#include "shell/DesktopMenuEntry.h"
 #include "shell/LogonTask.h"
 
 #include <windows.h>
@@ -76,7 +78,6 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
         if (app.dock && app.replacing) app.dock->SetAutoHide(value != 0);
         return L"";
     }
-    if (name == "admin") return L"네이티브 버전에서는 관리자 권한 창 지원을 아직 켤 수 없습니다";
     if (name == "icon-editor") {
         if (app.iconEditor) app.iconEditor();
         return L"";
@@ -104,7 +105,24 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     return L"";
 }
 
-void CheckForUpdate(SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done) {
+std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool on) {
+    bool administrator = name == "admin";
+    if (!administrator) data::EditPreferences([on](Json& data) { data.Set("DesktopMenuEntry", Json::Of(on)); });
+    SettingsWindow* owner = &window;
+    std::thread([owner, administrator, on] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::wstring message = administrator ? admin::Set(on) : menu_entry::Set(on);
+        CoUninitialize();
+        owner->Post([owner, message] {
+            owner->Reload();
+            owner->Say(message);
+        });
+    }).detach();
+    return administrator ? L"Windows 확인을 기다립니다" : L"";
+}
+
+void CheckForUpdate(
+SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done) {
     SettingsWindow* owner = &window;
     std::thread([owner, betas, done] {
         std::wstring line = update::Check(betas);

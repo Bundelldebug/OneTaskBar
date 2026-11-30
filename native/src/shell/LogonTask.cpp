@@ -95,9 +95,81 @@ Com<IRegisteredTask> Find(ITaskFolder* root) {
     return task;
 }
 
+// A task with no trigger, started only by Start().
+std::wstring Demand(const std::wstring& executable, const std::wstring& arguments, bool highest) {
+    std::wstring user = UserSid();
+    if (user.empty()) return L"";
+    std::wstring folder = executable.substr(0, executable.find_last_of(L'\\'));
+    return L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
+           L"<RegistrationInfo><Source>OneTaskBar.Native.v1|" + user + L"</Source></RegistrationInfo>"
+           L"<Principals><Principal id=\"CurrentUser\"><UserId>" + user + L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>" +
+           (highest ? L"HighestAvailable" : L"LeastPrivilege") +
+           L"</RunLevel></Principal></Principals>"
+           L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+           L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled>"
+           L"<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>"
+           L"<Actions Context=\"CurrentUser\"><Exec><Command>" + Xml(executable) + L"</Command><Arguments>" + Xml(arguments) +
+           L"</Arguments><WorkingDirectory>" + Xml(folder) + L"</WorkingDirectory></Exec></Actions></Task>";
+}
+
+bool Create(const wchar_t* name, const std::wstring& xml) {
+    Com<ITaskFolder> root = Root();
+    if (!root || xml.empty()) return false;
+    VARIANT none{};
+    Bstr label(name), text(xml);
+    Com<IRegisteredTask> task;
+    HRESULT result = root->RegisterTask(label.value, text.value, TASK_CREATE_OR_UPDATE, none, none, TASK_LOGON_INTERACTIVE_TOKEN, none, task.Put());
+    Log("startup", "task create " + std::to_string(result));
+    return SUCCEEDED(result);
+}
+
+constexpr wchar_t kOnce[] = L"OneTaskBar.Native.Once";
+
 }  // namespace
 
-bool Enabled() {
+std::wstring CurrentSid() { return UserSid(); }
+
+bool Exists(const wchar_t* name) {
+    Com<ITaskFolder> root = Root();
+    if (!root) return false;
+    Bstr label(name);
+    Com<IRegisteredTask> task;
+    return SUCCEEDED(root->GetTask(label.value, task.Put()));
+}
+
+bool Start(const wchar_t* name) {
+    Com<ITaskFolder> root = Root();
+    if (!root) return false;
+    Bstr label(name);
+    Com<IRegisteredTask> task;
+    if (FAILED(root->GetTask(label.value, task.Put()))) return false;
+    VARIANT none{};
+    Com<IRunningTask> running;
+    return SUCCEEDED(task->Run(none, running.Put()));
+}
+
+bool Remove(const wchar_t* name) {
+    Com<ITaskFolder> root = Root();
+    if (!root) return false;
+    Bstr label(name);
+    HRESULT result = root->DeleteTask(label.value, 0);
+    return SUCCEEDED(result) || !Exists(name);
+}
+
+bool RegisterElevated(const wchar_t* name, const std::wstring& executable, const std::wstring& arguments) {
+    return Create(name, Demand(executable, arguments, true));
+}
+
+bool RunOnce(const std::wstring& arguments) {
+    wchar_t path[MAX_PATH];
+    if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) return false;
+    return Create(kOnce, Demand(path, arguments, false)) && Start(kOnce);
+}
+
+void RemoveOnce() { Remove(kOnce); }
+
+bool Enabled()
+ {
     Com<ITaskFolder> root = Root();
     if (!root) return false;
     Com<IRegisteredTask> task = Find(root.Get());
@@ -128,6 +200,13 @@ bool Validate(bool replace) {
     Com<ITaskFolder> root = Root();
     std::wstring xml = Definition(replace);
     HRESULT result = root && !xml.empty() ? Register(root.Get(), xml, TASK_VALIDATE_ONLY) : E_FAIL;
+    // The on-demand definitions (the copy outside the package, the administrator helper), checked the same way.
+    for (bool highest : {false, true}) {
+        wchar_t path[MAX_PATH];
+        if (!root || !GetModuleFileNameW(nullptr, path, MAX_PATH)) break;
+        HRESULT demand = Register(root.Get(), Demand(path, L"--admin-helper", highest), TASK_VALIDATE_ONLY);
+        Log("startup", std::string(highest ? "highest" : "least") + " on-demand definition check " + std::to_string(demand));
+    }
     Log("startup", "task definition check " + std::to_string(result) + (Enabled() ? ", task on" : ", task off"));
     return SUCCEEDED(result);
 }

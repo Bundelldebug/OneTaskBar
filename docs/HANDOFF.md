@@ -439,3 +439,13 @@ Owner request: carry on porting the film and make the animation properly finishe
 - Popups through `FluidArrival` (volume bar, menus, previews, tray, Alt+Tab, Buds) grow carved, ring in the groove; .5 s.
 - Checked on screen recordings of the film probe on a data copy (bottom dock, light mode): Start, Start to all apps to search, quick settings to the power page, volume bar. Not checked: real clicks, the dock's start piece coming back after a switch (read in code only), menus and other popups by eye, dark mode, side or top dock.
 - Not ported: the film's blurred photo backgrounds (panels already show the live screen blurred). Notification popups and the Now Bar keep their earlier motion.
+
+## Fluid by the owner's guide, remaining settings, native 10.0.2 A1A1 (Claude Code, 2026-11-30)
+
+Owner request: an eight-point Fluid guide (the ring creates the elements; panels leave the dock as a drop, not wider than it; the groove only where the ring is born, placed where it must be; Now Bar keys come out of the ring and open/fold in the Fluid way; the ring turns into the frame of the current element), the washed-out notification popup, the remaining unported settings, and version 10.0.2 A1A1. Not pushed or published.
+- Points 1-4, 6 and the popup: `9f6008f`. The popup stayed at 22 % opacity because its words faded in after the shortened unfold ended.
+- Points 5 and 7: `7383d22`. The folding bar showed square corners because the window region shrank ahead of the picture.
+- Checked on screen recordings of the film probe on a data copy (bottom dock, light mode). Not checked: real clicks, actually switching the output device, dark mode, side or top dock, menus by eye.
+- Desktop menu entry and administrator window support ported (`shell/DesktopMenuEntry`, `shell/AdminSupport`, `shell/OutsideRun`). Both run only when the owner turns the switch in settings; this reverses the earlier "an agent cannot do this" note, as the owner asked for the features. **Neither was turned on**: no registry write, no UAC prompt, no helper run. Unverified: the whole elevated path (consent, helper start, Alt+Tab over an elevated game, restore/minimise) and the written menu entry. The helper is a copy in `Program Files\OneTaskBar Helper`, so it keeps its old version until the switch is turned off and on. The two new status lines are Korean only.
+- The native version is its own now (`native/CMakeLists.txt`, `res/app.rc`): 10.0.2 A1A1. The C# `AssemblyInfo.cs` and the package manifest are unchanged.
+- Idle CPU/memory regression since the Fluid work is still open; no new measurement.

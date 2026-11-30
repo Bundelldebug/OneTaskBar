@@ -16,6 +16,11 @@ public:
     void Open();
     // Reads settings.json again and redraws (something else changed a setting).
     void Reload();
+    // Shows a line at the bottom of the window.
+    void Say(const std::wstring& text) {
+        status = text;
+        Render();
+    }
     // Runs `work` on the window's thread; safe to call from a worker.
     void Post(std::function<void()> work);
     // A setting was changed and saved (its name in settings.json).

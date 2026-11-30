@@ -1,6 +1,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
+#include "shell/AdminSupport.h"
 #include "dock/DockDisplays.h"
 
 #include <shellapi.h>
@@ -1062,7 +1063,7 @@ void Dock::AppMenu(Item item) {
         ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     } else if (choice == 5) {
         for (HWND window : item.windows)
-            if (IsWindow(window)) PostMessageW(window, WM_CLOSE, 0, 0);
+            if (IsWindow(window)) admin::Close(window);
     }
 }
 
@@ -1121,7 +1122,7 @@ void Dock::ClickItem(Item item) {
                     (front != item.windows.end() ? " (in front)" : ""));
     if (front != item.windows.end()) {
         if (item.windows.size() == 1) {
-            ShowWindowAsync(*front, SW_MINIMIZE);
+            if (!admin::Minimize(*front)) ShowWindowAsync(*front, SW_MINIMIZE);
         } else {
             // Several windows: each click brings the next one forward.
             ++front;

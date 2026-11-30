@@ -1,4 +1,5 @@
 #include "shell/AppWindows.h"
+#include "shell/AdminSupport.h"
 
 #include <appmodel.h>
 #include <dwmapi.h>
@@ -131,6 +132,17 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
 }
 
 void ActivateWindow(HWND window) {
+    // Task Manager runs one instance, and starting it again shows it, minimised or not (C# ElevatedWindows).
+    wchar_t kind[32];
+    if (GetClassNameW(window, kind, 32) && wcscmp(kind, L"TaskManagerWindow") == 0) {
+        wchar_t system[MAX_PATH];
+        if (GetSystemDirectoryW(system, MAX_PATH)) {
+            LaunchApp(L"", std::wstring(system) + L"\Taskmgr.exe");
+            return;
+        }
+    }
+    // An administrator window answers only to the administrator helper, when that support is on.
+    if (admin::Activate(window)) return;
     if (IsIconic(window)) {
         if (restoringWindow && restoringWindow(window)) return;
         ShowWindowAsync(window, SW_RESTORE);

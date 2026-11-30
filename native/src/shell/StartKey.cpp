@@ -1,5 +1,7 @@
 #include "shell/StartKey.h"
 
+#include "shell/AdminSupport.h"
+
 namespace otb {
 
 namespace {
@@ -16,6 +18,8 @@ bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
 
 bool Down(int key);
+// The modifiers the helper reported with its key: this process cannot read them from under an administrator window.
+int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
 
 // Returns true when the key is the switcher's and must not reach Windows.
@@ -61,7 +65,13 @@ bool Switch(DWORD key, bool down) {
     return false;
 }
 
-bool Down(int key) { return GetAsyncKeyState(key) < 0; }
+bool Down(int key) {
+    if (remote < 0) return GetAsyncKeyState(key) < 0;
+    if (key == VK_MENU) return remote & admin::kAlt;
+    if (key == VK_SHIFT) return remote & admin::kShift;
+    if (key == VK_CONTROL) return remote & admin::kControl;
+    return (key == VK_LWIN || key == VK_RWIN) && (remote & admin::kWin);
+}
 
 INPUT Key(WORD key, bool up, bool extended = false) {
     INPUT input{};
@@ -76,6 +86,14 @@ INPUT Key(WORD key, bool up, bool extended = false) {
 void StartKey::SetSwitcher(bool enabled) { switcher = enabled; }
 
 void StartKey::SwitchEnded() { switching = false; }
+
+int StartKey::Remote(DWORD key, int bits) {
+    if (!hook) return 0;
+    remote = bits;
+    bool swallow = Switch(key, bits & admin::kDown);
+    remote = -1;
+    return (swallow ? 1 : 0) | (switching || altUsed ? 2 : 0);
+}
 
 void StartKey::SetStartKeys(bool start, bool search) {
     takeStart = start;

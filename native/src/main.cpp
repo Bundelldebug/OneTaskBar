@@ -28,6 +28,9 @@
 #include "settings/SettingsActions.h"
 #include "system/SoftwareUpdate.h"
 #include "search/SettingsCatalog.h"
+#include "shell/AdminSupport.h"
+#include "shell/DesktopMenuEntry.h"
+#include "shell/OutsideRun.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
 #include "PanelProbe.h"
@@ -267,6 +270,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         arguments.erase(at, arguments.find_first_not_of(L"0123456789", at + 8) == std::wstring::npos
                                 ? std::wstring::npos
                                 : arguments.find_first_not_of(L"0123456789", at + 8) - at);
+    }
+    // The administrator support's processes and the plain copy that writes the desktop's right-click entry. All of them
+    // stay outside the package and do one thing.
+    if (arguments.find(L"--admin-helper") != std::wstring::npos) return admin::RunHelper();
+    if (arguments.find(L"--admin-register") != std::wstring::npos) return admin::RunRegister(arguments);
+    if (arguments.find(L"--admin-elevate") != std::wstring::npos) {
+        admin::RunElevate(arguments);
+        return 0;
+    }
+    if (arguments.find(L"--desktop-menu ") != std::wstring::npos) {
+        bool done = menu_entry::Apply(outside::Word(arguments, L"--desktop-menu") == L"on");
+        outside::Finish(arguments, done ? outside::Result::kDone : outside::Result::kFailed);
+        return done ? 0 : 1;
     }
     // --open-panel widgets: the desktop's right-click entry asks the running app for the widget menu.
     if (arguments.find(L"--open-panel widgets") != std::wstring::npos) {
@@ -1188,7 +1204,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             widgets->OpenGallery(at);
                         }
                     };
-                options->state = [replace](const std::string& name) { return name == "replace" && replace; };
+                options->state = [replace](const std::string& name) {
+                    if (name == "admin") return admin::Registered();
+                    if (name == "desktop-menu") return menu_entry::Present();
+                    return name == "replace" && replace;
+                };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
                 app.fullscreenMedia = [&screenMedia] { screenMedia.Open(nullptr); };
                 app.iconEditor = [&studio, owner, media = nowBar.get()] {
@@ -1203,7 +1223,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     studio->Open(style::Dark());
                 };
                 if (arguments.find(L"--icon-editor") != std::wstring::npos) app.iconEditor();
-                options->action = [app](const std::string& name, int value) { return SettingsAction(app, name, value); };
+                options->action = [app, window = options](const std::string& name, int value) {
+                    if (name == "admin" || name == "desktop-menu") return ChangeOutside(*window, name, value != 0);
+                    return SettingsAction(app, name, value);
+                };
                 options->update = [options](bool betas, std::function<void(const std::wstring&)> done) { CheckForUpdate(*options, betas, std::move(done)); };
                 options->place = [options](const std::wstring& name, std::function<void(const std::wstring&)> done) {
                     FindWeatherPlace(*options, name, std::move(done));

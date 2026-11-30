@@ -1,4 +1,5 @@
 #include "launcher/AppMenu.h"
+#include "shell/AdminSupport.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -63,7 +64,7 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
         return 0;
     case 6:
         for (HWND window : windows)
-            if (IsWindow(window)) PostMessageW(window, WM_CLOSE, 0, 0);
+            if (IsWindow(window)) admin::Close(window);
         return 0;
     default:
         return choice >= 100 ? choice : 0;

@@ -26,6 +26,8 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
 void FindWeatherPlace(SettingsWindow& window, const std::wstring& name, std::function<void(const std::wstring&)> done);
 
 // "업데이트 확인": the GitHub check on a worker, its answer given back on the window's thread.
+// "admin" and "desktop-menu": done outside the package on a worker; returns the line to show meanwhile.
+std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool on);
 void CheckForUpdate(SettingsWindow& window, bool betas, std::function<void(const std::wstring&)> done);
 
 }  // namespace otb

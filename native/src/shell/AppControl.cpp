@@ -1,5 +1,6 @@
 #include "shell/AppControl.h"
 
+#include "shell/AdminSupport.h"
 #include "shell/Takeover.h"
 
 namespace otb {
@@ -17,6 +18,9 @@ AppControl::AppControl(bool replace) : replace(replace) {
     RegisterClassW(&type);
     // A hidden top-level window (not message-only), so broadcasts such as TaskbarCreated reach it.
     window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · Native control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
+    // The administrator helper's keys come down to this window.
+    if (window) ChangeWindowMessageFilterEx(window, admin::kRemoteKey, MSGFLT_ALLOW, nullptr);
+    admin::EnsureRunning();
     if (!replace || !window) return;
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     takeover::StartGuard();
@@ -26,6 +30,8 @@ AppControl::AppControl(bool replace) : replace(replace) {
 }
 
 AppControl::~AppControl() {
+    // The helper leaves with the app, so an update can replace the files.
+    admin::Quit();
     keys.reset();
     if (replace) takeover::Restore();
     if (window) {
@@ -73,6 +79,7 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == kKeepTimer) {
             takeover::Maintain();
+            admin::EnsureRunning();
         } else if (w == kDesktopTimer) {
             KillTimer(window, kDesktopTimer);
             if (desktopChanged) desktopChanged();
@@ -85,6 +92,8 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
             }
         }
         return 0;
+    case admin::kRemoteKey:
+        return StartKey::Remote(DWORD(w), int(l));
     case kWidgetsMessage:
         if (addWidgets) addWidgets();
         return 0;

@@ -1,4 +1,5 @@
 #include "dock/WindowPreview.h"
+#include "shell/AdminSupport.h"
 #include "dock/PopupPlacement.h"
 #include "ui/Style.h"
 
@@ -285,7 +286,7 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             HWND source = tiles[tile].source;
             if (onClose) {
                 // CloseSource: the window is asked to close and the popup rebuilt a moment later.
-                if (IsWindow(source)) PostMessageW(source, WM_CLOSE, 0, 0);
+                if (IsWindow(source)) admin::Close(source);
                 SetTimer(surface.Handle(), kRebuildTimer, 170, nullptr);
             } else {
                 if (IsWindow(source)) ActivateWindow(source);

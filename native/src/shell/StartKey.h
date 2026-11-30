@@ -22,6 +22,9 @@ public:
     // solo-Win remapping), and Win+<key> (S search, A quick settings, N notification centre).
     static void SystemStart();
     static void SystemChord(WORD key);
+    // A key the administrator helper saw while an administrator window had the keyboard (admin::Key bits). Answers bit 0
+    // swallow it, bit 1 the switcher is up.
+    static int Remote(DWORD key, int bits);
     // Alt+Tab is taken only while this is on (the C# switcher, off with the "Windows Alt+Tab" setting).
     static void SetSwitcher(bool enabled);
     // The strip closed on its own (a press, no windows): stop taking its keys.

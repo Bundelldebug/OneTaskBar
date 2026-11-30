@@ -60,7 +60,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Alt+Tab switcher (`WindowSwitcher*.cs`): native strip with DWM thumbnails; keys come from the native keyboard hook (probe picture checked; Alt+Tab itself not pressed)
 - [~] Task view / virtual desktops (`DesktopOverview*.cs`): native overview from the dock button and Win+Tab (probe picture checked with one desktop; switching, adding and closing desktops not tried). Missing: the loading placeholder
 - [~] Tray overflow panel with tray icons (`system/TrayIcons`, `dock/TrayPanel`): opens from the dock and top bar chevrons (probe: 26 icons). Missing: larger program icons, pre-XAML overflow; pressing an icon not tried
-- [ ] Elevated window support (`ElevatedWindows.cs`, `AdminMode.cs`)
+- [~] Elevated window support (`ElevatedWindows.cs`, `AdminMode.cs`; native `shell/AdminSupport`): an elevated helper copy in Program Files, started by its own on-demand task, brings forward / minimises administrator windows and hands Alt+Tab to the app; Task Manager restore and administrator close as C#. The switch asks for Windows consent. Not run: never turned on, so no part of the elevated path is verified (only the task definitions validate)
 
 ## Desktop widgets (`DesktopWidget*.cs`)
 - [~] Clock, calendar, weather, power list, device care, player, search
@@ -68,12 +68,13 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] To-do widget (`todo`, desktop form: list and finish, no input, as C#; picture checked on a data copy, no press tried)
 - [~] Widgets on their own monitors (one display here, so only that was seen; a lone display also shows widgets saved for a missing one, unlike C#)
 - [x] Widget gallery sheet with search, live previews and monitor key (probe picture; adding not pressed)
-- [ ] Selection toolbar, corner-drag resize, quick-toggle widgets; desktop menu entry: the running app answers `--open-panel widgets`, but it cannot register the entry itself (see below)
+- [ ] Selection toolbar, corner-drag resize, quick-toggle widgets
+- [~] Desktop menu entry (`shell/DesktopMenuEntry`): written only when the owner turns the switch, by a copy Task Scheduler starts outside the package; the switch shows the real registry. Not tried: never turned on
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, admin windows. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
-  - Buttons that only explain: admin windows; the lock screen picture of a wallpaper preset is not applied
+  - Every settings row is on its own page; the "미구현 기능" page appears only while a row is marked missing (none now).
+  - The lock screen picture of a wallpaper preset is not applied.
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Languages (`Language`: auto, ko, en, ja, zh) apply at the text drawing and date sites (C# tables plus `LocNative.cpp`; two settings pages seen in English on a data copy, ja/zh checked as text only, other panels not looked at). Welcome window missing
 - [~] Dock position and monitor: all four edges, all/primary/chosen monitor and secondary docks. Per-monitor media hosts share the session; panels follow the pressed dock, and the optional secondary-window filter follows window moves. One display; physical multi-monitor, mixed DPI, hotplug, real appbars and auto-hide not verified.
 - [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)

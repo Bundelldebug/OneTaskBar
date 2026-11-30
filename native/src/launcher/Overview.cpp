@@ -1,4 +1,5 @@
 #include "launcher/Overview.h"
+#include "shell/AdminSupport.h"
 
 #include <objbase.h>
 #include <windowsx.h>
@@ -661,7 +662,7 @@ bool Overview::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             if (card < cards.size() && selected < int(desktops.size())) {
                 auto& windows = desktops[size_t(selected)].windows;
                 if (cards[card].window < windows.size()) {
-                    PostMessageW(windows[cards[card].window].handle, WM_CLOSE, 0, 0);
+                    admin::Close(windows[cards[card].window].handle);
                     windows.erase(windows.begin() + cards[card].window);
                     Arrange();
                     Apply(1);

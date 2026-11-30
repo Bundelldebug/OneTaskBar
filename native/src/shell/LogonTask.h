@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 namespace otb::logon {
 
@@ -12,5 +13,17 @@ bool Set(bool on, bool replace);
 void Update(bool replace);
 // Asks Task Scheduler to check the definition without registering anything.
 bool Validate(bool replace);
+
+// On-demand tasks (no trigger). Task Scheduler starts them outside this app's package, where its registry writes and
+// an elevated child are real ones.
+// Registers a least-privilege task for this executable with `arguments`, runs it once and returns whether it started.
+bool RunOnce(const std::wstring& arguments);
+void RemoveOnce();
+// Registers (from an elevated process) a task of this user that runs `executable arguments` with the highest rights.
+bool RegisterElevated(const wchar_t* name, const std::wstring& executable, const std::wstring& arguments);
+bool Exists(const wchar_t* name);
+bool Start(const wchar_t* name);
+bool Remove(const wchar_t* name);
+std::wstring CurrentSid();
 
 }  // namespace otb::logon

@@ -644,7 +644,9 @@ Section Widgets(const Writer& w) {
     rows.push_back(Heading(L"위젯 배치"));
     rows.push_back(Pref(w, L"바탕화면 위젯 표시", L"시계, 배터리, 미디어와 빠른 설정 기능을 바탕화면에 배치합니다", "DesktopWidgets", false));
     rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
-    rows.back().missing = true;
+    // The switch shows what is in the registry, not what was saved: it is written only when turned here.
+    rows.back().get = [w] { return w.context.host->state && w.context.host->state("desktop-menu") ? 1 : 0; };
+    rows.back().set = [w](int value) { w.Act("desktop-menu", value); };
     rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [w](int button) {
         w.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
     }, 12, 10, 12, 12));
@@ -829,7 +831,6 @@ Section Hardware(const Writer& w) {
                           L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
                           [w] { return w.context.host->state && w.context.host->state("admin") ? 1 : 0; },
                           [w](int value) { w.Act("admin", value); }));
-    rows.back().missing = true;
     Block power{Kind::Power};
     power.title = L"배터리 없는 PC 전력 표시";
     power.detail = L"0: 숨김 · 1~9999 W: 직접 입력한 값 (실시간 측정 아님)";

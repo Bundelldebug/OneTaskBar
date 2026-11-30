@@ -27,8 +27,9 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
   writes the C# data files only while the C# `OneTaskBar.exe` is not running.
 - Do not approve UAC prompts and do not change the notification registration unless asked.
 - The packaged app's registry writes are private to its package. Do not work around that by writing the registry or
-  other persistence from outside the package; tell the owner instead. This blocks `DesktopMenuEntry`; admin window
-  support needs a UAC approval from the owner.
+  other persistence from outside the package yourself; tell the owner instead. The app's own switches for the desktop
+  menu entry and administrator window support do it only when the owner turns them: do not turn them on, run the
+  `--desktop-menu` / `--admin-*` modes or approve the UAC prompt.
 
 ## Build, apply, check
 
