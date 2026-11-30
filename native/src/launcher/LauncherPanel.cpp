@@ -620,8 +620,12 @@ void LauncherPanel::Animate() {
 
 void LauncherPanel::Render() {
     spots.clear();
-    if (!elements.empty()) lastElements = std::move(elements);
+    if (!elements.empty()) {
+        lastElements = std::move(elements);
+        lastStarts = std::move(starts);
+    }
     elements.clear();
+    starts.clear();
     pressOrder = 0;
     surface.Draw([&](ID2D1DeviceContext* context) {
         Content(context);
@@ -822,19 +826,11 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
     corner = std::min(corner, std::min(w, h) / 2);
     float turn = order * .11f;
     double seconds = Arrived();
-    double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
-    if (p >= 1) {
-        run();
-        if (keepRim) fluid_look::Rim(context, rect, corner, 1.1f, turn, .62f);
-        return;
-    }
-    if (seconds < 0 || p <= 0) return;
-
-    // Where it comes from: the nearest element before it, or the ring.
     D2D1_POINT_2F to = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    // Where it drips from: the nearest element before it, or the ring.
     D2D1_RECT_F parent = D2D1::RectF(ringStart.x - 11, ringStart.y - 11, ringStart.x + 11, ringStart.y + 11);
     bool fromRing = true;
-    float nearest = 1e12f;
+    float nearest = 1e12f, parentOrder = 0;
     for (const auto& [other, box] : lastElements) {
         if (other >= order) break;
         float dx = (box.left + box.right) / 2 - to.x, dy = (box.top + box.bottom) / 2 - to.y;
@@ -843,39 +839,72 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
         if (dx * dx + dy * dy < nearest) {
             nearest = dx * dx + dy * dy;
             parent = box;
+            parentOrder = other;
             fromRing = false;
         }
     }
+    double begins = kSplitStart + order * kSplitStep;
+    if (!fromRing) {
+        auto held = lastStarts.find(parentOrder);
+        if (held != lastStarts.end()) begins = std::max(begins, held->second + kChainStep);
+    }
+    begins = std::min(begins, kChainLast);
+    starts[order] = begins;
+    double p = seconds >= 100 ? 1 : std::clamp((seconds - begins) / kSplitSeconds, 0.0, 1.0);
+    if (p >= 1) {
+        run();
+        if (keepRim) fluid_look::Rim(context, rect, corner, 1.1f, turn, .62f);
+        return;
+    }
+    if (seconds < 0 || p <= 0) return;
+
     float pw = parent.right - parent.left, ph = parent.bottom - parent.top;
     D2D1_POINT_2F from = D2D1::Point2F((parent.left + parent.right) / 2, (parent.top + parent.bottom) / 2);
-    float dx = to.x - from.x, dy = to.y - from.y;
-    float reach = std::min(1.f, std::min(std::fabs(dx) > .1f ? pw / 2 / std::fabs(dx) : 1e6f, std::fabs(dy) > .1f ? ph / 2 / std::fabs(dy) : 1e6f));
-    float bead = fromRing ? 11.f : std::min(7.f, std::min({w, h, pw, ph}) * .24f);
-    float drop = fromRing ? bead : bead * float(Smooth(0, .16, p));
-    D2D1_POINT_2F start = fromRing ? from : D2D1::Point2F(from.x + dx * reach, from.y + dy * reach);
-    float k = float(SpringPosition(std::clamp((p - .1) / .54, 0.0, 1.0), .8));
-    auto mix = [k](float a, float b) { return a + (b - a) * k; };
-    D2D1_RECT_F shape = D2D1::RectF(mix(start.x - drop, rect.left), mix(start.y - drop, rect.top), mix(start.x + drop, rect.right), mix(start.y + drop, rect.bottom));
+    // The drop leaves the parent's edge that faces the piece, as near to it as that edge reaches.
+    float bead = fromRing ? 11.f : std::clamp(std::min({w, h, pw, ph}) * .3f, 5.f, 12.f);
+    D2D1_POINT_2F start = from;
+    if (!fromRing) {
+        float inX = std::min(bead + 4, pw / 2), inY = std::min(bead + 4, ph / 2);
+        float gapX = std::max(rect.left - parent.right, parent.left - rect.right), gapY = std::max(rect.top - parent.bottom, parent.top - rect.bottom);
+        if (gapY >= gapX)
+            start = D2D1::Point2F(std::clamp(to.x, parent.left + inX, parent.right - inX), to.y > from.y ? parent.bottom - 2 : parent.top + 2);
+        else
+            start = D2D1::Point2F(to.x > from.x ? parent.right - 2 : parent.left + 2, std::clamp(to.y, parent.top + inY, parent.bottom - inY));
+    }
+    // It swells on the edge, falls away as a drop and only then opens into the piece's own shape.
+    float drop = fromRing ? bead : bead * float(Smooth(0, .22, p));
+    float travel = float(SpringPosition(std::clamp((p - .16) / .46, 0.0, 1.0), .76));
+    float spread = float(SpringPosition(std::clamp((p - .34) / .42, 0.0, 1.0), .72));
+    D2D1_POINT_2F at = D2D1::Point2F(start.x + (to.x - start.x) * travel, start.y + (to.y - start.y) * travel);
+    float across = drop + (w / 2 - drop) * spread, down = drop + (h / 2 - drop) * spread;
+    D2D1_RECT_F shape = D2D1::RectF(at.x - across, at.y - down, at.x + across, at.y + down);
     if (shape.right - shape.left < 2 || shape.bottom - shape.top < 2) return;
-    float r = std::min(mix(drop, corner), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
+    float r = std::min(drop + (corner - drop) * std::clamp(spread, 0.f, 1.f), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
 
-    // The thread still holding it to the parent, thinning as they part.
+    // The neck still holding it to the parent, thinning as they part.
     if (!fromRing) {
         float gapAcross = std::max(shape.left - parent.right, parent.left - shape.right);
         float gapDown = std::max(shape.top - parent.bottom, parent.top - shape.bottom);
-        bool across = gapAcross > gapDown;
-        float gap = across ? gapAcross : gapDown;
-        float side = across ? std::min(ph, shape.bottom - shape.top) : std::min(pw, shape.right - shape.left);
-        float held = (1 - float(Smooth(.26, .5, p))) * (1 - std::clamp(gap / 28.f, 0.f, 1.f));
-        if (gap > -4) fluid_look::Thread(context, parent, shape, across, std::min(side * .62f, 30.f) * held, 1);
+        bool sideways = gapAcross > gapDown;
+        float gap = sideways ? gapAcross : gapDown;
+        float held = (1 - float(Smooth(.36, .66, p))) * (1 - std::clamp(gap / 52.f, 0.f, 1.f));
+        if (gap > -5) fluid_look::Thread(context, parent, shape, sideways, std::min(drop * 1.5f, 18.f) * held, float(Smooth(.04, .16, p)));
     }
-    fluid_look::Ghost(context, shape, r, 1 - float(Smooth(.7, 1, p)));
-    float head = float(Smooth(.52, 1, p));
+    // A solid white drop that clears into an empty glass capsule as it opens.
+    float solid = float(Smooth(0, .1, p)) * (1 - float(Smooth(.3, .64, p)));
+    if (solid > .01f) {
+        Com<ID2D1SolidColorBrush> wet;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .95f : .5f) * solid), wet.Put());
+        if (wet) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), wet.Get());
+    }
+    fluid_look::Ghost(context, shape, r, float(Smooth(.2, .4, p)) * (1 - float(Smooth(.78, 1, p))));
+    // The light then fills it from the left.
+    float head = float(Smooth(.62, 1, p));
     if (head > 0) {
         fluid_look::Reveal(context, rect, head, run);
         fluid_look::Sweep(context, shape, r, head);
     }
-    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, 1 - .38f * float(Smooth(.7, 1, p)));
+    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, float(Smooth(.1, .3, p)) * (1 - .38f * float(Smooth(.78, 1, p))));
 }
 
 void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
@@ -890,9 +919,9 @@ void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RE
         inElement = outer;
     };
     double seconds = Arrived();
-    double p = seconds >= 100 ? 1 : std::clamp((seconds - kSplitStart - order * kSplitStep) / kSplitSeconds, 0.0, 1.0);
+    double p = seconds >= 100 ? 1 : std::clamp((seconds - std::min(kSplitStart + order * kSplitStep, kChainLast)) / kSplitSeconds, 0.0, 1.0);
     if (p >= 1) run();
-    else if (float head = float(Smooth(.52, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, run);
+    else if (float head = float(Smooth(.62, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, run);
 }
 
 float LauncherPanel::Turn(const D2D1_RECT_F& rect) {

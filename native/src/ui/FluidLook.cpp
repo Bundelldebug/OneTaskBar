@@ -121,18 +121,18 @@ void fluid_look::Thread(ID2D1DeviceContext* context, const D2D1_RECT_F& from, co
     float low = across ? from.top : from.left, high = across ? from.bottom : from.right;
     sideFrom = std::clamp(sideTo, std::min(low + t, sideFrom), std::max(high - t, sideFrom));
     float centre = (sideFrom + sideTo) / 2;
-    sink->BeginFigure(point(start - into, sideFrom - t), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(point(middle, centre - t * .15f), point(end + into, sideTo - t)));
-    sink->AddLine(point(end + into, sideTo + t));
-    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(point(middle, centre + t * .15f), point(start - into, sideFrom + t)));
+    // Flared where it meets each piece, narrow at the waist.
+    float flare = t * 1.7f, waist = t * .28f;
+    sink->BeginFigure(point(start - into, sideFrom - flare), D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddBezier(D2D1::BezierSegment(point(start, centre - waist), point(end, centre - waist), point(end + into, sideTo - flare)));
+    sink->AddLine(point(end + into, sideTo + flare));
+    sink->AddBezier(D2D1::BezierSegment(point(end, centre + waist), point(start, centre + waist), point(start - into, sideFrom + flare)));
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     if (FAILED(sink->Close())) return;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .2f * opacity), brush.Put());
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .82f : .4f) * opacity), brush.Put());
     if (!brush) return;
     context->FillGeometry(path.Get(), brush.Get());
-    brush->SetOpacity(.3f * opacity);
-    context->DrawGeometry(path.Get(), brush.Get(), .9f);
 }
 
 void fluid_look::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float thickness, float turn, float opacity) {

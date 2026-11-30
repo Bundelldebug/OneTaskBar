@@ -199,9 +199,12 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
-    static constexpr double kArrivalSeconds = 1.3;
-    static constexpr double kSplitStart = .05, kSplitStep = .026, kSplitSeconds = .4;
+    static constexpr double kArrivalSeconds = 1.6;
+    static constexpr double kSplitStart = .05, kSplitStep = .028, kSplitSeconds = .52;
+    // A piece waits this long after the one it drips from, so the drops come one after another like a chain.
+    static constexpr double kChainStep = .1, kChainLast = 1.0;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
+    std::map<float, double> starts, lastStarts;          // when each of them leaves its parent
     int pressOrder = 0;      // buttons seen in this draw, to keep their turns apart
     bool inElement = false;  // inside an element: its buttons are not elements of their own
     D2D1_POINT_2F ringStart{}, ringAt{};  // where the ring began and where it is (window DIPs)
