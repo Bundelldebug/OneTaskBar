@@ -2,6 +2,8 @@
 
 Checked: 2026-11-30, Asia/Seoul. Maintained by the active agent.
 
+**Current work (2026-11-30): the native C++ port, handed to Codex.** Start at the last section, "Handoff to Codex"; rules for `native/` are in [native/AGENTS.md](../native/AGENTS.md). The C# sections above it are history, not a queue.
+
 **Location (2026-11-22):** this checkout now lives at `C:/Users/Bundell/Desktop/One Taskbar` (moved from `C:/Users/Bundell/Documents/Codex/One TaskBar` at the owner's request). Open Codex / Antigravity / Claude Code on that folder. The 9.0.2 worktree stays at `C:/Users/Bundell/Documents/Codex/OneTaskBar-release-9.0.2` and was relinked with `git worktree repair`. `OneUIBookRuntime` and `OneUIBookAssets` stay in `Documents/Codex` (the app and the `OneUIBook.Charging` task use that path). gh: `C:/Users/Bundell/Documents/Codex/.tools/github-cli/gh.exe`. Older entries below mention the old path; paths under `.qa-data/` are relative to this checkout, and most reports older than 2026-11-22 were deleted to free space (those linked from docs were kept). The latest state is the last section of this file.
 
 ## Completed request
@@ -340,6 +342,37 @@ ight-light, opens ms-settings:nightlight; off by default, added through the togg
 - Native ports (Claude Code, 2026-11-30; commits abb6d01, ef41ac3, 238952f, 535ce8c): update check against GitHub releases (check only, no download or install; `--update-check` gave stable 9.5.14 A1A1 / beta 10.0.1 A1A1 as newest); Galaxy Connect notifications as compact bottom popups; desktop widget gallery; dock at the top or on a chosen monitor (left/right still show at the bottom, no secondary-monitor docks). Checked by probe pictures on data copies, nothing clicked; a second monitor, and the top dock's appbar, auto-hide, previews and tray panel in replace mode, are unverified. In the probe's media shot quick settings still showed Fluid pills before they filled; the later unfolded shot was filled (read as mid-arrival, not recorded).
 - Native applied and idle re-measured (Claude Code, 2026-11-30): installed 62D3AF9A52254D28 (source 535ce8c). A temporary message-loop timing build (removed again) showed no continuous animation at rest: about 2.5 % of one core over 90 s, the main thread's share being dock refreshes on window events (about 5 ms each), the 1 s clock redraw and the Wi-Fi re-read; the screen sampling for dock ink runs on its own threads and was not timed. 60 s right after the restart: CPU 3.65 % of one core, WS 227.6 MB, private 181.2 MB. While the PC was in use (panels opening) it read 15-19 % of one core, WS 368-380 MB, private 315-335 MB. Still open before a release: the gap to the pre-Fluid 0.2-0.5 % and memory that stays high after panel use.
 - Native "미구현 기능" settings page and ports (Claude Code, 2026-11-30; commits 0a84738..bc0bb91, installed 08E2ACD649FFAA48): settings the native app does not act on moved to their own page, and each returns when its feature lands (owner's request). Ported: duo status icon, Windows tray choice, Start without blur, window drop off the dock, fullscreen safe area, classic/squircle island choice, liquid glass refraction (panels and popups), fullscreen media. Checked only by own-window tests, screenshots and data copies; no real press, drag, fullscreen browser or charger. A first refraction build looped forever in the panel probe (fixed; the owner's app was restarted). Left on the page: secondary docks (one monitor here), left/right dock edges with the side capsule, media window flight, fullscreen widgets and quick launch, language, and two that need the owner (desktop menu entry: the packaged app's registry writes are private; admin windows: UAC). Idle CPU and memory not re-measured after these.
+
+## Handoff to Codex (Claude Code, 2026-11-30)
+
+Read [native/AGENTS.md](../native/AGENTS.md) (owner's wishes, safety limits, build/apply/test commands) and [NATIVE_PARITY.md](NATIVE_PARITY.md).
+
+**Active request.** The owner's words: port the C# features into the C++ app, gather settings the C++ app does not act on in a "미구현 기능" tab, move each back to its place once implemented, and keep going without stopping. After the last batch they said "이어서 이식" (continue porting), then asked for this handoff.
+
+**State.**
+- Branch `codex/release-9-5-0`, nothing pushed. Last native source commit `bc0bb91`; docs `31bb42d`; this handoff is the commit after it.
+- Installed on this PC: `%LOCALAPPDATA%\OneTaskBar\App\Native\OneTaskBarNative.exe`, SHA256 starting `08E2ACD649FFAA48`, built from `bc0bb91`, running in replace mode. The C# app is off.
+- Uncommitted and not ours to touch: `AGENTS.md`, `CLAUDE.md` (changed before this work), and an empty untracked `native/.build-tmp.pl`.
+- No source file was changed after "이어서 이식": only C# and native code was read.
+
+**Left on the "미구현 기능" page, in the suggested order.**
+1. Fullscreen media: quick launch keys (`FullscreenActions`, default capture and mute) and collapsed-screen widgets (`FullscreenWidgets`, `FullscreenTiles`).
+2. Left and right dock edges, then the side media capsule (`NowBarSideCapsule`).
+3. Secondary-monitor docks (`SecondaryDockOpenWindowsOnly`, C# `DockDisplays.cs`). This PC has one monitor, so it cannot be checked here.
+4. Media window flight (`MediaWindowAnimation`, `MediaFlightToIsland`; C# `MediaWindowMotion.cs`, `MediaWindowPlane.cs`, `AppWindowMotion.cs`).
+5. `Language` (C# `Loc*.cs`, about 3000 lines of tables; the native strings are literals).
+6. Cannot be done by an agent: `DesktopMenuEntry` (package-private registry) and admin window support (UAC). Explain, do not work around.
+
+**Notes for item 1.**
+- C#: `FullscreenWidgets.cs` (`FullscreenTileStrip`: two rows of 88 cells with 14 gaps, first fit preferring the top row, a lone one-row tile centred, scaled down to 0.6 at least, placed 6 under the clock), `FullscreenMedia.cs` `PlaceCompanions`.
+- Native: `src/desktop/FullscreenMedia.cpp` (folded state), `WidgetTile` in `src/desktop/WidgetTiles.h` draws every family on a D2D context in design units (`Known()` lists them; the weather needs `host`, the player needs `media`), `TileScheme::Tinted(wallpaper.average)` gives the colours.
+- The two keys are quick settings toggle keys: titles and icons from `toggles::Find`. `toggles::Handles` excludes `mute`, `efficiency`, `wifi`, `bluetooth` and `dnd`; `QuickPanel.cpp` (around the `mute` and `capture` branches) shows how those run (`capture` opens `ms-screenclip:`). C# closes the fullscreen surface first for commands.
+- Also in C#, not in the native app: app shortcuts in the lower corners (`FullscreenAppCorners`, `FullscreenAppLeft/Right`), in-place tile editing (`FullscreenTileEditing.cs`), the `media-screen` quick toggle that opens the surface.
+- When rows are implemented, change the range in `SettingsPages.cpp` after `size_t flight` / `size_t opening` that marks the media group missing. The note about editing in place stays missing until editing exists.
+
+**Not verified (from the last batch).** No real press or drag, no real fullscreen browser or video, no charger, no second monitor. The light-mode popup tint for refraction was changed after its last screenshot. Idle CPU and memory have not been re-measured since `535ce8c`; earlier readings were higher than the pre-Fluid builds and memory stays high after panel use, so investigate before any release. One incident: the first refraction build looped forever in the panel probe and kept the installed app from starting until the probe was stopped (fixed).
+
+**Helper scripts.** `native/tools/Apply-Native.ps1`, `Test-Panels.ps1` and `Shot-Settings.ps1` are repository copies of the temporary scripts used for the checks above. The copies were syntax-checked but not run from their new place.
 
 ## Codex continuation (2026-11-30)
 

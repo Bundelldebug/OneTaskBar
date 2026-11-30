@@ -2,7 +2,7 @@
 
 The owner asked (2026-11-27) to recreate One TaskBar on Win32 with DirectX and chose a full C++ rewrite. The C# app
 (`../src`) stays the app in daily use until the native one reaches feature parity; the native app reads the C# app's
-data files and never writes them.
+data files and writes them only while the C# app is not running. Working rules: [AGENTS.md](AGENTS.md).
 
 ## Build
 
