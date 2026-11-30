@@ -78,7 +78,7 @@ struct DetailPanel::Scan {
     bool bluetooth = false;
 };
 
-DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · Native detail", kRadius, Style::Rise) {
+DetailPanel::DetailPanel() : LauncherPanel(L"One TaskBar · detail", kRadius, Style::Rise) {
     password.masked = true;
     password.redraw = [this] {
         if (surface.Visible()) Render();

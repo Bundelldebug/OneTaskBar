@@ -13,8 +13,8 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "One TaskBar Native"
-      VALUE "ProductName", "One TaskBar Native"
+      VALUE "FileDescription", "One TaskBar"
+      VALUE "ProductName", "One TaskBar"
       VALUE "ProductVersion", "@OTB_PRODUCT@"
       VALUE "FileVersion", "@OTB_VERSION@.0"
     END

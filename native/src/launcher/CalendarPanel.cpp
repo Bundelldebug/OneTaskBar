@@ -34,7 +34,7 @@ bool Same(const SYSTEMTIME& a, int year, int month, int day) { return a.wYear ==
 
 }  // namespace
 
-CalendarPanel::CalendarPanel() : LauncherPanel(L"One TaskBar · Native calendar", 30, Style::Rise) {}
+CalendarPanel::CalendarPanel() : LauncherPanel(L"One TaskBar · calendar", 30, Style::Rise) {}
 
 void CalendarPanel::ToggleBeside(HWND window) {
     if (Visible()) {

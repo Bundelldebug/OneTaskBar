@@ -38,6 +38,9 @@ public:
     // Read-only runtime state bits (no titles, app names, notifications or user data).
     std::function<UINT32()> runtimeState;
     static constexpr UINT kRuntimeStateMessage = WM_APP + 95;
+    // maintenance::BeginLinkNotifications' answer (an outside::Result).
+    std::function<void(int result)> notificationsLinked;
+    static constexpr UINT kLinkedMessage = WM_APP + 96;
     // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
     void ShowTray();
 

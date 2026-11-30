@@ -10,6 +10,7 @@
 #include "desktop/FullscreenTiles.h"
 #include "settings/SettingsModel.h"
 #include "system/SoftwareUpdate.h"
+#include "shell/Maintenance.h"
 #include "shell/DataStore.h"
 #include "shell/Takeover.h"
 
@@ -882,7 +883,7 @@ Section About(const Writer& w) {
     std::wstring folder = exe;
     folder = folder.substr(0, folder.find_last_of(L'\\') + 1);
     std::wstring beta = update::Beta() ? L" Beta" : L"";
-    rows.push_back(Info(L"현재 버전", L"One TaskBar " + update::Current() + beta + L" 네이티브"));
+    rows.push_back(Info(L"현재 버전", L"One TaskBar " + update::Current() + beta));
     rows.push_back(Info(L"상세 버전", update::Detail() + beta + L" · 빌드 " + TEXT(__DATE__)));
     rows.push_back(Info(L"개발", L"OneTaskBar contributors · MIT 라이선스"));
     rows.push_back(Info(L"저장소", L"github.com/Bundelldebug/OneTaskBar"));
@@ -909,6 +910,16 @@ Section About(const Writer& w) {
             w.context.refresh();
         });
     }, 12, 2, 12, 12));
+    // Only while an earlier C# installation is still beside this one.
+    static bool classic = false;
+    classic = maintenance::ClassicPresent();
+    Block old = Note(L"이전 C# 버전이 아직 설치되어 있습니다. 삭제해도 설정, 고정한 앱, 위젯 배치는 남습니다.", 15, 6, 15, 4);
+    old.visible = [] { return classic && maintenance::ClassicPresent(); };
+    rows.push_back(old);
+    Block remove = Buttons({L"이전 C# 버전 삭제"}, [w](int) { w.Act("remove-classic"); }, 12, 2, 12, 12);
+    remove.stretch = true;
+    remove.visible = old.visible;
+    rows.push_back(remove);
     return {L"소프트웨어 정보", "settings", std::move(rows)};
 }
 
@@ -916,7 +927,7 @@ Section About(const Writer& w) {
 // under them.
 Section Gather(std::vector<Section>& sections) {
     std::vector<Block> gathered;
-    gathered.push_back(Note(L"네이티브 버전에서 아직 동작하지 않는 설정입니다. 바꾼 값은 저장되며, 기능이 구현되면 원래 위치로 돌아갑니다.", 17, 12, 17, 6));
+    gathered.push_back(Note(L"이 버전에서 아직 동작하지 않는 설정입니다. 바꾼 값은 저장되며, 기능이 구현되면 원래 위치로 돌아갑니다.", 17, 12, 17, 6));
     for (auto& section : sections) {
         std::vector<Block> kept, moved;
         for (auto& block : section.blocks) (block.missing ? moved : kept).push_back(std::move(block));

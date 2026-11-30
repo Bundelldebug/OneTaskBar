@@ -66,7 +66,7 @@ D2D1_COLOR_F FlatInactive() {
 
 }  // namespace
 
-QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · Native quick settings", kRadius, Style::Appear) {
+QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · quick settings", kRadius, Style::Appear) {
     search.redraw = search.changed = [this] {
         pickScroll = 0;
         if (surface.Visible()) Render();

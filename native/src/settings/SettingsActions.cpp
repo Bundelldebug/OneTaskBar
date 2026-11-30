@@ -4,6 +4,11 @@
 #include "shell/AdminSupport.h"
 #include "shell/DesktopMenuEntry.h"
 #include "shell/LogonTask.h"
+#include "shell/AppControl.h"
+#include "shell/Maintenance.h"
+#include "shell/OutsideRun.h"
+#include "shell/PackageIdentity.h"
+#include "ui/Loc.h"
 
 #include <windows.h>
 
@@ -25,25 +30,6 @@
 namespace otb {
 
 namespace {
-
-// Starts this program again to take over from this one, with or without the taskbar; the automatic start follows.
-std::wstring Restart(bool replace) {
-    wchar_t path[MAX_PATH];
-    if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) return L"다시 시작하지 못했습니다";
-    std::wstring quoted = L"\"" + std::wstring(path) + L"\"";
-    logon::Update(replace);
-    std::wstring line = quoted + (replace ? L" --replace" : L"") + L" --settings --after " + std::to_wstring(GetCurrentProcessId());
-    STARTUPINFOW startup{sizeof(startup)};
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(path, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
-        Log("settings", "restart failed " + std::to_string(GetLastError()));
-        return L"다시 시작하지 못했습니다";
-    }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    PostQuitMessage(0);
-    return L"";
-}
 
 std::wstring ApplyWallpaper(SettingsWindow* window) {
     Json settings;
@@ -69,11 +55,65 @@ std::wstring Preview(const char* fileKey) {
     return sound::Play(file) ? L"" : L"선택한 소리 파일을 재생하지 못했습니다. WAV 또는 MP3 파일을 선택해 주세요.";
 }
 
+// C# One TaskBar left beside this one: asked first, then removed by a plain copy while this app keeps running.
+std::wstring RemoveClassic(SettingsWindow* window) {
+    if (!window) return L"";
+    const std::wstring& question = loc::T(L"이전 C# 버전을 삭제할까요? 설정, 고정한 앱, 위젯 배치는 그대로 남습니다.");
+    if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return L"";
+    std::thread([window] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        outside::Result result = outside::Run(L"--remove-classic", 180);
+        CoUninitialize();
+        window->Post([window, result] {
+            window->Reload();
+            window->Say(loc::T(result == outside::Result::kDone        ? L"이전 C# 버전을 삭제했습니다"
+                          : result == outside::Result::kCancelled ? L"삭제를 취소했습니다"
+                                                                  : L"이전 C# 버전을 삭제하지 못했습니다. C# 버전을 종료한 뒤 다시 시도해 주세요"));
+        });
+    }).detach();
+    return L"이전 C# 버전을 삭제하는 중입니다";
+}
+
 }  // namespace
+
+std::wstring RestartApp(bool replace, const wchar_t* extra) {
+    wchar_t path[MAX_PATH];
+    if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) return L"다시 시작하지 못했습니다";
+    std::wstring quoted = L"\"" + std::wstring(path) + L"\"";
+    logon::Update(replace);
+    std::wstring line = quoted + (replace ? L" --replace" : L"") + extra + L" --after " + std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(path, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+        Log("settings", "restart failed " + std::to_string(GetLastError()));
+        return L"다시 시작하지 못했습니다";
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    PostQuitMessage(0);
+    return L"";
+}
+
+std::wstring LinkNotifications(NoticePanel* notices) {
+    // With the identity only Windows' consent is left: ask for it, and show its settings page.
+    if (identity::Current()) {
+        if (notices) notices->RequestAccess();
+        shell::Open(L"ms-settings:privacy-notifications");
+        return L"";
+    }
+    HWND control = FindWindowW(AppControl::kClass, nullptr);
+    if (!maintenance::CanLinkNotifications() || !control) {
+        const wchar_t* line = L"설치 프로그램으로 설치한 One TaskBar에서만 Windows 알림을 연결할 수 있습니다";
+        if (!notices) MessageBoxW(nullptr, loc::T(line).c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+        return line;
+    }
+    maintenance::BeginLinkNotifications(control, AppControl::kLinkedMessage);
+    return L"Windows 확인을 기다립니다";
+}
 
 std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value) {
     DesktopWidgets* widgets = app.widgets ? app.widgets() : nullptr;
-    if (name == "replace") return (value != 0) == app.replacing ? L"" : Restart(value != 0);
+    if (name == "replace") return (value != 0) == app.replacing ? L"" : RestartApp(value != 0, L" --settings");
     if (name == "autohide") {
         takeover::SetAutoHide(value != 0);
         if (app.dock && app.replacing) app.dock->SetAutoHide(value != 0);
@@ -84,11 +124,8 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
         return L"";
     }
     if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
-    if (name == "notification-access") {
-        if (app.notices) app.notices->RequestAccess();
-        shell::Open(L"ms-settings:privacy-notifications");
-        return L"";
-    }
+    if (name == "notification-access") return LinkNotifications(app.notices);
+    if (name == "remove-classic") return RemoveClassic(app.window);
     if (name == "sound-notification") return Preview("NotificationSoundFile");
     if (name == "sound-charge") return Preview("ChargeSoundFile");
     if (name == "widgets-add") {

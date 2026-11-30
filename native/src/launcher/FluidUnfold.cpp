@@ -33,7 +33,7 @@ float Glide(double start, double end, double at) {
 
 }  // namespace
 
-FluidUnfold::FluidUnfold() : surface(L"One TaskBar · Native unfold", true, true) {}
+FluidUnfold::FluidUnfold() : surface(L"One TaskBar · unfold", true, true) {}
 
 Com<ID2D1Geometry> FluidUnfold::Cut() const {
     Com<ID2D1Geometry> cut;

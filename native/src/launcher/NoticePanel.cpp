@@ -58,7 +58,7 @@ std::wstring AppKey(const NotificationFeed::Item& item) {
 
 }  // namespace
 
-NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · Native notifications", kRadius, Style::Rise) {}
+NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · notifications", kRadius, Style::Rise) {}
 
 NoticePanel::~NoticePanel() { FrameClock::Instance().Stop(&reshaping); }
 
@@ -417,7 +417,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     float bottom = height - kBottom;
     D2D1_RECT_F quick{};
     RevealRow(context, 1, [&] {
-    if (!allowed && notices.access != NotificationFeed::Access::Unavailable) {
+    if (!allowed) {
         D2D1_RECT_F access = D2D1::RectF(left, bottom - 40, right, bottom);
         Press(context, kAccess, access, [&] {
             material::Card(context, access, 20);
@@ -471,7 +471,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     if (groups.empty()) {
         // The empty state: "알림이 없습니다." or "Windows 알림 연결" (15 semibold) with why (12), 32 under the row.
         std::wstring message = allowed ? L"알림이 없습니다." : L"Windows 알림 연결";
-        std::wstring why = notices.access == NotificationFeed::Access::Unavailable ? L"이 실행 파일에는 One TaskBar 알림 연결이 없습니다."
+        std::wstring why = notices.access == NotificationFeed::Access::Unavailable ? L"Windows 알림이 아직 연결되지 않았습니다. 아래 버튼으로 연결하세요."
                            : notices.access == NotificationFeed::Access::Denied ? L"Windows 설정에서 알림 접근이 꺼져 있습니다."
                            : allowed                                            ? L""
                                                                                 : L"알림을 읽으려면 Windows의 허용이 필요합니다.";
@@ -605,7 +605,13 @@ void NoticePanel::Pressed(int id) {
         if (feed && !notices.items.empty()) feed->Clear();
         break;
     case kAccess:
-        if (feed) feed->RequestAccess();
+        // Without the identity there is no listener to ask: register it. A refused consent only changes in Windows.
+        if (notices.access == NotificationFeed::Access::Unavailable) {
+            if (link) link();
+        } else if (feed) {
+            feed->RequestAccess();
+            if (notices.access == NotificationFeed::Access::Denied) shell::Open(L"ms-settings:privacy-notifications");
+        }
         break;
     case kQuick:
         if (openQuick) openQuick();

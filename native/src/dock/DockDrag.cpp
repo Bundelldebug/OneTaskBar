@@ -39,7 +39,7 @@ bool Dock::DragStart(int x, int y) {
     HideTip();
     slides.clear();
     preview = DockDrop{};
-    if (!ghost) ghost.reset(new Surface(L"One TaskBar · Native drag", true));
+    if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
     float s = ghost->Scale();
     int size = int(kGhost * s + .5f);
     POINT at;

@@ -17,7 +17,7 @@ AppControl::AppControl(bool replace) : replace(replace) {
     type.lpszClassName = kClass;
     RegisterClassW(&type);
     // A hidden top-level window (not message-only), so broadcasts such as TaskbarCreated reach it.
-    window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · Native control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
+    window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
     // The administrator helper's keys come down to this window.
     if (window) ChangeWindowMessageFilterEx(window, admin::kRemoteKey, MSGFLT_ALLOW, nullptr);
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
@@ -99,6 +99,9 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         return StartKey::Remote(DWORD(w), int(l));
     case kWidgetsMessage:
         if (addWidgets) addWidgets();
+        return 0;
+    case kLinkedMessage:
+        if (notificationsLinked) notificationsLinked(int(w));
         return 0;
     case kRuntimeStateMessage:
         return runtimeState ? runtimeState() : 0;

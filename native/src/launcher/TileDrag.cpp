@@ -154,7 +154,7 @@ void TileDrag::Start(float x, float y) {
     size = D2D1::SizeF(rect.right - rect.left, rect.bottom - rect.top);
     host.resetPresses();
     if (GetCapture() != owner) SetCapture(owner);
-    if (!ghost) ghost.reset(new Surface(L"One TaskBar · Native drag", true));
+    if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
     float scale = ghost->Scale();
     int width = int(std::ceil(size.width * scale)), height = int(std::ceil(size.height * scale));
     POINT at;

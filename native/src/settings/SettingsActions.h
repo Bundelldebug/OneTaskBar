@@ -20,6 +20,10 @@ struct SettingsApp {
     std::function<void()> fullscreenMedia;
 };
 
+// Starts this program again to take over from this one, with or without the taskbar. Returns a line only on failure.
+std::wstring RestartApp(bool replace, const wchar_t* extra);
+// "Windows 알림 연결": asks for access when the app has its identity, otherwise registers it (elevated) and restarts.
+std::wstring LinkNotifications(NoticePanel* notices);
 // The line the settings window shows afterwards; empty for none.
 std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value);
 // "날씨 위치" 적용: looks the place up on a worker and saves it, as C# WeatherService.SetPlace.

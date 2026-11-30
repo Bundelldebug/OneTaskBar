@@ -79,7 +79,7 @@ void DrawCover(ID2D1DeviceContext* context, ID2D1Bitmap* bitmap, const D2D1_RECT
 }
 }  // namespace
 
-Island::Island() : surface(L"One TaskBar · Native island", false, true) {
+Island::Island() : surface(L"One TaskBar · island", false, true) {
     spring.omega = 34;
     spring.damping = .86;
     spring.Reset(1);

@@ -145,7 +145,7 @@ std::wstring update::FeedbackAddress(int uiVersion) {
     system.dwOSVersionInfoSize = sizeof(system);
     auto version = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
     if (version) version(&system);
-    std::wstring body = L"## 무엇이 문제인가요?\n\n\n## 어떻게 하면 다시 나타나나요?\n\n\n## 기대한 동작\n\n\n---\n- One TaskBar 네이티브: " + Detail() +
+    std::wstring body = L"## 무엇이 문제인가요?\n\n\n## 어떻게 하면 다시 나타나나요?\n\n\n## 기대한 동작\n\n\n---\n- One TaskBar: " + Detail() +
                         (Beta() ? L" Beta" : L"") + L"\n- Windows: " + std::to_wstring(system.dwMajorVersion) + L"." + std::to_wstring(system.dwMinorVersion) + L"." +
                         std::to_wstring(system.dwBuildNumber) + L"\n- UI 버전: " + std::to_wstring(uiVersion) +
                         L"\n\n(스크린샷이나 영상에 개인 정보가 보이면 가려 주세요.)";

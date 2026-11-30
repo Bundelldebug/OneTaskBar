@@ -29,7 +29,7 @@ constexpr float kCellHeight = 112;
 constexpr int kColumns = 6;
 }  // namespace
 
-AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · Native apps", 32) {
+AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · apps", 32) {
     searchField.redraw = [this] {
         if (surface.Visible()) Render();
     };

@@ -36,6 +36,8 @@ public:
     std::function<void(const NotificationFeed::State&)> snapshot;
     // The notification the probe sample shows first.
     NotificationFeed::Item SampleItem() const { return notices.items.empty() ? NotificationFeed::Item() : notices.items.front(); }
+    // "Windows 알림 연결" while this app has no identity yet (registers it; see settings/SettingsActions).
+    std::function<void()> link;
     // The settings page: "Windows 알림 연결 · 권한 관리".
     void RequestAccess() {
         if (feed) feed->RequestAccess();

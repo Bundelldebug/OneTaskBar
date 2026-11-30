@@ -43,7 +43,7 @@ struct FileResult {
 
 }  // namespace
 
-SearchPanel::SearchPanel() : LauncherPanel(L"One TaskBar · Native search", 32), field(120) {
+SearchPanel::SearchPanel() : LauncherPanel(L"One TaskBar · search", 32), field(120) {
     field.changed = [this] {
         Rebuild();
         Render();

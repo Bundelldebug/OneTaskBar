@@ -33,6 +33,7 @@
 #include "search/SettingsCatalog.h"
 #include "shell/AdminSupport.h"
 #include "shell/DesktopMenuEntry.h"
+#include "shell/Maintenance.h"
 #include "shell/OutsideRun.h"
 #include "shell/AppControl.h"
 #include "shell/Takeover.h"
@@ -78,7 +79,7 @@ using namespace otb;
 namespace {
 
 const wchar_t* kInstance = L"Local\\OneTaskBar.Native";
-const wchar_t* kIslandTitle = L"One TaskBar · Native island";
+const wchar_t* kIslandTitle = L"One TaskBar · island";
 
 double ProcessCpuMs() {
     FILETIME created, exited, kernel, user;
@@ -165,7 +166,7 @@ void RunProbe(Island& island) {
         GetMonitorInfoW(monitor, &info);
         int cx = (info.rcWork.left + info.rcWork.right) / 2, cy = (info.rcWork.top + info.rcWork.bottom) / 2;
         COLORREF before = ScreenPixel(cx, cy);
-        Surface glass(L"One TaskBar · Native glass probe", true, true);
+        Surface glass(L"One TaskBar · glass probe", true, true);
         float scale = glass.Scale();
         int width = int(240 * scale), height = int(140 * scale);
         glass.Place(cx - width / 2, cy - height / 2, width, height);
@@ -286,6 +287,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         bool done = menu_entry::Apply(outside::Word(arguments, L"--desktop-menu") == L"on");
         outside::Finish(arguments, done ? outside::Result::kDone : outside::Result::kFailed);
         return done ? 0 : 1;
+    }
+    // Maintenance, outside the package for the same reason (shell/Maintenance).
+    if (arguments.find(L"--link-notifications") != std::wstring::npos) {
+        outside::Result result = maintenance::RunLinkNotifications();
+        outside::Finish(arguments, result);
+        return result == outside::Result::kDone ? 0 : 1;
+    }
+    if (arguments.find(L"--remove-classic") != std::wstring::npos) {
+        outside::Result result = maintenance::RunRemoveClassic();
+        outside::Finish(arguments, result);
+        return result == outside::Result::kDone ? 0 : 1;
     }
     // --open-panel widgets: the desktop's right-click entry asks the running app for the widget menu.
     if (arguments.find(L"--open-panel widgets") != std::wstring::npos) {
@@ -704,7 +716,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
             MONITORINFO info{sizeof(info)};
             GetMonitorInfoW(monitor, &info);
-            Surface glass(L"One TaskBar · Native glass demo", true, true);
+            Surface glass(L"One TaskBar · glass demo", true, true);
             float scale = glass.Scale();
             int width = int(380 * scale), height = int(240 * scale);
             glass.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height);
@@ -905,7 +917,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 CalendarPanel* days = calendar.get();
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
+                notice->link = [] { LinkNotifications(nullptr); };
                 notice->Start();
+                // Restarted after the notification connection: ask for Windows' consent right away.
+                if (identity::Current() && arguments.find(L"--notify-access") != std::wstring::npos) notice->RequestAccess();
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
@@ -1227,6 +1242,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 if (control) control->openSettings = showSettings;
                 if (control)
+                    control->notificationsLinked = [replace, options](int result) {
+                        auto done = outside::Result(result);
+                        if (done == outside::Result::kDone) {
+                            std::wstring failed = RestartApp(replace, L" --notify-access");
+                            if (!failed.empty()) options->Say(loc::T(failed));
+                            return;
+                        }
+                        const std::wstring& line = loc::T(done == outside::Result::kCancelled ? L"Windows 알림 연결을 취소했습니다" : L"Windows 알림을 연결하지 못했습니다");
+                        if (IsWindowVisible(options->Handle())) options->Say(line);
+                        else MessageBoxW(nullptr, line.c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+                    };
+                if (control)
                     control->addWidgets = [&widgets] {
                         if (widgets) {
                             POINT at;
@@ -1396,6 +1423,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 control->desktopChanged = nullptr;
                 control->trayShown = nullptr;
                 control->openSettings = nullptr;
+                control->notificationsLinked = nullptr;
             openAppSettings = nullptr;
             }
             switcher.reset();

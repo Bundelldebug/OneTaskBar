@@ -108,7 +108,7 @@ void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
         return;
     }
     bool cancel = plan.kind == WindowDropPlan::Cancel;
-    if (!hint) hint.reset(new Surface(L"One TaskBar · Native drag cancel", true, true));
+    if (!hint) hint.reset(new Surface(L"One TaskBar · drag cancel", true, true));
     float s = plan.scale;
     int hintWidth = int(140 * s + .5f), hintHeight = int(34 * s + .5f);
     int hintX = plan.work.left + (plan.work.right - plan.work.left - hintWidth) / 2, hintY = plan.work.bottom - int(46 * s);
@@ -133,7 +133,7 @@ void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
     int gap = int(8 * s + .5f);
     RECT next{plan.bounds.left + gap, plan.bounds.top + gap, plan.bounds.right - gap, plan.bounds.bottom - gap};
     if (areaVisible && shown == plan.kind && EqualRect(&next, &shownBounds)) return;
-    if (!area) area.reset(new Surface(L"One TaskBar · Native window preview", true, true));
+    if (!area) area.reset(new Surface(L"One TaskBar · window preview", true, true));
     area->Place(next.left, next.top, next.right - next.left, next.bottom - next.top);
     float a = area->Scale();
     D2D1_RECT_F box = D2D1::RectF(0, 0, (next.right - next.left) / a, (next.bottom - next.top) / a);

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A1',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A2',
     [switch]$Beta,
     [Parameter(Mandatory)][string]$Output
 )
@@ -28,6 +28,7 @@ $sources = [ordered]@{
     'Uninstall.ps1'           = Join-Path $PSScriptRoot 'Uninstall.ps1'
     'Uninstall.cmd'           = Join-Path $PSScriptRoot 'Uninstall.cmd'
     'Register-Identity.ps1'   = Join-Path $PSScriptRoot 'Register-Identity.ps1'
+    'Remove-Classic.ps1'      = Join-Path $PSScriptRoot 'Remove-Classic.ps1'
     'IdentityPackage.ps1'     = Join-Path $native 'tools\IdentityPackage.ps1'
     'Package.appxmanifest'    = Join-Path $root 'Package.appxmanifest'
     'README.md'               = Join-Path $PSScriptRoot 'README.md'

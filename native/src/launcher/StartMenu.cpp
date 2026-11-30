@@ -69,7 +69,7 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
     }
 }
 
-StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRadius) {
+StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · start menu", kRadius) {
     searchField.redraw = [this] {
         if (surface.Visible()) Render();
     };

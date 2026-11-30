@@ -27,14 +27,14 @@ internal sealed class Setup : Form
             foreach(var entry in zip.Entries){if(entry.FullName.EndsWith("/"))continue;string file=Path.GetFullPath(Path.Combine(root,entry.FullName.Replace('/',Path.DirectorySeparatorChar)));if(!file.StartsWith(root,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Invalid payload path");Directory.CreateDirectory(Path.GetDirectoryName(file));using(var source=entry.Open())using(var target=File.Create(file))source.CopyTo(target);}
         }
 #if NATIVE_APP
-        string[] required={"OneTaskBarNative.exe","Install.ps1","Uninstall.ps1","payload.json","LICENSE"};
+        string[] required={"OneTaskBarNative.exe","Install.ps1","Uninstall.ps1","Remove-Classic.ps1","payload.json","LICENSE"};
 #else
         string[] required={"OneTaskBar.exe","OneTaskBar.Guard.exe","Install.ps1","Uninstall.ps1","LICENSE"};
 #endif
         foreach(string file in required)if(!File.Exists(Path.Combine(root,file)))throw new InvalidDataException("Incomplete installation payload");
         return root;
     }
-    static int Install(bool noStartup,bool noShortcut,bool noLaunch,string staging,bool connectNotifications=false,bool keepStartupChoice=false)
+    static int Install(bool noStartup,bool noShortcut,bool noLaunch,string staging,bool connectNotifications=false,bool keepStartupChoice=false,bool removeClassic=false)
     {
         string temporary=Path.Combine(Path.GetTempPath(),"OneTaskBar-setup-"+Guid.NewGuid().ToString("N"));
         try{
@@ -48,6 +48,8 @@ internal sealed class Setup : Form
 #if NATIVE_APP
             if(keepStartupChoice)
                 arguments+=" -KeepStartupChoice";
+            if(removeClassic)
+                arguments+=" -RemoveClassic";
 #endif
             var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell\\v1.0\\powershell.exe"),arguments){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
             // Child output is small; drain both pipes concurrently to avoid a full-buffer deadlock.
@@ -110,35 +112,41 @@ internal sealed class Setup : Form
         bool auto=true;try{using(var key=Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")){string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OneTaskBar","Data","installation.json");if(File.Exists(data))auto=key!=null&&key.GetValue("OneTaskBar")!=null;}}catch{}
 #if NATIVE_APP
         auto=NativeStartup();
-        Text="One TaskBar Native 설치";
+
 #endif
         startup.Text="Windows 로그인 시 자동 실행";startup.Checked=auto;startup.SetBounds(30,207,480,26);Controls.Add(startup);
         shortcut.Text="바탕 화면에 바로가기 만들기";shortcut.Checked=true;shortcut.SetBounds(30,239,480,26);Controls.Add(shortcut);
         launch.Text="설치 후 One TaskBar 실행";launch.Checked=true;launch.SetBounds(30,271,480,26);Controls.Add(launch);
         status.Text="설정을 유지하며 업데이트합니다.";status.SetBounds(30,311,500,44);Controls.Add(status);
 #if NATIVE_APP
-        ClientSize=new Size(560,490);
+        ClientSize=new Size(560,520);
         var notifications=new CheckBox {Text="Windows 알림 연결 (선택 · 관리자 권한 필요)",Checked=false};
         notifications.SetBounds(30,303,500,26);
         Controls.Add(notifications);
-        status.SetBounds(30,345,500,55);
-        status.Text="C++ 버전으로 설치하며 기존 설정을 유지합니다.\n서명되지 않은 빌드로 Windows에서 실행을 차단할 수 있습니다.";
+        // Offered only to someone updating from the C# version.
+        var classic=new CheckBox {Text="이전 C# 버전 삭제 (설정은 유지)",Checked=false};
+        classic.SetBounds(30,335,500,26);
+        classic.Visible=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OneTaskBar","App","OneTaskBar.exe"));
+        Controls.Add(classic);
+        status.SetBounds(30,375,500,55);
+        status.Text="기존 설정을 유지하며 설치합니다.\n서명되지 않은 빌드로 Windows에서 실행을 차단할 수 있습니다.";
 #endif
         progress.SetBounds(30,362,330,8);progress.Visible=false;Controls.Add(progress);
         install.Text="설치";install.SetBounds(390,357,140,44);install.FlatStyle=FlatStyle.Flat;install.FlatAppearance.BorderSize=0;install.BackColor=Color.FromArgb(44,105,218);install.ForeColor=Color.White;install.Cursor=Cursors.Hand;Controls.Add(install);AcceptButton=install;
 #if NATIVE_APP
-        progress.Top=425;
-        install.Top=417;
+        progress.Top=455;
+        install.Top=447;
 #endif
         install.Click+=async(s,e)=>{if(complete){Close();return;}busy=true;install.Enabled=startup.Enabled=shortcut.Enabled=launch.Enabled=false;status.Text="설치 중…";progress.Style=ProgressBarStyle.Marquee;progress.Visible=true;bool noStartup=!startup.Checked,noShortcut=!shortcut.Checked,noLaunch=!launch.Checked;
-            bool connect=false;
+            bool connect=false,removeOld=false;
 #if NATIVE_APP
             connect=notifications.Checked;
-            notifications.Enabled=false;
+            removeOld=classic.Visible&&classic.Checked;
+            notifications.Enabled=classic.Enabled=false;
 #endif
-            try{await Task.Run(()=>Install(noStartup,noShortcut,noLaunch,null,connect));complete=true;status.Text="설치가 완료되었습니다. Windows 설정의 앱 목록에서 제거할 수 있습니다.";install.Text="완료";}catch(Exception error){status.Text="설치를 완료하지 못했습니다. 다시 시도해 주세요.";MessageBox.Show(this,error.Message,"One TaskBar",MessageBoxButtons.OK,MessageBoxIcon.Error);startup.Enabled=shortcut.Enabled=launch.Enabled=true;
+            try{await Task.Run(()=>Install(noStartup,noShortcut,noLaunch,null,connect,false,removeOld));complete=true;status.Text="설치가 완료되었습니다. Windows 설정의 앱 목록에서 제거할 수 있습니다.";install.Text="완료";}catch(Exception error){status.Text="설치를 완료하지 못했습니다. 다시 시도해 주세요.";MessageBox.Show(this,error.Message,"One TaskBar",MessageBoxButtons.OK,MessageBoxIcon.Error);startup.Enabled=shortcut.Enabled=launch.Enabled=true;
 #if NATIVE_APP
-                notifications.Enabled=true;
+                notifications.Enabled=classic.Enabled=true;
 #endif
             }finally{busy=false;install.Enabled=true;progress.Visible=false;}};
         FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};

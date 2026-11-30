@@ -140,9 +140,9 @@ float Dock::SlideOf(const std::wstring& key) const {
 
 Dock::Dock(bool replace, HMONITOR monitor)
     : fixedMonitor(monitor), replace(replace),
-      start(L"One TaskBar · Native start", false, true),
-      apps(L"One TaskBar · Native apps", false, true),
-      status(L"One TaskBar · Native status", false, true) {
+      start(L"One TaskBar · start", false, true),
+      apps(L"One TaskBar · apps", false, true),
+      status(L"One TaskBar · status", false, true) {
     for (Surface* piece : {&start, &apps, &status}) piece->SetDockGlass();
     pins = LoadDockPins();
     apps.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return AppsMessage(m, w, l, r); });

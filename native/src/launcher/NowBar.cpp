@@ -41,7 +41,7 @@ double Smooth(double t) {
 
 NowBar::NowBar(std::function<float()> start, std::function<float()> top, NowBar* shared)
     : sourceBar(shared), dockStart(std::move(start)), dockTop(std::move(top)) {
-    surface.reset(new Surface(L"One TaskBar · Native media player", false, true));
+    surface.reset(new Surface(L"One TaskBar · media player", false, true));
     surface->OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     HWND window = surface->Handle();
     session = shared ? shared->session : std::make_shared<MediaSession>(window);

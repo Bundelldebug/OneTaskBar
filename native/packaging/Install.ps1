@@ -4,6 +4,8 @@ param(
     [switch]$NoLaunch, [switch]$NoShortcut,
     [switch]$NoStartup, [switch]$EnableStartup, [switch]$PreserveStartup,
     [switch]$ConnectNotifications,
+    # Remove an earlier C# installation after this one is in place (Remove-Classic.ps1).
+    [switch]$RemoveClassic,
     # An unattended update: keep what the user had chosen for sign-in startup.
     [switch]$KeepStartupChoice
 )
@@ -112,12 +114,24 @@ $classicRun = (Get-ItemProperty -LiteralPath $runKey -Name 'OneTaskBar' -ErrorAc
 if ($classicRun -and $classicRun.IndexOf($classicExecutable,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
     Remove-ItemProperty -LiteralPath $runKey -Name 'OneTaskBar'
 }
+# A failed removal does not undo the installation; it is reported at the end.
+$classicLeft = $false
+if ($RemoveClassic) {
+    try { & (Join-Path $target 'Remove-Classic.ps1') } catch { Write-Output ('Removal of the earlier version: ' + $_.Exception.Message) }
+    $classicLeft = Test-Path -LiteralPath $classicExecutable
+}
 if (-not $NoShortcut) {
     $shell = New-Object -ComObject WScript.Shell
     try {
         foreach ($folder in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))) {
             if (-not $folder -or -not (Test-Path -LiteralPath $folder)) { continue }
-            $link = $shell.CreateShortcut((Join-Path $folder 'One TaskBar Native.lnk'))
+            # Earlier builds named the shortcut "One TaskBar Native".
+            $before = Join-Path $folder 'One TaskBar Native.lnk'
+            if ((Test-Path -LiteralPath $before) -and $shell.CreateShortcut($before).TargetPath -eq $executable) { Remove-Item -LiteralPath $before -Force }
+            $path = Join-Path $folder 'One TaskBar.lnk'
+            # A shortcut of the same name is replaced only when it starts One TaskBar.
+            if ((Test-Path -LiteralPath $path) -and @($executable, $classicExecutable) -notcontains $shell.CreateShortcut($path).TargetPath) { continue }
+            $link = $shell.CreateShortcut($path)
             $link.TargetPath = $executable
             $link.Arguments = '--replace'
             $link.WorkingDirectory = $target
@@ -131,7 +145,7 @@ $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneTa
 New-Item -Path $uninstallKey -Force | Out-Null
 $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $uninstallCommand = '"' + $powershell + '" -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $target 'Uninstall.ps1') + '"'
-$values = @{ DisplayName='One TaskBar Native'; DisplayVersion=$payload.version; Publisher='OneTaskBar contributors'; InstallLocation=$target; DisplayIcon=$executable; UninstallString=$uninstallCommand }
+$values = @{ DisplayName='One TaskBar'; DisplayVersion=$payload.version; Publisher='OneTaskBar contributors'; InstallLocation=$target; DisplayIcon=$executable; UninstallString=$uninstallCommand }
 foreach ($name in $values.Keys) { New-ItemProperty -Path $uninstallKey -Name $name -Value $values[$name] -PropertyType String -Force | Out-Null }
 if ($ConnectNotifications) {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -140,4 +154,5 @@ if ($ConnectNotifications) {
     if ($registration.ExitCode -ne 0) { throw 'The app is installed, but Windows notification registration was not completed. See README.md.' }
 }
 if (-not $NoLaunch) { Start-Process -FilePath $executable -ArgumentList '--replace' -WindowStyle Hidden }
-Write-Output ('Installed native ' + $payload.version + '; backup: ' + $backup)
+Write-Output ('Installed ' + $payload.version + '; backup: ' + $backup)
+if ($classicLeft) { throw 'The app is installed, but the earlier C# version was not removed. You can remove it later from the About page of the settings.' }

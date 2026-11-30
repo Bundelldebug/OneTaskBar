@@ -222,7 +222,7 @@ void BudsPopup::Present(const Info& info) {
         picture = Picture(model);
     }
     if (!surface) {
-        surface = std::make_unique<Surface>(L"One TaskBar · Native Buds popup", false, true);
+        surface = std::make_unique<Surface>(L"One TaskBar · Buds popup", false, true);
         surface->OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     }
     // BudsConnectionPopup.Position: centred at the bottom of the foreground window's screen, clear of the dock.

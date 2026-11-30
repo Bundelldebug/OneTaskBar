@@ -46,7 +46,7 @@ void Dock::SetAutoHide(bool value) {
                 type.lpszClassName = kEdgeClass;
                 registered = RegisterClassExW(&type) != 0;
             }
-            edge = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEdgeClass, L"One TaskBar · Native reveal edge",
+            edge = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEdgeClass, L"One TaskBar · reveal edge",
                                    WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
             if (edge) {
                 SetWindowLongPtrW(edge, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));

@@ -115,7 +115,7 @@ bool IsGalaxyConnect(const NotificationFeed::Item& item) {
 }  // namespace
 
 struct NoticeBanners::Banner {
-    Surface surface{L"One TaskBar · Native notification popup", false, true};
+    Surface surface{L"One TaskBar · notification popup", false, true};
     std::vector<NotificationFeed::Item> entries;  // this app's, newest first
     ULONGLONG expires = 0;
     float x = 0, y = 0, width = 370, height = 98;
