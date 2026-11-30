@@ -683,7 +683,6 @@ Section Media(const Writer& w) {
                 },
                 "YouTubeHighResArtwork");
         }));
-    size_t flight = rows.size();
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
@@ -771,9 +770,6 @@ Section Media(const Writer& w) {
                 w.Set("FullscreenActions", next);
             }));
     }
-
-    // Flight and the side capsule wait for their ports. The fullscreen board and its editor work.
-    for (size_t i = flight; i < flight + 2; ++i) rows[i].missing = true;
 
     rows.push_back(Heading(L"시계와 날씨"));
     rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",

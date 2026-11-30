@@ -21,6 +21,13 @@ public:
     void ApplySettings();
     std::function<void()> beforeRebuild;
     size_t Count() const { return others.size(); }
+    // The other monitors' media bars.
+    std::vector<NowBar*> Bars() const {
+        std::vector<NowBar*> bars;
+        for (const auto& entry : others)
+            if (entry.media) bars.push_back(entry.media.get());
+        return bars;
+    }
 
 private:
     struct Entry {

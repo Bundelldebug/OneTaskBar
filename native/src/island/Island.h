@@ -39,6 +39,8 @@ public:
     HWND Handle() const { return surface.Handle(); }
     float Scale() const { return surface.Scale(); }
     bool Expanded() const { return content.kind == Kind::Card; }
+    // The media pill in screen pixels, for a window flying into it; false while the island shows something else.
+    bool FlightTarget(HMONITOR on, RECT& rect) const;
     const MediaSession::State& Media() const { return media; }
 
 private:

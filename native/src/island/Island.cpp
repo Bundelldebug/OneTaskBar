@@ -118,6 +118,20 @@ D2D1_RECT_F Island::TargetShape(Kind kind) const {
     return D2D1::RectF(left, kTopInset, left + width, kTopInset + height);
 }
 
+bool Island::FlightTarget(HMONITOR on, RECT& rect) const {
+    if (content.kind != Kind::Media || !IsWindowVisible(surface.Handle())) return false;
+    if (on && MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST) != on) return false;
+    RECT window{};
+    GetWindowRect(surface.Handle(), &window);
+    float s = surface.Scale();
+    D2D1_RECT_F shape = TargetShape(Kind::Media);
+    rect.left = window.left + LONG(shape.left * s + .5f);
+    rect.top = window.top + LONG(shape.top * s + .5f);
+    rect.right = window.left + LONG(shape.right * s + .5f);
+    rect.bottom = window.top + LONG(shape.bottom * s + .5f);
+    return true;
+}
+
 void Island::ReadStyle() { squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIsland"].Bool(false); }
 
 bool Island::Dressed() const { return style::Fluid() && !squircle; }

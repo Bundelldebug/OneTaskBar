@@ -47,6 +47,8 @@ public:
     static bool CanOpen(const MediaSession::State& media) { return media.active && media.cover && !media.appId.empty(); }
     // OpenMediaApplication: the app by its AppUserModelID; an executable name only through a catalog entry of that name.
     static void OpenApp(const std::wstring& appId);
+    // Whether a window belongs to the app a media session names (OpenApp's rule).
+    static bool Plays(HWND window, const std::wstring& appId);
     bool Run(int id, MediaSession* session) const;
     // Seeking: a press on the timeline starts it, moves follow, the release seeks and holds the place for a second.
     bool Down(float x, float y, const MediaSession::State& media);

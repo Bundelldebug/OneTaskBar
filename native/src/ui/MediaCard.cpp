@@ -126,23 +126,45 @@ bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) 
     return shown && media.active;
 }
 
-void MediaCard::OpenApp(const std::wstring& appId) {
-    auto lower = [](std::wstring text) {
-        for (auto& c : text) c = wchar_t(towlower(c));
-        return text;
-    };
-    std::wstring wanted = lower(appId);
-    if (wanted.empty()) return;
+namespace {
+
+std::wstring Lower(std::wstring text) {
+    for (auto& c : text) c = wchar_t(towlower(c));
+    return text;
+}
+
+// The app's windows: by id, by a whole executable name, or by the program of a pin with that id.
+std::vector<HWND> WindowsOf(const std::wstring& wanted) {
+    std::vector<HWND> found;
+    if (wanted.empty()) return found;
     // A pinned app may publish an id its windows do not carry: its executable names them too.
     std::wstring program;
     for (const auto& pin : LoadDockPins())
-        if (lower(pin.appId) == wanted) program = lower(pin.executable);
+        if (Lower(pin.appId) == wanted) program = Lower(pin.executable);
     for (const auto& window : ListAppWindows(true)) {
-        std::wstring executable = lower(window.executable);
+        std::wstring executable = Lower(window.executable);
         size_t slash = executable.find_last_of(L"\\/");
         std::wstring file = slash == std::wstring::npos ? executable : executable.substr(slash + 1);
-        if (lower(window.appId) != wanted && file != wanted && (program.empty() || executable != program)) continue;
-        ActivateWindow(window.handle);
+        if (Lower(window.appId) != wanted && file != wanted && (program.empty() || executable != program)) continue;
+        found.push_back(window.handle);
+    }
+    return found;
+}
+
+}  // namespace
+
+bool MediaCard::Plays(HWND window, const std::wstring& appId) {
+    for (HWND own : WindowsOf(Lower(appId)))
+        if (own == window) return true;
+    return false;
+}
+
+void MediaCard::OpenApp(const std::wstring& appId) {
+    auto lower = Lower;
+    std::wstring wanted = Lower(appId);
+    if (wanted.empty()) return;
+    for (HWND window : WindowsOf(wanted)) {
+        ActivateWindow(window);
         return;
     }
     if (wanted.size() < 4 || wanted.compare(wanted.size() - 4, 4, L".exe") != 0) {
@@ -152,7 +174,7 @@ void MediaCard::OpenApp(const std::wstring& appId) {
     // Older players publish an executable name; only a whole file name matches, never a guess.
     for (const auto& app : LoadCatalog()) {
         std::wstring id = lower(app.appId);
-        size_t slash = id.find_last_of(L"\/");
+        size_t slash = id.find_last_of(L"\\/");
         if ((slash == std::wstring::npos ? id : id.substr(slash + 1)) == wanted) {
             LaunchApp(app.appId, L"");
             return;

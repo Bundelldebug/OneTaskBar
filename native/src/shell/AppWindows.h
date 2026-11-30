@@ -1,6 +1,8 @@
 #pragma once
 #include <windows.h>
 
+#include <functional>
+
 #include <string>
 #include <vector>
 
@@ -17,6 +19,8 @@ struct AppWindow {
 // unowned or marked WS_EX_APPWINDOW, not tool windows, titled, and not One TaskBar's own.
 // `allDesktops` keeps the windows of other virtual desktops too (cloaked by the shell).
 std::vector<AppWindow> ListAppWindows(bool allDesktops = false);
+// Told before a minimised window is restored here (the media flight covers its place first).
+inline std::function<void(HWND)> restoringWindow;
 // Brings a window to the front, restoring it when minimised.
 void ActivateWindow(HWND window);
 // Opens an app the way Start does: an AppUserModelID through shell:AppsFolder, otherwise the target or executable.

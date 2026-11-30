@@ -16,6 +16,7 @@
 #include "dock/FullscreenBand.h"
 #include "dock/DockDisplays.h"
 #include "desktop/FullscreenMedia.h"
+#include "desktop/MediaFlight.h"
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
@@ -236,6 +237,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         notification_center::Recover();
         OsdGate::Recover();
         ToastGate::Recover();
+        MediaFlight::Recover();
         return code;
     }
     // --center-test: looks up the test notification "OneTaskBar 확인" in the Windows centre without pressing it.
@@ -250,6 +252,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         notification_center::Recover();
         ToastGate::Recover();
         OsdGate::Recover();
+        MediaFlight::Recover();
         return 0;
     }
     // --after <process>: started by the settings to take its place (the taskbar replacement switched).
@@ -478,6 +481,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    // --flight-test: a window of our own folds into the media capsule and opens out again (no input).
+    if (arguments.find(L"--flight-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = RunFlightTest();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -651,6 +665,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
             std::unique_ptr<DockDisplays> displays;
+            std::unique_ptr<MediaFlight> flight;
+            NowBar* flightBar = nullptr;  // the capsule the flight under way goes to
             FullscreenBand band;
             FullscreenMedia screenMedia;
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
@@ -1212,8 +1228,50 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                                                  static_cast<LauncherPanel*>(panel), static_cast<LauncherPanel*>(page), static_cast<LauncherPanel*>(centre)})
                         open->HideNow();
                 };
+                // The playing app's window folds into the media capsule, or the island, as it is minimised.
+                if (arguments.find(L"--panel-probe") == std::wstring::npos) {
+                    MediaFlight::Hooks hooks;
+                    NowBar* bar = nowBar.get();
+                    hooks.enabled = [bar, &screenMedia] {
+                        return style::Glass95() && style::Animations() && !bar->PlayingApp().empty() && !screenMedia.Visible() &&
+                               Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true);
+                    };
+                    hooks.media = [bar](HWND window) { return MediaCard::Plays(window, bar->PlayingApp()); };
+                    hooks.target = [bar, &island, &displays, &flightBar](HMONITOR on, RECT& rect, HWND& owner) {
+                        flightBar = nullptr;
+                        if (island && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaFlightToIsland"].Bool(true) &&
+                            island->FlightTarget(on, rect)) {
+                            owner = island->Handle();
+                            return true;
+                        }
+                        std::vector<NowBar*> bars = displays ? displays->Bars() : std::vector<NowBar*>();
+                        bars.insert(bars.begin(), bar);
+                        for (NowBar* each : bars) {
+                            if (!each->FlightTarget(on, rect)) continue;
+                            flightBar = each;
+                            owner = each->Handle();
+                            return true;
+                        }
+                        return false;
+                    };
+                    hooks.receive = [bar, &displays, &flightBar](double progress, POINT from) {
+                        if (!flightBar) return;
+                        // A monitor may have gone while the flight ran.
+                        bool alive = flightBar == bar;
+                        if (displays)
+                            for (NowBar* each : displays->Bars()) alive = alive || each == flightBar;
+                        if (alive) flightBar->FlightBump(progress, from);
+                        if (progress < 0 || !alive) flightBar = nullptr;
+                    };
+                    flight = std::make_unique<MediaFlight>(std::move(hooks));
+                    MediaFlight* flying = flight.get();
+                    bar->mediaChanged = [flying] { flying->Refresh(); };
+                    restoringWindow = [flying](HWND window) { flying->PrepareRestore(window); };
+                    flying->Refresh();
+                }
             }
-            if (dock && arguments.find(L"--dock-probe") != std::wstring::npos) {
+            if (dock && arguments.find(L"--dock-probe")
+ != std::wstring::npos) {
                 RunDockProbe(*dock);
             } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
                 if (top) RunTopProbe(*top);
@@ -1240,6 +1298,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             LauncherPanel::barArea = nullptr;
             trayPanel.reset();
             top.reset();
+            restoringWindow = nullptr;
+            if (nowBar) nowBar->mediaChanged = nullptr;
+            flight.reset();
             displays.reset();
             nowBar.reset();
             calendar.reset();

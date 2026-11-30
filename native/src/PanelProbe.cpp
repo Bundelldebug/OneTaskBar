@@ -1,5 +1,7 @@
 #include "dock/TrayPanel.h"
 #include "PanelProbe.h"
+#include <shellscalingapi.h>
+#include "desktop/MediaFlight.h"
 #include "ui/Style.h"
 #include "launcher/BudsPopup.h"
 
@@ -186,6 +188,79 @@ void RunDropTest() {
     Log("drop-test", "popup " + text(popup.bounds) + " left " + text(left.bounds) + " placed frame " + text(frame) +
                          (arrangeable ? "" : " (not arrangeable)"));
     DestroyWindow(own);
+}
+
+bool RunFlightTest() {
+    WNDCLASSW kind{};
+    kind.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message != WM_PAINT) return DefWindowProcW(window, message, w, l);
+        PAINTSTRUCT paint{};
+        HDC dc = BeginPaint(window, &paint);
+        RECT all{};
+        GetClientRect(window, &all);
+        // Bands of colour, so the shape and tilt of the flying picture can be read from a recording.
+        const COLORREF colors[] = {RGB(235, 87, 87), RGB(242, 153, 74), RGB(242, 201, 76), RGB(33, 150, 83), RGB(47, 128, 237), RGB(155, 81, 224)};
+        for (int i = 0; i < 6; ++i) {
+            RECT band{all.right * i / 6, 0, all.right * (i + 1) / 6, all.bottom};
+            HBRUSH brush = CreateSolidBrush(colors[i]);
+            FillRect(dc, &band, brush);
+            DeleteObject(brush);
+        }
+        EndPaint(window, &paint);
+        return 0;
+    };
+    kind.hInstance = GetModuleHandleW(nullptr);
+    kind.lpszClassName = L"OneTaskBarFlightTest";
+    RegisterClassW(&kind);
+    style::Reload();
+    NowBar bar([] { return 700.f; }, [] {
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+        UINT x = 96, y = 96;
+        GetDpiForMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &x, &y);
+        return (info.rcMonitor.bottom - info.rcMonitor.top) * 96.f / y - 56;
+    });
+    bar.ProbeShow(false);
+    HWND own = CreateWindowExW(WS_EX_TOPMOST, kind.lpszClassName, L"One TaskBar flight test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 500, 120, 1100, 760,
+                               nullptr, nullptr, kind.hInstance, nullptr);
+    SetForegroundWindow(own);
+    Pump(1500);
+    int bumps = 0;
+    MediaFlight::Hooks hooks;
+    hooks.enabled = [] { return true; };
+    hooks.media = [own](HWND window) { return window == own; };
+    hooks.target = [&bar](HMONITOR on, RECT& rect, HWND& owner) {
+        owner = bar.Handle();
+        return bar.FlightTarget(on, rect);
+    };
+    hooks.receive = [&bar, &bumps](double progress, POINT from) {
+        if (progress >= 0) ++bumps;
+        bar.FlightBump(progress, from);
+    };
+    MediaFlight flight(std::move(hooks));
+    bool passed = true;
+    for (int round = 0; round < 2; ++round) {
+        bool watched = flight.Watch(own);
+        Pump(600);
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(60);
+        bool left = flight.Flying();
+        Pump(1500);
+        bool landed = !flight.Flying();
+        // An ordinary window comes back under the cover; a topmost one would lie over it.
+        SetWindowPos(own, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        flight.PrepareRestore(own);
+        bool back = flight.Flying();
+        ShowWindow(own, SW_RESTORE);
+        Pump(1800);
+        bool done = !flight.Flying();
+        SetWindowPos(own, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
+                               " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps));
+        passed = passed && watched && left && landed && back && done;
+    }
+    DestroyWindow(own);
+    return passed;
 }
 
 void RunBandTest() {

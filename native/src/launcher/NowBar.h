@@ -31,8 +31,15 @@ public:
     std::function<void(float)> spaceChanged;
     std::function<HMONITOR()> monitor;
     std::function<void()> observed, expanding;
+    std::function<void()> mediaChanged;  // the media flight looks again
     HWND Handle() const;
     bool Expanded() const { return expanded; }
+    // The app whose media shows, empty without one.
+    std::wstring PlayingApp() const { return media.active ? media.appId : std::wstring(); }
+    // The resting capsule in screen pixels, for a window flying into it; false while it is not one.
+    bool FlightTarget(HMONITOR on, RECT& rect) const;
+    // C# MediaCapsulePose: the capsule gives a little as the window from `source` arrives; below 0 it lets go.
+    void FlightBump(double progress, POINT source);
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
     // Its settings changed.
@@ -85,6 +92,8 @@ private:
     double activityTime = 0;
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
     Box current, from, target, host;
+    Box rest;  // the capsule's own place while a flight stretches it
+    bool receiving = false;
     double springTime = 0;
     // The Fluid light that runs along the capsule for a new track (0..1).
     std::wstring swept;

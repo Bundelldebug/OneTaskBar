@@ -137,6 +137,7 @@ void NowBar::Refresh() {
             KillTimer(surface->Handle(), player.Timer());
         }
         if (observed) observed();
+        if (mediaChanged) mediaChanged();
         return;
     }
     // The player's large cover follows the track.
@@ -162,6 +163,47 @@ void NowBar::Refresh() {
     UpdateActivity();
     if (!moving) Paint();
     if (observed) observed();
+    if (mediaChanged) mediaChanged();
+}
+
+bool NowBar::FlightTarget(HMONITOR on, RECT& rect) const {
+    if (!shown || expanded || (moving && !receiving)) return false;
+    MONITORINFO info = Screen();
+    if (on && MonitorFromRect(&info.rcMonitor, MONITOR_DEFAULTTONEAREST) != on) return false;
+    const Box& box = receiving ? rest : current;
+    float s = surface->Scale();
+    rect.left = info.rcMonitor.left + LONG(box.x * s + .5f);
+    rect.top = info.rcMonitor.top + LONG(box.y * s + .5f);
+    rect.right = rect.left + LONG(box.w * s + .5f);
+    rect.bottom = rect.top + LONG(box.h * s + .5f);
+    return rect.right > rect.left && rect.bottom > rect.top;
+}
+
+void NowBar::FlightBump(double progress, POINT source) {
+    if (progress < 0) {
+        if (!receiving) return;
+        receiving = false;
+        current = rest;
+    } else {
+        if (!shown || expanded || (moving && !receiving) || !style::Animations()) return;
+        if (!receiving) {
+            rest = current;
+            receiving = true;
+        }
+        double t = std::clamp((progress - .50) / .50, 0.0, 1.0);
+        double bump = 64 * t * t * t * (1 - t) * (1 - t) * (1 - t), stretch = 1 + .075 * bump;
+        bool flat = rest.w >= rest.h;
+        double w = rest.w * (flat ? stretch : 1 / stretch), h = rest.h * (flat ? 1 / stretch : stretch);
+        MONITORINFO info = Screen();
+        float s = surface->Scale();
+        double dx = (source.x - info.rcMonitor.left) / s - rest.x - rest.w / 2, dy = (source.y - info.rcMonitor.top) / s - rest.y - rest.h / 2;
+        double length = std::hypot(dx, dy);
+        double nudge = length > 0 ? 2 * bump / length : 0;
+        current = Box{float(rest.x + (rest.w - w) / 2 + dx * nudge), float(rest.y + (rest.h - h) / 2 + dy * nudge), float(w), float(h)};
+    }
+    if (!shown) return;
+    Place();
+    Paint();
 }
 
 void NowBar::UpdateActivity() {
@@ -179,6 +221,10 @@ void NowBar::UpdateActivity() {
 }
 
 void NowBar::Retarget(const Box& box) {
+    if (receiving) {
+        current = rest;
+        receiving = false;
+    }
     bool sameTarget = std::abs(box.x - target.x) < .1f && std::abs(box.y - target.y) < .1f &&
                       std::abs(box.w - target.w) < .1f && std::abs(box.h - target.h) < .1f;
     bool sameCurrent = std::abs(box.x - current.x) < .1f && std::abs(box.y - current.y) < .1f &&

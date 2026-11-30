@@ -131,7 +131,10 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
 }
 
 void ActivateWindow(HWND window) {
-    if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
+    if (IsIconic(window)) {
+        if (restoringWindow) restoringWindow(window);
+        ShowWindowAsync(window, SW_RESTORE);
+    }
     // The click on the dock was this process's input, which normally lets it hand the foreground over.
     if (SetForegroundWindow(window) && GetForegroundWindow() == window) return;
     // Refused (the foreground lock): join the input of the thread in front for the call, as a taskbar does.
