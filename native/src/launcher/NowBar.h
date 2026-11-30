@@ -27,6 +27,7 @@ public:
     std::function<void()> openSound;
     // The right-click menu's "전체화면 미디어".
     std::function<void()> openFullscreen;
+    std::function<void(float)> spaceChanged;
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
     // Its settings changed.
@@ -53,6 +54,7 @@ private:
     void Retarget(const Box& box);
     void Place();
     void Paint();
+    void UpdateActivity();
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
@@ -70,6 +72,9 @@ private:
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;
+    bool sideCapsule = false;
+    char activity = 0;
+    double activityTime = 0;
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
     Box current, from, target, host;
     double springTime = 0;

@@ -11,7 +11,7 @@ void Dock::SplitOverflow(float statusX) {
     hidden.clear();
     // DockLayout.Compute: what fits between the start piece (66 from the left) and the status pill, 12 apart.
     float fixed = appFirst + 22;
-    size_t capacity = size_t(std::max(0.f, std::floor((std::max(fixed, statusX - 66 - 12) - fixed) / kAppPitch)));
+    size_t capacity = size_t(std::max(0.f, std::floor((std::max(fixed, statusX - MinimumApps(statusX) - 12) - fixed) / kAppPitch)));
     if (forcedCapacity) capacity = std::min(capacity, forcedCapacity);
     if (items.size() > capacity && capacity > 0) {
         // The "more" key takes one of the places.
@@ -29,10 +29,7 @@ std::vector<DockOverflowPanel::Entry> Dock::OverflowEntries() const {
 }
 
 RECT Dock::MoreKey() const {
-    RECT window;
-    GetWindowRect(apps.Handle(), &window);
-    float scale = apps.Scale();
-    return RECT{window.left + LONG(moreX * scale), window.top, window.left + LONG((moreX + kAppPitch) * scale), window.bottom};
+    return AppColumn(moreX, kAppPitch);
 }
 
 void Dock::ToggleOverflow() {

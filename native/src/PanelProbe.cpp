@@ -1,5 +1,6 @@
 #include "dock/TrayPanel.h"
 #include "PanelProbe.h"
+#include "ui/Style.h"
 #include "launcher/BudsPopup.h"
 
 #include "dock/TopBar.h"
@@ -230,6 +231,53 @@ void RunIslandTest() {
     island.ShowVolume(42, false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
+}
+
+bool RunDockEdgesTest() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    Json original;
+    if (!data::Load(L"settings.json", original)) return false;
+    bool passed = true;
+    for (int side : {0, 2, 1, 3}) {
+        Json fixture = original;
+        fixture.Set("DockEdge", Json::Of(double(side)));
+        fixture.Set("DexDesktop", Json::Of(false));
+        fixture.Set("NowBarSideCapsule", Json::Of(true));
+        fixture.Set("UIVersion", Json::Of(GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FLUID", nullptr, 0) ? 100.0 : 95.0));
+        if (!data::Save(L"settings.json", fixture)) { passed = false; break; }
+        style::Reload();
+        {
+            Dock dock(false);
+            NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
+            bar.spaceChanged = [&dock](float length) { dock.SetMediaSpace(length); };
+            bar.ProbeShow(false);
+            Pump(700);
+            std::string result = dock.CheckGeometry();
+            passed = passed && result == "PASS";
+            Log("dock-edges-test", std::to_string(side) + " " + result);
+            std::wstring stem = DataFolder() + L"\\native-dock-edge-" + std::to_wstring(side);
+            SaveScreen(stem + L".png");
+            bar.ProbeShow(true);
+            Pump(700);
+            SaveScreen(stem + L"-media.png");
+            bar.Fold();
+            dock.ProbeOverflow(4);
+            Pump(500);
+            SaveScreen(stem + L"-overflow.png");
+            dock.ProbeOverflow(0);
+            {
+                QuickPanel quick;
+                quick.Open();
+                Pump(2500);
+                SaveScreen(stem + L"-quick.png");
+                quick.HideNow();
+            }
+        }
+        Pump(100);
+    }
+    passed = data::Save(L"settings.json", original) && passed;
+    style::Reload();
+    return passed;
 }
 
 bool RunFullscreenTest() {

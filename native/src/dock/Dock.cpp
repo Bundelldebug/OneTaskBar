@@ -45,7 +45,6 @@ constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSea
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kExtraWidth = 24;
 constexpr float kHoverScale = 1.08f;
-enum StatusPart { kTray, kQuick, kPower, kClock, kExtra };  // kExtra + i: the i-th shortcut
 constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
 constexpr UINT kInkMessage = WM_APP + 43;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
@@ -265,6 +264,10 @@ void Dock::Layout() {
         return;
     }
     if (presence >= 1 && !concealedFull && !concealedTray && apps.Visible()) ShowSides();
+    if (style::DockVertical()) {
+        LayoutSide(info);
+        return;
+    }
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
     // DockLayout.StatusSize and the columns from the right.
     bool connected = false;
@@ -280,7 +283,7 @@ void Dock::Layout() {
     SplitOverflow(statusX);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
-    float x = std::max(66.f, std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
+    float x = std::max(MinimumApps(statusX), std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
     const bool atTop = style::DockAtTop();
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
@@ -344,6 +347,8 @@ void Dock::Reserve(int heightPixels) {
     data.rc = info.rcMonitor;
     auto hold = [&] {
         if (reservedSide == ABE_TOP) data.rc.bottom = data.rc.top + heightPixels;
+        else if (reservedSide == ABE_LEFT) data.rc.right = data.rc.left + heightPixels;
+        else if (reservedSide == ABE_RIGHT) data.rc.left = data.rc.right - heightPixels;
         else data.rc.top = data.rc.bottom - heightPixels;
     };
     hold();
@@ -357,7 +362,7 @@ bool Dock::SearchContains(POINT screen) const {
     RECT box;
     if (!(searchButton || style::dexStyle) || !GetWindowRect(apps.Handle(), &box)) return false;
     float s = apps.Scale();
-    RECT button{box.left + LONG(kSearchX * s), box.top, box.left + LONG((kSearchX + kSearchWidth) * s), box.bottom};
+    RECT button = AppColumn(kSearchX, kSearchWidth);
     if (style::dexStyle) {
         D2D1_RECT_F pill = DexSlot(kSearchSlot);
         button.left = box.left + LONG(pill.left * s);
@@ -380,12 +385,14 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     GetWindowRect(piece.Handle(), &box);
     float s = piece.Scale();
     auto column = [&](float x, float width, float pad) {
+        if (style::DockVertical())
+            return RECT{box.left, box.top + LONG((x - pad) * s + .5f), box.right, box.top + LONG((x + width + pad) * s + .5f)};
         return RECT{box.left + LONG((x - pad) * s + .5f), box.top, box.left + LONG((x + width + pad) * s + .5f), box.bottom};
     };
     // C# PlanPiece: a part of the status capsule is as tall as the capsule, 4 wider on each side.
     if (part == DockPart::Start) bud.source = box;
     else if (part == DockPart::Search) bud.source = column(kSearchX, kSearchWidth, 0);
-    else if (part == DockPart::Quick) bud.source = column(kQuickX, powerX - kQuickX, 4);
+    else if (part == DockPart::Quick) bud.source = column(style::DockVertical() ? 24 : kQuickX, powerX - (style::DockVertical() ? 24 : kQuickX), 4);
     else bud.source = column(clockX, clockWidth, 4);
     planned = holder;
     bud.carried = takenBy && takenBy != holder && taken == part && takenK > .5f;
@@ -462,10 +469,11 @@ void Dock::Take(DockPart part, float k, const void* holder) {
         DrawApps();
     } else {
         // The capsule gives up the part's width from its own side.
-        float width = part == DockPart::Quick ? powerX - kQuickX : clockWidth;
+        float width = part == DockPart::Quick ? powerX - (style::DockVertical() ? 24 : kQuickX) : clockWidth;
         float gap = std::min(statusWidth * .7f, width) * takenK;
         float left = part == DockPart::Quick ? gap : 0;
-        status.SetGlassShape(D2D1::RectF(left, 0, part == DockPart::Quick ? statusWidth : statusWidth - gap, kHeight), kRadius);
+        status.SetGlassShape(style::DockVertical() ? D2D1::RectF(0, left, kHeight, part == DockPart::Quick ? statusWidth : statusWidth - gap) :
+                            D2D1::RectF(left, 0, part == DockPart::Quick ? statusWidth : statusWidth - gap, kHeight), kRadius);
         DrawStatus();
     }
 }
@@ -482,7 +490,7 @@ void Dock::ReleaseTaken(const void* holder) {
     } else if (was == DockPart::Search) {
         DrawApps();
     } else {
-        status.SetGlassShape(D2D1::RectF(0, 0, statusWidth, kHeight), kRadius);
+        status.SetGlassShape(style::DockVertical() ? D2D1::RectF(0, 0, kHeight, statusWidth) : D2D1::RectF(0, 0, statusWidth, kHeight), kRadius);
         DrawStatus();
     }
 }
@@ -578,7 +586,7 @@ void Dock::DrawApps() {
         inkDark = darkInk[1];
         const bool dex = style::dexStyle;
         if (dex) DrawDexBar(context);
-        else Plate(context, D2D1::RectF(0, 0, appsWidth, kHeight));
+        else Plate(context, AppRect(D2D1::RectF(0, 0, appsWidth, kHeight)));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
@@ -586,13 +594,13 @@ void Dock::DrawApps() {
         float searchCell = search ? search->cell.scale.value : 1.f;
         if (!dex && searchButton && taken != DockPart::Search)
             glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
-                     D2D1::Point2F(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
+                     AppPoint(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
                      22 * searchCell * (search ? search->Scale() : 1.f));
         if (!dex && desktopsButton) {
             const DockPress* views = PressOf(kDesktopsSlot);
             float cell = views ? views->cell.scale.value : 1.f;
             glyphs::Draw(context, "dock-desktops", Ink(views ? views->cell.opacity.value : 1.f),
-                         D2D1::Point2F(desktopsX + kSearchWidth / 2, kHeight / 2 + (views ? views->lift : 0) * cell),
+                         AppPoint(desktopsX + kSearchWidth / 2, kHeight / 2 + (views ? views->lift : 0) * cell),
                          22 * cell * (views ? views->Scale() : 1.f));
         }
         size_t pinned = 0;
@@ -604,7 +612,7 @@ void Dock::DrawApps() {
         }
         if (pinned > 0 && pinned < items.size()) {
             float divider = appFirst + pitch * float(pinned) + (dex ? 10 : kDividerGap);
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(divider, 10, divider + 1, 34), .5f, .5f), brush.Get());
+            context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(divider, 10, divider + 1, 34)), .5f, .5f), brush.Get());
         }
         // The Dex bar is 2 shorter and its icons are 27.
         const float iconSize = dex ? 27.f : kIcon;
@@ -622,7 +630,7 @@ void Dock::DrawApps() {
             // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
             float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
             float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
-            D2D1_RECT_F box = D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2);
+            D2D1_RECT_F box = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
             if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
@@ -634,7 +642,7 @@ void Dock::DrawApps() {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
                 float width = (front ? 12 : 4) * cell, dotY = 22 + 17 * cell, half = 2 * cell;
                 brush->SetColor(Ink((front ? 1.f : .55f) * fade));
-                D2D1_ROUNDED_RECT dot{D2D1::RectF(centre - width / 2, dotY - half, centre + width / 2, dotY + half), half, half};
+                D2D1_ROUNDED_RECT dot{AppRect(D2D1::RectF(centre - width / 2, dotY - half, centre + width / 2, dotY + half)), half, half};
                 context->FillRoundedRectangle(dot, brush.Get());
                 brush->SetColor(Ink());
             }
@@ -646,7 +654,7 @@ void Dock::DrawApps() {
             float size = 23 / 24.f * (more ? more->cell.scale.value * more->Scale() : 1.f);
             brush->SetColor(Ink(more ? more->cell.opacity.value : 1.f));
             for (int dot = -1; dot <= 1; ++dot)
-                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
+                context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
         }
     });
 }
@@ -734,6 +742,10 @@ void Dock::UseInk(const double* values) {
 }
 
 void Dock::DrawStatus() {
+    if (style::DockVertical()) {
+        DrawSideStatus();
+        return;
+    }
     status.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[2];
         bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
@@ -858,6 +870,7 @@ int Dock::HitItem(int x) const {
 
 int Dock::HitStatus(int x) const {
     float dip = float(x) / status.Scale();
+    if (style::DockVertical()) return SideStatusHit(dip);
     if (dip < kTrayX || dip >= clockX + clockWidth) return -1;
     if (dip < kQuickX) return kTray;
     if (dip < powerX) return kQuick;
@@ -924,10 +937,7 @@ void Dock::PreviewHover() {
         return;
     }
     // The button in screen pixels: the apps pill's window and the item's column.
-    RECT window;
-    GetWindowRect(apps.Handle(), &window);
-    float scale = apps.Scale();
-    RECT button{window.left + LONG(ItemX(size_t(hover)) * scale), window.top, window.left + LONG((ItemX(size_t(hover)) + pitch) * scale), window.bottom};
+    RECT button = AppColumn(ItemX(size_t(hover)), pitch);
     const Item& item = items[size_t(hover)];
     previews.Enter(item.pin.key, item.pin.name, item.windows, button);
 }
@@ -1151,7 +1161,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             TrackMouseEvent(&track);
             tracking = true;
         }
-        int next = HitItem(GET_X_LPARAM(l));
+        int next = HitItem(Along(l));
         if (next != hover) {
             // Motion.Dock: MouseLeave settles to 1, MouseEnter to 1.08; a held press keeps its own state.
             if (hover != -1) presses[PressKey(hover)].Leave();
@@ -1184,7 +1194,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         previews.Close();
         KillTimer(apps.Handle(), kTipTimer);
         HideTip();
-        pressed = HitItem(GET_X_LPARAM(l));
+        pressed = HitItem(Along(l));
         dragOrigin = POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         if (pressed != -1) {
             SetCapture(apps.Handle());
@@ -1202,7 +1212,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         int was = pressed;
         pressed = -1;
         if (GetCapture() == apps.Handle()) ReleaseCapture();
-        int at = HitItem(GET_X_LPARAM(l));
+        int at = HitItem(Along(l));
         if (was != -1) {
             // Released on the same button: the click bounce; released elsewhere: back to rest or hover.
             presses[PressKey(was)].Up(was == hover, at == was);
@@ -1216,7 +1226,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         previews.Close();
         KillTimer(apps.Handle(), kTipTimer);
         HideTip();
-        int at = HitItem(GET_X_LPARAM(l));
+        int at = HitItem(Along(l));
         if (at >= 0 && at < int(items.size())) AppMenu(items[at]);
         result = 0;
         return true;
@@ -1315,7 +1325,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             TrackMouseEvent(&track);
             statusTracking = true;
         }
-        int next = HitStatus(GET_X_LPARAM(l));
+        int next = HitStatus(Along(l));
         if (next != statusHover) {
             if (statusHover >= 0) statusPress[statusHover].Leave();
             statusHover = next;
@@ -1333,7 +1343,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         }
         return true;
     case WM_LBUTTONDOWN:
-        statusDown = HitStatus(GET_X_LPARAM(l));
+        statusDown = HitStatus(Along(l));
         if (statusDown >= 0) {
             SetCapture(status.Handle());
             statusPress[statusDown].Down();
@@ -1341,7 +1351,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         }
         return true;
     case WM_LBUTTONUP: {
-        int was = statusDown, at = HitStatus(GET_X_LPARAM(l));
+        int was = statusDown, at = HitStatus(Along(l));
         statusDown = -1;
         if (GetCapture() == status.Handle()) ReleaseCapture();
         if (was >= 0) {
@@ -1446,8 +1456,13 @@ RECT Dock::TrayChevron() const {
     RECT box{};
     GetWindowRect(status.Handle(), &box);
     float scale = status.Scale();
-    box.left += LONG(kTrayX * scale);
-    box.right = box.left + LONG(kTrayWidth * scale);
+    if (style::DockVertical()) {
+        box.top += LONG(2 * scale);
+        box.bottom = box.top + LONG(22 * scale);
+    } else {
+        box.left += LONG(kTrayX * scale);
+        box.right = box.left + LONG(kTrayWidth * scale);
+    }
     return box;
 }
 

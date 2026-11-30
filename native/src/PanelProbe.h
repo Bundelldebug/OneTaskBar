@@ -25,6 +25,7 @@ void RunBandTest();
 void RunIslandTest();
 // The fullscreen media surface with the sample track, open and folded (screenshots, no input).
 bool RunFullscreenTest();
+bool RunDockEdgesTest();
 
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.

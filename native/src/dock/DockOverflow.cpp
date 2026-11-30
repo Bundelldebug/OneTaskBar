@@ -1,4 +1,5 @@
 #include "dock/DockOverflow.h"
+#include "dock/PopupPlacement.h"
 
 #include <windowsx.h>
 
@@ -69,9 +70,8 @@ void DockOverflowPanel::Place() {
     scrollMost = std::max(0.f, content - height);
     scroll = std::min(scroll, scrollMost);
     int pw = int(std::lround(width * scale)), ph = int(std::lround(height * scale)), gap = int(std::lround(12 * scale));
-    int x = (anchor.left + anchor.right) / 2 - pw / 2, y = style::DockAtTop() ? anchor.bottom + gap : anchor.top - ph - gap;
-    x = std::clamp<int>(x, info.rcMonitor.left + gap, std::max<int>(info.rcMonitor.left + gap, info.rcMonitor.right - pw - gap));
-    surface.Place(x, std::max<int>(info.rcMonitor.top, y), pw, ph);
+    RECT placed = DockBeside(anchor, pw, ph, info.rcMonitor, style::dockEdge, gap);
+    surface.Place(placed.left, placed.top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     surface.SetGlassShape(shape, kRadius);
     surface.DrawPlate([&](ID2D1DeviceContext* context) { material::DockPlate(context, shape, kRadius); });

@@ -13,6 +13,7 @@
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Icons.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -89,6 +90,10 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     POINT local = screen;
     ScreenToClient(apps.Handle(), &local);
     float s = apps.Scale(), x = local.x / s, y = local.y / s;
+    if (style::DockVertical()) {
+        x = local.y / s;
+        y = 44 - local.x / s;
+    }
     // The C# margins around the apps canvas.
     if (x < -12 || x > appsWidth + 12 || y < -12 || y > 44 + 18) return drop;
     size_t pinnedCount = 0;

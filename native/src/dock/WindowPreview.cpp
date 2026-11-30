@@ -1,4 +1,5 @@
 #include "dock/WindowPreview.h"
+#include "dock/PopupPlacement.h"
 #include "ui/Style.h"
 
 #include <windowsx.h>
@@ -126,10 +127,8 @@ void WindowPreviews::Rebuild() {
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    int x = (anchor.left + anchor.right) / 2 - pw / 2, y = style::DockAtTop() ? anchor.bottom + int(std::lround(12 * scale)) : anchor.top - int(std::lround(12 * scale)) - ph;
-    x = std::clamp<int>(x, info.rcWork.left, std::max<int>(info.rcWork.left, info.rcWork.right - pw));
-    y = std::max<int>(y, info.rcWork.top);
-    surface.Place(x, y, pw, ph);
+    RECT placed = DockBeside(anchor, pw, ph, info.rcWork, style::dockEdge, int(std::lround(12 * scale)));
+    surface.Place(placed.left, placed.top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, kHeight);
     int legibility = readability::At(surface.Handle(), surface.Scale());
     // Moving on to the next app's windows does not start the entrance again.

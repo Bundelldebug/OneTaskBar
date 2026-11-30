@@ -41,7 +41,7 @@ const Spec kSpecs[] = {
     {L"storage-share", "storage-share", L"저장공간 공유", nullptr, false},
     {L"camera-share", "camera-share", L"카메라 공유", nullptr, false},
     {L"night-light", "night-light", L"야간 모드", nullptr, false},
-    {L"media-screen", "music", L"전체화면 미디어", nullptr, false},
+    {L"media-screen", "play", L"전체화면 미디어", nullptr, false},
     {L"blur", "pref-blur", L"동적 블러", "Blur", true},
     {L"charge-motion", "pref-charge-motion", L"충전 애니메이션", "ChargeAnimation", true},
     {L"hover", "pref-hover", L"호버 확대", "Hover", true},

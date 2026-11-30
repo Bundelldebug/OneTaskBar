@@ -455,6 +455,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --dock-edges-test: preview docks on each edge, on an isolated data copy (no input or appbar).
+    if (arguments.find(L"--dock-edges-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = RunDockEdgesTest();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     // --fullscreen-test: the fullscreen media surface with a sample track (no input).
     if (arguments.find(L"--fullscreen-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -801,6 +812,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
+                nowBar->spaceChanged = [owner](float length) { owner->SetMediaSpace(length); };
                 nowBar->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                 quick->openFullscreen = nowBar->openFullscreen;
                 screenMedia.invokeAction = [panel](const std::wstring& key) { panel->InvokeAction(key); };
@@ -1090,7 +1102,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
-                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover") {
+                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule") {
                         media->Reload();
                     } else {
                         owner->ApplySettings();

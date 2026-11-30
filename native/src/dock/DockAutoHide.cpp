@@ -151,7 +151,14 @@ void Dock::ApplyPresence() {
     for (const auto& piece : pieces) {
         RECT box;
         if (!GetWindowRect(piece.surface->Handle(), &box)) continue;
-        SetWindowPos(piece.surface->Handle(), nullptr, box.left, piece.top + shift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (style::DockVertical()) {
+            int x = sideLeft + int((1 - presence) * 8 * s + .5f) * (style::dockEdge == 0 ? -1 : 1);
+            if (piece.surface == &start) x += int(2 * s);
+            int y = piece.surface == &start ? startTop : piece.surface == &status ? sideStatusTop : pillTop;
+            SetWindowPos(piece.surface->Handle(), nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        } else {
+            SetWindowPos(piece.surface->Handle(), nullptr, box.left, piece.top + shift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         piece.surface->SetContentMotion(presence, 1, .5f, .5f, 0);
         piece.surface->SetPlateOpacity(presence);
         piece.surface->SetBackdropOpacity(piece.surface == &start && taken == DockPart::Start ? 0 : presence);

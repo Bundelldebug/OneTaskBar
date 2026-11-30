@@ -68,7 +68,9 @@ void LauncherPanel::Place() {
         top = std::max(0.f, sh - foot);
         bottom = sh;
     }
-    bottom = std::min(bottom, sh - style::DockReserved());
+    if (style::dockEdge == 0) left = std::max(left, style::DockReserved());
+    else if (style::dockEdge == 2) right = std::min(right, sw - style::DockReserved());
+    else bottom = std::min(bottom, sh - style::DockReserved());
     float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
     D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
     D2D1_SIZE_F preferred = Preferred();
@@ -76,6 +78,8 @@ void LauncherPanel::Place() {
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
     if (mirrored) at.y = sh - at.y - height;
+    if (style::DockVertical() && Mirrors() && !topSide)
+        at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     if (topSide) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.

@@ -1,0 +1,227 @@
+#include "dock/Dock.h"
+#include "dock/DuoStatus.h"
+#include <windowsx.h>
+#include <shellapi.h>
+#include <algorithm>
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+#include "ui/Style.h"
+
+namespace otb {
+
+int Dock::Along(LPARAM point) const {
+    return style::DockVertical() ? GET_Y_LPARAM(point) : GET_X_LPARAM(point);
+}
+D2D1_POINT_2F Dock::AppPoint(float along, float across) const {
+    return style::DockVertical() ? D2D1::Point2F(44 - across, along) : D2D1::Point2F(along, across);
+}
+D2D1_RECT_F Dock::AppRect(const D2D1_RECT_F& r) const {
+    return style::DockVertical() ? D2D1::RectF(44 - r.bottom, r.left, 44 - r.top, r.right) : r;
+}
+RECT Dock::AppColumn(float along, float length) const {
+    RECT box{};
+    GetWindowRect(apps.Handle(), &box);
+    float s = apps.Scale();
+    if (style::DockVertical()) {
+        box.top += LONG(along * s);
+        box.bottom = box.top + LONG(length * s);
+    } else {
+        box.left += LONG(along * s);
+        box.right = box.left + LONG(length * s);
+    }
+    return box;
+}
+
+void Dock::LayoutSide(const MONITORINFO& info) {
+    float s = apps.Scale();
+    float length = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
+    SYSTEM_POWER_STATUS power{};
+    bool battery = GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100;
+    powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
+    powerX = 2 + 22 + 34;
+    extrasX = powerX + powerWidth;
+    clockX = extrasX + float(extras.size()) * 24;
+    clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
+    statusWidth = clockX + clockWidth + 2;
+    float statusAt = length - statusWidth - 12;
+    SplitOverflow(statusAt);
+    appsWidth = appFirst + pitch * float(items.size() + (hidden.empty() ? 0 : 1)) + 22;
+    float at = std::max(MinimumApps(statusAt), std::min((length - appsWidth) / 2, statusAt - appsWidth - 12));
+    bool left = style::dockEdge == 0;
+    int cross = int(44 * s + .5f);
+    int x = left ? info.rcMonitor.left + int(12 * s) : info.rcMonitor.right - int(12 * s) - cross;
+    if (!replace) {
+        x = left ? std::max<LONG>(x, info.rcWork.left + int(12 * s)) : std::min<LONG>(x, info.rcWork.right - int(12 * s) - cross);
+    }
+    sideLeft = x;
+    pillTop = info.rcMonitor.top + int(at * s + .5f);
+    startTop = info.rcMonitor.top + int((at - 52) * s + .5f);
+    sideStatusTop = info.rcMonitor.top + int(statusAt * s + .5f);
+    startDip = (at - 52) * style::DockZoom();
+    topDip = (x - info.rcMonitor.left) / (s / style::DockZoom());
+    style::dockLift = 0;
+    if (replace) {
+        UINT side = left ? ABE_LEFT : ABE_RIGHT;
+        if (appbar && (reservedSide != side || reservedMonitor != style::DockMonitor()))
+            Reserve(0);
+        reservedSide = side;
+        reservedMonitor = style::DockMonitor();
+        int band = behindDock || autoHide ? 0 : int(68 * s + .5f);
+        if (band != reservedBand)
+            Reserve(band);
+    }
+    if (edge) {
+        int strip = std::max(2, int(2 * s / style::DockZoom()));
+        SetWindowPos(edge, HWND_TOPMOST, left ? info.rcMonitor.left : info.rcMonitor.right - strip, info.rcMonitor.top,
+                     strip, info.rcMonitor.bottom - info.rcMonitor.top,
+                     SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
+    }
+    start.Place(x + int(2 * s), startTop, int(40 * s + .5f), int(40 * s + .5f));
+    apps.Place(x, pillTop, cross, int(appsWidth * s + .5f));
+    status.Place(x, sideStatusTop, cross, int(statusWidth * s + .5f));
+    start.SetGlassShape(D2D1::RectF(0, 0, 40, 40), 20);
+    apps.SetGlassShape(D2D1::RectF(0, 0, 44, appsWidth), 22);
+    status.SetGlassShape(D2D1::RectF(0, 0, 44, statusWidth), 22);
+    start.SetInputArea(D2D1::RectF(0, 0, 40, 40));
+    apps.SetInputArea(D2D1::RectF(0, 0, 44, appsWidth));
+    status.SetInputArea(D2D1::RectF(0, 0, 44, statusWidth));
+    DrawStart();
+    DrawStatus();
+    if (presence < 1)
+        ApplyPresence();
+}
+
+int Dock::SideStatusHit(float dip) const {
+    if (dip < 2 || dip >= statusWidth - 2)
+        return -1;
+    if (dip < 24)
+        return kTray;
+    if (dip < powerX)
+        return kQuick;
+    if (dip < extrasX)
+        return kPower;
+    if (dip < clockX)
+        return kExtra + int((dip - extrasX) / 24);
+    return kClock;
+}
+
+void Dock::DrawSideStatus() {
+    status.Draw([&](ID2D1DeviceContext* c) {
+        auto ink = [this](float a = 1.f) {
+            return darkInk[2] ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, a) : D2D1::ColorF(1, 1, 1, a);
+        };
+        bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
+        float gap = (quickTaken ? 34 : clockTaken ? clockWidth : 0) * takenK;
+        material::DockPlate(c, D2D1::RectF(0, quickTaken ? gap : 0, 44, statusWidth - (clockTaken ? gap : 0)), 22);
+        auto part = [&](int id, float y, const std::function<void()>& draw) {
+            const ButtonPress& press = statusPress[id];
+            if (press.AtRest()) {
+                draw();
+                return;
+            }
+            D2D1_MATRIX_3X2_F before;
+            c->GetTransform(&before);
+            c->SetTransform(D2D1::Matrix3x2F::Scale(press.scale.value, press.scale.value, D2D1::Point2F(22, y)) * before);
+            c->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                              D2D1::IdentityMatrix(), press.opacity.value), nullptr);
+            draw();
+            c->PopLayer();
+            c->SetTransform(before);
+        };
+        part(kTray, 13 + (quickTaken ? gap : 0), [&] {
+            D2D1_POINT_2F center = D2D1::Point2F(22, 13 + (quickTaken ? gap : 0));
+            D2D1_MATRIX_3X2_F before;
+            c->GetTransform(&before);
+            c->SetTransform(D2D1::Matrix3x2F::Rotation(style::dockEdge == 0 ? 90.f : -90.f, center) * before);
+            glyphs::Draw(c, "up", ink(), center, 14);
+            c->SetTransform(before);
+        });
+        if (!quickTaken) {
+            part(kQuick, 41, [&] {
+            if (duoStatus) {
+                SYSTEM_POWER_STATUS p{};
+                GetSystemPowerStatus(&p);
+                DuoState state;
+                state.level = p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1;
+                state.powered = p.ACLineStatus == 1;
+                state.low = state.level >= 0 && state.level <= 20 && !state.powered;
+                state.ink = ink();
+                state.network = network.connected ? "wifi" : "wifi-disconnected";
+                state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
+                DrawDuoStatus(c, D2D1::Point2F(6, 24), state, duoPhase);
+            } else {
+                if (network.present)
+                    glyphs::Draw(c, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41), 18);
+                glyphs::Draw(c, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41), 16);
+            }
+            });
+        }
+        if (powerWidth > 0) {
+            part(kPower, powerX + 11, [&] {
+            SYSTEM_POWER_STATUS p{};
+            GetSystemPowerStatus(&p);
+            DrawBatteryPill(c, D2D1::RectF(2, powerX + 2, 42, powerX + 20), p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1,
+                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr);
+            });
+        }
+        if (!clockTaken) {
+            part(kClock, clockX + clockWidth / 2, [&] {
+            SYSTEMTIME now{};
+            GetLocalTime(&now);
+            wchar_t time[40], date[40];
+            GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
+            GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"MM-dd", date, 40, nullptr);
+            std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
+            draw::Label(c, text, 8.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                        D2D1::RectF(1, clockX, 43, clockX + clockWidth), ink(), false);
+            if (noticeBadge && noticeCount > 0) {
+                Com<ID2D1SolidColorBrush> brush;
+                c->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
+                D2D1_RECT_F badge = D2D1::RectF(29, clockX, 43, clockX + 14);
+                if (brush)
+                    c->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
+                draw::Label(c, noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount), 8, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
+                            badge, D2D1::ColorF(1, 1, 1), false);
+            }
+            });
+        }
+        for (size_t i = 0; i < extras.size(); ++i) {
+            static const std::vector<std::pair<std::wstring, const char*>> kinds{
+                {L"bluetooth", "bluetooth"}, {L"buds", "earbuds"}, {L"calendar", "calendar"}, {L"capture", "screenshot"},
+                {L"manager", "task-manager"}, {L"settings", "home"}, {L"touch-keyboard", "keyboard"}, {L"cast", "cast"}, {L"desktop", "show-desktop"}};
+            part(kExtra + int(i), extrasX + (i + .5f) * 24, [&] {
+                for (const auto& kind : kinds)
+                    if (kind.first == extras[i])
+                        glyphs::Draw(c, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * 24), 17);
+            });
+        }
+    });
+}
+
+float Dock::MinimumApps(float statusAt) const {
+    return mediaSpace > 0 ? std::min(mediaSpace, std::max(1.f, statusAt - 204)) + 76 : 66;
+}
+void Dock::SetMediaSpace(float length) {
+    if (mediaSpace == length)
+        return;
+    mediaSpace = length;
+    Layout();
+    DrawApps();
+}
+
+std::string Dock::CheckGeometry() const {
+    RECT a{}, b{};
+    GetWindowRect(apps.Handle(), &a);
+    GetWindowRect(status.Handle(), &b);
+    float s = apps.Scale();
+    bool side = style::DockVertical();
+    bool sizes = std::abs((side ? a.right - a.left : a.bottom - a.top) - 44 * s) <= 1 &&
+                 std::abs((side ? b.bottom - b.top : b.right - b.left) - statusWidth * s) <= 1;
+    bool hit = items.empty() || HitItem(int((ItemX(0) + pitch / 2) * s)) == 0;
+    bool statusHit = !side || (SideStatusHit(13) == kTray && SideStatusHit(41) == kQuick && SideStatusHit(clockX + 1) == kClock);
+    RECT key = AppColumn(searchButton ? 10.f : appFirst, searchButton ? 42.f : pitch);
+    bool anchor = key.left >= a.left && key.right <= a.right && key.top >= a.top && key.bottom <= a.bottom;
+    return sizes && hit && statusHit && anchor ? "PASS" : "FAIL";
+}
+}  // namespace otb

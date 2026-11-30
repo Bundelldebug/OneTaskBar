@@ -62,6 +62,7 @@ NowBar::NowBar(std::function<float()> start, std::function<float()> top) : dockS
 NowBar::~NowBar() {
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&sweep);
+    FrameClock::Instance().Stop(&activity);
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
 }
@@ -80,6 +81,16 @@ NowBar::Box NowBar::Fit(bool open) const {
     MONITORINFO info = Primary();
     float s = surface->Scale();
     float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / s;
+    if (style::DockVertical()) {
+        float screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
+        float wide = std::max(1.f, std::min(400.f, screenWidth - 104));
+        float poster = largeCover && media.cover ? std::max(0.f, std::min({288.f, wide - 56, screenHeight - 202})) : 0;
+        if (poster < 120) poster = 0;
+        float tall = poster > 0 ? poster + 178 : std::min(130.f, screenHeight - 24);
+        bool left = style::dockEdge == 0;
+        if (open) return Box{left ? 80.f : screenWidth - 80 - wide, 12, wide, tall};
+        return Box{left ? 12.f : screenWidth - 56, 12, 44, sideCapsule ? 88.f : 44.f};
+    }
     // The dock gives monitor DIPs; the bar is drawn at the dock size (NowBar.dockZoom).
     float zoom = style::DockZoom();
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
@@ -109,12 +120,15 @@ void NowBar::Refresh() {
     // The Dex bar has no room beside it; the media is in the top bar's chip.
     bool enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle;
     largeCover = settings["NowBarLargeCover"].Bool(false);
+    sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);
     surface->SetZoom(style::DockZoom());
     if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
+    if (spaceChanged) spaceChanged(wanted ? (sideCapsule ? 88.f : 44.f) : 0.f);
     if (!wanted) {
         if (shown) {
             FrameClock::Instance().Stop(this);
+            FrameClock::Instance().Stop(&activity);
             moving = false;
             if (expanded) SetExpanded(false);
             surface->Hide();
@@ -146,6 +160,21 @@ void NowBar::Refresh() {
         Retarget(Fit(expanded));
     }
     player.Update(surface->Handle(), expanded, media);
+    UpdateActivity();
+}
+
+void NowBar::UpdateActivity() {
+    bool active = sideCapsule && shown && !expanded && media.playing && style::Animations();
+    if (!active) {
+        FrameClock::Instance().Stop(&activity);
+        return;
+    }
+    if (FrameClock::Instance().Running(&activity)) return;
+    FrameClock::Instance().Run(&activity, [this](double seconds) {
+        activityTime += seconds;
+        Paint();
+        return sideCapsule && shown && !expanded && media.playing && style::Animations();
+    });
 }
 
 void NowBar::Retarget(const Box& box) {
@@ -195,6 +224,7 @@ void NowBar::SetExpanded(bool value) {
     }
     player.Update(surface->Handle(), expanded, media);
     Retarget(Fit(value));
+    UpdateActivity();
 }
 
 void NowBar::Place() {
@@ -260,8 +290,10 @@ void NowBar::Paint() {
             player.DrawSurface(context, shape, kRadius, media, .2f * .94f);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
             Box folded = Fit(false);
-            float cy = style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2, left = shape.left + 10;
-            bool circle = folded.w < 84;
+            bool side = style::DockVertical();
+            float cy = side ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
+            float left = shape.left + (side ? 8 : 10);
+            bool circle = side || folded.w < 84;
             D2D1_RECT_F cover = D2D1::RectF(left, cy - 14, left + 28, cy + 14);
             if (player.Cover()) {
                 draw::Cover(context, player.Cover(), cover, circle ? 14.f : 8.f);
@@ -274,15 +306,26 @@ void NowBar::Paint() {
                 if (expanded) capsuleTitle.Rest();
                 else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), material::Text(), false);
             }
+            if (sideCapsule) {
+                Com<ID2D1SolidColorBrush> ink;
+                context->CreateSolidColorBrush(material::Text(), ink.Put());
+                if (ink) {
+                    for (int i = 0; i < 4; ++i) {
+                        float high = float(4 + (media.playing ? (std::sin(activityTime * 6 + i * 1.3) + 1) * 7 : 0));
+                        float x = shape.left + 12 + i * 6, y = shape.top + 66;
+                        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y - high / 2, x + 3, y + high / 2), 1.5f, 1.5f), ink.Get());
+                    }
+                }
+            }
             context->PopLayer();
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
-            if (!expanded) spots.push_back(Spot{style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
+            if (!expanded) spots.push_back(Spot{side ? shape : style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
         }
         if (playerFade > 0) {
             // The player keeps its own size and rises with the shape's bottom; the shape cuts it while it moves.
             Box opened = Fit(true);
-            D2D1_RECT_F card = style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.left + opened.w, shape.top + opened.h) : D2D1::RectF(shape.left, shape.bottom - opened.h, shape.left + opened.w, shape.bottom);
+            D2D1_RECT_F card = style::DockAtTop() || style::DockVertical() ? D2D1::RectF(shape.left, shape.top, shape.left + opened.w, shape.top + opened.h) : D2D1::RectF(shape.left, shape.bottom - opened.h, shape.left + opened.w, shape.bottom);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), playerFade), nullptr);
             MediaCard::Hooks hooks;
             hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {

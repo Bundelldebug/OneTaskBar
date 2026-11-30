@@ -28,6 +28,7 @@ constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
 enum class DockPart { None, Start, Search, Quick, Clock };
+enum StatusPart { kTray, kQuick, kPower, kClock, kExtra };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
 
@@ -110,9 +111,21 @@ public:
     void PlayCharge();
     // The status pill on screen, for the popups that grow out of it; false while the dock is put away.
     bool BarRect(RECT& box) const;
+    std::string CheckGeometry() const;
+    void SetMediaSpace(float length);
 
 private:
     void Layout();
+    void LayoutSide(const MONITORINFO& info);
+    void DrawSideStatus();
+    int SideStatusHit(float dip) const;
+    int Along(LPARAM point) const;
+    D2D1_POINT_2F AppPoint(float along, float across) const;
+    D2D1_RECT_F AppRect(const D2D1_RECT_F& logical) const;
+    RECT AppColumn(float along, float length) const;
+    int sideLeft = 0, sideStatusTop = 0;
+    float mediaSpace = 0;
+    float MinimumApps(float statusAt) const;
     // DockDex.cpp: the Dex bar.
     void LayoutDex(const MONITORINFO& info);
     void DrawDexBar(ID2D1DeviceContext* context);

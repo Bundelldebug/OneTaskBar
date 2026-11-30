@@ -1,4 +1,6 @@
 #include "dock/TrayPanel.h"
+#include "dock/PopupPlacement.h"
+#include "ui/Style.h"
 
 #include <windowsx.h>
 
@@ -71,10 +73,8 @@ void TrayPanel::Present() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     // TrayPlacement.Target: centred on the chevron, 8 beyond it, 8 inside the monitor.
-    int x = (anchor.left + anchor.right) / 2 - pw / 2, y = under ? anchor.bottom + gap : anchor.top - ph - gap;
-    x = std::clamp<int>(x, info.rcMonitor.left + gap, std::max<int>(info.rcMonitor.left + gap, info.rcMonitor.right - pw - gap));
-    y = std::clamp<int>(y, info.rcMonitor.top + gap, std::max<int>(info.rcMonitor.top + gap, info.rcMonitor.bottom - ph - gap));
-    surface.Place(x, y, pw, ph);
+    RECT placed = DockBeside(anchor, pw, ph, info.rcMonitor, under ? 1 : style::dockEdge, gap);
+    surface.Place(placed.left, placed.top, pw, ph);
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     int legibility = readability::At(surface.Handle(), surface.Scale());
     arrival.Begin([this, shape, legibility] {
