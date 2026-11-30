@@ -148,7 +148,7 @@ float FluidUnfold::Frame(double at) {
     // The ring: in the drop at first, then at its own place in the sheet, then wherever the panel has taken it.
     D2D1_POINT_2F at2 = home;
     if (ringTaken) at2 = D2D1::Point2F(panel.left + ring.x, panel.top + ring.y);
-    else if (!fromSheet) {
+    else if (!fromSheet && !ringHome) {
         float in = Smooth(.12, .22, at);
         at2 = D2D1::Point2F(Mix(drop.x, home.x, in), Mix(drop.y, home.y, in));
     }
@@ -175,7 +175,7 @@ float FluidUnfold::Frame(double at) {
         context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .75f : .1f) * lined), line.Put());
         if (line) context->DrawGeometry(geometry, line.Get(), .8f);
         if (light) light(context, shape, corner);
-        if (!ringTaken) fluid_look::Orb(context, at2, std::min(11.f, std::min(w, h) * .3f), float(at) * 2.2f, Smooth(.01, .06, at));
+        if (!ringTaken) fluid_look::Orb(context, at2, std::min(11.f, std::min(w, h) * .3f), float(at) * 2.2f, ringHome ? Smooth(.18, .28, at) : Smooth(.01, .06, at));
     });
     if (drawn) surface.SetGlassOutline(drawn.Get());
     return taken;

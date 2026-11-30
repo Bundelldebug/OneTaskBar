@@ -238,7 +238,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         Press(context, kAllApps, action, [&] {
             material::Card(context, action, 15.5f);
             Label(context, all, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(), false);
-        });
+        }, 15.5f);
         y += kHeading;
     } else {
         // The folder heading: a 40 back key and the folder's name (18 pt semibold).
@@ -284,7 +284,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         Press(context, kRecentMore, action, [&] {
             material::Card(context, action, 15.5f, enabled);
             Label(context, more, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(enabled), false);
-        });
+        }, 15.5f);
         y += kHeading + kRecentHeadingGap;
         float half = (right - kLeft) / 2;
         for (int i = 0; i < int(recent.size()) && i < kRecentShown; ++i) {
@@ -415,7 +415,7 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
         material::Rim(context, open, 19);
         Label(context, openText, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(open.left + 12, open.top, open.right - 12, open.bottom),
               material::Text(), false);
-    });
+    }, 19);
     std::wstring updated = L"연결 후 기기 상태와 바로가기가 표시됩니다.";
     if (phone.available) {
         FILETIME local;
@@ -504,7 +504,7 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
             material::Rim(context, screen, 17.5f);
             Label(context, L"휴대폰 화면  ›", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                   D2D1::RectF(screen.left + 12, screen.top, screen.right - 12, screen.bottom), material::Text(), false);
-        });
+        }, 17.5f);
     }
     context->PopAxisAlignedClip();
 }

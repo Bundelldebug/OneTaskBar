@@ -490,8 +490,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         });
     };
     born(stage(.3, .14), [&] { key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false); });
-    // The side keys start inside the play key and draw out of it on liquid threads.
-    float parted = arriving ? float(SpringPosition(std::clamp((since - (ringed ? .44 : .16)) / .5, 0.0, 1.0), .72)) : 1;
+    // Now Bar only: the side keys start inside the play key and draw out of it on liquid threads. In the notification
+    // centre and quick settings nothing moves between the player's keys.
+    float parted = making ? float(SpringPosition(std::clamp((since - (ringed ? .44 : .16)) / .5, 0.0, 1.0), .72)) : 1;
     float reach = (big / 2 + gap + small / 2) * parted;
     if (parted < .98f && parted > .02f) {
         D2D1_RECT_F core = D2D1::RectF(mid - big / 2, cy - big / 2, mid + big / 2, cy + big / 2);

@@ -101,6 +101,7 @@ private:
     void Content(ID2D1DeviceContext* context) override;
     // The pieces come out of one another, from the first tile.
     bool AutoElements() const override { return false; }
+    bool RingFromTop() const override { return true; }
     void Pressed(int id) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kBrightness || id == kVolume || id == kMediaSeek; }

@@ -62,6 +62,7 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     bool PlainTint() const override { return true; }
+    bool RingFromTop() const override { return true; }
     void Content(ID2D1DeviceContext* context) override;
     D2D1_RECT_F quickBox{};
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {

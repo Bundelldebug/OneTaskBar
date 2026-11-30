@@ -271,7 +271,8 @@ void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& car
         body();
         return;
     }
-    fluid_look::Arrive(context, card, radius, Arrived() - .08 - .09 * std::min(index, 6), body);
+    // A card is one element: what is inside it (its keys too) comes with it.
+    Element(context, Turn(card) + .002f * float(index), card, radius, body, false);
 }
 
 float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool grouped) {
@@ -392,7 +393,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
             material::Film(context, dnd, 21);
         }
         glyphs::Draw(context, "dnd", quiet.enabled ? material::OnInk() : ink, D2D1::Point2F(dx, dy), 20);
-    });
+    }, 21);
 
     // "알림  N" (17 semibold) and "모두 지우기" (11, padding 12 7) on a 39 row, 6 / 3 in, 7 above the list.
     bool allowed = notices.access == NotificationFeed::Access::Allowed;
@@ -409,7 +410,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         float alpha = count > 0 ? 1 : .4f;
         material::Card(context, clear, 19.5f, alpha);
         Label(context, clearText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
-    });
+    }, 19.5f);
     });
 
     // The bottom keys: "Windows 알림 연결" (40) at the very bottom while access is missing, "빠른 설정  ›" (36) above.
@@ -421,7 +422,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         Press(context, kAccess, access, [&] {
             material::Card(context, access, 20);
             Label(context, L"Windows 알림 연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, access, ink, false);
-        });
+        }, 20);
         bottom -= 48;
     }
     quick = D2D1::RectF(left, bottom - 36, right, bottom);
@@ -429,7 +430,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     Press(context, kQuick, quick, [&] {
         material::Card(context, quick, 18);
         Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
-    });
+    }, 18);
     });
 
     // The list, scrolled between the row and the bottom keys.
@@ -450,6 +451,8 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     viewer.Begin(context, scrolledView, scroll, listHeight);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
+        // The player is one element: the ring makes the card and never visits the keys inside it.
+        Element(context, Turn(box), box, 28, [&] {
         // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
         if (!media.cover) {
             Com<ID2D1SolidColorBrush> tone;
@@ -462,6 +465,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { Press(context, id, rect, body); };
         hooks.spot = [&](int id, const D2D1_RECT_F& rect) { Spot(id, rect); };
         player.Draw(context, box, 28, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
+        }, false);
     }
     listTop += mediaSpace;
     if (groups.empty()) {

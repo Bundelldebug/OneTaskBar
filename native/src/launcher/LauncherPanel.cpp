@@ -218,6 +218,8 @@ void LauncherPanel::BeginUnfold() {
     } else if (bud.take) {
         ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
     }
+    if (RingFromTop() && !bud.sheet) ringStart = inside(width / 2, 0);
+    unfold->ringHome = RingFromTop() && !bud.sheet;
     ringAt = ringStart;
     ringActive = true;
     focusBox = D2D1_RECT_F{};
@@ -877,7 +879,12 @@ void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RE
     else if (float head = float(Smooth(.52, 1, p)); seconds >= 0 && head > 0) fluid_look::Reveal(context, rect, head, run);
 }
 
-void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
+float LauncherPanel::Turn(const D2D1_RECT_F& rect) {
+    float dx = (rect.left + rect.right) / 2 - ringStart.x, dy = (rect.top + rect.bottom) / 2 - ringStart.y;
+    return 24 * std::min(1.f, std::hypot(dx, dy) / std::max(1.f, std::hypot(width, height))) + .001f * float(pressOrder++ % 900);
+}
+
+void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body, float face) {
     if (inert) {
         body();
         return;
@@ -888,9 +895,8 @@ void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F
             body();
             return;
         }
-        float dx = (rect.left + rect.right) / 2 - ringStart.x, dy = (rect.top + rect.bottom) / 2 - ringStart.y;
-        float order = 24 * std::min(1.f, std::hypot(dx, dy) / std::max(1.f, std::hypot(width, height))) + .001f * float(pressOrder++ % 900);
-        Element(context, order, rect, std::min(22.f, (rect.bottom - rect.top) / 2), body, false);
+        if (face >= 0) Element(context, Turn(rect), rect, face, body, false);
+        else Bare(context, Turn(rect), rect, body);
     };
     auto found = presses.find(id);
     if (found == presses.end() || found->second.AtRest()) {

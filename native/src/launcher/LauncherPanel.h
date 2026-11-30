@@ -97,8 +97,13 @@ protected:
     // The lights of a panel that has just opened, over its glass (C# GlassLens).
     void Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);
     bool StepLights(double seconds);
-    // A button: registered for hit testing and drawn with its Motion.Button scale and opacity.
-    void Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body);
+    // A button: registered for hit testing and drawn with its Motion.Button scale and opacity. `face`: the corner of its
+    // own outlined face; only such a button is made by the Fluid ring (-1: bare words or a glyph, which just come in).
+    void Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F& rect, const std::function<void()>& body, float face = -1);
+    // The turn of an element at `rect`: the farther from where the ring began, the later.
+    float Turn(const D2D1_RECT_F& rect);
+    // The ring of this panel begins at its top, not at the dock it came from (notification centre, quick settings).
+    virtual bool RingFromTop() const { return false; }
     // Motion.Reveal: a top-level row of the content; while a Rise opening reveals them, row `index` waits 70 + 28 * index
     // ms, then fades in rising 9 DIP over 230 ms.
     void RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body);
@@ -193,8 +198,8 @@ private:
     std::unique_ptr<FluidUnfold> unfold;
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
-    static constexpr double kArrivalSeconds = .95;
-    static constexpr double kSplitStart = .06, kSplitStep = .018, kSplitSeconds = .34;
+    static constexpr double kArrivalSeconds = 2.1;
+    static constexpr double kSplitStart = .08, kSplitStep = .045, kSplitSeconds = .55;
     std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
     int pressOrder = 0;      // buttons seen in this draw, to keep their turns apart
     bool inElement = false;  // inside an element: its buttons are not elements of their own

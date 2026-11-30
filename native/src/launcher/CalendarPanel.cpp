@@ -108,7 +108,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     Press(context, kToday, todayKey, [&] {
         material::Card(context, todayKey, 17);
         Label(context, L"오늘", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, todayKey, ink, false);
-    });
+    }, 17);
     });
     RevealRow(context, 2, [&] {
     // Seven rows of seven: the names (12, muted), then the days (13; buttons 2 apart, radius 18).

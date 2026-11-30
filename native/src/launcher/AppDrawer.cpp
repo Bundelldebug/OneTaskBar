@@ -254,7 +254,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     Press(context, kClose, close, [&] {
         material::Card(context, close, 16);
         Label(context, closeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, close, material::Text(), false);
-    });
+    }, 16);
     // "숨긴 앱 N개" / "숨긴 앱 감추기" (Paint.Action, 32 high, 8 left of the close pill) while there are hidden apps.
     int hiddenCount = HiddenPresent();
     if (hiddenCount > 0 || showHidden) {
@@ -264,7 +264,7 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
         Press(context, kHiddenToggle, toggle, [&] {
             material::Card(context, toggle, 16);
             Label(context, toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, toggle, material::Text(), false);
-        });
+        }, 16);
     }
 
     // Bottom: the app count, and the search field above it.

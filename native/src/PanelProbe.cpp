@@ -493,6 +493,17 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     // ONETASKBAR_PROBE_FILM: arrivals, a page change and departures at rest in between, for a screen recording.
     if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
         Log("panel-probe", "film start");
+        // First the notification centre with a player and cards, then quick settings, from the dock as a press would.
+        notice.ProbeSample(false);
+        notice.Open();
+        Pump(3000);
+        notice.Close();
+        Pump(800);
+        quick.ProbeMedia();
+        quick.Open();
+        Pump(3000);
+        quick.Close();
+        Pump(800);
         // 1 s: Start. 4 s: quick settings. 6.5 s: the sound page. 9 s: app volumes. 11 s: another row. 13.5 s: popup.
         start.Open();
         Pump(2000);

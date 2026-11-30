@@ -265,14 +265,14 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         context->CreateSolidColorBrush(material::Wash(0x1C / 255.f), face.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(close, 18, 18), face.Get());
         glyphs::Draw(context, "close", material::Text(), D2D1::Point2F(close.left + 20, kTop + kHeader / 2), 19);
-    });
+    }, 18);
     std::wstring back = L"앱 화면";
     float pill = TextWidth(back, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
     D2D1_RECT_F screen = D2D1::RectF(headerRight - 62 - pill, kTop, headerRight - 62, kTop + kHeader);
     Press(context, kAppScreen, screen, [&] {
         material::Card(context, screen, kHeader / 2);
         Label(context, back, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, screen, material::Text(), false);
-    });
+    }, kHeader / 2);
 
     // The field at the bottom: #20FFFFFF, its stroke turning #8DB7FF while it has the keyboard.
     float fieldWidth = std::max(220.f, std::min(620.f, width - 76));
@@ -368,7 +368,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 glyphs::Draw(context, Narrow(settings[item.index]->icon), material::Text(), D2D1::Point2F(r.left + 13 + 9, (r.top + r.bottom) / 2), 18);
                 Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 13 + 18 + 7, r.top, r.right, r.bottom),
                       material::Text(), false);
-            });
+            }, 18);
             break;
         case kRecent:
             Press(context, item.id, r, [&] {
@@ -378,13 +378,13 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 highlight(17);
                 Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 12, r.top, r.right - 24 - 5 - 4, r.bottom),
                       material::Text(), false);
-            });
+            }, 17);
             break;
         case kClearRecent:
             Press(context, item.id, r, [&] {
                 material::Rim(context, r, (r.bottom - r.top) / 2);
                 Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, r, material::Text(), false);
-            });
+            }, (r.bottom - r.top) / 2);
             break;
         case kRecentRemove:
             Press(context, item.id, r, [&] {
@@ -400,7 +400,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 glyphs::Draw(context, "search", material::Text(), D2D1::Point2F(r.left + 15 + 9, (r.top + r.bottom) / 2), 18);
                 Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 15 + 18 + 9, r.top, r.right - 15, r.bottom),
                       material::Text(), false);
-            });
+            }, 18);
             break;
         case kFile:
             Press(context, item.id, r, [&] {

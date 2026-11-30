@@ -448,7 +448,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             Press(context, line.index >= 0 ? line.index : kRadio, box, [&] {
                 material::Card(context, box, line.height / 2);
                 Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom), ink, false);
-            });
+            }, line.height / 2);
             break;
         case Row::Media: {
             D2D1_RECT_F inside = D2D1::RectF(box.left + 4, box.top, box.right - 4, box.bottom);
@@ -527,7 +527,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 Label(context, line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 55, wordsTop, box.right - 13, wordsTop + nameHeight), ink, false, true);
                 Label(context, L"Windows에서 기기 선택 · 연결", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                       D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
-            });
+            }, 18);
             break;
         case Row::Battery: {
             // DetailWindow.Card(BatteryPill 140 x 40): radius 22, padding 13.
@@ -560,7 +560,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                     face->SetOpacity(enabled || selected ? 1 : .55f);
                     context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
                     glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
-                });
+                }, 21.5f);
                 Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
             }
             break;
@@ -578,7 +578,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 }
                 Label(context, (selected ? L"✓  " : L"") + line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom),
                       selected ? material::OnInk() : ink, false);
-            });
+            }, line.height / 2);
             break;
         }
         case Row::Peer: {
@@ -601,7 +601,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 Label(context, peer.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
                 Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                       D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
-            });
+            }, 18);
             break;
         }
         case Row::Network: {
@@ -655,7 +655,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             Press(context, kPasswordConnect, connect, [&] {
                 material::Card(context, connect, actionHeight / 2);
                 Label(context, L"연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, connect, ink, false);
-            });
+            }, actionHeight / 2);
             break;
         }
         }

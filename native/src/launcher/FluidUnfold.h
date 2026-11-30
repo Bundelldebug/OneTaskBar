@@ -40,6 +40,7 @@ public:
     // now and how much of it there is. The sheet is only carved where the ring is.
     D2D1_POINT_2F waitAt{}, ring{};
     bool ringTaken = false;
+    bool ringHome = false;  // the ring shows up at its own place only, never in the drop leaving the dock
     float ringAmount = 1;
     // The last frame's outline cut for a layer whose own origin lies at the panel's top left.
     Com<ID2D1Geometry> Cut() const;
