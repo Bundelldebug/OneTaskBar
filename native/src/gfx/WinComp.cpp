@@ -7,6 +7,16 @@
 #include "core/Log.h"
 #include "gfx/Graphics.h"
 
+// ICompositionGraphicsDevice3, which MinGW's headers only name. A named namespace: GCC devirtualises calls through
+// interfaces declared in an anonymous one.
+namespace otb::wc::graphics3 {
+struct ICompositionGraphicsDevice3 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE CreateMipmapSurface(SIZE size, int format, int alpha, void** result) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Trim() = 0;
+};
+const IID kDevice3 = {0x37F67514, 0xD3EF, 0x49D1, {0xB6, 0x9D, 0x0D, 0x8E, 0xAB, 0xEB, 0x36, 0x26}};
+}  // namespace otb::wc::graphics3
+
 namespace otb::wc {
 
 // From the Windows SDK interop headers (these are classic COM interfaces, not in winmd).
@@ -102,6 +112,14 @@ void Compositor::Create() {
     auto interop = compositor.As<C::ICompositorInterop>();
     if (!interop) throw HrError{E_NOINTERFACE, "ICompositorInterop"};
     Check(interop->CreateGraphicsDevice(Graphics::Instance().D2D(), device.Put()), "CreateGraphicsDevice");
+}
+
+void Compositor::Trim() {
+    graphics3::ICompositionGraphicsDevice3* three = nullptr;
+    if (device && SUCCEEDED(device->QueryInterface(graphics3::kDevice3, reinterpret_cast<void**>(&three))) && three) {
+        three->Trim();
+        three->Release();
+    }
 }
 
 void Compositor::Release() {

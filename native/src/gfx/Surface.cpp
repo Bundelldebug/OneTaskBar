@@ -78,6 +78,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
 }
 
 Surface::~Surface() {
+    if (shown) Graphics::Instance().RestSoon();
     content = Layer{};
     plate = Layer{};
     backdrop.Reset();
@@ -208,6 +209,7 @@ void Surface::Hide() {
     if (!shown) return;
     ShowWindow(window, SW_HIDE);
     shown = false;
+    Graphics::Instance().RestSoon();
 }
 
 void Surface::Paint(Layer& layer, const DrawFn& draw) {

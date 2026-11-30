@@ -1,6 +1,9 @@
 #include "gfx/Graphics.h"
 
+#include <dxgi1_3.h>
+
 #include "core/Log.h"
+#include "gfx/WinComp.h"
 
 namespace otb {
 
@@ -40,6 +43,28 @@ void Graphics::Create() {
               "WIC factory");
     Check(DCompositionCreateDevice2(d2dDevice.Get(), __uuidof(IDCompositionDesktopDevice), composition.PutVoid()),
           "DCompositionCreateDevice2");
+}
+
+void Graphics::RestSoon() {
+    static UINT_PTR timer = 0;
+    if (timer) KillTimer(nullptr, timer);
+    timer = SetTimer(nullptr, 0, 4000, [](HWND, UINT, UINT_PTR id, DWORD) {
+        KillTimer(nullptr, id);
+        timer = 0;
+        Graphics::Instance().Rest();
+    });
+}
+
+void Graphics::Rest() {
+    if (!d3d) return;
+    wc::Compositor::Instance().Trim();
+    Com<ID3D11DeviceContext> context;
+    d3d->GetImmediateContext(context.Put());
+    if (context) {
+        context->ClearState();
+        context->Flush();
+    }
+    if (Com<IDXGIDevice3> three = d3d.As<IDXGIDevice3>()) three->Trim();
 }
 
 void Graphics::Release() {

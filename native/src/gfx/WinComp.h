@@ -82,6 +82,8 @@ public:
     void Release();
     C::ICompositor* Get() const { return compositor.Get(); }
     C::ICompositionGraphicsDevice* Device() const { return device.Get(); }
+    // Gives back what the compositor keeps for drawing surfaces that are no longer being drawn.
+    void Trim();
     // A brush that blurs whatever is behind the window (the system host backdrop), or null where unsupported.
     // It only blurs when used directly on a visual: inside a mask brush it shows the backdrop unblurred.
     Com<C::ICompositionBrush> HostBackdrop();

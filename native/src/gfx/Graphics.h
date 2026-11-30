@@ -20,6 +20,9 @@ public:
     static Graphics& Instance();
 
     void Create();
+    // A few seconds after a window goes away (the last call counts), hands back the working memory the GPU driver and
+    // the compositor built up while drawing it; both rebuild it as they need it.
+    void RestSoon();
     // Drops every device and factory; called before CoUninitialize so nothing is released after COM is gone.
     void Release();
     // True after the GPU device was lost (driver update, TDR); every surface must be rebuilt then.
@@ -33,6 +36,7 @@ public:
 
 private:
     Graphics() = default;
+    void Rest();
     Com<ID3D11Device> d3d;
     Com<IDXGIDevice> dxgi;
     Com<ID2D1Factory1> d2dFactory;
