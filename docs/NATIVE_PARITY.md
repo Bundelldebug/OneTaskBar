@@ -123,3 +123,8 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [x] Identity-aware themed cache, plain separation, retry after a missing icon becomes available and cache-clear before all-dock refresh. Icon editor refreshes secondary docks too. User rules and artwork retained.
 - [x] Shared app/folder superellipse; 48-DIP apps/folders in all apps, 40 in Start, proportional 2x2/3x3 child grids. Geometry reused/released.
 - [x] Both channels 18/18 actual bitmap/cache checks; comparison image and normal drawer image inspected. Full beta panel session 52 pictures PASS on the preceding build; final hashes/check scope in HANDOFF/VALIDATION. Applied beta 2338C6B8...9F24BDBE. Additional physical monitor verification remains unperformed. Items 11–13 follow.
+
+### Owner item 11 — Quick notification key, 2026-12-01
+
+- [x] 알림 › uses the same filled card as 배치 편집: matching white in Fluid light, selected material in dark/older UI. Same action/target.
+- [x] Both channels full panel PASS, 52 fresh pictures each, zero stalls; actual Quick pictures inspected after the Fluid footer settles. Applied beta 27791228...33221119; exact hashes/reports in HANDOFF/VALIDATION. Items 12–13 remain active.

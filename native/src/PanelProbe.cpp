@@ -821,7 +821,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
     search.HideNow();
     quick.Open();
-    Pump(900);
+    Pump(style::Fluid() ? 3600 : 900);  // wait for the chained footer pieces, not only the panel outline
     bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
     // The toggle group unfolding: on the way and settled, then folded again.
     quick.ProbeExpand();
@@ -843,7 +843,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     // The media card with the C# media9 check's sample track (no real playback is touched).
     quick.ProbeMedia();
     quick.Open();
-    Pump(900);
+    Pump(style::Fluid() ? 3600 : 900);
     bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
     quick.Close();
     Pump(400);

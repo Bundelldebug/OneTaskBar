@@ -285,9 +285,9 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     float noticeWidth = TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 8 + 1.3f;
     D2D1_RECT_F notices = D2D1::RectF(right - 3 - noticeWidth, footer, right - 3, footer + kFooter);
     Press(context, kNotices, notices, [&] {
-        // Paint.Action under 9.5: a clear face with the rim.
+        // Match the filled footer edit key, including Fluid's light/dark card face.
         Element(context, elementCount + 3.6f, notices, kFooter / 2, [&] {
-            material::Rim(context, notices, kFooter / 2);
+            material::Card(context, notices, kFooter / 2);
             Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(notices.left + 8, notices.top, notices.right + 4, notices.bottom),
                   material::Text(), false);
         });
