@@ -19,11 +19,12 @@ void FrameClock::Run(const void* key, Step step) {
     for (auto& entry : steps) {
         if (entry.key == key) {
             entry.step = std::move(step);
+            entry.serial = ++serials;
             return;
         }
     }
     if (steps.empty()) last = 0;
-    steps.push_back({key, std::move(step)});
+    steps.push_back({key, std::move(step), ++serials});
 }
 
 void FrameClock::Stop(const void* key) {
@@ -48,10 +49,16 @@ void FrameClock::Tick() {
     last = now.QuadPart;
     seconds = std::min(seconds, 0.1);
     ++frames;
-    // Steps may start or stop other steps, so run over a copy of the keys.
+    // Steps may start or stop other steps, so run over a copy. One stopped or replaced meanwhile is not run, and only
+    // the registration that finished is removed: a step started again from inside this frame stays.
     auto current = steps;
+    auto registered = [this](const Entry& copy) {
+        return std::find_if(steps.begin(), steps.end(), [&](const Entry& e) { return e.key == copy.key && e.serial == copy.serial; });
+    };
     for (auto& entry : current) {
-        if (!entry.step(seconds)) Stop(entry.key);
+        if (registered(entry) == steps.end() || entry.step(seconds)) continue;
+        auto done = registered(entry);
+        if (done != steps.end()) steps.erase(done);
     }
 }
 

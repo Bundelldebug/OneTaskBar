@@ -212,7 +212,9 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
     draw(context.Get());
-    drawing->EndDraw();
+    // A drawing error loses the whole picture: say so.
+    hr = drawing->EndDraw();
+    if (FAILED(hr)) Log("surface", "EndDraw failed " + std::to_string(long(hr)));
 }
 
 void Surface::Draw(const DrawFn& draw) { Paint(content, draw); }

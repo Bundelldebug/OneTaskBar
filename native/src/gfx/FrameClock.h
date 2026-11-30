@@ -31,7 +31,8 @@ public:
     bool Early() const;
 
 private:
-    struct Entry { const void* key; Step step; };
+    struct Entry { const void* key; Step step; unsigned serial; };
+    unsigned serials = 0;
     std::vector<Entry> steps;
     long long last = 0;
     int frames = 0;

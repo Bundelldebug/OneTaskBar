@@ -412,12 +412,63 @@ bool RunFullscreenTest() {
     return packed && edits == "PASS";
 }
 
+namespace {
+// ONETASKBAR_PROBE_STRESS: opens, closes and reopens the launcher panels at awkward moments, moves a pretended pointer
+// over them (a message to our own window; no input) and saves what is left on the screen after each.
+void ProbePanelStress(LauncherPanel& panel, const std::wstring& file) {
+    auto hover = [&panel] {
+        RECT box{};
+        GetClientRect(panel.Handle(), &box);
+        for (int i = 1; i <= 6; ++i) {
+            PostMessageW(panel.Handle(), WM_MOUSEMOVE, 0, MAKELPARAM(box.right * i / 7, box.bottom * i / 7));
+            Pump(90);
+        }
+        Pump(500);
+    };
+    // A close without an unfold (under the top bar) fades the panel to nothing; the next unfold must not keep that.
+    panel.FromTop(1);
+    panel.Open();
+    Pump(900);
+    panel.Close();
+    Pump(900);
+    panel.Open();
+    Pump(2600);
+    hover();
+    SaveScreen(file + L"-hover.png");
+    panel.Close();
+    Pump(900);
+    panel.Open();
+    Pump(150);
+    panel.Close();
+    Pump(80);
+    panel.Open();
+    Pump(2600);
+    hover();
+    SaveScreen(file + L"-quick-turn.png");
+    panel.Close();
+    Pump(360);
+    panel.Open();
+    Pump(2600);
+    hover();
+    SaveScreen(file + L"-late-turn.png");
+    panel.Close();
+    Pump(900);
+}
+}  // namespace
+
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {
     // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
     // input is sent anywhere.
     LauncherPanel::KeepOnDeactivate(true);
     Pump(4000);  // the icon prefetch finishes first
     std::wstring folder = DataFolder();
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STRESS", nullptr, 0)) {
+        ProbePanelStress(start, folder + L"\\native-stress-start");
+        ProbePanelStress(drawer, folder + L"\\native-stress-apps");
+        ProbePanelStress(search, folder + L"\\native-stress-search");
+        Log("panel-probe", "stress done");
+        return;
+    }
     // ONETASKBAR_PROBE_STYLE: the whole probe on a data copy (to see another UI version).
     if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && !GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STYLE", nullptr, 0)) {
         auto pins = LoadStartTiles();

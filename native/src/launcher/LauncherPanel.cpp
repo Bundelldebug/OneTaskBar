@@ -184,6 +184,12 @@ void LauncherPanel::BeginUnfold() {
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
     FrameClock::Instance().Stop(unfold.get());
     budded = true;
+    // The unfold moves the content itself. A fade left from a close without one would otherwise be applied again by
+    // the next frame of the panel's own motion, leaving only its glass on the screen.
+    opacity = Tween{};
+    scale = Tween{};
+    shift = Tween{};
+    shift.from = shift.to = shift.value = 0;
     bloom = 0;
     arriving = -1;
     orbSpun = 0;
@@ -227,8 +233,9 @@ bool LauncherPanel::StepUnfold(double seconds) {
     if (closing) {
         folding += seconds;
         if (folding >= foldSpan) {
-            EndUnfold(true);
-            Motion(0, 1, .5f, .5f, 0);
+            // Gone at once: were the panel left closing while something else still moved, reopening it would find
+            // neither an unfold to go on with nor its glass.
+            HideNow();
             return false;
         }
         bloom = foldFrom * (1 - folding / foldSpan);
