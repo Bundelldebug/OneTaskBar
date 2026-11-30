@@ -2,12 +2,15 @@
 
 #include <windows.h>
 #include <shlobj.h>
+#include <propkey.h>
+#include <propsys.h>
 
 #include <algorithm>
 #include <climits>
 #include <cwctype>
 #include <map>
 
+#include "core/Com.h"
 #include "core/Json.h"
 #include "core/Log.h"
 
@@ -31,6 +34,69 @@ std::vector<Pin> ReadPins(const Json& list) {
         pin.hidden = item["Hidden"].Bool();
         if (pin.hidden || pin.key.empty()) continue;
         pins.push_back(std::move(pin));
+    }
+    return pins;
+}
+
+// C# Catalog.ReadPins without the C# app's resolved list (a PC that never ran it): the apps pinned to the Windows
+// taskbar, from their shortcuts, with dock-pins.json applied (unpinned ones left out, added ones at the end).
+std::vector<Pin> TaskbarPins() {
+    std::vector<Pin> pins;
+    PWSTR roaming = nullptr;
+    std::wstring folder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+        folder = std::wstring(roaming) + L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\";
+    CoTaskMemFree(roaming);
+    WIN32_FIND_DATAW found{};
+    HANDLE search = folder.empty() ? INVALID_HANDLE_VALUE : FindFirstFileW((folder + L"*.lnk").c_str(), &found);
+    if (search != INVALID_HANDLE_VALUE) {
+        do {
+            std::wstring file = found.cFileName;
+            Pin pin;
+            pin.target = folder + file;
+            pin.name = file.substr(0, file.size() - 4);
+            Com<IShellLinkW> link;
+            Com<IPersistFile> stored;
+            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, link.PutVoid())) &&
+                SUCCEEDED(link->QueryInterface(IID_IPersistFile, stored.PutVoid())) && SUCCEEDED(stored->Load(pin.target.c_str(), STGM_READ))) {
+                wchar_t path[MAX_PATH * 2] = L"";
+                if (SUCCEEDED(link->GetPath(path, ARRAYSIZE(path), nullptr, 0))) pin.executable = path;
+                Com<IPropertyStore> properties;
+                if (SUCCEEDED(link->QueryInterface(IID_IPropertyStore, properties.PutVoid()))) {
+                    PROPVARIANT value{};
+                    if (SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR && value.pwszVal) pin.appId = value.pwszVal;
+                    PropVariantClear(&value);
+                }
+            }
+            // File Explorer's shortcut names no program.
+            if (pin.executable.empty() && (pin.name == L"File Explorer" || pin.name == L"파일 탐색기")) {
+                wchar_t windows[MAX_PATH] = L"";
+                GetWindowsDirectoryW(windows, MAX_PATH);
+                pin.executable = std::wstring(windows) + L"\\explorer.exe";
+                pin.target = pin.executable;
+                pin.appId = L"Microsoft.Windows.Explorer";
+            }
+            pin.key = pin.appId.empty() ? pin.target : pin.appId;
+            pins.push_back(std::move(pin));
+        } while (FindNextFileW(search, &found));
+        FindClose(search);
+    }
+    Json saved = Json::ReadFile(LegacyDataFolder() + L"\\dock-pins.json");
+    for (const auto& row : saved.Items()) {
+        std::wstring key = row["Key"].String();
+        if (key.empty()) continue;
+        auto same = std::find_if(pins.begin(), pins.end(), [&](const Pin& pin) { return Lower(pin.key) == Lower(key); });
+        if (row["Hidden"].Bool()) {
+            if (same != pins.end()) pins.erase(same);
+        } else if (same == pins.end()) {
+            Pin pin;
+            pin.key = key;
+            pin.name = row["Name"].String();
+            pin.appId = row["AppID"].String();
+            pin.target = row["Target"].String();
+            pin.executable = row["Executable"].String();
+            pins.push_back(std::move(pin));
+        }
     }
     return pins;
 }
@@ -75,7 +141,10 @@ std::vector<Pin> LoadDockPins() {
     auto cache = Json::ReadFile(LegacyDataFolder() + L"\\startup-dock-cache.json");
     auto pins = ReadPins(cache["Pins"]);
     const char* source = "startup-dock-cache.json";
-    if (pins.empty()) {
+    if (pins.empty() && cache.IsNull()) {
+        pins = TaskbarPins();
+        source = "the Windows taskbar";
+    } else if (pins.empty()) {
         pins = ReadPins(Json::ReadFile(LegacyDataFolder() + L"\\dock-pins.json"));
         source = "dock-pins.json";
     }

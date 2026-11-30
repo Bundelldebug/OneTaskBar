@@ -30,6 +30,15 @@ Json Row(const data::AppRef& app) {
 
 bool IsFolder(const Json& node) { return !node["Children"].Items().empty(); }
 
+// settings.json read whole; a PC that never had one (no C# app) starts from an empty object. An unreadable file is
+// never replaced.
+bool LoadSettings(Json& settings) {
+    if (!data::Load(L"settings.json", settings)) return false;
+    if (settings.IsNull() && GetFileAttributesW((LegacyDataFolder() + L"\\settings.json").c_str()) == INVALID_FILE_ATTRIBUTES)
+        settings = Json::Object();
+    return settings.Type() == Json::Kind::Object;
+}
+
 }  // namespace
 
 bool data::CSharpRunning() {
@@ -210,7 +219,7 @@ bool data::HiddenApp(const std::wstring& key) {
 bool data::SetPreference(const std::string& name, bool value) {
     if (name.empty() || !Writable()) return false;
     Json settings;
-    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (!LoadSettings(settings)) return false;
     settings.Set(name, Json::Of(value));
     return Save(L"settings.json", settings);
 }
@@ -218,7 +227,7 @@ bool data::SetPreference(const std::string& name, bool value) {
 bool data::SetPreferenceNumber(const std::string& name, int value) {
     if (name.empty() || !Writable()) return false;
     Json settings;
-    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (!LoadSettings(settings)) return false;
     settings.Set(name, Json::Of(double(value)));
     return Save(L"settings.json", settings);
 }
@@ -226,7 +235,7 @@ bool data::SetPreferenceNumber(const std::string& name, int value) {
 bool data::EditPreferences(const std::function<void(Json&)>& change) {
     if (!Writable()) return false;
     Json settings;
-    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (!LoadSettings(settings)) return false;
     change(settings);
     return Save(L"settings.json", settings);
 }
@@ -234,7 +243,7 @@ bool data::EditPreferences(const std::function<void(Json&)>& change) {
 bool data::SetStatusItem(const std::wstring& key, bool shown) {
     if (key.empty() || !Writable()) return false;
     Json settings;
-    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (!LoadSettings(settings)) return false;
     std::vector<std::wstring> keys;
     for (const auto& item : settings["DockStatusItems"].Items())
         if (item.String() != key && keys.size() < 4) keys.push_back(item.String());
@@ -252,7 +261,7 @@ bool data::SetHiddenApp(const std::wstring& key, bool hidden) {
     if (key.empty() || !Writable()) return false;
     Json settings;
     // settings.json holds every preference: never write it unless it was read whole.
-    if (!Load(L"settings.json", settings) || settings.Type() != Json::Kind::Object) return false;
+    if (!LoadSettings(settings)) return false;
     if (HiddenApp(key) == hidden) return true;
     Json list = Json::Array();
     for (const auto& item : settings["HiddenApps"].Items())
