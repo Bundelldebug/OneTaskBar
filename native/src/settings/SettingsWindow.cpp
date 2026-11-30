@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "core/Log.h"
+#include "shell/Pins.h"
 #include "gfx/FrameClock.h"
 #include "settings/SettingsArt.h"
 #include "ui/Draw.h"
@@ -73,6 +74,7 @@ SettingsWindow::SettingsWindow() : surface(L"One TaskBar 설정", false) {
     LONG_PTR style = GetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE);
     SetWindowLongPtrW(surface.Handle(), GWL_EXSTYLE, style & ~LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+    surface.TouchScroll([this] { return dragging ? input::TouchScroll::None : input::TouchScroll::Pixels; });
     search.changed = [this] { Search(); };
     search.redraw = [this] { Render(); };
     host.changed = [this](const std::string& key) {
@@ -211,6 +213,37 @@ Json SettingsWindow::ProbeControls() {
     ProbePage(7, 100000);
     Block* slider = block(7, Kind::Slider, L"위젯 불투명도");
     record(L"Slider release commits its value", slider && click({slider, 0}) && prefs.Int("WidgetOpacity", 100) == 55);
+
+    auto contact = [&](UINT message, float x, float y, ULONGLONG time) {
+        POINT at{int(x * surface.Scale()), int(y * surface.Scale())};
+        ClientToScreen(surface.Handle(), &at);
+        input::TouchInput::For(surface.Handle())->Feed({message, 1, POINTER_FLAG_PRIMARY | POINTER_FLAG_INCONTACT, at, time});
+    };
+    auto sliderSpot = std::find_if(spots.begin(), spots.end(), [&](const Spot& spot) { return spot.key == Key{slider, 0}; });
+    bool touched = slider && sliderSpot != spots.end();
+    if (touched) {
+        D2D1_RECT_F box = sliderSpot->rect;
+        float y = (box.top + box.bottom) / 2;
+        contact(WM_POINTERDOWN, box.left + (box.right - box.left) * .2f, y, 100);
+        contact(WM_POINTERUPDATE, box.left + (box.right - box.left) * .8f, y, 150);
+        contact(WM_POINTERUP, box.left + (box.right - box.left) * .8f, y, 180);
+    }
+    int opacity = prefs.Int("WidgetOpacity", 100);
+    record(L"Touch slider drags and commits through the actual control", touched && opacity > 60 && opacity < 100 &&
+           Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["WidgetOpacity"].Number() == opacity && !dragging);
+
+    bool scrolled = false;
+    for (int section = 0; section < int(sections.size()); ++section) {
+        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 140)
+            continue;
+        std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
+        contact(WM_POINTERDOWN, kPageLeft + 60, kBody + 220, 300);
+        contact(WM_POINTERUPDATE, kPageLeft + 60, kBody + 80, 350);
+        contact(WM_POINTERUP, kPageLeft + 60, kBody + 80, 380);
+        scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
+        break;
+    }
+    record(L"Touch scroll changes the viewport without activating a row", scrolled);
 
     ProbePage(8, 100000);
     Block* input = block(8, Kind::Input, L"저장");
@@ -686,6 +719,15 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
     case WM_MOUSELEAVE:
         tracking = false;
         Hover(nullptr);
+        return true;
+    case WM_CANCELMODE:
+        dragging = nullptr;
+        if (auto press = view.presses.find(down); press != view.presses.end())
+            press->second.Up(false);
+        down = Key{nullptr, 0};
+        if (GetCapture() == surface.Handle())
+            ReleaseCapture();
+        Animate();
         return true;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {

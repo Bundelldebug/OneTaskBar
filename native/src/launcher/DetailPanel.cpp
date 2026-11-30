@@ -786,6 +786,11 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
 }
 
 bool DetailPanel::Pointer(UINT message, float x, float y) {
+    if (message == WM_CANCELMODE) {
+        draggedApp = -1;
+        dragging = false;
+        return true;
+    }
     if (message == WM_LBUTTONDOWN) {
         if (appsPage) {
             for (size_t i = 0; i < appRects.size(); ++i) {

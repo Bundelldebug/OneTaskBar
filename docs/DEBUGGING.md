@@ -85,6 +85,11 @@ Use this routing table before reading source. The probe runner prints one result
 
 ## Runtime measurements
 
+Native touch/drag: start at `native/src/ui/TouchInput.*`, then `gfx/Surface.cpp`, `launcher/LauncherPanel.cpp` and
+`launcher/TileDrag.cpp` / `dock/DockDrag.cpp`. Raw desktop widget windows bind the same router in `DesktopWidgets.cpp`.
+Use `Test-NativeProbe.ps1 -Mode touch`; settings touch controls are also in `-Mode options`. Packet replay is not
+physical-digitizer verification. Input handlers must use the active contact position/button, not just the mouse cursor.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the

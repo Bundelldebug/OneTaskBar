@@ -34,7 +34,7 @@ bool NoticePanel::SwipePointer(UINT message, float x, float y) {
     if (!swipe.id) return false;
     float dx = x - swipe.origin.x, dy = y - swipe.origin.y;
     if (message == WM_MOUSEMOVE) {
-        if (!(GetKeyState(VK_LBUTTON) & 0x8000)) {
+        if (!input::LeftPressed()) {
             if (swipe.dragging) Settle(false);
             else swipe = Swipe{};
             return false;

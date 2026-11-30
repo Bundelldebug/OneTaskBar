@@ -1,4 +1,5 @@
 #include "launcher/NowBar.h"
+#include "ui/TouchInput.h"
 
 #include "ui/GlassMenu.h"
 
@@ -494,13 +495,19 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_RBUTTONUP: {
         if (expanded || !openFullscreen || hit() != kCapsule) return true;
         POINT at;
-        GetCursorPos(&at);
+        input::PointerPosition(&at);
         std::vector<GlassMenuItem> entries{GlassMenuItem{1, loc::T(L"전체화면 미디어")}, GlassMenuItem{2, loc::T(L"타이머 · 스톱워치")}};
         int choice = glass_menu::Run(entries, at);
         if (choice == 1) openFullscreen();
         else if (choice == 2 && starting) starting();
         return true;
     }
+    case WM_CANCELMODE:
+        down = 0;
+        seeking = false;
+        player.CancelSeek();
+        Paint();
+        return true;
     case WM_LBUTTONDOWN:
         style::UsePanelMonitor(monitor ? monitor() : style::DockMonitor());
         if (expanded && player.Down(x, y, media)) {

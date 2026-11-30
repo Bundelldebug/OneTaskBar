@@ -1,4 +1,5 @@
 #include "dock/TrayPanel.h"
+#include "ui/TouchInput.h"
 #include "dock/PopupPlacement.h"
 #include "ui/Style.h"
 
@@ -217,7 +218,7 @@ void TrayPanel::Tip(int index) {
     info.lpszText = const_cast<wchar_t*>(tipText.c_str());
     SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(at.x, at.y + 20));
     SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&info));
 }

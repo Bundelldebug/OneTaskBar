@@ -81,6 +81,7 @@ private:
     }
     bool Pointer(UINT message, float x, float y) override { return drag.Pointer(message, x, y); }
     void Wheel(int delta) override;
+    input::TouchScroll TouchScrolling() const override { return input::TouchScroll::Pages; }
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
 
     // Opens a folder (empty: back to the top) and puts its name in the heading field.

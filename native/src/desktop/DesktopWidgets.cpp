@@ -151,6 +151,7 @@ void DesktopWidgets::Start(bool probing) {
             continue;
         }
         SetWindowLongPtrW(widget->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(widget.get()));
+        widget->touch.Bind(widget->window);
         widget->tile.host = widget->window;
         // Above the icon list, which would otherwise take its presses.
         SetWindowPos(widget->window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -345,6 +346,8 @@ void DesktopWidgets::Act(int id) {
 LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* widget = reinterpret_cast<Widget*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (!widget) return DefWindowProcW(window, message, w, l);
+    if (widget->touch.Message(message, w, l))
+        return 0;
     switch (message) {
     case WM_TIMER:
         if (w == kTimer) {
@@ -367,7 +370,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN: {
-        GetCursorPos(&widget->grabbed);
+        input::PointerPosition(&widget->grabbed);
         widget->startPixel = POINT{widget->px, widget->py};
         widget->held = true;
         widget->dragging = false;
@@ -377,7 +380,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
     case WM_MOUSEMOVE: {
         if (!widget->held) return 0;
         POINT now;
-        GetCursorPos(&now);
+        input::PointerPosition(&now);
         int dx = now.x - widget->grabbed.x, dy = now.y - widget->grabbed.y;
         if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) widget->dragging = data::Writable();
         if (!widget->dragging) return 0;

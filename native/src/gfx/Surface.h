@@ -6,6 +6,7 @@
 
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
+#include "ui/TouchInput.h"
 
 namespace otb {
 
@@ -55,6 +56,7 @@ public:
     // Cuts the content to an outline given in the content's own DIPs (it moves with the content); null removes it.
     void SetContentClip(ID2D1Geometry* outline);
     void OnMessage(MessageFn handler) { message = std::move(handler); }
+    void TouchScroll(std::function<input::TouchScroll()> scrolling) { touch.Bind(window, std::move(scrolling)); }
 
     HWND Handle() const { return window; }
     float Scale() const { return scale; }
@@ -96,6 +98,7 @@ private:
     float backdropOpacity = 1;
     int backdropKey = 0;
     MessageFn message;
+    input::TouchInput touch;
 };
 
 }  // namespace otb

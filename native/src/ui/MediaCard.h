@@ -62,6 +62,7 @@ public:
     void Move(float x);
     void Up(float x, MediaSession* session);
     bool Seeking() const { return seeking; }
+    void CancelSeek() { seeking = false; }
     // MediaPlayerView.SetPoster: the large cover's edge (0 or under 120: none); with a cover the card is the poster player.
     // The UI 8.5 condensed MediaPlayerView in `rect` (a 4-wide card, 152 high while something plays, 48 for the idle row):
     // the output route, the 32 cover with the title and artist, a slim seek bar with the times, previous / play / next.

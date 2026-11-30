@@ -32,6 +32,7 @@ double Smooth(double a, double b, double x) {
 
 LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : surface(title, false, true), radius(radius), style(style) {
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
+    surface.TouchScroll([this] { return TouchScrolling(); });
 }
 
 LauncherPanel::~LauncherPanel() {
@@ -976,10 +977,26 @@ int LauncherPanel::HitTest(float x, float y) const {
 
 bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float s = surface.Scale();
-    if ((message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && !closing &&
-        Pointer(message, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY))
-        return true;
+    if ((message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && !closing) {
+        bool used = Pointer(message, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        if (message == WM_LBUTTONDOWN)
+            directPointer = used;
+        if (used)
+            return true;
+    }
     switch (message) {
+    case WM_CANCELMODE:
+        Pointer(WM_CANCELMODE, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        if (down != kNone && !Plain(down)) {
+            presses[down].Up(false);
+            Animate();
+        }
+        down = kNone;
+        directPointer = false;
+        Extra(WM_CAPTURECHANGED, 0, 0, result);
+        if (GetCapture() == surface.Handle())
+            ReleaseCapture();
+        return true;
     case WM_TIMER:
         if (w != kReadTimer) return Extra(message, w, l, result);  // the panel's own timers
         // The backdrop may have changed under an open Fluid panel.
@@ -1012,7 +1029,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case WM_LBUTTONDOWN:
         if (closing) return true;
-        GetCursorPos(&pressedAt);
+        input::PointerPosition(&pressedAt);
         down = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
         if (down != kNone && !Enabled(down)) down = kNone;
         if (down != kNone) {

@@ -1,4 +1,5 @@
 #include "ui/MediaCard.h"
+#include "ui/TouchInput.h"
 #include "dock/Dock.h"
 #include "ui/Style.h"
 #include "ui/Motion.h"
@@ -164,7 +165,7 @@ std::vector<HWND> WindowsOf(const std::wstring& wanted) {
 // opens the app itself. `window` is null for a launch.
 bool Arrive(const std::wstring& appId, HWND window, std::function<void()> restore) {
     POINT at{};
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     RECT from{};
     if (!openingApp || !mediaArrivalFrom || !mediaArrivalFrom(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), from)) return false;
     std::wstring wanted = Lower(appId);

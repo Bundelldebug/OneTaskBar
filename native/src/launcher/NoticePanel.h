@@ -74,6 +74,7 @@ private:
     }
     void Pressed(int id) override;
     void Wheel(int delta) override;
+    input::TouchScroll TouchScrolling() const override { return seeking ? input::TouchScroll::None : input::TouchScroll::Swipe; }
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kSeek; }

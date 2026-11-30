@@ -47,6 +47,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
     if (!window) throw HrError{HRESULT_FROM_WIN32(GetLastError()), "CreateWindowEx"};
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Surface::Procedure));
+    touch.Bind(window);
     scale = GetDpiForWindow(window) / 96.f;
     if (glass) {
         // The host backdrop brush only has something to blur on a window that asks DWM for it.
@@ -78,6 +79,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
 }
 
 Surface::~Surface() {
+    touch.Detach();
     if (shown) Graphics::Instance().RestSoon();
     content = Layer{};
     plate = Layer{};
@@ -104,6 +106,8 @@ void Surface::MakeLayer(Layer& layer) {
 LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
+        if (self->touch.Message(message, w, l))
+            return 0;
         LRESULT result = 0;
         if (self->message && self->message(message, w, l, result)) return result;
         if (message == WM_DPICHANGED) {
@@ -207,6 +211,7 @@ void Surface::Show() {
 
 void Surface::Hide() {
     if (!shown) return;
+    touch.Cancel();
     ShowWindow(window, SW_HIDE);
     shown = false;
     Graphics::Instance().RestSoon();

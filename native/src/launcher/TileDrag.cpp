@@ -120,7 +120,7 @@ bool TileDrag::Pointer(UINT message, float x, float y) {
             return true;
         }
         if (armed.empty()) return false;
-        if (!(GetKeyState(VK_LBUTTON) & 0x8000)) {
+        if (!input::LeftPressed()) {
             armed.clear();
             return false;
         }
@@ -158,7 +158,7 @@ void TileDrag::Start(float x, float y) {
     float scale = ghost->Scale();
     int width = int(std::ceil(size.width * scale)), height = int(std::ceil(size.height * scale));
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     ghost->Place(at.x - width / 2, at.y - height / 2, width, height);
     std::wstring key = source;
     ghost->Draw([&](ID2D1DeviceContext* context) {
@@ -177,7 +177,7 @@ void TileDrag::Follow() {
     // The probe drags without a ghost; a real pointer over the panel then still reports moves.
     if (!ghost) return;
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     int width = ghost->PixelWidth(), height = ghost->PixelHeight();
     ghost->Place(at.x - width / 2, at.y - height / 2, width, height);
 }

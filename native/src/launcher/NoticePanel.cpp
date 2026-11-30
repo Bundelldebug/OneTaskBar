@@ -624,6 +624,15 @@ void NoticePanel::Pressed(int id) {
 bool NoticePanel::Enabled(int id) const { return player.Enabled(id, media); }
 
 bool NoticePanel::Pointer(UINT message, float x, float y) {
+    if (message == WM_CANCELMODE) {
+        if (swipe.dragging)
+            Settle(false);
+        else
+            swipe = Swipe{};
+        seeking = false;
+        player.CancelSeek();
+        return true;
+    }
     if (!seeking && SwipePointer(message, x, y)) return true;
     // Seeking on the media card'"'"'s timeline.
     if (message == WM_LBUTTONDOWN) {

@@ -47,6 +47,7 @@ the elevated helper and physical sign-in are outside this measurement.
 | `--glass-demo` | Holds a glass panel on screen for five seconds |
 | `--panel-probe` | Opens Start and all apps by itself and saves native-panel-start.png / native-panel-drawer.png; sends no input |
 | `--start-data` | Writes what Start would show (pins, recent items, phone card, icon theme) to native-start-data.txt; nothing on screen |
+| `--touch-test` | Replays contacts into owned windows: tap, pan, hold-drag, cancel and actual tile reorder on isolated data; no system input injection |
 
 Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 

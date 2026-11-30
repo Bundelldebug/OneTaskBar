@@ -1,4 +1,5 @@
 #include "launcher/FolderMenu.h"
+#include "ui/TouchInput.h"
 
 #include "launcher/AppMenu.h"
 #include "shell/DataStore.h"
@@ -14,7 +15,7 @@ TileMenuResult RunTileMenu(const TileMenuContext& where, const StartTile& tile) 
     bool writable = data::Writable();
     if (tile.Folder()) {
         POINT at;
-        GetCursorPos(&at);
+        input::PointerPosition(&at);
         int choice = glass_menu::Run({{kRename, L"폴더 이름 변경", nullptr, writable}, {kDissolve, L"폴더 풀기 · 앱 유지", nullptr, writable}}, at);
         if (choice == kRename) {
             result.kind = TileMenuResult::Rename;

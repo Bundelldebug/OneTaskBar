@@ -1,4 +1,5 @@
 #include "launcher/AppMenu.h"
+#include "ui/TouchInput.h"
 #include "shell/AdminSupport.h"
 
 #include <windows.h>
@@ -41,7 +42,7 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
         entries.insert(entries.end(), extra.begin(), extra.end());
     }
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     int choice = glass_menu::Run(entries, at);
     switch (choice) {
     case 1:

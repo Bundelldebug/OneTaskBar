@@ -992,7 +992,7 @@ void Dock::ShowTip() {
     // Above the pointer (the dock is at the screen's foot, so the tooltip flips over the pointer as WPF's does), or
     // below it when the dock is at the top.
     POINT cursor;
-    GetCursorPos(&cursor);
+    input::PointerPosition(&cursor);
     SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&tool));
     RECT box;
     GetWindowRect(tip, &box);
@@ -1051,7 +1051,7 @@ void Dock::AppMenu(Item item) {
                                           {4, L"작업 관리자 열기", "window"}};
     if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     menuOpen = true;
     int choice = glass_menu::Run(entries, at);
     menuOpen = false;
@@ -1308,7 +1308,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
 }
 
-bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
+bool Dock::StartMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {
     if (message == WM_LBUTTONDOWN) Select();
     switch (message) {
     case WM_MOUSEMOVE:
@@ -1339,13 +1339,28 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
         startPress.Down();
         AnimateStart();
         return true;
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
+        if (startDown) {
+            startDown = false;
+            startPress.Up(false, true);
+            AnimateStart();
+        }
+        if (message == WM_CANCELMODE && GetCapture() == start.Handle())
+            ReleaseCapture();
+        return true;
     case WM_LBUTTONUP: {
         bool was = startDown;
         startDown = false;
         if (GetCapture() == start.Handle()) ReleaseCapture();
         if (!was) return true;
-        startPress.Up(startHover, true);
+        RECT client;
+        GetClientRect(start.Handle(), &client);
+        bool inside = PtInRect(&client, POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+        startPress.Up(inside, true);
         AnimateStart();
+        if (!inside)
+            return true;
         if (startAction) {
             startAction();
             return true;
@@ -1365,6 +1380,16 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
 bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     if (message == WM_LBUTTONDOWN) Select();
     switch (message) {
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
+        if (statusDown >= 0) {
+            statusPress[statusDown].Up(false);
+            statusDown = -1;
+            AnimateStatus();
+        }
+        if (message == WM_CANCELMODE && GetCapture() == status.Handle())
+            ReleaseCapture();
+        return true;
     case WM_TIMER:
         if (w == kClockTimer) {
             DrawStatus();
@@ -1409,6 +1434,10 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         return true;
     case WM_LBUTTONUP: {
         int was = statusDown, at = HitStatus(Along(l));
+        RECT client;
+        GetClientRect(status.Handle(), &client);
+        if (!PtInRect(&client, POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)}))
+            at = -1;
         statusDown = -1;
         if (GetCapture() == status.Handle()) ReleaseCapture();
         if (was >= 0) {

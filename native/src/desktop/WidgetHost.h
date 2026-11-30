@@ -2,6 +2,7 @@
 #include <string>
 
 #include "desktop/DesktopWidgets.h"
+#include "ui/TouchInput.h"
 
 namespace otb {
 
@@ -10,6 +11,7 @@ struct DesktopWidgets::Widget {
     DesktopWidgets* owner = nullptr;
     std::wstring id;  // the slot's Id in desktop-widgets.json
     HWND window = nullptr;
+    input::TouchInput touch;
     WidgetTile tile;
     int screen = 0;                             // which of the owner's monitors
     bool borrowed = false;                      // shown away from its saved monitor (not connected)
@@ -45,6 +47,7 @@ struct DesktopWidgets::Widget {
         bits = nullptr;
     }
     ~Widget() {
+        touch.Detach();
         if (window) DestroyWindow(window);
         ReleaseDrawing();
     }

@@ -685,7 +685,7 @@ void QuickPanel::Shortcut(const std::wstring& key) {
 void QuickPanel::PowerMenu() {
     // QuickWindow.BuildPowerMenu: shut down, restart, sleep, lock, then "배터리 및 전원" (the power page).
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     int choice = glass_menu::Run({{3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}, {2, L"절전", "moon"}, {1, L"잠금", "lock"}, {}, {5, L"배터리 및 전원", "battery"}}, at);
     if (!choice) return;
     if (choice == 5) {
@@ -874,6 +874,13 @@ void QuickPanel::SliderAt(int which, float x) {
 }
 
 bool QuickPanel::Pointer(UINT message, float x, float y) {
+    if (message == WM_CANCELMODE) {
+        if (!drag.key.empty())
+            EndDrag(true);
+        dragging = -1;
+        player.CancelSeek();
+        return true;
+    }
     if ((editing || picking) && style::Version() >= 90 && EditPointer(message, x, y)) return true;
     auto along = [this](int which, float px, float py) { return which < 2 && vertical[which] ? py : px; };
     if (message == WM_LBUTTONDOWN) {
@@ -922,12 +929,12 @@ void QuickPanel::Wheel(int delta) {
         return;
     }
     POINT cursor;
-    GetCursorPos(&cursor);
+    input::PointerPosition(&cursor);
     ScreenToClient(surface.Handle(), &cursor);
     float x = cursor.x / surface.Scale(), y = cursor.y / surface.Scale() - originY;
     auto over = [x, y](const D2D1_RECT_F& r) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
     // QuickSliderScroll: the wheel over a slider changes it.
-    if (toggles::SliderScroll() && !editing)
+    if (toggles::SliderScroll() && !editing && !input::TouchPanning())
         for (int i = 0; i < 2; ++i) {
             if (!over(sliderRects[i]) || (i == 0 && light < 0)) continue;
             int value = std::clamp((i == 0 ? light : volume) + (delta > 0 ? 2 : -2), 0, 100);
@@ -985,7 +992,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         if (key.empty()) return true;
         POINT at;
-        GetCursorPos(&at);
+        input::PointerPosition(&at);
         int choice = glass_menu::Run({{1, inGroup ? L"단독 토글로 빼기" : L"기능 토글 그룹에 넣기", "apps"}}, at);
         if (!choice) return true;
         if (inGroup) ExtractMember(key, nullptr);

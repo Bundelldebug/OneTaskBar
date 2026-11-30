@@ -43,7 +43,7 @@ bool Dock::DragStart(int x, int y) {
     float s = ghost->Scale();
     int size = int(kGhost * s + .5f);
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
     for (const auto& item : items)
         if (SameKey(item.pin.key, dragKey))
@@ -65,7 +65,7 @@ bool Dock::DragStart(int x, int y) {
 
 void Dock::DragMove() {
     POINT at;
-    GetCursorPos(&at);
+    input::PointerPosition(&at);
     int size = ghost->PixelWidth();
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
     DockDrop drop = DropAt(at);
@@ -190,7 +190,7 @@ void Dock::DragEnd(bool commit) {
     DockDrop drop;
     if (commit) {
         POINT at;
-        GetCursorPos(&at);
+        input::PointerPosition(&at);
         drop = DropAt(at);
     }
     auto order = Arranged(drop);

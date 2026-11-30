@@ -87,6 +87,7 @@ protected:
     virtual bool Blurred() const { return true; }
     virtual float BackdropBlur() const { return -1; }
     virtual void Wheel(int) {}
+    virtual input::TouchScroll TouchScrolling() const { return directPointer ? input::TouchScroll::None : input::TouchScroll::Pixels; }
     // A right click on a button or spot (its context menu).
     virtual void Context(int) {}
     virtual bool Extra(UINT, WPARAM, LPARAM, LRESULT&) { return false; }
@@ -151,6 +152,7 @@ protected:
     static inline bool keepOnDeactivate = false;
 
 private:
+    bool directPointer = false;
     struct SpotRect {
         D2D1_RECT_F rect;
         int id;
