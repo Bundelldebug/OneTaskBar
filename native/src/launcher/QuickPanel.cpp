@@ -592,6 +592,20 @@ void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect)
     Press(context, kMediaOutput, output, [&] { glyphs::Draw(context, "audio-output", material::Text(), D2D1::Point2F(outputLeft + 14, cy), 21); });
 }
 
+void QuickPanel::InvokeAction(const std::wstring& key) {
+    toggles::Reload();
+    if (key == L"mute") {
+        if (!audio) audio = std::make_unique<AudioWatcher>(surface.Handle());
+        audio->Read(volume, muted);
+    } else if (key == L"wifi" || key == L"bluetooth") {
+        if (!radios) radios = std::make_unique<Radios>(surface.Handle());
+        radio = radios->Read();
+    } else if (key == L"dnd" && !disturb) {
+        disturb = std::make_unique<DoNotDisturb>(surface.Handle());
+    }
+    Toggle(key);
+}
+
 void QuickPanel::Toggle(const std::wstring& key) {
     if (toggles::Handles(key)) {
         // QuickActionCatalog.Commands run; the rest switch in place.
@@ -624,6 +638,11 @@ void QuickPanel::Toggle(const std::wstring& key) {
 }
 
 void QuickPanel::Shortcut(const std::wstring& key) {
+    if (key == L"media-screen") {
+        Close();
+        if (openFullscreen) openFullscreen();
+        return;
+    }
     // QuickActionCatalog.Invoke for the shortcuts; the panels the C# app opens for some of them are not native yet,
     // so those open the matching Windows page.
     // The pages that are native already open in place of the panel (Shell.ShowDetail).

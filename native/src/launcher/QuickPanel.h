@@ -47,6 +47,9 @@ public:
     void ProbeEdit(int stage);
     // --panel-probe: unfolds or folds the toggle group, as its bar does.
     void ProbeExpand() { ToggleExpanded(); }
+    // The same commands from the fullscreen media board, without opening quick settings.
+    void InvokeAction(const std::wstring& key);
+    std::function<void()> openFullscreen;
 
 private:
     // A widget's rectangle on its way to a new place (board coordinates, unscrolled).

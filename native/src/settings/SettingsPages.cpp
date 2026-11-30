@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "launcher/QuickToggles.h"
+#include "desktop/FullscreenTiles.h"
 #include "settings/SettingsModel.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/DataStore.h"
@@ -663,29 +664,7 @@ Section Widgets(const Writer& w) {
     return {L"바탕화면 위젯", "apps", std::move(rows)};
 }
 
-struct Family {
-    const wchar_t* key;
-    const wchar_t* title;
-    std::vector<std::wstring> spans;  // InfoTileFamily.FullscreenSpans (at most two rows)
-};
-
-const std::vector<Family>& Families() {
-    static const std::vector<Family> families{
-        {L"weather", L"날씨", {L"2x2", L"2x1", L"1x1"}},
-        {L"moon", L"달의 위상", {L"1x1"}},
-        {L"rain", L"강수 확률", {L"1x1"}},
-        {L"gauges", L"배터리 상태(원형)", {L"2x1", L"2x2", L"4x1"}},
-        {L"power-list", L"배터리 상태(목록형)", {L"2x2", L"4x2"}},
-        {L"calendar", L"달력", {L"2x2"}},
-        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}},
-        {L"clock-digital", L"디지털 시계", {L"2x1", L"2x2", L"4x1", L"4x2", L"1x1"}},
-        {L"clock-analog", L"아날로그 시계", {L"2x1", L"2x2", L"1x1"}},
-        {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"player", L"플레이어", {L"2x2", L"4x1"}},
-        {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"search", L"검색", {L"2x1", L"4x1"}}};
-    return families;
-}
+const std::vector<FullscreenFamily>& Families() { return FullscreenFamilies(); }
 
 Section Media(const Writer& w) {
     std::vector<Block> rows;
@@ -729,7 +708,7 @@ Section Media(const Writer& w) {
     const std::vector<std::wstring> defaults{L"weather:2x2", L"moon:1x1", L"rain:1x1", L"gauges:2x1", L"calendar:2x2", L"todo:2x2"};
     auto tiles = [w, defaults] {
         auto saved = w.prefs().List("FullscreenTiles");
-        return saved.empty() ? defaults : saved;
+        return w.prefs().Has("FullscreenTiles") ? saved : defaults;
     };
     for (const auto& family : Families()) {
         std::vector<std::wstring> labels{L"표시 안 함"}, tokens{L""};
@@ -795,8 +774,8 @@ Section Media(const Writer& w) {
             }));
     }
 
-    // The heading, the open button and the clock size (the three rows before `opening`) work.
-    for (size_t i = flight; i < rows.size(); ++i) rows[i].missing = i < opening - 3 || i >= opening;
+    // Flight and the side capsule wait for their ports. The fullscreen board and its editor work.
+    for (size_t i = flight; i < opening - 3; ++i) rows[i].missing = true;
 
     rows.push_back(Heading(L"시계와 날씨"));
     rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",

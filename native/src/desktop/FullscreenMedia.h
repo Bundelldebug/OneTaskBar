@@ -7,6 +7,8 @@
 
 #include "core/Com.h"
 #include "desktop/Wallpaper.h"
+#include "desktop/FullscreenTiles.h"
+#include "desktop/FullscreenCorners.h"
 #include "gfx/Graphics.h"
 #include "system/MediaSession.h"
 
@@ -27,6 +29,12 @@ public:
     bool Visible() const;
     // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
     void Probe(bool folded);
+    void ProbeEditing();
+    void ProbeAppPicker();
+    void ProbeTilePicker() { tiles.ProbePicker(); }
+    std::string CheckEdits() { return tiles.CheckEdits(); }
+    std::function<void(const std::wstring&)> invokeAction;
+    std::function<void()> openSearch;
 
 private:
     enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek };
@@ -51,6 +59,10 @@ private:
     IWICBitmapSource* coverOf = nullptr;
     D2D1_COLOR_F tone{};
     std::vector<Spot> spots;
+    FullscreenTiles tiles;
+    FullscreenCorners corners;
+    std::wstring pendingAction;
+    StartTile pendingApp;
     // 1 open (large cover), 0 folded; it springs between them.
     double open = 1, speed = 0, target = 1;
     float width = 0, height = 0;

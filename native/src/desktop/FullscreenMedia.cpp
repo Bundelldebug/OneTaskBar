@@ -11,6 +11,7 @@
 #include "gfx/Surface.h"
 #include "shell/DataStore.h"
 #include "shell/Pins.h"
+#include "launcher/QuickToggles.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -22,6 +23,7 @@ namespace otb {
 namespace {
 
 constexpr UINT_PTR kClockTimer = 1;
+constexpr UINT kTileAction = WM_APP + 145, kQuickAction = WM_APP + 146, kLaunchApp = WM_APP + 147;
 constexpr float kPillWidth = 380, kPillHeight = 84, kPillArt = 44;
 
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
@@ -46,7 +48,18 @@ std::wstring Clock(double seconds) {
 
 }  // namespace
 
-FullscreenMedia::FullscreenMedia() = default;
+FullscreenMedia::FullscreenMedia() {
+    tiles.redraw = corners.redraw = [this] { if (Visible()) Paint(); };
+    tiles.invoke = [this](const std::wstring& key) {
+        pendingAction = key;
+        PostMessageW(surface->Handle(), kQuickAction, 0, 0);
+    };
+    tiles.tileAction = [this](int id) { PostMessageW(surface->Handle(), kTileAction, WPARAM(id), 0); };
+    corners.launch = [this](const StartTile& app) {
+        pendingApp = app;
+        PostMessageW(surface->Handle(), kLaunchApp, 0, 0);
+    };
+}
 
 FullscreenMedia::~FullscreenMedia() { Close(); }
 
@@ -68,6 +81,8 @@ void FullscreenMedia::Open(HWND over) {
     surface->SetInputArea(D2D1::RectF(0, 0, width, height));
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     clockScale = float(std::clamp(settings["FullscreenClockPercent"].Number(100), 50.0, 200.0) / 100.0);
+    tiles.Load(surface->Handle());
+    corners.Load(surface->Handle());
     wallpaper = Wallpaper::Read(area);
     backdrop.Reset();
     cover.Reset();
@@ -92,6 +107,8 @@ void FullscreenMedia::Close() {
     KillTimer(surface->Handle(), kClockTimer);
     if (GetCapture() == surface->Handle()) ReleaseCapture();
     surface->Hide();
+    tiles.Retire();
+    corners.Retire();
     // The pictures are large: nothing is kept while the surface is away.
     session.reset();
     media = MediaSession::State{};
@@ -111,11 +128,18 @@ void FullscreenMedia::Probe(bool folded) {
     if (Visible()) Paint();
 }
 
+void FullscreenMedia::ProbeEditing() { tiles.ProbeEdit(); }
+void FullscreenMedia::ProbeAppPicker() { corners.ProbePicker(); }
+
 void FullscreenMedia::Read() {
     if (!probe && session) media = session->Read();
 }
 
 void FullscreenMedia::Aim(bool folded) {
+    if (!folded) {
+        tiles.EndEdit();
+        corners.Escape();
+    }
     target = folded ? 0 : 1;
     if (!style::Animations()) {
         open = target;
@@ -188,6 +212,9 @@ void FullscreenMedia::Paint() {
         float edge = std::max(40.f, std::min({width - 96, height - cardHigh - 44 - top, 580.f}));
         float pillWide = std::min(kPillWidth, width - 48);
         D2D1_RECT_F pill = D2D1::RectF((width - pillWide) / 2, height - kPillHeight - 24, (width + pillWide) / 2, height - 24);
+        float clockBottom = foldedTop + 28 + 64 * clockScale * 1.3f;
+        tiles.Draw(context, width, clockBottom + 6, pill.top - clockBottom - 20, 1 - p,
+                   TileScheme::Tinted(wallpaper.average), now, media);
         D2D1_RECT_F card = Mix(pill, D2D1::RectF((width - cardWide) / 2, height - cardHigh - 24, (width + cardWide) / 2, height - 24), p);
         D2D1_RECT_F small = D2D1::RectF(pill.left + 18, pill.top + 20, pill.left + 18 + kPillArt, pill.top + 20 + kPillArt);
         D2D1_RECT_F art = Mix(small, D2D1::RectF((width - edge) / 2, top, (width + edge) / 2, top + edge), p);
@@ -250,6 +277,7 @@ void FullscreenMedia::Paint() {
         glyphs::Draw(context, "lock", ink, lock, 20);
         spots.push_back({D2D1::RectF(close.x - 21, close.y - 21, close.x + 21, close.y + 21), kClose});
         spots.push_back({D2D1::RectF(lock.x - 21, lock.y - 21, lock.x + 21, lock.y + 21), kLock});
+        corners.Draw(context, width, height, p < .001f, TileScheme::Tinted(wallpaper.average));
     });
 }
 
@@ -290,9 +318,48 @@ void FullscreenMedia::Press(int id) {
 
 bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (!surface) return false;
+    if (message == WM_KEYDOWN && w == VK_ESCAPE) {
+        if (!corners.Escape() && !tiles.Escape()) Close();
+        else Paint();
+        return true;
+    }
+    if (corners.Message(message, w, l, surface->Scale()) || tiles.Message(message, w, l, surface->Scale())) return true;
     float s = surface->Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
     auto along = [this](float at) { return std::clamp(double((at - seekRect.left) / std::max(1.f, seekRect.right - seekRect.left)), 0.0, 1.0); };
     switch (message) {
+    case kQuickAction: {
+        std::wstring key = pendingAction;
+        const auto* spec = toggles::Find(key);
+        bool command = spec && !spec->preference && key != L"theme" && key != L"awake" && key != L"startup" &&
+                       key != L"mute" && key != L"efficiency" && key != L"wifi" && key != L"bluetooth" && key != L"dnd";
+        if (command) Close();
+        if (!probe && invokeAction) invokeAction(key);
+        if (Visible()) Paint();
+        return true;
+    }
+    case kLaunchApp: {
+        StartTile app = pendingApp;
+        Close();
+        if (!probe) {
+            if (!app.appId.empty()) MediaCard::OpenApp(app.appId);
+            else shell::Open(!app.target.empty() ? app.target : app.executable);
+        }
+        return true;
+    }
+    case kTileAction:
+        if (w == 20) Press(kPrevious);
+        else if (w == 21) Press(kPlay);
+        else if (w == 22) Press(kNext);
+        else if (w == 23 || w == 30) {
+            std::wstring app = media.appId;
+            Close();
+            if (!probe && w == 23) MediaCard::OpenApp(app);
+            else if (!probe && openSearch) openSearch();
+        }
+        return true;
+    case WidgetTile::kRefresh:
+        if (Visible()) Paint();
+        return true;
     case WM_LBUTTONDOWN:
         down = Hit(x, y);
         if (down == kSeek) {
@@ -307,6 +374,11 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
             seekShown = along(x);
             Paint();
         }
+        return true;
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        seeking = false;
+        down = kNone;
         return true;
     case WM_LBUTTONUP:
         if (seeking) {

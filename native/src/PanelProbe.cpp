@@ -232,16 +232,35 @@ void RunIslandTest() {
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
 }
 
-void RunFullscreenTest() {
+bool RunFullscreenTest() {
+    // C# first-fit placement: upper-row preference, fill a lower gap, centre a lone one-row tile, reject overflow.
+    auto cells = FullscreenTiles::Place({2, 1, 1, 1, 4}, {2, 1, 1, 1, 2}, 4);
+    auto lone = FullscreenTiles::Place({2, 1}, {2, 1}, 3);
+    bool packed = cells.size() == 5 && cells[0].column == 0 && cells[1].column == 2 && cells[1].row == 0 &&
+                  cells[2].column == 3 && cells[2].row == .5f && cells[3].column == 2 && cells[3].row == 1 && cells[4].column == -1 &&
+                  lone[1].column == 2 && lone[1].row == .5f;
+    Log("fullscreen-test", packed ? "placement PASS" : "placement FAIL");
     FullscreenMedia screen;
     screen.Open(nullptr);
+    std::string edits = screen.CheckEdits();
+    Log("fullscreen-test", "edits " + edits);
     screen.Probe(false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-full-open.png");
     screen.Probe(true);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-full-folded.png");
+    screen.ProbeEditing();
+    Pump(250);
+    SaveScreen(DataFolder() + L"\\native-panel-full-editing.png");
+    screen.ProbeTilePicker();
+    Pump(250);
+    SaveScreen(DataFolder() + L"\\native-panel-full-tile-picker.png");
+    screen.ProbeAppPicker();
+    Pump(400);
+    SaveScreen(DataFolder() + L"\\native-panel-full-app-picker.png");
     screen.Close();
+    return packed && edits == "PASS";
 }
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {

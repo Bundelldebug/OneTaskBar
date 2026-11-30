@@ -460,10 +460,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
-        RunFullscreenTest();
+        bool passed = RunFullscreenTest();
+        Icons::Clear();
         Graphics::Instance().Release();
         RoUninitialize();
-        return 0;
+        return passed ? 0 : 1;
     }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
@@ -801,6 +802,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
                 nowBar->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
+                quick->openFullscreen = nowBar->openFullscreen;
+                screenMedia.invokeAction = [panel](const std::wstring& key) { panel->InvokeAction(key); };
+                screenMedia.openSearch = [openSearch] { openSearch(L""); };
                 // The desktop widgets in the desktop's icon view; the search widget opens the search.
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };

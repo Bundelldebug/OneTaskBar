@@ -29,6 +29,12 @@ std::wstring Widen(const std::string& text) {
 }
 
 std::wstring DataFolder() {
+    wchar_t report[32768];
+    DWORD length = GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", report, 32768);
+    if (length > 0 && length < 32768) {
+        SHCreateDirectoryExW(nullptr, report, nullptr);
+        return report;
+    }
     PWSTR local = nullptr;
     std::wstring folder;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) folder = local;
