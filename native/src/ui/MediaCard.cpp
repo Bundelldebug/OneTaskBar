@@ -138,9 +138,16 @@ std::wstring Lower(std::wstring text) {
 std::vector<HWND> WindowsOf(const std::wstring& wanted) {
     std::vector<HWND> found;
     if (wanted.empty()) return found;
-    // A pinned app may publish an id its windows do not carry: its executable names them too.
+    // A pinned app may publish an id its windows do not carry: its executable names them too. The pins are read at most
+    // every 15 s: the media flight asks this every second while something plays.
+    static std::vector<Pin> pins;
+    static ULONGLONG read = 0;
+    if (!read || GetTickCount64() - read > 15000) {
+        pins = LoadDockPins();
+        read = GetTickCount64();
+    }
     std::wstring program;
-    for (const auto& pin : LoadDockPins())
+    for (const auto& pin : pins)
         if (Lower(pin.appId) == wanted) program = Lower(pin.executable);
     for (const auto& window : ListAppWindows(true)) {
         std::wstring executable = Lower(window.executable);
