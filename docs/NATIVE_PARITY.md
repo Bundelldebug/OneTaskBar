@@ -67,11 +67,14 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Move (grid and neighbour snapping), resize, add, remove, tidy by drag and right-click menu; wallpaper or display change rebuilds (tested on a data copy; no real drag or right click tried)
 - [x] To-do widget (`todo`, desktop form: list and finish, no input, as C#; picture checked on a data copy, no press tried)
 - [~] Widgets on their own monitors (one display here, so only that was seen; a lone display also shows widgets saved for a missing one, unlike C#)
-- [ ] Gallery sheet with previews, selection toolbar, corner-drag resize; desktop menu entry: the running app answers `--open-panel widgets`, but it cannot register the entry itself (see below)
+- [x] Widget gallery sheet with search, live previews and monitor key (probe picture; adding not pressed)
+- [ ] Selection toolbar, corner-drag resize, quick-toggle widgets; desktop menu entry: the running app answers `--open-panel widgets`, but it cannot register the entry itself (see below)
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Saved but not acted on yet: `NativeTrayOverflow`, `DockEdge`, `DockMonitor`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `Language`, `BetaUpdates`, fullscreen widgets and media rows
-  - Buttons that only explain: admin windows, fullscreen media, update check; the lock screen picture of a wallpaper preset is not applied
-- [ ] Welcome window, languages (English, Japanese, Chinese), software update, about
+  - Saved but not acted on yet: `NativeTrayOverflow`, `SecondaryDockOpenWindowsOnly`, `FullscreenBand`, `SquircleIsland`, `Language`, fullscreen widgets and media rows
+  - Buttons that only explain: admin windows, fullscreen media; the lock screen picture of a wallpaper preset is not applied
+- [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Welcome window and languages (English, Japanese, Chinese) missing
+- [~] Dock position and monitor: top edge and a chosen monitor (probe pictures of the panels at the top; one display, appbar and auto-hide at the top not seen). Left and right edges and docks on other monitors missing
+- [x] Galaxy Connect notifications as small bottom popups (probe picture; no real one received)
 - [~] Emergency exit (Ctrl+Shift+Tab+1, in the guard process; not tried). Installer, startup, recovery, UI Automation missing
