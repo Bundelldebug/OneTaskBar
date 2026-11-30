@@ -19,6 +19,8 @@ namespace otb {
 // nothing.
 // --drop-test: the window drop previews (native-panel-drop-*.png) and a window of its own placed on the left half.
 void RunDropTest();
+// The fullscreen safe area on a test window of our own: which classes count, and a screenshot of the band.
+void RunBandTest();
 
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.

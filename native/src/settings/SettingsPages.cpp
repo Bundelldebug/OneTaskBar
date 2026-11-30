@@ -504,7 +504,6 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));
-    rows.back().missing = true;
     return {L"다이나믹 아일랜드와 상단바", "notification", std::move(rows)};
 }
 

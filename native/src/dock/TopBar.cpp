@@ -218,7 +218,7 @@ void TopBar::Reserve(bool on) {
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
-    return lightText[side] ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
+    return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
 }
 
 void TopBar::Layout() {
@@ -271,7 +271,7 @@ void TopBar::DrawLeft() {
         float pill = leftParts.front().width - 4;
         D2D1_RECT_F capsule = D2D1::RectF(2, 3, 2 + pill, 23);
         // A nearly clear fill so the whole piece takes the pointer.
-        Capsule(context, capsule, hover == kClock ? (lightText[0] ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
+        Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
         float time = draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         draw::Label(context, clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(10, 3, 12 + time, 23), Ink(0), false);
         draw::Label(context, date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(10 + time + 8, 3, capsule.right, 23), Ink(0), false);
@@ -280,8 +280,8 @@ void TopBar::DrawLeft() {
 
 void TopBar::DrawRight() {
     right->Draw([&](ID2D1DeviceContext* context) {
-        D2D1_COLOR_F tint = lightText[1] ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
-        D2D1_COLOR_F lit = lightText[1] ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
+        D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
         for (const Part& part : parts) {
             float x = part.left;
             bool over = hover == part.id;
@@ -424,6 +424,19 @@ void TopBar::Refresh() {
     if (reserved) Reserve(true);
     if (!concealed) Layout();
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
+}
+
+bool TopBar::CardOpen() const { return drop && drop->Visible(); }
+
+void TopBar::OnBlack(bool black) {
+    if (onBlack == black) return;
+    onBlack = black;
+    if (!concealed) Layout();
+}
+
+void TopBar::Raise() {
+    for (Surface* piece : {left.get(), right.get()})
+        SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void TopBar::Conceal(bool away) {

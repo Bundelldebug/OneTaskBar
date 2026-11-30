@@ -13,6 +13,7 @@
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "dock/TrayPanel.h"
+#include "dock/FullscreenBand.h"
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
@@ -453,6 +454,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --band-test: the fullscreen safe area over a window of its own (no input).
+    if (arguments.find(L"--band-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunBandTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --drop-test: the window drop previews and a window of its own placed on the left half (no input).
     if (arguments.find(L"--drop-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -605,6 +616,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
+            FullscreenBand band;
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
             std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
@@ -881,9 +893,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
                     };
-                    owner->fullscreenChanged = [bar, &island, &top](bool full) {
+                    // FullscreenBand: a browser or player keeps a black safe area, and the bar comes back on hover.
+                    // The island stays on the band; the bar and the island are raised above it.
+                    band.reveal = [&island, &top](bool shown) {
+                        if (top) {
+                            top->OnBlack(true);
+                            top->Conceal(!shown);
+                            if (shown) top->Raise();
+                        }
+                        if (island) {
+                            ShowWindow(island->Handle(), SW_SHOWNA);
+                            SetWindowPos(island->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
+                    };
+                    band.hold = [panel, page, centre, days, &top] {
+                        return panel->Visible() || page->Visible() || centre->Visible() || days->Visible() || (top && top->CardOpen());
+                    };
+                    owner->fullscreenChanged = [bar, &island, &top, &band](bool full) {
                         bar->Conceal(full);
-                        if (top) top->Conceal(full);
+                        HWND front = GetForegroundWindow();
+                        Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+                        if (full && (top || island) && settings["FullscreenBand"].Bool(true) && FullscreenBand::Friendly(front)) {
+                            band.Show(front, 26, !island);
+                            return;
+                        }
+                        band.Hide();
+                        if (top) {
+                            top->OnBlack(false);
+                            top->Conceal(full);
+                        }
                         if (island) ShowWindow(island->Handle(), full ? SW_HIDE : SW_SHOWNA);
                     };
                 }

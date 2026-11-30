@@ -35,6 +35,11 @@ public:
     void SetNotices(const std::vector<NotificationFeed::Item>& items);
     // Away while something covers the whole screen.
     void Conceal(bool away);
+    // The media card under the chip is open.
+    bool CardOpen() const;
+    // FullscreenBand: white ink on the black safe area, and the pieces brought above it.
+    void OnBlack(bool black);
+    void Raise();
     // The wallpaper or display changed.
     void Refresh();
     // --panel-probe: the sample track in the chip and its card.
@@ -60,6 +65,7 @@ private:
     void Reserve(bool on);
     // Each piece reads the wallpaper behind itself: 0 the left one, 1 the right one.
     D2D1_COLOR_F Ink(int side, float alpha = 1) const;
+    bool Light(int side) const { return onBlack || lightText[side]; }
 
     std::unique_ptr<Surface> left, right;
     std::unique_ptr<AudioWatcher> audio;
@@ -73,7 +79,7 @@ private:
     std::vector<std::wstring> noticeApps;
     bool moreNotices = false;
     int volume = 0;
-    bool muted = false, concealed = false, reserved = false, probe = false;
+    bool muted = false, concealed = false, reserved = false, probe = false, onBlack = false;
     bool lightText[2] = {true, true}, inkKnown[2] = {false, false};
     std::wstring language = L"EN", clock, date;
     D2D1_COLOR_F chipTone{};

@@ -23,6 +23,7 @@
 #include "ui/GlassMenu.h"
 #include "dock/WindowDrop.h"
 #include <dwmapi.h>
+#include "dock/FullscreenBand.h"
 
 namespace otb {
 
@@ -179,6 +180,38 @@ void RunDropTest() {
     };
     Log("drop-test", "popup " + text(popup.bounds) + " left " + text(left.bounds) + " placed frame " + text(frame) +
                          (arrangeable ? "" : " (not arrangeable)"));
+    DestroyWindow(own);
+}
+
+void RunBandTest() {
+    WNDCLASSW browser{};
+    browser.lpfnWndProc = DefWindowProcW;
+    browser.hInstance = GetModuleHandleW(nullptr);
+    browser.hbrBackground = static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+    browser.lpszClassName = L"Chrome_WidgetWin_OneTaskBarTest";
+    RegisterClassW(&browser);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    HWND own = CreateWindowExW(0, browser.lpszClassName, L"One TaskBar band test", WS_POPUP | WS_VISIBLE, info.rcMonitor.left, info.rcMonitor.top,
+                               info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top, nullptr, nullptr, browser.hInstance,
+                               nullptr);
+    HWND plain = CreateWindowExW(0, L"Static", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, browser.hInstance, nullptr);
+    Log("band-test", std::string("browser ") + (FullscreenBand::Friendly(own) ? "yes" : "no") + ", plain " + (FullscreenBand::Friendly(plain) ? "yes" : "no"));
+    {
+        TopBar top(false);
+        FullscreenBand band;
+        band.reveal = [&top](bool shown) {
+            top.OnBlack(true);
+            top.Conceal(!shown);
+            if (shown) top.Raise();
+        };
+        Pump(600);
+        band.Show(own, 26, true);
+        Pump(900);
+        SaveScreen(DataFolder() + L"\\native-panel-band.png");
+        band.Hide();
+    }
+    DestroyWindow(plain);
     DestroyWindow(own);
 }
 
