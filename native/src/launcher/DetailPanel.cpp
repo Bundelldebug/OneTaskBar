@@ -35,7 +35,7 @@ constexpr UINT kScanMessage = WM_APP + 74, kConnectMessage = WM_APP + 75, kOutpu
 // AudioOutputView colours.
 D2D1_COLOR_F OutputInk() { return D2D1::ColorF(0xF4 / 255.f, 0xF5 / 255.f, 0xF7 / 255.f); }
 D2D1_COLOR_F OutputMuted() { return D2D1::ColorF(0xAB / 255.f, 0xAD / 255.f, 0xB3 / 255.f); }
-constexpr UINT_PTR kSpinTimer = 91, kReloadTimer = 92, kBlinkTimer = 93, kTickTimer = 94;
+constexpr UINT_PTR kSpinTimer = 95, kReloadTimer = 92, kBlinkTimer = 93, kTickTimer = 94;  // 91: LauncherPanel
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }

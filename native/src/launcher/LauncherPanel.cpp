@@ -603,7 +603,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     switch (message) {
     case WM_TIMER:
-        if (w != kReadTimer) return false;
+        if (w != kReadTimer) return Extra(message, w, l, result);  // the panel's own timers
         // The backdrop may have changed under an open Fluid panel.
         if (!closing && fade < 0 && appear >= 1 && Read(false)) DrawGlass(D2D1::RectF(0, 0, width, height));
         return true;

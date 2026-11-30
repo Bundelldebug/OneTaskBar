@@ -15,6 +15,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "search/SearchText.h"
+#include "search/WindowsIndex.h"
 #include "shell/Pins.h"
 
 namespace otb {
@@ -24,6 +25,13 @@ namespace {
 std::wstring Lower(std::wstring text) {
     std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
     return text;
+}
+
+// LauncherSearch.IsPicture.
+bool Picture(const std::wstring& name) {
+    size_t dot = name.find_last_of(L'.');
+    std::wstring extension = Lower(dot == std::wstring::npos ? std::wstring() : name.substr(dot));
+    return extension == L".png" || extension == L".jpg" || extension == L".jpeg" || extension == L".bmp";
 }
 
 std::wstring Trim(const std::wstring& text) {
@@ -165,6 +173,24 @@ std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool
     std::wstring query = Trim(raw);
     if (query.empty() || query.size() > 120) return result;
     std::wstring home = KnownFolder(FOLDERID_Profile);
+    // The Windows Search index first; the walk over the usual folders only when it gives nothing.
+    {
+        HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::wstring prefix = Lower(home) + L"\\";
+        std::set<std::wstring> listed;
+        for (const auto& path : IndexedFiles(searchtext::Variants(query), home, cancelled)) {
+            if (Lower(path).rfind(prefix, 0) != 0 || !listed.insert(Lower(path)).second) continue;
+            DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES) continue;
+            std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
+            bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            result.push_back(FoundFile{name, path, directory, !directory && Picture(name)});
+        }
+        if (SUCCEEDED(apartment)) CoUninitialize();
+        Log("search", "index " + std::to_string(result.size()));
+        if (cancelled) return {};
+        if (!result.empty()) return result;
+    }
     std::deque<std::pair<std::wstring, int>> queue;
     std::set<std::wstring> seen;
     for (const auto& path : {KnownFolder(FOLDERID_Desktop), KnownFolder(FOLDERID_Documents), KnownFolder(FOLDERID_Pictures), home + L"\\Downloads"})
@@ -193,9 +219,7 @@ std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool
             std::wstring path = folder + L"\\" + name;
             bool directory = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             if (searchtext::Matches(name, query) && added.insert(Lower(path)).second) {
-                std::wstring extension = Lower(name.substr(name.find_last_of(L'.') == std::wstring::npos ? name.size() : name.find_last_of(L'.')));
-                bool picture = !directory && (extension == L".png" || extension == L".jpg" || extension == L".jpeg" || extension == L".bmp");
-                result.push_back(FoundFile{name, path, directory, picture});
+                result.push_back(FoundFile{name, path, directory, !directory && Picture(name)});
             }
             if (directory && depth < 3) queue.emplace_back(path, depth + 1);
         } while (FindNextFileW(search, &found));

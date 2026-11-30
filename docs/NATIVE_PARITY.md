@@ -29,9 +29,9 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
 - [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
 - [~] All apps: tree, folders, hide. Drag reorder and folder drops (same); Windows Start menu and automatic folders; the installed apps are read again at start and when the screen opens (new apps join, removed ones leave)
-- [~] Search: apps, settings, files, web. Missing: Windows Search index, full settings catalog
+- [~] Search: apps, settings, files (Windows Search index, folder walk as fallback), web. Missing: full settings catalog
 - [~] Icons: theme and squircle. Missing: icon editor, custom image picking
-- [ ] Windows key options (native Start / search choice)
+- [x] Windows key options (native Start / search choice); the keys themselves not pressed
 
 ## Quick settings (`Quick*.cs`, `DetailWindow.cs`)
 - [~] Board, toggles, sliders, media card, Wi-Fi / Bluetooth / sound / power pages
