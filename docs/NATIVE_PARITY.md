@@ -14,7 +14,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] 9.5 row reveal on panel open (`Motion.Reveal`): notification centre, calendar, quick settings pages
 - [~] 9.5 button press spring (`Motion.Press`), launcher open / close, panel morph, dock hover / click bounce
 - [~] Page transitions inside panels: settings pages, toggle group unfolding and notification stack morph done (mid-motion probe pictures); the calendar month slide is Dex-only in C# and waits for the Dex panels
-- [ ] App window open / minimise flight and media window flight (`AppWindowMotion.cs`, `MediaWindow*.cs`)
+- [~] Media window flight (`MediaWindow*.cs`: `MediaWindowAnimation`, `MediaFlightToIsland`): the playing app's window folds into the Now Bar capsule or the island and opens out again when this app restores it (own test window, recorded). Not tried with a real player, the island, a second monitor or real presses; a restore started outside this app has no flight. Missing: the app open / minimise flight (`AppWindowMotion.cs`)
 - [x] Charging animation in the dock battery pill and its setting (`BatteryAnimation.cs`)
 - [x] Animations off, light mode (no liquid edge, flare or pulse) and the 60 Hz limit (frame clock); not measured on screen
 
@@ -72,7 +72,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Settings and system
 - [~] Settings window (`SettingsWindow.cs`, `Settings*.cs`): every C# section and row, UI version card, search, page and toggle motion, light and dark palettes; compared page by page with C# renders (UI Fluid). Not verified by real clicks: most rows, dropdowns, text fields, file and colour pickers.
-  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, `MediaWindowAnimation`, `MediaFlightToIsland`, admin windows, `Language`. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
+  - Settings the native app does not act on are gathered on the "미구현 기능" page: `DesktopMenuEntry`, admin windows, `Language`. Fullscreen media, the side capsule and secondary-monitor filtering returned to their normal pages.
   - Buttons that only explain: admin windows; the lock screen picture of a wallpaper preset is not applied
 - [~] Software update and about: the check against GitHub releases (stable or beta) and the version lines work; it does not download or install. Welcome window and languages (English, Japanese, Chinese) missing
 - [~] Dock position and monitor: all four edges, all/primary/chosen monitor and secondary docks. Per-monitor media hosts share the session; panels follow the pressed dock, and the optional secondary-window filter follows window moves. One display; physical multi-monitor, mixed DPI, hotplug, real appbars and auto-hide not verified.

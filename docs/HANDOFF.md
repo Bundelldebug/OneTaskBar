@@ -2,7 +2,7 @@
 
 Checked: 2026-11-30, Asia/Seoul. Maintained by the active agent.
 
-**Current work (2026-11-30): the native C++ port, handed to Codex.** Start at the last section, "Handoff to Codex"; rules for `native/` are in [native/AGENTS.md](../native/AGENTS.md). The C# sections above it are history, not a queue.
+**Current work (2026-11-30): the native C++ port, handed to Codex.** Start at the last sections ("Handoff to Codex", then what was done after it); rules for `native/` are in [native/AGENTS.md](../native/AGENTS.md). The C# sections above it are history, not a queue.
 
 **Location (2026-11-22):** this checkout now lives at `C:/Users/Bundell/Desktop/One Taskbar` (moved from `C:/Users/Bundell/Documents/Codex/One TaskBar` at the owner's request). Open Codex / Antigravity / Claude Code on that folder. The 9.0.2 worktree stays at `C:/Users/Bundell/Documents/Codex/OneTaskBar-release-9.0.2` and was relinked with `git worktree repair`. `OneUIBookRuntime` and `OneUIBookAssets` stay in `Documents/Codex` (the app and the `OneUIBook.Charging` task use that path). gh: `C:/Users/Bundell/Documents/Codex/.tools/github-cli/gh.exe`. Older entries below mention the old path; paths under `.qa-data/` are relative to this checkout, and most reports older than 2026-11-22 were deleted to free space (those linked from docs were kept). The latest state is the last section of this file.
 
@@ -399,3 +399,13 @@ Stage-3 validation: fresh Release build and `.qa-data/native-displays-final/summ
 **Current installed build:** `4a83000`, SHA256 `F971FE56DAA9A86D90760170F1FCC133E7EB4D746E803AD6C408FD4E30CF33B7`. Applied and verified at `C:/Users/Bundell/AppData/Local/OneTaskBar/App/Native/OneTaskBarNative.exe`, app + guard running (PIDs 14100 / 42832 at verification). Evidence: `.qa-data/native-displays-applied/installed.json`. This supersedes stages 1 and 2. No source changes remain uncommitted from Codex's implementation stages; inherited owner/Claude edits stay separate. No push or publication.
 
 Unfinished, **not an active queue after the stop request**: media window flight (`MediaWindowAnimation`, `MediaFlightToIsland`), then `Language`; neither implementation started, only C# entry points were read. If the owner resumes, start with `MediaWindowMotion.cs`, `MediaWindowPlane.cs`, `MediaFlightTiming.cs`, `MediaFlightPose.cs` and `docs/DEBUGGING.md`; compare with native `Dock::ClickItem`, `NowBar`, `Island` and guard recovery before implementing. Desktop menu entry and elevated windows still require the owner as described in native/AGENTS.md. The earlier Fluid idle CPU/memory regression remains open and must be investigated before any release. No fresh idle measurements were run in these three stages.
+
+## Claude Code continuation (2026-11-30, after the Codex stop)
+
+The owner asked to look at what Codex did and carry on. Codex's record matched the checkout: the build of `dd5dcc9` was byte-identical to the installed `F971FE56…`.
+
+- Media window flight, commit `f5be68e`: `desktop/MediaFlight.*`, capsule targets in `NowBar` / `Island`, restore hook in `shell/AppWindows`. `--flight-test` on an own window passed and its recording was read (fold into the capsule, open out again). The capture throttle and the cover's bottom margin were changed after the last recording. Not tried: a real player, the island target, restore from outside the app, a second monitor. Windows' minimise animation is off for the media window only while a picture is ready; `native-flight-lease.txt` brings it back after a crash.
+- Owner report: the folded Now Bar's words were black (invisible) in the Fluid light mode. Fixed in `9a63947` and checked with `--nowbar-ink-test` crops with and without a cover; the cover-less quick settings media card got a dark face there (not captured).
+- `Apply-VerifiedNative.ps1` restarted with `Start-Process`, which fails from this shell and left the app stopped for a moment; it now uses `cmd /c start`.
+- Installed: `922926B3B2ECAE5887C9D2701DDF3ECD68CA0F6F6FC65D185BE41CEA26042B7B` from `9a63947`. No push or publication.
+- Next: `Language`.

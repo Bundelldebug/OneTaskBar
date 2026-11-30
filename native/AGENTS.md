@@ -39,9 +39,11 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 ./native/tools/Shot-Settings.ps1 -Data .qa-data/native-data -Out .qa-data/page.png -Page 12
 ```
 
+- `Apply-VerifiedNative.ps1` also backs up the installed exe, checks app + guard and the hash, and rolls back on failure.
+  `Test-Fullscreen.ps1` and `Test-DockEdges.ps1` check those areas.
 - Make the data copy from the `*.json` files in `%LOCALAPPDATA%\OneTaskBar\Data`, under the ignored `.qa-data/`.
 - Own-window checks that send no input (run the built exe with the flag): `--band-test`, `--island-test`,
-  `--fullscreen-test`, `--drop-test`. `--data-test` covers the data writes on a copy.
+  `--fullscreen-test`, `--drop-test`, `--flight-test` (record it with ffmpeg gdigrab), `--nowbar-ink-test`. `--data-test` covers the data writes on a copy.
 - Screenshots (`native-panel-*.png`) and `native.log` are in `%LOCALAPPDATA%\OneTaskBar\Native`. Look at file times:
   a probe run may skip shots and leave old pictures behind.
 - Settings page numbers for `Shot-Settings.ps1`: Desktop 0, Fluid 1, Island 2, Display 3, Motion 4, Panels 5,
@@ -57,3 +59,5 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 - `FrameClock::Tick` copies the step list, so a `mutable` lambda loses its state every frame: keep it in members.
 - `FrameClock` needs one key per animation; `Running(key)` tells whether it is still going.
 - Pixel loops that skip ahead must move forward for fractional bounds (a refraction skip looped forever).
+- A surface with its own dark backing (Now Bar, cover-toned cards) takes light ink in every mode; `material::Text()` turns
+  dark in the Fluid light mode.
