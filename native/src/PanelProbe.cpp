@@ -3,6 +3,7 @@
 #include "launcher/BudsPopup.h"
 
 #include "dock/TopBar.h"
+#include "desktop/FullscreenMedia.h"
 #include "island/Island.h"
 #include "ui/MediaCard.h"
 
@@ -229,6 +230,18 @@ void RunIslandTest() {
     island.ShowVolume(42, false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
+}
+
+void RunFullscreenTest() {
+    FullscreenMedia screen;
+    screen.Open(nullptr);
+    screen.Probe(false);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-full-open.png");
+    screen.Probe(true);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-full-folded.png");
+    screen.Close();
 }
 
 void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {

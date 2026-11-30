@@ -23,6 +23,8 @@ void RunDropTest();
 void RunBandTest();
 // The island with a sample track: its pill, the volume and charge moments (screenshots, no input).
 void RunIslandTest();
+// The fullscreen media surface with the sample track, open and folded (screenshots, no input).
+void RunFullscreenTest();
 
 class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.

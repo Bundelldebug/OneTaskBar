@@ -715,6 +715,7 @@ Section Media(const Writer& w) {
     open.stretch = true;
     rows.push_back(open);
     rows.push_back(PrefSlider(w, L"전체화면 미디어 시계 크기", "focus", "FullscreenClockPercent", 100, 50, 200, 5, L"%"));
+    size_t opening = rows.size();
     rows.push_back(Heading(L"접힌 화면 위젯"));
     rows.push_back(Pref(w, L"접힌 화면 위젯", L"전체화면 미디어를 접으면 시간 아래에 위젯을 표시합니다", "FullscreenWidgets", true));
     rows.push_back(Note(L"위젯은 접힌 화면에서 우클릭하거나 길게 누르면 그 자리에서 바로 편집됩니다. 끌어서 옮기고, 아래 막대로 크기를 바꾸거나 추가·제거할 수 있습니다. 왼쪽·오른쪽 아래 앱은 버튼을 눌러 선택하고 우클릭으로 바꿉니다.",
@@ -794,7 +795,8 @@ Section Media(const Writer& w) {
             }));
     }
 
-    for (size_t i = flight; i < rows.size(); ++i) rows[i].missing = true;
+    // The heading, the open button and the clock size (the three rows before `opening`) work.
+    for (size_t i = flight; i < rows.size(); ++i) rows[i].missing = i < opening - 3 || i >= opening;
 
     rows.push_back(Heading(L"시계와 날씨"));
     rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",

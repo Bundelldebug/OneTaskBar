@@ -25,6 +25,8 @@ public:
     ~NowBar();
     // The output key: the sound page.
     std::function<void()> openSound;
+    // The right-click menu's "전체화면 미디어".
+    std::function<void()> openFullscreen;
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open);
     // Its settings changed.

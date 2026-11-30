@@ -17,6 +17,7 @@ struct SettingsApp {
     std::function<DesktopWidgets*()> widgets;  // they are built again when switched
     bool replacing = false;                    // started with --replace
     std::function<void()> iconEditor;
+    std::function<void()> fullscreenMedia;
 };
 
 // The line the settings window shows afterwards; empty for none.

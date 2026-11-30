@@ -95,7 +95,10 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     }
     if (name == "widgets-arrange") return widgets && widgets->ArrangeNow() ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "widgets-default") return widgets && widgets->ResetDefault() ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
-    if (name == "fullscreen-media") return L"네이티브 버전에는 아직 전체화면 미디어가 없습니다";
+    if (name == "fullscreen-media") {
+        if (app.fullscreenMedia) app.fullscreenMedia();
+        return L"";
+    }
     if (name == "releases") shell::Open(L"https://github.com/Bundelldebug/OneTaskBar/releases");
     if (name == "feedback") shell::Open(update::FeedbackAddress(value).c_str());
     return L"";

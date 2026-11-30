@@ -1,5 +1,7 @@
 #include "launcher/NowBar.h"
 
+#include "ui/GlassMenu.h"
+
 #include <windowsx.h>
 
 #include <algorithm>
@@ -314,6 +316,13 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;
         return true;
+    case WM_RBUTTONUP: {
+        if (expanded || !openFullscreen || hit() != kCapsule) return true;
+        POINT at;
+        GetCursorPos(&at);
+        if (glass_menu::Run({GlassMenuItem{1, L"전체화면 미디어"}}, at) == 1) openFullscreen();
+        return true;
+    }
     case WM_LBUTTONDOWN:
         if (expanded && player.Down(x, y, media)) {
             seeking = true;

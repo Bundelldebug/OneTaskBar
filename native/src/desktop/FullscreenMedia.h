@@ -1,0 +1,64 @@
+#pragma once
+#include <windows.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/Com.h"
+#include "desktop/Wallpaper.h"
+#include "gfx/Graphics.h"
+#include "system/MediaSession.h"
+
+namespace otb {
+
+class Surface;
+
+// C# FullscreenMedia: a fullscreen desktop media surface. Open: the wallpaper under the cover's tone, the clock, the
+// large cover and the player. Folded (a press on the cover): the undimmed wallpaper, a larger clock and a pill with the
+// small cover and play / next. A close key, a separate PC lock key, Space and the arrow keys; Escape closes.
+class FullscreenMedia {
+public:
+    FullscreenMedia();
+    ~FullscreenMedia();
+    // On the monitor of `over` (the primary one when null).
+    void Open(HWND over);
+    void Close();
+    bool Visible() const;
+    // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
+    void Probe(bool folded);
+
+private:
+    enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek };
+    struct Spot {
+        D2D1_RECT_F rect;
+        int id;
+    };
+
+    void Read();
+    void Paint();
+    void Aim(bool folded);
+    bool Step(double seconds);
+    void Press(int id);
+    bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    int Hit(float x, float y) const;
+
+    std::unique_ptr<Surface> surface;
+    std::unique_ptr<MediaSession> session;
+    MediaSession::State media;
+    Wallpaper wallpaper;
+    Com<ID2D1Bitmap> backdrop, cover;
+    IWICBitmapSource* coverOf = nullptr;
+    D2D1_COLOR_F tone{};
+    std::vector<Spot> spots;
+    // 1 open (large cover), 0 folded; it springs between them.
+    double open = 1, speed = 0, target = 1;
+    float width = 0, height = 0;
+    float clockScale = 1;
+    bool probe = false, seeking = false;
+    double seekShown = 0;
+    D2D1_RECT_F seekRect{};
+    int down = kNone;
+};
+
+}  // namespace otb

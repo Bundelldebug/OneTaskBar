@@ -14,6 +14,7 @@
 #include "gfx/WinComp.h"
 #include "dock/TrayPanel.h"
 #include "dock/FullscreenBand.h"
+#include "desktop/FullscreenMedia.h"
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
@@ -454,6 +455,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RunBudsProbe(card);
         return 0;
     }
+    // --fullscreen-test: the fullscreen media surface with a sample track (no input).
+    if (arguments.find(L"--fullscreen-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunFullscreenTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -627,6 +638,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
             FullscreenBand band;
+            FullscreenMedia screenMedia;
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
             std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
@@ -788,6 +800,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
+                nowBar->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                 // The desktop widgets in the desktop's icon view; the search widget opens the search.
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };
@@ -1105,6 +1118,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                 options->state = [replace](const std::string& name) { return name == "replace" && replace; };
                 SettingsApp app{options, owner, centre, [&widgets] { return widgets.get(); }, replace};
+                app.fullscreenMedia = [&screenMedia] { screenMedia.Open(nullptr); };
                 app.iconEditor = [&studio, owner, media = nowBar.get()] {
                     if (!studio) {
                         studio = std::make_unique<IconStudio>();
