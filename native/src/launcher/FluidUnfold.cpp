@@ -59,6 +59,8 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     // Room for the drop above the bar and the spring's overshoot.
     InflateRect(&around, LONG(24 * s), LONG(40 * s));
     IntersectRect(&around, &around, &info.rcMonitor);
+    // Never the whole monitor: the shell takes such a window for a fullscreen app, and the dock hides from it.
+    if (EqualRect(&around, &info.rcMonitor)) around.top += 1;
     auto local = [&](const RECT& r) {
         return D2D1::RectF((r.left - around.left) / s, (r.top - around.top) / s, (r.right - around.left) / s, (r.bottom - around.top) / s);
     };

@@ -15,6 +15,7 @@
 #include "ui/MediaCard.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <psapi.h>
 #include <wincodec.h>
 
@@ -406,6 +407,20 @@ void RunLaunchTest() {
     RECT icon{cx - 22, bottom - 44, cx + 22, bottom};
     HWND own = CreateWindowExW(0, L"Static", L"One TaskBar launch test", WS_OVERLAPPEDWINDOW, 300, 220, 1300, 900, nullptr, nullptr,
                                GetModuleHandleW(nullptr), nullptr);
+    // An appbar of the test's own hears what the dock would: a window that covers the monitor makes the dock hide.
+    WNDCLASSW type{};
+    type.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message == WM_APP + 9 && w == ABN_FULLSCREENAPP) Log("launch-test", l ? "fullscreen reported" : "fullscreen over");
+        return DefWindowProcW(window, message, w, l);
+    };
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = L"OneTaskBar.LaunchTestBar";
+    RegisterClassW(&type);
+    HWND listener = CreateWindowExW(0, type.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, nullptr);
+    APPBARDATA bar{sizeof(bar)};
+    bar.hWnd = listener;
+    bar.uCallbackMessage = WM_APP + 9;
+    SHAppBarMessage(ABM_NEW, &bar);
     LaunchBloom bloom;
     Pump(800);
     Log("launch-test", std::string("shown ") + (bloom.Open(pin, icon, nullptr, nullptr) ? "yes" : "no"));
@@ -419,6 +434,17 @@ void RunLaunchTest() {
     Pump(900);
     bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_SHOWNOACTIVATE); });
     Pump(1800);
+    // A maximized window coming back: its sheet is as large as the work area.
+    ShowWindow(own, SW_SHOWMAXIMIZED);
+    Pump(600);
+    ShowWindow(own, SW_SHOWMINNOACTIVE);
+    Pump(900);
+    Log("launch-test", "maximized restore");
+    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_RESTORE); });
+    Pump(1800);
+    Log("launch-test", "done");
+    SHAppBarMessage(ABM_REMOVE, &bar);
+    DestroyWindow(listener);
     DestroyWindow(own);
 }
 

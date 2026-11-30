@@ -558,3 +558,8 @@ Owner request: island title scroll, squircle collapsed like the Dynamic Island a
 - Checked: `--activity-test`, `--chips-test`, top bar and `--launch-test` recordings, settings rows 122/0 failed, panel session 52 shots. The installed app read the real Clock file.
 - Paused Clock timers and stopwatch were read from the owner's file and match the reader. The log shows real dock restores reaching the arrival. The dock pins are no longer re-read every second while media plays (157d5ea).
 - Not verified: ShareX stop, a real player. Not done: low-resolution borders (the owner has to name the element). Idle CPU/memory not measured (the activity watcher now also reads the Clock file every 2-6 s).
+
+## Owner's twelve-item list (Claude Code, 2026-11-30, not published)
+
+Request: (1) dock vanishing when a maximized app is restored, (2) no flight when the album cover opens the player, (3) in-app update install as C#, (4) island rim resolution, volume/brightness/charge island looks, (5) Fluid fullscreen media, (6) stronger droplet-chain motion as in the film, (7) touch and touch drag, (8) option to hide Start's phone area, (9) settings window regrouped with Fluid look and motion, (10) squircle icons not applied sometimes, folder outline as a squircle of app size, (11) the quick settings "알림 ›" key background, (12) real-use debugging. Commit, apply to this PC and update docs after each item.
+- 1 done: the dock arrival's glass covered the whole monitor for a maximized target, so the shell reported a fullscreen app and the dock hid. The outline window now leaves one pixel row. `--launch-test` registers its own appbar and reported it before, not after.
