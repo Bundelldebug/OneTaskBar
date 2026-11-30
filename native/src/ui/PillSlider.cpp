@@ -4,6 +4,7 @@
 #include <string>
 
 #include "core/Com.h"
+#include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -36,7 +37,7 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
 }
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical) {
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
     float cross = vertical ? w : h;
     bool glass = style::Glass95();
@@ -81,12 +82,15 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
     if (glyph) {
         D2D1_POINT_2F centre = vertical ? D2D1::Point2F(rect.left + w / 2, rect.bottom - w * .5f) : D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
         float icon = cross * .44f + 2;
-        glyphs::Draw(context, glyph, glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36), centre, icon);
+        auto mark = [&](const D2D1_COLOR_F& ink) {
+            if (!DrawOutputBuds(context, output, ink, centre, icon + 3)) glyphs::Draw(context, glyph, ink, centre, icon);
+        };
+        mark(glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
         if (fillWidth > 0) {
             Com<ID2D1RoundedRectangleGeometry> clip;
             Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-            glyphs::Draw(context, glyph, glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B), centre, icon);
+            mark(glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
             context->PopLayer();
         }
     }
@@ -98,7 +102,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
 
 namespace otb {
 
-void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph) {
+void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, const std::wstring& output) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = h / 2;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(Argb(0x26, 0, 0, 0), brush.Put());
@@ -115,12 +119,15 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
     ValueNumber(context, rect, p > 0 ? filled : D2D1::RectF(), value, ControlWhite());
     if (!glyph) return;
     D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h / 2, rect.top + h / 2);
-    glyphs::Draw(context, glyph, ControlWhite(), centre, h * .44f);
+    auto mark = [&](const D2D1_COLOR_F& ink) {
+        if (!DrawOutputBuds(context, output, ink, centre, h * .44f + 3)) glyphs::Draw(context, glyph, ink, centre, h * .44f);
+    };
+    mark(ControlWhite());
     if (p > 0) {
         Com<ID2D1RoundedRectangleGeometry> clip;
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-        glyphs::Draw(context, glyph, Argb(0xFF, 0x35, 0x41, 0x3B), centre, h * .44f);
+        mark(Argb(0xFF, 0x35, 0x41, 0x3B));
         context->PopLayer();
     }
 }

@@ -311,8 +311,8 @@ void NoticeBanners::Paint(Banner* banner) {
         // The sender's logo, else the installed app's icon.
         Com<ID2D1Bitmap> made;
         ID2D1Bitmap* picture = nullptr;
-        if (entry.logo) {
-            context->CreateBitmapFromWicBitmap(entry.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
+        if (entry.Face()) {
+            context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
             picture = made.Get();
         } else if (!entry.appId.empty()) {
             picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * s + .5f));
@@ -330,7 +330,7 @@ void NoticeBanners::Paint(Banner* banner) {
         float bodyBlock = entry.body.empty() ? 0 : std::min(34.f, TextHeight(entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, right - 4 - left), 200));
         float block = std::max(icon ? 39.f : 0.f, senderHeight + 5 + titleBlock + 3 + bodyBlock);
         float y = 14 + std::max(0.f, (height - 27 - block) / 2);
-        if (pill && entry.logo && fluid::IconGlows()) IconSpill(context, entry.logo.Get(), shape, std::min(Radius(), height / 2));
+        if (pill && entry.Face() && fluid::IconGlows()) IconSpill(context, entry.Face().Get(), shape, std::min(Radius(), height / 2));
         // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
         if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), muted, false, true);
@@ -354,8 +354,8 @@ void NoticeBanners::PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID
     bool pill = style::Fluid();
     D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
                  words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
-    if (pill && entry.logo && fluid::IconGlows())
-        IconSpill(context, entry.logo.Get(), D2D1::RectF(0, 0, width, height), std::min(banner->Corner(), height / 2));
+    if (pill && entry.Face() && fluid::IconGlows())
+        IconSpill(context, entry.Face().Get(), D2D1::RectF(0, 0, width, height), std::min(banner->Corner(), height / 2));
     float icon = picture ? 37.f : 0.f, room = std::max(1.f, width - 44 - icon);
     float titleWidth = TextWidth(entry.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8;
     float bodyWidth = entry.body.empty() ? 0 : TextWidth(entry.body, 11.5f, DWRITE_FONT_WEIGHT_NORMAL);

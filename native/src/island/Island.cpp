@@ -524,8 +524,8 @@ void Island::DrawNotice(ID2D1DeviceContext* context, float alpha) {
     float left = card.left + 16, middle = card.top + 28 + (card.bottom - card.top - 28) / 2;
     ID2D1Bitmap* logo = nullptr;
     Com<ID2D1Bitmap> made;
-    if (notice.logo) {
-        context->CreateBitmapFromWicBitmap(notice.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
+    if (notice.Face()) {
+        context->CreateBitmapFromWicBitmap(notice.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
         logo = made.Get();
     } else if (!notice.appId.empty()) {
         logo = Icons::Get(context, L"shell:AppsFolder\\" + notice.appId, int(36 * surface.Scale() + .5f));

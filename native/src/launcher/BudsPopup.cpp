@@ -11,6 +11,7 @@
 #include "gfx/FrameClock.h"
 #include "gfx/Graphics.h"
 #include "shell/DataStore.h"
+#include "system/AudioOutputs.h"
 #include "shell/PackageLogo.h"
 #include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
@@ -50,13 +51,15 @@ bool Has(const std::wstring& text, const wchar_t* pattern) {
 std::wstring Model(const std::wstring& name) {
     std::wstring value = Normalize(name);
     const std::pair<const wchar_t*, const wchar_t*> words[] = {{L"갤럭시", L"GALAXY"}, {L"버즈", L"BUDS"}, {L"프로", L"PRO"},  {L"코어", L"CORE"},
-                                                              {L"라이브", L"LIVE"},   {L"플러스", L"PLUS"}};
+                                                              {L"라이브", L"LIVE"},   {L"플러스", L"PLUS"}, {L"BUDS온", L"BUDSON"},
+                                                              {L"BUDS에이블", L"BUDSON"}, {L"BUDSABLE", L"BUDSON"}};
     for (const auto& word : words)
         for (size_t at = value.find(word.first); at != std::wstring::npos; at = value.find(word.first)) value.replace(at, wcslen(word.first), word.second);
     const std::pair<const wchar_t*, const wchar_t*> models[] = {
         {L"BUDS4PRO", L"Buds4Pro"}, {L"BUDS4", L"Buds4"},       {L"BUDS3FE", L"Buds3FE"},   {L"BUDS3PRO", L"Buds3Pro"},
         {L"BUDS3", L"Buds3"},       {L"BUDS2PRO", L"Buds2Pro"}, {L"BUDS2", L"Buds2"},       {L"BUDSCORE", L"BudsCore"},
-        {L"BUDSFE", L"BudsFE"},     {L"BUDSLIVE", L"BudsLive"}, {L"BUDSPRO", L"BudsPro"}};
+        {L"BUDSFE", L"BudsFE"},     {L"BUDSLIVE", L"BudsLive"}, {L"BUDSPRO", L"BudsPro"},   {L"BUDSON", L"BudsOn"},
+        {L"GALAXYBUDS", L"Buds"}};
     for (const auto& model : models)
         if (value.find(model.first) != std::wstring::npos) return model.second;
     return {};
@@ -94,8 +97,38 @@ Com<IWICBitmapSource> Picture(const std::wstring& model) {
         FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
         FAILED(wic->CreateBitmapFromSource(converter.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
         return result;
+    // The drawing is thin line art in the middle of a wide empty field: only the drawn part is kept, so it fills its place.
+    UINT width = 0, height = 0;
+    bitmap->GetSize(&width, &height);
+    std::vector<BYTE> pixels(size_t(width) * height * 4);
+    if (SUCCEEDED(bitmap->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data()))) {
+        UINT left = width, top = height, right = 0, bottom = 0;
+        for (UINT y = 0; y < height; ++y)
+            for (UINT x = 0; x < width; ++x)
+                if (pixels[(size_t(y) * width + x) * 4 + 3] > 16) {
+                    left = std::min(left, x), right = std::max(right, x + 1);
+                    top = std::min(top, y), bottom = std::max(bottom, y + 1);
+                }
+        Com<IWICBitmapClipper> clipper;
+        WICRect drawn{INT(left), INT(top), INT(right) - INT(left), INT(bottom) - INT(top)};
+        if (drawn.Width > 0 && drawn.Height > 0 && SUCCEEDED(wic->CreateBitmapClipper(clipper.Put())) && SUCCEEDED(clipper->Initialize(bitmap.Get(), &drawn))) {
+            clipper->QueryInterface(__uuidof(IWICBitmapSource), result.PutVoid());
+            return result;
+        }
+    }
     bitmap->QueryInterface(__uuidof(IWICBitmapSource), result.PutVoid());
     return result;
+}
+
+// The picture for a notice: the model its name tells, else the one its words or the current output tell.
+std::wstring ModelFor(const std::wstring& name, const std::wstring& detail) {
+    std::wstring model = Model(name);
+    if (model.empty()) model = Model(detail);
+    if (model.empty())
+        for (const auto& output : AudioOutputs())
+            if (output.current) model = Model(output.name);
+    if (model.empty() && IsBudsName(name + L" " + detail)) model = L"Buds";
+    return model;
 }
 
 // NotificationPopups and BudsConnectionPopups, and the C# app (which shows its own) not running.
@@ -157,7 +190,7 @@ void BudsPopup::Show(Info info, bool connection) {
         FILETIME time;
         GetSystemTimeAsFileTime(&time);
         entry.created = (INT64(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-        entry.logo = Picture(Model(info.name));
+        entry.logo = info.native && info.source.picture ? info.source.picture : Picture(ModelFor(info.name, info.detail));
         auto source = info.source;
         bool native = info.native;
         auto notification = openNotification;
@@ -183,8 +216,8 @@ void BudsPopup::Show(Info info, bool connection) {
 void BudsPopup::Present(const Info& info) {
     current = info;
     expires = GetTickCount64() + 7000;
-    std::wstring model = Model(info.name);
-    if (model != pictureModel) {
+    std::wstring model = ModelFor(info.name, info.detail);
+    if (model != pictureModel || !picture) {
         pictureModel = model;
         picture = Picture(model);
     }
@@ -203,7 +236,7 @@ void BudsPopup::Present(const Info& info) {
     }
     float s = surface->Scale();
     width = std::min(356.f, (monitor.rcWork.right - monitor.rcWork.left) / s - 24);
-    height = picture ? 94.f : 82.f;
+    height = picture || (current.native && current.source.picture) ? 94.f : 82.f;
     float bottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14;
     if (monitor.dwFlags & MONITORINFOF_PRIMARY)
         bottom = std::min(bottom, (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s - style::DockBelow() - 10);
@@ -221,7 +254,7 @@ void BudsPopup::Present(const Info& info) {
         arrival.Begin([this] { Paint(); });
     }
     Animate(true);
-    Log("buds", info.native ? "popup from Samsung's notification" : "popup");
+    Log("buds", std::string(info.native ? "popup from Samsung's notification" : "popup") + (picture ? ", picture " + Narrow(model) : ", no picture"));
 }
 
 void BudsPopup::Paint() {
@@ -233,24 +266,36 @@ void BudsPopup::Paint() {
         // Padding 21 14 35 14; the picture 62 in a 74 column; the name (15 semibold), and 5 under it the orange
         // Bluetooth badge (20) with the state (12); the X (11 in a 24 key) 6 from the top and 7 from the right.
         float left = 21, right = width - 35;
-        if (picture) {
+        // A picture the notice itself brought stands in for the model's drawing.
+        if (current.native && current.source.picture) {
             Com<ID2D1Bitmap1> bitmap;
-            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(picture.Get(), nullptr, bitmap.Put()))) {
+            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(current.source.picture.Get(), nullptr, bitmap.Put())))
+                context->DrawBitmap(bitmap.Get(), D2D1::RectF(left + 5, height / 2 - 26, left + 57, height / 2 + 26), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            left += 74;
+        } else if (picture) {
+            Com<ID2D1Bitmap1> bitmap;
+            Com<ID2D1SolidColorBrush> ink;
+            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(picture.Get(), nullptr, bitmap.Put())) &&
+                SUCCEEDED(context->CreateSolidColorBrush(material::Text(), ink.Put()))) {
+                // Grey line art as shipped; drawn in the words' ink so it reads on the light and on the dark glass.
                 D2D1_SIZE_F size = bitmap->GetSize();
-                float fit = 62 / std::max(size.width, size.height), w = size.width * fit, h = size.height * fit;
+                float fit = 56 / std::max(size.width, size.height), w = size.width * fit, h = size.height * fit;
                 float cx = left + 31, cy = height / 2;
-                context->DrawBitmap(bitmap.Get(), D2D1::RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                context->FillOpacityMask(bitmap.Get(), ink.Get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, D2D1::RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),
+                                         D2D1::RectF(0, 0, size.width, size.height));
+                context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
             left += 74;
         }
         float top = (height - 45) / 2;
-        Label(context, current.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right, top + 20), Argb(255, 0xF6, 0xF7, 0xF9), false);
+        Label(context, current.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right, top + 20), material::Text(), false);
         Com<ID2D1SolidColorBrush> orange;
         if (SUCCEEDED(context->CreateSolidColorBrush(Argb(255, 0xFF, 0xBC, 0x66), orange.Put())))
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 10, top + 35), 10, 10), orange.Get());
         glyphs::Draw(context, "bluetooth", Argb(255, 0x16, 0x18, 0x1C), D2D1::Point2F(left + 10, top + 35), 13);
-        Label(context, current.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 26, top + 25, right, top + 45), Argb(255, 0xC4, 0xC7, 0xCE), false);
-        glyphs::Draw(context, "close", Argb(255, 0xC4, 0xC7, 0xCE), D2D1::Point2F(width - 19, 18), 11);
+        Label(context, current.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 26, top + 25, right, top + 45), material::Muted(), false);
+        glyphs::Draw(context, "close", material::Muted(), D2D1::Point2F(width - 19, 18), 11);
         });
     });
 }

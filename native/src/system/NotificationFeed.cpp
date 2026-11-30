@@ -3,6 +3,8 @@
 #include "shell/Icons.h"
 #include "system/NotificationFeed.h"
 
+#include "system/NotificationImages.h"
+
 #include <roapi.h>
 #include <shcore.h>
 
@@ -103,6 +105,8 @@ struct NotificationFeed::Shared {
     Com<IListener> listener;
     EventToken changedToken{};
     std::map<std::wstring, Com<IWICBitmapSource>> logos;  // by app id; a null entry: asked already
+    // By notification id: its own image and how often it was looked for (the database can lag behind the event).
+    std::map<UINT32, std::pair<int, Com<IWICBitmapSource>>> pictures;
 
     void Post() {
         if (alive) PostMessageW(target, kNotificationMessage, 0, 0);
@@ -180,6 +184,27 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
         ++s->state.version;
         s->Post();
     });
+}
+
+// Each notification's own image, looked for once or twice and forgotten with the notification.
+void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector<NotificationFeed::Item>& items) {
+    std::map<UINT32, std::pair<int, Com<IWICBitmapSource>>> known, kept;
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        known = shared->pictures;
+    }
+    for (auto& item : items) {
+        auto entry = known[item.id];
+        if (!entry.second && entry.first < 2 && !item.appId.empty()) {
+            ++entry.first;
+            entry.second = notification_images::Read(item.appId, item.id);
+            if (entry.second) Log("notifications", "own image for " + std::to_string(item.id));
+        }
+        item.picture = entry.second;
+        kept[item.id] = entry;
+    }
+    std::lock_guard<std::mutex> lock(shared->gate);
+    shared->pictures = std::move(kept);
 }
 
 void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared);
@@ -284,6 +309,7 @@ void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared) {
             }
             items.push_back(std::move(item));
         }
+        ReadPictures(s, items);
         Finish(s, std::move(items), NotificationFeed::Access::Allowed);
     });
 }

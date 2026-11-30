@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/MediaCard.h"
@@ -50,7 +51,7 @@ void MediaCard::DrawClassic(ID2D1DeviceContext* context, const D2D1_RECT_F& rect
     DrawSurface(context, rect, 28, media, 1);
     float y = rect.top + 12;
     // The route (20): the device, its name and the output key in a 36 column.
-    glyphs::Draw(context, device, ink, D2D1::Point2F(left + 7, y + 10), 14);
+    if (!DrawOutputBuds(context, deviceName, ink, D2D1::Point2F(left + 7, y + 10), 18)) glyphs::Draw(context, device, ink, D2D1::Point2F(left + 7, y + 10), 14);
     Label(context, deviceName.empty() ? L"오디오 출력" : deviceName, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y, right - 36, y + 20), ink, false);
     outputKey(right - 18, y + 10);
     y += 20;

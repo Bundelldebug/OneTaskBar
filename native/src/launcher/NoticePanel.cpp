@@ -185,19 +185,21 @@ std::vector<NoticePanel::Group> NoticePanel::Groups() const {
     return groups;  // the feed is newest first, so the groups and their items are already in order
 }
 
-ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item) {
+ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool own) {
+    // `own`: this one notification, which shows the picture it brought in the logo's place; a group shows its app.
+    const Com<IWICBitmapSource>& face = own ? item.Face() : item.logo;
     // Windows' logo for the sender; without one (desktop apps) the installed app's icon, as C# NotificationService does.
-    if (!item.logo) return item.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + item.appId, int(42 * surface.Scale() + .5f));
+    if (!face) return item.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + item.appId, int(42 * surface.Scale() + .5f));
     if (logoContext != context) {
         logos.clear();
         logoContext = context;
     }
-    auto found = logos.find(item.logo.Get());
+    auto found = logos.find(face.Get());
     if (found != logos.end()) return found->second.Get();
     Com<ID2D1Bitmap> bitmap;
-    context->CreateBitmapFromWicBitmap(item.logo.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(bitmap.Put()));
+    context->CreateBitmapFromWicBitmap(face.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(bitmap.Put()));
     ID2D1Bitmap* raw = bitmap.Get();
-    logos[item.logo.Get()] = bitmap;
+    logos[face.Get()] = bitmap;
     return raw;
 }
 
@@ -224,7 +226,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
         });
         return 4 + height + 7;
     }
-    ID2D1Bitmap* logo = Logo(context, item);
+    ID2D1Bitmap* logo = Logo(context, item, !grouped);
     float iconColumn = logo ? 53.f : 0.f, rightColumn = grouped ? 28.f : 12.f;
     float textLeft = left + 16 + iconColumn, textRight = right - (grouped ? 17 : 39) - rightColumn;
     std::wstring time = Time(item.created);
@@ -273,7 +275,7 @@ void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& car
 }
 
 float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool grouped) {
-    float textLeft = kLeft + 13 + (Logo(context, item) ? 40.f : 0.f), textRight = width - kRight - 38, w = std::max(1.f, textRight - textLeft);
+    float textLeft = kLeft + 13 + (Logo(context, item, true) ? 40.f : 0.f), textRight = width - kRight - 38, w = std::max(1.f, textRight - textLeft);
     bool whole = full.count(item.id) > 0;
     float title = TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000);
     float body = item.body.empty() ? 0 : TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
@@ -283,7 +285,7 @@ float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFe
 
 void NoticePanel::DrawEntry(ID2D1DeviceContext* context, const NotificationFeed::Item& item, const D2D1_RECT_F& row, bool grouped) {
     float left = kLeft, right = width - kRight;
-    ID2D1Bitmap* logo = Logo(context, item);
+    ID2D1Bitmap* logo = Logo(context, item, true);
     float textLeft = left + 13 + (logo ? 40.f : 0.f), textRight = right - 38, w = std::max(1.f, textRight - textLeft);
     bool whole = full.count(item.id) > 0;
     float cy = row.top + (grouped ? 8 : 13);
@@ -350,7 +352,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
         int id = kItems + group.items[i];
         hits.emplace_back(row, id);
         Swiped(context, id, row, [&] { Press(context, id, row, [&] { DrawEntry(context, item, row, true); }); });
-        float w = std::max(1.f, right - 38 - (left + 13 + (Logo(context, item) ? 40.f : 0.f)));
+        float w = std::max(1.f, right - 38 - (left + 13 + (Logo(context, item, true) ? 40.f : 0.f)));
         if (full.count(item.id) || TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000) > 44 ||
             (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000) > 90))
             DrawMore(context, group.items[i], D2D1::RectF(right - 34, row.bottom - 32, right - 7, row.bottom - 5));

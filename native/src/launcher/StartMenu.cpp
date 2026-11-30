@@ -37,16 +37,6 @@ constexpr float kPagination = 28;
 constexpr int kColumns = 6, kPerPage = 18, kRecentShown = 8;
 constexpr UINT kThumbMessage = WM_APP + 51;
 
-std::wstring AccountName() {
-    wchar_t name[256];
-    ULONG size = ARRAYSIZE(name);
-    // NameDisplay: the name Windows shows on the sign-in screen (AccountName.Display in C#).
-    if (GetUserNameExW(NameDisplay, name, &size) && name[0]) return name;
-    DWORD length = ARRAYSIZE(name);
-    if (GetUserNameW(name, &length)) return name;
-    return L"";
-}
-
 const wchar_t* kPhoneRoutes[] = {L"messages", L"calling", L"photos", L"filetransfer"};
 
 }  // namespace
@@ -80,7 +70,6 @@ void DrawFolderIcon(ID2D1DeviceContext* context, const StartTile& tile, const D2
 }
 
 StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · Native start menu", kRadius) {
-    account = AccountName();
     searchField.redraw = [this] {
         if (surface.Visible()) Render();
     };
@@ -320,14 +309,11 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
         DrawPhone(context, D2D1::RectF(width - kPhoneWidth, 18, width - 18, height - 18));
     }
 
-    // Footer: the user's name (user glyph 20 + 9 + 12 pt, 12 DIP padding) on the left, four 40x40 tools on the right.
+    // Footer: the user key (its glyph only; the owner asked for no name) on the left, four 40x40 tools on the right.
     float footer = height - kBottomMargin - kFooterHeight;
-    float nameWidth = std::min(240.f - 24 - 29, TextWidth(account, 12, DWRITE_FONT_WEIGHT_NORMAL));
-    D2D1_RECT_F user = D2D1::RectF(kLeft, footer, kLeft + 24 + 29 + nameWidth, footer + kFooterHeight);
+    D2D1_RECT_F user = D2D1::RectF(kLeft, footer, kLeft + 44, footer + kFooterHeight);
     Press(context, kUser, user, [&] {
         glyphs::Draw(context, "user", material::Text(), D2D1::Point2F(kLeft + 12 + 10, footer + kFooterHeight / 2), 20);
-        Label(context, account, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kLeft + 12 + 29, footer, user.right, footer + kFooterHeight),
-              material::Text(), false);
     });
     static const char* tools[] = {"folder", "phone", "home", "power"};
     for (int i = 0; i < 4; ++i) {

@@ -153,8 +153,9 @@ void Hud::Render(bool brightness, int value, bool muted) {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, box, radius, [&] {
         // From 9.0 the slider is the whole bar; before it is inset in the panel, on the dark track.
-        if (style::Version() >= 90) DrawGlassSlider(context, box, shown, glyph, false);
-        else DrawClassicSlider(context, D2D1::RectF(10, 9, kWidth - 10, height - 9), shown, glyph);
+        std::wstring output = !brightness && !muted && value > 0 ? audio->DeviceName() : std::wstring();
+        if (style::Version() >= 90) DrawGlassSlider(context, box, shown, glyph, false, false, output);
+        else DrawClassicSlider(context, D2D1::RectF(10, 9, kWidth - 10, height - 9), shown, glyph, output);
         });
     });
 }

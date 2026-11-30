@@ -106,7 +106,6 @@ private:
     std::wstring openFolder;
     int page = 0;
     float homeHeight = 620;
-    std::wstring account;
     PhoneSnapshot phone;
     Com<ID2D1Bitmap> phoneImage;
     std::function<void()> allApps;

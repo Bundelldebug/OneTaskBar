@@ -136,7 +136,7 @@ void ProbeDragged(Panel& panel, const std::wstring& base) {
 
 void RunBudsProbe(BudsPopup& card) {
     card.Probe();
-    Pump(900);
+    Pump(2600);
     SaveScreen(DataFolder() + L"\\native-buds.png");
 }
 

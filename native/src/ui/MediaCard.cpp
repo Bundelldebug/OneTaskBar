@@ -13,6 +13,7 @@
 #include "shell/Pins.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Draw.h"
+#include "ui/BudsSymbol.h"
 #include "ui/Glyphs.h"
 
 namespace otb {
@@ -401,7 +402,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     bool phones = output.find(L"Buds") != std::wstring::npos || output.find(L"buds") != std::wstring::npos || output.find(L"헤드") != std::wstring::npos ||
                   output.find(L"이어") != std::wstring::npos;
     float routeY = y0 + rows[0] / 2;
-    born(stage(.2, .1), [&] { glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14); });
+    born(stage(.2, .1), [&] {
+        if (!DrawOutputBuds(context, output, ink, D2D1::Point2F(left + 11, routeY), 18)) glyphs::Draw(context, phones ? "headphones" : "volume", ink, D2D1::Point2F(left + 11, routeY), 14);
+    });
     revealed(D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ringed ? .2 : .08, [&] {
         Label(context, output, poster ? 11.f : 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 22, y0 - 2, right - 36, y0 + rows[0] + 2), ink, false);
     });

@@ -155,11 +155,11 @@ Payload Read(const std::wstring& appId, const std::wstring& words) {
 }
 
 // NativeToastAssets.Read: this notification's own XML from Windows' database, read only.
-Payload Stored(const std::wstring& appId, UINT32 id, const std::wstring& words) {
-    Payload payload;
+std::wstring StoredText(const std::wstring& appId, UINT32 id) {
+    std::wstring found;
     Sqlite& sql = Sqlite::Library();
     wchar_t user[MAX_PATH]{};
-    if (!sql.ready || !GetEnvironmentVariableW(L"USERPROFILE", user, MAX_PATH)) return payload;
+    if (!sql.ready || !GetEnvironmentVariableW(L"USERPROFILE", user, MAX_PATH)) return found;
     auto utf8 = [](const std::wstring& text) {
         int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
         std::string result(size_t(std::max(0, length)), '\0');
@@ -193,14 +193,19 @@ Payload Stored(const std::wstring& appId, UINT32 id, const std::wstring& words) 
                     }
                     if (!xml.empty() && xml.front() == 0xFEFF) xml.erase(0, 1);
                     while (!xml.empty() && !xml.back()) xml.pop_back();
-                    payload = Parse(xml, words);
+                    found = xml;
                 }
             }
         }
     }
     if (statement) sql.finalize(statement);
     if (database) sql.close(database);
-    return payload;
+    return found;
+}
+
+Payload Stored(const std::wstring& appId, UINT32 id, const std::wstring& words) {
+    std::wstring xml = StoredText(appId, id);
+    return xml.empty() ? Payload{} : Parse(xml, words);
 }
 
 bool ParseClsid(std::wstring text, CLSID& id) {
@@ -276,6 +281,8 @@ bool Invoke(const std::wstring& appId, UINT32 notification, const std::wstring& 
 }  // namespace otb::activation::detail
 
 namespace otb::activation {
+
+std::wstring StoredXml(const std::wstring& appId, UINT32 id) { return detail::StoredText(appId, id); }
 
 void Open(const NotificationFeed::Item& item) {
     if (item.appId.empty()) return;

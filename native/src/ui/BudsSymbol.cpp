@@ -27,6 +27,13 @@ const wchar_t* SymbolFile(const std::wstring& output) {
 
 bool IsBudsName(const std::wstring& name) { return Has(name, L"galaxy\\s*buds|buds\\s*([0-9]|pro|live|fe|plus|core|on|able)|버즈"); }
 
+bool DrawOutputBuds(ID2D1DeviceContext* context, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size) {
+    if (output.empty() || !IsBudsName(output)) return false;
+    // Never destroyed: its bitmap must not be released after the drawing devices have gone.
+    static BudsSymbol* symbol = new BudsSymbol();
+    return symbol->Draw(context, L"SAMSUNGELECTRONICSCO.LTD.GalaxyBuds_3c1yjt4zspk6g!App", output, ink, center, size);
+}
+
 bool BudsSymbol::Draw(ID2D1DeviceContext* context, const std::wstring& appId, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center,
                       float size) {
     size_t bang = appId.find(L'!');

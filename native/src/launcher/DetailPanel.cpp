@@ -15,6 +15,7 @@
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
+#include "ui/BudsSymbol.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/BatteryPill.h"
@@ -490,7 +491,8 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
                 float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
-                glyphs::Draw(context, kind, OutputInk(), D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2), 23);
+                D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
+                if (!DrawOutputBuds(context, output.name, OutputInk(), mark, 28)) glyphs::Draw(context, kind, OutputInk(), mark, 23);
                 Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputInk(), true, true);
                 volumeRect = D2D1::RectF(textLeft, top + label + 9, textRight - 34, top + label + 9 + 22);
                 Spot(kVolume, volumeRect);
@@ -499,7 +501,8 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 Press(context, kMute, mute, [&] { glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), D2D1::Point2F(mute.left + 15, mute.top + 15), 17); });
             } else {
                 Press(context, kOutputs + line.index, box, [&] {
-                    glyphs::Draw(context, kind, OutputMuted(), D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2), 23);
+                    D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
+                    if (!DrawOutputBuds(context, output.name, OutputMuted(), mark, 28)) glyphs::Draw(context, kind, OutputMuted(), mark, 23);
                     float top = (box.top + box.bottom - label) / 2;
                     Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
                 });

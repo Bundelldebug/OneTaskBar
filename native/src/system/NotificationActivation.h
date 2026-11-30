@@ -12,4 +12,7 @@ namespace otb::activation {
 // to the app's toast activator. An app with neither gets the entry pressed in the Windows notification centre; the
 // app is only started when that cannot be opened. Runs on its own thread.
 void Open(const NotificationFeed::Item& item);
+
+// The toast XML Windows keeps for this notification of that sender (its database, read only); empty when there is none.
+std::wstring StoredXml(const std::wstring& appId, UINT32 id);
 }  // namespace otb::activation

@@ -186,7 +186,8 @@ void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float 
             sliderRects[isVolume ? 1 : 0] = slider;
             Spot(isVolume ? kVolume : kBrightness, slider);
             const char* glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-            DrawClassicSlider(context, slider, isVolume ? (muted ? 0 : volume) : std::max(0, light), glyph);
+            DrawClassicSlider(context, slider, isVolume ? (muted ? 0 : volume) : std::max(0, light), glyph,
+                              isVolume && !muted && volume > 0 && audio ? audio->DeviceName() : std::wstring());
             float cx = right - 12 - 22, cy = y + 31;
             std::wstring key = isVolume ? L"mute" : L"theme";
             Press(context, action(key, true), D2D1::RectF(cx - 22, cy - 22, cx + 22, cy + 22), [&] {
