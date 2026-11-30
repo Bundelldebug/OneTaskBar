@@ -500,6 +500,9 @@ Section Island(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Pref(w, L"다이나믹 아일랜드", L"미디어·새 알림과 충전·음량·밝기를 표시합니다. 위쪽 작업표시줄에서는 화면 아래에 표시합니다",
                         "DynamicIsland", false));
+    Block squircle = Pref(w, L"스퀘어클 아일랜드", L"아일랜드를 스퀘어클 모양과 움직임으로 바꿉니다. 다른 활동은 양옆의 괄호를 누르거나 휠을 돌려 넘깁니다", "SquircleIsland", false);
+    squircle.visible = [w] { return w.prefs().Flag("DynamicIsland", false); };
+    rows.push_back(squircle);
     rows.push_back(Pref(w, L"상단 상태 표시줄",
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
                         "TopStatusBar", false));
@@ -672,8 +675,10 @@ const std::vector<FullscreenFamily>& Families() { return FullscreenFamilies(); }
 
 Section Media(const Writer& w) {
     std::vector<Block> rows;
-    rows.push_back(Heading(L"작업표시줄 미디어 캡슐"));
-    rows.push_back(Pref(w, L"작업표시줄 미디어 캡슐 표시", L"작업표시줄 옆에 재생 중인 미디어를 표시합니다", "ShowNowBar", true));
+    rows.push_back(Heading(L"라이브 액티비티"));
+    rows.push_back(Pref(w, L"라이브 액티비티 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
+    rows.push_back(Note(L"타이머와 스톱워치는 빠른 설정에 '타이머'·'스톱워치' 버튼을 추가하거나 미디어 캡슐을 우클릭해 시작합니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS가 녹화 파일을 만드는 동안 표시됩니다.",
+                        17, 6, 17, 10));
     rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
     rows.push_back(Toggle(
         L"YouTube 고화질 커버",
@@ -818,7 +823,7 @@ Section Media(const Writer& w) {
     key.submit = [w](const std::wstring& value) { w.Set("WeatherChannelKey", value); };
     key.bottom = 12;
     rows.push_back(key);
-    return {L"미디어 플레이어", "play", std::move(rows)};
+    return {L"라이브 액티비티", "play", std::move(rows)};
 }
 
 Section ChargeSound(const Writer& w) {

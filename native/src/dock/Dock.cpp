@@ -312,8 +312,10 @@ void Dock::Layout() {
     // Under the top bar or the island (their band is `dockInset` unzoomed DIPs).
     int inset = int(style::dockInset * scale / style::DockZoom() + .5f);
     if (atTop) top = (replace ? info.rcMonitor.top : info.rcWork.top) + inset + int(kBottom * scale);
+    float startBefore = startDip, topBefore = topDip;
     startDip = (x - kStartGap - kStartSize) * style::DockZoom();
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
+    if (laidOut && (startBefore != startDip || topBefore != topDip)) laidOut();
     auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace) {
         int band = behindDock || autoHide ? 0 : height + int(kBottom * 2 * scale);

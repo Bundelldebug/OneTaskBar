@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <mmsystem.h>
 #include <dwmapi.h>
 #include <objbase.h>
 #include <roapi.h>
@@ -58,6 +59,8 @@
 #include "system/CatalogRefresh.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/NowBar.h"
+#include "launcher/ActivityChips.h"
+#include "activity/Activities.h"
 #include "desktop/DesktopWidgets.h"
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
@@ -135,23 +138,22 @@ void RunProbe(Island& island) {
     auto idle = island.Shape();
     POINT middle = IslandPoint(island, (idle.left + idle.right) / 2, (idle.top + idle.bottom) / 2);
     COLORREF idleColor = ScreenPixel(middle.x, middle.y);
-    bool fluid = style::Fluid();  // its volume and charge tiles are checked outside it only: the ring may still be there
     result.Check(GetRValue(idleColor) < 30 && GetGValue(idleColor) < 30 && GetBValue(idleColor) < 30, "idlePillIsBlackOnScreen");
     int framesBefore = FrameClock::Instance().Frames();
     island.ShowVolume(42, false);
     pump(700);
     auto wide = island.Shape();
-    result.Check(wide.right - wide.left > 200, "volumeWidensThePill");
+    result.Check(wide.right - wide.left > 150, "volumeWidensThePill");
     result.Check(FrameClock::Instance().Frames() - framesBefore >= 20, "animationRanFrames");
-    POINT tile = IslandPoint(island, wide.left + 11, (wide.top + wide.bottom) / 2 + 6);
+    POINT tile = IslandPoint(island, wide.left + 49, (wide.top + wide.bottom) / 2);
     COLORREF tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(fluid || (GetBValue(tileColor) > 150 && GetRValue(tileColor) < 120), "volumeTileIsBlue");
+    result.Check(GetRValue(tileColor) > 180 && GetGValue(tileColor) > 180, "volumeSegmentsLit");
     island.ShowCharge(77);
     pump(700);
     auto charge = island.Shape();
-    tile = IslandPoint(island, charge.left + 11, (charge.top + charge.bottom) / 2 + 6);
+    tile = IslandPoint(island, charge.left + 49, (charge.top + charge.bottom) / 2);
     tileColor = ScreenPixel(tile.x, tile.y);
-    result.Check(fluid || (GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120), "chargeTileIsGreen");
+    result.Check(GetGValue(tileColor) > 120 && GetRValue(tileColor) < 120, "chargeSegmentsGreen");
     pump(3400);
     result.Check(island.Shape().right - island.Shape().left < 50, "returnsToIdle");
     double cpu = ProcessCpuMs();
@@ -581,6 +583,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-loc-test.txt"), std::ios::binary) << utf8;
         return passed ? 0 : 1;
     }
+    // --activity-test: the live activities' clock and layout, on a test data folder only (it closes what runs).
+    if (arguments.find(L"--activity-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
+        std::string report;
+        bool passed = activity::SelfTest(report);
+        report += "\n";
+        passed = ActivityChips::SelfTest(report) && passed;
+        activity::Shutdown();
+        std::ofstream((std::filesystem::path(DataFolder()) / L"native-activity-test.txt"), std::ios::binary) << report;
+        return passed ? 0 : 1;
+    }
+    // --chips-test: the live activity chips beside a preview dock (no input).
+    if (arguments.find(L"--chips-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunChipsTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -754,6 +777,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<NowBar> nowBar;
+            std::unique_ptr<ActivityChips> chips;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
             std::unique_ptr<DockDisplays> displays;
@@ -884,7 +908,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 banners.reset(new NoticeBanners());
                 NoticeBanners* popups = banners.get();
                 popups->open = [](const NotificationFeed::Item& item) {
-                    activation::Open(item);
+                    if (!item.appId.empty()) activation::Open(item);  // the app's own notices (the timer) open nothing
                 };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };
@@ -924,8 +948,52 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
-                nowBar->spaceChanged = [owner](float length) { owner->SetMediaSpace(length); };
+                Island::openSound = [page] { page->OpenPage(L"sound"); };
                 nowBar->openFullscreen = [&screenMedia, bar = nowBar.get()] { screenMedia.Open(bar->Handle()); };
+                // The other live activities (timer, stopwatch, screen recording) beside the media capsule.
+                {
+                    NowBar* media = nowBar.get();
+                    chips.reset(new ActivityChips(
+                        [media] {
+                            NowBar::Line line = media->DockLine();
+                            ActivityChips::Place at;
+                            at.shown = line.shown;
+                            at.media = line.media;
+                            at.mediaRight = line.right;
+                            at.mediaBottom = line.bottom;
+                            at.top = line.top;
+                            at.gap = line.gap;
+                            return at;
+                        },
+                        [] { return style::DockMonitor(); }));
+                    ActivityChips* beside = chips.get();
+                    media->reserve = [beside](float gap, bool playing) { return beside->Reserved(gap, playing); };
+                    media->spaceChanged = [owner, beside](float length) { owner->SetMediaSpace(length + beside->SideLength(length > 0)); };
+                    media->placed = [beside] { beside->Refresh(); };
+                    media->unfolding = [beside] { beside->Fold(); };
+                    media->folded = [beside] { beside->Fold(); };
+                    media->starting = [] {
+                        POINT at;
+                        GetCursorPos(&at);
+                        ActivityChips::StartMenu(at);
+                    };
+                    beside->changed = [media] { media->Reload(); };
+                    beside->expanding = [media] { media->Fold(); };
+                    owner->laidOut = [media] { media->Reload(); };
+                    activity::OnTimerDone([&island, popups](int total) {
+                        PlaySoundW(L"C:\\Windows\\Media\\Alarm01.wav", nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+                        NotificationFeed::Item done;
+                        done.id = 0x7FFFFFF0;
+                        done.app = loc::T(L"타이머");
+                        done.title = loc::T(L"타이머가 끝났습니다");
+                        done.body = total >= 60 ? std::to_wstring(total / 60) + loc::T(L"분") : std::to_wstring(total) + loc::T(L"초");
+                        FILETIME now;
+                        GetSystemTimeAsFileTime(&now);
+                        done.created = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+                        if (!island || !island->ShowNotice(done, [](const NotificationFeed::Item&) {})) popups->Probe(done);
+                    });
+                    media->Reload();
+                }
                 quick->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                 screenMedia.invokeAction = [panel](const std::wstring& key) { panel->InvokeAction(key); };
                 screenMedia.openSearch = [openSearch] { openSearch(L""); };
@@ -1215,6 +1283,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
+                    } else if (key == "SquircleIsland") {
+                        if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
@@ -1436,10 +1506,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             trayPanel.reset();
             top.reset();
             restoringWindow = nullptr;
-            if (nowBar) nowBar->mediaChanged = nullptr;
+            if (nowBar) {
+                nowBar->mediaChanged = nullptr;
+                nowBar->reserve = nullptr;
+                nowBar->spaceChanged = nullptr;
+                nowBar->placed = nullptr;
+                nowBar->unfolding = nowBar->folded = nullptr;
+            }
+            if (dock) dock->laidOut = nullptr;
+            activity::OnTimerDone(nullptr);
+            Island::openSound = nullptr;
             flight.reset();
             displays.reset();
+            chips.reset();
             nowBar.reset();
+            activity::Shutdown();
             calendar.reset();
             banners.reset();
             notice.reset();

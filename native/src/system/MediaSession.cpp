@@ -260,6 +260,7 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
                 if (SUCCEEDED(controls->get_IsNextEnabled(&value))) next.canNext = value;
                 if (SUCCEEDED(controls->get_IsPreviousEnabled(&value))) next.canPrevious = value;
                 if (SUCCEEDED(controls->get_IsShuffleEnabled(&value))) next.canShuffle = value;
+                if (SUCCEEDED(controls->get_IsRepeatEnabled(&value))) next.canRepeat = value;
                 if (SUCCEEDED(controls->get_IsPlaybackPositionEnabled(&value))) next.canSeek = value;
             }
             Com<IInspectable> shuffle;
@@ -267,6 +268,15 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
             if (SUCCEEDED(playback->get_IsShuffleActive(shuffle.Put())) && shuffle &&
                 SUCCEEDED(reinterpret_cast<IReferenceBoolean*>(shuffle.Get())->get_Value(&on)))
                 next.shuffling = on;
+            // IReference<MediaPlaybackAutoRepeatMode>: the same layout, an INT32 value.
+            struct IReferenceMode : IInspectable {
+                virtual HRESULT STDMETHODCALLTYPE get_Value(INT32*) = 0;
+            };
+            Com<IInspectable> mode;
+            INT32 repeat = 0;
+            if (SUCCEEDED(playback->get_AutoRepeatMode(mode.Put())) && mode &&
+                SUCCEEDED(reinterpret_cast<IReferenceMode*>(mode.Get())->get_Value(&repeat)))
+                next.repeat = repeat;
         }
         Com<IInspectable> timelineObject;
         if (SUCCEEDED(session->GetTimelineProperties(timelineObject.Put())) && timelineObject) {
@@ -292,7 +302,8 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
     shared->end = end;
     bool same = state.playing == next.playing && state.active == next.active && state.canPlay == next.canPlay && state.canNext == next.canNext &&
                 state.canPrevious == next.canPrevious && state.canShuffle == next.canShuffle && state.shuffling == next.shuffling &&
-                state.canSeek == next.canSeek && state.duration == next.duration && state.position == next.position && state.sampled == next.sampled;
+                state.canSeek == next.canSeek && state.canRepeat == next.canRepeat && state.repeat == next.repeat && state.duration == next.duration &&
+                state.position == next.position && state.sampled == next.sampled;
     if (same) return;
     state.playing = next.playing;
     state.active = next.active;
@@ -301,6 +312,8 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
     state.canPrevious = next.canPrevious;
     state.canShuffle = next.canShuffle;
     state.shuffling = next.shuffling;
+    state.canRepeat = next.canRepeat;
+    state.repeat = next.repeat;
     state.canSeek = next.canSeek;
     state.duration = next.duration;
     state.position = next.position;
@@ -502,6 +515,21 @@ void MediaSession::Shuffle() {
     if (!session || !allowed) return;
     Com<IAsyncOperation> operation;
     session->TryChangeShuffleActiveAsync(!on, operation.Put());
+}
+
+void MediaSession::Repeat() {
+    Com<ISession> session;
+    bool allowed;
+    int mode;
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        session = shared->session;
+        allowed = shared->state.canRepeat;
+        mode = shared->state.repeat;
+    }
+    if (!session || !allowed) return;
+    Com<IAsyncOperation> operation;
+    session->TryChangeAutoRepeatModeAsync(mode == 0 ? 2 : mode == 2 ? 1 : 0, operation.Put());
 }
 
 void MediaSession::Seek(double fraction) {

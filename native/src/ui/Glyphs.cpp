@@ -312,6 +312,17 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "focus") {
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 10, 10), brush.Get(), 1.8f, Round());
         fill(SvgPath("M12,3 L12,12 20,7 A9,9 0 0 0 12,3 Z"));
+    } else if (kind == "timer") {
+        stroke(SvgPath("M6,3 L18,3 M6,21 L18,21 M7.5,3 C7.5,8 12,10 12,12 C12,14 7.5,16 7.5,21 M16.5,3 C16.5,8 12,10 12,12 C12,14 16.5,16 16.5,21"), 1.8f);
+    } else if (kind == "record") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 10, 10), brush.Get(), 1.8f, Round());
+        context->FillEllipse(D2D1::Ellipse(Pt(12, 12), 5.5f, 5.5f), brush.Get());
+    } else if (kind == "stopwatch") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 13.5f), 8.5f, 8.5f), brush.Get(), 1.8f, Round());
+        line(9.5f, 1.8f, 14.5f, 1.8f);
+        line(12, 1.8f, 12, 5);
+        line(18.5f, 7, 20.5f, 5);
+        line(12, 13.5f, 15.5f, 10);
     } else if (kind == "window") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 21), 2, 2), brush.Get(), 1.8f, Round());
         line(2, 8, 22, 8);

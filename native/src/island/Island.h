@@ -2,7 +2,9 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "activity/Activities.h"
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
@@ -12,13 +14,13 @@ namespace otb {
 
 class AudioWatcher;
 
-// The native Dynamic Island at the top centre of the primary display, black in every version.
-// - At rest a small pill; with media a wider pill: the cover and the playing bars.
-// - Volume changes and plugging in the charger show a pill with a glyph, a label and a percentage for a moment, then
-//   the island goes back to what it showed.
-// - Pressing the media pill opens the card: cover, title, artist and previous / play-pause / next. A press outside
-//   the card closes it.
-// The shape springs first and the content fades in after it, as in the owner's One UI clips.
+// The native Dynamic Island at the top centre of the primary display, black in every version, as the MacBook island
+// of the owner's reference videos (IslandMac.cpp).
+// - At rest a small pill. With a live activity (screen recording, timer, stopwatch, media) a compact pill; the others
+//   stand beside it as circles (two at most). A press on a circle brings it into the pill, a press on the pill opens
+//   its card, a press outside closes the card.
+// - Volume changes and plugging in the charger show a wider capsule with a segmented level for a moment.
+// The shape springs first; the content comes in after it, out of a blur.
 class Island {
 public:
     Island();
@@ -32,11 +34,15 @@ public:
     void SetExpanded(bool expanded);
     // --island-test: a sample track in place of the playing one.
     void ProbeMedia(const MediaSession::State& sample);
-    // Draws again after the version or colour mode changed.
+    // Draws again after the version, colour mode or island style changed.
     void Refresh();
     // Set while the app is the taskbar: the island then holds the top band so maximized windows stand below it
     // (not while the top bar, which holds the same band, is on).
     static inline bool holdsBand = false;
+    // The squircle card's output key: the sound page.
+    static inline std::function<void()> openSound;
+    // --island-test: presses the next activity's sliver or circle.
+    void ProbeSwitch(int side) { Step_(side); }
     D2D1_RECT_F Shape() const { return current; }
     HWND Handle() const { return surface.Handle(); }
     float Scale() const { return surface.Scale(); }
@@ -46,54 +52,96 @@ public:
     const MediaSession::State& Media() const { return media; }
 
 private:
-    enum class Kind { Idle, Media, Volume, Charge, Card, Notice };
+    enum class Kind { Idle, Compact, Volume, Charge, Card, Notice };
+    // What a compact pill or card is about, in the order they take the pill.
+    enum class Source { None, Recording, Timer, Stopwatch, Media };
     struct Content {
         Kind kind = Kind::Idle;
         int value = 0;
         bool muted = false;
+        Source source = Source::None;
+    };
+    // The pressable places of the last picture.
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kPause, kReset, kClose, kStop, kHead, kShuffle, kRepeat, kOutput };
+    struct Spot {
+        D2D1_RECT_F rect;
+        int id;
     };
 
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void PlaceHost();
     void Band(bool on);
     bool banded = false;
+    // The live sources now, the pill's first.
+    std::vector<Source> Sources() const;
+    bool Present(Source source) const;
+    const activity::Item* Activity(Source source) const;
     // What the island shows when nothing temporary is on it.
     Content Resting() const;
     void Present(const Content& next, UINT holdMilliseconds);
-    D2D1_RECT_F TargetShape(Kind kind) const;
+    // The sources changed: the resting island takes its new shape and neighbours.
+    void Rearrange();
+    D2D1_RECT_F TargetShape(const Content& of) const;
+    // The neighbour circles beside the pill (index 0 right, 1 left), `grown` 0..1 of the way out.
+    D2D1_RECT_F Satellite(const D2D1_RECT_F& pill, size_t index, float grown) const;
+    D2D1_RECT_F Covered(const D2D1_RECT_F& shape) const;
     bool Step(double seconds);
     void Render();
-    // The Fluid UI's arrival: the ring waits where the picture will be and becomes its outline.
-    void DrawArrival(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);
-    // Words that come in from the left behind the arrival; plain in the other versions.
-    void Arriving(ID2D1DeviceContext* context, const D2D1_RECT_F& area, double from, const std::function<void()>& body);
-    void DrawPill(ID2D1DeviceContext* context, float alpha);
-    void DrawCard(ID2D1DeviceContext* context, float alpha);
-    void DrawNotice(ID2D1DeviceContext* context, float alpha);
-    NotificationFeed::Item notice;
-    std::function<void(const NotificationFeed::Item&)> openNotice;
+    void UpdateClocks();
     void Press(float x, float y);
     ID2D1Bitmap* Cover(ID2D1DeviceContext* context);
-    // The Fluid UI's dress.
-    bool Dressed() const;
-    void UpdateBars();
-    void DrawBars(ID2D1DeviceContext* context, float centre, float alpha);
-    bool barsRunning = false;
+    bool SkipsTrack() const;  // music apps change tracks; browsers and video apps jump ten seconds
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
+
+    // IslandMac.cpp
+    void DrawCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, Source source, float alpha);
+    void DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void DrawNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void DrawBars(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float high, D2D1_COLOR_F color);
+
+    // IslandSquircle.cpp
+    D2D1_RECT_F SquircleTarget(const Content& of) const;
+    // The sources in their fixed order, for the slivers.
+    std::vector<Source> Ordered() const;
+    // The sliver at the left (-1) or right (1) of the settled pill; false without one.
+    bool Sliver(int side, D2D1_RECT_F& box) const;
+    void Step_(int side);  // the activity before or after takes the pill
+    void ReadTone();
+    void RenderSquircle(ID2D1DeviceContext* context);
+    void SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    bool squircled = false;
+    Content before;           // what the shape is changing from
+    int swapDirection = 0;    // a squircle pill changing activity: where the new one comes from
+    bool pressed = false;
+    D2D1_COLOR_F tone{}, rim{}, accent{};
+    IWICBitmapSource* toneOf = nullptr;
+    bool toneKnown = false;
+
+    NotificationFeed::Item notice;
+    std::function<void(const NotificationFeed::Item&)> openNotice;
 
     Surface surface;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
+    std::vector<activity::Item> activities;
+    Source preferred = Source::None;  // brought into the pill by a press
+    std::vector<Source> neighbours;
     Com<ID2D1Bitmap> cover;
     unsigned coverVersion = 0;
     HPOWERNOTIFY power = nullptr;
     bool powerSeen = false, onAc = false;
     D2D1_RECT_F from{}, to{}, current{};
     Spring spring;
-    double contentAge = 1;  // seconds since the content changed
-    bool plated = false;    // the Fluid UI's black base is on the plate layer
+    double contentAge = 10;    // seconds since the content changed
+    double neighbourAge = 10;  // since the neighbours changed
     Content content;
+    std::vector<Spot> spots;
+    UINT clockPeriod = 0, barsPeriod = 0;
     HHOOK outside = nullptr;
     double renderMs = 0;
     int renderCount = 0;

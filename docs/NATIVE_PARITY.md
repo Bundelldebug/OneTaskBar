@@ -52,7 +52,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
 ## Island, top bar, Dex
-- [~] Island: volume, charge, media, notifications. Missing: search. The squircle option was removed from the native app at the owner's request (to be added again later)
+- [~] Island (redesigned 2026-11-30 from the owner's videos, differs from C# on purpose): black MacBook-style pill, side circles, segmented volume/charge, media card, live activities (recording, timer, stopwatch). Squircle sub-option (`SquircleIsland`, shown only with the island on) as the phone videos. Missing: search growing from the island
 - [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
 - [~] Dex desktop style: the full-width bar (finder pill, start, app list, apps, desktops, show desktop), 42 DIP appbar, top bar with it, settings switch (probe picture on a data copy; not clicked). Missing: Dex panel sheets and motion, caption keys, snap menu, hover hints, light sheet palette
 
@@ -85,7 +85,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Emergency exit: isolated guard queue exercised with setting off/on; real main termination and exact taskbar/work-area restoration pass (2026-11-30). Physical Ctrl+Shift+Tab+1 not pressed. Startup task definition validates; actual sign-in, public native installer and UI Automation remain unverified/missing
 - [~] Duo status icon, Windows tray choice, Start material without blur, window drop: ported; no real presses tried
 - [~] Fullscreen safe area (`FullscreenBand`): black band with the status bar over browsers and players (`--band-test`); not seen with a real fullscreen browser
-- [~] Island: classic capsule (`--island-test`, sample track); the squircle option is removed for now
+- [~] Island: both styles recorded with `--island-test` (sample track, timer, stopwatch); no real presses or real player
 - [~] Liquid glass refraction: panel rims and notification popups, a still read before they show (panel probe on a data copy; the light-mode popup tint was changed after that shot). Missing: dock, Now Bar, HUD
 - [x] Fullscreen media board: collapsed-screen widgets, two-row first-fit layout, quick launch keys, `media-screen`, app corners, in-place add/remove/resize/reorder and long-press editing. Native `--fullscreen-test` checks placement and data-copy edits and saves five screenshots; no real press or drag tried. Empty saved lists and unknown widget tokens survive.
 
@@ -94,3 +94,4 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ### Release qualification: local optimization, 2026-11-30
 
 The native blur cache is bounded to eight effect factories and cleared on graphics retirement. Both channels pass 41 actual variants, retained-brush rendering and the settings/material regression. Runtime sampler now checks native main+guard ownership and state bits. Fresh/used CPU: beta 0.0287/0.0802%, stable 0.0255/0.0325% of all 16 logical processors. Fresh private working set 143.10/141.33 MiB, used 204.06/177.63 MiB; shared working set is larger. No whole-process memory reduction or 150 MiB total-RAM claim. Elevated helper excluded. Exact hashes, invalid active-use sample and private report paths are in HANDOFF / root VALIDATION. Applied local beta D363CF19...288D626F. Native public packages/final hosted artifacts remain pending; physical/environment-dependent gaps from stage 4 remain.
+- [~] Live activities (the former media capsule, `ActivityChips`, `activity/`): up to three beside the dock (two at least when tight), timer/stopwatch from quick settings or the capsule's right click, screen recording detected from the video file a recorder holds open. Checked with `--activity-test` and `--chips-test` pictures; a real recorder, side dock and real presses not tried

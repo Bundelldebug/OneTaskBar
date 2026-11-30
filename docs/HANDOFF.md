@@ -543,3 +543,10 @@ Owner request: ship the next version with (1) a way to reconnect Windows notific
 - Not run: the real UAC registration, a real removal of the C# app, a real install/update/uninstall, multi-monitor.
 - This PC: the 10.0.2 A1A2 exe is applied and the payload scripts were copied beside it (Install.ps1 was not run), so the C# app is still installed and the About page offers its removal.
 - **Published** 2026-11-30: v9.5.15-A1A2 (latest) and v10.0.2-A1A2-beta (prerelease), both from `96a85ea`, unsigned; GitHub digests match the local SHA256SUMS (setup 3C112C6A / D632CD40, portable 1002CD5D / 1764AB2E). Next: the owner presses the notification connect button and, if wanted, removes the C# version, and reports.
+
+## Live activities, new island looks (Claude Code, 2026-11-30, not published)
+
+Owner request with five reference videos: media player becomes "라이브 액티비티" (timer, stopwatch, screen recording, up to three, at least two when tight); Dynamic Island as videos 2/3 with live activities; squircle island as videos 4/5, a sub-option shown only with the island on. `native/` only.
+- New: `activity/Activities`, `launcher/ActivityChips`, `island/IslandMac.cpp`, `IslandSquircle.cpp`, `IslandParts.h`; quick toggles `timer`, `stopwatch`; media repeat key; the Fluid dress is gone from the island (black as the videos).
+- Checked: `--activity-test`, `--chips-test` (new; pictures of chips, cards, recording from a test folder), both island styles recorded and compared frame by frame, `--probe` passed, settings rows 395/395, full panel session passed, two settings pages shot. The probe first crashed at exit (recording watcher not joined); fixed and rerun. The settings page rename and that fix came after the rows and panel runs.
+- Not done: video 2's search growing from the island; videos showed no squircle activity card or volume/charge, which reuse the other style's layout. Not tried: real presses, a real player's repeat/seek, a real screen recorder, side dock chips, a second monitor, idle CPU/memory.

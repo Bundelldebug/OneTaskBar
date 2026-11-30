@@ -32,6 +32,18 @@ public:
     std::function<HMONITOR()> monitor;
     std::function<void()> observed, expanding;
     std::function<void()> mediaChanged;  // the media flight looks again
+    // The live activities beside it: the room they take from the capsule's, and a note after it is placed again.
+    std::function<float(float gap, bool media)> reserve;
+    std::function<void()> placed;
+    std::function<void()> starting;  // the menu's timer or stopwatch was chosen
+    std::function<void()> unfolding, folded;
+    // The capsule's place on the dock line, in DIPs at the dock size.
+    struct Line {
+        bool shown = false;  // live activities may show here
+        bool media = false;  // the media capsule is there
+        float right = 0, bottom = 0, top = 0, gap = 0;
+    };
+    Line DockLine() const;
     HWND Handle() const;
     bool Expanded() const { return expanded; }
     bool Active() const { return media.active; }
@@ -49,6 +61,7 @@ public:
     // Folds the open player (another surface takes the screen).
     void Fold() {
         if (expanded) SetExpanded(false);
+        if (folded) folded();
     }
     // Away while something covers the whole screen or the Windows taskbar is shown.
     void Conceal(bool away) {
@@ -89,6 +102,7 @@ private:
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;
+    bool enabled = false;  // ShowNowBar, and a style with room for it
     bool sideCapsule = false;
     char activity = 0;
     double activityTime = 0;

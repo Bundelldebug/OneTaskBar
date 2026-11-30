@@ -17,6 +17,7 @@
 #include "ui/Style.h"
 #include "ui/FluidLook.h"
 #include "ui/ArtworkPalette.h"
+#include "ui/Loc.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -91,7 +92,9 @@ NowBar::Box NowBar::Fit(bool open) const {
     // The dock gives monitor DIPs; the bar is drawn at the dock size (NowBar.dockZoom).
     float zoom = style::DockZoom();
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
-    float gap = std::max(1.f, startX - 24), limit = std::max(1.f, std::min(kStatusWidth, gap));
+    float gap = std::max(1.f, startX - 24);
+    float taken = reserve ? reserve(gap, true) : 0.f;
+    float limit = std::max(1.f, std::min(kStatusWidth, gap - taken));
     std::wstring title = media.title.empty() ? L"미디어" : media.title;
     float textWidth = TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     float compact = limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, textWidth + 64));
@@ -115,7 +118,7 @@ void NowBar::Refresh() {
     // ShowNowBar / NowBarLargeCover from the C# settings; the bar shows while something plays or is paused.
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // The Dex bar has no room beside it; the media is in the top bar's chip.
-    bool enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle;
+    enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle;
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);
     surface->SetZoom(style::DockZoom());
@@ -139,6 +142,7 @@ void NowBar::Refresh() {
         }
         if (observed) observed();
         if (mediaChanged) mediaChanged();
+        if (placed) placed();
         return;
     }
     // The player's large cover follows the track.
@@ -165,6 +169,30 @@ void NowBar::Refresh() {
     if (!moving) Paint();
     if (observed) observed();
     if (mediaChanged) mediaChanged();
+    if (placed) placed();
+}
+
+NowBar::Line NowBar::DockLine() const {
+    Line line;
+    line.shown = enabled && !concealed;
+    line.media = shown;
+    MONITORINFO info = Screen();
+    float zoom = style::DockZoom(), s = surface->Scale();
+    if (style::DockVertical()) {
+        float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / s;
+        line.right = style::dockEdge == 0 ? 12.f : screenWidth - 56;
+        line.bottom = 12 + (shown ? (sideCapsule ? 88.f : 44.f) : 0.f);
+        line.gap = 1000;
+        return line;
+    }
+    float startX = dockStart ? dockStart() / zoom : (info.rcMonitor.right - info.rcMonitor.left) / s / 2;
+    line.gap = std::max(1.f, startX - 24);
+    line.top = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
+    if (shown) {
+        Box folded = Fit(false);
+        line.right = folded.x + folded.w;
+    }
+    return line;
 }
 
 bool NowBar::FlightTarget(HMONITOR on, RECT& rect) const {
@@ -269,6 +297,7 @@ void NowBar::Retarget(const Box& box) {
 void NowBar::SetExpanded(bool value) {
     if (!shown || expanded == value) return;
     if (value && expanding) expanding();
+    if (value && unfolding) unfolding();
     expanded = value;
     fadeAt = GetTickCount64() / 1000.0;
     spots.clear();
@@ -465,7 +494,10 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (expanded || !openFullscreen || hit() != kCapsule) return true;
         POINT at;
         GetCursorPos(&at);
-        if (glass_menu::Run({GlassMenuItem{1, L"전체화면 미디어"}}, at) == 1) openFullscreen();
+        std::vector<GlassMenuItem> entries{GlassMenuItem{1, loc::T(L"전체화면 미디어")}, GlassMenuItem{2, loc::T(L"타이머 · 스톱워치")}};
+        int choice = glass_menu::Run(entries, at);
+        if (choice == 1) openFullscreen();
+        else if (choice == 2 && starting) starting();
         return true;
     }
     case WM_LBUTTONDOWN:

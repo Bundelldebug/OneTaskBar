@@ -42,6 +42,8 @@ const Spec kSpecs[] = {
     {L"camera-share", "camera-share", L"카메라 공유", nullptr, false},
     {L"night-light", "night-light", L"야간 모드", nullptr, false},
     {L"media-screen", "play", L"전체화면 미디어", nullptr, false},
+    {L"timer", "timer", L"타이머", nullptr, false},
+    {L"stopwatch", "stopwatch", L"스톱워치", nullptr, false},
     {L"blur", "pref-blur", L"동적 블러", "Blur", true},
     {L"charge-motion", "pref-charge-motion", L"충전 애니메이션", "ChargeAnimation", true},
     {L"hover", "pref-hover", L"호버 확대", "Hover", true},
@@ -150,7 +152,7 @@ const std::vector<std::wstring>& toggles::Order() {
 }
 
 bool toggles::DefaultOutside(const std::wstring& key) {
-    for (const wchar_t* outside : {L"devices", L"windows", L"capture", L"buds", L"slider-scroll", L"bluetooth", L"wifi", L"night-light", L"media-screen"})
+    for (const wchar_t* outside : {L"devices", L"windows", L"capture", L"buds", L"slider-scroll", L"bluetooth", L"wifi", L"night-light", L"media-screen", L"timer", L"stopwatch"})
         if (key == outside) return true;
     // Every settings switch (QuickSettingCatalog.All).
     const Spec* spec = Find(key);

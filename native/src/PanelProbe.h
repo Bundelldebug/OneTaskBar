@@ -28,6 +28,8 @@ void RunIslandTest();
 // The fullscreen media surface with the sample track, open and folded (screenshots, no input).
 bool RunFullscreenTest();
 bool RunDockEdgesTest();
+// --chips-test: the live activity chips beside the dock, without and with the media capsule (screenshots, no input).
+void RunChipsTest();
 // A window of our own folds into the sample media capsule and opens out again, twice, with pauses for a recording.
 bool RunFlightTest();
 // The folded Now Bar alone, with and without a cover (native-panel-nowbar-ink-1.png, -2.png).

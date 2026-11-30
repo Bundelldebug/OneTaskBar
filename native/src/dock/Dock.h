@@ -114,6 +114,8 @@ public:
     bool BarRect(RECT& box) const;
     std::string CheckGeometry() const;
     void SetMediaSpace(float length);
+    // The start piece moved (apps came or went): what sits beside it looks again.
+    std::function<void()> laidOut;
 
 private:
     friend class DockDisplays;

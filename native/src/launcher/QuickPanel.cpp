@@ -1,4 +1,6 @@
 #include "launcher/QuickPanel.h"
+
+#include "launcher/ActivityChips.h"
 #include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
@@ -641,6 +643,18 @@ void QuickPanel::Toggle(const std::wstring& key) {
 }
 
 void QuickPanel::Shortcut(const std::wstring& key) {
+    // The live activities: the timer asks for its length first; the stopwatch starts at once.
+    if (key == L"timer") {
+        POINT at;
+        GetCursorPos(&at);
+        if (ActivityChips::StartMenu(at)) Close();
+        return;
+    }
+    if (key == L"stopwatch") {
+        Close();
+        activity::StartStopwatch();
+        return;
+    }
     if (key == L"media-screen") {
         Close();
         if (openFullscreen) openFullscreen();

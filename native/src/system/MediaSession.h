@@ -20,6 +20,8 @@ public:
     struct State {
         bool active = false, playing = false;  // active: playing or paused (C# MediaState.Active)
         bool canPlay = false, canNext = false, canPrevious = false, canShuffle = false, shuffling = false, canSeek = false;
+        bool canRepeat = false;
+        int repeat = 0;  // MediaPlaybackAutoRepeatMode: 0 off, 1 the track, 2 the list
         double duration = 0, position = 0;  // seconds from the track's start, as of `sampled`
         INT64 sampled = 0;                  // FILETIME (UTC) of `position`
         std::wstring title, artist, appId;
@@ -36,6 +38,7 @@ public:
     void Next();
     void Previous();
     void Shuffle();
+    void Repeat();  // off, the list, the track, off
     void Seek(double fraction);  // 0..1 of the track
 
     struct Shared;

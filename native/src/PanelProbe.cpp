@@ -1,5 +1,8 @@
 #include "dock/TrayPanel.h"
 #include "PanelProbe.h"
+
+#include "activity/Activities.h"
+#include "launcher/ActivityChips.h"
 #include <shellscalingapi.h>
 #include "desktop/MediaFlight.h"
 #include "ui/Style.h"
@@ -349,6 +352,93 @@ void RunIslandTest() {
     island.ShowVolume(42, false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
+    Pump(1500);
+    island.SetExpanded(true);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-card.png");
+    island.SetExpanded(false);
+    Pump(900);
+    // Activities of its own only on a test data folder (it closes them again).
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
+    activity::StartStopwatch();
+    activity::StartTimer(300);
+    Pump(1200);
+    SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
+    island.SetExpanded(true);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-timercard.png");
+    island.SetExpanded(false);
+    Pump(900);
+    // The pill changes activity (the sliver of the squircle island, a circle of the other).
+    island.ProbeSwitch(1);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
+    activity::Close(activity::Kind::Timer);
+    activity::Close(activity::Kind::Stopwatch);
+    Pump(600);
+    activity::Shutdown();
+}
+
+void RunChipsTest() {
+    wchar_t recordings[MAX_PATH] = {};
+    // Only on a test data folder: it starts and closes activities.
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
+    Dock dock(false);
+    NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
+    ActivityChips chips(
+        [&bar] {
+            NowBar::Line line = bar.DockLine();
+            ActivityChips::Place at;
+            at.shown = line.shown;
+            at.media = line.media;
+            at.mediaRight = line.right;
+            at.mediaBottom = line.bottom;
+            at.top = line.top;
+            at.gap = line.gap;
+            return at;
+        },
+        [] { return style::DockMonitor(); });
+    bar.reserve = [&chips](float gap, bool playing) { return chips.Reserved(gap, playing); };
+    bar.spaceChanged = [&dock, &chips](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
+    bar.placed = [&chips] { chips.Refresh(); };
+    chips.changed = [&bar] { bar.Reload(); };
+    dock.laidOut = [&bar] { bar.Reload(); };
+    activity::StartStopwatch();
+    activity::StartTimer(300);
+    Pump(1500);
+    SaveScreen(DataFolder() + L"\\native-panel-chips.png");
+    chips.ProbeOpen(0);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-chips-card.png");
+    chips.Fold();
+    Pump(500);
+    // A file held open for writing in the test recordings folder is a screen recording.
+    HANDLE recording = INVALID_HANDLE_VALUE;
+    std::wstring file;
+    if (GetEnvironmentVariableW(L"ONETASKBAR_RECORDINGS_FOLDER", recordings, MAX_PATH)) {
+        file = std::wstring(recordings) + L"\\chips-test.mp4";
+        recording = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
+    bar.ProbeShow(false);
+    Pump(4000);
+    Log("chips-test", "activities=" + std::to_string(activity::List().size()));
+    SaveScreen(DataFolder() + L"\\native-panel-chips-media.png");
+    chips.ProbeOpen(0);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-chips-media-card.png");
+    chips.Fold();
+    if (recording != INVALID_HANDLE_VALUE) {
+        CloseHandle(recording);
+        DeleteFileW(file.c_str());
+    }
+    activity::Close(activity::Kind::Timer);
+    activity::Close(activity::Kind::Stopwatch);
+    Pump(600);
+    bar.placed = nullptr;
+    bar.reserve = nullptr;
+    chips.changed = nullptr;
+    dock.laidOut = nullptr;
+    activity::Shutdown();
 }
 
 bool RunDockEdgesTest() {
