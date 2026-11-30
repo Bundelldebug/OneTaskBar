@@ -26,6 +26,8 @@ public:
     static void SetSwitcher(bool enabled);
     // The strip closed on its own (a press, no windows): stop taking its keys.
     static void SwitchEnded();
+    // When a volume key was last pressed (GetTickCount64), 0 for never.
+    static ULONGLONG VolumeKeyAt();
     // Everything is posted, the hook itself does no work.
     StartKey(HWND window, UINT message);
     ~StartKey();

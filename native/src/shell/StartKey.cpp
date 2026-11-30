@@ -9,6 +9,7 @@ HHOOK hook = nullptr;
 HWND target = nullptr;
 UINT notice = 0;
 DWORD held = 0;
+ULONGLONG volumeKeyAt = 0;
 bool takeStart = true, takeSearch = true;
 bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
@@ -99,6 +100,8 @@ bool StartKey::DesktopChord(WORD key) {
     return SendInput(6, inputs, sizeof(INPUT)) == 6;
 }
 
+ULONGLONG StartKey::VolumeKeyAt() { return volumeKeyAt; }
+
 StartKey::StartKey(HWND window, UINT message) {
     target = window;
     notice = message;
@@ -118,6 +121,7 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     if (code != HC_ACTION || data->dwExtraInfo == kOwn) return CallNextHookEx(nullptr, code, w, l);
     bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
     DWORD key = data->vkCode;
+    if (key == VK_VOLUME_UP || key == VK_VOLUME_DOWN || key == VK_VOLUME_MUTE) volumeKeyAt = GetTickCount64();
     if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
     bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
     if (key == VK_LWIN || key == VK_RWIN) {

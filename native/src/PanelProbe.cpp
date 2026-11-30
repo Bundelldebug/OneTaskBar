@@ -412,6 +412,34 @@ bool RunFullscreenTest() {
     return packed && edits == "PASS";
 }
 
+void RunHudTest() {
+    style::Reload();
+    Hud hud;
+    LARGE_INTEGER frequency, a, b;
+    QueryPerformanceFrequency(&frequency);
+    double first = 0, worst = 0, total = 0;
+    for (int i = 0; i < 21; ++i) {
+        QueryPerformanceCounter(&a);
+        hud.Show(false, 20 + i * 3, false);
+        QueryPerformanceCounter(&b);
+        double took = double(b.QuadPart - a.QuadPart) * 1000 / double(frequency.QuadPart);
+        if (i == 0) first = took;
+        else {
+            worst = std::max(worst, took);
+            total += took;
+        }
+        Pump(40);
+    }
+    Pump(2200);
+    hud.Show(false, 50, false);
+    int before = FrameClock::Instance().Frames();
+    Pump(700);
+    char text[200];
+    std::snprintf(text, sizeof(text), "first %.1f ms, next ones %.1f ms on average (worst %.1f), %d arrival frames in 700 ms", first, total / 20,
+                  worst, FrameClock::Instance().Frames() - before);
+    Log("hud-test", text);
+}
+
 namespace {
 // ONETASKBAR_PROBE_STRESS: opens, closes and reopens the launcher panels at awkward moments, moves a pretended pointer
 // over them (a message to our own window; no input) and saves what is left on the screen after each.

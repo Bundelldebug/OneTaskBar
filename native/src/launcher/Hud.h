@@ -44,10 +44,16 @@ private:
     Surface surface;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<Brightness> light;
+    // The panel brightness as Windows reports each change of it (no query).
+    void Reported(int value);
+
+    HPOWERNOTIFY brightnessNotify = nullptr;
+    int reported = -1, legibility = 0;
+    ULONGLONG reportedAt = 0, asked = 0;
     int volume = -1;
     bool silent = false, showingVolume = false, brightnessAsked = false;
     ULONGLONG shownVolumeAt = 0, switchedAt = 0;
-    bool lastBrightness = false, lastMuted = false;
+    bool lastBrightness = false, lastMuted = false, plateDue = true;
     int lastValue = 0;
     Tween fade;
     FluidArrival arrival;  // the Fluid UI's entrance

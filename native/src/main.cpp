@@ -505,6 +505,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return 0;
     }
+    // --hud-test: times the volume bar (no input).
+    if (arguments.find(L"--hud-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        RunHudTest();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return 0;
+    }
     // --loc-test: native-loc-test.txt in the data folder (no window).
     if (arguments.find(L"--loc-test") != std::wstring::npos) {
         const std::wstring text = loc::Samples();

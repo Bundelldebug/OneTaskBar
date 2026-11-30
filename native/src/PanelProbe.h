@@ -35,6 +35,9 @@ class TopBar;
 // The top status bar: at rest, with the sample track's card, and quick settings and the calendar under it.
 void RunTopProbe(TopBar& top);
 
+// --hud-test: how long the volume bar takes per level change and how many frames its arrival gets (no input).
+void RunHudTest();
+
 // --buds-test: the Galaxy Buds popup with a sample, saved as native-buds.png.
 class BudsPopup;
 void RunBudsProbe(BudsPopup& card);

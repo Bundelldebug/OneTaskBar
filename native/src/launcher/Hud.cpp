@@ -4,6 +4,7 @@
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "shell/StartKey.h"
 #include "ui/Material.h"
 #include "ui/OutputKind.h"
 #include "ui/PillSlider.h"
@@ -15,6 +16,8 @@ namespace otb {
 namespace {
 constexpr UINT_PTR kHideTimer = 1;
 constexpr float kWidth = 286;
+// GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS.
+constexpr GUID kPanelBrightness{0x8ffee2c6, 0x2d01, 0x46be, {0xad, 0xb9, 0x39, 0x8a, 0xdd, 0xc5, 0xb4, 0xff}};
 }  // namespace
 
 Hud::Hud() : surface(L"One TaskBar · 밝기 및 음량", false, true) {
@@ -22,10 +25,12 @@ Hud::Hud() : surface(L"One TaskBar · 밝기 및 음량", false, true) {
     audio.reset(new AudioWatcher(surface.Handle()));
     if (!audio->Read(volume, silent)) volume = -1;
     light.reset(new Brightness(surface.Handle()));
+    brightnessNotify = RegisterPowerSettingNotification(surface.Handle(), &kPanelBrightness, DEVICE_NOTIFY_WINDOW_HANDLE);
 }
 
 Hud::~Hud() {
     FrameClock::Instance().Stop(this);
+    if (brightnessNotify) UnregisterPowerSettingNotification(brightnessNotify);
     audio.reset();
     light.reset();
 }
@@ -40,16 +45,44 @@ void Hud::Observe(int value, bool muted) {
     Show(false, value, muted);
 }
 
+void Hud::Reported(int value) {
+    if (reported < 0) Log("hud", "panel brightness " + std::to_string(value));
+    bool changed = reported >= 0 && value != reported;
+    reported = value;
+    if (!changed) return;
+    reportedAt = GetTickCount64();
+    // Only a change a key asked for: Windows has just brought up its bar, or ours is still up showing brightness (a held
+    // key does not bring Windows' bar up again). The adaptive brightness changes the level without either.
+    bool showing = surface.Visible() && !showingVolume, wanted = asked && reportedAt - asked < 1200;
+    if ((showing || wanted) && !(busy && busy())) {
+        brightnessAsked = false;
+        Show(true, value, false);
+    }
+}
+
 bool Hud::Replace() {
     int value = 0;
     bool muted = false;
-    if (audio->Read(value, muted) && volume >= 0 && (value != volume || muted != silent)) {
+    bool read = audio->Read(value, muted);
+    if (read && volume >= 0 && (value != volume || muted != silent)) {
         Observe(value, muted);
         return true;
     }
+    // A volume key that changed nothing (already at an end) or whose change was shown before Windows' bar came up.
+    ULONGLONG key = StartKey::VolumeKeyAt();
+    if (read && key && GetTickCount64() - key < 700) {
+        if (!(busy && busy()) && !(island && island())) Show(false, value, muted);
+        return true;
+    }
     if (surface.Visible() && showingVolume && GetTickCount64() - shownVolumeAt < 350) return true;
-    // A brightness key: read the new level and show it. Without a level to read, Windows' bar stays.
-    if (light->Last() < 0) {
+    // A brightness key: show the level Windows has just reported, or wait for it. Without a level to read, Windows' bar
+    // stays.
+    asked = GetTickCount64();
+    if (reportedAt && asked - reportedAt < 500) {
+        if (!(busy && busy())) Show(true, reported, false);
+        return true;
+    }
+    if (light->Last() < 0 && reported < 0) {
         light->Refresh();
         return false;
     }
@@ -60,6 +93,13 @@ bool Hud::Replace() {
 
 bool Hud::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     switch (message) {
+    case WM_POWERBROADCAST: {
+        auto* setting = reinterpret_cast<POWERBROADCAST_SETTING*>(l);
+        if (w != PBT_POWERSETTINGCHANGE || !setting || !IsEqualGUID(setting->PowerSetting, kPanelBrightness) || setting->DataLength < sizeof(DWORD)) return false;
+        Reported(int(*reinterpret_cast<const DWORD*>(setting->Data)));
+        result = TRUE;
+        return true;
+    }
     case AudioWatcher::kVolumeMessage:
         Observe(int(w), l != 0);
         return true;
@@ -95,14 +135,15 @@ void Hud::Opacity(float value) {
 void Hud::Render(bool brightness, int value, bool muted) {
     float s = surface.Scale(), height = style::Version() >= 90 ? 60.f : 62.f, radius = height / 2;
     D2D1_RECT_F box = D2D1::RectF(0, 0, kWidth, height);
-    int legibility = readability::At(surface.Handle(), s);
+    // A new level changes the content only; the glass is drawn when the bar comes up and while it grows.
     if (style::Fluid()) {
-        arrival.Glass(surface, box, radius, legibility);
-    } else {
+        if (plateDue || arrival.Running()) arrival.Glass(surface, box, radius, legibility);
+    } else if (plateDue) {
         surface.SetGlassShape(box, radius);
         // Modern bars before 9.5 have no border; the 9.5 one has the single outer edge.
         surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, box, radius, style::Glass95() || style::Version() < 90, legibility); });
     }
+    plateDue = false;
     const char* glyph = "brightness";
     if (!brightness) {
         const char* device = muted || value <= 0 ? nullptr : OutputKind(audio->DeviceName());
@@ -119,8 +160,10 @@ void Hud::Render(bool brightness, int value, bool muted) {
 }
 
 void Hud::Show(bool brightness, int value, bool muted) {
-    style::Reload();
     bool visible = surface.Visible();
+    // Settings and the screen behind are read when the bar comes up, not for each step of a held key: both hold up the
+    // thread that also serves the keyboard hook.
+    if (!visible) style::Reload();
     POINT pointer{};
     GetCursorPos(&pointer);
     MONITORINFO monitor{sizeof(monitor)};
@@ -137,7 +180,11 @@ void Hud::Show(bool brightness, int value, bool muted) {
     surface.Place(screen.left + (screen.right - screen.left - width) / 2, screen.bottom - int((bottom + 20) * s + .5f) - tall, width, tall);
     FrameClock::Instance().Stop(this);
     // A bar already on screen only takes the new level; the entrance is for a bar that was away.
-    if (!visible) arrival.Begin([this] { Render(lastBrightness, lastValue, lastMuted); });
+    if (!visible) {
+        legibility = readability::At(surface.Handle(), s);
+        plateDue = true;
+        arrival.Begin([this] { Render(lastBrightness, lastValue, lastMuted); });
+    }
     lastBrightness = brightness;
     lastValue = value;
     lastMuted = muted;
