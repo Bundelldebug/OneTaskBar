@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "core/Log.h"
+#include "gfx/Graphics.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "shell/AppWindows.h"
@@ -22,8 +23,9 @@ std::wstring LeaseFile() { return DataFolder() + L"\\native-flight-lease.txt"; }
 
 double Smooth(double value) {
     double t = std::clamp(value, 0.0, 1.0);
-    return t * t * t * (10 + t * (-15 + 6 * t));
+    return t * t * (3 - 2 * t);
 }
+double Mix(double a, double b, double t) { return a + (b - a) * t; }
 
 bool Bounds(HWND window, RECT& out) {
     // The frame as it is seen, without the invisible resize borders.
@@ -35,40 +37,51 @@ bool Bounds(HWND window, RECT& out) {
 
 MediaFlight* MediaFlight::instance = nullptr;
 
-FlightPose FlightPose::At(const RECT& window, const RECT& capsule, double progress) {
-    double p = std::clamp(progress, -.08, 1.0), u = 1 - p, shaped = std::max(0.0, p);
-    double w = window.right - window.left, h = window.bottom - window.top;
-    double cw = capsule.right - capsule.left, ch = capsule.bottom - capsule.top;
-    double ax = window.left + w / 2, ay = window.top + h / 2, bx = capsule.left + cw / 2, by = capsule.top + ch / 2;
-    double dx = bx - ax, dy = by - ay;
-    // The window slides straight to the pill.
-    auto curve = [&](double a, double c1, double c2, double b) { return u * u * u * a + 3 * u * u * p * c1 + 3 * u * p * p * c2 + p * p * p * b; };
-    FlightPose pose;
-    pose.x = curve(ax, ax + dx * .32, bx - dx * .18, bx);
-    pose.y = curve(ay, ay + dy * .32, by - dy * .18, by);
-    // Cover the destination before rounding into its shape; both axes keep shrinking.
-    double end = std::max(cw / w, ch / h), zoom = 1 + (end - 1) * p;
-    double morph = Smooth((shaped - .16) / .84);
-    pose.width = std::max(1.0, w * zoom - (w * end - cw) * morph);
-    pose.height = std::max(1.0, h * zoom - (h * end - ch) * morph);
-    pose.opacity = std::max(0.0, 1 - Smooth((shaped - .78) / .22));
-    return pose;
+FlightShape::FlightShape(const RECT& from, const RECT& to, double time) {
+    double t = std::clamp(time, 0.0, 1.0);
+    double dx = (to.left + to.right) / 2.0 - (from.left + from.right) / 2.0, dy = (to.top + to.bottom) / 2.0 - (from.top + from.bottom) / 2.0;
+    sideways = std::fabs(dx) > 2.5 * std::fabs(dy);
+    forward = sideways ? dx >= 0 : dy >= 0;
+    double a[4] = {double(from.top), double(from.bottom), double(from.left), double(from.right)};
+    double b[4] = {double(to.top), double(to.bottom), double(to.left), double(to.right)};
+    if (sideways) {
+        std::swap(a[0], a[2]);
+        std::swap(a[1], a[3]);
+        std::swap(b[0], b[2]);
+        std::swap(b[1], b[3]);
+    }
+    // First it draws back a little from its edges.
+    double shrink = 1 - .12 * Smooth(t / .34);
+    for (int i = 0; i < 4; i += 2) {
+        double middle = (a[i] + a[i + 1]) / 2, half = (a[i + 1] - a[i]) / 2 * shrink;
+        window[i] = middle - half;
+        window[i + 1] = middle + half;
+        capsule[i] = b[i];
+        capsule[i + 1] = b[i + 1];
+    }
+    travel = std::clamp((t - .16) / .84, 0.0, 1.0);
+    double pill = std::min(to.bottom - to.top, to.right - to.left) / 2.0;
+    double round = std::min(from.bottom - from.top, from.right - from.left) * .055;
+    corner = float(Mix(round * Smooth(t / .22), pill, Smooth((travel - .3) / .7)));
+    opacity = float(1 - Smooth((travel - .86) / .14));
+}
+
+FlightShape::Row FlightShape::At(double along) const {
+    // The edge nearest the capsule leaves first, so the sheet bends towards it.
+    constexpr double delay = .46;
+    double lead = forward ? along : 1 - along;
+    double q = Smooth((travel - delay * (1 - lead)) / (1 - delay));
+    double at = Mix(Mix(window[0], window[1], along), Mix(capsule[0], capsule[1], along), q);
+    double bend = Smooth(q);
+    double from = Mix(window[2], capsule[2], bend), to = Mix(window[3], capsule[3], bend);
+    // A soft belly while it travels, as a sheet filled with air.
+    double belly = .07 * std::sin(kPi * along) * std::sin(kPi * travel) * (to - from) / 2;
+    return Row{float(at), float(from - belly), float(to + belly)};
 }
 
 double FlightPosition(double elapsed, bool restoring) {
     double x = std::clamp(elapsed, 0.0, 1.0);
-    if (x == 0 || x == 1) return restoring ? 1 - x : x;
-    if (style::Fluid()) {
-        // The Fluid UI eases in and out; a restore swells a touch past its size near the end.
-        double value = Smooth(x);
-        if (!restoring) return value;
-        double swell = .05 * std::sin(kPi * std::clamp((x - .62) / .38, 0.0, 1.0));
-        return std::max(-.08, 1 - value - swell);
-    }
-    constexpr double stiffness = 8.5;
-    double raw = 1 - (1 + stiffness * x) * std::exp(-stiffness * x), whole = 1 - (1 + stiffness) * std::exp(-stiffness);
-    double spring = raw / whole;
-    return restoring ? 1 - spring : spring;
+    return restoring ? 1 - x : x;
 }
 
 MediaFlight::MediaFlight(Hooks value) : hooks(std::move(value)) {
@@ -204,6 +217,7 @@ void MediaFlight::Let() {
     Disarm();
     if (thumbnail) DwmUnregisterThumbnail(thumbnail);
     thumbnail = nullptr;
+    ForgetPicture();
     held = nullptr;
     seen = Seen{};
     plane.reset();
@@ -225,6 +239,8 @@ bool MediaFlight::PrepareRestore(HWND window) {
 bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
     if (flying) Land();
     if (!plane || !thumbnail) return false;
+    // Opening out again uses the picture taken as it folded.
+    if (restoring && pictures[0].pixels.empty()) return false;
     KillTimer(messages, kPulseTimer);
     restore = restoring;
     windowBounds = seen.bounds;
@@ -239,38 +255,189 @@ bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
     desktop.right = desktop.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
     desktop.bottom = desktop.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
     IntersectRect(&host, &host, &desktop);
-    flying = true;
+    slowest = 0;
     plane->Place(host.left, host.top, host.right - host.left, host.bottom - host.top);
+    if (!restoring && !Capture()) {
+        Hide();
+        return false;
+    }
+    flying = true;
     Frame(0);
     plane->Show();
+    DwmFlush();
+    ShowThumbnail(false);
     // Below the capsule, so the window slides in under it.
     SetWindowPos(plane->Handle(), recipient ? recipient : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
     return true;
 }
 
-// `progress` is the share of the flight's time.
-void MediaFlight::Frame(double progress) {
+void MediaFlight::ShowThumbnail(bool visible) {
     if (!thumbnail) return;
-    double position = FlightPosition(progress, restore);
-    FlightPose pose = FlightPose::At(windowBounds, capsuleBounds, position);
     DWM_THUMBNAIL_PROPERTIES properties{};
     properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
     properties.fSourceClientAreaOnly = FALSE;
-    properties.fVisible = TRUE;
-    properties.opacity = BYTE(std::lround(255 * std::clamp(pose.opacity, 0.0, 1.0)));
-    properties.rcDestination = RECT{LONG(std::lround(pose.x - pose.width / 2)) - host.left, LONG(std::lround(pose.y - pose.height / 2)) - host.top,
-                                    LONG(std::lround(pose.x + pose.width / 2)) - host.left, LONG(std::lround(pose.y + pose.height / 2)) - host.top};
-    // Towards the capsule the shape widens: the window fills it, cut at the edges rather than squashed.
-    double wide = seen.source.right - seen.source.left, tall = seen.source.bottom - seen.source.top;
-    double aspect = std::max(.01, pose.width / std::max(1.0, pose.height));
-    double cw = std::min(wide, tall * aspect), ch = std::min(tall, wide / aspect);
-    double left = seen.source.left + (wide - cw) / 2, top = seen.source.top + (tall - ch) / 2;
-    properties.rcSource = RECT{LONG(std::lround(left)), LONG(std::lround(top)), LONG(std::lround(left + cw)), LONG(std::lround(top + ch))};
+    properties.fVisible = visible ? TRUE : FALSE;
+    properties.opacity = 255;
+    properties.rcDestination = RECT{seen.bounds.left - host.left, seen.bounds.top - host.top, seen.bounds.right - host.left, seen.bounds.bottom - host.top};
+    properties.rcSource = seen.source;
     DwmUpdateThumbnailProperties(thumbnail, &properties);
+}
+
+void MediaFlight::ForgetPicture() {
+    for (Picture& picture : pictures) picture = Picture{};
+}
+
+bool MediaFlight::Capture() {
+    // The plane is the topmost window while it is read, so nothing lies over the window's picture.
+    ForgetPicture();
+    int width = seen.bounds.right - seen.bounds.left, height = seen.bounds.bottom - seen.bounds.top;
+    if (width < 16 || height < 16) return false;
+    plane->Draw([](ID2D1DeviceContext*) {});
+    ShowThumbnail(true);
+    plane->Show();
+    SetWindowPos(plane->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    DwmFlush();
+    DwmFlush();
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr), memory = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool read = false;
+    if (bitmap) {
+        HGDIOBJ old = SelectObject(memory, bitmap);
+        read = BitBlt(memory, 0, 0, width, height, screen, seen.bounds.left, seen.bounds.top, SRCCOPY) != 0;
+        GdiFlush();
+        if (read) {
+            Picture& whole = pictures[0];
+            whole.width = width;
+            whole.height = height;
+            whole.pixels.assign(static_cast<BYTE*>(bits), static_cast<BYTE*>(bits) + size_t(width) * height * 4);
+            for (size_t i = 3; i < whole.pixels.size(); i += 4) whole.pixels[i] = 255;
+        }
+        SelectObject(memory, old);
+        DeleteObject(bitmap);
+    }
+    DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    if (!read) return false;
+    for (int level = 1; level < 4; ++level) {
+        const Picture& from = pictures[level - 1];
+        Picture& to = pictures[level];
+        to.width = std::max(1, from.width / 2);
+        to.height = std::max(1, from.height / 2);
+        to.pixels.resize(size_t(to.width) * to.height * 4);
+        for (int y = 0; y < to.height; ++y) {
+            const BYTE* a = from.pixels.data() + size_t(std::min(from.height - 1, y * 2)) * from.width * 4;
+            const BYTE* b = from.pixels.data() + size_t(std::min(from.height - 1, y * 2 + 1)) * from.width * 4;
+            BYTE* out = to.pixels.data() + size_t(y) * to.width * 4;
+            for (int x = 0; x < to.width * 4; ++x) {
+                int left = (x / 4) * 8 + x % 4, right = std::min(left + 4, (from.width - 1) * 4 + x % 4);
+                out[x] = BYTE((a[left] + a[right] + b[left] + b[right] + 2) / 4);
+            }
+        }
+    }
+    return true;
+}
+
+// `progress` is the share of the flight's time.
+void MediaFlight::Frame(double progress) {
+    if (!plane || pictures[0].pixels.empty()) return;
+    LARGE_INTEGER frequency, began, ended;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&began);
+    double time = FlightPosition(progress, restore);
+    FlightShape shape(windowBounds, capsuleBounds, time);
+    // Where each part of the window lies now, from its near end to its far end.
+    constexpr int samples = 96;
+    FlightShape::Row rows[samples + 1];
+    for (int k = 0; k <= samples; ++k) rows[k] = shape.At(double(k) / samples);
+    float along0 = float(shape.sideways ? host.left : host.top), across0 = float(shape.sideways ? host.top : host.left);
+    auto point = [&](float along, float across) {
+        return shape.sideways ? D2D1::Point2F(along - along0, across - across0) : D2D1::Point2F(across - across0, along - along0);
+    };
+
+    // The smooth outline, with round corners.
+    Com<ID2D1PathGeometry> outline;
+    Com<ID2D1GeometrySink> sink;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(outline.Put());
+    if (!outline || FAILED(outline->Open(sink.Put()))) return;
+    constexpr int points = 72;
+    D2D1_POINT_2F far_side[points + 1];
+    for (int i = 0; i <= points; ++i) {
+        double v = .5 - .5 * std::cos(kPi * i / points);
+        FlightShape::Row row = shape.At(v);
+        double radius = std::max(0.0, std::min<double>({shape.corner, (rows[samples].at - rows[0].at) / 2.0, (row.to - row.from) / 2.0}));
+        double edge = std::min<double>(row.at - rows[0].at, rows[samples].at - row.at), inset = 0;
+        if (edge < radius) inset = radius - std::sqrt(std::max(0.0, radius * radius - (radius - edge) * (radius - edge)));
+        D2D1_POINT_2F near_side = point(row.at, float(row.from + inset));
+        far_side[i] = point(row.at, float(row.to - inset));
+        if (i == 0) sink->BeginFigure(near_side, D2D1_FIGURE_BEGIN_FILLED);
+        else sink->AddLine(near_side);
+    }
+    for (int i = points; i >= 0; --i) sink->AddLine(far_side[i]);
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close())) return;
+
+    float scale = plane->Scale();
+    plane->Draw([&](ID2D1DeviceContext* context) {
+        for (Picture& picture : pictures) {
+            if (picture.bitmap) continue;
+            D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+            context->CreateBitmap(D2D1::SizeU(UINT32(picture.width), UINT32(picture.height)), picture.pixels.data(), UINT32(picture.width) * 4, properties,
+                                  picture.bitmap.Put());
+        }
+        if (shape.opacity <= 0) return;
+        // Work in the plane's pixels.
+        D2D1_MATRIX_3X2_F dips;
+        context->GetTransform(&dips);
+        context->SetTransform(D2D1::Matrix3x2F::Scale(1 / scale, 1 / scale) * dips);
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
+                                                  std::clamp(shape.opacity, 0.f, 1.f)),
+                           nullptr);
+        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        // Row by row, two pixels at a time; the outline's layer gives the smooth edge.
+        int k = 0;
+        for (float at = std::floor(rows[0].at); at < rows[samples].at; at += 2) {
+            float middle = at + 1;
+            while (k < samples - 1 && rows[k + 1].at < middle) ++k;
+            float span = std::max(.001f, rows[k + 1].at - rows[k].at);
+            float t = std::clamp((middle - rows[k].at) / span, 0.f, 1.f);
+            float from = rows[k].from + (rows[k + 1].from - rows[k].from) * t, to = rows[k].to + (rows[k + 1].to - rows[k].to) * t;
+            double v = (k + t) / samples, dv = 2.0 / span / samples;
+            double squeeze = (shape.sideways ? pictures[0].height : pictures[0].width) / std::max(1.f, to - from);
+            int level = squeeze >= 6 ? 3 : squeeze >= 3 ? 2 : squeeze >= 1.5 ? 1 : 0;
+            const Picture& picture = pictures[level];
+            if (!picture.bitmap) continue;
+            float length = float(shape.sideways ? picture.width : picture.height), breadth = float(shape.sideways ? picture.height : picture.width);
+            float s0 = float(std::max(0.0, v - dv / 2)) * length, s1 = float(std::min(1.0, v + dv / 2)) * length;
+            D2D1_POINT_2F a = point(at, from - 3), b = point(at + 2, to + 3);
+            D2D1_RECT_F destination = D2D1::RectF(a.x, a.y, b.x, b.y);
+            D2D1_RECT_F source = shape.sideways ? D2D1::RectF(s0, 0, s1, breadth) : D2D1::RectF(0, s0, breadth, s1);
+            context->DrawBitmap(picture.bitmap.Get(), destination, 1.f, D2D1_INTERPOLATION_MODE_LINEAR, &source);
+        }
+        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->PopLayer();
+        context->SetTransform(dips);
+    });
     if (hooks.receive)
-        hooks.receive(std::clamp(position, 0.0, 1.0),
-                      POINT{(windowBounds.left + windowBounds.right) / 2, (windowBounds.top + windowBounds.bottom) / 2});
+        hooks.receive(Smooth(time), POINT{(windowBounds.left + windowBounds.right) / 2, (windowBounds.top + windowBounds.bottom) / 2});
+    QueryPerformanceCounter(&ended);
+    slowest = std::max(slowest, 1000.0 * double(ended.QuadPart - began.QuadPart) / double(frequency.QuadPart));
+}
+
+void MediaFlight::Hide() {
+    ShowThumbnail(false);
+    if (plane) plane->Hide();
+    // The pictures stay for the way back; their bitmaps do not.
+    for (Picture& picture : pictures) picture.bitmap.Reset();
+    if (restore) ForgetPicture();
 }
 
 bool MediaFlight::Step(double seconds) {
@@ -280,7 +447,7 @@ bool MediaFlight::Step(double seconds) {
         --waiting;
         return true;
     }
-    double duration = style::Fluid() ? (restore ? .38 : .36) : (restore ? .52 : .48);
+    double duration = restore ? .4 : .46;
     elapsed += seconds;
     double progress = std::min(1.0, elapsed / duration);
     if (!opened) Frame(progress);
@@ -310,13 +477,8 @@ void MediaFlight::Land() {
     FrameClock::Instance().Stop(this);
     flying = false;
     if (hooks.receive) hooks.receive(-1, POINT{});
-    if (thumbnail) {
-        DWM_THUMBNAIL_PROPERTIES properties{};
-        properties.dwFlags = DWM_TNP_VISIBLE;
-        properties.fVisible = FALSE;
-        DwmUpdateThumbnailProperties(thumbnail, &properties);
-    }
-    if (plane) plane->Hide();
+    Hide();
+    Log("flight", std::string(restore ? "opened" : "folded") + ", slowest frame " + std::to_string(slowest) + " ms");
 }
 
 bool MediaFlight::Arm(HWND window) {

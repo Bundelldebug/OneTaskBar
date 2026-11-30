@@ -4,21 +4,37 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
+
+#include <d2d1_1.h>
+
+#include "core/Com.h"
 
 namespace otb {
 
 class Surface;
 
-// C# MediaWindowPose.At: where the picture of the window is at `progress` from its place (0) to the capsule (1).
-struct FlightPose {
-    double x = 0, y = 0, width = 0, height = 0, opacity = 1;
-    static FlightPose At(const RECT& window, const RECT& capsule, double progress);
+// The flying window as a soft sheet: shrinking a little with rounded corners, then bending towards the capsule with the
+// near edge leading, until it is the capsule. `along` runs 0..1 down the window (across it for a capsule to the side).
+struct FlightShape {
+    struct Row {
+        float at, from, to;  // where along the way it lies, and its two ends across, in screen pixels
+    };
+    FlightShape(const RECT& window, const RECT& capsule, double time);  // time 0 the window .. 1 the capsule
+    Row At(double along) const;
+    bool sideways = false;  // the capsule lies to the side: rows are columns
+    float corner = 0;       // of the sheet's four corners
+    float opacity = 1;
+
+private:
+    double window[4]{}, capsule[4]{};  // along from/to, across from/to
+    double travel = 0;
+    bool forward = true;  // the capsule lies further along than the window
 };
-// C# MediaFlightTiming.Position.
-double FlightPosition(double elapsed, bool restoring);
 
 // C# MediaWindowMotion, drawn with the window itself instead of a copy of the screen: while the playing app's window is
-// in front a live DWM thumbnail of it is kept registered on a hidden plane; minimising it folds that thumbnail into the
+// in front a live DWM thumbnail of it is kept registered on a hidden plane; minimising it takes one picture of that
+// thumbnail and bends the picture, with a smooth outline, into the
 // media capsule (or the island), and restoring it from this app opens it out again. The picture is the window's own, so
 // nothing that lies behind or above it can show in it. Windows' own minimise animation is switched off for that window
 // only meanwhile, and the change is written down so that it comes back after a crash.
@@ -62,6 +78,11 @@ private:
     void Let();
     bool Begin(bool restoring, const RECT& capsule, HWND recipient);
     void Frame(double progress);
+    void Hide();
+    // Shows the thumbnail where the window was, above everything, and reads that picture back.
+    bool Capture();
+    void ShowThumbnail(bool visible);
+    void ForgetPicture();
     bool Step(double seconds);
     // Opens the window a restoring flight stands for.
     void Open();
@@ -76,6 +97,15 @@ private:
     Seen seen{};
     HTHUMBNAIL thumbnail = nullptr;
     std::unique_ptr<Surface> plane;
+    // The picture of the window the flight is drawn from: whole, half, quarter and eighth size, so that a strongly
+    // squeezed row does not shimmer.
+    struct Picture {
+        std::vector<BYTE> pixels;
+        int width = 0, height = 0;
+        Com<ID2D1Bitmap1> bitmap;
+    };
+    Picture pictures[4];
+    double slowest = 0;  // the longest frame of the flight, in ms
 
     // The flight in progress.
     RECT host{}, windowBounds{}, capsuleBounds{};

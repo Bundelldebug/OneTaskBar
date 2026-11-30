@@ -261,7 +261,8 @@ bool LauncherPanel::StepUnfold(double seconds) {
         ShowUnfoldFrame();
         return true;
     }
-    bloom = std::min(FluidUnfold::kTotal, bloom + seconds);
+    // Quick settings and the notification centre unfold more slowly (the owner found theirs too quick to follow).
+    bloom = std::min(FluidUnfold::kTotal, bloom + seconds * (RingFromTop() ? .66 : 1));
     ShowUnfoldFrame();
     if (bloom < FluidUnfold::kTotal) return true;
     // The outline has arrived: the panel takes its own glass back.
