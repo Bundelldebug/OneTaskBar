@@ -117,6 +117,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     int prevMonth = shown.wMonth == 1 ? 12 : shown.wMonth - 1, prevYear = shown.wMonth == 1 ? shown.wYear - 1 : shown.wYear;
     int nextMonth = shown.wMonth == 12 ? 1 : shown.wMonth + 1, nextYear = shown.wMonth == 12 ? shown.wYear + 1 : shown.wYear;
     int count = DaysIn(shown.wYear, shown.wMonth), before = DaysIn(prevYear, prevMonth);
+    todayCell = D2D1_RECT_F{};
     for (int i = 0; i < 42; ++i) {
         int year = shown.wYear, month = shown.wMonth, day = i - lead + 1;
         if (day < 1) {
@@ -131,6 +132,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
         bool current = month == shown.wMonth, isToday = Same(today, year, month, day), chosen = Same(selected, year, month, day);
         int column = i % 7, row = i / 7 + 1;
         D2D1_RECT_F cell = D2D1::RectF(left + column * cellW + 2, gridTop + row * cellH + 2, left + (column + 1) * cellW - 2, gridTop + (row + 1) * cellH - 2);
+        if (isToday) todayCell = cell;
         Press(context, kDays + i, cell, [&] {
             float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2);
             if (isToday) {

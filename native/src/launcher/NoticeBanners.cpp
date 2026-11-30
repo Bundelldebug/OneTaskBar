@@ -12,6 +12,7 @@
 #include "gfx/Surface.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
+#include "ui/FluidLook.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
@@ -26,6 +27,8 @@ using draw::TextHeight;
 namespace {
 
 constexpr float kRadius = 27;
+// The Fluid UI's popup is a rounder white pill.
+float Radius() { return style::Fluid() ? 38.f : kRadius; }
 constexpr UINT_PTR kExpiryTimer = 1;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
@@ -98,6 +101,7 @@ struct NoticeBanners::Banner {
     double progress = 0, from = 0, to = 1, elapsed = 0;
     bool closing = false, hovered = false, tracking = false;
     D2D1_RECT_F closeKey{};
+    D2D1_RECT_F mark{};  // the circle round the sender's picture (Fluid)
     std::unique_ptr<FluidUnfold> unfold;  // the Fluid UI's arrival
     Bud source{};
     int legibility = 0;
@@ -233,11 +237,23 @@ void NoticeBanners::Paint(Banner* banner) {
     Surface& surface = banner->surface;
     float s = surface.Scale(), width = banner->width, height = banner->height;
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    surface.SetGlassShape(shape, kRadius);
+    surface.SetGlassShape(shape, Radius());
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
     int legibility = readability::At(surface.Handle(), surface.Scale());
     banner->legibility = legibility;
-    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius, true, legibility); });
+    bool pill = style::Fluid();
+    surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        if (!pill) {
+            material::GlassPlate(context, shape, kRadius, true, legibility);
+            return;
+        }
+        Com<ID2D1SolidColorBrush> face;
+        context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
+        float r = std::min(Radius(), height / 2);
+        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());
+    });
+    D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
+                 words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
     surface.Draw([&](ID2D1DeviceContext* context) {
@@ -261,16 +277,18 @@ void NoticeBanners::Paint(Banner* banner) {
         float y = 14 + std::max(0.f, (height - 27 - block) / 2);
         // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
         if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), Argb(255, 0xC4, 0xC7, 0xCE), false, true);
+        banner->mark = pill && picture ? D2D1::RectF(14.5f, y + 1.5f, 54.5f, y + 41.5f) : D2D1_RECT_F{};
+        if (banner->mark.right > 0) fluid_look::Rim(context, banner->mark, 20, 1.8f, .1f);
+        Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), muted, false, true);
         y += senderHeight + 5;
         float titleHeight = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
-        Label(context, entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, y, right - 12, y + titleHeight), Argb(255, 0xF6, 0xF7, 0xF9), true, true);
+        Label(context, entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, y, right - 12, y + titleHeight), title, true, true);
         y += titleHeight + 3;
         if (!entry.body.empty())
-            Label(context, entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 4, std::min(height - 13, y + 34)), Argb(255, 0xD3, 0xD6, 0xDC), true,
+            Label(context, entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 4, std::min(height - 13, y + 34)), words, true,
                   true);
         banner->closeKey = D2D1::RectF(width - 7 - 28, 7, width - 7, 35);
-        glyphs::Draw(context, "close", Argb(255, 0xC4, 0xC7, 0xCE), D2D1::Point2F(width - 7 - 14, 21), 13);
+        glyphs::Draw(context, "close", muted, D2D1::Point2F(width - 7 - 14, 21), 13);
     });
 }
 
@@ -307,7 +325,6 @@ void NoticeBanners::Layout() {
             banner->progress = 0;
             if (style::Fluid() && style::Animations() && bar && bar(banner->source.source)) {
                 banner->unfold = std::make_unique<FluidUnfold>();
-                banner->source.neck = true;
                 banner->surface.SetPlateOpacity(0);
                 banner->surface.SetBackdropOpacity(0);
                 banner->surface.SetContentMotion(0, 1, .5f, .5f, 0);
@@ -330,7 +347,9 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
     if (banner->unfold) {
         RECT card;
         GetWindowRect(banner->surface.Handle(), &card);
-        banner->unfold->Begin(card, kRadius, &banner->source, banner->legibility);
+        banner->unfold->pill = true;
+        banner->unfold->mark = banner->mark;
+        banner->unfold->Begin(card, std::min(Radius(), banner->height / 2), &banner->source, banner->legibility);
         banner->surface.SetPlateOpacity(0);
         banner->surface.SetBackdropOpacity(0);
         SetWindowPos(banner->surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -343,7 +362,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         if (unfolding) {
             double at = banner->to == 1 ? t * FluidUnfold::kTotal : FluidUnfold::kBack * (1 - t);
             banner->unfold->Frame(at);
-            banner->surface.SetContentMotion(FluidUnfold::Content(at), 1, .5f, .5f, 0);
+            banner->surface.SetContentMotion(banner->unfold->PillContent(at), 1, .5f, .5f, 0);
         } else {
             banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
         }

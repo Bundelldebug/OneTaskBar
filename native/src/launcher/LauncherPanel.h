@@ -99,6 +99,19 @@ protected:
     // Motion.Reveal: a top-level row of the content; while a Rise opening reveals them, row `index` waits 70 + 28 * index
     // ms, then fades in rising 9 DIP over 230 ms.
     void RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body);
+    // Seconds since a Fluid unfold's content began to arrive: negative before it, large once everything is in.
+    double Arrived() const { return !budded || closing || arriving == -2 ? 100 : arriving < 0 ? -1 : arriving; }
+    // The Fluid UI's ring waits in the membrane while FluidLoading() and then becomes the outline of the element
+    // OrbTarget gives (window DIPs, its corner); without one it runs out into the panel's own edge.
+    virtual bool OrbTarget(D2D1_RECT_F&, float&) const { return false; }
+    virtual bool FluidLoading() const { return false; }
+    // Something is being waited for again (a new scan).
+    void RestartOrb();
+    // Fluid: a panel whose elements come out of one another (the film's pieces budding off).
+    virtual bool Splits() const { return false; }
+    // One element of such a panel: the first grows out of the ring, each later one buds off the nearest earlier one on a
+    // liquid thread, as a glass outline its content then fills. The rim of light stays round it.
+    void Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body);
     // A plain hit area (no motion).
     void Spot(int id, const D2D1_RECT_F& rect) { spots.push_back(SpotRect{rect, id}); }
     void ResetPresses() { presses.clear(); hover = down = kNone; }
@@ -162,6 +175,15 @@ private:
     Bud bud;
     bool budded = false;    // this opening unfolds, and closing folds back
     float wave = 2;         // the wavefront over the content; 2 when there is none
+    static constexpr double kArrivalSeconds = 1.7;
+    static constexpr double kSplitStart = .2, kSplitStep = .042, kSplitSeconds = .52;
+    std::map<float, D2D1_RECT_F> elements, lastElements;  // this draw's and the one before's
+    double arriving = -1;  // the rows' clock after an unfold; -1 before it, -2 when done
+    bool StepArrival(double seconds);
+    static constexpr double kMorphSeconds = .36;
+    double orbSpun = 0, orbMorph = -1;  // seconds waited; seconds into becoming the element
+    D2D1_POINT_2F orbAt{};              // where it waits (window DIPs)
+    void DrawOrb(ID2D1DeviceContext* context);
     double lit = -1;        // seconds since the opening lights began; -1 without them
     float litFrom = .5f;    // where along the bottom the glow blooms
     double bloom = -1;      // the position on the unfold's timeline while it moves; -1 at rest

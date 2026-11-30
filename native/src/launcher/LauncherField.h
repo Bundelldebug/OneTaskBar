@@ -13,6 +13,8 @@ namespace otb {
 class LauncherField {
 public:
     LauncherField();
+    // Where it was last drawn.
+    D2D1_RECT_F drawn{};
     std::function<void(const std::wstring&)> handOver;
     std::function<void()> redraw;
 

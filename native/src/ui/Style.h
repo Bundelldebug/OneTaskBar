@@ -20,7 +20,10 @@ bool LiquidBackdrop(bool dock, float& blur, float& saturation);
 float DockZoom();
 // The Dex desktop style (DexDesktop with UI 9.5 or later): a 42 DIP bar across the bottom.
 inline bool dexStyle = false;
-inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom(); }
+// How far (DIPs) the dock stands above the screen's edge: a preview dock that leaves Windows' taskbar sits on top of
+// it, and panels have to open above it there too.
+inline float dockLift = 0;
+inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLift; }
 // Motion.Enabled: the Animations switch.
 bool Animations();
 // AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).

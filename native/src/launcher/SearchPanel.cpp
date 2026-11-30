@@ -1,4 +1,6 @@
 #include "launcher/SearchPanel.h"
+#include "ui/FluidLook.h"
+#include "ui/Style.h"
 
 #include <windowsx.h>
 
@@ -275,11 +277,18 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     float fieldWidth = std::max(220.f, std::min(620.f, width - 76));
     float fieldTop = height - kBottom - kFieldHeight;
     D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + kFieldHeight);
+    fieldBox = box;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x20 / 255.f), brush.Put());
-    context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
-    brush->SetColor(field.Focused() ? D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1) : D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
-    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
+    if (style::Fluid()) {
+        brush->SetColor(fluid_look::Card());
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
+        fluid_look::Rim(context, box, 22, 1.6f, .08f, field.Focused() ? 1.f : .6f);
+    } else {
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, 22, 22), brush.Get());
+        brush->SetColor(field.Focused() ? D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1) : D2D1::ColorF(0x7F / 255.f, 0x8B / 255.f, 0x9B / 255.f, 0x50 / 255.f));
+        context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
+    }
     glyphs::Draw(context, "search", material::Text(), D2D1::Point2F(box.left + 14 + 13, fieldTop + kFieldHeight / 2), 18);
     bool typed = !field.Shown().empty();
     field.Draw(context, D2D1::RectF(box.left + 14 + 26 + 6, fieldTop, box.right - 10 - 30, fieldTop + kFieldHeight), 14, material::Text(),

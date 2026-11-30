@@ -24,6 +24,12 @@ private:
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(346, 370); }
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
+    D2D1_RECT_F todayCell{};
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = todayCell;
+        corner = (box.bottom - box.top) / 2;
+        return true;
+    }
     void Pressed(int id) override;
     void Move(int months);
 

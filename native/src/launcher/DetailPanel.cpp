@@ -11,6 +11,7 @@
 #include "search/SearchData.h"
 #include "shell/Icons.h"
 #include "ui/MediaCard.h"
+#include "ui/FluidLook.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/Draw.h"
@@ -179,6 +180,7 @@ void DetailPanel::Rescan() {
     scan = current;
     scanning = true;
     spinStart = GetTickCount64();
+    RestartOrb();
     status = current->bluetooth ? L"주변 블루투스 기기를 다시 검색하는 중…" : L"Wi-Fi 네트워크를 다시 검색하는 중…";
     HWND window = surface.Handle();
     SetTimer(window, kSpinTimer, 16, nullptr);
@@ -384,10 +386,12 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
     RevealRow(context, 2, [&] {
     viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
+    firstCard = D2D1_RECT_F{};
     for (const auto& line : lines) {
         float top = listTop + line.top - scroll;
         D2D1_RECT_F box = D2D1::RectF(left, top, right, top + line.height);
         if (box.bottom < listTop || box.top > listBottom) continue;
+        if (firstCard.right <= 0 && line.kind != Row::Text && line.kind != Row::AppHint && box.top >= listTop && box.bottom <= listBottom) firstCard = box;
         switch (line.kind) {
         case Row::AppHint:
             Label(context, line.text, line.index == 0 ? 12.f : 13.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top, box.right - 5, box.bottom),
@@ -399,7 +403,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 // The card under all the rows.
                 float rows = float(appVolumes.size()) * 50 + float(appVolumes.size() - 1) * 2;
                 Com<ID2D1SolidColorBrush> card;
-                context->CreateSolidColorBrush(Argb(255, 0x30, 0x32, 0x36), card.Put());
+                context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top - 6, box.right, box.top + rows + 6), 23, 23), card.Get());
             }
             float mid = (box.top + box.bottom) / 2, cx = box.left + 5 + 24;
@@ -466,7 +470,7 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
             float label = std::min(38.f, TextHeight(output.name, 13, weight, textRight - textLeft, 38));
             if (current) {
                 Com<ID2D1SolidColorBrush> card;
-                context->CreateSolidColorBrush(Argb(255, 0x30, 0x32, 0x36), card.Put());
+                context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
                 float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
                 glyphs::Draw(context, kind, OutputInk(), D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2), 23);

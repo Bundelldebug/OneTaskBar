@@ -96,6 +96,8 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
+    // The pieces come out of one another, from the first tile.
+    bool Splits() const override { return true; }
     void Pressed(int id) override;
     bool Enabled(int id) const override;
     bool Plain(int id) const override { return id == kBrightness || id == kVolume || id == kMediaSeek; }
@@ -165,6 +167,8 @@ private:
     std::vector<std::pair<std::wstring, bool>> classicKeys;  // what was drawn: key, and whether the press toggles it
     int columns = 4, rows = 1;
     bool budsShortcut = false;  // QuickGalaxyBuds: the 8.5 device shortcut opens Galaxy Buds
+    // The board's elements in the order they split off (by row, then column), and how many there are.
+    float elementCount = 0, currentTurn = 0;
     std::vector<D2D1_RECT_F> sliderRects{2};
     bool vertical[2] = {false, false};
     std::unique_ptr<AudioWatcher> audio;

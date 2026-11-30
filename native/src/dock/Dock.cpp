@@ -280,6 +280,7 @@ void Dock::Layout() {
     float x = std::max(66.f, std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
+    style::dockLift = replace ? 0.f : float(info.rcMonitor.bottom - info.rcWork.bottom) / (scale / style::DockZoom());
     int top = bottom - height;
     startDip = (x - kStartGap - kStartSize) * style::DockZoom();
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
@@ -370,7 +371,6 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     else if (part == DockPart::Quick) bud.source = column(kQuickX, powerX - kQuickX, 4);
     else bud.source = column(clockX, clockWidth, 4);
     planned = holder;
-    bud.neck = part == DockPart::Quick || part == DockPart::Clock;
     bud.carried = takenBy && takenBy != holder && taken == part && takenK > .5f;
     bud.take = [this, part, holder](float k) { Take(part, k, holder); };
     bud.release = [this, holder] { ReleaseTaken(holder); };

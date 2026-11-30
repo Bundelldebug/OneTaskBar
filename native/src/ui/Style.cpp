@@ -71,10 +71,11 @@ void style::Reload() {
 
 int style::Version() { return version; }
 bool style::LiquidBackdrop(bool dock, float& blur, float& saturation) {
-    if (!liquid) return false;
+    // The Fluid UI's field is see-through, so what is behind is always blurred well under it.
     bool fluid = version >= 100;
-    blur = fluid ? (dock ? 10.f : 14.f) : dock ? 6.f : 8.f;
-    saturation = fluid ? 1.25f : 1.35f;
+    if (!liquid && !fluid) return false;
+    blur = fluid ? (dock ? 18.f : 28.f) : dock ? 6.f : 8.f;
+    saturation = fluid ? 1.35f : 1.35f;
     return true;
 }
 bool style::Glass95() { return version >= 95; }

@@ -8,7 +8,6 @@ namespace otb {
 // The part of the dock a Fluid panel comes out of (C# MorphPlan).
 struct Bud {
     RECT source{};          // the part in screen pixels
-    bool neck = false;      // a neck holds the outline to the part while it leaves it
     bool carried = false;   // the part is already taken (a page replacing quick settings)
     std::function<void(float)> take;  // 0..1: how far the dock has given the part up
     std::function<void()> release;    // the dock goes back to its own shape
@@ -32,6 +31,14 @@ public:
     std::function<void(ID2D1DeviceContext*, const D2D1_RECT_F&, float)> light;
     // How much of a popup's content shows at `at` (it fades; panels use the wavefront below).
     static float Content(double at);
+    // A popup's arrival instead of a panel's: a drop buds out of the dock part, becomes an empty glass outline at the
+    // popup's place and a bright front fills it white from the left.
+    bool pill = false;
+    float PillContent(double at) const;
+    // Where a panel's ring waits (panel DIPs): where the element it will become is going to be.
+    D2D1_POINT_2F waitAt{};
+    // The element of the popup the ring becomes (popup DIPs); empty for none.
+    D2D1_RECT_F mark{};
     // C# FluidBud's wavefront at `at`: -1 while the content is still hidden, then 0..1 as the picture comes in from the
     // bar's side.
     float Wave(double at) const;
@@ -40,11 +47,12 @@ public:
     float Corner() const { return drawnCorner; }
 
 private:
+    float PillFrame(double at);
     Surface surface;
     D2D1_RECT_F panel{}, source{}, drawnShape{};
     float drawnCorner = 0;
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
-    bool fromPart = false, neck = false;
+    bool fromPart = false;
     int legibility = 0;
 };
 

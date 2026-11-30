@@ -51,6 +51,14 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
+    // The ring waits for a scan and becomes the first card of the list.
+    D2D1_RECT_F firstCard{};
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = firstCard;
+        corner = std::min(23.f, (box.bottom - box.top) / 2);
+        return true;
+    }
+    bool FluidLoading() const override { return scanning; }
     void Pressed(int id) override;
     bool Plain(int id) const override { return id == kPasswordBox || id == kVolume; }
     // C# DetailWindow's sound page (not Dex): AudioOutputView.Glass / Solid, dark whatever the theme.

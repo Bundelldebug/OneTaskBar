@@ -61,6 +61,11 @@ private:
         return dock_look::PaintStart(context, shape, radius);
     }
     void Content(ID2D1DeviceContext* context) override;
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = searchField.drawn;
+        corner = (box.bottom - box.top) / 2;
+        return true;
+    }
     void Pressed(int id) override;
     // StartWindow.PinMenu: the app menu and the folder entries (launcher/FolderMenu).
     void Context(int id) override;

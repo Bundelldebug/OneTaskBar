@@ -1,4 +1,5 @@
 #include "launcher/QuickPanel.h"
+#include "ui/FluidLook.h"
 
 #include <thread>
 
@@ -55,10 +56,10 @@ constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), ControlWhite / OnLight (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
-D2D1_COLOR_F FlatCard() { return style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
+D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
 D2D1_COLOR_F FlatInactive() {
-    // The Fluid UI keeps Glass95.Toggle (#28FFFFFF).
-    if (style::Fluid()) return Argb(0x28, 255, 255, 255);
+    // A step lighter than the Fluid UI's cards.
+    if (style::Fluid()) return Argb(0x24, 255, 255, 255);
     return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0);
 }
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
@@ -248,6 +249,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     for (const auto& [id, glyph] : tools) {
         D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - tool) / 2, x + tool, headerTop + (kHeader + tool) / 2);
         Press(context, id, key, [&] {
+        Element(context, elementCount + 1 + float(tools.size() - 1 - (id == kHome ? 0 : id == kPower ? 1 : 2)) * .6f, key, tool / 2, [&] {
             D2D1_POINT_2F middle = D2D1::Point2F(key.left + tool / 2, key.top + tool / 2);
             // The Samsung settings key carries the app's own icon at 24 (QuickGridState.SamsungIcon).
             if (id == kSamsung && !classic) {
@@ -258,6 +260,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
             }
             glyphs::Draw(context, glyph, material::Text(), middle, classic ? 20.f : 21.f);
         });
+        });
         x += tool;
     }
 
@@ -267,23 +270,27 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     int level = BatteryLevel(connected);
     if (level >= 0) {
         D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + 62, footer + 28);
-        Press(context, kBattery, pill, [&] { DrawBatteryPill(context, pill, level, connected); });
+        Press(context, kBattery, pill, [&] { Element(context, elementCount + 2.4f, pill, 12.5f, [&] { DrawBatteryPill(context, pill, level, connected); }); });
     }
     std::wstring editText = editing ? L"완료" : L"배치 편집";
     float editWidth = TextWidth(editText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 20;
     D2D1_RECT_F edit = D2D1::RectF((width - editWidth) / 2, footer, (width + editWidth) / 2, footer + kFooter);
     Press(context, kEdit, edit, [&] {
-        material::Card(context, edit, kFooter / 2);
-        Label(context, editText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, material::Text(), false);
+        Element(context, elementCount + 3.f, edit, kFooter / 2, [&] {
+            material::Card(context, edit, kFooter / 2);
+            Label(context, editText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, material::Text(), false);
+        });
     });
     std::wstring noticeText = L"알림  ›";
     float noticeWidth = TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 8 + 1.3f;
     D2D1_RECT_F notices = D2D1::RectF(right - 3 - noticeWidth, footer, right - 3, footer + kFooter);
     Press(context, kNotices, notices, [&] {
         // Paint.Action under 9.5: a clear face with the rim.
-        material::Rim(context, notices, kFooter / 2);
-        Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(notices.left + 8, notices.top, notices.right + 4, notices.bottom),
-              material::Text(), false);
+        Element(context, elementCount + 3.6f, notices, kFooter / 2, [&] {
+            material::Rim(context, notices, kFooter / 2);
+            Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(notices.left + 8, notices.top, notices.right + 4, notices.bottom),
+                  material::Text(), false);
+        });
     });
 
     // The board, scrolled between the header and the footer: four columns (step (344 + 10) / 4), rows of 60 + 10.
@@ -315,6 +322,16 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
     memberRects.clear();
     viewer.Begin(context, D2D1::RectF(0, boardTop, width, boardBottom), scroll, boardHeight);
     // The widget being dragged is drawn last (SetZIndex 5).
+    std::vector<size_t> spatial(shown.size());
+    for (size_t i = 0; i < spatial.size(); ++i) spatial[i] = i;
+    std::sort(spatial.begin(), spatial.end(), [&](size_t a, size_t b) { return shown[a].y != shown[b].y ? shown[a].y < shown[b].y : shown[a].x < shown[b].x; });
+    std::vector<int> turns(shown.size());
+    int visibleElements = 0;
+    for (size_t i : spatial) {
+        turns[i] = visibleElements;
+        if (shown[i].y * rowStep - scroll < viewHeight) ++visibleElements;
+    }
+    elementCount = float(visibleElements);
     for (int pass = 0; pass < 2; ++pass)
         for (size_t i = 0; i < shown.size(); ++i) {
             const QuickSlot& slot = shown[i];
@@ -326,7 +343,14 @@ void QuickPanel::DrawBoard(ID2D1DeviceContext* context) {
             rect.top += boardTop - scroll;
             rect.bottom += boardTop - scroll;
             if (rect.bottom < boardTop || rect.top > boardBottom) continue;
-            DrawWidget(context, slot, int(i), rect);
+            if (editing) {
+                DrawWidget(context, slot, int(i), rect);
+                continue;
+            }
+            float rw = rect.right - rect.left, rh = rect.bottom - rect.top;
+            bool round = QuickLayout::Slider(slot.key) || slot.columns == 1 || slot.rows == 1;
+            currentTurn = float(turns[i]);
+            Element(context, currentTurn, rect, round ? std::min(rw, rh) / 2 : 32.f, [&] { DrawWidget(context, slot, int(i), rect); });
         }
     viewer.End(context);
     animateFrames = surface.Visible();
@@ -348,14 +372,7 @@ void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, 
         float corner = slot.columns == 1 || slot.rows == 1 ? std::min(w, h) / 2 : std::min(32.f, std::min(w, h) / 2);
         Com<ID2D1SolidColorBrush> card;
         context->CreateSolidColorBrush(FlatCard(), card.Put());
-        if (style::Fluid()) {
-            // Glass tiles, not flat ones: a soft shade under them and, except on the player, the glass light.
-            optics::TileShadow(context, rect, corner);
-            material::Card(context, rect, corner);
-            if (slot.key != L"media") optics::Tile(context, rect, corner);
-        } else {
-            context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
-        }
+        context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
         if (slot.key == L"toggles") DrawToggles(context, rect);
         else if (slot.key == L"media") DrawMedia(context, rect);
         else DrawTile(context, slot, index, rect);
@@ -400,6 +417,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
         Com<ID2D1SolidColorBrush> fill;
         context->CreateSolidColorBrush(on ? ControlWhite() : FlatInactive(), fill.Put());
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
+        if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
         if (slot.key == L"mute") glyph = muted ? "mute" : "volume";
         WifiMark mark;
@@ -479,7 +497,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             cy += (rect.top + before->second.y - cy) * (1 - moved);
         }
         D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
-        auto body = [&] {
+        auto plain = [&] {
             Com<ID2D1SolidColorBrush> fill;
             context->CreateSolidColorBrush(on ? ControlWhite() : FlatInactive(), fill.Put());
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
@@ -487,6 +505,15 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
             if (!DrawBuds(context, members[i], on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
                 glyphs::Draw(context, glyph, on ? OnLight() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
+        };
+        // In the Fluid UI each circle is its own piece, budding off the one before inside the card.
+        auto body = [&] {
+            if (contents || unfolding) {
+                plain();
+                if (style::Fluid()) fluid_look::Rim(context, circle, size / 2, 1.f, i * .11f, .6f);
+            } else {
+                Element(context, currentTurn + .5f + i * .4f, circle, size / 2, plain);
+            }
         };
         faded(arriving ? fading : 1.f, [&] {
             if (contents) {

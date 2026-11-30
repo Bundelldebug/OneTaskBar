@@ -1,4 +1,5 @@
 #include "launcher/NoticePanel.h"
+#include "ui/FluidLook.h"
 
 #include <windowsx.h>
 
@@ -34,9 +35,9 @@ D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 D2D1_COLOR_F OnLight() { return Argb(0xFF, 25, 34, 30); }
 // NotificationStyle (light): the card, its ink and muted ink.
 // NotificationStyle: pale cards with dark words, or #C92A3331 with light ones in the dark mode.
-D2D1_COLOR_F CardFace() { return style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
-D2D1_COLOR_F CardInk() { return style::Dark() ? Argb(0xFF, 0xF5, 0xF7, 0xFA) : Argb(0xFF, 0x14, 0x20, 0x1C); }
-D2D1_COLOR_F CardMuted() { return style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
+D2D1_COLOR_F CardFace() { return style::Fluid() ? fluid_look::Pill() : style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
+D2D1_COLOR_F CardInk() { return style::Fluid() ? fluid_look::Ink() : style::Dark() ? Argb(0xFF, 0xF5, 0xF7, 0xFA) : Argb(0xFF, 0x14, 0x20, 0x1C); }
+D2D1_COLOR_F CardMuted() { return style::Fluid() ? fluid_look::Faded() : style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
 
 std::wstring Time(INT64 created, bool twelveHour = false) {
     FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local;
@@ -236,11 +237,12 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     if (!draw) return 4 + height + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
     hits.emplace_back(card, kGroups + index);
+    ArriveCard(context, card, std::min(40.f, height / 2), index, [&] {
     Swiped(context, kGroups + index, card, [&] {
     Press(context, kGroups + index, card, [&] {
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(CardFace(), brush.Put());
-        float r = std::min(64.f, height / 2);
+        float r = std::min(style::Fluid() ? 40.f : 64.f, height / 2);
         context->FillRoundedRectangle(D2D1::RoundedRect(card, r, r), brush.Get());
         float mid = (card.top + card.bottom) / 2, y = mid - content / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 16, mid - 21, left + 16 + 42, mid + 21), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -259,7 +261,16 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
         DrawMore(context, group.items.front(), D2D1::RectF(right - 33, mid - 13.5f, right - 6, mid + 13.5f));
     }
     });
+    });
     return 4 + height + 7;
+}
+
+void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, int index, const std::function<void()>& body) {
+    if (!style::Fluid()) {
+        body();
+        return;
+    }
+    fluid_look::Arrive(context, card, radius, Arrived() - .08 - .09 * std::min(index, 6), body);
 }
 
 float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool grouped) {
@@ -414,6 +425,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         bottom -= 48;
     }
     quick = D2D1::RectF(left, bottom - 36, right, bottom);
+    quickBox = quick;
     Press(context, kQuick, quick, [&] {
         material::Card(context, quick, 18);
         Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
@@ -432,7 +444,7 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
     float mediaSpace = media.active ? 130.f + 12 : 0.f;
     listHeight = total + mediaSpace;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
-    RevealRow(context, 2, [&] {
+    auto list = [&] {
     viewer.Begin(context, D2D1::RectF(0, listTop, width, listBottom), scroll, listHeight);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
@@ -482,7 +494,9 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         }
     }
     viewer.End(context);
-    });
+    };
+    if (style::Fluid()) list();
+    else RevealRow(context, 2, list);
 }
 
 void NoticePanel::OpenItem(const NotificationFeed::Item& item) {

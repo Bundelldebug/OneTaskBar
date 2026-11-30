@@ -1,0 +1,292 @@
+#include "ui/FluidLook.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/Com.h"
+
+namespace otb {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
+
+float Smooth(double a, double b, double x) {
+    double t = std::clamp((x - a) / (b - a), 0.0, 1.0);
+    return float(t * t * (3 - 2 * t));
+}
+
+Com<ID2D1LinearGradientBrush> Linear(ID2D1DeviceContext* context, const D2D1_GRADIENT_STOP* stops, UINT32 count, D2D1_POINT_2F from,
+                                     D2D1_POINT_2F to, float opacity = 1) {
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1LinearGradientBrush> brush;
+    if (SUCCEEDED(context->CreateGradientStopCollection(stops, count, collection.Put())))
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), D2D1::BrushProperties(opacity), collection.Get(),
+                                           brush.Put());
+    return brush;
+}
+
+// White, peach and lavender once round, along a line through `centre` turned by `turn`.
+Com<ID2D1LinearGradientBrush> Light(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float reach, float turn, float opacity) {
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, 255, 255, 255)},
+                                  {.28f, Argb(255, 255, 211, 150)},
+                                  {.62f, Argb(255, 232, 190, 208)},
+                                  {1.f, Argb(255, 174, 156, 232)}};
+    float x = std::cos(turn * 2 * kPi) * reach, y = std::sin(turn * 2 * kPi) * reach;
+    return Linear(context, stops, 4, D2D1::Point2F(centre.x - x, centre.y - y), D2D1::Point2F(centre.x + x, centre.y + y), opacity);
+}
+
+void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(colour, brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
+}
+
+float Round(const D2D1_RECT_F& box, float radius) { return std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2); }
+
+}  // namespace
+
+D2D1_COLOR_F fluid_look::Card(float alpha) { return D2D1::ColorF(1, 1, 1, .085f * alpha); }
+D2D1_COLOR_F fluid_look::Pill(float alpha) { return D2D1::ColorF(252 / 255.f, 252 / 255.f, 253 / 255.f, alpha); }
+D2D1_COLOR_F fluid_look::Ink(float alpha) { return D2D1::ColorF(18 / 255.f, 19 / 255.f, 22 / 255.f, alpha); }
+D2D1_COLOR_F fluid_look::Faded(float alpha) { return D2D1::ColorF(126 / 255.f, 128 / 255.f, 135 / 255.f, alpha); }
+
+Com<ID2D1LinearGradientBrush> fluid_look::FieldBrush(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, float alpha) {
+    D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(255, 36, 68, 82)}, {.38f, Argb(255, 36, 38, 52)}, {.68f, Argb(255, 62, 42, 58)}, {1.f, Argb(255, 100, 54, 40)}};
+    return Linear(context, stops, 4, D2D1::Point2F(panel.left, panel.top), D2D1::Point2F(panel.right, panel.bottom), alpha);
+}
+
+void fluid_look::Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID2D1Geometry* shape, float alpha) {
+    if (alpha <= .01f || !shape) return;
+    float w = std::max(1.f, panel.right - panel.left), h = std::max(1.f, panel.bottom - panel.top);
+    if (auto base = FieldBrush(context, panel, alpha)) context->FillGeometry(shape, base.Get());
+    // Pools of light: ember up on the right, teal up on the left, peach low on the left.
+    struct Pool {
+        float x, y, across, down;
+        int a, r, g, b;
+    };
+    static const Pool pools[] = {{.94f, .1f, .8f, .46f, 158, 184, 98, 60}, {.04f, .04f, .66f, .34f, 112, 68, 134, 148}, {.08f, .94f, .74f, .42f, 108, 164, 120, 96}};
+    for (const Pool& pool : pools) {
+        D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(pool.a, pool.r, pool.g, pool.b)}, {.55f, Argb(pool.a / 2, pool.r, pool.g, pool.b)},
+                                      {1.f, Argb(0, pool.r, pool.g, pool.b)}};
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1RadialGradientBrush> brush;
+        D2D1_POINT_2F at = D2D1::Point2F(panel.left + w * pool.x, panel.top + h * pool.y);
+        if (SUCCEEDED(context->CreateGradientStopCollection(stops, 3, collection.Put())))
+            context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(at, D2D1::Point2F(), w * pool.across, h * pool.down),
+                                               D2D1::BrushProperties(alpha), collection.Get(), brush.Put());
+        if (brush) context->FillGeometry(shape, brush.Get());
+    }
+}
+
+void fluid_look::Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, const D2D1_RECT_F& area, float radius, float alpha) {
+    if (area.right - area.left <= 0 || area.bottom - area.top <= 0) return;
+    Com<ID2D1Factory> factory;
+    context->GetFactory(factory.Put());
+    Com<ID2D1RoundedRectangleGeometry> shape;
+    float r = Round(area, radius);
+    if (factory && SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(area, r, r), shape.Put())))
+        Field(context, panel, shape.Get(), alpha);
+}
+
+void fluid_look::Thread(ID2D1DeviceContext* context, const D2D1_RECT_F& from, const D2D1_RECT_F& to, bool across, float thickness, float opacity) {
+    if (thickness < .6f || opacity <= .01f) return;
+    float t = thickness / 2;
+    Com<ID2D1Factory> factory;
+    context->GetFactory(factory.Put());
+    Com<ID2D1PathGeometry> path;
+    Com<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return;
+    // From just inside one piece to just inside the other, pinched in the middle.
+    auto point = [across](float along, float side) { return across ? D2D1::Point2F(along, side) : D2D1::Point2F(side, along); };
+    float a0 = across ? from.left : from.top, a1 = across ? from.right : from.bottom;
+    float b0 = across ? to.left : to.top, b1 = across ? to.right : to.bottom;
+    bool forward = b0 + b1 >= a0 + a1;
+    float start = forward ? a1 : a0, end = forward ? b0 : b1, into = forward ? 5.f : -5.f, middle = (start + end) / 2;
+    float sideFrom = across ? (from.top + from.bottom) / 2 : (from.left + from.right) / 2;
+    float sideTo = across ? (to.top + to.bottom) / 2 : (to.left + to.right) / 2;
+    float low = across ? from.top : from.left, high = across ? from.bottom : from.right;
+    sideFrom = std::clamp(sideTo, std::min(low + t, sideFrom), std::max(high - t, sideFrom));
+    float centre = (sideFrom + sideTo) / 2;
+    sink->BeginFigure(point(start - into, sideFrom - t), D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(point(middle, centre - t * .15f), point(end + into, sideTo - t)));
+    sink->AddLine(point(end + into, sideTo + t));
+    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(point(middle, centre + t * .15f), point(start - into, sideFrom + t)));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close())) return;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .2f * opacity), brush.Put());
+    if (!brush) return;
+    context->FillGeometry(path.Get(), brush.Get());
+    brush->SetOpacity(.3f * opacity);
+    context->DrawGeometry(path.Get(), brush.Get(), .9f);
+}
+
+void fluid_look::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float thickness, float turn, float opacity) {
+    float w = box.right - box.left, h = box.bottom - box.top;
+    if (opacity <= .01f || w <= thickness || h <= thickness) return;
+    D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    auto brush = Light(context, centre, std::max(w, h) / 2, turn, opacity);
+    if (!brush) return;
+    float half = thickness / 2, r = std::max(0.f, Round(box, radius) - half);
+    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + half, box.top + half, box.right - half, box.bottom - half), r, r),
+                                  brush.Get(), thickness);
+}
+
+void fluid_look::Orb(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float radius, float turn, float opacity) {
+    if (opacity <= .01f || radius < 2) return;
+    float thickness = radius * .42f;
+    // It turns over about its upright axis now and then, as a coin would.
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    float squeeze = .3f + .7f * std::abs(std::cos(turn * kPi * .6f));
+    context->SetTransform(D2D1::Matrix3x2F::Scale(squeeze, 1, centre) * before);
+    // The soft light round the ring.
+    D2D1_GRADIENT_STOP glow[] = {{0.f, Argb(0, 255, 255, 255)}, {.55f, Argb(0, 255, 228, 214)}, {.7f, Argb(70, 255, 228, 214)}, {1.f, Argb(0, 190, 170, 240)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1RadialGradientBrush> halo;
+    float reach = radius * 1.55f;
+    if (SUCCEEDED(context->CreateGradientStopCollection(glow, 4, collection.Put())))
+        context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), reach, reach),
+                                           D2D1::BrushProperties(opacity), collection.Get(), halo.Put());
+    if (halo) context->FillEllipse(D2D1::Ellipse(centre, reach, reach), halo.Get());
+    auto ring = Light(context, centre, radius, turn, opacity);
+    if (ring) context->DrawEllipse(D2D1::Ellipse(centre, radius - thickness / 2, radius - thickness / 2), ring.Get(), thickness);
+    // The glint that goes round with the colours.
+    Com<ID2D1SolidColorBrush> glint;
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .85f * opacity), glint.Put());
+    if (!glint) {
+        context->SetTransform(before);
+        return;
+    }
+    float angle = turn * 2 * kPi - 2.2f, path = radius - thickness / 2;
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(centre.x + std::cos(angle) * path, centre.y + std::sin(angle) * path), thickness * .24f, thickness * .24f),
+                         glint.Get());
+    context->SetTransform(before);
+}
+
+void fluid_look::Hollow(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float radius) {
+    if (area.right - area.left <= 0 || area.bottom - area.top <= 0) return;
+    D2D1_PRIMITIVE_BLEND before = context->GetPrimitiveBlend();
+    context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+    Fill(context, area, Round(area, radius), D2D1::ColorF(0, 0, 0, 0));
+    context->SetPrimitiveBlend(before);
+}
+
+void fluid_look::Morph(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float ring, const D2D1_RECT_F& box, float corner, float grown, float time,
+                       float turn, bool hide, float opacity) {
+    auto mix = [grown](float a, float b) { return a + (b - a) * grown; };
+    D2D1_RECT_F shape = D2D1::RectF(mix(centre.x - ring, box.left), mix(centre.y - ring, box.top), mix(centre.x + ring, box.right),
+                                    mix(centre.y + ring, box.bottom));
+    float r = Round(shape, mix(ring, corner));
+    if (hide) {
+        Com<ID2D1Factory> factory;
+        context->GetFactory(factory.Put());
+        Com<ID2D1RectangleGeometry> outer;
+        Com<ID2D1RoundedRectangleGeometry> inner;
+        Com<ID2D1GeometryGroup> group;
+        if (factory && SUCCEEDED(factory->CreateRectangleGeometry(D2D1::RectF(box.left - 3, box.top - 3, box.right + 3, box.bottom + 3), outer.Put())) &&
+            SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, r, r), inner.Put()))) {
+            ID2D1Geometry* both[] = {outer.Get(), inner.Get()};
+            if (SUCCEEDED(factory->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, both, 2, group.Put()))) {
+                Com<ID2D1SolidColorBrush> nothing;
+                context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0), nothing.Put());
+                D2D1_PRIMITIVE_BLEND before = context->GetPrimitiveBlend();
+                context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                if (nothing) context->FillGeometry(group.Get(), nothing.Get());
+                context->SetPrimitiveBlend(before);
+            }
+        }
+    }
+    // Still hollow while it travels; what it frames comes through as it settles.
+    if (hide && time < .6f) Hollow(context, shape, r);
+    float thickness = ring * .42f + (1.6f - ring * .42f) * std::min(1.f, grown);
+    Rim(context, shape, r, thickness, turn, opacity);
+}
+
+void fluid_look::Ghost(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    if (opacity <= .01f || box.right - box.left < 3 || box.bottom - box.top < 3) return;
+    float r = Round(box, radius);
+    Fill(context, box, r, D2D1::ColorF(1, 1, 1, .09f * opacity));
+    // A bright edge with a softer one just inside it.
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .46f * opacity), brush.Put());
+    if (!brush) return;
+    auto inset = [&](float by) { return D2D1::RectF(box.left + by, box.top + by, box.right - by, box.bottom - by); };
+    context->DrawRoundedRectangle(D2D1::RoundedRect(inset(.6f), r - .6f, r - .6f), brush.Get(), 1.2f);
+    brush->SetOpacity(.34f);
+    context->DrawRoundedRectangle(D2D1::RoundedRect(inset(2.6f), std::max(0.f, r - 2.6f), std::max(0.f, r - 2.6f)), brush.Get(), 3);
+}
+
+void fluid_look::Wipe(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float head) {
+    float w = box.right - box.left, r = Round(box, radius);
+    if (head <= 0 || w < 3) return;
+    constexpr float soft = .22f;
+    // The front runs from just before the left end to past the right one.
+    float at = head * (1 + soft);
+    D2D1_GRADIENT_STOP face[] = {{0.f, Pill(1)}, {1.f, Pill(0)}};
+    float edge = box.left + w * at;
+    if (auto brush = Linear(context, face, 2, D2D1::Point2F(edge - w * soft, 0), D2D1::Point2F(edge, 0)))
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), brush.Get());
+    // Its light spills a little outside the pill.
+    float fade = 1 - Smooth(.7, 1, head);
+    if (fade <= .01f) return;
+    D2D1_POINT_2F centre = D2D1::Point2F(std::min(edge - w * soft, box.right), (box.top + box.bottom) / 2);
+    D2D1_GRADIENT_STOP glow[] = {{0.f, D2D1::ColorF(1, 1, 1, .8f * fade)}, {1.f, D2D1::ColorF(1, 1, 1, 0)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1RadialGradientBrush> brush;
+    float reach = (box.bottom - box.top) * .9f;
+    if (SUCCEEDED(context->CreateGradientStopCollection(glow, 2, collection.Put())))
+        context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), reach * .7f, reach), collection.Get(), brush.Put());
+    if (brush) context->FillEllipse(D2D1::Ellipse(centre, reach * .7f, reach), brush.Get());
+}
+
+void fluid_look::Sweep(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float head) {
+    float w = box.right - box.left, h = box.bottom - box.top;
+    if (head <= 0 || head >= 1 || w < 3 || h < 3) return;
+    float r = Round(box, radius), half = std::max(14.f, w * .18f);
+    // From just outside the left end to past the right one, going out as it leaves.
+    float at = box.left - half * .4f + (w + half * 1.4f) * head;
+    float strength = Smooth(0, .12, head) * (1 - Smooth(.7, 1, head));
+    D2D1_GRADIENT_STOP band[] = {{0.f, D2D1::ColorF(1, 1, 1, 0)}, {.62f, D2D1::ColorF(1, 1, 1, .5f * strength)}, {1.f, D2D1::ColorF(1, 1, 1, 0)}};
+    if (auto brush = Linear(context, band, 3, D2D1::Point2F(at - half, 0), D2D1::Point2F(at + half * .6f, 0)))
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), brush.Get());
+}
+
+void fluid_look::Arrive(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, double seconds, const std::function<void()>& body) {
+    if (seconds >= kArriveSeconds) {
+        body();
+        return;
+    }
+    if (seconds <= 0) return;
+    float head = float(std::clamp((seconds - .18) / (kArriveSeconds - .18), 0.0, 1.0));
+    if (head < 1) Ghost(context, box, radius, Smooth(0, .09, seconds) * (1 - Smooth(.5, 1, head)));
+    if (head <= 0) return;
+    Wipe(context, box, radius, head);
+    // The words follow the front.
+    float shown = Smooth(.35, 1, head);
+    if (shown <= 0) return;
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), shown), nullptr);
+    body();
+    context->PopLayer();
+}
+
+void fluid_look::Reveal(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float head, const std::function<void()>& body) {
+    if (head >= 1) {
+        body();
+        return;
+    }
+    if (head <= 0) return;
+    constexpr float soft = .35f;
+    float w = area.right - area.left, edge = area.left + w * head * (1 + soft);
+    D2D1_GRADIENT_STOP seen[] = {{0.f, D2D1::ColorF(0, 0, 0, 1)}, {1.f, D2D1::ColorF(0, 0, 0, 0)}};
+    auto mask = Linear(context, seen, 2, D2D1::Point2F(edge - w * soft, 0), D2D1::Point2F(edge, 0));
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1, mask.Get()),
+                       nullptr);
+    body();
+    context->PopLayer();
+}
+
+}  // namespace otb

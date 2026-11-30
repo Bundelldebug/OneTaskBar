@@ -63,6 +63,12 @@ private:
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     bool PlainTint() const override { return true; }
     void Content(ID2D1DeviceContext* context) override;
+    D2D1_RECT_F quickBox{};
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = quickBox;
+        corner = (box.bottom - box.top) / 2;
+        return true;
+    }
     void Pressed(int id) override;
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;
@@ -71,6 +77,8 @@ private:
     bool Pointer(UINT message, float x, float y) override;
 
     std::vector<Group> Groups() const;
+    // The Fluid UI: a card arrives as an empty outline that a bright front fills, after the ones above it.
+    void ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, int index, const std::function<void()>& body);
     float DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
     float DrawExpanded(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw);
     // One notification as a card of an unfolded group, or alone with its text whole: its height, and its drawing with

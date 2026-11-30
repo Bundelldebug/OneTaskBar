@@ -38,6 +38,12 @@ private:
     void Load() override;
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
     void Content(ID2D1DeviceContext* context) override;
+    D2D1_RECT_F fieldBox{};
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = fieldBox;
+        corner = (box.bottom - box.top) / 2;
+        return true;
+    }
     void Pressed(int id) override;
     bool Plain(int id) const override { return id == kField; }
     void Wheel(int delta) override;

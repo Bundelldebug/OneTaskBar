@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "ui/Fluid.h"
+#include "ui/FluidLook.h"
 #include "ui/DockLook.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
@@ -78,41 +79,13 @@ static void LensRim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
 
 void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge, int level) {
     if (style::Fluid()) {
-        // LiquidGlass.Tint -> Fluid.Tint(dark): thin glass, clear at the top with the glow pooling at the lower right;
-        // then FluidLight (a key light upper left, warm light from the lower right) and the Fluid rim.
+        // The black membrane with only a faint edge, so that it still reads on a black wallpaper.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
-        float w = box.right - box.left, h = box.bottom - box.top;
-        D2D1_COLOR_F low = fluid::Glow(165);
-        if (low.a == 0) low = Argb(90, 40, 44, 66);
-        D2D1_GRADIENT_STOP tint[] = {{0.f, Argb(74, 24, 26, 42)}, {.5f, Argb(82, 44, 34, 70)}, {1.f, low}};
-        // LiquidGlass.Tint(dark, level): Prism's flat tint, rgb(28,28,30) at 82 + 26 per step, with a .07 white sheen
-        // fading out by 60 % of the height.
-        auto sheened = [level](float sheen) {
-            float a = std::min(235, 82 + 26 * level) / 255.f, whole = a + sheen * (1 - a);
-            auto mix = [&](float c) { return (c / 255.f * a + sheen * (1 - a)) / whole; };
-            return D2D1::ColorF(mix(28), mix(28), mix(30), whole);
-        };
-        D2D1_GRADIENT_STOP flat[] = {{0.f, sheened(.07f)}, {.42f, sheened(.021f)}, {.6f, sheened(0)}, {1.f, sheened(0)}};
-        auto face = Gradient(context, tint, 3, D2D1::Point2F(box.left + w * .1f, box.top), D2D1::Point2F(box.left + w * .9f, box.bottom));
-        if (level > 0) face = Gradient(context, flat, 4, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
-        // NotificationStyle.Surface: rgb(18,23,32) at 30 % under the same light and rim.
-        D2D1_GRADIENT_STOP even[] = {{0.f, Argb(77, 18, 23, 32)}, {1.f, Argb(77, 18, 23, 32)}};
-        if (level < 0) face = Gradient(context, even, 2, D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.left, box.bottom));
-        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), face.Get());
-        Light(context, box, r, .12f, -.05f, .95f, Argb(18, 255, 255, 255));
-        Light(context, box, r, .92f, 1.08f, 1.05f, fluid::Glow(30));
-        FluidEdge(context, box, r, .85f, 1);
-        // GlassLens: the liquid bezel inside the .55 inset.
-        D2D1_RECT_F lens = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
-        Com<ID2D1Factory> factory;
-        context->GetFactory(factory.Put());
-        Com<ID2D1RoundedRectangleGeometry> shape;
-        float lensRadius = std::min(r, std::min(lens.right - lens.left, lens.bottom - lens.top) / 2);
-        if (factory && SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(lens, lensRadius, lensRadius), shape.Put()))) {
-            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get()), nullptr);
-            if (!style::Light()) optics::LiquidEdge(context, lens, lensRadius);
-            context->PopLayer();
-        }
+        fluid_look::Field(context, box, box, r, fluid_look::FieldAlpha(level));
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .1f), line.Put());
+        auto inside = D2D1::RectF(box.left + .4f, box.top + .4f, box.right - .4f, box.bottom - .4f);
+        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - .4f, r - .4f), line.Get(), .8f);
         return;
     }
     // PanelMaterial.PanelSurface in the dark colour mode: #0D1014 at 88 % (panels and popups; the light mode keeps the
@@ -180,11 +153,7 @@ void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float r
         return;
     }
     if (style::Fluid()) {
-        // Glass95.FluidFilm: a bright sheen at the top edge, clear through the middle, the glow gathering at the bottom.
-        D2D1_GRADIENT_STOP glass[] = {{0.f, Argb(58, 255, 255, 255)}, {.12f, Argb(14, 255, 255, 255)}, {.46f, Argb(0, 255, 255, 255)},
-                                      {.84f, fluid::Glow(22)}, {1.f, fluid::Glow(44)}};
-        auto pool = Gradient(context, glass, 5, D2D1::Point2F(box.left + w * .05f, box.top), D2D1::Point2F(box.left + w * .55f, box.bottom), opacity);
-        if (pool) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), pool.Get());
+        Flat(context, box, radius, fluid_look::Card(), opacity);
         return;
     }
     // Film: (.08, 0) -> (.4, 1): white 30 -> white 8 at .23 -> shade 16 at .58 -> shade 38.
@@ -203,7 +172,10 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     float w = box.right - box.left, h = box.bottom - box.top;
     radius = std::min(radius, std::min(w, h) / 2);
     if (style::Fluid()) {
-        FluidEdge(context, box, radius, .65f, opacity);
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .07f * opacity), line.Put());
+        auto inside = D2D1::RectF(box.left + .325f, box.top + .325f, box.right - .325f, box.bottom - .325f);
+        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, radius - .325f, radius - .325f), line.Get(), .65f);
         return;
     }
     // Glass95.Edge(dark = true, lit = false): (.12, 0) -> (.84, 1): white 78 -> (221,232,249) 24 at .45 -> black 96.

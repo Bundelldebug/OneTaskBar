@@ -137,6 +137,7 @@ void TrayPanel::End() {
     KillTimer(surface.Handle(), kRefreshTimer);
     KillTimer(surface.Handle(), kHideTimer);
     FrameClock::Instance().Stop(this);
+    FrameClock::Instance().Stop(&presses);
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     Tip(-1);

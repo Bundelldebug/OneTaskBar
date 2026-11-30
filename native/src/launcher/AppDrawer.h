@@ -47,6 +47,11 @@ private:
     void Load() override;
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
     void Content(ID2D1DeviceContext* context) override;
+    bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
+        box = searchField.drawn;
+        corner = (box.bottom - box.top) / 2;
+        return true;
+    }
     void Pressed(int id) override;
     // DrawerWindow.AppMenu: the app and folder menus (launcher/FolderMenu).
     void Context(int id) override;
