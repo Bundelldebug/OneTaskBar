@@ -77,8 +77,8 @@ void fluid_look::Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID
         float x, y, across, down;
         int a, r, g, b;
     };
-    static const Pool day[] = {{.98f, .08f, .92f, .56f, 255, 244, 241, 232}, {.02f, .22f, .74f, .46f, 170, 226, 128, 76}, {.12f, .92f, .82f, .44f, 140, 230, 140, 104}};
-    static const Pool night[] = {{.94f, .1f, .8f, .46f, 158, 184, 98, 60}, {.04f, .04f, .66f, .34f, 112, 68, 134, 148}, {.08f, .94f, .74f, .42f, 108, 164, 120, 96}};
+    static const Pool day[] = {{.98f, .08f, .92f, .56f, 140, 244, 241, 232}, {.02f, .22f, .74f, .46f, 120, 226, 128, 76}, {.12f, .92f, .82f, .44f, 100, 230, 140, 104}};
+    static const Pool night[] = {{.94f, .1f, .8f, .46f, 120, 184, 98, 60}, {.04f, .04f, .66f, .34f, 90, 68, 134, 148}, {.08f, .94f, .74f, .42f, 84, 164, 120, 96}};
     for (const Pool& pool : style::Day() ? day : night) {
         D2D1_GRADIENT_STOP stops[] = {{0.f, Argb(pool.a, pool.r, pool.g, pool.b)}, {.55f, Argb(pool.a / 2, pool.r, pool.g, pool.b)},
                                       {1.f, Argb(0, pool.r, pool.g, pool.b)}};

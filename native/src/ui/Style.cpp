@@ -113,7 +113,7 @@ bool style::LiquidBackdrop(bool dock, float& blur, float& saturation) {
     // The Fluid UI's field is see-through, so what is behind is always blurred well under it.
     bool fluid = version >= 100;
     if (!liquid && !fluid) return false;
-    blur = fluid ? (dock ? 18.f : 28.f) : dock ? 6.f : 8.f;
+    blur = fluid ? (dock ? 14.f : 22.f) : dock ? 6.f : 8.f;
     saturation = fluid ? 1.35f : 1.35f;
     return true;
 }

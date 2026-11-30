@@ -18,8 +18,12 @@ D2D1_COLOR_F Pill(float alpha = 1);
 D2D1_COLOR_F Ink(float alpha = 1);
 D2D1_COLOR_F Faded(float alpha = 1);
 
-// How solid the field lies over the blurred screen; `level` (readability) makes it more so over a bright one.
-inline float FieldAlpha(int level) { return (level <= 0 ? .64f : level == 1 ? .72f : .8f) + (style::Day() ? .18f : 0); }
+// How solid the field lies over the live blur of the screen: see-through, and more solid as `level` (readability) says
+// what lies behind works against the words.
+inline float FieldAlpha(int level) {
+    float alpha = (style::Day() ? .32f : .26f) + .13f * float(level < 0 ? 0 : level);
+    return alpha > .84f ? .84f : alpha;
+}
 // The field behind everything: slate teal, plum and ember in soft pools, laid over `panel`; `shape` (or the rounded
 // `area`) is the part of it to fill.
 void Field(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, ID2D1Geometry* shape, float alpha = 1);

@@ -55,6 +55,8 @@ int readability::At(HWND window, float scale) {
 }
 
 int readability::Level(double brightness) {
+    // The light Fluid mode writes in dark ink: there a dark screen behind is what works against the words.
+    if (style::Day() && brightness >= 0) brightness = 1 - brightness;
     return brightness < .55 ? 0 : std::min(kSteps - 1, 1 + int(std::floor((brightness - .55) / .1)));
 }
 
