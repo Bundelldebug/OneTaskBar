@@ -64,6 +64,27 @@ std::wstring Join(const std::wstring& korean) {
                 break;
             }
         if (!found) {
+            // Short counters match only after a number. Translating arbitrary short syllables would damage names.
+            bool counter = false;
+            if (at > 0 && korean[at - 1] >= L'0' && korean[at - 1] <= L'9') {
+                for (const wchar_t* unit : {L"시간", L"분", L"개"}) {
+                    size_t length = wcslen(unit);
+                    if (korean.compare(at, length, unit) != 0)
+                        continue;
+                    size_t end = at + length;
+                    if (end < korean.size() && korean[end] >= 0xAC00 && korean[end] <= 0xD7A3)
+                        continue;
+                    auto translated = table.find(unit);
+                    if (translated == table.end())
+                        continue;
+                    result += translated->second;
+                    at = end;
+                    counter = any = true;
+                    break;
+                }
+            }
+            if (counter)
+                continue;
             result += korean[at++];
             continue;
         }
@@ -139,18 +160,26 @@ std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat) {
 
 const wchar_t* Locale() { return language == Language::Korean ? LOCALE_NAME_USER_DEFAULT : Name(); }
 
-std::wstring Samples() {
+std::wstring Samples(bool* passed) {
     const Language before = language;
     SYSTEMTIME day{2026, 11, 1, 30, 9, 5};
     std::wstring result;
+    bool ok = true;
     for (Language next : {Language::Korean, Language::English, Language::Japanese, Language::Chinese}) {
         Load(next);
         result += std::wstring(L"[") + Name() + L"] ";
         for (const wchar_t* text : {L"설정", L"빠른 설정", L"알림 지우기", L"일", L"최근 열람", L"Wi-Fi 끄기", L"삼성 브라우저", L"숨긴 앱 3개", L"+9시간"}) result += T(text) + L" | ";
         for (const wchar_t* format : {L"M월 d일 dddd", L"M월 d일\ndddd", L"dddd,\nM월 d일", L"yyyy년 M월", L"M월", L"M월 d일"}) result += Date(day, format) + L" | ";
+        if (next != Language::Korean) {
+            const wchar_t* offset = next == Language::English ? L"+9h" : next == Language::Japanese ? L"+9時間" : L"+9小时";
+            ok = T(L"+9시간") == offset && !HasHangul(T(L"숨긴 앱 3개")) && ok;
+            ok = T(L"3개발") == L"3개발" && ok;
+        }
         result += L"\n";
     }
     Load(before);
+    if (passed)
+        *passed = ok;
     return result;
 }
 

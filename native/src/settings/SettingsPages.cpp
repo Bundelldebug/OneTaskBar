@@ -188,10 +188,12 @@ std::wstring FileName(const std::wstring& path) {
     return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
-std::wstring PickFile(HWND owner, const wchar_t* title, const wchar_t* filter) {
+std::wstring PickFile(const Context& context, const wchar_t* title, const wchar_t* filter) {
+    if (context.pickFile)
+        return context.pickFile(title, filter);
     wchar_t path[MAX_PATH] = {};
     OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = owner;
+    dialog.hwndOwner = context.window();
     dialog.lpstrTitle = title;
     dialog.lpstrFilter = filter;
     dialog.lpstrFile = path;
@@ -204,12 +206,15 @@ const wchar_t* const kSounds = L"소리 파일\0*.wav;*.mp3;*.wma;*.m4a;*.aac\0"
 const wchar_t* const kPictures = L"이미지\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0";
 
 // The colour dialog, starting from "#FFRRGGBB"; empty when cancelled.
-std::wstring PickColor(HWND owner, const std::wstring& current) {
+std::wstring PickColor(const Context& context, const std::wstring& current) {
+    if (context.pickColor)
+        return context.pickColor(current);
     unsigned value = 0xFF8A3D;
-    if (current.size() == 9) value = unsigned(std::wcstoul(current.c_str() + 3, nullptr, 16));
+    if (current.size() == 9 || current.size() == 7)
+        value = unsigned(std::wcstoul(current.c_str() + (current.size() == 9 ? 3 : 1), nullptr, 16));
     static COLORREF custom[16] = {};
     CHOOSECOLORW dialog{sizeof(dialog)};
-    dialog.hwndOwner = owner;
+    dialog.hwndOwner = context.window();
     dialog.lpCustColors = custom;
     dialog.rgbResult = RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
     dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
@@ -235,7 +240,7 @@ void SoundBlocks(std::vector<Block>& rows, const Writer& w, const char* fileKey,
         }
         std::wstring file;
         if (button == 0) {
-            file = PickFile(w.context.window(), pickTitle, kSounds);
+            file = PickFile(w.context, pickTitle, kSounds);
             if (file.empty()) return;
         }
         w.Write(
@@ -259,7 +264,7 @@ void MaterialBlocks(std::vector<Block>& rows, const Writer& w, bool dock) {
     rows.push_back(Pref(w, name + L" 미세 조정", dock ? L"기본 재질의 색상·불투명도·블러를 조절합니다" : L"시작 메뉴의 색상·불투명도·블러를 조절합니다",
                         custom, false));
     Block pick = Buttons({L"색상 선택"}, [w, color, dock](int) {
-        std::wstring value = PickColor(w.context.window(), w.prefs().Text(color, dock ? L"#FF52616D" : L"#FF3D4854"));
+        std::wstring value = PickColor(w.context, w.prefs().Text(color, dock ? L"#FF52616D" : L"#FF3D4854"));
         if (!value.empty()) w.Set(color, value);
     }, 15, 8, 15, 3);
     pick.enabled = enabled;
@@ -439,8 +444,8 @@ Section Desktop(const Writer& w) {
     rows.back().extra = {L"색상 선택", L"이미지 선택"};
     rows.back().extraSet = [w](int button) {
         bool color = button == 0;
-        std::wstring picked = color ? PickColor(w.context.window(), w.prefs().Text("DockBackgroundColor", L"#FFBAC1C7"))
-                                    : PickFile(w.context.window(), L"작업표시줄 배경 이미지", kPictures);
+        std::wstring picked = color ? PickColor(w.context, w.prefs().Text("DockBackgroundColor", L"#FFBAC1C7"))
+                                    : PickFile(w.context, L"작업표시줄 배경 이미지", kPictures);
         if (picked.empty()) return;
         w.Write(
             [color, picked](Json& data) {
@@ -468,7 +473,7 @@ Section FluidPage(const Writer& w) {
     glow.text = [w] { return w.prefs().Text("FluidGlowColor", L"#FFFF8A3D"); };
     glow.set = [w](int choice) {
         if (choice == 6) {
-            std::wstring value = PickColor(w.context.window(), w.prefs().Text("FluidGlowColor", L"#FFFF8A3D"));
+            std::wstring value = PickColor(w.context, w.prefs().Text("FluidGlowColor", L"#FFFF8A3D"));
             if (value.empty()) return;
             w.Write(
                 [value](Json& data) {
@@ -566,7 +571,7 @@ Section Display(const Writer& w) {
     wallpaper.text = [w] { return w.prefs().Text("PresetDesktopWallpaper") + L"|" + w.prefs().Text("PresetLockScreen"); };
     wallpaper.set = [w](int button) {
         if (button == 0 || button == 2) {
-            std::wstring file = PickFile(w.context.window(), button == 0 ? L"바탕화면 사진" : L"잠금화면 사진", kPictures);
+            std::wstring file = PickFile(w.context, button == 0 ? L"바탕화면 사진" : L"잠금화면 사진", kPictures);
             if (!file.empty()) w.Set(button == 0 ? "PresetDesktopWallpaper" : "PresetLockScreen", file);
         } else if (button == 1) {
             wchar_t file[MAX_PATH] = {};

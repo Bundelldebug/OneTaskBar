@@ -31,7 +31,7 @@ std::wstring Date(const SYSTEMTIME& day, const std::wstring& koreanFormat);
 // The locale for times: the user's own in Korean, the language's otherwise.
 const wchar_t* Locale();
 // --loc-test: sample wording and dates in every language, one per line (no window).
-std::wstring Samples();
+std::wstring Samples(bool* passed = nullptr);
 
 }  // namespace loc
 

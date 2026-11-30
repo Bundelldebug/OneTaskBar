@@ -4,6 +4,7 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"개", L"", L"個", L"个"},
     {L"설정을 읽지 못했습니다", L"Could not read settings", L"設定を読み込めませんでした", L"无法读取设置"},
     {L"설정 창을 찾지 못했습니다", L"Settings window is unavailable", L"設定ウィンドウが見つかりません", L"设置窗口不可用"},
     {L"프리셋을 적용하는 중입니다", L"Applying preset", L"プリセットを適用しています", L"正在应用预设"},

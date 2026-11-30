@@ -20,7 +20,8 @@ AppControl::AppControl(bool replace) : replace(replace) {
     window = CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"One TaskBar · Native control", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, type.hInstance, this);
     // The administrator helper's keys come down to this window.
     if (window) ChangeWindowMessageFilterEx(window, admin::kRemoteKey, MSGFLT_ALLOW, nullptr);
-    admin::EnsureRunning();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        admin::EnsureRunning();
     if (!replace || !window) return;
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     takeover::StartGuard();
@@ -31,7 +32,8 @@ AppControl::AppControl(bool replace) : replace(replace) {
 
 AppControl::~AppControl() {
     // The helper leaves with the app, so an update can replace the files.
-    admin::Quit();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        admin::Quit();
     keys.reset();
     if (replace) takeover::Restore();
     if (window) {

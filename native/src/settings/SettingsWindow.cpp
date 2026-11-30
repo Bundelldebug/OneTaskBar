@@ -157,6 +157,81 @@ bool SettingsWindow::ProbePage(int index, float scroll) {
     return true;
 }
 
+Json SettingsWindow::ProbeControls() {
+    Json checks = Json::Array();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return checks;
+    auto record = [&](const wchar_t* name, bool passed) {
+        Json check = Json::Object();
+        check.Set("name", Json::Of(std::wstring(name)));
+        check.Set("passed", Json::Of(passed));
+        checks.Push(std::move(check));
+    };
+    auto click = [&](Key key) {
+        auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
+        if (found == spots.end())
+            return false;
+        D2D1_RECT_F box = found->rect;
+        LPARAM point = MAKELPARAM(int((box.left + box.right) * .5f * surface.Scale()), int((box.top + box.bottom) * .5f * surface.Scale()));
+        SendMessageW(surface.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(surface.Handle(), WM_LBUTTONUP, 0, point);
+        Render();
+        return true;
+    };
+    auto block = [&](int section, Kind kind, const wchar_t* title) -> Block* {
+        for (auto& item : sections[size_t(section)].blocks)
+            if (item.kind == kind && item.title == title)
+                return &item;
+        return nullptr;
+    };
+    int savedUi = prefs.Int("UIVersion", 85);
+    ProbePage(0, 0);
+    bool dropdown = click({&kVersionKey, 0}) && view.combo == &kVersionKey &&
+                    view.comboOptions.size() == (update::FluidAvailable() ? 4u : 3u);
+    record(L"Version dropdown opens with only available choices", dropdown);
+    bool chosen = dropdown && click({&kDropKey, 10});
+    record(L"Version dropdown selection is saved through pointer messages", chosen && prefs.Int("UIVersion", 85) == 85);
+    prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
+    style::Reload();
+
+    ProbePage(4, 0);
+    Block* animations = block(4, Kind::Toggle, L"부드러운 전환");
+    int before = animations && animations->get ? animations->get() : -1;
+    bool toggled = animations && click({animations, 0});
+    record(L"Toggle click changes the saved setting", toggled && animations->get() == 1 - before);
+    if (animations)
+        animations->set(before);
+    Block* charge = block(4, Kind::Charge, L"충전 효과 미리 보기");
+    record(L"Charge preview starts from its actual button", charge && click({charge, 1}) && ChargePreviewRunning());
+
+    prefs.Edit([](Json& data) { data.Set("WidgetGlass", Json::Of(false)); });
+    ProbePage(7, 100000);
+    Block* slider = block(7, Kind::Slider, L"위젯 불투명도");
+    record(L"Slider release commits its value", slider && click({slider, 0}) && prefs.Int("WidgetOpacity", 100) == 55);
+
+    ProbePage(8, 100000);
+    Block* input = block(8, Kind::Input, L"저장");
+    auto field = view.fields.find(input);
+    bool entered = input && field != view.fields.end() && field->second.box;
+    if (entered) {
+        field->second.box->SetText(L"");
+        Focus(field->second.box.get());
+        for (wchar_t character : std::wstring(L"native-ui-fixture"))
+            SendMessageW(surface.Handle(), WM_CHAR, character, 0);
+        SendMessageW(surface.Handle(), WM_KEYDOWN, VK_RETURN, 0);
+    }
+    record(L"Masked text field commits on Enter", entered && prefs.Text("WeatherChannelKey") == L"native-ui-fixture");
+    search.SetText(L"");
+    Focus(&search);
+    for (wchar_t character : std::wstring(L"미디어"))
+        SendMessageW(surface.Handle(), WM_CHAR, character, 0);
+    record(L"Search text navigates to the matching section", query == L"미디어" && page == 8);
+    Focus(nullptr);
+    search.SetText(L"");
+    Search();
+    return checks;
+}
+
 void SettingsWindow::Place() {
     HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges')]
+    [ValidateSet('options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
@@ -32,7 +32,8 @@ try {
     $env:ONETASKBAR_DATA_FOLDER = $data
     $env:ONETASKBAR_REPORT_FOLDER = $target
     $env:ONETASKBAR_PROBE_FLUID = if ($UIVersion -ge 100) { '1' } else { $null }
-    $process = Start-Process -FilePath $build -ArgumentList "--$Mode-test", '--unpackaged' -WindowStyle Hidden -PassThru
+    $flag = if ($Mode.EndsWith('-check')) { "--$Mode" } else { "--$Mode-test" }
+    $process = Start-Process -FilePath $build -ArgumentList $flag, '--unpackaged' -WindowStyle Hidden -PassThru
     $timedOut = -not $process.WaitForExit($Timeout * 1000)
     if ($timedOut) {
         Stop-Process -Id $process.Id -Force

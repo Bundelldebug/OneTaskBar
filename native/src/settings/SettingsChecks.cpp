@@ -90,6 +90,8 @@ bool CheckRows() {
     Host host;
     std::map<std::string, bool> states;
     std::vector<std::string> writes, actions;
+    std::vector<std::string> picks;
+    bool cancelPicker = false;
     host.state = [&](const std::string& key) { return states[key]; };
     host.changed = [&](const std::string& key) { writes.push_back(key); };
     host.action = [&](const std::string& key, int value) {
@@ -97,12 +99,28 @@ bool CheckRows() {
         states[key] = value != 0;
         return std::wstring();
     };
+    host.place = [&](const std::wstring&, std::function<void(const std::wstring&)> done) {
+        actions.push_back("weather-place");
+        done(L"fixture");
+    };
+    host.update = [&](bool, std::function<void(const std::wstring&)> done) {
+        actions.push_back("update");
+        done(L"fixture");
+    };
     Context context;
     context.prefs = &prefs;
     context.host = &host;
     context.status = [](const std::wstring&) {};
     context.refresh = [] {};
     context.window = [] { return HWND(nullptr); };
+    context.pickFile = [&](const wchar_t*, const wchar_t*) {
+        picks.push_back("file");
+        return cancelPicker ? std::wstring() : DataFolder() + L"\\선택 시험.png";
+    };
+    context.pickColor = [&](const std::wstring&) {
+        picks.push_back("color");
+        return cancelPicker ? std::wstring() : std::wstring(L"#FF1256A9");
+    };
     auto sections = BuildSections(context);
     Json rows = Json::Array();
     int checked = 0, failed = 0, deferred = 0;
@@ -117,6 +135,10 @@ bool CheckRows() {
             row.Set("sectionVisible", Json::Of(sectionShown));
             row.Set("title", Json::Of(block.title));
             row.Set("kind", Json::Of(Widen(KindName(block.kind))));
+            Json options = Json::Array();
+            for (const auto& option : block.options)
+                options.Push(Json::Of(option));
+            row.Set("options", std::move(options));
             row.Set("visible", Json::Of(!block.visible || block.visible()));
             row.Set("enabled", Json::Of(!block.enabled || block.enabled()));
             Json cases = Json::Array();
@@ -128,54 +150,83 @@ bool CheckRows() {
                 reason = L"Login task: separate system-state validation required";
             else if (block.kind == Kind::Toggle || block.kind == Kind::Choice)
                 values = {0, 1};
-            else if (block.kind == Kind::Chips || block.kind == Kind::Combo) {
-                for (int i = 0; i < int(block.options.size()); ++i) {
-                    const auto& label = block.options[size_t(i)];
-                    if (Has(label, L"사용자") || Has(label, L"직접") || Has(label, L"선택")) {
-                        ++deferred;
-                        continue;
-                    }
+            else if (block.kind == Kind::Chips || block.kind == Kind::Combo || block.kind == Kind::Glow ||
+                     block.kind == Kind::Buttons || block.kind == Kind::Wallpaper) {
+                for (int i = 0; i < int(block.options.size()); ++i)
                     values.push_back(i);
-                }
             } else if (block.kind == Kind::Slider)
                 values = {block.low, block.low + ((block.high - block.low) / (2 * std::max(1, block.step))) * block.step, block.high};
             else if (block.kind == Kind::Power)
                 values = {0, 1, 9999};
             else if (block.kind == Kind::DesktopStyle)
                 values = {1, 2, 3};
+            else if (block.kind == Kind::Charge || block.kind == Kind::Input)
+                values = {0};
             else
                 reason = L"Action/input/picker: functional probe or owner verification required";
-            for (int value : values) {
+            bool callback = block.kind == Kind::Buttons || block.kind == Kind::Wallpaper || block.kind == Kind::Charge || block.kind == Kind::Input;
+            if (callback)
+                reason = L"Model adapters tested; actual consumer checked separately";
+            auto run = [&](int value, bool extra, bool cancelled) {
                 if (!data::Save(L"settings.json", original)) {
                     ++failed;
-                    break;
+                    return;
                 }
                 prefs.Load();
                 states.clear();
                 writes.clear();
                 actions.clear();
+                picks.clear();
+                cancelPicker = cancelled;
                 int before = block.get ? block.get() : -1;
-                block.set(value);
+                if (extra)
+                    block.extraSet(value);
+                else if (block.kind == Kind::Input)
+                    block.submit(L"native fixture 시험");
+                else
+                    block.set(value);
                 int after = block.get ? block.get() : -1;
                 ++checked;
-                bool passed = routed ? !actions.empty() : after == value;
+                bool passed = routed || callback || extra ? !actions.empty() || !writes.empty() || !picks.empty() : after == value;
+                if (cancelled) {
+                    Json unchanged;
+                    passed = writes.empty() && actions.empty() && data::Load(L"settings.json", unchanged) && unchanged.Serialize() == original.Serialize();
+                }
+                if (block.kind == Kind::Input && !writes.empty()) {
+                    Json saved;
+                    passed = data::Load(L"settings.json", saved) && saved[writes.front()].String() == L"native fixture 시험";
+                }
                 Json test = Json::Object();
                 test.Set("set", Number(value));
                 test.Set("before", Number(before));
                 test.Set("after", Number(after));
                 test.Set("passed", Json::Of(passed));
-                test.Set("scope", Json::Of(std::wstring(routed ? L"dispatch-only" : L"preference-round-trip")));
+                test.Set("scope", Json::Of(std::wstring(routed || callback ? L"dispatch/model-adapter-only" : L"preference-round-trip")));
+                test.Set("extra", Json::Of(extra));
+                test.Set("cancelled", Json::Of(cancelled));
                 Json keys = Json::Array();
                 for (const auto& key : writes)
                     keys.Push(Json::Of(Widen(key)));
                 for (const auto& key : actions)
                     keys.Push(Json::Of(L"action:" + Widen(key)));
+                for (const auto& key : picks)
+                    keys.Push(Json::Of(L"picker:" + Widen(key)));
                 test.Set("keys", std::move(keys));
                 cases.Push(std::move(test));
                 if (!passed) {
                     ++failed;
                     Log("rows-test", "FAIL " + Narrow(section + L" / " + block.title) + " set " + std::to_string(value) + " read " + std::to_string(after));
                 }
+            };
+            for (int value : values) {
+                run(value, false, false);
+                if (!picks.empty())
+                    run(value, false, true);
+            }
+            for (int value = 0; block.extraSet && value < int(block.extra.size()); ++value) {
+                run(value, true, false);
+                if (!picks.empty())
+                    run(value, true, true);
             }
             if (!reason.empty() || routed) {
                 ++deferred;

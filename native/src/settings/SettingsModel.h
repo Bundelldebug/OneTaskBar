@@ -102,6 +102,9 @@ struct Context {
     std::function<void(const std::wstring&)> status;  // the line under the header
     std::function<void()> refresh;                    // read again and redraw
     std::function<HWND()> window;                     // owner of file and colour dialogs
+    // Optional dialog adapters for isolated fixtures. Production uses the standard Windows dialogs.
+    std::function<std::wstring(const wchar_t*, const wchar_t*)> pickFile;
+    std::function<std::wstring(const std::wstring&)> pickColor;
 };
 
 std::vector<Section> BuildSections(const Context& context);

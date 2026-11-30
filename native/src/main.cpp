@@ -550,11 +550,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     }
     // --loc-test: native-loc-test.txt in the data folder (no window).
     if (arguments.find(L"--loc-test") != std::wstring::npos) {
-        const std::wstring text = loc::Samples();
+        bool passed = false;
+        const std::wstring text = loc::Samples(&passed);
         std::string utf8(size_t(WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr)), '\0');
         WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), utf8.data(), int(utf8.size()), nullptr, nullptr);
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-loc-test.txt"), std::ios::binary) << utf8;
-        return 0;
+        return passed ? 0 : 1;
     }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
