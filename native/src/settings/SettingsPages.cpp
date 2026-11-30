@@ -534,7 +534,6 @@ Section Display(const Writer& w) {
     rows.push_back(Pref(w, L"스퀘어클 앱 아이콘", L"독·시작·앱·검색에 적용합니다. 이미 스퀘어클인 아이콘은 유지합니다", "SquircleIcons", false));
     rows.push_back(Buttons({L"아이콘 편집기"}, [w](int) { w.Act("icon-editor"); }, 15, 4, 15, 12));
     rows.push_back(Pref(w, L"듀오 스타일 상태 아이콘", L"배터리 원 게이지 · Wi-Fi · 음량 네 점을 하나로 표시합니다", "DuoStatusIcon", false));
-    rows.back().missing = true;
 
     // StatusItemsSetting: the choices, at most four, in the order chosen.
     Block expander{Kind::Expander};

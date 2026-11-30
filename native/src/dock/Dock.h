@@ -134,11 +134,15 @@ private:
     void DrawStart();
     void DrawApps();
     void DrawStatus();
+    void DrawDuo(ID2D1DeviceContext* context, float centre);
     void Take(DockPart part, float k, const void* holder);
     void ReleaseTaken(const void* holder);
     DockPart taken = DockPart::None;
     BatteryCharge charge;
     double charging = -1;  // seconds into the charging animation; -1 when none
+    bool duoStatus = false;  // DuoStatusIcon: one ring gauge for the battery, Wi-Fi and volume
+    float duoPhase = -1;     // its plug-in pulse; negative when none
+    double duoElapsed = 0;
     int connectedBefore = -1;
     bool chargeAnimation = true;
     float takenK = 0;

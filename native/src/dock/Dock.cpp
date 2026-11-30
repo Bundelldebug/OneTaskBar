@@ -17,6 +17,7 @@
 #include "system/AudioWatcher.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
+#include "dock/DuoStatus.h"
 #include "ui/Draw.h"
 #include "shell/DataStore.h"
 #include "shell/StartData.h"
@@ -268,9 +269,10 @@ void Dock::Layout() {
     // DockLayout.StatusSize and the columns from the right.
     bool connected = false;
     // PowerDisplay.Slot: 58 for a battery, 78 for a typed-in wattage.
-    powerWidth = Battery(connected) >= 0 ? 58.f : desktopWatts > 0 ? 78.f : 0.f;
+    powerWidth = duoStatus ? 0.f : Battery(connected) >= 0 ? 58.f : desktopWatts > 0 ? 78.f : 0.f;
     clockWidth = clockMode == 1 ? 82.f : clockMode == 2 ? 76.f : 94.f;
-    statusWidth = std::min(282.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58 - (94 - clockWidth) + kExtraWidth * float(extras.size());
+    statusWidth = (duoStatus ? 172.f : std::min(282.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
+                  kExtraWidth * float(extras.size());
     clockX = statusWidth - kStatusInset - clockWidth;
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
@@ -392,8 +394,40 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     return true;
 }
 
+// The duo gauge centred on `centre`.
+void Dock::DrawDuo(ID2D1DeviceContext* context, float centre) {
+    DuoState state;
+    bool connected = false;
+    state.level = Battery(connected);
+    state.powered = connected;
+    state.low = state.level >= 0 && state.level <= 20 && !connected;
+    state.ink = Ink();
+    state.darkDock = !darkInk[2];
+    if (network.present) {
+        state.network = network.connected ? "wifi" : "wifi-disconnected";
+        int signal = network.quality;
+        state.mark.bars = signal < 0 ? 3 : signal >= 75 ? 3 : signal >= 40 ? 2 : signal > 0 ? 1 : 0;
+        state.mark.generation = network.generation;
+        state.mark.traffic = traffic;
+        state.networkAlpha = network.connected ? 1.f : .55f;
+    }
+    state.dots = muted || volume <= 0 ? 0 : std::min(4, (int(volume) + 24) / 25);
+    DrawDuoStatus(context, D2D1::Point2F(centre - 16, kHeight / 2 - 17), state, duoPhase);
+}
+
 void Dock::PlayCharge() {
     if (!chargeAnimation || !motion_enabled) return;
+    if (duoStatus) {
+        duoPhase = 0;
+        duoElapsed = 0;
+        FrameClock::Instance().Run(&duoPhase, [this](double seconds) {
+            duoElapsed += seconds;
+            duoPhase = DuoPulse(duoElapsed);
+            DrawStatus();
+            return duoPhase >= 0;
+        });
+        return;
+    }
     charging = 0;
     ChargeAt(0, charge);
     FrameClock::Instance().Run(&charge, [this](double seconds) {
@@ -733,6 +767,10 @@ void Dock::DrawStatus() {
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
         float quickWidth = powerX - kQuickX, group = 2 + 22 + 10 + 19, left = kQuickX + (quickWidth - group) / 2;
         if (!quickTaken) part(kQuick, kQuickX + quickWidth / 2, [&] {
+        if (duoStatus) {
+            DrawDuo(context, kQuickX + quickWidth / 2);
+            return;
+        }
         if (network.present) {
             std::string kind = network.connected ? "wifi" : "wifi-disconnected";
             WifiMark mark;
@@ -747,7 +785,7 @@ void Dock::DrawStatus() {
         });
         bool connected = false;
         int battery = Battery(connected);
-        if (powerWidth > 0) {
+        if (powerWidth > 0 && !duoStatus) {
             float cx = powerX + powerWidth / 2, half = battery < 0 ? 35.f : 26.f;
             part(kPower, cx, [&] {
                 DrawBattery(context, D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f), battery, connected,
@@ -1364,6 +1402,8 @@ void Dock::ReadSettings() {
     seconds = settings["Seconds"].Bool(true);
     noticeBadge = settings["NotificationBadge"].Bool(true);
     chargeAnimation = settings["ChargeAnimation"].Bool(true);
+    duoStatus = settings["DuoStatusIcon"].Bool(false);
+    duoPhase = -1;
     searchButton = settings["DockSearchButton"].Bool(true);
     desktopsButton = settings["DockDesktopsButton"].Bool(true);
     behindDock = settings["MaximizedBehindDock"].Bool(false);

@@ -968,7 +968,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts") {
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();
