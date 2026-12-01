@@ -616,3 +616,7 @@ A1A3 (2026-12-01): stable exe D0785DDB421CAC37ACF94596671DB17DECEEF075E1FEC7B52D
 ## Native widget update (2026-12-01)
 
 `--widgets-test` on a data copy: 10/10 (source: 64c6c97 plus this change; applied exe D2284C22...148C2). Spot sample after applying, installed app and guard, 30 s: 0.31 CPU s (1.0 % of one core), private 166 MB; media and panel state not recorded, so not a release or before/after measurement. Not reached: real pointer input on the desktop, app launches, second monitor, full panel session.
+
+## Release 9.5.15 A1A4 / 10.0.2 A1A4 Beta (2026-12-01)
+
+Source 19c7b32. Exe SHA256 E8E510E0D4DA3BF7FC42E69F86082E5D254581E9A3CCB14D0ECCF75F858A5010 (stable), D87CDB8CCCAEE5AAE0657136F3A5E8757BECC5F5390F131E3622750C6AAC7130 (beta). Details, the failed first run and the idle figures: docs/HANDOFF.md.
