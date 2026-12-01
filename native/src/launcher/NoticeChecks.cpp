@@ -18,6 +18,7 @@ void WaitForNotice(DWORD duration) {
 }
 }
 bool RunNoticeTest() {
+    LauncherPanel::KeepOnDeactivate(true);  // the PC may be in use meanwhile
     NoticePanel notice;
     bool passed = true;
     for (bool expanded : {false, true}) {
@@ -25,9 +26,23 @@ bool RunNoticeTest() {
         notice.Open();
         WaitForNotice(2600);
         passed = SaveProbeScreen(DataFolder() + (expanded ? L"\\notice-expanded-settled.png" : L"\\notice-stacked-settled.png")) && passed;
+        if (expanded) {
+            // Scrolled up under the media card's place: the cards there must still be drawn.
+            SendMessageW(notice.Handle(), WM_MOUSEWHEEL, MAKEWPARAM(0, short(-WHEEL_DELTA * 3)), 0);
+            WaitForNotice(400);
+            passed = SaveProbeScreen(DataFolder() + L"\\notice-scrolled.png") && passed;
+        }
         notice.HideNow();
         WaitForNotice(150);
     }
+    // A long list scrolled to the end while media plays: cards in the media card's place must still be drawn.
+    notice.ProbeSample(false, 5);
+    notice.Open();
+    WaitForNotice(2600);
+    SendMessageW(notice.Handle(), WM_MOUSEWHEEL, MAKEWPARAM(0, short(-WHEEL_DELTA * 30)), 0);
+    WaitForNotice(600);
+    passed = SaveProbeScreen(DataFolder() + L"\\notice-long-scrolled.png") && passed;
+    notice.HideNow();
     return passed;
 }
 }

@@ -108,7 +108,7 @@ void NoticePanel::Start() {
     feed->Refresh();
 }
 
-void NoticePanel::ProbeSample(bool unfold) {
+void NoticePanel::ProbeSample(bool unfold, int extra) {
     probe = true;
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
@@ -131,6 +131,8 @@ void NoticePanel::ProbeSample(bool unfold) {
     notices.items = {entry(3, L"browser", L"새 글을 확인해 보세요.", 0), entry(4, L"one", L"업데이트를 적용했습니다.", 1),
                      entry(2, L"browser", L"새로운 답글이 있습니다.", 2), entry(1, L"browser", L"댓글이 달렸습니다.", 4)};
     notices.items[1].body = L"설치가 끝나면 앱을 다시 시작해 주세요. 변경 내용은 설정의 정보 화면에서 확인할 수 있으며, 이전 설정과 고정한 앱은 그대로 유지됩니다. 문제가 있으면 알려 주세요.";
+    for (int i = 0; i < extra; ++i)
+        notices.items.push_back(entry(10 + i, (L"extra" + std::to_wstring(i)).c_str(), (L"extra " + std::to_wstring(i + 1)).c_str(), 5 + i));
     full.clear();
 }
 
@@ -487,7 +489,8 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
             float h = open ? DrawExpanded(context, groups[i], int(i), y, false) : DrawCapsule(context, groups[i], int(i), y, false);
             float fade = 1, shown = ShownHeight(groups[i].key, h, &fade);
             bool morphing = shown != h || fade < 1;
-            if (y + shown >= listTop && y <= listBottom) {
+            // Against the whole view: scrolled cards also pass through the media card's place.
+            if (y + shown >= scrolledView.top && y <= scrolledView.bottom) {
                 if (morphing)
                     context->PushLayer(D2D1::LayerParameters1(D2D1::RectF(0, y, width, y + shown), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), fade),
                                        nullptr);

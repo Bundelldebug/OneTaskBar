@@ -45,7 +45,7 @@ public:
     // Starts reading notifications (after the windows exist).
     void Start();
     // --panel-probe: the C# notification-stack check's four items (three from one app) instead of Windows' own.
-    void ProbeSample(bool unfold);
+    void ProbeSample(bool unfold, int extra = 0);
     // --panel-probe: folds or unfolds the group, as a press on it does.
     void ProbeGroup(const std::wstring& key);
     // --panel-probe: that sample item with its text shown whole.
