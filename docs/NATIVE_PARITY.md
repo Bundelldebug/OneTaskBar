@@ -157,4 +157,4 @@ Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/wi
 - [x] 2026-12-01: notification list scroll, island low volume bar, fullscreen media using the live activity player (A1A3).
 
 - [x] 2026-12-01: tight-cornered icons take the squircle outline; settings window follows the monitor's scale; Fluid animation speed option (`FluidSpeedPercent`, native only).
-  - [ ] Real monitor swap not reproduced by the agent; owner confirmation pending.
+  - [ ] Real monitor swap not reproduced by the agent; owner (2026-12-01): the settings window opens normally.

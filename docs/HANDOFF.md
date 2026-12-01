@@ -749,3 +749,4 @@ Owner request: (1) squircle icons not applied to Antigravity and others, (2) set
 - 3: `FluidSpeedPercent` (50-200, default 100) on the Fluid UI settings page, `style::Pace()`; applies to panel, piece, media, banner and settings motion, not the island.
 - Checks on build 0D4AF18B...48500 or its test-only predecessor 5D4C6E5B...C5: icons, options (monitor/scale cases by messages to its own window), preferences (arrival 0.09 s at 50 % and 0.35 s at 200 % after 200 ms), loc, settings rows 401/0, dock-edges exit 0. Reports `.qa-data/three-1201`. Applied 0D4AF18B (`applied-final/installed.json`).
 - Not run: a real monitor swap, a real press on the new slider, the full panel session, idle CPU/memory. Dock-edge pictures were not looked over. Not published.
+- Owner (2026-12-01): the settings window opens normally on the applied build.
