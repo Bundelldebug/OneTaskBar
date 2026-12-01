@@ -25,6 +25,7 @@ public:
         INT64 created = 0;                  // FILETIME (UTC)
         Com<IWICBitmapSource> logo;         // the app's logo from Windows, null without one
         Com<IWICBitmapSource> picture;      // the notification's own image, shown instead of the logo
+        Com<IWICBitmapSource> artwork;      // uncropped hero/inline artwork for a rich Buds connection card
         // What stands for this notification: its own picture, else the app's logo.
         const Com<IWICBitmapSource>& Face() const { return picture ? picture : logo; }
     };

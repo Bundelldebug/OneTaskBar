@@ -155,12 +155,13 @@ void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& schem
     struct Item {
         const char* icon;
         int level;
+        std::wstring name;
     };
     std::vector<Item> items;
-    int pc = PcBattery(), slots = columns * rows;
+    int pc = pcReader ? pcReader() : PcBattery(), slots = columns * rows;
     if (pc >= 0) items.push_back({"laptop", pc});
-    for (const auto& device : ConnectedLevels())
-        if (int(items.size()) < slots) items.push_back({device.icon, device.level});
+    for (const auto& device : deviceReader ? deviceReader() : ConnectedLevels())
+        if (int(items.size()) < slots) items.push_back({device.icon, device.level, device.name});
     if (items.empty()) {
         Label(context, L"배터리 정보 없음", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 0, w, h), scheme.muted, false);
         return;
@@ -185,7 +186,8 @@ void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& schem
         D2D1_POINT_2F centre = D2D1::Point2F(30, 28);
         Sweep(context, centre, 100, track.Get(), caps.Get());
         Sweep(context, centre, items[i].level, ink.Get(), caps.Get());
-        glyphs::Draw(context, items[i].icon, scheme.ink, D2D1::Point2F(30, 25), 20);
+        if (!budsSymbol.Output(context, items[i].name, scheme.ink, D2D1::Point2F(30, 25), 20))
+            glyphs::Draw(context, items[i].icon, scheme.ink, D2D1::Point2F(30, 25), 20);
         Label(context, std::to_wstring(items[i].level), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 40, 60, 55), scheme.ink, false, true);
     }
     context->SetTransform(before);

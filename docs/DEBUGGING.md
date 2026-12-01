@@ -113,6 +113,14 @@ and folders, Start uses 40. Clear the cache before refreshing all docks after a 
 `Test-NativeProbe.ps1 -Mode icons` exercises identity rules, off/on, transient source availability and actual folder
 pixels at multiple sizes; it copies an inert executable for its shell icon and never runs that copy.
 
+Native Buds images: `system/BudsModel.*` normalizes public/internal/Korean model names. `ui/BudsSymbol.*` reads the
+installed Galaxy Buds mask (max96 px, retried on failure); widgets own their symbol and use the device name even in
+narrow layouts. `NotificationImages::ReadXml` keeps the square sender icon and, for Buds only, separate uncropped
+hero/inline artwork; `NotificationFeed::ReadPictures` retains full art for six newest Buds notices. `BudsPopup` lays
+the full image under its header, caches device-owned bitmaps and retires them on hide. `-Mode buds` checks actual
+XML/file decoding, wide/tall edge pixels, Korean aliases, both widget render paths and resource reuse. OEM art stays
+in the installed packages; do not ship it in the repo.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the

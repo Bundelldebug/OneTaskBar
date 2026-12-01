@@ -48,6 +48,10 @@ blur/color field, rim, chained card arrival and window fades. `-Mode options` ch
 `-Mode preferences` also captures clock-driven transitions, dark/disabled states and release after closing. Stable
 major 9 keeps its own appearance and does not expose Fluid.
 
+`Test-NativeProbe.ps1 -Mode buds` keeps a notification's full picture separate from its small icon and checks both
+rich popup layouts with marked source images. It also renders the actual ring/bar battery widgets with isolated
+device readers and installed OEM model artwork. No notification consent or Bluetooth/charger change is requested.
+
 ## Run
 
 | Arguments | What it does |

@@ -559,10 +559,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
-        BudsPopup card;
-        BudsWatcher watcher;
-        RunBudsProbe(card);
-        return 0;
+        bool passed = BudsPopup::Check();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
     }
     // --dock-edges-test: preview docks on each edge, on an isolated data copy (no input or appbar).
     if (arguments.find(L"--dock-edges-test") != std::wstring::npos) {

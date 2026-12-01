@@ -32,7 +32,7 @@ std::wstring Attribute(IXmlReader* reader, const wchar_t* name) {
     return result;
 }
 
-Source Find(const std::wstring& xml) {
+Source Find(const std::wstring& xml, Source* artwork = nullptr) {
     Source best;
     Com<IStream> stream;
     std::wstring marked = L"\xFEFF" + xml;
@@ -54,8 +54,10 @@ Source Find(const std::wstring& xml) {
             std::wstring src = Attribute(reader.Get(), L"src"), placement = Attribute(reader.Get(), L"placement");
             if (src.empty()) continue;
             int rank = placement == L"appLogoOverride" ? 3 : placement == L"hero" ? 2 : 1;
-            if (rank <= best.rank) continue;
             if (src.find(L':') == std::wstring::npos) src = base + src;
+            if (artwork && rank < 3 && rank > artwork->rank)
+                *artwork = {src, rank, false};
+            if (rank <= best.rank) continue;
             best = {src, rank, Attribute(reader.Get(), L"hint-crop") == L"circle"};
         }
     }
@@ -170,13 +172,49 @@ Com<IWICBitmapSource> Square(const std::wstring& path, bool round) {
 
 }  // namespace
 
-Com<IWICBitmapSource> Read(const std::wstring& appId, UINT32 id) {
-    std::wstring xml = activation::StoredXml(appId, id);
+Com<IWICBitmapSource> ReadArtworkFile(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) || data.nFileSizeHigh || data.nFileSizeLow > 8388608)
+        return {};
+    Com<IWICImagingFactory> wic;
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICBitmapScaler> scaler;
+    Com<IWICFormatConverter> converter;
+    Com<IWICBitmap> copy;
+    UINT width = 0, height = 0;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())) ||
+        FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.Put())) ||
+        FAILED(decoder->GetFrame(0, frame.Put())) || FAILED(frame->GetSize(&width, &height)) || !width || !height ||
+        FAILED(wic->CreateBitmapScaler(scaler.Put())))
+        return {};
+    double fit = std::min(1.0, 512.0 / std::max(width, height));
+    if (FAILED(scaler->Initialize(frame.Get(), std::max(1u, UINT(width * fit)), std::max(1u, UINT(height * fit)), WICBitmapInterpolationModeFant)) ||
+        FAILED(wic->CreateFormatConverter(converter.Put())) ||
+        FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
+        FAILED(wic->CreateBitmapFromSource(converter.Get(), WICBitmapCacheOnLoad, copy.Put())))
+        return {};
+    return copy.As<IWICBitmapSource>();
+}
+
+Com<IWICBitmapSource> ReadXml(const std::wstring& appId, const std::wstring& xml, Com<IWICBitmapSource>* artwork) {
+    if (artwork)
+        artwork->Reset();
     if (xml.empty() || xml.find(L"<image") == std::wstring::npos) return {};
-    Source source = Find(xml);
+    Source hero;
+    Source source = Find(xml, artwork ? &hero : nullptr);
+    if (artwork && !hero.src.empty()) {
+        auto file = Resolve(appId, hero.src);
+        if (!file.empty())
+            *artwork = ReadArtworkFile(file);
+    }
     if (source.src.empty()) return {};
     std::wstring path = Resolve(appId, source.src);
     return path.empty() ? Com<IWICBitmapSource>() : Square(path, source.round);
+}
+
+Com<IWICBitmapSource> Read(const std::wstring& appId, UINT32 id, Com<IWICBitmapSource>* artwork) {
+    return ReadXml(appId, activation::StoredXml(appId, id), artwork);
 }
 
 }  // namespace otb::notification_images

@@ -28,7 +28,7 @@ std::wstring Gigabytes(double bytes) {
 }  // namespace
 
 void WidgetTile::LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name, double share,
-                          const std::wstring& value, D2D1_COLOR_F fill) {
+                          const std::wstring& value, D2D1_COLOR_F fill, const std::wstring& model) {
     float height = box.bottom - box.top, width = box.right - box.left, radius = height / 2;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(scheme.track, brush.Put());
@@ -42,7 +42,9 @@ void WidgetTile::LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme,
     }
     float inset = height * .35f, glyph = height * .62f;
     float left = box.left + inset, right = box.right - inset;
-    glyphs::Draw(context, icon, scheme.ink, D2D1::Point2F(left + glyph / 2, box.top + height / 2), glyph);
+    D2D1_POINT_2F centre = D2D1::Point2F(left + glyph / 2, box.top + height / 2);
+    if (!budsSymbol.Output(context, model, scheme.ink, centre, glyph))
+        glyphs::Draw(context, icon, scheme.ink, centre, glyph);
     float valueWidth = TextWidth(value, 12, DWRITE_FONT_WEIGHT_NORMAL) + 1;
     Label(context, value, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(right - valueWidth, box.top, right, box.bottom), scheme.ink, false);
     if (!name.empty())
@@ -53,8 +55,8 @@ void WidgetTile::DrawPowerList(ID2D1DeviceContext* context, const TileScheme& sc
     // PowerListTile: the PC (named "노트북" when wide) and up to two connected devices, bars of 34 (28 with three) 8
     // apart, centred with a margin of 12; "배터리 정보 없음" when there is nothing.
     float w = Width(), h = Height();
-    int pc = PcBattery();
-    std::vector<DeviceLevel> devices = ConnectedLevels();
+    int pc = pcReader ? pcReader() : PcBattery();
+    std::vector<DeviceLevel> devices = deviceReader ? deviceReader() : ConnectedLevels();
     size_t room = pc >= 0 ? 2 : 3;
     if (devices.size() > room) devices.resize(room);
     int count = int(devices.size()) + (pc >= 0 ? 1 : 0);
@@ -71,7 +73,7 @@ void WidgetTile::DrawPowerList(ID2D1DeviceContext* context, const TileScheme& sc
     }
     for (const auto& device : devices) {
         LevelBar(context, scheme, D2D1::RectF(12, top, w - 12, top + bar), device.icon, wide ? device.name : L"", device.level / 100.0, std::to_wstring(device.level) + L"%",
-                 scheme.fill);
+                 scheme.fill, device.name);
         top += bar + 8;
     }
 }

@@ -4,6 +4,7 @@
 #include "system/NotificationFeed.h"
 
 #include "system/NotificationImages.h"
+#include "system/BudsModel.h"
 
 #include <roapi.h>
 #include <shcore.h>
@@ -106,7 +107,11 @@ struct NotificationFeed::Shared {
     EventToken changedToken{};
     std::map<std::wstring, Com<IWICBitmapSource>> logos;  // by app id; a null entry: asked already
     // By notification id: its own image and how often it was looked for (the database can lag behind the event).
-    std::map<UINT32, std::pair<int, Com<IWICBitmapSource>>> pictures;
+    struct Picture {
+        int attempts = 0;
+        Com<IWICBitmapSource> icon, artwork;
+    };
+    std::map<UINT32, Picture> pictures;
 
     void Post() {
         if (alive) PostMessageW(target, kNotificationMessage, 0, 0);
@@ -188,19 +193,34 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
 
 // Each notification's own image, looked for once or twice and forgotten with the notification.
 void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector<NotificationFeed::Item>& items) {
-    std::map<UINT32, std::pair<int, Com<IWICBitmapSource>>> known, kept;
+    std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.created > b.created; });
+    std::map<UINT32, NotificationFeed::Shared::Picture> known, kept;
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         known = shared->pictures;
     }
+    int richCount = 0;
     for (auto& item : items) {
         auto entry = known[item.id];
-        if (!entry.second && entry.first < 2 && !item.appId.empty()) {
-            ++entry.first;
-            entry.second = notification_images::Read(item.appId, item.id);
-            if (entry.second) Log("notifications", "own image for " + std::to_string(item.id));
+        bool buds = (item.appId.find(L"SamsungSettings") != std::wstring::npos || item.appId.find(L"GalaxyBuds") != std::wstring::npos) &&
+                    IsBudsName(item.title + L" " + item.body);
+        bool rich = buds && richCount < 6;
+        if (buds)
+            ++richCount;
+        if (!rich)
+            entry.artwork.Reset();
+        if ((!entry.icon || (rich && !entry.artwork)) && entry.attempts < 2 && !item.appId.empty()) {
+            ++entry.attempts;
+            Com<IWICBitmapSource> artwork;
+            auto icon = notification_images::Read(item.appId, item.id, rich ? &artwork : nullptr);
+            if (icon)
+                entry.icon = std::move(icon);
+            if (artwork)
+                entry.artwork = std::move(artwork);
+            if (entry.icon) Log("notifications", "own image for " + std::to_string(item.id));
         }
-        item.picture = entry.second;
+        item.picture = entry.icon;
+        item.artwork = entry.artwork;
         kept[item.id] = entry;
     }
     std::lock_guard<std::mutex> lock(shared->gate);
@@ -210,7 +230,6 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
 void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared);
 
 void Finish(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector<NotificationFeed::Item> items, NotificationFeed::Access access) {
-    std::sort(items.begin(), items.end(), [](const NotificationFeed::Item& a, const NotificationFeed::Item& b) { return a.created > b.created; });
     bool again;
     {
         std::lock_guard<std::mutex> lock(shared->gate);

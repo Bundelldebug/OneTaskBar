@@ -47,24 +47,6 @@ bool Has(const std::wstring& text, const wchar_t* pattern) {
     return std::regex_search(text, std::wregex(pattern, std::regex::ECMAScript | std::regex::icase));
 }
 
-// BudsDeviceData.Model: the picture's file name for this device name.
-std::wstring Model(const std::wstring& name) {
-    std::wstring value = Normalize(name);
-    const std::pair<const wchar_t*, const wchar_t*> words[] = {{L"갤럭시", L"GALAXY"}, {L"버즈", L"BUDS"}, {L"프로", L"PRO"},  {L"코어", L"CORE"},
-                                                              {L"라이브", L"LIVE"},   {L"플러스", L"PLUS"}, {L"BUDS온", L"BUDSON"},
-                                                              {L"BUDS에이블", L"BUDSON"}, {L"BUDSABLE", L"BUDSON"}};
-    for (const auto& word : words)
-        for (size_t at = value.find(word.first); at != std::wstring::npos; at = value.find(word.first)) value.replace(at, wcslen(word.first), word.second);
-    const std::pair<const wchar_t*, const wchar_t*> models[] = {
-        {L"BUDS4PRO", L"Buds4Pro"}, {L"BUDS4", L"Buds4"},       {L"BUDS3FE", L"Buds3FE"},   {L"BUDS3PRO", L"Buds3Pro"},
-        {L"BUDS3", L"Buds3"},       {L"BUDS2PRO", L"Buds2Pro"}, {L"BUDS2", L"Buds2"},       {L"BUDSCORE", L"BudsCore"},
-        {L"BUDSFE", L"BudsFE"},     {L"BUDSLIVE", L"BudsLive"}, {L"BUDSPRO", L"BudsPro"},   {L"BUDSON", L"BudsOn"},
-        {L"GALAXYBUDS", L"Buds"}};
-    for (const auto& model : models)
-        if (value.find(model.first) != std::wstring::npos) return model.second;
-    return {};
-}
-
 // The model's picture from the installed Samsung Settings app (no artwork is shipped).
 Com<IWICBitmapSource> Picture(const std::wstring& model) {
     Com<IWICBitmapSource> result;
@@ -122,11 +104,11 @@ Com<IWICBitmapSource> Picture(const std::wstring& model) {
 
 // The picture for a notice: the model its name tells, else the one its words or the current output tell.
 std::wstring ModelFor(const std::wstring& name, const std::wstring& detail) {
-    std::wstring model = Model(name);
-    if (model.empty()) model = Model(detail);
+    std::wstring model = BudsModelName(name);
+    if (model.empty()) model = BudsModelName(detail);
     if (model.empty())
         for (const auto& output : AudioOutputs())
-            if (output.current) model = Model(output.name);
+            if (output.current) model = BudsModelName(output.name);
     if (model.empty() && IsBudsName(name + L" " + detail)) model = L"Buds";
     return model;
 }
@@ -190,7 +172,10 @@ void BudsPopup::Show(Info info, bool connection) {
         FILETIME time;
         GetSystemTimeAsFileTime(&time);
         entry.created = (INT64(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-        entry.logo = info.native && info.source.picture ? info.source.picture : Picture(ModelFor(info.name, info.detail));
+        entry.logo = Picture(ModelFor(info.name, info.detail));
+        if (!entry.logo)
+            entry.logo = info.source.logo;
+        entry.artwork = info.source.artwork;
         auto source = info.source;
         bool native = info.native;
         auto notification = openNotification;
@@ -214,12 +199,15 @@ void BudsPopup::Show(Info info, bool connection) {
 }
 
 void BudsPopup::Present(const Info& info) {
+    if (info.source.artwork.Get() != current.source.artwork.Get())
+        heroBitmap.Reset();
     current = info;
     expires = GetTickCount64() + 7000;
     std::wstring model = ModelFor(info.name, info.detail);
     if (model != pictureModel || !picture) {
         pictureModel = model;
         picture = Picture(model);
+        modelBitmap.Reset();
     }
     if (!surface) {
         surface = std::make_unique<Surface>(L"One TaskBar · Buds popup", false, true);
@@ -236,7 +224,15 @@ void BudsPopup::Present(const Info& info) {
     }
     float s = surface->Scale();
     width = std::min(356.f, (monitor.rcWork.right - monitor.rcWork.left) / s - 24);
-    height = picture || (current.native && current.source.picture) ? 94.f : 82.f;
+    bool rich = current.native && current.source.artwork;
+    headerHeight = !rich && picture ? 94.f : 82.f;
+    heroHeight = 0;
+    if (rich) {
+        UINT imageWidth = 0, imageHeight = 0;
+        if (SUCCEEDED(current.source.artwork->GetSize(&imageWidth, &imageHeight)) && imageWidth && imageHeight)
+            heroHeight = std::clamp((width - 44) * float(imageHeight) / imageWidth, 76.f, 180.f);
+    }
+    height = headerHeight + (heroHeight > 0 ? heroHeight + 12 : 0);
     float bottom = (monitor.rcWork.bottom - monitor.rcMonitor.top) / s - 14;
     if (monitor.dwFlags & MONITORINFOF_PRIMARY)
         bottom = std::min(bottom, (monitor.rcMonitor.bottom - monitor.rcMonitor.top) / s - style::DockBelow() - 10);
@@ -262,33 +258,47 @@ void BudsPopup::Paint() {
     legibility = readability::At(surface->Handle(), surface->Scale());
     arrival.Glass(*surface, shape, kRadius, legibility);
     surface->Draw([&](ID2D1DeviceContext* context) {
+        Com<ID2D1Device> device;
+        context->GetDevice(device.Put());
+        if (device.Get() != bitmapDevice) {
+            bitmapDevice = device.Get();
+            modelBitmap.Reset();
+            heroBitmap.Reset();
+        }
         arrival.Content(context, shape, kRadius, [&] {
         // Padding 21 14 35 14; the picture 62 in a 74 column; the name (15 semibold), and 5 under it the orange
         // Bluetooth badge (20) with the state (12); the X (11 in a 24 key) 6 from the top and 7 from the right.
         float left = 21, right = width - 35;
-        // A picture the notice itself brought stands in for the model's drawing.
-        if (current.native && current.source.picture) {
-            Com<ID2D1Bitmap1> bitmap;
-            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(current.source.picture.Get(), nullptr, bitmap.Put())))
-                context->DrawBitmap(bitmap.Get(), D2D1::RectF(left + 5, height / 2 - 26, left + 57, height / 2 + 26), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            left += 74;
-        } else if (picture) {
-            Com<ID2D1Bitmap1> bitmap;
+        bool rich = current.native && current.source.artwork;
+        if (!rich && picture) {
             Com<ID2D1SolidColorBrush> ink;
-            if (SUCCEEDED(context->CreateBitmapFromWicBitmap(picture.Get(), nullptr, bitmap.Put())) &&
-                SUCCEEDED(context->CreateSolidColorBrush(material::Text(), ink.Put()))) {
+            if (!modelBitmap)
+                context->CreateBitmapFromWicBitmap(picture.Get(), nullptr, modelBitmap.Put());
+            if (modelBitmap && SUCCEEDED(context->CreateSolidColorBrush(material::Text(), ink.Put()))) {
                 // Grey line art as shipped; drawn in the words' ink so it reads on the light and on the dark glass.
-                D2D1_SIZE_F size = bitmap->GetSize();
+                D2D1_SIZE_F size = modelBitmap->GetSize();
                 float fit = 56 / std::max(size.width, size.height), w = size.width * fit, h = size.height * fit;
-                float cx = left + 31, cy = height / 2;
+                float cx = left + 31, cy = headerHeight / 2;
+                auto before = context->GetAntialiasMode();
                 context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-                context->FillOpacityMask(bitmap.Get(), ink.Get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, D2D1::RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),
+                context->FillOpacityMask(modelBitmap.Get(), ink.Get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, D2D1::RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),
                                          D2D1::RectF(0, 0, size.width, size.height));
-                context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                context->SetAntialiasMode(before);
             }
             left += 74;
         }
-        float top = (height - 45) / 2;
+        if (rich && heroHeight > 0) {
+            if (!heroBitmap)
+                context->CreateBitmapFromWicBitmap(current.source.artwork.Get(), nullptr, heroBitmap.Put());
+            if (heroBitmap) {
+                auto size = heroBitmap->GetSize();
+                float scale = std::min((width - 44) / size.width, heroHeight / size.height);
+                float w = size.width * scale, h = size.height * scale;
+                auto box = D2D1::RectF((width - w) / 2, headerHeight + (heroHeight - h) / 2, (width + w) / 2, headerHeight + (heroHeight + h) / 2);
+                context->DrawBitmap(heroBitmap.Get(), box, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            }
+        }
+        float top = (headerHeight - 45) / 2;
         Label(context, current.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right, top + 20), material::Text(), false);
         Com<ID2D1SolidColorBrush> orange;
         if (SUCCEEDED(context->CreateSolidColorBrush(Argb(255, 0xFF, 0xBC, 0x66), orange.Put())))
@@ -321,8 +331,10 @@ void BudsPopup::Animate(bool in) {
         progress = to;
         Move();
         if (to == 0) {
+            arrival.Stop();
             surface->Hide();
             visible = false;
+            RetireArtwork();
         }
         return false;
     });
@@ -330,6 +342,7 @@ void BudsPopup::Animate(bool in) {
 
 void BudsPopup::Hide(bool animate) {
     if (!visible) return;
+    arrival.Stop();
     KillTimer(surface->Handle(), kExpiry);
     if (animate) {
         Animate(false);
@@ -339,6 +352,16 @@ void BudsPopup::Hide(bool animate) {
     surface->Hide();
     visible = false;
     progress = 0;
+    RetireArtwork();
+}
+
+void BudsPopup::RetireArtwork() {
+    modelBitmap.Reset();
+    heroBitmap.Reset();
+    picture.Reset();
+    pictureModel.clear();
+    current = Info{};
+    bitmapDevice = nullptr;
 }
 
 void BudsPopup::Open() {

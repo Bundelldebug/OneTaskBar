@@ -9,6 +9,8 @@
 
 #include "gfx/Graphics.h"
 #include "system/MediaSession.h"
+#include "ui/BudsSymbol.h"
+#include "system/DeviceLevels.h"
 
 namespace otb {
 
@@ -63,8 +65,13 @@ struct WidgetTile {
     bool Scroll(int steps);
     // How often the tile changes: the next redraw in milliseconds from `now`.
     UINT NextChange(const SYSTEMTIME& now) const;
+    static bool CheckBuds();
 
 private:
+    BudsSymbol budsSymbol;
+    // Supplied only by the isolated device-widget fixture; live tiles use the real readers.
+    std::function<std::vector<DeviceLevel>()> deviceReader;
+    std::function<int()> pcReader;
     void DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawWeather(ID2D1DeviceContext* context, const TileScheme& scheme);
@@ -81,8 +88,8 @@ private:
     bool FinishTodo(int index);
     // C# LevelBar: a round track of `box` with the fill at `share` (round-ended, at least its height long), the icon,
     // an optional name and the value.
-    static void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,
-                         double share, const std::wstring& value, D2D1_COLOR_F fill);
+    void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,
+                  double share, const std::wstring& value, D2D1_COLOR_F fill, const std::wstring& model = L"");
 };
 
 }  // namespace otb

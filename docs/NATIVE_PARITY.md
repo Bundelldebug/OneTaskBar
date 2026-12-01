@@ -128,3 +128,10 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 
 - [x] 알림 › uses the same filled card as 배치 편집: matching white in Fluid light, selected material in dark/older UI. Same action/target.
 - [x] Both channels full panel PASS, 52 fresh pictures each, zero stalls; actual Quick pictures inspected after the Fluid footer settles. Applied beta 27791228...33221119; exact hashes/reports in HANDOFF/VALIDATION. Items 12–13 remain active.
+
+### Item12 / #33 — Buds pictures, 2026-12-01
+
+- [x] Separate uncropped hero/inline source from the sender icon; bounded six-notice rich cache, wide/tall popup layout, bitmap reuse/hide cleanup. Existing action-button limitation retained.
+- [x] Shared Korean/internal/public model names; actual installed model art in ring and bar battery widgets, including narrow bars; <=96px masks, bounded retry and graphics-retirement cleanup. OEM artwork is not bundled.
+- [x] Both channels25/25 own-window/XML/pixel checks; actual widget icon differences239/167 px; final frames inspected, beta ordinary-notice regression exit0. Applied12A4EB5D...06F31F2C. Physical reconnect/real Samsung toast not inferred. Exact hashes/failures/scope in HANDOFF and VALIDATION.
+- [ ] #33 Dex charging/icon delay remains next; #34 and item13 follow. This subsection does not mark the whole issue complete.
