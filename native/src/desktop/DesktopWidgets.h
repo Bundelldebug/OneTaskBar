@@ -4,9 +4,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "desktop/AppPicker.h"
 #include "desktop/Wallpaper.h"
 #include "desktop/WidgetGallery.h"
 #include "desktop/WidgetScreens.h"
@@ -39,14 +41,35 @@ public:
     bool ResetDefault();
     // --panel-probe on a copy of the data: adds, resizes, drops, arranges and removes, a 1 or 0 per check.
     std::string EditTest();
+    // --widgets-test on a copy of the data (WidgetChecks.cpp); `shootScreen` saves a picture of the screen.
+    std::string Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen);
     // The search tile opens this (the native search panel).
     std::function<void()> openSearch;
 
     struct Widget;
 
 private:
+    // WidgetPresent.cpp: Paint draws the card again, Present composes it, Animate runs its motion until it settles.
     void Paint(Widget& widget);
+    void Present(Widget& widget);
+    void Animate(Widget& widget);
+    void Press(Widget& widget, bool down);
+    void Click(Widget& widget, POINT at);
     void Act(int id);
+    // WidgetSelection.cpp: a drag across the empty desktop (or Ctrl+click) picks widgets, which then move together.
+    void WatchDesktop();
+    void StopWatching();
+    void Marquee(POINT now);
+    void EndMarquee();
+    void Select(Widget& widget, bool selected);
+    void ClearSelection();
+    std::vector<Widget*> Selection() const;
+    void DragGroup(Widget& grabbed, POINT corner, POINT pointer);
+    void DropGroup();
+    static LRESULT CALLBACK Watcher(HWND window, UINT message, WPARAM w, LPARAM l);
+    // WidgetEditing.cpp: the default arrangement written to desktop-widgets.json, and one field of some rows.
+    bool WriteDefault();
+    void SetRows(const std::vector<std::wstring>& ids, const char* field, const std::wstring& value);
     // WidgetEditing.cpp: moving, sizes, adding, tidying and removing (only while the C# app is not running).
     void RebuildSoon();
     void Forget();
@@ -60,6 +83,8 @@ private:
     void Arrange();
     void ArrangeScreen(int screen);
     void Menu(Widget& widget);
+    void GroupMenu();
+    void ChooseApp(const std::wstring& id);
     void Resize(const std::wstring& id, const std::wstring& family, const std::wstring& span);
     void Add(const std::wstring& family, const std::wstring& span, int screen, float nearX, float nearY);
     void ShowGallery(std::optional<POINT> anchor);
@@ -69,6 +94,12 @@ private:
     std::vector<std::unique_ptr<Widget>> widgets;
     std::vector<WidgetScreen> screens;
     std::unique_ptr<WidgetGallery> gallery;
+    std::unique_ptr<AppPicker> picker;
+    HWND watcher = nullptr;
+    bool marquee = false, marqueeMoved = false;
+    POINT marqueeStart{};
+    std::set<std::wstring> chosen;  // selected ids, kept over a rebuild
+    std::set<std::wstring> seen;    // ids already shown, which do not arrive again
     bool beside = false;
     // WidgetMaterial: the 9.5 glass, or the user's own opacity and wallpaper blur.
     bool glass = true;

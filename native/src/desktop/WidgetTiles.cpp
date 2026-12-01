@@ -6,6 +6,7 @@
 
 #include "desktop/Holidays.h"
 #include "ui/Draw.h"
+#include "ui/MediaCard.h"
 
 namespace otb {
 
@@ -86,11 +87,19 @@ bool WidgetTile::Known() const {
     if (family == L"player") return true;
     if (family == L"search") return rows == 1;
     if (family == L"todo") return columns >= 2;
+    if (family == L"date") return rows <= 2 && columns <= 2;
+    if (family == L"progress" || family == L"system" || family == L"network" || family == L"storage") return columns >= 2;
+    if (family == L"apps") return columns >= 2;
+    if (family == L"photo") return columns >= 2 && rows >= 2;
     return false;
 }
 
 void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
     spots.clear();
+    if (photo && GetTickCount64() >= photoDue) {
+        photo.Reset();
+        photoSource.Reset();
+    }
     if (family == L"clock-digital") DrawClock(context, scheme, now);
     else if (family == L"calendar") DrawCalendar(context, scheme, now);
     else if (family == L"weather") DrawWeather(context, scheme);
@@ -104,6 +113,13 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"clock-analog") DrawAnalog(context, scheme, now);
     else if (family == L"clock-dual") DrawDual(context, scheme, now);
     else if (family == L"todo") DrawTodo(context, scheme);
+    else if (family == L"date") DrawDate(context, scheme, now);
+    else if (family == L"progress") DrawProgress(context, scheme, now);
+    else if (family == L"system") DrawSystem(context, scheme);
+    else if (family == L"network") DrawNetwork(context, scheme);
+    else if (family == L"storage") DrawStorage(context, scheme);
+    else if (family == L"apps") DrawApps(context, scheme);
+    else if (family == L"photo") DrawPhoto(context, scheme);
 }
 
 UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
@@ -120,7 +136,15 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     if (family == L"care") return 30000;
     // The player draws again when the media changes (MediaSession posts); the search tile never changes.
     if (family == L"player" || family == L"search") return 3600000;
-    // Clocks and calendars change with the minute.
+    // The load and the network rates every 3 s (10 on battery); the first reading comes a second after the first draw.
+    if (family == L"system") return load < 0 ? 1000 : battery ? 10000 : 3000;
+    if (family == L"network") return downRate < 0 ? 1000 : battery ? 10000 : 3000;
+    if (family == L"storage" || family == L"apps") return 60000;
+    if (family == L"photo") {
+        ULONGLONG tick = GetTickCount64();
+        return photoDue > tick ? UINT(photoDue - tick) + 20 : 1000;
+    }
+    // Clocks and calendars change with the minute (the year's progress too).
     return UINT((60 - now.wSecond) * 1000 - now.wMilliseconds + 20);
 }
 
@@ -167,6 +191,10 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
     bool pale = Luminance(scheme.ink) > .5;
     D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
     D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
+    if (scheme.coloured) {
+        sunday = Argb(255, 0xFF, 0xE0, 0x9A);
+        saturday = Argb(255, 0xD2, 0xEA, 0xFF);
+    }
     float left = margin, right = w - margin, top = margin;
     SYSTEMTIME first{};
     first.wYear = WORD(year);
@@ -203,9 +231,12 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
         bool isHoliday = holiday != holidays.end();
         if (calendarShift == 0 && day == now.wDay) {
             float r = large ? 12.f : 5.f;
+            // On a widget colour today is a white face with dark ink.
+            todayFill->SetColor(scheme.coloured ? Argb(240, 255, 255, 255) : scheme.track);
             context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), todayFill.Get());
         }
         D2D1_COLOR_F ink = isHoliday || column == 0 ? sunday : column == 6 ? saturday : scheme.ink;
+        if (scheme.coloured && calendarShift == 0 && day == now.wDay) ink = Argb(255, 0x1B, 0x1D, 0x26);
         Label(context, std::to_wstring(day), daySize, isHoliday ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, ink, false);
     }
 }
@@ -214,6 +245,13 @@ bool WidgetTile::Press(int id) {
     if (family == L"todo") return id >= 200 && FinishTodo(id - 200);
     if (id >= 20 && id <= 30) {
         if (action) action(id);
+        return false;
+    }
+    if (family == L"apps") {
+        if (const Pin* pin = App(id)) {
+            if (!pin->appId.empty()) MediaCard::OpenApp(pin->appId);
+            else shell::Open(!pin->target.empty() ? pin->target : pin->executable);
+        }
         return false;
     }
     if (family == L"care" && id == 10) {

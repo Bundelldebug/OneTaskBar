@@ -3,8 +3,10 @@
 // sizes, new widgets, tidying and removal. Changes go to the C# desktop-widgets.json and the widgets are built again.
 #include "system/Weather.h"
 #include "desktop/DesktopWidgets.h"
+#include "desktop/WidgetCatalog.h"
 
 #include <objbase.h>
+#include <commdlg.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +15,7 @@
 #include "core/Log.h"
 #include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
+#include "shell/Pins.h"
 #include "ui/GlassMenu.h"
 #include "ui/Style.h"
 
@@ -23,31 +26,6 @@ namespace {
 constexpr wchar_t kFile[] = L"desktop-widgets.json";
 constexpr float kStep = 24, kClearance = 8, kReach = 14;
 constexpr size_t kLimit = 24;
-
-struct Family {
-    const wchar_t* key;
-    const wchar_t* title;
-    std::vector<std::wstring> spans;
-};
-
-// InfoTileCatalog, the families the native app draws.
-const std::vector<Family>& Families() {
-    static const std::vector<Family> list = {
-        {L"weather", L"날씨", {L"2x2", L"2x1", L"1x1"}},
-        {L"moon", L"달의 위상", {L"1x1"}},
-        {L"rain", L"강수 확률", {L"1x1"}},
-        {L"gauges", L"배터리 상태(원형)", {L"2x1", L"2x2", L"4x1"}},
-        {L"power-list", L"배터리 상태(목록형)", {L"2x2", L"4x2"}},
-        {L"calendar", L"달력", {L"2x2", L"4x4"}},
-        {L"todo", L"리마인더", {L"2x1", L"2x2", L"4x2"}},
-        {L"clock-digital", L"디지털 시계", {L"2x1", L"2x2", L"4x1", L"4x2", L"1x1"}},
-        {L"clock-analog", L"아날로그 시계", {L"2x1", L"2x2", L"1x1"}},
-        {L"clock-dual", L"듀얼 시계", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"player", L"플레이어", {L"2x2", L"4x1"}},
-        {L"care", L"디바이스 케어", {L"2x1", L"2x2", L"4x1", L"4x2"}},
-        {L"search", L"검색", {L"2x1", L"4x1"}}};
-    return list;
-}
 
 std::wstring SpanLabel(const std::wstring& span) { return span.substr(0, 1) + L"×" + span.substr(2); }
 float SpanSize(int cells) { return WidgetTile::Span(cells); }
@@ -223,17 +201,48 @@ void DesktopWidgets::ArrangeScreen(int screen) {
     SavePlaces(ordered);
 }
 
+namespace {
+
+// "색": the kind's own colour, or one picked here (ids 300..).
+GlassMenuItem ColourMenu(const std::wstring& current) {
+    GlassMenuItem menu{4, L"색"};
+    menu.children.push_back({300, L"자동", current.empty() ? "next" : nullptr});
+    const auto& colours = widgets::Colours();
+    for (size_t i = 0; i < colours.size(); ++i) menu.children.push_back({301 + int(i), colours[i].title, current == colours[i].name ? "next" : nullptr});
+    return menu;
+}
+
+std::wstring ColourName(int choice) {
+    const auto& colours = widgets::Colours();
+    return choice > 300 && size_t(choice - 301) < colours.size() ? std::wstring(colours[size_t(choice - 301)].name) : std::wstring();
+}
+
+}  // namespace
+
 void DesktopWidgets::Menu(Widget& widget) {
     if (!data::Writable()) return;
     std::vector<GlassMenuItem> menu;
-    const auto& families = Families();
+    const widgets::Kind* kind = widgets::Find(widget.tile.family);
     // Sizes of this widget's family.
     std::wstring own = std::to_wstring(widget.tile.columns) + L"x" + std::to_wstring(widget.tile.rows);
-    for (const auto& family : families)
-        if (widget.tile.family == family.key)
-            for (size_t i = 0; i < family.spans.size(); ++i)
-                menu.push_back({100 + int(i), L"크기 " + SpanLabel(family.spans[i]), family.spans[i] == own ? "next" : nullptr});
-    if (!menu.empty()) menu.push_back({});
+    if (kind) {
+        GlassMenuItem sizes{5, L"크기"};
+        for (size_t i = 0; i < kind->spans.size(); ++i) sizes.children.push_back({100 + int(i), SpanLabel(kind->spans[i]), kind->spans[i] == own ? "next" : nullptr});
+        menu.push_back(sizes);
+    }
+    menu.push_back(ColourMenu(widget.color));
+    // What a click opens (the search and favourite-app widgets open their own things).
+    if (widget.tile.family != L"search" && widget.tile.family != L"apps") {
+        GlassMenuItem open{6, L"클릭하면 열기"};
+        std::wstring standard = widgets::DefaultTarget(widget.tile.family);
+        open.children.push_back({200, L"기본 앱 (" + widgets::TargetName(standard) + L")", widget.open.empty() ? "next" : nullptr});
+        if (!widget.open.empty() && widget.open != L"none") open.children.push_back({204, widgets::TargetName(widget.open), "next"});
+        open.children.push_back({201, L"다른 앱 고르기"});
+        open.children.push_back({202, L"파일 고르기"});
+        open.children.push_back({203, L"열지 않음", widget.open == L"none" ? "next" : nullptr});
+        menu.push_back(open);
+    }
+    menu.push_back({});
     menu.push_back({3, L"위젯 추가"});
     menu.push_back({1, L"정리"});
     menu.push_back({2, L"제거"});
@@ -248,9 +257,85 @@ void DesktopWidgets::Menu(Widget& widget) {
     } else if (choice == 3) {
         OpenGallery(at);
     } else if (choice >= 100 && choice < 200) {
-        for (const auto& known : families)
-            if (family == known.key && size_t(choice - 100) < known.spans.size()) Resize(id, family, known.spans[size_t(choice - 100)]);
+        if (kind && size_t(choice - 100) < kind->spans.size()) Resize(id, family, kind->spans[size_t(choice - 100)]);
+    } else if (choice == 200) {
+        SetRows({id}, "Open", L"");
+    } else if (choice == 201) {
+        ChooseApp(id);
+    } else if (choice == 202) {
+        wchar_t path[MAX_PATH] = L"";
+        OPENFILENAMEW file{sizeof(file)};
+        file.lpstrFile = path;
+        file.nMaxFile = MAX_PATH;
+        file.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS;
+        if (GetOpenFileNameW(&file)) SetRows({id}, "Open", L"exe:" + std::wstring(path));
+    } else if (choice == 203) {
+        SetRows({id}, "Open", L"none");
+    } else if (choice >= 300) {
+        SetRows({id}, "Color", ColourName(choice));
     }
+}
+
+void DesktopWidgets::GroupMenu() {
+    if (!data::Writable()) return;
+    std::vector<std::wstring> ids;
+    for (const Widget* widget : Selection()) ids.push_back(widget->id);
+    std::wstring count = std::to_wstring(ids.size());
+    std::vector<GlassMenuItem> menu;
+    menu.push_back(ColourMenu(L"?"));
+    menu.push_back({1, L"선택 해제"});
+    menu.push_back({2, L"선택한 위젯 제거 (" + count + L")"});
+    POINT at;
+    GetCursorPos(&at);
+    int choice = glass_menu::Run(menu, at);
+    if (choice == 1) {
+        ClearSelection();
+    } else if (choice == 2) {
+        chosen.clear();
+        Edit([&](std::vector<Json>& rows) {
+            rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const Json& row) { return std::find(ids.begin(), ids.end(), row["Id"].String()) != ids.end(); }), rows.end());
+        });
+        RebuildSoon();
+    } else if (choice >= 300) {
+        SetRows(ids, "Color", ColourName(choice));
+    }
+}
+
+void DesktopWidgets::SetRows(const std::vector<std::wstring>& ids, const char* field, const std::wstring& value) {
+    bool saved = Edit([&](std::vector<Json>& rows) {
+        for (auto& row : rows) {
+            if (std::find(ids.begin(), ids.end(), row["Id"].String()) == ids.end()) continue;
+            if (value.empty()) row.Remove(field);
+            else row.Set(field, Json::Of(value));
+        }
+    });
+    if (saved) RebuildSoon();
+}
+
+void DesktopWidgets::ChooseApp(const std::wstring& id) {
+    if (!picker) picker = std::make_unique<AppPicker>();
+    picker->chosen = [this, id](const std::wstring& appId) { SetRows({id}, "Open", L"app:" + appId); };
+    picker->Open();
+}
+
+// A group dropped over other widgets moves, one widget at a time, to free places; then all places are saved.
+void DesktopWidgets::DropGroup() {
+    std::vector<Widget*> group = Selection();
+    std::vector<Widget*> settled;
+    for (Widget* widget : group) {
+        Area at{widget->x, widget->y, widget->width, widget->height};
+        std::vector<Area> blocked;
+        for (const auto& other : widgets) {
+            bool waiting = other->selected && std::find(settled.begin(), settled.end(), other.get()) == settled.end();
+            if (other.get() != widget && !waiting && other->screen == widget->screen) blocked.push_back(Area{other->x, other->y, other->width, other->height});
+        }
+        if (std::any_of(blocked.begin(), blocked.end(), [&](const Area& other) { return at.Touches(other); })) {
+            Area free = FindFree(at, blocked, screens[size_t(widget->screen)].width, screens[size_t(widget->screen)].height);
+            Move(*widget, free.x, free.y);
+        }
+        settled.push_back(widget);
+    }
+    SavePlaces(group);
 }
 
 bool DesktopWidgets::OpenGallery(std::optional<POINT> anchor) {
@@ -269,8 +354,12 @@ void DesktopWidgets::ShowGallery(std::optional<POINT> anchor) {
     if (screens.empty()) return;
     if (!gallery) {
         std::vector<WidgetGallery::Choice> choices;
-        for (const auto& family : Families())
-            for (const auto& span : family.spans) choices.push_back({family.key, span, std::wstring(family.title) + L" " + SpanLabel(span)});
+        // By category, in the catalog's order within each.
+        for (int category = 0; category < int(widgets::Categories().size()); ++category)
+            for (const auto& kind : widgets::Kinds())
+                if (kind.category == category)
+                    for (const auto& span : kind.spans)
+                        choices.push_back({kind.key, span, std::wstring(kind.title) + L" " + SpanLabel(span), category});
         gallery = std::make_unique<WidgetGallery>(std::move(choices));
         gallery->add = [this](const std::wstring& family, const std::wstring& span, int screen, std::optional<POINT> at) -> std::wstring {
             if (!data::Writable()) return L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
@@ -284,12 +373,13 @@ void DesktopWidgets::ShowGallery(std::optional<POINT> anchor) {
                 y = (at->y - screens[size_t(screen)].work.top) / screens[size_t(screen)].scale;
             }
             Add(family, span, screen, x, y);
-            for (const auto& known : Families())
-                if (family == known.key) return std::wstring(known.title) + L" " + SpanLabel(span) + L" 위젯을 추가했습니다";
+            if (const auto* known = widgets::Find(family)) return std::wstring(known->title) + L" " + SpanLabel(span) + L" 위젯을 추가했습니다";
             return L"";
         };
     }
     gallery->scheme = TileScheme::Plain(style::Dark());  // TileScheme.Desktop
+    gallery->coloured = glass && style::Fluid();
+    gallery->squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false);
     gallery->Open(screens, anchor);
 }
 
@@ -425,8 +515,9 @@ bool DesktopWidgets::ArrangeNow() {
     return true;
 }
 
-// DesktopWidgetLayouts.Default: a block four cells wide against the right edge, row by row while it fits.
-bool DesktopWidgets::ResetDefault() {
+// The default arrangement: a block four cells wide against the right edge of the primary monitor, a big clock over
+// weather and calendar, what is playing, the PC at a glance, favourite apps and search; row by row while it fits.
+bool DesktopWidgets::WriteDefault() {
     if (screens.empty()) screens = ReadWidgetScreens();
     if (!data::Writable() || screens.empty() || screens[0].width < SpanSize(4) + kStep * 2) return false;
     float areaWidth = screens[0].width, areaHeight = screens[0].height;
@@ -434,19 +525,20 @@ bool DesktopWidgets::ResetDefault() {
     bool battery = GetSystemPowerStatus(&power) && !(power.BatteryFlag & 128) && power.BatteryFlag != 255;
     bool weather = Weather::Instance().Configured();
     const std::vector<std::vector<std::pair<std::wstring, std::wstring>>> layout = {
-        {{L"clock-digital", L"2x2"}, {L"calendar", L"2x2"}},
-        {{weather ? L"weather" : L"todo", L"2x2"}, {battery ? L"power-list" : L"care", L"2x2"}},
+        {{L"clock-digital", L"4x2"}},
+        {{weather ? L"weather" : L"date", L"2x2"}, {L"calendar", L"2x2"}},
         {{L"player", L"4x1"}},
-        {{L"search", L"4x1"}},
-        {{battery ? L"care" : L"clock-dual", L"4x1"}}};
+        {{L"system", L"2x2"}, {battery ? L"power-list" : L"storage", L"2x2"}},
+        {{L"apps", L"4x1"}},
+        {{L"search", L"4x1"}}};
     float left = areaWidth - kStep - SpanSize(4), top = kStep;
-    Edit([&](std::vector<Json>& rows) {
-        std::wstring monitor = screens[0].id;
+    std::wstring monitor = screens[0].id;
+    return Edit([&](std::vector<Json>& rows) {
         rows.clear();
         float y = top;
         for (const auto& line : layout) {
             float height = SpanSize(line.front().second[2] - L'0');
-            if (y + height > areaHeight - kStep) break;
+            if (y + height > areaHeight - 8) break;
             float x = left;
             for (const auto& [family, span] : line) {
                 float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
@@ -464,6 +556,11 @@ bool DesktopWidgets::ResetDefault() {
             y += height + WidgetTile::kGap;
         }
     });
+}
+
+bool DesktopWidgets::ResetDefault() {
+    if (!WriteDefault()) return false;
+    chosen.clear();
     RebuildSoon();
     return true;
 }

@@ -2,6 +2,7 @@
 #include <string>
 
 #include "desktop/DesktopWidgets.h"
+#include "gfx/FrameClock.h"
 #include "ui/TouchInput.h"
 
 namespace otb {
@@ -27,16 +28,27 @@ struct DesktopWidgets::Widget {
     Com<ID2D1Bitmap> source;  // the wallpaper behind the widget (half detail), read once
     int sourceLeft = 0, sourceTop = 0;
     float tileX = 0, tileY = 0;
+    // The row's "Color" and "Open" (WidgetCatalog).
+    std::wstring color, open;
+    // The card as last drawn; Present composes it with the motion and the selection mark.
+    Com<ID2D1BitmapRenderTarget> face;
+    bool coloured = false;
+    bool selected = false;
+    // Motion (Fluid): waiting to arrive, arriving 0..1, the press spring, the light sweeping over new content.
+    float delay = 0, appear = 1, press = 1, speed = 0, sweep = 1, turn = .08f;
+    bool pressed = false;
+    ULONGLONG opened = 0;
+    POINT groupStart{};
     // A press that may become a drag.
     POINT grabbed{};
     POINT startPixel{};
     bool held = false, dragging = false;
     // Drops the drawing (the end, or a move to a monitor of another scale).
     void ReleaseDrawing() {
+        face.Reset();
         target.Reset();
         source.Reset();
-        tile.cover.Reset();
-        tile.coverVersion = ~0u;
+        tile.DropDrawing();
         if (memory) {
             SelectObject(memory, old);
             DeleteDC(memory);
@@ -47,6 +59,7 @@ struct DesktopWidgets::Widget {
         bits = nullptr;
     }
     ~Widget() {
+        FrameClock::Instance().Stop(this);
         touch.Detach();
         if (window) DestroyWindow(window);
         ReleaseDrawing();

@@ -158,3 +158,7 @@ Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/wi
 
 - [x] 2026-12-01: tight-cornered icons take the squircle outline; settings window follows the monitor's scale; Fluid animation speed option (`FluidSpeedPercent`, native only).
   - [ ] Real monitor swap not reproduced by the agent; owner (2026-12-01): the settings window opens normally.
+
+## Native widget additions (2026-12-01, beyond the C# app)
+
+Multi-selection and group move; per-widget colours with Fluid arrival and press motion; click-to-open with a chosen app or file; date, year progress, system load, network, drives, favourite apps and photo widgets; new default layout; gallery by category. Own-window and data-copy checks only; real presses unverified.

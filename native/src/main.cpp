@@ -722,6 +722,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return 0;
     }
+    // --widgets-test: the desktop widgets on a copy of the data (WidgetChecks.cpp); pictures into the report folder.
+    if (arguments.find(L"--widgets-test") != std::wstring::npos) {
+        wchar_t folder[MAX_PATH] = L"";
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", folder, MAX_PATH)) return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        std::string report;
+        {
+            DesktopWidgets checked;
+            report = checked.Check(folder, [](const std::wstring& path) { SaveProbeScreen(path); });
+        }
+        Log("widgets-test", "result " + report);
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return !report.empty() && report.find('0') == std::string::npos ? 0 : 1;
+    }
     // --apps-test: reads the installed apps and applies them to a copy of the data (ONETASKBAR_DATA_FOLDER), with both
     // folder options on and then off again; the counts go to the log.
     if (arguments.find(L"--apps-test") != std::wstring::npos) {

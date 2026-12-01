@@ -612,3 +612,7 @@ Dock status regression (2026-12-01): clicks on the status pill were dropped sinc
 A1A3 (2026-12-01): stable exe D0785DDB421CAC37ACF94596671DB17DECEEF075E1FEC7B52DA289FA94B78EC8, beta 24C120B188BCC28464709007190E7F8BE63E6456B2CFA82924E22CE336B754B2 (native source fdff5c6/a43e422). Checks and idle samples in `.qa-data/a1a3`. Failed and kept: first package runs from PowerShell 7 (`Setup verification failed`, fixed in a43e422); idle outliers 0.149 % and 0.305 % (stable, used) that did not repeat.
 
 2026-12-01 icons / monitor scale / Fluid speed: icons, options, preferences, loc, settings rows (401/0) and dock-edges passed (`.qa-data/three-1201`); installed 0D4AF18B9188E252F59BB47B0C2B1D481CF73A349E897BA08C137DE95EE48500. Monitor change was exercised only by messages to the app's own window; full panel session and runtime measurement not run.
+
+## Native widget update (2026-12-01)
+
+`--widgets-test` on a data copy: 10/10 (source: 64c6c97 plus this change; applied exe D2284C22...148C2). Spot sample after applying, installed app and guard, 30 s: 0.31 CPU s (1.0 % of one core), private 166 MB; media and panel state not recorded, so not a release or before/after measurement. Not reached: real pointer input on the desktop, app launches, second monitor, full panel session.

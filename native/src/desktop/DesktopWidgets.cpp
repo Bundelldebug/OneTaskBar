@@ -1,5 +1,6 @@
 #include "ui/MediaCard.h"
 #include "desktop/DesktopWidgets.h"
+#include "desktop/WidgetCatalog.h"
 #include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
 
@@ -26,8 +27,6 @@ bool ClassicRunning() {
     return data::CSharpRunning();
 }
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
-
 // DesktopWidgetNative.FindDesktop: the icon view of the desktop (inside Progman or a WorkerW).
 HWND DesktopView() {
     HWND view = nullptr;
@@ -45,21 +44,13 @@ HWND DesktopView() {
     return view;
 }
 
-Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, std::initializer_list<D2D1_GRADIENT_STOP> stops, D2D1_POINT_2F from, D2D1_POINT_2F to) {
-    std::vector<D2D1_GRADIENT_STOP> list(stops);
-    Com<ID2D1GradientStopCollection> collection;
-    Com<ID2D1LinearGradientBrush> brush;
-    context->CreateGradientStopCollection(list.data(), UINT32(list.size()), collection.Put());
-    if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), collection.Get(), brush.Put());
-    return brush;
-}
-
 }  // namespace
 
 DesktopWidgets::DesktopWidgets() {}
 
 DesktopWidgets::~DesktopWidgets() {
     Forget();
+    StopWatching();
     session.reset();
     widgets.clear();
 }
@@ -114,7 +105,10 @@ void DesktopWidgets::Start(bool probing) {
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.lpszClassName = kClass;
     RegisterClassExW(&type);
+    // A first run shows the default arrangement.
+    if (GetFileAttributesW((LegacyDataFolder() + L"\\desktop-widgets.json").c_str()) == INVALID_FILE_ATTRIBUTES && data::Writable()) WriteDefault();
     Json slots = Json::ReadFile(LegacyDataFolder() + L"\\desktop-widgets.json");
+    int arriving = 0;
     for (const auto& slot : slots.Items()) {
         std::wstring key = slot["Key"].String();
         size_t colon = key.find(L':');
@@ -125,6 +119,10 @@ void DesktopWidgets::Start(bool probing) {
         widget->tile.family = key.substr(0, colon);
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';
+        widget->tile.squircle = settings["SquircleIcons"].Bool(false);
+        widget->color = slot["Color"].String();
+        widget->open = slot["Open"].String();
+        widget->selected = chosen.count(widget->id) != 0;
         // A widget whose monitor is not connected is not shown (it keeps its saved place), as C#. With a single
         // display it is shown there instead, so a changed display does not empty the desktop; its saved monitor stays
         // until it is dragged.
@@ -162,9 +160,17 @@ void DesktopWidgets::Start(bool probing) {
         }
         if (widget->tile.family == L"player") widget->tile.media = &media;
         widget->tile.action = [this](int id) { Act(id); };
+        // A widget not shown before arrives, one after another.
+        bool arrives = seen.insert(widget->id).second && style::Fluid() && style::Animations() && !style::Light() && !beside;
+        if (arrives) {
+            widget->appear = 0;
+            widget->delay = .07f * float(arriving++);
+        }
         Paint(*widget);
+        if (arrives) Animate(*widget);
         widgets.push_back(std::move(widget));
     }
+    if (!widgets.empty() && !beside) WatchDesktop();
     Log("widgets", "shown " + std::to_string(widgets.size()));
 }
 
@@ -177,160 +183,38 @@ void DesktopWidgets::Place(Widget& widget) const {
     widget.ph = int(std::lround(widget.height * screen.scale));
 }
 
-void DesktopWidgets::Paint(Widget& widget) {
-    const WidgetScreen& screen = screens[size_t(widget.screen)];
-    float scale = screen.scale;
-    const Wallpaper& wallpaper = screen.wallpaper;
-    const TileScheme& scheme = screen.scheme;
-    if (!widget.memory) {
-        HDC desktop = GetDC(nullptr);
-        widget.memory = CreateCompatibleDC(desktop);
-        ReleaseDC(nullptr, desktop);
-        BITMAPINFO header{};
-        header.bmiHeader.biSize = sizeof(header.bmiHeader);
-        header.bmiHeader.biWidth = widget.pw;
-        header.bmiHeader.biHeight = -widget.ph;
-        header.bmiHeader.biPlanes = 1;
-        header.bmiHeader.biBitCount = 32;
-        widget.bitmap = CreateDIBSection(widget.memory, &header, DIB_RGB_COLORS, &widget.bits, nullptr, 0);
-        widget.old = SelectObject(widget.memory, widget.bitmap);
-        D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * scale, 96 * scale);
-        Graphics::Instance().D2DFactory()->CreateDCRenderTarget(&properties, widget.target.Put());
-        if (!widget.target) return;
-    }
-    RECT bounds{0, 0, widget.pw, widget.ph};
-    widget.target->BindDC(widget.memory, &bounds);
-    Com<ID2D1DeviceContext> context;
-    widget.target->QueryInterface(__uuidof(ID2D1DeviceContext), context.PutVoid());
-    if (!context) return;
-    float w = widget.width, h = widget.height;
-    WidgetTile& tile = widget.tile;
-    // DesktopWidgetView.Shape: a pill for one-row wide tiles, else radius 28.
-    float radius = tile.Pill() ? std::min(w, h) / 2 : 28.f;
-    D2D1_RECT_F card = D2D1::RectF(0, 0, w, h);
-    SYSTEMTIME now;
-    GetLocalTime(&now);
-    context->BeginDraw();
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
-    Com<ID2D1RoundedRectangleGeometry> shape;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), shape.Put());
-    context->PushLayer(D2D1::LayerParameters1(card, shape.Get()), nullptr);
-
-    // The backdrop: the wallpaper behind the widget at half detail (C# WidgetMaterial.Detail), blurred with radius
-    // 26 x scale (in monitor pixels; 13 x scale on the half-size picture), laid back under the card.
-    if (wallpaper.valid && blurRadius > 0) {
-        float blur = blurRadius * scale * .5f;
-        if (!widget.source) {
-            UINT cw = 0, ch = 0;
-            wallpaper.picture->GetSize(&cw, &ch);
-            int margin = int(std::ceil(blur * 2));
-            int ox = widget.px - screen.bounds.left, oy = widget.py - screen.bounds.top;
-            int left = std::max(0, ox / 2 - margin), top = std::max(0, oy / 2 - margin);
-            int right = std::min<int>(int(cw), (ox + widget.pw) / 2 + margin + 1), bottom = std::min<int>(int(ch), (oy + widget.ph) / 2 + margin + 1);
-            Com<IWICBitmapClipper> clipper;
-            WICRect area{left, top, std::max(1, right - left), std::max(1, bottom - top)};
-            if (SUCCEEDED(Graphics::Instance().Wic()->CreateBitmapClipper(clipper.Put())) && SUCCEEDED(clipper->Initialize(wallpaper.picture.Get(), &area))) {
-                D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
-                context->CreateBitmapFromWicBitmap(clipper.Get(), &properties, widget.source.Put());
-                widget.sourceLeft = left;
-                widget.sourceTop = top;
-            }
-        }
-        static const CLSID kGaussianBlur = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
-        Com<ID2D1Effect> effect;
-        if (widget.source && SUCCEEDED(context->CreateEffect(kGaussianBlur, effect.Put()))) {
-            float deviation = blur / 3;
-            UINT32 hard = 1;  // D2D1_BORDER_MODE_HARD: no dark fringe at the picture's edge
-            effect->SetValue(0, D2D1_PROPERTY_TYPE_FLOAT, reinterpret_cast<const BYTE*>(&deviation), sizeof(deviation));
-            effect->SetValue(2, D2D1_PROPERTY_TYPE_ENUM, reinterpret_cast<const BYTE*>(&hard), sizeof(hard));
-            effect->SetInput(0, widget.source.Get());
-            // In pixels (96 DPI for this step, as the picture): one picture pixel is two monitor pixels.
-            float ox = float(widget.sourceLeft * 2 - (widget.px - screen.bounds.left)), oy = float(widget.sourceTop * 2 - (widget.py - screen.bounds.top));
-            float dpiX = 96, dpiY = 96;
-            context->GetDpi(&dpiX, &dpiY);
-            context->SetDpi(96, 96);
-            D2D1_MATRIX_3X2_F before;
-            context->GetTransform(&before);
-            context->SetTransform(D2D1::Matrix3x2F::Scale(2, 2) * D2D1::Matrix3x2F::Translation(ox, oy));
-            context->DrawImage(effect.Get(), D2D1_INTERPOLATION_MODE_LINEAR);
-            context->SetTransform(before);
-            context->SetDpi(dpiX, dpiY);
-        }
-    }
-
-    // The card: the navy film for the weather, else the wallpaper's tint as a frosted film (WidgetMaterial.Film: lighter
-    // and a little more opaque toward the top left).
-    bool navy = glass && !style::Fluid() && tile.family == L"weather";
-    if (!glass) {
-        // WidgetMaterial.Surface: the scheme's colour at the chosen opacity, without optics or rim.
-        Com<ID2D1SolidColorBrush> plain;
-        context->CreateSolidColorBrush(D2D1::ColorF(scheme.surface.r, scheme.surface.g, scheme.surface.b, opacity), plain.Put());
-        if (plain) context->FillRectangle(card, plain.Get());
-    } else if (navy) {
-        auto film = Gradient(context.Get(), {{0.f, Argb(255, 0x1B, 0x2D, 0x66)}, {1.f, Argb(255, 0x1B, 0x45, 0x8E)}}, D2D1::Point2F(w * .1f, 0), D2D1::Point2F(w * .9f, h));
-        if (film) context->FillRectangle(card, film.Get());
-    } else {
-        D2D1_COLOR_F c = scheme.surface;
-        auto lift = [](float v) { return v + (1 - v) * .38f; };
-        auto film = Gradient(context.Get(), {{0.f, D2D1::ColorF(lift(c.r), lift(c.g), lift(c.b), std::min(1.f, c.a + 22 / 255.f))}, {.55f, c}, {1.f, c}},
-                             D2D1::Point2F(w * .15f, 0), D2D1::Point2F(w * .7f, h));
-        if (film) context->FillRectangle(card, film.Get());
-    }
-    // GlassOptics.Draw(strong, dark): a shade at the foot, the light-facing rim (.85), the sheen over the upper part; the
-    // soft reflection at (.3, .12).
-    D2D1_RECT_F box = D2D1::RectF(.65f, .65f, w - .65f, h - .65f);
-    if (glass) {
-    auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(27, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
-    if (depth) context->FillRectangle(box, depth.Get());
-    float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
-    auto sheen = Gradient(context.Get(), {{0.f, Argb(26, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
-    if (sheen) context->FillRectangle(D2D1::RectF(box.left, box.top, box.right, box.top + sheenHeight), sheen.Get());
-    float bw = box.right - box.left, bh = box.bottom - box.top;
-    auto rim = Gradient(context.Get(), {{0.f, Argb(155, 255, 255, 255)}, {.18f, Argb(72, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(33, 84, 108, 142)}},
-                        D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom));
-    if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), rim.Get(), .85f);
-    Com<ID2D1GradientStopCollection> glintStops;
-    D2D1_GRADIENT_STOP glint[] = {{0.f, Argb(10, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}};
-    context->CreateGradientStopCollection(glint, 2, glintStops.Put());
-    Com<ID2D1RadialGradientBrush> reflection;
-    D2D1_RECT_F inner = D2D1::RectF(1.5f, 1.5f, w - 1.5f, h - 1.5f);
-    float iw = inner.right - inner.left, ih = inner.bottom - inner.top;
-    if (glintStops)
-        context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(inner.left + iw * .3f, inner.top + ih * .12f), D2D1::Point2F(0, 0), iw * .75f, ih * .8f),
-                                           glintStops.Get(), reflection.Put());
-    if (reflection) context->FillRoundedRectangle(D2D1::RoundedRect(inner, std::max(0.f, radius - 1.5f), std::max(0.f, radius - 1.5f)), reflection.Get());
-    // The 1 px light rim (#46FFFFFF).
-    Com<ID2D1SolidColorBrush> edge;
-    context->CreateSolidColorBrush(Argb(0x46, 255, 255, 255), edge.Put());
-    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
-    }
-
-    // The tile, scaled uniformly into the card inside its 1 px border (a Viewbox).
-    float inside = std::min((w - 2) / tile.Width(), (h - 2) / tile.Height());
-    widget.tileScale = inside;
-    float tx = (w - tile.Width() * inside) / 2, ty = (h - tile.Height() * inside) / 2;
-    D2D1_MATRIX_3X2_F before;
-    context->GetTransform(&before);
-    context->SetTransform(D2D1::Matrix3x2F::Scale(inside, inside) * D2D1::Matrix3x2F::Translation(tx, ty) * before);
-    widget.tileX = tx;
-    widget.tileY = ty;
-    TileScheme tileScheme = navy ? TileScheme::Navy() : scheme;
-    tile.Draw(context.Get(), tileScheme, now);
-    context->SetTransform(before);
-    context->PopLayer();
-    if (FAILED(context->EndDraw())) {
-        widget.target.Reset();
-        widget.tile.cover.Reset();
-        widget.tile.coverVersion = ~0u;
-        widget.source.Reset();
+// A click: Ctrl adds to the selection; a click while widgets are selected only lets them go; a tile's own key does its
+// job; anywhere else opens the widget's app.
+void DesktopWidgets::Click(Widget& widget, POINT at) {
+    if (GetAsyncKeyState(VK_CONTROL) < 0) {
+        Select(widget, !widget.selected);
         return;
     }
-    POINT origin{0, 0};
-    SIZE size{widget.pw, widget.ph};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(widget.window, nullptr, nullptr, &size, widget.memory, &origin, 0, &blend, ULW_ALPHA);
-    SetTimer(widget.window, kTimer, tile.NextChange(now), nullptr);
+    if (!Selection().empty()) {
+        ClearSelection();
+        return;
+    }
+    // The tile's design units are inside the scaled card.
+    float s = screens[size_t(widget.screen)].scale;
+    float x = (at.x / s - widget.tileX) / widget.tileScale, y = (at.y / s - widget.tileY) / widget.tileScale;
+    for (const auto& spot : widget.tile.spots)
+        if (x >= spot.rect.left && x < spot.rect.right && y >= spot.rect.top && y < spot.rect.bottom) {
+            if (widget.tile.Press(spot.id)) {
+                if (style::Fluid() && style::Animations() && !style::Light()) widget.sweep = 0;
+                Paint(widget);
+                Animate(widget);
+            }
+            return;
+        }
+    // Favourite apps open from their icons, search from its tile; the space around them does nothing.
+    if (widget.tile.family == L"apps" || widget.tile.family == L"search") return;
+    // A double click opens once.
+    ULONGLONG now = GetTickCount64();
+    if (now - widget.opened < 800) return;
+    widget.opened = now;
+    // The player opens what is playing, unless another app was chosen for it.
+    if (widget.tile.family == L"player" && widget.open.empty() && media.active && !media.appId.empty()) MediaCard::OpenApp(media.appId);
+    else widgets::Launch(widgets::Target(widget.tile.family, widget.open));
 }
 
 void DesktopWidgets::Act(int id) {
@@ -375,6 +259,9 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         widget->held = true;
         widget->dragging = false;
         SetCapture(window);
+        // The others keep their places relative to the one grabbed.
+        for (Widget* each : widget->owner->Selection()) each->groupStart = POINT{each->px, each->py};
+        widget->owner->Press(*widget, true);
         return 0;
     }
     case WM_MOUSEMOVE: {
@@ -382,39 +269,52 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         POINT now;
         input::PointerPosition(&now);
         int dx = now.x - widget->grabbed.x, dy = now.y - widget->grabbed.y;
-        if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) widget->dragging = data::Writable();
-        if (!widget->dragging) return 0;
         DesktopWidgets* owner = widget->owner;
-        owner->DragTo(*widget, POINT{widget->startPixel.x + dx, widget->startPixel.y + dy}, now);
+        if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) {
+            widget->dragging = data::Writable();
+            if (widget->dragging) {
+                owner->Press(*widget, false);
+                if (!widget->selected) owner->ClearSelection();
+            }
+        }
+        if (!widget->dragging) return 0;
+        POINT corner{widget->startPixel.x + dx, widget->startPixel.y + dy};
+        if (widget->selected && owner->Selection().size() > 1) owner->DragGroup(*widget, corner, now);
+        else owner->DragTo(*widget, corner, now);
         return 0;
     }
-    case WM_CAPTURECHANGED:
-        if (widget->held && widget->dragging) widget->owner->Drop(*widget);
+    case WM_CAPTURECHANGED: {
+        bool dropped = widget->held && widget->dragging, held = widget->held;
         widget->held = widget->dragging = false;
+        if (held) widget->owner->Press(*widget, false);
+        if (dropped) {
+            if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->DropGroup();
+            else widget->owner->Drop(*widget);
+        }
         return 0;
+    }
     case WM_MOUSEWHEEL:
         if (widget->tile.Scroll(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA)) widget->owner->Paint(*widget);
         return 0;
     case WM_RBUTTONUP:
-        widget->owner->Menu(*widget);
+        if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->GroupMenu();
+        else {
+            widget->owner->ClearSelection();
+            widget->owner->Menu(*widget);
+        }
         return 0;
     case WM_LBUTTONUP: {
         bool dragged = widget->dragging, held = widget->held;
+        DesktopWidgets* owner = widget->owner;
         widget->held = widget->dragging = false;
         if (GetCapture() == window) ReleaseCapture();
+        if (held) owner->Press(*widget, false);
         if (dragged) {
-            widget->owner->Drop(*widget);
+            if (widget->selected && owner->Selection().size() > 1) owner->DropGroup();
+            else owner->Drop(*widget);
             return 0;
         }
-        if (!held) return 0;
-        // The tile's own keys (the calendar's month steps); its design units are inside the scaled card.
-        float s = widget->owner->screens[size_t(widget->screen)].scale, tx = widget->tileX, ty = widget->tileY;
-        float x = (GET_X_LPARAM(l) / s - tx) / widget->tileScale, y = (GET_Y_LPARAM(l) / s - ty) / widget->tileScale;
-        for (const auto& spot : widget->tile.spots)
-            if (x >= spot.rect.left && x < spot.rect.right && y >= spot.rect.top && y < spot.rect.bottom) {
-                if (widget->tile.Press(spot.id)) widget->owner->Paint(*widget);
-                break;
-            }
+        if (held) owner->Click(*widget, POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)});
         return 0;
     }
     case WM_DESTROY:

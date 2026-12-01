@@ -1,4 +1,5 @@
 #include "desktop/WidgetGallery.h"
+#include "desktop/WidgetCatalog.h"
 
 #include <windowsx.h>
 
@@ -30,12 +31,8 @@ D2D1_RECT_F SearchBox(bool monitors) {
     float top = monitors ? 124.f : 74.f;
     return D2D1::RectF(kMargin, top, kWidth - kMargin, top + 40);
 }
-D2D1_RECT_F List(bool monitors) { return D2D1::RectF(kMargin, SearchBox(monitors).bottom + 12, kWidth - kMargin, kHeight - 62); }
-
-D2D1_RECT_F Key(const D2D1_RECT_F& list, size_t index, float scroll) {
-    float x = list.left + float(index % 3) * kColumn, y = list.top + float(index / 3) * (kKey + kGap) - scroll;
-    return D2D1::RectF(x + 3, y + 3, x + kColumn - 3, y + 3 + kKey);
-}
+float ChipTop(bool monitors) { return SearchBox(monitors).bottom + 10; }
+D2D1_RECT_F List(bool monitors) { return D2D1::RectF(kMargin, ChipTop(monitors) + 40, kWidth - kMargin, kHeight - 62); }
 
 void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
     Com<ID2D1SolidColorBrush> brush;
@@ -63,6 +60,8 @@ void WidgetGallery::Open(std::vector<WidgetScreen> monitors, std::optional<POINT
         search.Clear();
         scroll = 0;
         hovered = -1;
+        category = -1;
+        tiles.clear();
         MONITORINFO info{sizeof(info)};
         HMONITOR monitor = MonitorFromPoint(anchor.value_or(POINT{0, 0}), MONITOR_DEFAULTTOPRIMARY);
         GetMonitorInfoW(monitor, &info);
@@ -90,27 +89,84 @@ std::vector<int> WidgetGallery::Shown() const {
     while (!query.empty() && query.back() == L' ') query.pop_back();
     while (!query.empty() && query.front() == L' ') query.erase(query.begin());
     for (size_t i = 0; i < choices.size(); ++i)
-        if (query.empty() || Lowered(choices[i].title).find(query) != std::wstring::npos) result.push_back(int(i));
+        if ((category < 0 || choices[i].category == category) && (query.empty() || Lowered(choices[i].title).find(query) != std::wstring::npos))
+            result.push_back(int(i));
     return result;
 }
 
-void WidgetGallery::Tile(ID2D1DeviceContext* context, const Choice& choice, const D2D1_RECT_F& key) {
-    WidgetTile tile;
+std::vector<std::pair<D2D1_RECT_F, int>> WidgetGallery::Chips() const {
+    std::vector<std::pair<D2D1_RECT_F, int>> chips;
+    const auto& names = widgets::Categories();
+    float top = ChipTop(screens.size() > 1), total = 0;
+    std::vector<float> widths;
+    for (int i = -1; i < int(names.size()); ++i) {
+        widths.push_back(draw::TextWidth(i < 0 ? L"전체" : names[size_t(i)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1);
+        total += widths.back();
+    }
+    // The same padding in every chip, filling the row.
+    float pad = std::max(6.f, (kWidth - kMargin * 2 - total - 6 * float(widths.size() - 1)) / float(widths.size())), x = kMargin;
+    for (size_t i = 0; i < widths.size(); ++i) {
+        chips.push_back({D2D1::RectF(x, top, x + widths[i] + pad, top + 30), int(i) - 1});
+        x += widths[i] + pad + 6;
+    }
+    return chips;
+}
+
+std::vector<WidgetGallery::Item> WidgetGallery::Layout(const D2D1_RECT_F& list) const {
+    std::vector<Item> items;
+    float y = list.top;
+    int column = 0, last = -1;
+    bool headings = category < 0 && search.Shown().empty();
+    for (int index : Shown()) {
+        const Choice& choice = choices[size_t(index)];
+        if (headings && choice.category != last) {
+            if (column) y += kKey + kGap;
+            column = 0;
+            items.push_back({D2D1::RectF(list.left, y, list.right, y + 30), -1, choice.category});
+            y += 30;
+            last = choice.category;
+        }
+        float x = list.left + float(column) * kColumn;
+        items.push_back({D2D1::RectF(x + 3, y + 3, x + kColumn - 3, y + 3 + kKey), index, choice.category});
+        if (++column == 3) {
+            column = 0;
+            y += kKey + kGap;
+        }
+    }
+    return items;
+}
+
+void WidgetGallery::Tile(ID2D1DeviceContext* context, int index, const D2D1_RECT_F& key) {
+    const Choice& choice = choices[size_t(index)];
+    if (tiles.size() != choices.size()) tiles.resize(choices.size());
+    WidgetTile& tile = tiles[size_t(index)];
     tile.family = choice.family;
     tile.columns = choice.span[0] - L'0';
     tile.rows = choice.span[2] - L'0';
+    tile.preview = true;
+    tile.squircle = squircle;
     // Viewbox: 66 high, at most 136 wide, 10 under the key's top.
     float fit = std::min(66.f / tile.Height(), std::min(136.f, key.right - key.left - 12) / tile.Width());
     float w = tile.Width() * fit, h = tile.Height() * fit;
     float x = (key.left + key.right - w) / 2, y = key.top + 12 + (66 - h) / 2;
     float radius = (tile.Pill() ? std::min(tile.Width(), tile.Height()) / 2 : 28.f) * fit;
-    Round(context, D2D1::RectF(x, y, x + w, y + h), radius, scheme.surface);
+    D2D1_RECT_F card = D2D1::RectF(x, y, x + w, y + h);
+    const widgets::Kind* kind = coloured ? widgets::Find(choice.family) : nullptr;
+    Com<ID2D1LinearGradientBrush> own;
+    if (kind) {
+        D2D1_GRADIENT_STOP stops[] = {{0.f, widgets::Rgb(kind->top)}, {1.f, widgets::Rgb(kind->bottom)}};
+        Com<ID2D1GradientStopCollection> collection;
+        if (SUCCEEDED(context->CreateGradientStopCollection(stops, 2, collection.Put())))
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + w, y + h)), collection.Get(), own.Put());
+    }
+    if (own) context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), own.Get());
+    else Round(context, card, radius, scheme.surface);
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);
     context->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit) * D2D1::Matrix3x2F::Translation(x, y) * before);
     SYSTEMTIME now;
     GetLocalTime(&now);
-    tile.Draw(context, scheme, now);
+    tile.Draw(context, own ? TileScheme::Coloured() : scheme, now);
     context->SetTransform(before);
     draw::Label(context, choice.title, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(key.left + 4, key.top + 85, key.right - 4, key.bottom - 4),
                 material::Text(), true);
@@ -135,21 +191,32 @@ void WidgetGallery::Render() {
         D2D1_RECT_F box = SearchBox(monitors);
         Round(context, box, 20, material::Wash(.12f));
         search.Draw(context, D2D1::RectF(box.left + 16, box.top + 10, box.right - 14, box.bottom - 10), 14, material::Text(), L"위젯 검색", material::Muted());
+        for (const auto& [chip, which] : Chips()) {
+            bool on = which == category;
+            Round(context, chip, 15, on ? material::OnFace() : material::Wash(.10f));
+            draw::Label(context, which < 0 ? L"전체" : widgets::Categories()[size_t(which)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, chip,
+                        on ? material::OnInk() : material::Text(), false);
+        }
         D2D1_RECT_F list = List(monitors);
-        std::vector<int> shown = Shown();
-        float extent = float((shown.size() + 2) / 3) * (kKey + kGap);
+        std::vector<Item> items = Layout(list);
+        float extent = items.empty() ? 0 : items.back().box.bottom - list.top + kGap;
         scroll = std::clamp(scroll, 0.f, std::max(0.f, extent - (list.bottom - list.top)));
         context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        for (size_t i = 0; i < shown.size(); ++i) {
-            D2D1_RECT_F key = Key(list, i, scroll);
+        for (const Item& item : items) {
+            D2D1_RECT_F key = D2D1::RectF(item.box.left, item.box.top - scroll, item.box.right, item.box.bottom - scroll);
             if (key.bottom < list.top || key.top > list.bottom) continue;
-            Round(context, key, 22, material::Wash(shown[i] == hovered ? .16f : .07f));
-            Tile(context, choices[size_t(shown[i])], key);
+            if (item.choice < 0) {
+                draw::Label(context, widgets::Categories()[size_t(item.category)], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                            D2D1::RectF(key.left + 8, key.top, key.right, key.bottom), material::Muted(), false);
+                continue;
+            }
+            Round(context, key, 22, material::Wash(item.choice == hovered ? .16f : .07f));
+            Tile(context, item.choice, key);
         }
         context->PopAxisAlignedClip();
         draw::Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kMargin, kHeight - 54, kWidth - kMargin, kHeight - 36),
                     material::Text(), false);
-        draw::Label(context, L"바탕화면에서 위젯을 끌면 옮기고, 우클릭하면 크기를 바꾸거나 제거합니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+        draw::Label(context, L"위젯을 끌면 옮기고, 빈 곳에서 끌면 여러 개를 고릅니다. 우클릭하면 크기·색을 바꿉니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                     D2D1::RectF(kMargin, kHeight - 34, kWidth - kMargin, kHeight - 14), material::Muted(), false);
     });
 }
@@ -165,9 +232,8 @@ bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     // The widget key under (x, y), as an index into `choices`.
     auto at = [&](float px, float py) {
         if (!Inside(list, px, py)) return -1;
-        std::vector<int> shown = Shown();
-        for (size_t i = 0; i < shown.size(); ++i)
-            if (Inside(Key(list, i, scroll), px, py)) return shown[i];
+        for (const Item& item : Layout(list))
+            if (item.choice >= 0 && Inside(item.box, px, py + scroll)) return item.choice;
         return -1;
     };
     switch (message) {
@@ -181,6 +247,13 @@ bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Hide();
             return true;
         }
+        for (const auto& [chip, which] : Chips())
+            if (Inside(chip, x, y)) {
+                category = which;
+                scroll = 0;
+                Render();
+                return true;
+            }
         // Opened from the desktop, the monitor is the one under the menu (C#).
         if (monitors && !anchor && Inside(kScreenKey, x, y)) {
             screen = (screen + 1) % int(screens.size());
