@@ -56,6 +56,7 @@ public:
     void FlightBump(double progress, POINT source);
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open, bool cover = true);
+    static bool CheckOrder();
     // Its settings changed.
     void Reload() { Refresh(); }
     // Folds the open player (another surface takes the screen).
@@ -83,6 +84,10 @@ private:
     void Place();
     void Paint();
     void UpdateActivity();
+    void WatchOrder(bool watch);
+    void KeepAbove();
+    static void CALLBACK ForegroundEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
+    static constexpr UINT kOrderMessage = WM_APP + 156;
     MONITORINFO Screen() const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
@@ -123,6 +128,8 @@ private:
     std::vector<Spot> spots;
     bool seeking = false;
     HHOOK outside = nullptr;
+    HWINEVENTHOOK orderHook = nullptr;
+    bool orderPosted = false;
 };
 
 }  // namespace otb

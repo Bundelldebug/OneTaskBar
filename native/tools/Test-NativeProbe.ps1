@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('activation','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('activation','nowbar-order','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
@@ -23,6 +23,11 @@ $settings.UIVersion = $UIVersion
 # Fixtures must not request the PC's location or modify startup/admin/desktop-menu state.
 $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
+if ($Mode -eq 'nowbar-order') {
+    $settings.ShowNowBar = $true
+    $settings.DexDesktop = $false
+    $settings.DockEdge = 3
+}
 $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
 $oldData = $env:ONETASKBAR_DATA_FOLDER
 $oldReport = $env:ONETASKBAR_REPORT_FOLDER

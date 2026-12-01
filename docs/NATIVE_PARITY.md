@@ -48,6 +48,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [~] Galaxy Buds connection popup (`system/BudsWatcher`, `launcher/BudsPopup`): connect events, Samsung notice, island, model and full-aspect notice picture. Owner confirmed actual popup/widget images on2026-12-01 (#33); action buttons remain outside that image fix.
 - [~] Calendar. Missing: wheel pickers
 - [x] Now Bar side capsule (`NowBarSideCapsule`, off by default), inward-opening player, fullscreen media and its widgets. Checked on own-window probes; real presses not tried.
+  - 2026-12-01 A1A5: opening reasserts topmost order even with an unchanged host rectangle. Expanded-only foreground events repair order without activation; fold/conceal/destruction remove the subscription. Both channels pass 13 owned overlap/demotion/lifetime checks; a real intermittent reproduction is not claimed.
 - [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 

@@ -113,6 +113,12 @@ and folders, Start uses 40. Clear the cache before refreshing all docks after a 
 `Test-NativeProbe.ps1 -Mode icons` exercises identity rules, off/on, transient source availability and actual folder
 pixels at multiple sizes; it copies an inert executable for its shell icon and never runs that copy.
 
+Native expanded Now Bar behind a window: `launcher/NowBarOrder.cpp` reasserts order on expansion and coalesced
+foreground events, only while expanded; it skips own-process foreground panels, other monitors and fullscreen.
+`NowBar::Message` prevents accidental demotion during expansion. Fold/conceal/destruction unhook; a queued message
+checks current visibility/state. `-Mode nowbar-order` tests same-size host expansion over an opaque owned cover,
+real demotion, focus/rectangle preservation and stale-message cleanup. No polling or per-frame order repair.
+
 Native Alt+Tab / active window behind another: `shell/WindowActivation.*` owns root/modal normalization,
 host-frame response probes, content focus, independent input queue links and the guarded one-shot retry.
 `AppWindows::ActivateWindow` retains Task Manager/admin/flight routing; `WindowSwitcher::Finish` cancels only the

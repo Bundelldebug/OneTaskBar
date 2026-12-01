@@ -58,6 +58,7 @@ MONITORINFO NowBar::Screen() const {
 }
 
 NowBar::~NowBar() {
+    WatchOrder(false);
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&sweep);
     FrameClock::Instance().Stop(&activity);
@@ -301,6 +302,8 @@ void NowBar::SetExpanded(bool value) {
     if (value && expanding) expanding();
     if (value && unfolding) unfolding();
     expanded = value;
+    WatchOrder(value);
+    if (value) KeepAbove();
     fadeAt = GetTickCount64() / 1000.0;
     spots.clear();
     if (value) {
@@ -489,6 +492,18 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return 0;
     };
     switch (message) {
+    case WM_WINDOWPOSCHANGING: {
+        auto* position = reinterpret_cast<WINDOWPOS*>(l);
+        if (shown && expanded && !concealed && position && !(position->flags & (SWP_NOZORDER | SWP_HIDEWINDOW))) {
+            position->hwndInsertAfter = HWND_TOPMOST;
+            position->flags |= SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        }
+        return false;
+    }
+    case kOrderMessage:
+        orderPosted = false;
+        KeepAbove();
+        return true;
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;
         return true;
