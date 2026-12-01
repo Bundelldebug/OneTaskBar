@@ -37,6 +37,7 @@ struct DesktopWidgets::Widget {
     // Motion (Fluid): waiting to arrive, arriving 0..1, the press spring, the light sweeping over new content.
     float delay = 0, appear = 1, press = 1, speed = 0, sweep = 1, turn = .08f;
     bool pressed = false;
+    unsigned painted = 0;  // drawings made, counted by --widgets-test
     ULONGLONG opened = 0;
     POINT groupStart{};
     // A press that may become a drag.

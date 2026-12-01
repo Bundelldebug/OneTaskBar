@@ -101,6 +101,7 @@ private:
     std::set<std::wstring> chosen;  // selected ids, kept over a rebuild
     std::set<std::wstring> seen;    // ids already shown, which do not arrive again
     bool beside = false;
+    bool assumeCovered = false;     // --widgets-test: measures the quiet cost of a covered desktop
     // WidgetMaterial: the 9.5 glass, or the user's own opacity and wallpaper blur.
     bool glass = true;
     float opacity = 1;

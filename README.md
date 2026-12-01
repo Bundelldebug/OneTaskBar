@@ -117,7 +117,7 @@ A status bar at the top and a full-width taskbar at the bottom. Choose it under 
 </tr>
 </table>
 
-- Clock, calendar, weather, battery, player, search, device care, reminder and other widgets.
+- 20 kinds of widgets: clocks, calendar, weather, to-do, player, photo, system load, network, storage, favourite apps and more. Select several to move them together, give each its own colour, and click one to open an app of your choice.
 - UI 8.5, 9.0 and 9.5 (plus Fluid in the beta), light and dark modes, and touch input.
 - Korean, English, Japanese and Chinese (some text may remain in Korean).
 - Samsung features, such as the Galaxy Buds popup and the Samsung Settings shortcut, use the Samsung apps installed on the PC. A Samsung PC is not required for the app itself.

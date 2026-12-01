@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(OTB_VERSION "10.0.2" CACHE STRING "Native release version")
-set(OTB_BUILD_CODE "A1A3" CACHE STRING "Native release build code")
+set(OTB_BUILD_CODE "A1A4" CACHE STRING "Native release build code")
 if(NOT OTB_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
   message(FATAL_ERROR "OTB_VERSION must have three numeric components")
 endif()

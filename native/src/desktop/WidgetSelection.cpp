@@ -129,6 +129,7 @@ LRESULT CALLBACK DesktopWidgets::Watcher(HWND window, UINT message, WPARAM w, LP
         UINT size = sizeof(input);
         if (GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) && input.header.dwType == RIM_TYPEMOUSE) {
             USHORT flags = input.data.mouse.usButtonFlags;
+            if (!flags) return DefWindowProcW(window, message, w, l);  // movement only
             bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
             if (flags & (swapped ? RI_MOUSE_RIGHT_BUTTON_UP : RI_MOUSE_LEFT_BUTTON_UP)) self->EndMarquee();
             else if (flags & (swapped ? RI_MOUSE_RIGHT_BUTTON_DOWN : RI_MOUSE_LEFT_BUTTON_DOWN)) {

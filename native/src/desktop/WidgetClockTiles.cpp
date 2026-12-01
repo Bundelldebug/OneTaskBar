@@ -34,11 +34,25 @@ std::wstring ZoneName(const std::wstring& id) {
     return id;
 }
 
+// Windows' entry for a zone. Finding it walks every zone in the registry (some 35 ms), so the last one found is kept.
+const DYNAMIC_TIME_ZONE_INFORMATION* FindZone(const std::wstring& id) {
+    static DYNAMIC_TIME_ZONE_INFORMATION found{};
+    static std::wstring last;
+    if (!last.empty() && last == id) return &found;
+    DYNAMIC_TIME_ZONE_INFORMATION zone{};
+    for (DWORD i = 0; EnumDynamicTimeZoneInformation(i, &zone) == ERROR_SUCCESS; ++i)
+        if (id == zone.TimeZoneKeyName) {
+            found = zone;
+            last = id;
+            return &found;
+        }
+    return nullptr;
+}
+
 // The time there for the local time `now`, and its distance in hours; false when Windows does not know the zone.
 bool TimeThere(const std::wstring& id, SYSTEMTIME& there, double& hours) {
-    DYNAMIC_TIME_ZONE_INFORMATION zone{};
-    for (DWORD i = 0; EnumDynamicTimeZoneInformation(i, &zone) == ERROR_SUCCESS; ++i) {
-        if (id != zone.TimeZoneKeyName) continue;
+    if (const DYNAMIC_TIME_ZONE_INFORMATION* kept = FindZone(id)) {
+        DYNAMIC_TIME_ZONE_INFORMATION zone = *kept;
         SYSTEMTIME utc, local;
         GetSystemTime(&utc);
         GetLocalTime(&local);

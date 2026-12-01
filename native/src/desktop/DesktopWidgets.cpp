@@ -44,6 +44,32 @@ HWND DesktopView() {
     return view;
 }
 
+// A maximized or full-screen window in front, on the monitor of `widget`.
+bool CoveredBy(HWND widget) {
+    HWND front = GetForegroundWindow();
+    if (!front || IsIconic(front)) return false;
+    DWORD process = 0;
+    GetWindowThreadProcessId(front, &process);
+    if (process == GetCurrentProcessId()) return false;
+    wchar_t kind[80] = L"";
+    GetClassNameW(front, kind, 80);
+    if (wcscmp(kind, L"Progman") == 0 || wcscmp(kind, L"WorkerW") == 0) return false;
+    HMONITOR monitor = MonitorFromWindow(front, MONITOR_DEFAULTTONULL);
+    if (!monitor || monitor != MonitorFromWindow(widget, MONITOR_DEFAULTTONEAREST)) return false;
+    if (IsZoomed(front)) return true;
+    MONITORINFO info{sizeof(info)};
+    RECT area{};
+    return GetMonitorInfoW(monitor, &info) && GetWindowRect(front, &area) && area.left <= info.rcMonitor.left && area.top <= info.rcMonitor.top &&
+           area.right >= info.rcMonitor.right && area.bottom >= info.rcMonitor.bottom;
+}
+
+// Kinds that redraw by the clock more often than their date changes, or read the machine to do it.
+bool Live(const std::wstring& family) {
+    for (const wchar_t* each : {L"system", L"network", L"gauges", L"power-list", L"care", L"storage", L"clock-analog"})
+        if (family == each) return true;
+    return false;
+}
+
 }  // namespace
 
 DesktopWidgets::DesktopWidgets() {}
@@ -235,6 +261,13 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
     switch (message) {
     case WM_TIMER:
         if (w == kTimer) {
+            // Nobody sees a covered widget: a live one looks again later instead of drawing.
+            if (Live(widget->tile.family) && (widget->owner->assumeCovered || CoveredBy(window))) {
+                SYSTEMTIME now;
+                GetLocalTime(&now);
+                SetTimer(window, kTimer, widget->tile.NextChange(now), nullptr);
+                return 0;
+            }
             widget->owner->Paint(*widget);
             return 0;
         }
@@ -246,7 +279,15 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         MSG pending;
         while (PeekMessageW(&pending, window, MediaSession::kMediaMessage, MediaSession::kMediaMessage, PM_REMOVE)) {}
         DesktopWidgets* owner = widget->owner;
-        if (owner->session) owner->media = owner->session->Read();
+        if (owner->session) {
+            MediaSession::State next = owner->session->Read();
+            // The player shows no position: only a change in what it does show is drawn.
+            const MediaSession::State& shown = owner->media;
+            bool same = next.active == shown.active && next.playing == shown.playing && next.title == shown.title && next.artist == shown.artist &&
+                        next.appId == shown.appId && next.cover.Get() == shown.cover.Get();
+            owner->media = std::move(next);
+            if (same) return 0;
+        }
         for (const auto& each : owner->widgets)
             if (each->tile.family == L"player") owner->Paint(*each);
         return 0;

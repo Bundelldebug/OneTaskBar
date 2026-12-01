@@ -45,6 +45,25 @@ Json Row(const std::wstring& id) {
     return Json();
 }
 
+double ProcessSeconds() {
+    FILETIME created, exited, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    auto seconds = [](const FILETIME& time) { return (ULONGLONG(time.dwHighDateTime) << 32 | time.dwLowDateTime) / 1e7; };
+    return seconds(kernel) + seconds(user);
+}
+
+// The processor time of `milliseconds` of the widgets' own timers, waiting on messages as the app does.
+double Resting(int milliseconds) {
+    ULONGLONG end = GetTickCount64() + ULONGLONG(milliseconds);
+    double before = ProcessSeconds();
+    for (ULONGLONG now = GetTickCount64(); now < end; now = GetTickCount64()) {
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, DWORD(end - now), QS_ALLINPUT);
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    }
+    return ProcessSeconds() - before;
+}
+
 }  // namespace
 
 std::string DesktopWidgets::Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen) {
@@ -125,6 +144,36 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
         step("every kind shown", widgets.size() == widgets::Kinds().size());
         Pump(4000);
         pictures(L"kinds");
+        // Cost: the time of one drawing of each kind, then the processor time of thirty quiet seconds with all shown.
+        LARGE_INTEGER frequency, from, to;
+        QueryPerformanceFrequency(&frequency);
+        for (const auto& widget : widgets) {
+            double before = ProcessSeconds();
+            QueryPerformanceCounter(&from);
+            for (int i = 0; i < 20; ++i) Paint(*widget);
+            QueryPerformanceCounter(&to);
+            char line[96];
+            snprintf(line, sizeof(line), " paint %.2f ms, cpu %.2f ms", (to.QuadPart - from.QuadPart) * 50.0 / frequency.QuadPart, (ProcessSeconds() - before) * 50);
+            Log("widgets-cost", Narrow(widget->tile.family) + line);
+        }
+        auto drawn = [&](const char* when) {
+            std::string counts = when;
+            for (const auto& widget : widgets) {
+                if (widget->painted) counts += " " + Narrow(widget->tile.family) + "=" + std::to_string(widget->painted);
+                widget->painted = 0;
+            }
+            Log("widgets-cost", counts);
+        };
+        for (const auto& widget : widgets) widget->painted = 0;
+        char line[64];
+        snprintf(line, sizeof(line), "all kinds, 30 s: cpu %.3f s", Resting(30000));
+        Log("widgets-cost", line);
+        drawn("drawn:");
+        assumeCovered = true;
+        snprintf(line, sizeof(line), "all kinds covered, 30 s: cpu %.3f s", Resting(30000));
+        Log("widgets-cost", line);
+        drawn("drawn covered:");
+        assumeCovered = false;
         for (const auto& kind : widgets::Kinds()) {
             std::wstring target = widgets::DefaultTarget(kind.key);
             Log("widgets-test", Narrow(std::wstring(kind.key) + L" opens " + (target.empty() ? L"(nothing)" : target)));

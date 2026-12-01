@@ -46,7 +46,6 @@ D2D1_COLOR_F Shade(unsigned value, float keep, float alpha) {
     return D2D1::ColorF(c.r * keep, c.g * keep, c.b * keep, alpha);
 }
 
-bool Moves() { return style::Fluid() && style::Animations() && !style::Light(); }
 
 float Ease(float t) {  // ease out with a small overshoot, for the outline growing out of the ring
     float u = t - 1;
@@ -73,6 +72,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     float scale = screen.scale;
     const Wallpaper& wallpaper = screen.wallpaper;
     float w = widget.width, h = widget.height;
+    ++widget.painted;
     if (!widget.memory) {
         HDC desktop = GetDC(nullptr);
         widget.memory = CreateCompatibleDC(desktop);
@@ -221,7 +221,7 @@ void DesktopWidgets::Paint(Widget& widget) {
         float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
         auto sheen = Gradient(context.Get(), {{0.f, Argb(26, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
         if (sheen) context->FillRectangle(D2D1::RectF(box.left, box.top, box.right, box.top + sheenHeight), sheen.Get());
-        float bw = box.right - box.left, bh = box.bottom - box.top;
+        float bw = box.right - box.left;
         auto rim = Gradient(context.Get(), {{0.f, Argb(155, 255, 255, 255)}, {.18f, Argb(72, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(33, 84, 108, 142)}},
                             D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom));
         if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), rim.Get(), .85f);
