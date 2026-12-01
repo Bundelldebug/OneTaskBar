@@ -125,8 +125,8 @@ void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     Com<ID2D1RoundedRectangleGeometry> outline;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(track, radius, radius), outline.Put());
     float fill = width * std::clamp(levelShown, 0.f, 100.f) / 100.f;
-    // A little of it still reads as a round end.
-    D2D1_RECT_F filled = D2D1::RectF(track.left, track.top, track.left + (fill > 0 ? std::max(fill, height) : 0), track.bottom);
+    // Below one round end the same shape slides out to the left, so the bar keeps shrinking down to nothing.
+    D2D1_RECT_F filled = D2D1::RectF(track.left + std::min(0.f, fill - height), track.top, track.left + fill, track.bottom);
     auto inside = [&](ID2D1Geometry* clip, const std::function<void()>& body) {
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip), nullptr);
         body();

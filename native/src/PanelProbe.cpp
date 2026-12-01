@@ -416,6 +416,12 @@ void RunIslandTest() {
     island.ShowVolume(42, false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-volume.png");
+    // Low levels keep shrinking the bar.
+    for (int level : {12, 6, 2}) {
+        island.ShowVolume(level, false);
+        Pump(700);
+        SaveScreen(DataFolder() + L"\\native-panel-island-volume-" + std::to_wstring(level) + L".png");
+    }
     island.ShowBrightness(80);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-brightness.png");
