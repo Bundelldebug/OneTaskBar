@@ -105,6 +105,26 @@ public:
     static bool Popup(TrayPanel& panel) {
         return SaveProbeWindow(panel.surface.Handle(), DataFolder() + L"\\pinned-more.png");
     }
+    // A press and release on the status pill's own keys: the pinned strip must not take the host's capture.
+    static bool Clicks(Dock& dock) {
+        using namespace pinned_checks;
+        int tray = 0, notice = 0;
+        auto oldTray = dock.trayAction, oldNotice = dock.noticeAction;
+        dock.SetTrayAction([&] { ++tray; });
+        dock.SetNoticeAction([&] { ++notice; });
+        dock.ApplySettings();
+        dock.Layout();
+        Pump(60);
+        float scale = dock.status.Scale();
+        for (float x : {23.f, dock.clockX + dock.clockWidth / 2}) {
+            LPARAM at = MAKELPARAM(int(x * scale), int(22 * scale));
+            SendMessageW(dock.status.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, at);
+            SendMessageW(dock.status.Handle(), WM_LBUTTONUP, 0, at);
+        }
+        dock.SetTrayAction(oldTray);
+        dock.SetNoticeAction(oldNotice);
+        return tray == 1 && notice == 1;
+    }
     static void Hosts(const std::shared_ptr<PinnedTraySource>& source, const std::function<void(const wchar_t*, bool)>& record) {
         using namespace pinned_checks;
         Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
@@ -123,6 +143,7 @@ public:
             record(L"Normal dock inserts the strip before Quick without overlapping its clock",
                    dock.quickX == 39 + dock.pinnedTray.Length() && dock.powerX > dock.quickX &&
                    dock.clockX >= dock.extrasX && dock.HitStatus(int((39 + 10) * dock.status.Scale())) == -1);
+            record(L"Dock status keys still click beside the pins", Clicks(dock));
             record(L"Normal dock picture", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\pinned-dock.png"));
             for (int edge : {0, 1, 2, 3}) {
                 fixture.Set("DockEdge", Json::Of(double(edge)));
@@ -139,6 +160,7 @@ public:
             }
             dock.SetPinnedTray({});
             record(L"Switching to a top host removes dock copies", dock.pinnedTray.Count() == 0 && dock.pinnedTray.Length() == 0);
+            record(L"Dock status keys click with no pinned icons", Clicks(dock));
         }
         fixture.Set("DexDesktop", Json::Of(true));
         fixture.Set("TopStatusBar", Json::Of(true));

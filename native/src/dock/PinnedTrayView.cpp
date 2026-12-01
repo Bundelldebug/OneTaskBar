@@ -109,10 +109,12 @@ void PinnedTrayView::Draw(ID2D1DeviceContext* context, D2D1_COLOR_F ink, float s
     }
 }
 void PinnedTrayView::Cancel() {
+    bool held = down >= 0;
     down = hover = -1;
     heldKey.clear();
     Tip(-1);
-    if (window && GetCapture() == window)
+    // The capture may belong to a press the host started; only give back our own.
+    if (held && window && GetCapture() == window)
         ReleaseCapture();
 }
 void PinnedTrayView::Tip(int index) {
@@ -171,9 +173,10 @@ bool PinnedTrayView::Message(UINT message, LPARAM point, float scale) {
         bool context = message == WM_RBUTTONUP;
         bool active = at >= 0 && (context || down == at);
         std::wstring key = heldKey;
+        bool held = down >= 0;
         down = -1;
         heldKey.clear();
-        if (GetCapture() == window)
+        if (held && GetCapture() == window)
             ReleaseCapture();
         if (!active)
             return false;

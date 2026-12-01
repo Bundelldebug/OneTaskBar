@@ -1412,6 +1412,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
         if (statusDown >= 0) {
+            Log("status", "press dropped by message " + std::to_string(message));
             statusPress[statusDown].Up(false);
             statusDown = -1;
             AnimateStatus();
