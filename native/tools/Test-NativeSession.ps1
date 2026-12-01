@@ -69,8 +69,9 @@ $names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
 $result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; passed = $false; ownerRestored = $false }
-# The top status bar adds its own five pictures to the panel workload.
-$shotCount = if ($settings.TopStatusBar) { 57 } else { 52 }
+# The panel workload takes 45 pictures (the top status bar adds five) and one of every widget kind placed.
+$panelCount = if ($settings.TopStatusBar) { 50 } else { 45 }
+function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }
 $probe = $null
 try {
     & $installed --stop
@@ -104,7 +105,7 @@ try {
         if ($Scenario -eq 'Used') {
             $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
             $workloadLog = Get-Content -LiteralPath (Join-Path $target 'native.log') -Raw
-            $result.workloadPassed = $result.screenshots.Count -eq $shotCount -and
+            $result.workloadPassed = (Test-Shots $result.screenshots) -and
                 $workloadLog.Contains('shots start drawer search query quick media wifi sound bluetooth power') -and
                 $workloadLog -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
             $result.passed = $result.passed -and $result.workloadPassed
@@ -116,7 +117,7 @@ try {
         $result.exitCode = $probe.ExitCode
         $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
         $log = Get-Content (Join-Path $target 'native.log') -Raw
-        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log -match 'widget edits 1{7}\b' } else { $result.screenshots.Count -eq $shotCount -and $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
+        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log -match 'widget edits 1{7}\b' } else { (Test-Shots $result.screenshots) -and $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
         $result.passed = $probe.ExitCode -eq 0 -and $complete -and $log -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
     } else {
         $fixtureWindow = [IntPtr]::Zero

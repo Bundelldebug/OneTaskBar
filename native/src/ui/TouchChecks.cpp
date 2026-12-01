@@ -144,7 +144,9 @@ bool CheckTouch() {
         feed(WM_POINTERDOWN, 220, 80, 1400);
         feed(WM_POINTERUPDATE, 100, 80, 1450);
         feed(WM_POINTERUP, 100, 80, 1500);
-        record(L"Horizontal page swipes accumulate by distance", wheels == -2 * WHEEL_DELTA && clicked == 2);
+        // A page for every 48 DIP of the 120 pixels fed, so the count follows the display's scale.
+        int pages = int(120 / (GetDpiForWindow(surface.Handle()) / 96.0) / 48);
+        record(L"Horizontal page swipes accumulate by distance", wheels == -pages * WHEEL_DELTA && clicked == 2);
 
         Json layout = Json::Array();
         for (const wchar_t* key : {L"test:touch:a", L"test:touch:b"}) {
