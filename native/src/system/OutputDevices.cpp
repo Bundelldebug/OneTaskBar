@@ -11,6 +11,7 @@ const std::vector<OutputProfile>& OutputProfiles() {
         {"earphones", L"Earphones", OutputType::Earphones, "output-earphones", L""},
         {"headphones", L"Headphones", OutputType::Headphones, "output-headphones", L""},
         {"speakers", L"Speakers", OutputType::Speakers, "output-speakers", L""},
+        {"built-in", L"Built-in speakers", OutputType::Speakers, nullptr, L""},
         {"dac", L"DAC", OutputType::Dac, "output-dac", L""},
         {"display", L"Display audio", OutputType::Display, "computer", L""},
         {"buds", L"Galaxy Buds", OutputType::Buds, "earbuds", L""},
@@ -172,7 +173,7 @@ const char* Identify(const std::wstring& name) {
     if (Has(folded, {L"hdmi", L"displayport", L"monitor", L"nvidia", L"amdhigh", L"displayaudio", L"모니터", L"디스플레이"}))
         return "display";
     if (Has(folded, {L"speaker", L"스피커"}))
-        return "speakers";
+        return Has(folded, {L"usb", L"bluetooth", L"external", L"외장", L"블루투스"}) ? "speakers" : "built-in";
     return "unknown";
 }
 }

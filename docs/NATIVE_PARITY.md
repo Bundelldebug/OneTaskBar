@@ -50,6 +50,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 - [x] Now Bar side capsule (`NowBarSideCapsule`, off by default), inward-opening player, fullscreen media and its widgets. Checked on own-window probes; real presses not tried.
   - 2026-12-01 A1A5: opening reasserts topmost order even with an unchanged host rectangle. Expanded-only foreground events repair order without activation; fold/conceal/destruction remove the subscription. Both channels pass 13 owned overlap/demotion/lifetime checks; a real intermittent reproduction is not claimed.
   - A1A5 audio output icons: shared `OutputDevices` catalog covers generic earphones/headphones/speakers/DAC/display plus Pebble, Edifier R/MR/M/G, AirPods/Pro/Max generations and FiiO/iFi/Topping DACs. HUD, media, selector and widgets use it; speakers show one cabinet/unit at the owner's request. Both channels pass 43 matching/pixel/cache checks. Model recognition requires an identifying endpoint name; a generic analog/USB endpoint cannot reveal the attached product.
+    - Owner follow-up: built-in/unknown analog speakers keep the original volume glyph; explicit USB/Bluetooth/external speakers keep the single-unit icon. Shared fallback checks now47/47 on both channels.
 - [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 

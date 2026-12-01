@@ -41,7 +41,8 @@ bool CheckOutputDevices() {
         {L"AirPods A3053 Stereo", "airpods-4"}, {L"AirPods 5 Wireless Charging Case", "airpods-5-wireless"},
         {L"Jane's AirPods", "airpods"}, {L"FiiO K11", "fiio-k11"}, {L"iFi ZEN DAC", "ifi-zen-dac"},
         {L"TOPPING DX3 Pro+", "topping-dx3-pro"}, {L"USB DAC", "dac"}, {L"USB Audio Device", "unknown"},
-        {L"Headphones", "headphones"}, {L"유선 이어폰", "earphones"}, {L"Speakers (Realtek Audio)", "speakers"},
+        {L"Headphones", "headphones"}, {L"유선 이어폰", "earphones"}, {L"Speakers (Realtek Audio)", "built-in"},
+        {L"내장 스피커", "built-in"}, {L"Speakers", "built-in"}, {L"Speakers (USB Audio)", "speakers"},
         {L"HDMI (NVIDIA High Definition Audio)", "display"}, {L"Galaxy Buds3 Pro", "buds"},
         {L"", "unknown"}
     };
@@ -59,6 +60,7 @@ bool CheckOutputDevices() {
     record(L"Canonical product names round-trip through shared matching", canonical);
     const OutputProfile* cached = &OutputProfileFor(L"Speakers (2- Pebble V3)");
     record(L"Unchanged endpoint lookup returns its existing immutable profile", cached == &OutputProfileFor(L"Speakers (2- Pebble V3)"));
+    record(L"Built-in or unidentified analog speakers retain the existing volume glyph", !OutputKind(L"Speakers (Realtek Audio)") && !OutputKind(L"내장 스피커"));
     Com<ID2D1DeviceContext> context;
     Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
     Com<ID2D1Bitmap1> target;
