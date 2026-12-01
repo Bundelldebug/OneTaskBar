@@ -135,3 +135,9 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [x] Shared Korean/internal/public model names; actual installed model art in ring and bar battery widgets, including narrow bars; <=96px masks, bounded retry and graphics-retirement cleanup. OEM artwork is not bundled.
 - [x] Both channels25/25 own-window/XML/pixel checks; actual widget icon differences239/167 px; final frames inspected, beta ordinary-notice regression exit0. Applied12A4EB5D...06F31F2C. Physical reconnect/real Samsung toast not inferred. Exact hashes/failures/scope in HANDOFF and VALIDATION.
 - [ ] #33 Dex charging/icon delay remains next; #34 and item13 follow. This subsection does not mark the whole issue complete.
+
+### Item12 / #33 — Dex charging, 2026-12-01
+
+- [x] Immediate topbar power events with existing1s fallback, unchanged-state cache, charge growth inside the same status host and sibling fade. No hidden/standalone window or animation left in the hidden Dex lower dock.
+- [x] Both channels22/22 own-window/event/timer cases, unchanged bounds/window count, duplicates, unplug, suspend/resume, hidden/disabled state and retirement; actual cropped phases inspected. Four-edge regression16 pictures, exit0. Applied beta1CA5D983...490A8DE6; exact hashes/scope in HANDOFF/VALIDATION.
+- [~] #33 implemented in code (Buds subsection+capsule fixes); physical reconnect/real toast/Dex charger feedback remains pending. #34 and item13 remain active.

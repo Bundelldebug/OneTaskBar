@@ -17,6 +17,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/MediaCard.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -165,7 +166,7 @@ private:
     MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek}, 7};
 };
 
-TopBar::TopBar(bool reserve) {
+TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
     right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
@@ -175,6 +176,7 @@ TopBar::TopBar(bool reserve) {
     session = std::make_unique<MediaSession>(right->Handle());
     audio->Read(volume, muted);
     network = wifi->Read();
+    RefreshPower(false);
     language = InputLanguageName();
     chipTone = D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f, 235 / 255.f);
     if (reserve) Reserve(true);
@@ -190,6 +192,9 @@ TopBar::TopBar(bool reserve) {
 }
 
 TopBar::~TopBar() {
+    StopCharge();
+    left->OnMessage({});
+    right->OnMessage({});
     drop.reset();
     session.reset();
     wifi.reset();
@@ -252,8 +257,7 @@ void TopBar::Layout() {
     float icons = noticeIcons.empty() ? 7 + 12 + 7 : 7 + noticeIcons.size() * 17.f + (moreNotices ? 7.2f : 0) + 4;
     add(kNotices, icons + 6);
     add(kTray, 11 + 4);
-    bool connected = false;
-    float battery = BatteryLevel(connected) >= 0 ? 7 + 46.f : 0;
+    float battery = batteryLevel >= 0 ? 7 + 46.f : 0;
     add(kStatus, 8 + 15 + 5 + 14 + battery + 4 + 6);
     float rightWidth = x + 4;
 
@@ -340,6 +344,9 @@ void TopBar::DrawRight() {
                 D2D1_RECT_F capsule = D2D1::RectF(x + 3, 3, x + part.width - 3, 23);
                 Capsule(context, capsule, over ? lit : tint);
                 float at = capsule.left + 8;
+                if (charging >= 0)
+                    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                       D2D1::IdentityMatrix(), std::clamp(1 - charge.morph, 0.f, 1.f)), nullptr);
                 WifiMark mark;
                 mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
                 mark.generation = network.generation;
@@ -351,9 +358,14 @@ void TopBar::DrawRight() {
                 const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
                 glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, 13), 14);
                 at += 14 + 7;
-                bool connected = false;
-                int level = BatteryLevel(connected);
-                if (level >= 0) DrawBatteryPill(context, D2D1::RectF(at, 4, at + 46, 22), level, connected);
+                if (charging >= 0)
+                    context->PopLayer();
+                if (batteryLevel >= 0) {
+                    auto motion = charge;
+                    motion.expandedWidth = std::max(46.f, part.width - 10);
+                    motion.expandedHeight = 22;
+                    DrawBatteryPill(context, D2D1::RectF(at, 4, at + 46, 22), batteryLevel, batteryConnected, charging >= 0 ? &motion : nullptr);
+                }
                 break;
             }
             }
@@ -419,6 +431,9 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
+    if (!style::Animations() || !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ChargeAnimation"].Bool(true))
+        StopCharge();
+    RefreshPower(false);
     if (reserved) Reserve(true);
     if (!concealed) Layout();
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
@@ -441,10 +456,12 @@ void TopBar::Conceal(bool away) {
     if (concealed == away) return;
     concealed = away;
     if (away) {
+        StopCharge();
         if (drop) drop->HideNow();
         left->Hide();
         right->Hide();
     } else {
+        RefreshPower(false);
         Layout();
         left->Show();
         right->Show();
@@ -564,6 +581,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
     }
     case WM_TIMER:
         if (w == kClockTimer) {
+            RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};
             GetLocalTime(&now);
             if (!concealed && clock != ClockText(now)) Layout();
@@ -584,6 +602,22 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             return false;
         }
         return true;
+    case WM_POWERBROADCAST:
+        if (isLeft)
+            return false;
+        if (w == PBT_APMPOWERSTATUSCHANGE || w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
+            RefreshPower(true);
+            result = TRUE;
+            return true;
+        }
+        if (w == PBT_APMSUSPEND) {
+            StopCharge();
+            if (!concealed)
+                DrawRight();
+            result = TRUE;
+            return true;
+        }
+        return false;
     case kInkMessage:
         if (l >= 0) UseInk(w ? 1 : 0, l / 10000.0);
         return true;

@@ -121,6 +121,13 @@ the full image under its header, caches device-owned bitmaps and retires them on
 XML/file decoding, wide/tall edge pixels, Korean aliases, both widget render paths and resource reuse. OEM art stays
 in the installed packages; do not ship it in the repo.
 
+Native Dex power state: `TopBarPower.cpp` caches battery state, handles an actual power broadcast through TopBar's
+right window and uses its existing one-second clock as a missing-event fallback. The charging capsule reuses
+BatteryPill with expanded width/height limited to the existing status host; it never opens another window. Hidden
+Dex lower status must not run Dock::PlayCharge. `Test-NativeProbe.ps1 -Mode topbar-power` exercises owned messages,
+real timer fallback, duplicate/unplug/suspend/hidden/disabled cleanup and captures the exact right host. Hardware
+connection timing still needs an owner charger check.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the

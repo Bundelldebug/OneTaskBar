@@ -52,6 +52,10 @@ major 9 keeps its own appearance and does not expose Fluid.
 rich popup layouts with marked source images. It also renders the actual ring/bar battery widgets with isolated
 device readers and installed OEM model artwork. No notification consent or Bluetooth/charger change is requested.
 
+`-Mode topbar-power` runs the real Dex topbar with a read-only fixture power source. It checks immediate power-message
+updates, the actual one-second fallback timer, bounded in-host charging motion and stop/retirement paths, including
+disabled effects, unplug and suspend. No power setting or real charger is changed; physical checks remain separate.
+
 ## Run
 
 | Arguments | What it does |

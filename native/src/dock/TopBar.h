@@ -11,6 +11,7 @@
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
 #include "system/WifiWatcher.h"
+#include "ui/BatteryPill.h"
 
 namespace otb {
 
@@ -24,7 +25,7 @@ class MediaDrop;
 // the band is reserved as an appbar.
 class TopBar {
 public:
-    explicit TopBar(bool reserve);
+    explicit TopBar(bool reserve, std::function<int(bool& connected)> powerReader = {});
     ~TopBar();
     TopBar(const TopBar&) = delete;
     TopBar& operator=(const TopBar&) = delete;
@@ -48,6 +49,7 @@ public:
     HWND LeftWindow() const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
+    static bool CheckPower();
 
 private:
     struct Part {
@@ -63,6 +65,9 @@ private:
     void SampleInk();
     void UseInk(int side, double behind);
     void Reserve(bool on);
+    void RefreshPower(bool animate);
+    void PlayCharge();
+    void StopCharge();
     // Each piece reads the wallpaper behind itself: 0 the left one, 1 the right one.
     D2D1_COLOR_F Ink(int side, float alpha = 1) const;
     bool Light(int side) const { return onBlack || lightText[side]; }
@@ -85,6 +90,11 @@ private:
     D2D1_COLOR_F chipTone{};
     int hover = 0, down = 0;
     bool trackingLeft = false, trackingRight = false;
+    std::function<int(bool&)> readPower;
+    int batteryLevel = -2;
+    bool batteryConnected = false;
+    BatteryCharge charge;
+    double charging = -1;
 };
 
 }  // namespace otb

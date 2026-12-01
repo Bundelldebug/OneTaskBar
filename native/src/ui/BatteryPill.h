@@ -10,6 +10,7 @@ namespace otb {
 // through its fill. `morph` is how far it has grown, `phase` the colours' 1.6 s cycle, `reveal` the fill sweeping in.
 struct BatteryCharge {
     float morph = 0, phase = 0, reveal = 1;
+    float expandedWidth = 164, expandedHeight = 32;
 };
 void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr);
 // The animation `seconds` after the charger was connected; false once it is over (3.85 s).

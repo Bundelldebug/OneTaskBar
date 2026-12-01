@@ -448,7 +448,8 @@ void Dock::DrawDuo(ID2D1DeviceContext* context, float centre) {
 }
 
 void Dock::PlayCharge() {
-    if (!chargeAnimation || !motion_enabled) return;
+    if (!chargeAnimation || !motion_enabled || style::dexStyle || !status.Visible())
+        return;
     if (duoStatus) {
         duoPhase = 0;
         duoElapsed = 0;

@@ -50,8 +50,9 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     D2D1_RECT_F rect = at;
     if (charge) {
         // The right edge stays on the icon; only the capsule grows.
-        float grownWidth = (at.right - at.left) + (std::max(at.right - at.left, 164.f) - (at.right - at.left)) * charge->morph;
-        float tall = (at.bottom - at.top) + (32 - (at.bottom - at.top)) * charge->morph, middle = (at.top + at.bottom) / 2;
+        float grownWidth = (at.right - at.left) + (std::max(at.right - at.left, charge->expandedWidth) - (at.right - at.left)) * charge->morph;
+        float tall = (at.bottom - at.top) + (std::max(at.bottom - at.top, charge->expandedHeight) - (at.bottom - at.top)) * charge->morph;
+        float middle = (at.top + at.bottom) / 2;
         rect = D2D1::RectF(at.right - grownWidth, middle - tall / 2, at.right, middle + tall / 2);
     }
     float height = rect.bottom - rect.top, width = rect.right - rect.left;

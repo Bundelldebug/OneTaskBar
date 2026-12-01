@@ -60,13 +60,16 @@ void Pump(DWORD milliseconds) {
 }
 
 // The primary screen as a PNG, for looking at the panels afterwards.
-bool SaveScreen(const std::wstring& path) {
-    int width = GetSystemMetrics(SM_CXSCREEN), height = GetSystemMetrics(SM_CYSCREEN);
+bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
+    RECT region = area ? *area : RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    int width = region.right - region.left, height = region.bottom - region.top;
+    if (width <= 0 || height <= 0)
+        return false;
     HDC screen = GetDC(nullptr);
     HDC memory = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ old = SelectObject(memory, bitmap);
-    BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+    BitBlt(memory, 0, 0, width, height, screen, region.left, region.top, SRCCOPY | CAPTUREBLT);
     SelectObject(memory, old);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
@@ -140,6 +143,11 @@ void ProbeDragged(Panel& panel, const std::wstring& base) {
 }  // namespace
 
 bool SaveProbeScreen(const std::wstring& path) { return SaveScreen(path); }
+
+bool SaveProbeWindow(HWND window, const std::wstring& path) {
+    RECT box{};
+    return GetWindowRect(window, &box) && SaveScreen(path, &box);
+}
 
 void RunBudsProbe(BudsPopup& card) {
     card.Probe();
