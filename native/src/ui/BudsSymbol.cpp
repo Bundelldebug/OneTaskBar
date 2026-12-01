@@ -6,6 +6,8 @@
 
 #include "gfx/Graphics.h"
 #include "shell/PackageLogo.h"
+#include "system/OutputDevices.h"
+#include "ui/Glyphs.h"
 
 namespace otb {
 
@@ -51,7 +53,13 @@ bool BudsSymbol::Output(ID2D1DeviceContext* context, const std::wstring& output,
         checkedOutput = output;
         checkedBuds = IsBudsName(output);
     }
-    return checkedBuds && Draw(context, L"SAMSUNGELECTRONICSCO.LTD.GalaxyBuds_3c1yjt4zspk6g!App", output, ink, center, size);
+    if (checkedBuds)
+        return Draw(context, L"SAMSUNGELECTRONICSCO.LTD.GalaxyBuds_3c1yjt4zspk6g!App", output, ink, center, size);
+    const auto& profile = OutputProfileFor(output);
+    if (!profile.glyph)
+        return false;
+    glyphs::Draw(context, profile.glyph, ink, center, size);
+    return true;
 }
 
 bool BudsSymbol::Draw(ID2D1DeviceContext* context, const std::wstring& appId, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center,

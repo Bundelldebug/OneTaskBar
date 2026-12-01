@@ -19,6 +19,10 @@ same version. Alt+Tab activation lives in `shell/WindowActivation.*`; `-Mode act
 probe runner exercises real Win32 foreground/Z-order/focus operations on owned fixture windows. If Windows denies
 initial foreground setup, the orange fixture requires a physical click; the runner sends no global input.
 
+Output device recognition is shared in `system/OutputDevices.*`; `ui/OutputIcons.*` contains original vector
+silhouettes (speakers show a single unit). `-Mode output-devices` checks matching, pixels and bounded artwork reuse.
+Galaxy Buds still use their installed package masks; no manufacturer's product images are bundled with these icons.
+
 Major 9 builds retain UI 8.5/9.0/9.5; a saved Fluid choice is kept but shown as 9.5 until a major 10 build
 runs again. Build/output overrides must stay under `native/` (use ignored `native/out/` for frozen candidates).
 

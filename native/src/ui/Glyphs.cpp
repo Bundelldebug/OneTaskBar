@@ -1,4 +1,5 @@
 #include "ui/Glyphs.h"
+#include "ui/OutputIcons.h"
 
 #include <cctype>
 #include <cmath>
@@ -153,6 +154,10 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     context->GetTransform(&outer);
     context->SetTransform(D2D1::Matrix3x2F::Scale(s / 24, s / 24) *
                           D2D1::Matrix3x2F::Translation(center.x - s / 2, center.y - s / 2) * outer);
+    if (output_icons::Draw(context, kind, color)) {
+        context->SetTransform(outer);
+        return;
+    }
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(color, brush.Put());
     auto line = [&](float x, float y, float a, float b, float width = 1.8f) {

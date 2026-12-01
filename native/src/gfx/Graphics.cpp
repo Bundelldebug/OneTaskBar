@@ -6,6 +6,7 @@
 #include "gfx/WinComp.h"
 #include "gfx/BackdropEffect.h"
 #include "ui/BudsSymbol.h"
+#include "ui/OutputIcons.h"
 
 namespace otb {
 
@@ -71,6 +72,7 @@ void Graphics::Rest() {
 
 void Graphics::Release() {
     ReleaseOutputBuds();
+    output_icons::Release();
     wc::ClearBackdropFactories();
     composition.Reset();
     wic.Reset();

@@ -59,6 +59,7 @@
 #include "launcher/BudsPopup.h"
 #include "launcher/NoticeBanners.h"
 #include "system/BudsWatcher.h"
+#include "system/OutputDevices.h"
 #include "system/CatalogRefresh.h"
 #include "launcher/NoticePanel.h"
 #include "launcher/LaunchBloom.h"
@@ -640,6 +641,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
         bool passed = RunFlightTest();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--output-devices-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = CheckOutputDevices();
         Icons::Clear();
         Graphics::Instance().Release();
         RoUninitialize();

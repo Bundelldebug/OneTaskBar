@@ -127,6 +127,12 @@ ordinary/modal/cross-thread hosted/nonresponsive windows and the actual switcher
 foreground setup: its orange fixture then waits up to 90 s for one physical click. This is a test precondition,
 not permission to inject input or manipulate real app windows. Read summary then failed activation-checks.json.
 
+Native output device icons: `system/OutputDevices.*` owns shared name/model matching (bounded immutable-profile
+cache). `ui/OutputIcons.*` draws original single-unit speaker and earphone/headphone/DAC silhouettes with cached
+geometry/brushes. OutputKind and BudsSymbol::Output route HUD/sliders/media/selector/widgets; direct Galaxy toggle
+art still uses the installed Samsung mask. `-Mode output-devices` checks matching, real pixels and cache lifetime.
+Anonymous analog/USB endpoints cannot identify the attached speaker model; do not guess it from USB alone.
+
 Native Buds images: `system/BudsModel.*` normalizes public/internal/Korean model names. `ui/BudsSymbol.*` reads the
 installed Galaxy Buds mask (max96 px, retried on failure); widgets own their symbol and use the device name even in
 narrow layouts. `NotificationImages::ReadXml` keeps the square sender icon and, for Buds only, separate uncropped
