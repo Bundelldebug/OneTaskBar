@@ -27,7 +27,7 @@ void FluidArrival::Begin(std::function<void()> paint) {
     repaint = std::move(paint);
     at = 0;
     FrameClock::Instance().Run(this, [this](double seconds) {
-        at = std::min(kTotal, at + std::min(seconds, .05));
+        at = std::min(kTotal, at + std::min(seconds, .05) * style::Pace());
         if (repaint) repaint();
         return at < kTotal;
     });

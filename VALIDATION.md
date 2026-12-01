@@ -610,3 +610,5 @@ Item 13 close-out (2026-12-01, Claude Code): Codex's `13-sessions.json` had 5/8 
 Dock status regression (2026-12-01): clicks on the status pill were dropped since 289c0d6; item 13's matrix did not cover host key presses and did not detect it. Fixed, with two press checks added to the pinned-tray probe (35/35). Installed E61F804B...
 
 A1A3 (2026-12-01): stable exe D0785DDB421CAC37ACF94596671DB17DECEEF075E1FEC7B52DA289FA94B78EC8, beta 24C120B188BCC28464709007190E7F8BE63E6456B2CFA82924E22CE336B754B2 (native source fdff5c6/a43e422). Checks and idle samples in `.qa-data/a1a3`. Failed and kept: first package runs from PowerShell 7 (`Setup verification failed`, fixed in a43e422); idle outliers 0.149 % and 0.305 % (stable, used) that did not repeat.
+
+2026-12-01 icons / monitor scale / Fluid speed: icons, options, preferences, loc, settings rows (401/0) and dock-edges passed (`.qa-data/three-1201`); installed 0D4AF18B9188E252F59BB47B0C2B1D481CF73A349E897BA08C137DE95EE48500. Monitor change was exercised only by messages to the app's own window; full panel session and runtime measurement not run.

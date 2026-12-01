@@ -114,7 +114,7 @@ void FullscreenMedia::Open(HWND over) {
 
 void FullscreenMedia::Rise() {
     FrameClock::Instance().Run(&since, [this](double seconds) {
-        double step = std::min(seconds, .05);
+        double step = std::min(seconds, .05) * style::Pace();
         if (depart >= 0) {
             depart += step;
             if (depart >= kDepart) {

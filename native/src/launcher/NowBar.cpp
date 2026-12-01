@@ -269,7 +269,7 @@ void NowBar::Retarget(const Box& box) {
     FrameClock::Instance().Run(this, [this](double seconds) {
         // NowBar.Frame: one critically damped spring (omega 36) from where the shape was to where it should be;
         // the capsule's words fade out in 90 ms / in in 160, the player's content in in 210 / out in 90.
-        springTime += seconds;
+        springTime += seconds * style::Pace();
         auto spring = [](double time, double omega) { return time <= 0 ? 0.0 : 1 - (1 + omega * time) * std::exp(-omega * time); };
         double t = springTime, across = spring(t, kOmega), down = across;
         // The Fluid UI pours: opening widens first and then rises, folding drops first and then narrows.
@@ -281,7 +281,7 @@ void NowBar::Retarget(const Box& box) {
         if (settled) across = down = 1;
         current = Box{float(from.x + (target.x - from.x) * across), float(from.y + (target.y - from.y) * down),
                       float(from.w + (target.w - from.w) * across), float(from.h + (target.h - from.h) * down)};
-        double since = GetTickCount64() / 1000.0 - fadeAt;
+        double since = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace();
         compactFade = float(expanded ? 1 - Smooth(since / .09) : Smooth(since / .16));
         playerFade = float(expanded ? Smooth(since / .21) : 1 - Smooth(since / .09));
         Place();
@@ -351,7 +351,7 @@ void NowBar::Place() {
     }
     // Fluid: while it opens, the ring that will make the player rides in a groove in the growing edge; the groove
     // closes as the ring leaves it.
-    double opening = GetTickCount64() / 1000.0 - fadeAt - .08;
+    double opening = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace() - .08;
     fluid_look::Sheet sheet;
     sheet.box = shape;
     sheet.corner = kRadius;
@@ -385,7 +385,7 @@ void NowBar::Paint() {
         sweepFrom = GetTickCount64();
         sweep = 0;
         FrameClock::Instance().Run(&sweep, [this](double) {
-            sweep = std::min(1.f, float(GetTickCount64() - sweepFrom) / 800.f);
+            sweep = std::min(1.f, float(GetTickCount64() - sweepFrom) * float(style::Pace()) / 800.f);
             if (shown) Paint();
             return sweep < 1;
         });
@@ -439,7 +439,7 @@ void NowBar::Paint() {
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
             // Folding: the ring carries the player back into the capsule and settles round the cover.
-            double folding = GetTickCount64() / 1000.0 - fadeAt;
+            double folding = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace();
             if (style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
                 float k = float(Smooth((folding - .03) / .2));
                 D2D1_POINT_2F middle = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);

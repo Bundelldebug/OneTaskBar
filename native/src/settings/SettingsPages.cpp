@@ -491,6 +491,10 @@ Section FluidPage(const Writer& w) {
         if (w.prefs().Int("FluidGlow", 0) != choice) w.Set("FluidGlow", choice);
     };
     rows.push_back(glow);
+    rows.push_back(Heading(L"움직임"));
+    rows.push_back(PrefSlider(w, L"플루이드 애니메이션 속도", "desktops", "FluidSpeedPercent", 100, 50, 200, 10, L"%"));
+    rows.push_back(Note(L"패널이 열리고 닫히는 속도, 조각이 갈라지는 속도 등 플루이드 움직임에 적용됩니다. 100%가 기본이고 클수록 빠릅니다.",
+                        17, 0, 17, 6));
     rows.push_back(Heading(L"알림"));
     rows.push_back(Pref(w, L"알림 글로우를 앱 아이콘 색으로",
                         L"알림 팝업과 다이나믹 아일랜드 알림이 앱 아이콘의 주요 색으로 빛납니다. 끄면 위에서 고른 색을 씁니다. 글로우가 없음이면 적용되지 않습니다",
@@ -1002,7 +1006,7 @@ std::vector<Section> BuildSections(const Context& context) {
         sections.push_back(std::move(section));
     };
     add(Desktop(w), L"독 위치와 데스크톱 스타일", L"독 작업표시줄 바탕화면 UI 버전 dock taskbar desktop theme ui version");
-    add(FluidPage(w), L"유리, 색상과 빛", L"플루이드 리퀴드 블러 투명 fluid glass blur transparency color");
+    add(FluidPage(w), L"유리, 색상과 빛", L"플루이드 리퀴드 블러 투명 애니메이션 속도 fluid glass blur transparency color animation speed");
     add(Island(w), L"아일랜드와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 island dynamic topbar status bar");
     add(Display(w), L"화면과 배경 프리셋", L"화면 배경 잠금화면 display wallpaper lock screen preset");
     add(MotionPage(w), L"전환과 움직임", L"애니메이션 모션 속도 animation motion transition speed");

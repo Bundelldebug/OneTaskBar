@@ -109,13 +109,20 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
         if (self->touch.Message(message, w, l))
             return 0;
         LRESULT result = 0;
-        if (self->message && self->message(message, w, l, result)) return result;
+        // A window that is not showing is told of no DPI change it can act on: take the new scale of its monitor, so the
+        // next size is worked out with it.
+        if (message == WM_DISPLAYCHANGE && !self->shown) self->UseMonitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));
         if (message == WM_DPICHANGED) {
-            self->scale = HIWORD(w) / 96.f * self->zoom;
-            const RECT* suggested = reinterpret_cast<RECT*>(l);
-            self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
+            self->Rescale(HIWORD(w) / 96.f * self->zoom);
+            // During Place the caller's rectangle stands.
+            if (!self->placing) {
+                const RECT* suggested = reinterpret_cast<RECT*>(l);
+                self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
+            }
+            if (self->message) self->message(message, w, l, result);
             return 0;
         }
+        if (self->message && self->message(message, w, l, result)) return result;
         if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
         if (message == WM_TIMER && w == kResampleTimer) {
             self->StepResample();
@@ -133,20 +140,24 @@ void Surface::Resize(Layer& layer) {
         drawing->Resize(SIZE{pixelWidth, pixelHeight});
 }
 
+// The glass clip and the input region are cut in pixels: both are made again at the next call.
+void Surface::Rescale(float next) {
+    if (std::abs(next - scale) < .001f) return;
+    scale = next;
+    glassRadius = -1;
+    input = RECT{};
+}
+
 void Surface::SetZoom(float factor) {
     if (factor <= 0 || factor == zoom) return;
     zoom = factor;
-    scale = GetDpiForWindow(window) / 96.f * zoom;
-    glassRadius = -1;  // the clip is in pixels
+    Rescale(GetDpiForWindow(window) / 96.f * zoom);
 }
 
 void Surface::UseMonitorDpi(HMONITOR monitor) {
     UINT x = 96, y = 96;
     if (!monitor || FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y))) return;
-    float next = x / 96.f * zoom;
-    if (std::abs(next - scale) < .001f) return;
-    scale = next;
-    glassRadius = -1;
+    Rescale(x / 96.f * zoom);
 }
 
 void Surface::Resample() {
@@ -169,7 +180,9 @@ void Surface::Place(int x, int y, int width, int height) {
     // A new place replaces a resample under way.
     KillTimer(window, kResampleTimer);
     nudged = false;
+    placing = true;
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+    placing = false;
     if (width == pixelWidth && height == pixelHeight) return;
     pixelWidth = width;
     pixelHeight = height;

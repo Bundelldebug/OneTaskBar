@@ -98,7 +98,7 @@ void QuickPanel::ToggleExpanded() {
     ResetPresses();
     Render();
     FrameClock::Instance().Run(&expandFrom, [this](double seconds) {
-        expandMotion.Step(seconds);
+        expandMotion.Step(seconds * style::Pace());
         if (surface.Visible()) Render();
         return expandMotion.Moving() && surface.Visible();
     });
@@ -136,7 +136,7 @@ D2D1_RECT_F QuickPanel::FrameRect(const std::wstring& key, const D2D1_RECT_F& ta
             bool moving = false;
             for (auto& [name, item] : frames) {
                 if (!item.t.Moving()) continue;
-                item.t.Step(seconds);
+                item.t.Step(seconds * style::Pace());
                 moving = moving || item.t.Moving();
             }
             if (surface.Visible()) Render();

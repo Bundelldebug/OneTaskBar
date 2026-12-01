@@ -129,7 +129,7 @@ void LaunchBloom::Settle(HWND window) {
 bool LaunchBloom::Step(double seconds) {
     whole += seconds;
     // The way up is a little slower than a panel's, so the drop leaving the icon is seen.
-    at += phase == Phase::Rise ? seconds * .75 : seconds;
+    at += (phase == Phase::Rise ? seconds * .75 : seconds) * style::Pace();
     if (bringBack && whole >= .3) {
         // The frame clock runs a copy of this step: the call is taken out first.
         auto restore = std::move(bringBack);

@@ -294,6 +294,32 @@ Json SettingsWindow::ProbeControls() {
     Focus(nullptr);
     search.SetText(L"");
     Search();
+
+    // The window, what it draws and where it takes the pointer must agree, at whatever scale it has.
+    auto agrees = [&] {
+        RECT window{}, region{};
+        GetWindowRect(surface.Handle(), &window);
+        int w = window.right - window.left, h = window.bottom - window.top;
+        return std::abs(w - int(kWidth * surface.Scale() + .5f)) <= 1 && std::abs(h - int(kHeight * surface.Scale() + .5f)) <= 1 &&
+               surface.PixelWidth() == w && surface.PixelHeight() == h && GetWindowRgnBox(surface.Handle(), &region) != ERROR &&
+               region.right >= w && region.bottom >= h;
+    };
+    auto rescale = [&](UINT dpi) {
+        RECT window{};
+        GetWindowRect(surface.Handle(), &window);
+        RECT suggested{window.left, window.top, window.left + LONG(kWidth * dpi / 96), window.top + LONG(kHeight * dpi / 96)};
+        SendMessageW(surface.Handle(), WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&suggested));
+    };
+    float own = surface.Scale();
+    UINT monitorDpi = GetDpiForWindow(surface.Handle()), other = monitorDpi == 96 ? 144 : 96;
+    Hide();
+    rescale(other);  // what a window that was hidden over a monitor change still believes
+    Open();
+    record(L"Opening after a monitor change takes the monitor's scale and fits", std::abs(surface.Scale() - own) < .001f && agrees());
+    rescale(other);
+    record(L"A scale change while open keeps size, drawing and pointer area together", std::abs(surface.Scale() - other / 96.f) < .001f && agrees());
+    SendMessageW(surface.Handle(), WM_DISPLAYCHANGE, 32, 0);
+    record(L"A display change sizes the open window for the monitor again", std::abs(surface.Scale() - own) < .001f && agrees());
     return checks;
 }
 
@@ -301,10 +327,19 @@ void SettingsWindow::Place() {
     HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    int workWidth = info.rcWork.right - info.rcWork.left, workHeight = info.rcWork.bottom - info.rcWork.top;
+    // The monitor may have changed since the window last showed: its scale is read now. On a screen too small for the
+    // window at that scale, everything is drawn smaller rather than cut off.
+    surface.SetZoom(1);
+    surface.UseMonitorDpi(monitor);
+    float fit = std::min({1.f, workWidth / (kWidth * surface.Scale()), workHeight / (kHeight * surface.Scale())});
+    if (fit < .999f) {
+        surface.SetZoom(fit);
+        surface.UseMonitorDpi(monitor);
+    }
     float s = surface.Scale();
-    int w = std::min(int(kWidth * s + .5f), int(info.rcWork.right - info.rcWork.left));
-    int h = std::min(int(kHeight * s + .5f), int(info.rcWork.bottom - info.rcWork.top));
-    surface.Place(info.rcWork.left + (info.rcWork.right - info.rcWork.left - w) / 2, info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - h) / 2, w, h);
+    int w = std::min(int(kWidth * s + .5f), workWidth), h = std::min(int(kHeight * s + .5f), workHeight);
+    surface.Place(info.rcWork.left + (workWidth - w) / 2, info.rcWork.top + (workHeight - h) / 2, w, h);
     // Surface places panels above everything; this one is an ordinary window.
     SetWindowPos(surface.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
@@ -347,7 +382,7 @@ void SettingsWindow::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
         bool moving = false;
         if (closing >= 0) {
-            closing += seconds;
+            closing += seconds * style::Pace();
             if (closing >= .18 || !style::Animations()) {
                 Hide();
                 return false;
@@ -355,8 +390,8 @@ void SettingsWindow::Animate() {
             moving = true;
         }
         if (style::Fluid() && style::Animations()) {
-            opening = std::min(1.0, opening + seconds);
-            view.arrival = std::min(2.0, view.arrival + seconds);
+            opening = std::min(1.0, opening + seconds * style::Pace());
+            view.arrival = std::min(2.0, view.arrival + seconds * style::Pace());
             moving = moving || opening < .2 || view.arrival < 1.1;
         } else {
             opening = 1;
@@ -732,6 +767,20 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
     case WM_IME_ENDCOMPOSITION:
     case WM_IME_CHAR:
         return FieldMessage(message, w, l, result);
+    case WM_DISPLAYCHANGE:
+        // Another monitor or resolution: sized and centred again.
+        if (surface.Visible()) {
+            Place();
+            Render();
+        }
+        return false;
+    case WM_DPICHANGED:
+        // Surface has taken the new scale and size; what is cut in pixels is made again.
+        surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
+        surface.SetGlassShape(D2D1::RectF(0, 0, kWidth, kHeight), 28);
+        plateDirty = true;
+        Render();
+        return false;
     case WM_THEMECHANGED:
     case WM_SETTINGCHANGE:
         style::Reload();

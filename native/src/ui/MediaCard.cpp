@@ -332,7 +332,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     std::wstring playingNow = media.title + L'\n' + media.artist;
     if (!track.empty() && track != playingNow) arriveAt = now;
     track = playingNow;
-    double since = style::Fluid() && style::Animations() ? now - arriveAt : 100;
+    double since = style::Fluid() && style::Animations() ? (now - arriveAt) * style::Pace() : 100;
     bool arriving = since < .9;
     auto stage = [since](double from, double span) {
         double t = std::clamp((since - from) / span, 0.0, 1.0);

@@ -740,3 +740,12 @@ Owner request: make the GitHub page look good, with in-use screenshots and fulle
 - Seen: the screenshot build exits at once when started with --replace --panel-probe from this capture script; not investigated.
 - Published at the owner's choice (full main update): main and codex/release-9-5-0 pushed at 2b42599; images checked on the repository page. The push ran the Windows build workflow, which still builds the C# app; it failed in fluid-island-probe ("the fluid UI adds its light to glass panels", run 46575478063, report under .qa-data/ci-main-*). Cause not investigated; the workflow does not build or test the C++ app.
 - GitHub build switched to the C++ app (owner request, 901524c + 9c2d70f): pinned WinLibs 16.2.0 with SHA256, compile and package stable 9.5.15 / beta 10.0.2 A1A3, upload unsigned candidates; versions are set in the workflow env. It does not run the app, and the legacy C# build and its fixtures are no longer run by it (signed-candidate.yml still signs C#). Run 46576714561 on the branch passed in 12 min; both setups verified 16 files, NotSigned.
+
+### Squircle corners, settings window after a monitor change, Fluid speed (Claude Code, 2026-12-01)
+
+Owner request: (1) squircle icons not applied to Antigravity and others, (2) settings window broken (cut off, could not be closed) after changing monitors, (3) a Fluid animation speed option.
+- 1: tight-cornered rounded squares passed the "already a squircle" test; it now also measures the diagonal corner depth (`ui/IconShape.cpp`). Antigravity, Google Play, Apple Music and ODBC now take the outline.
+- 2: a hidden window kept the old monitor's scale. `Surface` rescales on DPI and display changes, and the settings window fits the monitor it opens on (`gfx/Surface.cpp`, `SettingsWindow.cpp`; icon studio and widget gallery read the scale first too).
+- 3: `FluidSpeedPercent` (50-200, default 100) on the Fluid UI settings page, `style::Pace()`; applies to panel, piece, media, banner and settings motion, not the island.
+- Checks on build 0D4AF18B...48500 or its test-only predecessor 5D4C6E5B...C5: icons, options (monitor/scale cases by messages to its own window), preferences (arrival 0.09 s at 50 % and 0.35 s at 200 % after 200 ms), loc, settings rows 401/0, dock-edges exit 0. Reports `.qa-data/three-1201`. Applied 0D4AF18B (`applied-final/installed.json`).
+- Not run: a real monitor swap, a real press on the new slider, the full panel session, idle CPU/memory. Dock-edge pictures were not looked over. Not published.

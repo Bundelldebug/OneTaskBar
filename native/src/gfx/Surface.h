@@ -85,6 +85,8 @@ private:
     bool shown = false, glass = false;
     bool nudged = false;  // the resample has moved the window aside
     void StepResample();
+    void Rescale(float next);
+    bool placing = false;
     RECT input{};
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root;

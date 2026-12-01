@@ -73,7 +73,7 @@ void NoticePanel::Reshape(const std::wstring& key) {
     FrameClock::Instance().Run(&reshaping, [this](double seconds) {
         bool moving = false;
         for (auto& [name, item] : reshaping) {
-            item.t.Step(seconds);
+            item.t.Step(seconds * style::Pace());
             moving = moving || item.t.Moving();
         }
         if (surface.Visible()) Render();

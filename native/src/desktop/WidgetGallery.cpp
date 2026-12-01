@@ -64,7 +64,9 @@ void WidgetGallery::Open(std::vector<WidgetScreen> monitors, std::optional<POINT
         scroll = 0;
         hovered = -1;
         MONITORINFO info{sizeof(info)};
-        GetMonitorInfoW(MonitorFromPoint(anchor.value_or(POINT{0, 0}), MONITOR_DEFAULTTOPRIMARY), &info);
+        HMONITOR monitor = MonitorFromPoint(anchor.value_or(POINT{0, 0}), MONITOR_DEFAULTTOPRIMARY);
+        GetMonitorInfoW(monitor, &info);
+        surface.UseMonitorDpi(monitor);
         float s = surface.Scale();
         float height = std::min(kHeight, (info.rcWork.bottom - info.rcWork.top) / s);
         int width = int(kWidth * s + .5f), tall = int(height * s + .5f);

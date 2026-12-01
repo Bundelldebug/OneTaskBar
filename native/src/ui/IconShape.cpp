@@ -79,6 +79,25 @@ std::optional<D2D1_RECT_F> FindFilledBox(const std::vector<BYTE>& data) {
     return D2D1::RectF(float(left), float(top), float(left + w), float(top + h));
 }
 
+// How far the outline stays inside its bounds along the four diagonals, as a share of the width; antialiased pixels
+// count by their coverage. Ours is about .11. A rounded square with tighter corners (Antigravity, Google Play: .07-.09)
+// passes the other tests but looks squarer than its neighbours, so it is shaped like any other tile.
+constexpr double kCornerDepth = .097;
+
+double CornerDepth(const std::vector<BYTE>& data, int left, int top, int w, int h) {
+    double total = 0;
+    for (int dx : {1, -1})
+        for (int dy : {1, -1}) {
+            int x = dx > 0 ? left : left + w - 1, y = dy > 0 ? top : top + h - 1;
+            for (int k = 0; k < std::min(w, h) / 2; ++k) {
+                int alpha = Alpha(data, x + dx * k, y + dy * k);
+                total += 1 - alpha / 255.0;
+                if (alpha >= 250) break;
+            }
+        }
+    return total / 4 / w;
+}
+
 bool DetectSquircle(const std::vector<BYTE>& data) {
     int left = 64, top = 64, right = -1, bottom = -1;
     for (int y = 0; y < 64; ++y)
@@ -113,7 +132,7 @@ bool DetectSquircle(const std::vector<BYTE>& data) {
         if (Alpha(data, left + inset, y) < 112 || Alpha(data, right - inset, y) < 112) return false;
     for (int x : {left + int(w * .12), right - int(w * .12)})
         if (Alpha(data, x, top + inset) < 112 || Alpha(data, x, bottom - inset) < 112) return false;
-    return true;
+    return CornerDepth(data, left, top, w, h) >= kCornerDepth;
 }
 
 Analysis Analyze(const std::vector<BYTE>& data) {

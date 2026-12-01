@@ -596,9 +596,10 @@ bool LauncherPanel::StepMotion(double seconds) {
 
 void LauncherPanel::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
-        bool moving = StepMotion(seconds);
-        moving = StepArrival(seconds) || moving;
-        moving = StepLights(seconds) || moving;
+        double paced = seconds * style::Pace();
+        bool moving = StepMotion(paced);
+        moving = StepArrival(paced) || moving;
+        moving = StepLights(paced) || moving;
         bool pressing = false;
         for (auto& [id, press] : presses) {
             press.Step(seconds);

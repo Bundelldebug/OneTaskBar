@@ -106,6 +106,26 @@ bool SettingsWindow::CheckMotion() {
                rightTargets() > 0 && !FrameClock::Instance().Running(&window));
         window.Dismiss();
         record(L"Disabled animations hide immediately", !window.surface.Visible());
+        if (fluid) {
+            fixture.Set("Animations", Json::Of(true));
+            // The same 200 ms of real time moves the arrival about four times as far at 200% as at 50%.
+            auto arrivalAt = [&](double percent) {
+                fixture.Set("FluidSpeedPercent", Json::Of(percent));
+                passed = data::Save(L"settings.json", fixture) && passed;
+                window.Open();
+                Advance(200);
+                double arrival = window.view.arrival;
+                window.Hide();
+                return arrival;
+            };
+            double slow = arrivalAt(50), fast = arrivalAt(200);
+            Json speed = Json::Object();
+            speed.Set("name", Json::Of(std::wstring(L"speed")));
+            speed.Set("arrivalAt50", Json::Of(slow));
+            speed.Set("arrivalAt200", Json::Of(fast));
+            frames.Push(std::move(speed));
+            record(L"The Fluid speed setting changes how fast the arrival runs", slow > 0 && fast > slow * 2.5);
+        }
         fixture.Set("UIVersion", Json::Of(95.0));
         record(L"Classic UI fixture saved", data::Save(L"settings.json", fixture));
         window.Open();

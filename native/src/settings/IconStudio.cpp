@@ -151,6 +151,7 @@ void IconStudio::Open(bool dark) {
         HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(monitor, &info);
+        surface.UseMonitorDpi(monitor);
         float scale = surface.Scale();
         int width = int(kWidth * scale + .5f), height = int(kHeight * scale + .5f);
         surface.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - height) / 2, width, height);

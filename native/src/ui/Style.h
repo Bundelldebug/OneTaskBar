@@ -43,6 +43,8 @@ HMONITOR PanelMonitor();
 void UsePanelMonitor(HMONITOR monitor);
 // Motion.Enabled: the Animations switch.
 bool Animations();
+// How fast the Fluid UI moves (its settings page, 50-200 %); 1 outside it. Multiplies the time its animations see.
+double Pace();
 // AppTheme.Dark: the dark colour mode (UITheme 2, or 0 with Windows' apps in dark mode).
 bool Dark();
 // AppTheme.DockDark: the dock's own choice (SeparateDockTheme and DockTheme), else the panels'.

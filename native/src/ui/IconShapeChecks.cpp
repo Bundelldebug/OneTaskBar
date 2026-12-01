@@ -116,6 +116,29 @@ bool iconshape::Check() {
         fixture.Set("SquircleIcons", Json::Of(true));
         record(L"Squircle fixture restored", data::Save(L"settings.json", fixture));
         Icons::Clear();
+        // A tile of the same size with tighter corners (as Antigravity's) is reshaped; our own outline is kept as it is.
+        for (bool tight : {true, false}) {
+            const int size = 128;
+            auto drawn = Paint(context.Get(), size, [&] {
+                Com<ID2D1SolidColorBrush> white;
+                context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), white.Put());
+                auto box = D2D1::RectF(0, 0, float(size), float(size));
+                if (tight)
+                    context->FillRoundedRectangle(D2D1::RoundedRect(box, size * .3f, size * .3f), white.Get());
+                else
+                    FillSquircle(context.Get(), box, white.Get());
+            });
+            auto source = drawn ? ReadBack(drawn.Get(), size) : Com<IWICBitmap>();
+            auto themed = source ? Theme(context.Get(), source.Get(), size, L"fixture:tile", true) : Com<ID2D1Bitmap>();
+            auto before = Pixels(drawn.Get(), size), after = Pixels(themed.Get(), size);
+            // 9.4 % in along the diagonal: inside the tight corner, outside ours.
+            size_t corner = (size_t(12) * size + 12) * 4 + 3;
+            bool ready = before.size() > corner && after.size() == before.size();
+            if (tight)
+                record(L"A rounded square with tighter corners takes the squircle outline", ready && before[corner] > 200 && after[corner] < 60);
+            else
+                record(L"Artwork already in the squircle outline is left as it is", ready && before == after);
+        }
         // Empty child images isolate the actual folder background from miniature artwork.
         StartTile folder;
         folder.key = L"folder:fixture";

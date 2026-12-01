@@ -475,7 +475,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         SetWindowPos(banner->surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     FrameClock::Instance().Run(banner, [this, banner](double seconds) {
-        banner->elapsed += seconds;
+        banner->elapsed += seconds * style::Pace();
         bool unfolding = banner->unfold != nullptr;
         double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
         double t = style::Animations() ? std::min(1.0, banner->elapsed / length) : 1.0;
