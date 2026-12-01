@@ -52,6 +52,8 @@ internal sealed class Setup : Form
                 arguments+=" -RemoveClassic";
 #endif
             var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell\\v1.0\\powershell.exe"),arguments){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
+            // A PowerShell 7 parent hands down module paths that Windows PowerShell cannot load from.
+            info.EnvironmentVariables.Remove("PSModulePath");
             // Child output is small; drain both pipes concurrently to avoid a full-buffer deadlock.
             using(var process=Process.Start(info)){var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();process.WaitForExit();Task.WaitAll(stdout,stderr);if(process.ExitCode!=0)throw new InvalidOperationException(stderr.Result+Environment.NewLine+stdout.Result);return 0;}
         }finally{
