@@ -88,6 +88,12 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 
 ## Things learned the hard way
 
+Pinned notification icons: `system/PinnedTray*` reads the current Windows visible-area pins on one UIA worker;
+`dock/PinnedTrayView*` displays them in the root Dock or Dex/TopBar. Existing `TrayIcons` still owns the hidden
+overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A more key exposes excess pins through
+`TrayPanel::TogglePinned`. `tools/Test-NativeProbe.ps1 -Mode pinned-tray` runs33 owned-source checks on a data copy;
+it does not pin/register icons or invoke real Explorer app icons. See the dated HANDOFF for hardware limits.
+
 - MinGW's WinRT headers miss several Windows.UI.Composition interfaces; `gfx/WinComp.h` declares them. **Take IIDs and
   slot orders from the system winmd** (`[Windows.UI.Composition.Compositor,Windows.UI,ContentType=WindowsRuntime]` in
   Windows PowerShell 5.1); an IID typed from memory was wrong.

@@ -12,6 +12,7 @@
 #include "system/NotificationFeed.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
+#include "dock/PinnedTrayView.h"
 
 namespace otb {
 
@@ -50,8 +51,10 @@ public:
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     static bool CheckPower();
+    void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
+    friend class PinnedTrayChecks;
     struct Part {
         int id;
         float left, width;
@@ -73,6 +76,7 @@ private:
     bool Light(int side) const { return onBlack || lightText[side]; }
 
     std::unique_ptr<Surface> left, right;
+    PinnedTrayView pinnedTray;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<WifiWatcher> wifi;
     std::unique_ptr<MediaSession> session;

@@ -40,7 +40,10 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     SYSTEM_POWER_STATUS power{};
     bool battery = GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100;
     powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
-    powerX = 2 + 22 + 34;
+    float baseStatus = 2 + 22 + 34 + powerWidth + float(extras.size()) * 24 + 50;
+    float pinned = pinnedTray.Layout(24, std::max(24.f, std::min(240.f, length - baseStatus - 250)), true);
+    quickX = 24 + pinned;
+    powerX = 2 + 22 + 34 + pinned;
     extrasX = powerX + powerWidth;
     clockX = extrasX + float(extras.size()) * 24;
     clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
@@ -98,6 +101,8 @@ int Dock::SideStatusHit(float dip) const {
         return -1;
     if (dip < 24)
         return kTray;
+    if (dip < quickX)
+        return -1;
     if (dip < powerX)
         return kQuick;
     if (dip < extrasX)
@@ -138,8 +143,10 @@ void Dock::DrawSideStatus() {
             glyphs::Draw(c, "up", ink(), center, 14);
             c->SetTransform(before);
         });
+        pinnedTray.Draw(c, ink(), quickTaken ? gap : 0);
+        float quickOffset = pinnedTray.Length();
         if (!quickTaken) {
-            part(kQuick, 41, [&] {
+            part(kQuick, 41 + quickOffset, [&] {
             if (duoStatus) {
                 SYSTEM_POWER_STATUS p{};
                 GetSystemPowerStatus(&p);
@@ -150,11 +157,11 @@ void Dock::DrawSideStatus() {
                 state.ink = ink();
                 state.network = network.connected ? "wifi" : "wifi-disconnected";
                 state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
-                DrawDuoStatus(c, D2D1::Point2F(6, 24), state, duoPhase);
+                DrawDuoStatus(c, D2D1::Point2F(6, 24 + quickOffset), state, duoPhase);
             } else {
                 if (network.present)
-                    glyphs::Draw(c, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41), 18);
-                glyphs::Draw(c, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41), 16);
+                    glyphs::Draw(c, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41 + quickOffset), 18);
+                glyphs::Draw(c, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41 + quickOffset), 16);
             }
             });
         }

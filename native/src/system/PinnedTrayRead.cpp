@@ -1,0 +1,153 @@
+#include "system/PinnedTrayRead.h"
+#include <algorithm>
+#include <sstream>
+
+namespace otb::pinned_detail {
+std::wstring Text(BSTR value) {
+    std::wstring text = value ? value : L"";
+    SysFreeString(value);
+    return text;
+}
+std::wstring Label(IUIAutomationElement* element) {
+    BSTR value = nullptr;
+    return SUCCEEDED(element->get_CurrentName(&value)) ? Text(value) : L"";
+}
+std::wstring Identity(IUIAutomationElement* element) {
+    SAFEARRAY* runtime = nullptr;
+    if (FAILED(element->GetRuntimeId(&runtime)) || !runtime)
+        return {};
+    std::wostringstream key;
+    LONG begin = 0, end = -1;
+    SafeArrayGetLBound(runtime, 1, &begin);
+    SafeArrayGetUBound(runtime, 1, &end);
+    for (LONG i = begin; i <= end; ++i) {
+        int value = 0;
+        SafeArrayGetElement(runtime, &i, &value);
+        key << value << L':';
+    }
+    SafeArrayDestroy(runtime);
+    return key.str();
+}
+bool Peer(const std::wstring& id, const std::wstring& type, bool classic) {
+    // XAML's system buttons (clock, network, volume, input and overflow) have their own native controls.
+    // Application pins use NotifyIcon, including icons with an empty tooltip.
+    if (id == L"SystemTrayIcon")
+        return type.find(L"NotifyIcon") != std::wstring::npos;
+    return classic && type == L"ToolbarWindow32" && id.find(L"Chevron") == std::wstring::npos;
+}
+std::vector<Entry> Read(IUIAutomation* automation, HWND window, bool fixture) {
+    std::vector<Entry> result;
+    Com<IUIAutomationElement> root;
+    Com<IUIAutomationCondition> condition;
+    Com<IUIAutomationCacheRequest> cache;
+    Com<IUIAutomationElementArray> all;
+    VARIANT type;
+    VariantInit(&type);
+    type.vt = VT_I4;
+    type.lVal = UIA_ButtonControlTypeId;
+    if (!window || FAILED(automation->ElementFromHandle(window, root.Put())) || !root ||
+        FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, condition.Put())) ||
+        FAILED(automation->CreateCacheRequest(cache.Put())) || !cache)
+        return result;
+    for (int property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
+                         UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId})
+        cache->AddProperty(property);
+    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, condition.Get(), cache.Get(), all.Put())) || !all)
+        return result;
+    BOOL rootAway = FALSE;
+    root->get_CurrentIsOffscreen(&rootAway);
+    RECT rootBox{};
+    GetWindowRect(window, &rootBox);
+    HWND classic = fixture ? window : FindWindowExW(window, nullptr, L"TrayNotifyWnd", nullptr);
+    RECT classicBox{};
+    if (classic)
+        GetWindowRect(classic, &classicBox);
+    int count = 0;
+    all->get_Length(&count);
+    for (int i = 0; i < std::min(count, 512); ++i) {
+        Com<IUIAutomationElement> element;
+        if (FAILED(all->GetElement(i, element.Put())) || !element)
+            continue;
+        BSTR value = nullptr;
+        element->get_CachedAutomationId(&value);
+        std::wstring id = Text(value);
+        value = nullptr;
+        element->get_CachedClassName(&value);
+        std::wstring name = Text(value);
+        BOOL away = FALSE;
+        RECT box{};
+        element->get_CachedIsOffscreen(&away);
+        element->get_CachedBoundingRectangle(&box);
+        RECT inside{};
+        bool oldTray = classic && IntersectRect(&inside, &classicBox, &box) && EqualRect(&inside, &box);
+        if ((!fixture && !Peer(id, name, oldTray)) || (!rootAway && away) ||
+            box.right <= box.left || box.bottom <= box.top ||
+            !IntersectRect(&inside, &rootBox, &box) || !EqualRect(&inside, &box))
+            continue;
+        value = nullptr;
+        element->get_CachedName(&value);
+        Entry entry;
+        entry.item.name = Text(value);
+        std::wstring runtime = Identity(element.Get());
+        if (runtime.empty())
+            continue;
+        entry.item.key = runtime + L"|" + entry.item.name;
+        entry.element = std::move(element);
+        entry.bounds = box;
+        result.push_back(std::move(entry));
+    }
+    bool vertical = rootBox.bottom - rootBox.top > rootBox.right - rootBox.left;
+    std::stable_sort(result.begin(), result.end(), [vertical](const Entry& a, const Entry& b) {
+        return vertical ? a.bounds.top < b.bounds.top : a.bounds.left < b.bounds.left;
+    });
+    return result;
+}
+bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, bool fixture) {
+    if (!IsWindow(root) || Identity(entry.element.Get()) + L"|" + Label(entry.element.Get()) != entry.item.key)
+        return false;
+    BOOL enabled = FALSE, away = FALSE;
+    if (FAILED(entry.element->get_CurrentIsEnabled(&enabled)) || !enabled ||
+        FAILED(entry.element->get_CurrentIsOffscreen(&away)))
+        return false;
+    RECT box{}, rootBox{}, inside{};
+    if (FAILED(entry.element->get_CurrentBoundingRectangle(&box)) || !GetWindowRect(root, &rootBox) ||
+        !IntersectRect(&inside, &rootBox, &box) || !EqualRect(&inside, &box))
+        return false;
+    if (away) {
+        Com<IUIAutomationElement> parent;
+        BOOL parentAway = FALSE;
+        // A hidden child is stale. A whole taskbar parked off-screen by auto-hide still owns its pins.
+        if (FAILED(automation->ElementFromHandle(root, parent.Put())) || !parent ||
+            FAILED(parent->get_CurrentIsOffscreen(&parentAway)) || !parentAway)
+            return false;
+    }
+    UIA_HWND native = nullptr;
+    entry.element->get_CurrentNativeWindowHandle(&native);
+    HWND child = reinterpret_cast<HWND>(native);
+    if (fixture) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(child, &process);
+        if (!child || process != GetCurrentProcessId() || !IsChild(root, child))
+            return false;
+    }
+    if (context) {
+        // Own classic buttons use an owned message; XAML peers use their accessibility menu action.
+        if (!fixture) {
+            auto menu = entry.element.As<IUIAutomationElement3>();
+            if (menu && SUCCEEDED(menu->ShowContextMenu()))
+                return true;
+        }
+        if (child && child != root && IsChild(root, child)) {
+            return PostMessageW(child, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(child),
+                                MAKELPARAM((box.left + box.right) / 2, (box.top + box.bottom) / 2)) != FALSE;
+        }
+        return false;
+    }
+    Com<IUIAutomationInvokePattern> invoke;
+    if (SUCCEEDED(entry.element->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), invoke.PutVoid())) && invoke)
+        return SUCCEEDED(invoke->Invoke());
+    Com<IUIAutomationLegacyIAccessiblePattern> legacy;
+    return SUCCEEDED(entry.element->GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId, __uuidof(IUIAutomationLegacyIAccessiblePattern), legacy.PutVoid())) &&
+           legacy && SUCCEEDED(legacy->DoDefaultAction());
+}
+}

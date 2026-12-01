@@ -45,7 +45,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 ## Notifications, calendar, media
 - [~] Notification centre: a press opens the notification's own action (protocol link or toast activator, else the app) and a sideways drag dismisses it; neither tried with real input. Missing: connect window
 - [~] Popups: shown by the native app in replace mode with Windows' toast masked (NativeNotifications off); checked with a real local test notification. A press opens its own action (not tried). The chosen notification sound plays (not heard; the setting is off here). Missing: compact popups
-- [~] Galaxy Buds connection popup (`system/BudsWatcher`, `launcher/BudsPopup`): connect events from the radio, Samsung's own notice, island, model picture. Missing: action buttons and wide picture of Samsung's notice; not tried with real Buds
+- [~] Galaxy Buds connection popup (`system/BudsWatcher`, `launcher/BudsPopup`): connect events, Samsung notice, island, model and full-aspect notice picture. Owner confirmed actual popup/widget images on2026-12-01 (#33); action buttons remain outside that image fix.
 - [~] Calendar. Missing: wheel pickers
 - [x] Now Bar side capsule (`NowBarSideCapsule`, off by default), inward-opening player, fullscreen media and its widgets. Checked on own-window probes; real presses not tried.
 - [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
@@ -53,7 +53,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Island, top bar, Dex
 - [~] Island (redesigned 2026-11-30 from the owner's videos, differs from C# on purpose): black MacBook-style pill, side circles, segmented volume/charge, media card, live activities (recording, timer, stopwatch). Squircle sub-option (`SquircleIsland`, shown only with the island on) as the phone videos. Missing: search growing from the island
-- [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip and card, capture, input language, notification icons, tray, status capsule, per-piece text colour, 26 DIP appbar, settings switch (probe pictures on a data copy). Missing: card morph from the chip, hover hints, charging morph, halo, Dex window keys, fullscreen black band
+- [~] Top status bar (`TopStatusBar.cs`, the default row): clock, media chip/card, capture, input language, notifications, tray, status capsule, adaptive ink,26-DIP appbar and settings. Charging stays within the capsule and updates on power events; owner confirmed actual charger behavior2026-12-01. Pinned tray icons are implemented below. Remaining older parity gaps include card morph, hover hints, halo and Dex caption keys; see dated qualification for fullscreen behavior.
 - [~] Dex desktop style: the full-width bar (finder pill, start, app list, apps, desktops, show desktop), 42 DIP appbar, top bar with it, settings switch (probe picture on a data copy; not clicked). Missing: Dex panel sheets and motion, caption keys, snap menu, hover hints, light sheet palette
 
 ## Windows management
@@ -143,3 +143,9 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [~] #33 implemented in code (Buds subsection+capsule fixes); physical reconnect/real toast/Dex charger feedback remains pending. #34 and item13 remain active.
 
 Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/widget and Dex charger reconnect/instant bolt/in-host charging effect on1CA5D983... . Physical checks above are now complete by owner report. #34/item13 remain.
+
+### Item12 / #34 — pinned Windows tray icons, 2026-12-01
+
+- [x] Read selected visible Windows notification icons on a worker, keep order/status art and existing hidden-icon chevron; inline normal/side Dock or Dex/TopBar, one root host, compact more panel. Unchanged artwork/frames are reused and hidden hosts stop capture.
+- [x] Own UIA fixtures:33 cases per beta/stable, masked3000px source, live colors, contrasting monochrome ink, left/context actions only on owned controls, stale-key/cancel protection, off-screen source, more, four edges/Dex, lifecycle cleanup and copied settings restore. Artifacts/reports in HANDOFF and VALIDATION.
+- [~] Installed beta1BC4E49D...02214F7, owner real pinned-app/menu feedback pending. Current PC had no confirmed third-party pin during read-only inspection. Windows10 shell, second display and mixed DPI are not certified. No Windows pin or GitHub issue state changed. Next: item13 broad debugging and runtime measurement.

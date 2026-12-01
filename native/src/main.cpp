@@ -356,6 +356,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--pinned-tray-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = PinnedTraySource::Check();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--topbar-power-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -857,6 +868,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             NowBar* flightBar = nullptr;  // the capsule the flight under way goes to
             FullscreenBand band;
             FullscreenMedia screenMedia;
+            std::shared_ptr<PinnedTraySource> pinnedTray;
             std::unique_ptr<TrayPanel> trayPanel;  // the hidden icons, while the Windows taskbar is taken over
             std::vector<NotificationFeed::Item> latest;  // the notifications the top bar shows
             std::unique_ptr<SettingsWindow> settings;
@@ -869,7 +881,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<Overview> overview;
             if (arguments.find(L"--no-dock") == std::wstring::npos) {
                 dock.reset(new Dock(replace));
-                if (replace) trayPanel.reset(new TrayPanel());
+                if (replace) {
+                    trayPanel.reset(new TrayPanel());
+                    pinnedTray = std::make_shared<PinnedTraySource>();
+                }
                 start.reset(new StartMenu());
                 Dock* owner = dock.get();
                 StartMenu* menu = start.get();
@@ -1058,14 +1073,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, &trayPanel, &top, &latest, windowsOwn] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, windowsOwn] {
                     if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
+                        owner->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
+                            if (tray)
+                                tray->TogglePinned(anchor, style::DockAtTop(), source);
+                        });
                         return;
                     }
+                    owner->SetPinnedTray({});
                     if (top) return;
                     top = std::make_unique<TopBar>(replace);
+                    top->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
+                        if (tray)
+                            tray->TogglePinned(anchor, true, source);
+                    });
                     auto only = [menu, apps, finder, panel, page, centre](LauncherPanel* keep) {
                         for (LauncherPanel* other : {static_cast<LauncherPanel*>(menu), static_cast<LauncherPanel*>(apps), static_cast<LauncherPanel*>(finder),
                                                      static_cast<LauncherPanel*>(panel), static_cast<LauncherPanel*>(page), static_cast<LauncherPanel*>(centre)})

@@ -121,6 +121,14 @@ the full image under its header, caches device-owned bitmaps and retires them on
 XML/file decoding, wide/tall edge pixels, Korean aliases, both widget render paths and resource reuse. OEM art stays
 in the installed packages; do not ship it in the repo.
 
+Native pinned Windows tray icons (#34): `system/PinnedTray.cpp` owns the MTA worker/events;
+`PinnedTrayRead.cpp` filters current XAML NotifyIcon/classic notification-toolbar peers and validates actions.
+`TrayPixels.cpp` captures the still-masked source with reusable resources. `dock/PinnedTrayView.cpp` owns inline
+geometry/artwork/input for normal/four-edge Dock or TopBar; `TrayPanel::TogglePinned` is its compact more popup.
+Run `Test-NativeProbe.ps1 -Mode pinned-tray`, read summary then `pinned-tray-checks.json` on failure. The33 cases
+use an owned UIA source only. Never automatically invoke a real Explorer icon or change its Windows pin state.
+No change means no UI publication; hidden hosts must stop capture. Actual OEM callbacks/menus are owner checks.
+
 Native Dex power state: `TopBarPower.cpp` caches battery state, handles an actual power broadcast through TopBar's
 right window and uses its existing one-second clock as a missing-event fallback. The charging capsule reuses
 BatteryPill with expanded width/height limited to the existing status host; it never opens another window. Hidden

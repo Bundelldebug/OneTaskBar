@@ -192,6 +192,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    pinnedTray.Detach();
     StopCharge();
     left->OnMessage({});
     right->OnMessage({});
@@ -258,7 +259,9 @@ void TopBar::Layout() {
     add(kNotices, icons + 6);
     add(kTray, 11 + 4);
     float battery = batteryLevel >= 0 ? 7 + 46.f : 0;
-    add(kStatus, 8 + 15 + 5 + 14 + battery + 4 + 6);
+    float statusSize = 8 + 15 + 5 + 14 + battery + 4 + 6;
+    x += pinnedTray.Layout(x, std::max(24.f, std::min(288.f, wide - pill - x - statusSize - 100)), false, 26);
+    add(kStatus, statusSize);
     float rightWidth = x + 4;
 
     int top = info.rcMonitor.top, band = int(kBand * s + .5f);
@@ -280,10 +283,18 @@ void TopBar::DrawLeft() {
     });
 }
 
+void TopBar::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more) {
+    pinnedTray.repaint = [this] { if (!concealed) DrawRight(); };
+    pinnedTray.more = std::move(more);
+    pinnedTray.Attach(right->Handle(), std::move(source));
+    Layout();
+}
+
 void TopBar::DrawRight() {
     right->Draw([&](ID2D1DeviceContext* context) {
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        pinnedTray.Draw(context, Ink(1));
         for (const Part& part : parts) {
             float x = part.left;
             bool over = hover == part.id;
@@ -536,6 +547,18 @@ void TopBar::Press(int id) {
 }
 
 bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (!isLeft && message == PinnedTraySource::kChanged) {
+        size_t before = pinnedTray.Count();
+        if (pinnedTray.Update() && !concealed) {
+            if (before != pinnedTray.Count())
+                Layout();
+            else
+                DrawRight();
+        }
+        return true;
+    }
+    if (!isLeft && pinnedTray.Message(message, l, right->Scale()))
+        return true;
     Surface& piece = isLeft ? *left : *right;
     const std::vector<Part>& row = isLeft ? leftParts : parts;
     auto at = [&] {

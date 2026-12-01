@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "dock/DockOverflow.h"
+#include "dock/PinnedTrayView.h"
 #include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
@@ -79,6 +80,7 @@ public:
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
+    void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
     // The desktops button; without one it sends Win+Tab.
     std::function<void()> desktopsAction;
     // The Dex bar's app list key.
@@ -122,6 +124,7 @@ public:
 
 private:
     friend class DockDisplays;
+    friend class PinnedTrayChecks;
     Dock* Origin() const;
     void Select();
     static inline Dock* selected = nullptr;
@@ -243,6 +246,8 @@ private:
 
     bool replace;
     Surface start, apps, status;
+    PinnedTrayView pinnedTray;
+    float quickX = 39;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<WifiWatcher> wifi;
     WifiWatcher::State network;

@@ -163,6 +163,7 @@ Dock::Dock(bool replace, HMONITOR monitor)
 }
 
 Dock::~Dock() {
+    pinnedTray.Detach();
     if (selected == this) selected = nullptr;
     for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
                             static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
@@ -296,6 +297,9 @@ void Dock::Layout() {
     clockWidth = clockMode == 1 ? 82.f : clockMode == 2 ? 76.f : 94.f;
     statusWidth = (duoStatus ? 172.f : std::min(282.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
                   kExtraWidth * float(extras.size());
+    float pinned = pinnedTray.Layout(kQuickX, std::max(24.f, std::min(288.f, screenWidth - statusWidth - 280)), false);
+    statusWidth += pinned;
+    quickX = kQuickX + pinned;
     clockX = statusWidth - kStatusInset - clockWidth;
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
@@ -417,7 +421,7 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     // C# PlanPiece: a part of the status capsule is as tall as the capsule, 4 wider on each side.
     if (part == DockPart::Start) bud.source = box;
     else if (part == DockPart::Search) bud.source = column(kSearchX, kSearchWidth, 0);
-    else if (part == DockPart::Quick) bud.source = column(style::DockVertical() ? 24 : kQuickX, powerX - (style::DockVertical() ? 24 : kQuickX), 4);
+    else if (part == DockPart::Quick) bud.source = column(quickX, powerX - quickX, 4);
     else bud.source = column(clockX, clockWidth, 4);
     planned = holder;
     bud.carried = takenBy && takenBy != holder && taken == part && takenK > .5f;
@@ -495,7 +499,7 @@ void Dock::Take(DockPart part, float k, const void* holder) {
         DrawApps();
     } else {
         // The capsule gives up the part's width from its own side.
-        float width = part == DockPart::Quick ? powerX - (style::DockVertical() ? 24 : kQuickX) : clockWidth;
+        float width = part == DockPart::Quick ? powerX - quickX : clockWidth;
         float gap = std::min(statusWidth * .7f, width) * takenK;
         float left = part == DockPart::Quick ? gap : 0;
         status.SetGlassShape(style::DockVertical() ? D2D1::RectF(0, left, kHeight, part == DockPart::Quick ? statusWidth : statusWidth - gap) :
@@ -776,7 +780,7 @@ void Dock::DrawStatus() {
     status.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[2];
         bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
-        float gap = quickTaken || clockTaken ? std::min(statusWidth * .7f, quickTaken ? powerX - kQuickX : clockWidth) * takenK : 0;
+        float gap = quickTaken || clockTaken ? std::min(statusWidth * .7f, quickTaken ? powerX - quickX : clockWidth) * takenK : 0;
         Plate(context, D2D1::RectF(quickTaken ? gap : 0, 0, statusWidth - (clockTaken ? gap : 0), kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
@@ -803,11 +807,12 @@ void Dock::DrawStatus() {
         float trayX = kTrayX + (quickTaken ? gap : 0);
         part(kTray, trayX + kTrayWidth / 2,
              [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(trayX + kTrayWidth / 2, kHeight / 2), 15); });
+        pinnedTray.Draw(context, Ink(), quickTaken ? gap : 0);
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
-        float quickWidth = powerX - kQuickX, group = 2 + 22 + 10 + 19, left = kQuickX + (quickWidth - group) / 2;
-        if (!quickTaken) part(kQuick, kQuickX + quickWidth / 2, [&] {
+        float quickWidth = powerX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
+        if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
         if (duoStatus) {
-            DrawDuo(context, kQuickX + quickWidth / 2);
+            DrawDuo(context, quickX + quickWidth / 2);
             return;
         }
         if (network.present) {
@@ -900,6 +905,7 @@ int Dock::HitStatus(int x) const {
     if (style::DockVertical()) return SideStatusHit(dip);
     if (dip < kTrayX || dip >= clockX + clockWidth) return -1;
     if (dip < kQuickX) return kTray;
+    if (dip < quickX) return -1;
     if (dip < powerX) return kQuick;
     if (dip < extrasX) return kPower;
     if (dip < clockX) return kExtra + std::min(int((dip - extrasX) / kExtraWidth), int(extras.size()) - 1);
@@ -1378,7 +1384,29 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {
     }
 }
 
+void Dock::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more) {
+    pinnedTray.repaint = [this] { if (status.Visible()) DrawStatus(); };
+    pinnedTray.more = std::move(more);
+    pinnedTray.Attach(status.Handle(), std::move(source));
+    Layout();
+    DrawApps();
+}
+
 bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if (message == PinnedTraySource::kChanged) {
+        size_t before = pinnedTray.Count();
+        if (pinnedTray.Update()) {
+            if (before != pinnedTray.Count()) {
+                Layout();
+                DrawApps();
+            } else if (status.Visible()) {
+                DrawStatus();
+            }
+        }
+        return true;
+    }
+    if (takenK == 0 && pinnedTray.Message(message, l, status.Scale()))
+        return true;
     if (message == WM_LBUTTONDOWN) Select();
     switch (message) {
     case WM_CANCELMODE:

@@ -14,6 +14,7 @@
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
+#include "ui/TrayArtwork.h"
 
 namespace otb {
 
@@ -56,8 +57,34 @@ void TrayPanel::Toggle(const RECT& chevron, bool below) {
     session->Open();
 }
 
+void TrayPanel::TogglePinned(const RECT& target, bool below, std::shared_ptr<PinnedTraySource> source) {
+    if (opening || (surface.Visible() && !leaving)) {
+        Dismiss();
+        return;
+    }
+    End();
+    anchor = target;
+    under = below;
+    pinned = std::move(source);
+    if (!pinned)
+        return;
+    pinned->Subscribe(surface.Handle());
+    ReadPinned();
+    Present();
+}
+
+void TrayPanel::ReadPinned() {
+    items.clear();
+    pinnedKeys.clear();
+    for (auto& item : pinned->Items()) {
+        pinnedKeys.push_back(std::move(item.key));
+        items.push_back(TrayIconItem{std::move(item.name), {}, std::move(item.image)});
+    }
+}
+
 void TrayPanel::Present() {
-    items = session->Items();
+    if (session)
+        items = session->Items();
     if (items.empty()) return;
     bitmaps.clear();
     presses.clear();
@@ -90,7 +117,8 @@ void TrayPanel::Present() {
     Render();
     Animate(1, false);
     surface.Show();
-    SetTimer(surface.Handle(), kRefreshTimer, 250, nullptr);
+    if (session)
+        SetTimer(surface.Handle(), kRefreshTimer, 250, nullptr);
     hooked = this;
     hookedWindow = surface.Handle();
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, OutsideHook, GetModuleHandleW(nullptr), 0);
@@ -149,12 +177,29 @@ void TrayPanel::End() {
     Tip(-1);
     if (surface.Visible()) surface.Hide();
     session.reset();
+    if (pinned)
+        pinned->Unsubscribe(surface.Handle());
+    pinned.reset();
+    pinnedKeys.clear();
+    items.clear();
+    bitmaps.clear();
+    artworkDevice.Reset();
+    presses.clear();
 }
 
 void TrayPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        Com<ID2D1Device> native;
+        context->GetDevice(native.Put());
+        auto identity = native.As<IUnknown>();
+        auto ink = material::Text();
+        if (identity.Get() != artworkDevice.Get() || ink.r != artworkInk.r || ink.g != artworkInk.g || ink.b != artworkInk.b) {
+            artworkDevice = std::move(identity);
+            artworkInk = ink;
+            bitmaps.clear();
+        }
         if (bitmaps.size() != items.size()) bitmaps.assign(items.size(), Com<ID2D1Bitmap>());
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
@@ -171,8 +216,7 @@ void TrayPanel::Render() {
             if (i == hover) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x + 2, y + 2, x + cell - 2, y + cell - 2), 18 * zoom, 18 * zoom), brush.Get());
             const TrayIconImage& image = items[i].image;
             if (image.width && !bitmaps[i])
-                context->CreateBitmap(D2D1::SizeU(image.width, image.height), image.pixels.data(), image.width * 4,
-                                      D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), bitmaps[i].Put());
+                bitmaps[i] = tray_art::Bitmap(context, image, ink);
             if (bitmaps[i]) {
                 // TrayIconVisual: fitted into the icon square, keeping its shape.
                 float fit = icon / float(std::max(image.width, image.height)), w = image.width * fit, h = image.height * fit;
@@ -238,6 +282,22 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         });
     };
     switch (message) {
+    case PinnedTraySource::kChanged:
+        if (pinned && !leaving) {
+            down = hover = -1;
+            presses.clear();
+            Tip(-1);
+            size_t before = items.size();
+            ReadPinned();
+            bitmaps.clear();
+            if (items.empty())
+                Dismiss();
+            else if (before != items.size())
+                Present();
+            else if (surface.Visible())
+                Render();
+        }
+        return true;
     case kSessionMessage:
         // A notice of an earlier session is of no concern.
         if (!session || l != generation) return true;
@@ -303,7 +363,10 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_RBUTTONUP: {
         int at = HitTest(x, y);
         bool context = message == WM_RBUTTONUP;
-        if (!leaving && session && at >= 0 && (context || at == down)) {
+        if (!leaving && pinned && at >= 0 && (context || at == down)) {
+            pinned->Invoke(pinnedKeys[size_t(at)], context);
+            End();
+        } else if (!leaving && session && at >= 0 && (context || at == down)) {
             // The panel goes at once; the session finishes the press and then closes the overflow.
             session->Invoke(size_t(at), context);
             End();

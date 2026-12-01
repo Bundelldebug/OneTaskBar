@@ -10,6 +10,7 @@
 #include "ui/FluidArrival.h"
 #include "gfx/Surface.h"
 #include "system/TrayIcons.h"
+#include "system/PinnedTray.h"
 #include "ui/Motion.h"
 
 namespace otb {
@@ -24,6 +25,7 @@ public:
     // Opens at the chevron (screen pixels; `below` for the top bar), or closes the open panel.
     void Toggle(const RECT& chevron, bool below);
     void Close();
+    void TogglePinned(const RECT& anchor, bool below, std::shared_ptr<PinnedTraySource> source);
     bool Visible() const { return surface.Visible(); }
     // The overflow could not be read: the caller shows the Windows taskbar instead.
     std::function<void()> failed;
@@ -31,7 +33,9 @@ public:
     size_t Count() const { return items.size(); }
 
 private:
+    friend class PinnedTrayChecks;
     void Present();
+    void ReadPinned();
     void Dismiss();
     void End();
     void Render();
@@ -44,8 +48,12 @@ private:
     Surface surface;
     FluidArrival arrival;  // the Fluid UI's entrance
     std::unique_ptr<TraySession> session;
+    std::shared_ptr<PinnedTraySource> pinned;
+    std::vector<std::wstring> pinnedKeys;
     std::vector<TrayIconItem> items;
     std::vector<Com<ID2D1Bitmap>> bitmaps;
+    D2D1_COLOR_F artworkInk{};
+    Com<IUnknown> artworkDevice;
     RECT anchor{};
     bool under = false, opening = false, tracking = false, leaving = false;
     LPARAM generation = 0;
