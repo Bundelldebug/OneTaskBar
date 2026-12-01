@@ -1,56 +1,200 @@
+<div align="center">
+
+<img src="assets/OneTaskBar.png" width="96" alt="One TaskBar 아이콘">
+
 # One TaskBar
 
-Windows 작업표시줄을 독, 시작 메뉴, 검색과 빠른 설정으로 바꾸는 앱입니다. [English](README.md)
+**Windows 11 작업표시줄을 독 · 시작 화면 · 빠른 설정 · 알림센터로 바꾸는 앱**
 
-[정식 다운로드](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [베타 및 이전 버전](https://github.com/Bundelldebug/OneTaskBar/releases)
+C++ · Win32 · DirectX
 
-설치는 `OneTaskBar-Setup.exe`, 무설치는 포터블 ZIP의 압축을 모두 푼 뒤 실행하세요. 미서명 빌드이므로 Windows SmartScreen이나 조직 정책에 따라 실행이 차단될 수 있습니다.
+[![최신 버전](https://img.shields.io/github/v/release/Bundelldebug/OneTaskBar?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84)](https://github.com/Bundelldebug/OneTaskBar/releases/latest)
+[![다운로드 수](https://img.shields.io/github/downloads/Bundelldebug/OneTaskBar/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C)](https://github.com/Bundelldebug/OneTaskBar/releases)
+[![라이선스](https://img.shields.io/github/license/Bundelldebug/OneTaskBar?label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4)](LICENSE)
+
+[**정식 버전 받기**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [베타 및 이전 버전](https://github.com/Bundelldebug/OneTaskBar/releases) · [English](README.md)
+
+<img src="docs/images/hero.jpg" alt="독, 시작 화면, 라이브 액티비티가 보이는 바탕화면">
+
+</div>
+
+> 화면은 실제 앱을 캡처한 것입니다(10.0.2 베타의 플루이드 UI). 배경 그림, 재생 곡, 알림, 최근 항목, Wi-Fi 이름은 예시로 넣었습니다. 플루이드 UI는 베타에서만 고를 수 있습니다.
+
+## 차례
+
+[주요 기능](#주요-기능) · [설치](#설치) · [처음 사용하기](#처음-사용하기) · [단축키](#단축키) · [안전장치](#안전장치) · [개인정보와 네트워크](#개인정보와-네트워크) · [알려진 제한](#알려진-제한) · [빌드](#빌드)
 
 ## 주요 기능
 
-- 독을 화면 네 방향에 배치하고 앱 순서와 배경을 바꿀 수 있습니다.
-- 앱·파일 검색과 앱 폴더를 지원합니다. Windows 시작 메뉴 폴더로 정리하는 옵션도 있습니다.
-- 원본 앱 그림을 스퀘어클에 넣는 옵션과 개별 아이콘 편집기를 제공합니다. 이미 스퀘어클인 아이콘과 삼성 앱의 원본은 유지합니다. 도형 모양이 아닌 그림은 흰색 배경에 넣고, 그림이 흰색이면 검은색 배경을 씁니다.
-- 빠른 설정 항목을 이동하고 크기를 조절할 수 있습니다. UI 8.5·9.0과 실시간 유리 효과를 적용한 9.5 중에서 선택합니다.
-- 미디어 캡슐과 빠른 설정에서 재생·출력 기기를 조절할 수 있습니다. 밝기·음량의 숫자 표시 옵션은 기본 꺼짐입니다.
-- 전체화면 미디어 화면과 측면 독용 세로 캡슐을 지원합니다. Dynamic Island, 미디어 앱 최소화·복원 효과와 듀오 상태 아이콘은 설정에서 켤 수 있습니다.
-- 창·데스크톱 미리보기와 알림 묶기·펼치기·밀어서 삭제를 지원합니다.
-- 시작·검색·알림·Alt+Tab을 Windows 기본 화면으로 사용할 수도 있습니다.
-- 바탕화면에 시계, 달력, 배터리, 플레이어, 리마인더, 날씨 등의 위젯을 2×1부터 4×2까지 놓을 수 있습니다. 위젯을 클릭하거나 길게 누르면 편집하고, 끌어서 옮기면 격자에 맞으며 바탕화면 아이콘을 피합니다. 불투명도와 블러도 조절할 수 있습니다. 같은 크기의 위젯은 항상 똑같은 크기이고, UI 9.5에서는 글래스 재질이 적용됩니다. 바탕화면을 우클릭하면 
+### 독
 
-시작 버튼을 다시 누르거나 메뉴 바깥을 클릭하면 닫힙니다. 앱 우클릭 메뉴에서 고정, 폴더와 지원되는 데스크톱 앱의 관리자 실행을 사용할 수 있습니다.
+- 화면 아래·위·왼쪽·오른쪽에 놓고, 크기 조절과 자동 숨기기를 할 수 있습니다.
+- 앱을 고정하고 끌어서 순서를 바꿉니다. 실행 중인 앱은 점으로 표시하고, 마우스를 올리면 창 미리보기가 뜹니다.
+- Windows 작업표시줄에 고정해 둔 알림 영역 아이콘, 배터리, Wi-Fi, 음량, 시계를 함께 보여줍니다.
 
-설정 → 화면의 **스퀘어클 앱 아이콘**은 기본 꺼짐입니다. **아이콘 편집기**에서 앱별 원본 유지, 그림 크기, 바탕색과 사용자 이미지를 지정하고 PNG·ICO로 내보낼 수 있습니다. PC의 다른 앱이나 바로가기 아이콘은 변경하지 않습니다. 이미지 파일만 변환하려면 `OneTaskBar.exe --make-squircle-icon "입력.png" "출력.ico"`를 실행하세요.
+### 시작 화면 · 모든 앱 · 검색
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/start.jpg" alt="시작 화면"></td>
+<td width="33%"><img src="docs/images/apps.jpg" alt="모든 앱"></td>
+<td width="33%"><img src="docs/images/search.jpg" alt="검색"></td>
+</tr>
+<tr>
+<td align="center">고정 앱과 최근 항목</td>
+<td align="center">모든 앱</td>
+<td align="center">검색</td>
+</tr>
+</table>
+
+- 앱 폴더를 만들고, 앱을 숨기고, Windows 시작 메뉴 폴더대로 묶을 수 있습니다.
+- 앱, 파일(Windows 검색 색인), Windows 설정을 한 번에 찾습니다. 초성 검색과 한/영 전환을 잊고 친 검색어도 알아듣습니다.
+- 휴대폰과 연결 영역은 설정에서 끌 수 있습니다.
+
+### 빠른 설정
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/quick-settings.jpg" alt="빠른 설정"></td>
+<td width="33%"><img src="docs/images/quick-toggles.jpg" alt="펼친 토글"></td>
+<td width="33%"><img src="docs/images/quick-edit.jpg" alt="배치 편집"></td>
+</tr>
+<tr>
+<td align="center">한눈에 보기</td>
+<td align="center">토글 펼치기</td>
+<td align="center">배치 편집</td>
+</tr>
+</table>
+
+- Wi-Fi, 블루투스, 방해 금지, 전원 절약, 밝기, 음량을 바로 조절합니다.
+- 소리 출력 기기 선택, 앱별 음량, 전원 모드 화면이 있습니다.
+- 항목을 옮기고 크기를 바꾸고 숨기거나 추가할 수 있습니다.
+
+### 알림센터와 달력
+
+<img src="docs/images/notifications.jpg" width="520" alt="알림센터와 달력">
+
+- 앱별로 알림을 묶고, 펼치고, 밀어서 지웁니다. 새 알림은 화면 아래에 잠깐 나타납니다.
+- Windows 알림을 읽으려면 [알림 연결](#처음-사용하기)이 필요합니다.
+
+### 라이브 액티비티 · Now Bar · 다이나믹 아일랜드
+
+<table>
+<tr>
+<td width="34%"><img src="docs/images/now-bar.jpg" alt="펼친 Now Bar"></td>
+<td width="33%"><img src="docs/images/island-media.jpg" alt="아일랜드 미디어"><br><img src="docs/images/island-timer.jpg" alt="아일랜드 타이머"></td>
+<td width="33%"><img src="docs/images/fullscreen-media.jpg" alt="전체화면 미디어"></td>
+</tr>
+<tr>
+<td align="center">Now Bar</td>
+<td align="center">다이나믹 아일랜드</td>
+<td align="center">전체화면 미디어</td>
+</tr>
+</table>
+
+<img src="docs/images/live-activities.jpg" width="620" alt="재생, 화면 녹화, 타이머가 나란히 있는 라이브 액티비티">
+
+- 재생 중인 미디어, Windows 시계 앱의 타이머·스톱워치, 화면 녹화를 독 옆에 보여줍니다.
+- 다이나믹 아일랜드(선택 사항, 스퀴클 모양 포함)는 미디어, 알림, 음량·밝기·충전을 화면 위에 표시합니다.
+- 전체화면 미디어 화면에는 위젯과 빠른 실행 버튼을 놓을 수 있습니다.
+
+### Dex 스타일
+
+<img src="docs/images/dex.jpg" alt="상단 상태 표시줄과 전체 폭 작업표시줄을 쓰는 Dex 스타일">
+
+위에는 상태 표시줄, 아래에는 화면 전체 폭의 작업표시줄을 두는 배치입니다. 설정의 데스크톱 스타일에서 고릅니다.
+
+### 바탕화면 위젯과 설정
+
+<table>
+<tr>
+<td width="40%"><img src="docs/images/widget-gallery.jpg" alt="위젯 고르기"></td>
+<td width="60%"><img src="docs/images/settings.jpg" alt="설정 창"></td>
+</tr>
+<tr>
+<td align="center">위젯</td>
+<td align="center">설정</td>
+</tr>
+</table>
+
+- 시계, 달력, 날씨, 배터리, 플레이어, 검색, 디바이스 케어, 리마인더 등의 위젯을 놓습니다.
+- UI 8.5 · 9.0 · 9.5(베타는 플루이드 추가), 밝은/어두운 모드, 터치 조작을 지원합니다.
+- 한국어, 영어, 일본어, 중국어를 고를 수 있습니다(일부 문구는 한국어로 남아 있을 수 있습니다).
+- Galaxy Buds 연결 알림, 삼성 설정 바로가기 같은 삼성 기능은 PC에 설치된 삼성 앱을 사용합니다. 삼성 PC가 아니어도 앱은 쓸 수 있습니다.
+
+## 설치
+
+**필요한 것:** Windows 11 x64
+
+1. [최신 릴리스](https://github.com/Bundelldebug/OneTaskBar/releases/latest)에서 `OneTaskBar-Setup.exe`를 받아 실행합니다.
+2. 현재 사용자에게만 설치합니다(`%LOCALAPPDATA%\OneTaskBar\App\Native`). 설치에는 관리자 권한이 필요 없습니다.
+
+> **서명되지 않은 빌드입니다.** Windows SmartScreen이나 조직 정책이 경고하거나 차단할 수 있습니다. 보안 기능을 끄지 마세요. 릴리스의 `SHA256SUMS`로 파일을 확인할 수 있습니다.
+
+**설치 없이 쓰기:** 포터블 ZIP을 모두 풀고 실행합니다. Windows 알림 연결은 설치판에서만 됩니다.
+
+```powershell
+.\OneTaskBarNative.exe --replace
+```
+
+```powershell
+.\OneTaskBarNative.exe --stop
+```
+
+**이전 C# 버전에서 넘어오기:** 설정, 고정 앱, 위젯을 이어서 씁니다. 설치 화면의 `이전 C# 버전 삭제` 또는 설정 → 소프트웨어 정보에서 이전 버전을 지울 수 있고, 설정 데이터는 남습니다.
+
+**제거:** 설치 폴더의 `Uninstall.cmd`를 실행합니다. 관리자 권한 창 지원이나 바탕화면 메뉴 항목을 켰다면 먼저 설정에서 끄세요.
+
+## 처음 사용하기
+
+- **설정 열기:** 빠른 설정 위쪽의 집 모양 버튼을 누릅니다.
+- **알림 연결(선택):** 알림센터의 `Windows 알림 연결` 버튼이나 설정 → 패널 선택에서 연결합니다. 관리자 승인이 한 번 필요합니다.
+- **Windows 기본 화면 함께 쓰기:** 시작 버튼, Windows 키, 검색, Alt+Tab, 작업 보기, 알림센터는 설정에서 Windows 기본 화면을 고를 수 있습니다.
 
 ## 단축키
 
 | 단축키 | 기능 |
 | --- | --- |
-| Ctrl+Alt+H | One TaskBar 설정 |
-| Ctrl+Alt+Q | 빠른 설정 |
-| Ctrl+Shift+Tab+1 | One TaskBar 종료 및 Windows 작업표시줄 복원 |
+| Windows 키 | 시작 화면 |
+| Win+S | 검색 |
+| Alt+Tab | 창 전환 |
+| Win+Tab | 바탕화면 한눈에 보기 |
+| Ctrl+Shift+Tab+1 | One TaskBar를 끄고 Windows 작업표시줄 복원 |
+| Ctrl+F / F3 (설정 창) | 설정 검색 |
 
-별도 복구 프로그램이 앱 종료나 멈춤을 감지해 Windows 작업표시줄을 복원합니다. 긴급 종료 단축키는 설정에서 끌 수 있습니다.
+Windows 키, 검색, Alt+Tab, 작업 보기는 설정에 따라 Windows 기본 동작을 할 수 있습니다.
 
-## 연동과 데이터
+## 안전장치
 
-자체 알림은 Windows의 알림 접근 권한과 선택적인 로컬 ID 등록이 필요합니다. [알림 설정 안내](docs/NOTIFICATIONS.md)를 참고하세요. 삼성 기능은 PC에 설치된 앱과 서비스를 사용하며, 외부 성능 모드 변경을 지원하지 않는 기기에는 삼성 설정 바로가기를 제공합니다.
+- 별도의 감시 프로세스가 앱이 꺼지면 Windows 작업표시줄을 되돌립니다.
+- 긴급 종료 단축키(Ctrl+Shift+Tab+1)는 설정에서 끌 수 있습니다. Windows 보안 화면에서는 동작하지 않습니다.
 
-YouTube 고화질 커버는 기본 꺼짐입니다. 허용하면 현재 재생 제목과 일치하는 삼성 브라우저의 로컬 기록을 확인해 `i.ytimg.com`에서 커버를 가져옵니다. 제목·쿠키·기록 내용은 전송하지 않습니다. 일치하는 영상이 없으면 미디어 앱의 원래 이미지를 사용합니다.
+## 개인정보와 네트워크
 
-설정, 고정 앱, 검색어와 로그는 이 PC에 저장합니다. 별도 사용 정보 수집 서버는 없습니다.
+설정, 고정 앱, 검색 기록, 로그는 이 PC에 저장합니다. 사용 정보를 수집하는 서버는 없습니다. 인터넷에 접속하는 경우는 다음과 같습니다.
 
-## 빌드와 문제 해결
+- **업데이트 확인·설치:** GitHub 릴리스
+- **날씨 위젯:** 위치를 설정했을 때 Open-Meteo(직접 키를 넣으면 The Weather Channel)에 대략적인 좌표를 보냅니다.
+- **YouTube 고화질 커버(기본 꺼짐):** 삼성 브라우저의 로컬 기록에서 재생 중인 영상을 찾아 `i.ytimg.com`에서 그림을 받습니다.
 
-Windows x64, .NET Framework 4.8과 Windows PowerShell이 필요합니다.
+## 알려진 제한
+
+- 다중 모니터, 서로 다른 배율의 모니터, 서드파티 앱의 고정 알림 영역 아이콘은 실제 장치에서 확인하지 못했습니다.
+- 설치·업데이트·삭제 전 과정은 모든 환경에서 확인되지 않았습니다.
+- 문제가 있으면 [이슈](https://github.com/Bundelldebug/OneTaskBar/issues)로 알려 주세요. 사용한 버전, Windows 버전, 재현 방법을 함께 적어 주시면 좋습니다.
+
+## 빌드
+
+앱 소스는 [`native/`](native/)에 있습니다. MinGW-w64(WinLibs의 `g++`, `cmake`, `ninja`)가 필요합니다.
 
 ```powershell
-./Build.ps1
-./tools/BuildInstaller.ps1 -SkipBuild
+./native/Build-Native.ps1
 ```
 
-[디버깅 안내](docs/DEBUGGING.md) · [검사 결과와 알려진 제한](VALIDATION.md) · [유리 효과 구현](docs/GLASS_RENDERING.md)
+결과물은 `native/out/OneTaskBarNative.exe`입니다. 루트의 `src/`는 이전 C#(.NET Framework) 버전의 소스입니다.
 
-CPU 측정만으로 배터리 사용 시간을 판단할 수 없습니다. 완전 방전 기준 사용 시간과 RAM 150 MiB 미만 목표는 아직 확인하지 못했습니다.
+## 라이선스
 
-[MIT 라이선스](LICENSE)를 사용합니다. 설치된 타사 앱의 아이콘은 해당 앱에서 읽어 표시합니다. Microsoft·삼성·Apple과 무관한 독립 프로젝트입니다. [타사 저작권 고지](THIRD_PARTY_NOTICES.txt)
+[MIT License](LICENSE) · [타사 저작권 고지](THIRD_PARTY_NOTICES.txt)
+
+Microsoft, 삼성, Apple과 관계없는 개인 프로젝트입니다. 화면에 보이는 앱 아이콘과 상표는 각 소유자의 것이며, 앱은 PC에 설치된 앱에서 아이콘을 읽어 표시합니다.

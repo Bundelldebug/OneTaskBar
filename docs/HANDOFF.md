@@ -730,3 +730,11 @@ Request: (1) notifications vanishing when the list is dragged, (2) the island vo
 - Idle, 30 s, share of all 16 processors, media playing, panels closed: fresh 0.058 % stable / 0.072 % beta (private WS about 143 MiB); used 0.15 % and 0.30 % stable in two samples, 0.06 % beta. Back to back with the released A1A2: used 0.049 / 0.058 % against 0.054 %; fresh 0.10 / 0.05 % against 0.055 / 0.026 %. The 0.15-0.30 % readings did not repeat; their cause is not established. No change made for performance.
 - Not run: a real install, update or uninstall, the in-app update download, a real player, third-party pinned tray apps, a second monitor, mixed DPI.
 - **Published** 2026-12-01 from `ddfcff0`: https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A3 (latest) and https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A3-beta (prerelease), unsigned; GitHub sizes and digests match the local SHA256SUMS. The beta exe 24C120B1... is applied on this PC. No issue was commented on or closed.
+
+### GitHub page with screenshots (Claude Code, 2026-12-01, committed locally, not pushed)
+
+Owner request: make the GitHub page look good, with in-use screenshots and fuller explanations.
+- README.md and README-ko.md rewritten for the C++ app; 16 images in docs/images/.
+- Screenshots come from a temporary build with sample track, notifications, recent items, Wi-Fi name, output name and a limited app list, over a generated background and a data copy. The source changes were reverted and not committed.
+- The repository page shows main, which is still at the C# state (50ba2c2). Publishing needs the owner's choice: fast-forward main, or only README and images.
+- Seen: the screenshot build exits at once when started with --replace --panel-probe from this capture script; not investigated.

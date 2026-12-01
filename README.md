@@ -1,60 +1,200 @@
+<div align="center">
+
+<img src="assets/OneTaskBar.png" width="96" alt="One TaskBar icon">
+
 # One TaskBar
 
-A Windows taskbar replacement with a dock, Start menu, search, quick settings and media controls. [한국어](README-ko.md)
+**A dock, Start screen, quick settings and notification center in place of the Windows 11 taskbar**
 
-[Stable download](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [All releases and betas](https://github.com/Bundelldebug/OneTaskBar/releases)
+C++ · Win32 · DirectX
 
-Use `OneTaskBar-Setup.exe` to install for the current user, or extract the entire portable ZIP. Builds are unsigned; Windows SmartScreen or an organization policy may block them.
+[![Latest release](https://img.shields.io/github/v/release/Bundelldebug/OneTaskBar?label=latest)](https://github.com/Bundelldebug/OneTaskBar/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Bundelldebug/OneTaskBar/total)](https://github.com/Bundelldebug/OneTaskBar/releases)
+[![License](https://img.shields.io/github/license/Bundelldebug/OneTaskBar)](LICENSE)
+
+[**Download stable**](https://github.com/Bundelldebug/OneTaskBar/releases/latest) · [Betas and older versions](https://github.com/Bundelldebug/OneTaskBar/releases) · [한국어](README-ko.md)
+
+<img src="docs/images/hero.jpg" alt="Desktop with the dock, the Start screen and a live activity">
+
+</div>
+
+> These are captures of the running app (Fluid UI of the 10.0.2 beta, Korean language). The background, track, notifications, recent items and Wi-Fi name are sample content. Fluid UI is only offered in the beta.
+
+## Contents
+
+[Features](#features) · [Install](#install) · [First run](#first-run) · [Shortcuts](#shortcuts) · [Recovery](#recovery) · [Privacy and network](#privacy-and-network) · [Known limits](#known-limits) · [Build](#build)
 
 ## Features
 
-- Move the dock to any screen edge, reorder pinned apps, and choose blur, a solid color, an image or no background.
-- Search installed apps and local files. Create app folders, or group the app screen by Windows Start menu folders.
-- Fit original app artwork into squircles, with a per-app editor and PNG/ICO export. Existing squircle icons are preserved. Artwork that is not a filled shape sits on white, or black if the artwork is white.
-- Move and resize quick-settings items. Choose UI 8.5, 9.0 or 9.5 with live glass effects.
-- Control playback and output devices from quick settings or the media capsule. The optional brightness and volume labels are off by default.
-- Open fullscreen media controls, choose a vertical capsule for side docks, or enable Dynamic Island for media, new notifications and charging, volume and brightness feedback. The dock media capsule, window transitions and Duo status icon each have their own switch.
-- Switch windows and desktops with previews. Windows' original Start, search, notifications and Alt+Tab remain selectable in settings.
-- Place clock, calendar, battery, player, reminder, weather and other widgets on the desktop in sizes from 2×1 to 4×2. Click or long-press a widget to edit it; dragging snaps to a grid and avoids desktop icons. Opacity and blur are adjustable.
-- Collapsing the fullscreen media screen shows widgets below the time and your chosen apps in the lower corners. Right-click or long-press a widget there to move, resize, add or remove it on the spot.
-- Desktop widgets are always their tile's exact size, get the 9.5 glass material, and the desktop right-click menu offers "위젯 추가" (under "Show more options" in Windows 11). Turning widgets on for the first time places a tidy default set along the right edge.
-- Group, expand and swipe away notifications. Custom notification sounds use a local file you choose.
+### Dock
 
-The dock's Start button opens the app screen or Start menu according to settings. Click it again or click outside to close the menu. App context menus provide pinning, folders and supported desktop-app actions.
+- Place it at the bottom, top, left or right, change its size, or hide it automatically.
+- Pin apps and drag to reorder them. Running apps get a dot, and hovering shows window previews.
+- Shows the notification-area icons you pinned on the Windows taskbar, with battery, Wi-Fi, volume and the clock.
 
-The squircle option is off by default under Appearance. The icon editor accepts local images, adjusts artwork size and background color, and can keep an app's original icon. It changes One TaskBar's presentation only. For image conversion, run `OneTaskBar.exe --make-squircle-icon "input.png" "output.ico"`.
+### Start, all apps and search
 
-## Shortcuts and recovery
+<table>
+<tr>
+<td width="33%"><img src="docs/images/start.jpg" alt="Start screen"></td>
+<td width="33%"><img src="docs/images/apps.jpg" alt="All apps"></td>
+<td width="33%"><img src="docs/images/search.jpg" alt="Search"></td>
+</tr>
+<tr>
+<td align="center">Pins and recent items</td>
+<td align="center">All apps</td>
+<td align="center">Search</td>
+</tr>
+</table>
+
+- Make app folders, hide apps, or group them by your Windows Start menu folders.
+- Search apps, files (through the Windows Search index) and Windows settings together, including Korean initial consonants and the wrong keyboard layout.
+- The Phone Link area can be turned off.
+
+### Quick settings
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/quick-settings.jpg" alt="Quick settings"></td>
+<td width="33%"><img src="docs/images/quick-toggles.jpg" alt="Unfolded toggles"></td>
+<td width="33%"><img src="docs/images/quick-edit.jpg" alt="Editing the layout"></td>
+</tr>
+<tr>
+<td align="center">At a glance</td>
+<td align="center">All toggles</td>
+<td align="center">Edit the layout</td>
+</tr>
+</table>
+
+- Wi-Fi, Bluetooth, do not disturb, battery saver, brightness and volume.
+- Pages for the sound output, per-app volume and power modes.
+- Move, resize, hide and add items.
+
+### Notification center and calendar
+
+<img src="docs/images/notifications.jpg" width="520" alt="Notification center and calendar">
+
+- Notifications are grouped by app, expand, and can be swiped away. New ones appear briefly at the bottom of the screen.
+- Reading Windows notifications needs the [notification connection](#first-run).
+
+### Live activities, Now Bar and Dynamic Island
+
+<table>
+<tr>
+<td width="34%"><img src="docs/images/now-bar.jpg" alt="Open Now Bar"></td>
+<td width="33%"><img src="docs/images/island-media.jpg" alt="Media in the island"><br><img src="docs/images/island-timer.jpg" alt="Timer in the island"></td>
+<td width="33%"><img src="docs/images/fullscreen-media.jpg" alt="Fullscreen media"></td>
+</tr>
+<tr>
+<td align="center">Now Bar</td>
+<td align="center">Dynamic Island</td>
+<td align="center">Fullscreen media</td>
+</tr>
+</table>
+
+<img src="docs/images/live-activities.jpg" width="620" alt="Media, a screen recording and a timer side by side">
+
+- Playing media, the Windows Clock app's timer and stopwatch, and screen recordings sit beside the dock.
+- The Dynamic Island (optional, with a squircle style) shows media, notifications, volume, brightness and charging at the top of the screen.
+- The fullscreen media screen can hold widgets and quick launch buttons.
+
+### Dex style
+
+<img src="docs/images/dex.jpg" alt="Dex style with a top status bar and a full-width taskbar">
+
+A status bar at the top and a full-width taskbar at the bottom. Choose it under desktop style in settings.
+
+### Desktop widgets and settings
+
+<table>
+<tr>
+<td width="40%"><img src="docs/images/widget-gallery.jpg" alt="Widget gallery"></td>
+<td width="60%"><img src="docs/images/settings.jpg" alt="Settings window"></td>
+</tr>
+<tr>
+<td align="center">Widgets</td>
+<td align="center">Settings</td>
+</tr>
+</table>
+
+- Clock, calendar, weather, battery, player, search, device care, reminder and other widgets.
+- UI 8.5, 9.0 and 9.5 (plus Fluid in the beta), light and dark modes, and touch input.
+- Korean, English, Japanese and Chinese (some text may remain in Korean).
+- Samsung features, such as the Galaxy Buds popup and the Samsung Settings shortcut, use the Samsung apps installed on the PC. A Samsung PC is not required for the app itself.
+
+## Install
+
+**Requires:** Windows 11 x64
+
+1. Download `OneTaskBar-Setup.exe` from the [latest release](https://github.com/Bundelldebug/OneTaskBar/releases/latest) and run it.
+2. It installs for the current user (`%LOCALAPPDATA%\OneTaskBar\App\Native`) without administrator rights.
+
+> **The builds are unsigned.** Windows SmartScreen or an organization policy may warn about or block them. Do not turn off security features. You can check the files against the release's `SHA256SUMS`.
+
+**Without installing:** extract the whole portable ZIP and run it. Windows notifications can only be connected in the installed copy.
+
+```powershell
+.\OneTaskBarNative.exe --replace
+```
+
+```powershell
+.\OneTaskBarNative.exe --stop
+```
+
+**From the earlier C# version:** settings, pins and widgets carry over. The old version can be removed during setup or on the About settings page; your settings data stays.
+
+**Uninstall:** run `Uninstall.cmd` in the install folder. If you turned on administrator-window support or the desktop menu entry, turn them off in settings first.
+
+## First run
+
+- **Settings:** press the home button at the top of quick settings.
+- **Notifications (optional):** use the connect button in the notification center, or Settings → panels. It asks for administrator approval once.
+- **Keeping Windows screens:** the Start button, Windows key, search, Alt+Tab, task view and notification center can each use the Windows version instead.
+
+## Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+Alt+H | App settings |
-| Ctrl+Alt+Q | Quick settings |
+| Windows key | Start |
+| Win+S | Search |
+| Alt+Tab | Window switcher |
+| Win+Tab | Desktop overview |
 | Ctrl+Shift+Tab+1 | Exit One TaskBar and restore the Windows taskbar |
+| Ctrl+F / F3 (settings window) | Search settings |
 
-The separate recovery process restores the Windows taskbar if the main app stops responding. The emergency shortcut can be disabled in settings. It cannot run on the Windows secure desktop.
+Depending on your settings, the Windows key, search, Alt+Tab and task view can keep their Windows behavior.
 
-## Optional integrations
+## Recovery
 
-Custom notifications require Windows notification access and optional local identity registration. Setup does not silently register that identity. See [notification setup](docs/NOTIFICATIONS.md).
+- A separate guard process brings the Windows taskbar back if the app goes away.
+- The emergency shortcut (Ctrl+Shift+Tab+1) can be turned off in settings. It does not work on the Windows secure desktop.
 
-Samsung features use apps and services already installed on the PC. They are not bundled. Some Samsung Settings versions reject external performance-mode changes; use the provided Samsung Settings link in that case.
+## Privacy and network
 
-High-resolution YouTube covers are off by default. With permission, the app matches the current playing title against local Samsung Browser history and fetches the matching cover from `i.ytimg.com`. It does not send titles, cookies or history rows. If a match is unavailable, it uses the artwork supplied by the media app.
+Settings, pins, search history and logs stay on this PC. There is no telemetry server. The app goes online only for:
 
-Preferences, pins, searches and logs stay in the local data directory. There is no telemetry service.
+- **Updates:** GitHub releases.
+- **Weather widget:** once a location is set, approximate coordinates go to Open-Meteo (or The Weather Channel with your own key).
+- **High-resolution YouTube covers (off by default):** the playing video is looked up in Samsung Browser's local history and its picture is fetched from `i.ytimg.com`.
+
+## Known limits
+
+- Multiple monitors, mixed display scaling and third-party pinned notification-area icons have not been checked on real devices.
+- Install, update and uninstall have not been verified in every environment.
+- Please report problems in [Issues](https://github.com/Bundelldebug/OneTaskBar/issues) with the app version, Windows version and steps to reproduce.
 
 ## Build
 
-Requires Windows x64, .NET Framework 4.8 and Windows PowerShell. No NuGet restore is needed.
+The app's source is in [`native/`](native/). It needs MinGW-w64 (`g++`, `cmake` and `ninja` from WinLibs).
 
 ```powershell
-./Build.ps1
-./tools/BuildInstaller.ps1 -SkipBuild
+./native/Build-Native.ps1
 ```
 
-For development, see [debugging](docs/DEBUGGING.md), [isolated UI tests](tools/Test-UI.ps1) and [validation results and limits](VALIDATION.md). CPU samples do not establish battery life; full-discharge runtime and RAM below 150 MiB are not verified targets.
+The result is `native/out/OneTaskBarNative.exe`. The root `src/` folder holds the earlier C# (.NET Framework) version.
 
 ## License
 
-[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.txt) and [glass rendering](docs/GLASS_RENDERING.md) for references. Third-party app icons are read from the installed apps. This project is independent of Microsoft, Samsung and Apple.
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+
+An independent project, not affiliated with Microsoft, Samsung or Apple. App icons and trademarks shown belong to their owners; the app reads icons from the apps installed on your PC.
