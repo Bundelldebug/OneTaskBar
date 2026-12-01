@@ -28,6 +28,8 @@ namespace {
 constexpr UINT_PTR kClockTimer = 1;
 constexpr UINT kTileAction = WM_APP + 145, kQuickAction = WM_APP + 146, kLaunchApp = WM_APP + 147;
 constexpr float kPillWidth = 380, kPillHeight = 84, kPillArt = 44;
+// The live activity's player in its own units (NowBar: 400 wide, the large cover 288 + 178, or 130 without a cover).
+constexpr float kPlayerWidth = 400, kPlayerCover = 288, kPlayerExtra = 178, kPlayerPlain = 130, kPlayerRound = 22, kPlayerZoom = 1.8f;
 
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
 
@@ -45,13 +47,6 @@ void Fill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D
 float Smooth(double from, double to, double value) {
     float t = float(std::clamp((value - from) / (to - from), 0.0, 1.0));
     return t * t * (3 - 2 * t);
-}
-
-std::wstring Clock(double seconds) {
-    int whole = int(std::max(0.0, seconds));
-    wchar_t text[24];
-    swprintf(text, 24, L"%d:%02d", whole / 60, whole % 60);
-    return text;
 }
 
 }  // namespace
@@ -101,7 +96,12 @@ void FullscreenMedia::Open(HWND over) {
     probe = seeking = false;
     depart = -1;
     since = style::Fluid() && style::Animations() ? 0 : kArrive;
+    audio = std::make_unique<AudioWatcher>(surface->Handle());
+    device = audio->DeviceName();
+    player.ringed = true;
+    player.Reset(since < kArrive ? .3 : 0);
     Read();
+    Pace();
     Paint();
     surface->Show();
     SetWindowPos(surface->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
@@ -174,6 +174,9 @@ void FullscreenMedia::Close() {
     since = kArrive;
     KillTimer(surface->Handle(), kClockTimer);
     if (GetCapture() == surface->Handle()) ReleaseCapture();
+    player.Stop(surface->Handle());
+    seeking = false;
+    audio.reset();
     surface->Hide();
     tiles.Retire();
     corners.Retire();
@@ -188,12 +191,20 @@ void FullscreenMedia::Close() {
     Log("fullscreen-media", "closed");
 }
 
-void FullscreenMedia::Probe(bool folded) {
+void FullscreenMedia::Probe(bool folded, bool covered) {
     probe = true;
     media = MediaCard::Sample();
+    if (!covered) media.cover.Reset();
     open = target = folded ? 0 : 1;
     speed = 0;
-    if (Visible()) Paint();
+    if (Visible()) {
+        Pace();
+        Paint();
+    }
+}
+
+void FullscreenMedia::Pace() {
+    if (surface) player.Update(surface->Handle(), target > .5, media);
 }
 
 void FullscreenMedia::ProbeEditing() { tiles.ProbeEdit(); }
@@ -208,7 +219,10 @@ void FullscreenMedia::Aim(bool folded) {
         tiles.EndEdit();
         corners.Escape();
     }
+    // Unfolding, the player arrives as the live activity's does.
+    if (!folded && target < .5) player.Reset(.08);
     target = folded ? 0 : 1;
+    Pace();
     if (!style::Animations()) {
         open = target;
         speed = 0;
@@ -242,7 +256,6 @@ void FullscreenMedia::Paint() {
     bool fluid = style::Fluid();
     bool arriving = fluid && depart < 0 && since < kArrive;
     bool sheeted = fluid && (depart >= 0 || since < kArrive);
-    bool morphing = fluid && open != target;
     surface->Draw([&](ID2D1DeviceContext* context) {
         D2D1_RECT_F all = D2D1::RectF(0, 0, width, height);
         fluid_look::Sheet sheet;
@@ -310,46 +323,69 @@ void FullscreenMedia::Paint() {
             draw::Label(context, date, 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, day, width, day + 22), ink, false);
         });
 
-        // The large cover between the date and the player, or the small one in the pill.
-        float cardWide = std::max(240.f, std::min(640.f, width - 48)), cardHigh = std::min(216.f, std::max(180.f, height * .27f));
+        // The live activity's player, enlarged, between the date and the bottom edge; folded, the small cover's pill.
         float top = std::max(82.f, 18 + 32 * clockScale * 1.15f + 32);
-        float edge = std::max(40.f, std::min({width - 96, height - cardHigh - 44 - top, 580.f}));
+        bool poster = media.cover.Get() != nullptr;
+        float tall = poster ? kPlayerCover + kPlayerExtra : kPlayerPlain;
+        float zoom = std::max(.5f, std::min({kPlayerZoom, (width - 48) / kPlayerWidth, (height - top - 24) / tall}));
+        float bigTop = top + std::max(0.f, (height - 24 - top - tall * zoom) / 2);
+        D2D1_RECT_F big = D2D1::RectF((width - kPlayerWidth * zoom) / 2, bigTop, (width + kPlayerWidth * zoom) / 2, bigTop + tall * zoom);
+        playerAt = D2D1::Point2F(big.left, big.top);
+        playerZoom = zoom;
         float pillWide = std::min(kPillWidth, width - 48);
         D2D1_RECT_F pill = D2D1::RectF((width - pillWide) / 2, height - kPillHeight - 24, (width + pillWide) / 2, height - 24);
         float clockBottom = foldedTop + 28 + 64 * clockScale * 1.3f;
         tiles.Draw(context, width, clockBottom + 6, pill.top - clockBottom - 20, 1 - p,
                    TileScheme::Tinted(wallpaper.average), now, media);
-        D2D1_RECT_F card = Mix(pill, D2D1::RectF((width - cardWide) / 2, height - cardHigh - 24, (width + cardWide) / 2, height - 24), p);
+        D2D1_RECT_F card = Mix(pill, big, p);
         D2D1_RECT_F small = D2D1::RectF(pill.left + 18, pill.top + 20, pill.left + 18 + kPillArt, pill.top + 20 + kPillArt);
-        D2D1_RECT_F art = Mix(small, D2D1::RectF((width - edge) / 2, top, (width + edge) / 2, top + edge), p);
-        float round = (kPillArt / 2) + (std::min(24.f, edge * .2f) - kPillArt / 2) * p;
-        float cardRound = kPillHeight / 2 + (28 - kPillHeight / 2) * p;
+        // Where the player draws its cover; the pill's cover travels there.
+        float inset = (kPlayerWidth - kPlayerCover) / 2;
+        D2D1_RECT_F hung = D2D1::RectF(big.left + inset * zoom, big.top + 12 * zoom, big.left + (inset + kPlayerCover) * zoom, big.top + (12 + kPlayerCover) * zoom);
+        D2D1_RECT_F art = Mix(small, poster ? hung : small, p);
+        float round = (kPillArt / 2) + (20 * zoom - kPillArt / 2) * p;
+        float cardRound = kPillHeight / 2 + (kPlayerRound * zoom - kPillHeight / 2) * p;
         // The rims' colours turn while something moves and rest where they are otherwise.
         float turn = float(open * .9 + since * .8);
-        if (fluid) {
-            ride(.2, [&] {
-                if (p < 1) Fill(context, card, cardRound, fluid_look::Pill((style::Day() ? .94f : .8f) * (1 - p)));
-                if (p > 0) Fill(context, card, cardRound, fluid_look::Card((style::Day() ? .6f : .8f) * p));
-                fluid_look::Rim(context, card, cardRound, 1.4f, turn, .9f);
-            });
-        } else if (p < 1) {
-            Fill(context, card, cardRound, D2D1::ColorF(.08f, .09f, .11f, .62f * (1 - p)));
-        }
+        ride(.2, [&] {
+            if (p < 1)
+                Fill(context, card, cardRound, fluid ? fluid_look::Pill((style::Day() ? .94f : .8f) * (1 - p)) : D2D1::ColorF(.08f, .09f, .11f, .62f * (1 - p)));
+            if (p > 0 && media.active) {
+                // The live activity's glass: the cover's palette, darker downwards.
+                D2D1_COLOR_F glassTone = media.cover ? tone : ArtworkPalette::Neutral().background;
+                D2D1_GRADIENT_STOP stops[] = {
+                    {0.f, D2D1::ColorF(glassTone.r, glassTone.g, glassTone.b, 220 / 255.f * p)},
+                    {1.f, D2D1::ColorF(glassTone.r * .78f, glassTone.g * .78f, glassTone.b * .78f, 220 / 255.f * p)}};
+                Com<ID2D1GradientStopCollection> collection;
+                Com<ID2D1LinearGradientBrush> glass;
+                context->CreateGradientStopCollection(stops, 2, collection.Put());
+                if (collection)
+                    context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, card.top), D2D1::Point2F(0, card.bottom)),
+                                                       collection.Get(), glass.Put());
+                if (glass) context->FillRoundedRectangle(D2D1::RoundedRect(card, cardRound, cardRound), glass.Get());
+            }
+            if (fluid) fluid_look::Rim(context, card, cardRound, 1.4f, turn, .75f);
+        });
         if (!media.active) {
             draw::Label(context, L"재생 중인 미디어가 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, pill, words(1), false);
         } else {
-            // Folding and opening, a thread holds the cover to the player.
-            if (morphing)
-                fluid_look::Thread(context, art, card, false, std::min(54.f, (art.right - art.left) * .4f) * std::sin(3.14159f * p), 1);
-            ride(.2, [&] {
-                if (cover)
-                    draw::Cover(context, cover.Get(), art, round);
-                else
-                    Fill(context, art, round, D2D1::ColorF(0x3A3F4A));
-                if (fluid)
-                    fluid_look::Rim(context, D2D1::RectF(art.left - 3, art.top - 3, art.right + 3, art.bottom + 3), round + 3, 1.6f, turn + .35f, .9f);
-            });
-            spots.push_back({art, kCover});
+            // The pill's cover, on its way to the player's own.
+            float flying = poster ? p < 1 ? 1.f : 0.f : 1 - p;
+            if (flying > 0) {
+                ride(.2, [&] {
+                    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), flying),
+                                       nullptr);
+                    if (cover)
+                        draw::Cover(context, cover.Get(), art, round);
+                    else
+                        Fill(context, art, round, D2D1::ColorF(0x3A3F4A));
+                    if (fluid && p < 1)
+                        fluid_look::Rim(context, D2D1::RectF(art.left - 3, art.top - 3, art.right + 3, art.bottom + 3), round + 3, 1.6f, turn + .35f,
+                                        .9f * (1 - p));
+                    context->PopLayer();
+                });
+            }
+            if (p < .5f) spots.push_back({art, kCover});
             auto key = [&](int id, const char* glyph, D2D1_POINT_2F at, float reach, float glyphSize, float alpha, bool enabled) {
                 if (alpha <= 0) return;
                 D2D1_RECT_F box = D2D1::RectF(at.x - reach, at.y - reach, at.x + reach, at.y + reach);
@@ -388,50 +424,36 @@ void FullscreenMedia::Paint() {
                 key(kPlay, playing, first, 20, fluid ? 20.f : 24.f, shownKeys, media.canPlay);
                 key(kNext, "next", moved, 20, fluid ? 19.f : 22.f, shownKeys * (fluid ? Smooth(.4, .85, head) : 1), media.canNext);
             }
-            if (p > 0) {
-                float left = card.left + 12, right = card.right - 12, y = card.top + 4;
+            // The player itself, exactly the live activity's, in its own units.
+            float shownPlayer = p >= 1 ? 1.f : Smooth(.72, 1, p);
+            if (shownPlayer > 0) {
                 ride(.28, [&] {
-                    draw::Label(context, media.title, 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(left, y, right, y + 30), words(p), false);
-                    draw::Label(context, media.artist, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left, y + 32, right, y + 52), words(p * .72f),
-                                false);
+                    D2D1_MATRIX_3X2_F before;
+                    context->GetTransform(&before);
+                    // Cut to the card while it is still growing.
+                    Com<ID2D1RoundedRectangleGeometry> held;
+                    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, cardRound, cardRound), held.Put());
+                    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), p < 1 ? held.Get() : nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                              D2D1::IdentityMatrix(), shownPlayer),
+                                       nullptr);
+                    context->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom) * D2D1::Matrix3x2F::Translation(big.left, big.top) * before);
+                    auto spot = [&](int id, const D2D1_RECT_F& rect) {
+                        if (p > .9f)
+                            spots.push_back({D2D1::RectF(big.left + rect.left * zoom, big.top + rect.top * zoom, big.left + rect.right * zoom,
+                                                         big.top + rect.bottom * zoom),
+                                             id});
+                    };
+                    MediaCard::Hooks hooks;
+                    hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) {
+                        spot(id, rect);
+                        body();
+                    };
+                    hooks.spot = spot;
+                    player.SetPoster(poster ? kPlayerCover : 0);
+                    player.Draw(context, D2D1::RectF(0, 0, kPlayerWidth, tall), kPlayerRound, media, device, surface->Scale() * zoom, hooks);
+                    context->SetTransform(before);
+                    context->PopLayer();
                 });
-                float barY = card.top + 78;
-                seekRect = D2D1::RectF(left, barY - 10, right, barY + 10);
-                double shown = seeking ? seekShown : media.duration > 0 ? std::clamp(media.Current() / media.duration, 0.0, 1.0) : 0;
-                float reached = left + float(shown) * (right - left);
-                ride(.34, [&] {
-                    Fill(context, D2D1::RectF(left, barY - 2, right, barY + 2), 2, words(p * (fluid ? .2f : .28f)));
-                    Fill(context, D2D1::RectF(left, barY - 2, reached, barY + 2), 2, words(p));
-                    // The ring marks the place in the track.
-                    if (fluid)
-                        fluid_look::Orb(context, D2D1::Point2F(reached, barY), 9, float(shown * 6), p);
-                    else
-                        Fill(context, D2D1::RectF(reached - 6, barY - 6, reached + 6, barY + 6), 6, White(p));
-                    draw::Label(context, Clock(shown * media.duration), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                                D2D1::RectF(left, barY + 8, left + 80, barY + 26), words(p * .7f), false);
-                    draw::Label(context, Clock(media.duration), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
-                                D2D1::RectF(right - 80, barY + 8, right, barY + 26), words(p * .7f), false);
-                });
-                if (media.canSeek && p > .5f) spots.push_back({seekRect, kSeek});
-                float keys = card.top + std::min(cardHigh - 34, 140.f), middle = width / 2;
-                float lit = p > .5f ? p : 0;
-                if (!fluid && lit > 0) Fill(context, D2D1::RectF(middle - 30, keys - 30, middle + 30, keys + 30), 30, White(p * .16f));
-                D2D1_POINT_2F play = D2D1::Point2F(middle, keys), previous = D2D1::Point2F(middle - 84, keys), next = D2D1::Point2F(middle + 84, keys),
-                              shuffle = D2D1::Point2F(left + 20, keys);
-                // One key out of another: play first, previous and next bead off it, shuffle off previous.
-                float one = arriving ? Stage(.3, .26) : 1, two = arriving ? Stage(.4, .3) : Smooth(.5, 1, p), three = arriving ? Stage(.5, .25) : Smooth(.62, 1, p);
-                D2D1_POINT_2F previousAt = previous, nextAt = next, shuffleAt = shuffle;
-                if (fluid) {
-                    bead(play, play, 30, one, lit);
-                    previousAt = bead(play, previous, 23, two, lit);
-                    nextAt = bead(play, next, 23, two, lit);
-                    if (media.canShuffle) shuffleAt = bead(previous, shuffle, 18, three, lit);
-                }
-                auto in = [&](float head) { return fluid ? Smooth(.35, .85, head) : 1.f; };
-                key(kPlay, playing, play, 30, fluid ? 26.f : 30.f, lit * in(one), media.canPlay);
-                key(kPrevious, "previous", previousAt, 24, fluid ? 23.f : 28.f, lit * in(two), media.canPrevious);
-                key(kNext, "next", nextAt, 24, fluid ? 23.f : 28.f, lit * in(two), media.canNext);
-                key(kShuffle, "shuffle", shuffleAt, 20, fluid ? 18.f : 22.f, (media.shuffling ? lit : lit * .6f) * in(three), media.canShuffle);
             }
         }
         D2D1_POINT_2F close = D2D1::Point2F(width - 33, 37), lock = D2D1::Point2F(width - 83, 37);
@@ -497,6 +519,13 @@ void FullscreenMedia::Press(int id) {
     case kShuffle:
         if (session) session->Shuffle();
         break;
+    case kFold:
+        Aim(true);
+        break;
+    case kOutput:
+        Close();
+        if (!probe && openSound) openSound();
+        break;
     default:
         break;
     }
@@ -512,7 +541,8 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
     }
     if (corners.Message(message, w, l, surface->Scale()) || tiles.Message(message, w, l, surface->Scale())) return true;
     float s = surface->Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
-    auto along = [this](float at) { return std::clamp(double((at - seekRect.left) / std::max(1.f, seekRect.right - seekRect.left)), 0.0, 1.0); };
+    // A point in the player's own units, for its timeline.
+    float px = (x - playerAt.x) / playerZoom, py = (y - playerAt.y) / playerZoom;
     switch (message) {
     case kQuickAction: {
         std::wstring key = pendingAction;
@@ -548,30 +578,33 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
         if (Visible()) Paint();
         return true;
     case WM_LBUTTONDOWN:
-        down = Hit(x, y);
-        if (down == kSeek) {
+        if (open > .9 && media.active && player.Down(px, py, media)) {
             seeking = true;
-            seekShown = along(x);
+            down = kNone;
             SetCapture(surface->Handle());
             Paint();
+            return true;
         }
+        down = Hit(x, y);
         return true;
     case WM_MOUSEMOVE:
         if (seeking) {
-            seekShown = along(x);
+            player.Move(px);
             Paint();
         }
         return true;
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
         seeking = false;
+        player.CancelSeek();
         down = kNone;
         return true;
     case WM_LBUTTONUP:
         if (seeking) {
             seeking = false;
+            player.Up(px, session.get());
             ReleaseCapture();
-            if (session) session->Seek(along(x));
+            Paint();
         } else if (down != kNone && Hit(x, y) == down) {
             Press(down);
         }
@@ -585,13 +618,29 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
         else if (w == VK_LEFT) Press(kPrevious);
         else return false;
         return true;
+    case AudioWatcher::kDeviceMessage:
+        if (audio) {
+            audio->Rebind();
+            device = audio->DeviceName();
+            if (Visible()) Paint();
+        }
+        return true;
     case WM_TIMER:
+        if (w == player.Timer()) {
+            if (player.Tick(surface->Handle(), Visible() && target > .5, media) && !FrameClock::Instance().Running(this) &&
+                !FrameClock::Instance().Running(&since))
+                Paint();
+            return true;
+        }
         if (w != kClockTimer) return false;
         if (Visible() && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&since)) Paint();
         return true;
     case MediaSession::kMediaMessage:
         Read();
-        if (Visible()) Paint();
+        if (Visible()) {
+            Pace();
+            Paint();
+        }
         return true;
     case WM_CLOSE:
         Close();

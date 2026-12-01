@@ -39,6 +39,8 @@ public:
     // PillSlider.UpdateWaveClock: grows the wave in over .26 s while the card shows a playing track and lets it settle
     // after; a 33 ms timer on `window` (the card's WaveInterval) runs while it moves. Call when what shows changes.
     void Update(HWND window, bool shown, const MediaSession::State& media);
+    // The host hides: the timer goes, and the next Update starts it afresh.
+    void Stop(HWND window);
     // The timer: steps the wave; true when the host should draw again.
     bool Tick(HWND window, bool shown, const MediaSession::State& media);
     // A fresh opening: the wave starts flat, and in the Fluid UI the card arrives `delay` seconds from now.

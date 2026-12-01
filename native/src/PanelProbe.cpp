@@ -654,6 +654,9 @@ bool RunFullscreenTest() {
     screen.Probe(false);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-full-open.png");
+    screen.Probe(false, false);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-full-no-cover.png");
     screen.Probe(true);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-full-folded.png");

@@ -139,7 +139,7 @@ void NowBar::Refresh() {
             capsuleTitle.Rest();
             KillTimer(surface->Handle(), 3);
             titleTimer = false;
-            KillTimer(surface->Handle(), player.Timer());
+            player.Stop(surface->Handle());
         }
         if (observed) observed();
         if (mediaChanged) mediaChanged();

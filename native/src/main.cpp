@@ -1079,6 +1079,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 quick->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                 screenMedia.invokeAction = [panel](const std::wstring& key) { panel->InvokeAction(key); };
                 screenMedia.openSearch = [openSearch] { openSearch(L""); };
+                screenMedia.openSound = [page] { page->OpenPage(L"sound"); };
                 // The desktop widgets in the desktop's icon view; the search widget opens the search.
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };

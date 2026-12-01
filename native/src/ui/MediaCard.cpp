@@ -122,6 +122,14 @@ void MediaCard::Update(HWND window, bool shown, const MediaSession::State& media
     }
 }
 
+void MediaCard::Stop(HWND window) {
+    KillTimer(window, timer);
+    waveRunning = fast = scrolls = seeking = false;
+    waveStrength = waveFrom = waveTarget = 0;
+    titleLine.Rest();
+    artistLine.Rest();
+}
+
 bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) {
     Update(window, shown, media);
     double t = std::min(1.0, (GetTickCount64() / 1000.0 - waveAt) / .26);

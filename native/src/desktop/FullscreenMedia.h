@@ -11,14 +11,16 @@
 #include "desktop/FullscreenCorners.h"
 #include "gfx/Graphics.h"
 #include "ui/FluidLook.h"
+#include "ui/MediaCard.h"
+#include "system/AudioWatcher.h"
 #include "system/MediaSession.h"
 
 namespace otb {
 
 class Surface;
 
-// C# FullscreenMedia: a fullscreen desktop media surface. Open: the wallpaper under the cover's tone, the clock, the
-// large cover and the player. Folded (a press on the cover): the undimmed wallpaper, a larger clock and a pill with the
+// C# FullscreenMedia: a fullscreen desktop media surface. Open: the wallpaper under the cover's tone, the clock and the
+// live activity's player (MediaCard with the large cover), enlarged. Folded (a press on the cover): the undimmed wallpaper, a larger clock and a pill with the
 // small cover and play / next. A close key, a separate PC lock key, Space and the arrow keys; Escape closes.
 class FullscreenMedia {
 public:
@@ -31,7 +33,7 @@ public:
     void Leave();
     bool Visible() const;
     // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
-    void Probe(bool folded);
+    void Probe(bool folded, bool covered = true);
     // --fullscreen-test filming: folds or opens with its motion.
     void ProbeAim(bool folded) { Aim(folded); }
     void ProbeEditing();
@@ -40,9 +42,11 @@ public:
     std::string CheckEdits() { return tiles.CheckEdits(); }
     std::function<void(const std::wstring&)> invokeAction;
     std::function<void()> openSearch;
+    // The player's output key.
+    std::function<void()> openSound;
 
 private:
-    enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek };
+    enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek, kFold, kOutput };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
@@ -51,6 +55,8 @@ private:
     void Read();
     void Paint();
     void Aim(bool folded);
+    // The player's wave and marquee run only while it is open.
+    void Pace();
     bool Step(double seconds);
     // The Fluid arrival and departure: the sheet that rises from the bottom edge and what rides on it.
     void Rise();
@@ -77,8 +83,12 @@ private:
     float width = 0, height = 0;
     float clockScale = 1;
     bool probe = false, seeking = false;
-    double seekShown = 0;
-    D2D1_RECT_F seekRect{};
+    // The live activity's player (NowBar), drawn at `playerZoom` from `playerAt`.
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kCover}, 2};
+    std::unique_ptr<AudioWatcher> audio;
+    std::wstring device;
+    D2D1_POINT_2F playerAt{};
+    float playerZoom = 1;
     int down = kNone;
     static constexpr double kArrive = .75, kDepart = .3;
     // Seconds since the sheet began to rise, and since it began to sink (-1 while it stays).
