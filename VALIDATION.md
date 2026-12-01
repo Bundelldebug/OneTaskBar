@@ -590,3 +590,5 @@ Fresh `.qa-data/owner-7-13/12-power-beta-final` SHA256 `1CA5D983EA9B9D410CB1A93B
 Retain compilation logs12-power-build-01/-02 (missing Style.h), corrected before a successful run. `12-power-beta-01` (DA5EDF22...) passed20 cases before suspend/hidden-Dock follow-up; final22 supersede it. No physical charger or Buds connection was faked as hardware evidence. No actual startup/security/notification registration change.
 
 Applied final beta `12-power-applied/installed.json`, exact beta SHA, installed main/guard PIDs19688/45876. #33 source fixes are complete with the previous Buds subsection, physical owner checks pending. #34 and item13 remain. No GitHub issue write, release or version bump.
+
+Owner-reported physical verification for #33,2026-12-01: answered **두 항목 모두 정상** to the actual Buds popup/widget image and Dex charger disconnect/reconnect/instant bolt/in-host animation checks. Installed artifact1CA5D983...490A8DE6. This is owner evidence, distinct from agent-injected power/device fixtures. Prior pending hardware notes are superseded; no GitHub issue write.

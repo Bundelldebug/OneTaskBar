@@ -141,3 +141,5 @@ The native blur cache is bounded to eight effect factories and cleared on graphi
 - [x] Immediate topbar power events with existing1s fallback, unchanged-state cache, charge growth inside the same status host and sibling fade. No hidden/standalone window or animation left in the hidden Dex lower dock.
 - [x] Both channels22/22 own-window/event/timer cases, unchanged bounds/window count, duplicates, unplug, suspend/resume, hidden/disabled state and retirement; actual cropped phases inspected. Four-edge regression16 pictures, exit0. Applied beta1CA5D983...490A8DE6; exact hashes/scope in HANDOFF/VALIDATION.
 - [~] #33 implemented in code (Buds subsection+capsule fixes); physical reconnect/real toast/Dex charger feedback remains pending. #34 and item13 remain active.
+
+Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/widget and Dex charger reconnect/instant bolt/in-host charging effect on1CA5D983... . Physical checks above are now complete by owner report. #34/item13 remain.
