@@ -58,6 +58,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Windows management
 - [x] Alt+Tab switcher (`WindowSwitcher*.cs`): native strip with DWM thumbnails; keys come from the native keyboard hook (probe picture checked; Alt+Tab itself not pressed)
+  - 2026-12-01 A1A5: native `WindowActivation` explicitly raises already-active windows, resolves disabled owners/hosted content, preserves input focus and independently releases queue attachments. One guarded 60 ms retry respects later foreground/input choices. Owned-window activation/switcher checks 27/27; real Claude/Samsung Notes confirmation remains separate.
 - [~] Task view / virtual desktops (`DesktopOverview*.cs`): native overview from the dock button and Win+Tab (probe picture checked with one desktop; switching, adding and closing desktops not tried). Missing: the loading placeholder
 - [~] Tray overflow panel with tray icons (`system/TrayIcons`, `dock/TrayPanel`): opens from the dock and top bar chevrons (probe: 26 icons). Missing: larger program icons, pre-XAML overflow; pressing an icon not tried
 - [~] Elevated window support (`ElevatedWindows.cs`, `AdminMode.cs`; native `shell/AdminSupport`): an elevated helper copy in Program Files, started by its own on-demand task, brings forward / minimises administrator windows and hands Alt+Tab to the app; Task Manager restore and administrator close as C#. The switch asks for Windows consent. Not run: never turned on, so no part of the elevated path is verified (only the task definitions validate)

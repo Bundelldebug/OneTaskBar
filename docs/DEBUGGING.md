@@ -113,6 +113,14 @@ and folders, Start uses 40. Clear the cache before refreshing all docks after a 
 `Test-NativeProbe.ps1 -Mode icons` exercises identity rules, off/on, transient source availability and actual folder
 pixels at multiple sizes; it copies an inert executable for its shell icon and never runs that copy.
 
+Native Alt+Tab / active window behind another: `shell/WindowActivation.*` owns root/modal normalization,
+host-frame response probes, content focus, independent input queue links and the guarded one-shot retry.
+`AppWindows::ActivateWindow` retains Task Manager/admin/flight routing; `WindowSwitcher::Finish` cancels only the
+source menu before requesting activation. `Test-NativeProbe.ps1 -Mode activation -Timeout 120` tests only owned
+ordinary/modal/cross-thread hosted/nonresponsive windows and the actual switcher commit. Windows may deny initial
+foreground setup: its orange fixture then waits up to 90 s for one physical click. This is a test precondition,
+not permission to inject input or manipulate real app windows. Read summary then failed activation-checks.json.
+
 Native Buds images: `system/BudsModel.*` normalizes public/internal/Korean model names. `ui/BudsSymbol.*` reads the
 installed Galaxy Buds mask (max96 px, retried on failure); widgets own their symbol and use the device name even in
 narrow layouts. `NotificationImages::ReadXml` keeps the square sender icon and, for Buds only, separate uncropped

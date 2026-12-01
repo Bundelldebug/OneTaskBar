@@ -15,7 +15,11 @@ MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio
 ```
 
 The native version is independent of the C# app. CMake generates both the PE resource and update metadata from the
-same version. Major 9 builds retain UI 8.5/9.0/9.5; a saved Fluid choice is kept but shown as 9.5 until a major 10 build
+same version. Alt+Tab activation lives in `shell/WindowActivation.*`; `-Mode activation -Timeout 120` in the native
+probe runner exercises real Win32 foreground/Z-order/focus operations on owned fixture windows. If Windows denies
+initial foreground setup, the orange fixture requires a physical click; the runner sends no global input.
+
+Major 9 builds retain UI 8.5/9.0/9.5; a saved Fluid choice is kept but shown as 9.5 until a major 10 build
 runs again. Build/output overrides must stay under `native/` (use ignored `native/out/` for frozen candidates).
 
 Settings qualification: `tools/Test-SettingsRows.ps1` inventories the real settings model and checks persistence on a

@@ -1,4 +1,5 @@
 #include "shell/AppWindows.h"
+#include "shell/WindowActivation.h"
 #include "shell/AdminSupport.h"
 
 #include <appmodel.h>
@@ -132,12 +133,15 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
 }
 
 void ActivateWindow(HWND window) {
+    window = activation::Target(window);
+    if (!window)
+        return;
     // Task Manager runs one instance, and starting it again shows it, minimised or not (C# ElevatedWindows).
     wchar_t kind[32];
     if (GetClassNameW(window, kind, 32) && wcscmp(kind, L"TaskManagerWindow") == 0) {
         wchar_t system[MAX_PATH];
         if (GetSystemDirectoryW(system, MAX_PATH)) {
-            LaunchApp(L"", std::wstring(system) + L"\Taskmgr.exe");
+            LaunchApp(L"", std::wstring(system) + L"\\Taskmgr.exe");
             return;
         }
     }
@@ -145,18 +149,8 @@ void ActivateWindow(HWND window) {
     if (admin::Activate(window)) return;
     if (IsIconic(window)) {
         if (restoringWindow && restoringWindow(window)) return;
-        ShowWindowAsync(window, SW_RESTORE);
     }
-    // The click on the dock was this process's input, which normally lets it hand the foreground over.
-    if (SetForegroundWindow(window) && GetForegroundWindow() == window) return;
-    // Refused (the foreground lock): join the input of the thread in front for the call, as a taskbar does.
-    HWND front = GetForegroundWindow();
-    DWORD ours = GetCurrentThreadId(), theirs = front ? GetWindowThreadProcessId(front, nullptr) : 0;
-    bool attached = theirs && theirs != ours && AttachThreadInput(ours, theirs, TRUE);
-    BringWindowToTop(window);
-    SetForegroundWindow(window);
-    if (attached) AttachThreadInput(ours, theirs, FALSE);
-    if (GetForegroundWindow() != window) Log("dock", "foreground refused");
+    activation::Request(window);
 }
 
 void LaunchApp(const std::wstring& appId, const std::wstring& target) {

@@ -37,6 +37,7 @@ public:
     HWND Handle() const { return surface.Handle(); }
 
 private:
+    friend class ActivationChecks;
     struct Tile {
         HTHUMBNAIL thumbnail = nullptr;
         D2D1_RECT_F card{}, image{};

@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "shell/Icons.h"
+#include "shell/WindowActivation.h"
 #include "ui/Draw.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
@@ -227,8 +228,7 @@ void WindowSwitcher::Finish(bool commit) {
     probing = false;
     if (surface.Visible()) surface.Hide();
     // WindowActivation.CancelMenu: an Alt release can leave the window that was in front with its menu bar held.
-    DWORD_PTR answer = 0;
-    if (source && IsWindow(source)) SendMessageTimeoutW(source, WM_CANCELMODE, 0, 0, SMTO_ABORTIFHUNG, 100, &answer);
+    activation::CancelMenu(source);
     if (chosen && IsWindow(chosen)) ActivateWindow(chosen);
     if (ended) ended();
 }

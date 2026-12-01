@@ -12,6 +12,7 @@
 #include <fstream>
 #include "ui/Loc.h"
 #include "core/Log.h"
+#include "shell/WindowActivation.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
 #include "gfx/Graphics.h"
@@ -338,6 +339,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     }
     // The chosen UI version and Animations switch (read again before every panel opens).
     style::Reload();
+    if (arguments.find(L"--activation-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = activation::Check();
+        activation::Shutdown();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--wallpaper-test") != std::wstring::npos)
         return wallpaper::CheckApis() ? 0 : 1;
     if (arguments.find(L"--rows-test") != std::wstring::npos)
@@ -1676,6 +1689,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Log("app", std::string("failed: ") + error.what + " hr=" + std::to_string(long(error.hr)));
         code = 1;
     }
+    activation::Shutdown();
     RoUninitialize();
     if (single) CloseHandle(single);
     return code;

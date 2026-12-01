@@ -620,3 +620,11 @@ A1A3 (2026-12-01): stable exe D0785DDB421CAC37ACF94596671DB17DECEEF075E1FEC7B52D
 ## Release 9.5.15 A1A4 / 10.0.2 A1A4 Beta (2026-12-01)
 
 Source 19c7b32. Exe SHA256 E8E510E0D4DA3BF7FC42E69F86082E5D254581E9A3CCB14D0ECCF75F858A5010 (stable), D87CDB8CCCAEE5AAE0657136F3A5E8757BECC5F5390F131E3622750C6AAC7130 (beta). Details, the failed first run and the idle figures: docs/HANDOFF.md.
+
+## A1A5 item 1 — Alt+Tab activation (2026-12-01)
+
+Base acff02c plus this stage. Beta SHA256 `56F801F1BD046F84D615B038CD701B5C360DC48705406A2B270196F04AC7D198`; stable `98661DB69BAB963BCB0751AB7A9430AB8804ECEBBA5BB9BF5589092967BA64B2`. Fresh `.qa-data/next-a1a5/01-activation-beta-02`: 27/27 real owned-window checks, including an already-foreground occluded window, edit focus, normal/maximized/minimized-maximized states, disabled owner/modal, intentional topmost policy, replaced/cancelled retries, actual switcher commit/cancel, cross-thread hosted CoreWindow/frame and a nonresponsive target. Source/frame responsiveness probes avoid the hosted content queue; queue links/message window/timer retire. Owner physically clicked the orange test window once, then waited until exit. Both activation pictures inspected. No real app or global input was automated.
+
+Retain `01-activation-beta-01`: CB55E4A0... failed foreground setup (Windows denied the background fixture); it did not exercise activation. Interactive setup was added, not an OS restriction bypass. Fresh beta/stable flight regressions `01-activation-*-flight` exit 0, five screenshots each; beta restore frame inspected. Full activation fixture was run on beta only. Actual Claude/Samsung Notes and elevated windows remain unverified for this change. [SetForegroundWindow restrictions](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) and [AttachThreadInput lifetime/queue rules](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-attachthreadinput) informed the implementation; no fake keys, global foreground policy or elevation changes.
+
+Applied exact beta with standing approval: `01-activation-applied/installed.json`, main/guard 16312/23500, installed hash matches. No publication or runtime performance claim for this stage.
