@@ -153,3 +153,5 @@ Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/wi
 
 - [x] Item 13 audit (2026-12-01): topbar artwork reuse, narrower tray-source events, 50/50 model matrix, session runs after two script fixes, beta F1A0BB03... installed.
   - [ ] One unexplained Dex recovery work-area mismatch (not reproduced in 5 reruns); real input, second monitor and mixed DPI unreached.
+
+- [x] 2026-12-01: notification list scroll, island low volume bar, fullscreen media using the live activity player (A1A3).
