@@ -367,6 +367,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--topbar-art-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = TopBar::CheckArtwork();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--topbar-power-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1403,7 +1414,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             if (!failed.empty()) options->Say(loc::T(failed));
                             return;
                         }
-                        const std::wstring& line = loc::T(done == outside::Result::kCancelled ? L"Windows 알림 연결을 취소했습니다" : L"Windows 알림을 연결하지 못했습니다");
+                        const std::wstring line = loc::T(done == outside::Result::kCancelled ? L"Windows 알림 연결을 취소했습니다" : L"Windows 알림을 연결하지 못했습니다");
                         if (IsWindowVisible(options->Handle())) options->Say(line);
                         else MessageBoxW(nullptr, line.c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
                     };

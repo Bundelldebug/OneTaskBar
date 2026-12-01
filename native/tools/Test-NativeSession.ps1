@@ -2,8 +2,9 @@
 param(
     [ValidateSet('Panels','Recovery','Runtime')][Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
-    [string]$Executable = 'native/out/beta/OneTaskBarNative.exe',
+    [string]$Executable = 'native/out/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
+    [ValidateSet('Owner','Desktop','Dex')][string]$DesktopProfile = 'Owner',
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
     [ValidateRange(5,60)][int]$Seconds = 30
 )
@@ -26,6 +27,10 @@ Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destinati
 $settingsPath = Join-Path $data 'settings.json'
 $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
 $settings.UIVersion = $UIVersion
+if ($DesktopProfile -ne 'Owner') {
+    $settings.DexDesktop = $DesktopProfile -eq 'Dex'
+    $settings.TopStatusBar = $DesktopProfile -eq 'Dex'
+}
 $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
 $settings.EmergencyExit = $false
@@ -63,7 +68,9 @@ function Close-Fixture($process) {
 $names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE')
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; passed = $false; ownerRestored = $false }
+$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; passed = $false; ownerRestored = $false }
+# The top status bar adds its own five pictures to the panel workload.
+$shotCount = if ($settings.TopStatusBar) { 57 } else { 52 }
 $probe = $null
 try {
     & $installed --stop
@@ -81,28 +88,36 @@ try {
     if ($Mode -eq 'Runtime') {
         if ($Scenario -eq 'Used') {
             $ready = $false
-            for ($attempt = 0; $attempt -lt 115; $attempt++) {
+            for ($attempt = 0; $attempt -lt 180; $attempt++) {
                 if ($probe.HasExited) { throw 'Runtime fixture exited before measurement' }
                 $logPath = Join-Path $target 'native.log'
                 if ((Test-Path -LiteralPath $logPath) -and (Get-Content -LiteralPath $logPath -Raw).Contains('runtime-ready:')) { $ready = $true; break }
                 Start-Sleep -Seconds 1
             }
-            if (-not $ready) { throw 'Panel workload did not finish in 115 seconds' }
+            if (-not $ready) { throw 'Panel workload did not finish in 180 seconds' }
         }
         Start-Sleep -Seconds 10
         $runtimePath = Join-Path $target 'runtime.json'
         & (Join-Path $repo 'tools/Measure-Runtime.ps1') -Native -IsolatedFixture -Executable $build -Seconds $Seconds -Scenario $Scenario -Report $runtimePath
         $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
         $result.passed = $runtime.before.fixture -eq 'native-shell' -and $runtime.before.replacing -and -not $runtime.before.panelOpen -and -not $runtime.before.nowBarExpanded -and -not $runtime.after.panelOpen
+        if ($Scenario -eq 'Used') {
+            $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
+            $workloadLog = Get-Content -LiteralPath (Join-Path $target 'native.log') -Raw
+            $result.workloadPassed = $result.screenshots.Count -eq $shotCount -and
+                $workloadLog.Contains('shots start drawer search query quick media wifi sound bluetooth power') -and
+                $workloadLog -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
+            $result.passed = $result.passed -and $result.workloadPassed
+        }
         $result.runtime = $runtime
         $result.scope = if ($Scenario -eq 'Used') { 'Main and guard after the complete panel workload, sample media, real production message loop, ten seconds settled; administrator helper excluded' } else { 'Fresh main and guard, real media session state, ten seconds settled; administrator helper excluded' }
     } elseif ($Mode -eq 'Panels') {
-        if (-not $probe.WaitForExit(115000)) { throw 'Panel probe exceeded 115 seconds' }
+        if (-not $probe.WaitForExit(180000)) { throw 'Panel probe exceeded 180 seconds' }
         $result.exitCode = $probe.ExitCode
         $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
         $log = Get-Content (Join-Path $target 'native.log') -Raw
-        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log.Contains('widget edits PASS') } else { $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
-        $result.passed = $probe.ExitCode -eq 0 -and $complete -and $log -notmatch '\[data\] write failed|\[app\] failed:'
+        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log -match 'widget edits 1{7}\b' } else { $result.screenshots.Count -eq $shotCount -and $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
+        $result.passed = $probe.ExitCode -eq 0 -and $complete -and $log -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
     } else {
         $fixtureWindow = [IntPtr]::Zero
         for ($attempt = 0; $attempt -lt 60; $attempt++) {
@@ -129,8 +144,14 @@ try {
         $null = [NativeSessionState]::PostMessage($fixtureWindow,0x8001,[IntPtr]::Zero,[IntPtr]::Zero)
         $result.mainEnded = $probe.WaitForExit(6000)
         $result.guardEnded = $guard.WaitForExit(6000)
-        $result.after = Read-DesktopState
-        $result.exactDesktopRestore = ($result.before | ConvertTo-Json -Compress) -eq ($result.after | ConvertTo-Json -Compress)
+        $expected = $result.before | ConvertTo-Json -Compress
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $result.after = Read-DesktopState
+            $result.exactDesktopRestore = $expected -eq ($result.after | ConvertTo-Json -Compress)
+            if (-not $result.exactDesktopRestore) { Start-Sleep -Milliseconds 100 }
+        } while (-not $result.exactDesktopRestore -and $watch.ElapsedMilliseconds -lt 5000)
+        $result.restoreWaitMs = [int]$watch.ElapsedMilliseconds
         $result.passed = $result.takeoverActive -and $result.disabledIgnored -and $result.mainEnded -and $result.guardEnded -and $result.exactDesktopRestore
         $result.scope = 'Own guard window triggers the same emergency queue path; physical shortcut was not pressed'
     }

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
@@ -27,11 +27,19 @@ $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -E
 $oldData = $env:ONETASKBAR_DATA_FOLDER
 $oldReport = $env:ONETASKBAR_REPORT_FOLDER
 $oldFluid = $env:ONETASKBAR_PROBE_FLUID
+$oldClock = $env:ONETASKBAR_CLOCK_FILE
+$oldRecordings = $env:ONETASKBAR_RECORDINGS_FOLDER
 $started = Get-Date
 try {
     $env:ONETASKBAR_DATA_FOLDER = $data
     $env:ONETASKBAR_REPORT_FOLDER = $target
     $env:ONETASKBAR_PROBE_FLUID = if ($UIVersion -ge 100) { '1' } else { $null }
+    if ($Mode -in @('activity','chips')) {
+        # A private app hive and recording folder; never read/write the owner's Windows Clock state.
+        $env:ONETASKBAR_CLOCK_FILE = Join-Path $target 'clock-fixture.hiv'
+        $env:ONETASKBAR_RECORDINGS_FOLDER = Join-Path $target 'recordings'
+        New-Item -ItemType Directory -Force $env:ONETASKBAR_RECORDINGS_FOLDER | Out-Null
+    }
     $flag = if ($Mode.EndsWith('-check')) { "--$Mode" } else { "--$Mode-test" }
     $process = Start-Process -FilePath $build -ArgumentList $flag, '--unpackaged' -WindowStyle Hidden -PassThru
     $timedOut = -not $process.WaitForExit($Timeout * 1000)
@@ -53,4 +61,6 @@ try {
     $env:ONETASKBAR_DATA_FOLDER = $oldData
     $env:ONETASKBAR_REPORT_FOLDER = $oldReport
     $env:ONETASKBAR_PROBE_FLUID = $oldFluid
+    $env:ONETASKBAR_CLOCK_FILE = $oldClock
+    $env:ONETASKBAR_RECORDINGS_FOLDER = $oldRecordings
 }

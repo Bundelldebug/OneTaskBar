@@ -64,6 +64,7 @@ public:
     static void Recover();
 
 private:
+    friend bool RunFlightTest();
     // Where the held window was seen last while it was not minimised.
     struct Seen {
         RECT bounds{};  // the frame as it is seen, in screen pixels

@@ -94,6 +94,12 @@ overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A more key 
 `TrayPanel::TogglePinned`. `tools/Test-NativeProbe.ps1 -Mode pinned-tray` runs33 owned-source checks on a data copy;
 it does not pin/register icons or invoke real Explorer app icons. See the dated HANDOFF for hardware limits.
 
+Topbar redraw/cache checks: `-Mode topbar-art` verifies real logo changes,96px image bounds, unchanged redraw/charge
+reuse and hide cleanup. `-Mode flight` uses an isolated fixed media target and captures its own window's fold/restore.
+`-Mode launch`, `activity` and `chips` cover the owned launch scene and live activities; the runner gives clock/recording
+fixtures their own files. `Test-NativeSession.ps1 -DesktopProfile Desktop|Dex` tests copied profiles in the normal loop;
+its default executable is root `out/`. Use the exact executable hash and distinguish fresh, used and playing-media samples.
+
 - MinGW's WinRT headers miss several Windows.UI.Composition interfaces; `gfx/WinComp.h` declares them. **Take IIDs and
   slot orders from the system winmd** (`[Windows.UI.Composition.Compositor,Windows.UI,ContentType=WindowsRuntime]` in
   Windows PowerShell 5.1); an IID typed from memory was wrong.

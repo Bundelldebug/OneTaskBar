@@ -149,3 +149,7 @@ Owner #33 hardware feedback (2026-12-01): **both normal** for real Buds popup/wi
 - [x] Read selected visible Windows notification icons on a worker, keep order/status art and existing hidden-icon chevron; inline normal/side Dock or Dex/TopBar, one root host, compact more panel. Unchanged artwork/frames are reused and hidden hosts stop capture.
 - [x] Own UIA fixtures:33 cases per beta/stable, masked3000px source, live colors, contrasting monochrome ink, left/context actions only on owned controls, stale-key/cancel protection, off-screen source, more, four edges/Dex, lifecycle cleanup and copied settings restore. Artifacts/reports in HANDOFF and VALIDATION.
 - [~] Installed beta1BC4E49D...02214F7, owner real pinned-app/menu feedback pending. Current PC had no confirmed third-party pin during read-only inspection. Windows10 shell, second display and mixed DPI are not certified. No Windows pin or GitHub issue state changed. Next: item13 broad debugging and runtime measurement.
+  - Owner replied **no pinned icons** on2026-12-01. Feedback is complete; real third-party pin callbacks remain unreached, rather than passed. Windows pin choices were preserved.
+
+- [x] Item 13 audit (2026-12-01): topbar artwork reuse, narrower tray-source events, 50/50 model matrix, session runs after two script fixes, beta F1A0BB03... installed.
+  - [ ] One unexplained Dex recovery work-area mismatch (not reproduced in 5 reruns); real input, second monitor and mixed DPI unreached.

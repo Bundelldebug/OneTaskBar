@@ -136,12 +136,30 @@ Dex lower status must not run Dock::PlayCharge. `Test-NativeProbe.ps1 -Mode topb
 real timer fallback, duplicate/unplug/suspend/hidden/disabled cleanup and captures the exact right host. Hardware
 connection timing still needs an owner charger check.
 
+Native topbar artwork/stale app logo: `dock/TopBarArtwork.cpp` owns one cover and up to three notice bitmaps,
+bounded to96px and scoped to the canonical Direct2D device. Same-app logo changes must compare the image source,
+not only the app list. `-Mode topbar-art` checks actual changed pixels, redraw/charge reuse and hidden/retired
+cleanup. Hidden redraws must not recreate images or resample cover palettes.
+
+Native flight fixture interference: `Island::ProbeMedia(sample, true)` fixes the owned flight target only on
+isolated data; live media/audio/power/activity messages cannot replace that scene. General Island behavior remains
+live. `-Mode flight` deliberately sends an owned volume notice and saves fold/restore frames. Keep the initial
+failure/negative reproduction; a passing fixture is not verification of a real player's callbacks.
+
+`-Mode activity` / `chips` require an isolated Clock hive and recording folder. The native probe runner supplies
+them under its report directory and restores the environment. A missing override returns no Clock file by design;
+never point WriteSample at WindowsAlarms. `-Mode launch` simulates arrival on owned windows without launching apps.
+
 `tools/Measure-Runtime.ps1` reads only the specified running app, its recovery helper, counters and `live-state.json`. It does not open panels, alter preferences, force GC, trim memory or change power/security policy.
 
 For C++, add `-Native`: the sampler verifies the exact main/guard executable and reads only state bits from the
 owned control window. `native/tools/Test-NativeSession.ps1 -Mode Runtime -Scenario Fresh` (or `Used`) creates the data
 copy, settles the normal message loop, measures, then restores the installed app. Used retains sample media after
 the full panel workload. Open panels or changed UI invalidate an idle comparison; the administrator helper is excluded.
+Use `-DesktopProfile Desktop` or `Dex` for matching copied profiles; `Owner` preserves the copied choices.
+The runner defaults to `native/out/OneTaskBarNative.exe`, not a stale channel subfolder. Used/Full must have52
+fresh captures, a complete-workload marker and no settled timeout. Settled snapshots wait for the actual finite
+opening clock; intentionally named motion frames keep their fixed offsets. Active playback is distinct from pure idle.
 
 ```powershell
 ./tools/Measure-Runtime.ps1 -Executable 'C:\path\OneTaskBar\App\OneTaskBar.exe' -Seconds 30

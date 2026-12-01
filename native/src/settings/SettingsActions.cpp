@@ -57,9 +57,11 @@ std::wstring Preview(const char* fileKey) {
 
 // C# One TaskBar left beside this one: asked first, then removed by a plain copy while this app keeps running.
 std::wstring RemoveClassic(SettingsWindow* window) {
-    if (!window) return L"";
-    const std::wstring& question = loc::T(L"이전 C# 버전을 삭제할까요? 설정, 고정한 앱, 위젯 배치는 그대로 남습니다.");
-    if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return L"";
+    if (!window)
+        return L"";
+    const std::wstring question = loc::T(L"이전 C# 버전을 삭제할까요? 설정, 고정한 앱, 위젯 배치는 그대로 남습니다.");
+    if (MessageBoxW(window->Handle(), question.c_str(), L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+        return L"";
     std::thread([window] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         outside::Result result = outside::Run(L"--remove-classic", 180);

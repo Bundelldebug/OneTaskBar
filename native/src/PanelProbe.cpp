@@ -59,6 +59,19 @@ void Pump(DWORD milliseconds) {
     }
 }
 
+// Settled pictures follow the panel's real finite opening clock. Intentional motion samples keep their fixed offsets.
+void Settle(LauncherPanel& panel, const char* name, DWORD minimum = 900) {
+    ULONGLONG begin = GetTickCount64();
+    Pump(minimum);
+    while (FrameClock::Instance().Running(&panel) && GetTickCount64() - begin < 6000)
+        Pump(30);
+    if (FrameClock::Instance().Running(&panel))
+        Log("panel-probe", std::string("settle timeout: ") + name);
+    else
+        Log("panel-probe", std::string("settled ") + name + " " + std::to_string(GetTickCount64() - begin) + " ms");
+    Pump(100);  // let the final composition reach the screen
+}
+
 // The primary screen as a PNG, for looking at the panels afterwards.
 bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
     RECT region = area ? *area : RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
@@ -220,6 +233,8 @@ void RunDropTest() {
 }
 
 bool RunFlightTest() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
     WNDCLASSW kind{};
     kind.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
         if (message != WM_PAINT) return DefWindowProcW(window, message, w, l);
@@ -277,7 +292,7 @@ bool RunFlightTest() {
     for (int round = 0; round < 2; ++round) {
         if (round == 1) {
             flightIsland = std::make_unique<Island>();
-            flightIsland->ProbeMedia(MediaCard::Sample());
+            flightIsland->ProbeMedia(MediaCard::Sample(), true);
             Pump(900);
         }
         bool watched = flight.Watch(own);
@@ -285,6 +300,8 @@ bool RunFlightTest() {
         ShowWindow(own, SW_MINIMIZE);
         Pump(60);
         bool left = flight.Flying();
+        if (flight.plane)
+            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-fold.png") && passed;
         Pump(1500);
         bool landed = !flight.Flying();
         // As a press on the cover does it: the open player starts folding and the window is asked back at once.
@@ -294,8 +311,22 @@ bool RunFlightTest() {
             bar.ProbeShow(false);
         }
         // The flight restores the window itself once its picture has arrived.
+        RECT target{};
+        if (flightIsland) {
+            // A real audio event must not replace the media target selected by an owned fixture.
+            SendMessageW(flightIsland->Handle(), AudioWatcher::kVolumeMessage, 42, FALSE);
+            Pump(40);
+        }
+        bool targetReady = !flightIsland || flightIsland->FlightTarget(MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST), target);
+        Log("flight-test", "restore preconditions held=" + std::to_string(flight.Holds(own)) +
+            " iconic=" + std::to_string(IsIconic(own) != FALSE) + " target=" + std::to_string(targetReady));
+        if (flightIsland)
+            passed = SaveProbeWindow(flightIsland->Handle(), DataFolder() + L"\\flight-island-target.png") && passed;
         bool back = flight.PrepareRestore(own) && flight.Flying() && IsIconic(own);
-        Pump(1800);
+        Pump(60);
+        if (back && flight.plane)
+            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-restore.png") && passed;
+        Pump(1740);
         bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
                                " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps) +
@@ -811,25 +842,25 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
         Pump(1300);
     }
     start.Open();
-    Pump(1000);  // the unfold, then the glass is read again
+    Settle(start, "start", 1000);
     bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
     start.ProbeRecent();
     Pump(300);
     SaveScreen(folder + L"\\native-panel-start-recent.png");
     start.HideNow();
     drawer.Open();
-    Pump(1000);  // the unfold, then the glass is read again
+    Settle(drawer, "drawer", 1000);
     bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
     drawer.HideNow();
     search.OpenWith(L"");
-    Pump(1000);
+    Settle(search, "search", 1000);
     bool searchShot = SaveScreen(folder + L"\\native-panel-search.png");
     search.OpenWith(L"qmfkdnwj");
-    Pump(1800);  // the file search starts 260 ms after the question settles
+    Settle(search, "query", 1800);  // includes the delayed file search
     bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
     search.HideNow();
     quick.Open();
-    Pump(style::Fluid() ? 3600 : 900);  // wait for the chained footer pieces, not only the panel outline
+    Settle(quick, "quick");
     bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
     // The toggle group unfolding: on the way and settled, then folded again.
     quick.ProbeExpand();
@@ -851,7 +882,7 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     // The media card with the C# media9 check's sample track (no real playback is touched).
     quick.ProbeMedia();
     quick.Open();
-    Pump(style::Fluid() ? 3600 : 900);
+    Settle(quick, "quick");
     bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
     quick.Close();
     Pump(400);
@@ -897,19 +928,19 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     // The notification centre as it is (this copy may have no identity), then the C# stack check's four items folded and
     // with the three-item group unfolded.
     notice.Open();
-    Pump(900);
+    Settle(notice, "notice");
     SaveScreen(folder + L"\\native-panel-notice.png");
     notice.HideNow();
     Pump(200);
     notice.ProbeSample(false);
     notice.Open();
-    Pump(900);
+    Settle(notice, "notice");
     SaveScreen(folder + L"\\native-panel-notice-stacked.png");
     notice.HideNow();
     Pump(200);
     notice.ProbeSample(true);
     notice.Open();
-    Pump(900);
+    Settle(notice, "notice");
     SaveScreen(folder + L"\\native-panel-notice-expanded.png");
     // The group folding: on the way.
     notice.ProbeGroup(L"id:browser");
@@ -922,13 +953,13 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     notice.ProbeSample(false);
     notice.ProbeDetail(4);
     notice.Open();
-    Pump(900);
+    Settle(notice, "notice");
     SaveScreen(folder + L"\\native-panel-notice-detail.png");
     notice.HideNow();
     Pump(300);
     notice.ProbeSample(false);
     notice.Open();
-    Pump(900);
+    Settle(notice, "notice");
     notice.ProbeSwipe(-130);
     Pump(300);
     SaveScreen(folder + L"\\native-panel-notice-swipe.png");

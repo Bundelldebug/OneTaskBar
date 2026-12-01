@@ -51,6 +51,7 @@ public:
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     static bool CheckPower();
+    static bool CheckArtwork();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
@@ -71,6 +72,8 @@ private:
     void RefreshPower(bool animate);
     void PlayCharge();
     void StopCharge();
+    void PrepareArtwork(ID2D1DeviceContext* context);
+    void ClearArtwork();
     // Each piece reads the wallpaper behind itself: 0 the left one, 1 the right one.
     D2D1_COLOR_F Ink(int side, float alpha = 1) const;
     bool Light(int side) const { return onBlack || lightText[side]; }
@@ -85,6 +88,15 @@ private:
     MediaSession::State media;
     std::vector<Part> parts, leftParts;
     std::vector<Com<IWICBitmapSource>> noticeIcons;
+    struct Art {
+        Com<IWICBitmapSource> source;
+        Com<ID2D1Bitmap> bitmap;
+    };
+    Art coverArt;
+    std::vector<Art> noticeArt;
+    Com<IUnknown> artworkDevice;
+    unsigned artworkBuilds = 0;
+    bool paletteKnown = false;
     std::vector<std::wstring> noticeApps;
     bool moreNotices = false;
     int volume = 0;

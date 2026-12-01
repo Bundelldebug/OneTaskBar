@@ -190,7 +190,12 @@ D2D1_RECT_F Island::Covered(const D2D1_RECT_F& shape) const {
 }
 
 bool Island::FlightTarget(HMONITOR on, RECT& rect) const {
-    if (content.kind != Kind::Compact || content.source != Source::Media || !IsWindowVisible(surface.Handle())) return false;
+    if (content.kind != Kind::Compact || content.source != Source::Media || !IsWindowVisible(surface.Handle())) {
+        if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+            Log("flight-target", "kind=" + std::to_string(int(content.kind)) + " source=" + std::to_string(int(content.source)) +
+                " visible=" + std::to_string(IsWindowVisible(surface.Handle()) != FALSE));
+        return false;
+    }
     if (on && MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST) != on) return false;
     RECT window{};
     GetWindowRect(surface.Handle(), &window);
@@ -274,6 +279,11 @@ void Island::Rearrange() {
 }
 
 bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (fixedProbe && (message == AudioWatcher::kVolumeMessage || message == AudioWatcher::kDeviceMessage ||
+        message == MediaSession::kMediaMessage || message == activity::kChangedMessage || message == WM_POWERBROADCAST)) {
+        result = message == WM_POWERBROADCAST ? TRUE : 0;
+        return true;
+    }
     switch (message) {
     case AudioWatcher::kVolumeMessage:
         ShowVolume(int(w), l != 0);
@@ -384,9 +394,16 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
 }
 
-void Island::ProbeMedia(const MediaSession::State& sample) {
+void Island::ProbeMedia(const MediaSession::State& sample, bool fixed) {
+    fixedProbe = fixed && GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0);
     media = sample;
     media.version = coverVersion + 1;
+    if (fixedProbe) {
+        activities.clear();
+        preferred = Source::Media;
+        KillTimer(surface.Handle(), kExpiry);
+        Present(Resting(), 0);
+    }
     Rearrange();
 }
 
@@ -457,6 +474,8 @@ bool Island::SkipsTrack() const {
 }
 
 void Island::Press(float x, float y) {
+    if (fixedProbe)
+        return;  // a synthetic flight target must never control the owner's real player
     if (content.kind == Kind::Notice) {
         // The chevron at the top right folds it; anywhere else opens the sender.
         bool fold = x >= to.right - 40 && y < to.top + 28;

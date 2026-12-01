@@ -36,7 +36,8 @@ public:
     bool ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open);
     void SetExpanded(bool expanded);
     // --island-test: a sample track in place of the playing one.
-    void ProbeMedia(const MediaSession::State& sample);
+    // fixed: isolated flight fixture; incoming device/session events cannot replace its synthetic target.
+    void ProbeMedia(const MediaSession::State& sample, bool fixed = false);
     // Draws again after the version, colour mode or island style changed.
     void Refresh();
     // Set while the app is the taskbar: the island then holds the top band so maximized windows stand below it
@@ -139,6 +140,7 @@ private:
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
+    bool fixedProbe = false;
     std::vector<activity::Item> activities;
     Source preferred = Source::None;  // brought into the pill by a press
     std::vector<Source> neighbours;

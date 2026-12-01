@@ -194,6 +194,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 TopBar::~TopBar() {
     pinnedTray.Detach();
     StopCharge();
+    ClearArtwork();
     left->OnMessage({});
     right->OnMessage({});
     drop.reset();
@@ -272,6 +273,8 @@ void TopBar::Layout() {
 }
 
 void TopBar::DrawLeft() {
+    if (concealed)
+        return;
     left->Draw([&](ID2D1DeviceContext* context) {
         float pill = leftParts.front().width - 4;
         D2D1_RECT_F capsule = D2D1::RectF(2, 3, 2 + pill, 23);
@@ -291,7 +294,10 @@ void TopBar::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::functi
 }
 
 void TopBar::DrawRight() {
+    if (concealed)
+        return;
     right->Draw([&](ID2D1DeviceContext* context) {
+        PrepareArtwork(context);
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
         pinnedTray.Draw(context, Ink(1));
@@ -303,10 +309,8 @@ void TopBar::DrawRight() {
                 D2D1_RECT_F chip = D2D1::RectF(x + 10, 4, x + part.width, 22);
                 Capsule(context, chip, chipTone);
                 D2D1_RECT_F art = D2D1::RectF(chip.left + 3, 6.5f, chip.left + 16, 19.5f);
-                if (media.cover) {
-                    Com<ID2D1Bitmap> bitmap;
-                    if (SUCCEEDED(context->CreateBitmapFromWicBitmap(media.cover.Get(), bitmap.Put()))) draw::Cover(context, bitmap.Get(), art, 4);
-                }
+                if (coverArt.bitmap)
+                    draw::Cover(context, coverArt.bitmap.Get(), art, 4);
                 std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
                 draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, 4, chip.right - 9, 22),
                             D2D1::ColorF(0xFFFFFF), false);
@@ -328,10 +332,9 @@ void TopBar::DrawRight() {
                     break;
                 }
                 float at = capsule.left + 7;
-                for (const auto& icon : noticeIcons) {
-                    Com<ID2D1Bitmap> bitmap;
-                    if (SUCCEEDED(context->CreateBitmapFromWicBitmap(icon.Get(), bitmap.Put())))
-                        context->DrawBitmap(bitmap.Get(), D2D1::RectF(at, 6.5f, at + 13, 19.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                for (const auto& icon : noticeArt) {
+                    if (icon.bitmap)
+                        context->DrawBitmap(icon.bitmap.Get(), D2D1::RectF(at, 6.5f, at + 13, 19.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                     at += 17;
                 }
                 if (moreNotices) {
@@ -389,8 +392,6 @@ void TopBar::ReadMedia() {
         media = session->Read();
         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
     }
-    chipTone = media.cover ? ArtworkPalette::Read(media.cover.Get()).background : D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f);
-    chipTone.a = 235 / 255.f;
     if (drop) drop->Update(media);
 }
 
@@ -409,7 +410,11 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
         apps.push_back(app);
         icons.push_back(item.logo);
     }
-    if (apps == noticeApps && more == moreNotices) return;
+    bool same = apps == noticeApps && more == moreNotices && icons.size() == noticeIcons.size();
+    for (size_t i = 0; same && i < icons.size(); ++i)
+        same = icons[i].Get() == noticeIcons[i].Get();
+    if (same)
+        return;
     noticeApps = apps;
     noticeIcons = icons;
     moreNotices = more;
@@ -468,6 +473,7 @@ void TopBar::Conceal(bool away) {
     concealed = away;
     if (away) {
         StopCharge();
+        ClearArtwork();
         if (drop) drop->HideNow();
         left->Hide();
         right->Hide();

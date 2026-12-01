@@ -1,6 +1,7 @@
 #include "system/PinnedTray.h"
 #include "system/PinnedTrayRead.h"
 #include "system/TrayPixels.h"
+#include "core/Log.h"
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -83,13 +84,15 @@ struct PinnedTraySource::State {
             std::vector<pinned_detail::Entry> entries;
             tray_detail::Frame frame;
             ULONGLONG lastScan = 0;
+            auto nextRead = std::chrono::steady_clock::now();
             while (automation) {
                 bool discover = false, visible = false;
                 std::deque<Command> pending;
                 {
                     std::unique_lock lock(mutex);
-                    if (!dirty && commands.empty())
-                        ready.wait_for(lock, std::chrono::milliseconds(1000), [&] { return stop || dirty || !commands.empty(); });
+                    // Coalesce status/name events. Only an actual user action or shutdown needs an early wake.
+                    if (commands.empty())
+                        ready.wait_until(lock, nextRead, [&] { return stop || !commands.empty(); });
                     if (stop)
                         break;
                     for (HWND window : windows)
@@ -108,8 +111,6 @@ struct PinnedTraySource::State {
                     discover = true;
                     if (source && SUCCEEDED(automation->ElementFromHandle(source, root.Put())) && root) {
                         automation->AddStructureChangedEventHandler(root.Get(), TreeScope_Subtree, nullptr, events.Get());
-                        PROPERTYID properties[] = {UIA_NamePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId};
-                        automation->AddPropertyChangedEventHandlerNativeArray(root.Get(), TreeScope_Subtree, nullptr, events.Get(), properties, 3);
                     }
                 }
                 // Events normally drive discovery. The slow fallback also handles missed Explorer events/restarts.
@@ -124,6 +125,16 @@ struct PinnedTraySource::State {
                                 break;
                             }
                     entries = std::move(next);
+                    automation->RemoveAllEventHandlers();
+                    if (root)
+                        automation->AddStructureChangedEventHandler(root.Get(), TreeScope_Subtree, nullptr, events.Get());
+                    PROPERTYID geometry[] = {UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId};
+                    if (root)
+                        automation->AddPropertyChangedEventHandlerNativeArray(root.Get(), TreeScope_Element, nullptr, events.Get(), geometry, 2);
+                    PROPERTYID properties[] = {UIA_NamePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId};
+                    // App titles and the Windows clock must not trigger a full notification-area scan.
+                    for (const auto& entry : entries)
+                        automation->AddPropertyChangedEventHandlerNativeArray(entry.element.Get(), TreeScope_Element, nullptr, events.Get(), properties, 3);
                     lastScan = GetTickCount64();
                     std::lock_guard lock(mutex);
                     ++counts.scans;
@@ -180,9 +191,13 @@ struct PinnedTraySource::State {
                             PostMessageW(window, kChanged, 0, 0);
                     }
                 }
+                nextRead = std::chrono::steady_clock::now() + std::chrono::seconds(1);
             }
             if (automation)
                 automation->RemoveAllEventHandlers();
+            if (GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", nullptr, 0))
+                Log("pinned-tray", "scans=" + std::to_string(counts.scans) + " captures=" + std::to_string(counts.captures) +
+                    " publications=" + std::to_string(counts.publications));
         }
         if (SUCCEEDED(initialized))
             CoUninitialize();
