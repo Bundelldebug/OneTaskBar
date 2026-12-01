@@ -61,7 +61,9 @@ jobs:
             New-Item -ItemType Directory -Path $candidate -Force | Out-Null
             Copy-Item -Path (Join-Path $package 'release\*'), (Join-Path $package 'verification.json') -Destination $candidate
             $report = Get-Content -LiteralPath (Join-Path $package 'verification.json') -Raw | ConvertFrom-Json
-            if ($report.exeVersion -ne $report.product) { throw "The exe reports $($report.exeVersion), expected $($report.product)" }
+            # The exe itself carries no Beta mark; only the setup does.
+            if ($report.exeVersion -ne "$version $env:BUILD_CODE") { throw "The exe reports $($report.exeVersion), expected $version $env:BUILD_CODE" }
+            if ($report.setupVersion -ne $report.product) { throw "The setup reports $($report.setupVersion), expected $($report.product)" }
             [ordered]@{commit=$env:GITHUB_SHA;run=('https://github.com/'+$env:GITHUB_REPOSITORY+'/actions/runs/'+$env:GITHUB_RUN_ID);version=$version;productVersion=$report.product;unsigned=$true} |
               ConvertTo-Json | Set-Content -LiteralPath (Join-Path $candidate 'candidate-origin.json') -Encoding utf8
           }
