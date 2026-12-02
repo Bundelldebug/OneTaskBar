@@ -270,7 +270,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         x += tool;
     }
 
-    // Footer: the battery (62 x 25), "배치 편집" (11 pt, padding 10 3, card face) in the middle, "알림  ›" at the right.
+    // Footer: battery at the left and a wider notification action at the right.
     float footer = height - kBottom - kFooter;
     bool connected = false;
     int level = BatteryLevel(connected);
@@ -278,24 +278,26 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + (level < 0 ? 70 : 62), footer + 28);
         Press(context, kBattery, pill, [&] { Element(context, elementCount + 2.4f, pill, 12.5f, [&] { DrawBatteryPill(context, pill, level, connected); }); });
     }
-    std::wstring editText = editing ? L"완료" : L"배치 편집";
-    float editWidth = TextWidth(editText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 20;
-    D2D1_RECT_F edit = D2D1::RectF((width - editWidth) / 2, footer, (width + editWidth) / 2, footer + kFooter);
-    Press(context, kEdit, edit, [&] {
-        Element(context, elementCount + 3.f, edit, kFooter / 2, [&] {
-            material::Card(context, edit, kFooter / 2);
-            Label(context, editText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, material::Text(), false);
+    // Older styles keep their only layout editor here;95+ uses the header pencil.
+    if (!reference) {
+        std::wstring editText = editing ? L"완료" : L"배치 편집";
+        float editWidth = TextWidth(editText, 11, DWRITE_FONT_WEIGHT_NORMAL) + 20;
+        D2D1_RECT_F edit = D2D1::RectF((width - editWidth) / 2, footer, (width + editWidth) / 2, footer + kFooter);
+        Press(context, kEdit, edit, [&] {
+            Element(context, elementCount + 3.f, edit, kFooter / 2, [&] {
+                material::Card(context, edit, kFooter / 2);
+                Label(context, editText, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, edit, material::Text(), false);
+            });
         });
-    });
+    }
     std::wstring noticeText = L"알림  ›";
-    float noticeWidth = TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 8 + 1.3f;
+    float noticeWidth = std::max(reference ? 112.f : 0.f, TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 20);
     D2D1_RECT_F notices = D2D1::RectF(right - 3 - noticeWidth, footer, right - 3, footer + kFooter);
     Press(context, kNotices, notices, [&] {
-        // Match the filled footer edit key, including Fluid's light/dark card face.
+        // Keep the filled light/dark card face with a wider, centred touch target.
         Element(context, elementCount + 3.6f, notices, kFooter / 2, [&] {
             material::Card(context, notices, kFooter / 2);
-            Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(notices.left + 8, notices.top, notices.right + 4, notices.bottom),
-                  material::Text(), false);
+            Label(context, noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, notices, material::Text(), false);
         });
     });
 
