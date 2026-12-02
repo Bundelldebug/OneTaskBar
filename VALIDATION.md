@@ -720,3 +720,5 @@ Item1 final widget regressions10/10 each, all21 kinds rendered, actual settings 
 
 ## 2026-12-02 — A1A6 item3 Quick footer
 Base0d6d710, betaE1633AECC131D5B004F94BF982E4BCE1D2771CAD58614DB0B75D5BA6FC45144F / stableE4A67BC5BD58F41C57C2FFD45EAEDD38E0D1B4BD1EFB675B59760863B3C18B55. reference-ui both pass; beta touch pass. Stable owned-background Quick capture inspected: no central duplicate editor, wider112DIP notification pill; header house/time/date retained. Report03-* under .qa-data/next-a1a6; exact beta applied with two installed processes. Earlier UI85/90 keeps footer-only editing path. Physical touch not repeated.
+
+Item3 width refinement: owner asked for shorter than112DIP.80DIP now; betaA597AC0543CAF5D75E51C05FC50CA80B5B597E4C3E3DA8CD19C9EB30A37DD457 / stableAE2ED87381B20EE2B353F2B2759524F0CA6A6D316B75FE090C09F51D779E2C8A, fresh03b reference-ui each pass, actual beta PNG inspected. Exact beta applied in03b-applied/installed.json.

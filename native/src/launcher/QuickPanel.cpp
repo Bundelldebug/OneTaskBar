@@ -291,7 +291,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         });
     }
     std::wstring noticeText = L"알림  ›";
-    float noticeWidth = std::max(reference ? 112.f : 0.f, TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 20);
+    float noticeWidth = std::max(reference ? 80.f : 0.f, TextWidth(noticeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 20);
     D2D1_RECT_F notices = D2D1::RectF(right - 3 - noticeWidth, footer, right - 3, footer + kFooter);
     Press(context, kNotices, notices, [&] {
         // Keep the filled light/dark card face with a wider, centred touch target.

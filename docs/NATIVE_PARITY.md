@@ -183,4 +183,4 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 ## Native follow-up features (2026-12-02, A1A6 local)
 - [x] Display-specific widget visibility/materials and selected-display layout actions, preserving disconnected layouts. Legacy global defaults inherited; profile13 cases and21-kind regression both channels. Physical display transfer remains untested.
 - [ ] Battery optimization preserving motion/input; recent12 recommendations; fullscreen capsule colour; topbar output; Island order/app launch; tucked loader; Samsung link state; Now Bar/status monitor selection. Active details in HANDOFF.
-- [x] Quick UI95+ footer editor removed in favour of the header action; notification target widened to112DIP. Both-channel captures and input fixture pass.
+- [x] Quick UI95+ footer editor removed in favour of the header action; notification target widened to80DIP. Both-channel captures and input fixture pass.
