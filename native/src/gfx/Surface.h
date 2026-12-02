@@ -21,6 +21,7 @@ public:
 
     Surface(const wchar_t* title, bool clickThrough, bool glass = false);
     ~Surface();
+    static bool CheckQuality();
     Surface(const Surface&) = delete;
     Surface& operator=(const Surface&) = delete;
 
@@ -94,6 +95,7 @@ private:
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};
     float glassRadius = -1;
+    bool glassSquircle = false;
     bool dockGlass = false;
     float customBlur = -1;
     bool backdropHidden = false;

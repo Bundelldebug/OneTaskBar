@@ -62,6 +62,8 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
     Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
     Check(comp.Get()->CreateContainerVisual(root.Put()), "CreateContainerVisual");
     Check(target->put_Root(AsVisual(root).Get()), "put_Root");
+    // Bitmap and geometric clip edges inherit antialiasing, including during fractional panel motion.
+    Check(AsVisual(root)->put_BorderMode(wc::C::CompositionBorderMode_Soft), "visual soft borders");
     if (glass) {
         // The live blur sits on the visual itself (inside a mask brush it does not blur); its shape is a geometric clip.
         auto blur = comp.HostBackdrop();
@@ -241,6 +243,10 @@ void Surface::Paint(Layer& layer, const DrawFn& draw) {
         Log("surface", "BeginDraw failed " + std::to_string(long(hr)));
         return;
     }
+    // BeginDraw can return a reused atlas context: establish raster state before every owner paints.
+    context->SetDpi(96, 96);
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    // The premultiplied compositor target uses default grayscale text antialiasing.
     // The surface may be part of an atlas, hence the offset; the drawing itself works in DIPs.
     context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(float(offset.x), float(offset.y)));
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
@@ -295,11 +301,12 @@ void Surface::SetBackdropHidden(bool hidden) {
 
 void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle) {
     if (!glass || !backdrop) return;
-    if (radius == glassRadius && shape.left == glassShape.left && shape.top == glassShape.top && shape.right == glassShape.right &&
+    if (radius == glassRadius && squircle == glassSquircle && shape.left == glassShape.left && shape.top == glassShape.top && shape.right == glassShape.right &&
         shape.bottom == glassShape.bottom)
         return;
     glassShape = shape;
     glassRadius = radius;
+    glassSquircle = squircle;
     // The clip lives in the visual's pixels.
     D2D1_RECT_F pixels = D2D1::RectF(shape.left * scale, shape.top * scale, shape.right * scale, shape.bottom * scale);
     Com<ID2D1Geometry> outline;

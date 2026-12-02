@@ -139,6 +139,8 @@ void DesktopWidgets::Paint(Widget& widget) {
     }
     widget.coloured = coloured;
 
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     context->BeginDraw();
     context->Clear(D2D1::ColorF(0, 0, 0, 0));
     Com<ID2D1RoundedRectangleGeometry> shape;
