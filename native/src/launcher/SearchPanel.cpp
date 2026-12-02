@@ -1,4 +1,5 @@
 #include "launcher/SearchPanel.h"
+#include "search/RecentApps.h"
 #include "ui/FluidLook.h"
 #include "ui/Style.h"
 
@@ -70,6 +71,7 @@ void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
 
 void SearchPanel::Load() {
     catalog = LoadCatalog();
+    recent::Prepare(catalog, ListAppWindows());
     field.Clear();
     selected = -1;
     scroll = scrollTarget = 0;
@@ -450,8 +452,8 @@ void SearchPanel::Launch(const std::function<void()>& action, const std::wstring
 void SearchPanel::OpenResult(int id) {
     if (id >= kAppIds && id < kSettingIds) {
         const CatalogApp* app = apps[id - kAppIds];
-        std::wstring appId = app->appId;
-        Launch([appId] { LaunchApp(appId, L""); }, app->name);
+        std::wstring appId = app->launchTarget.empty() ? app->appId : L"", target = app->launchTarget;
+        Launch([appId, target] { LaunchApp(appId, target); }, app->name);
     } else if (id >= kSettingIds && id < kRecentIds) {
         const SearchSetting* setting = settings[id - kSettingIds];
         Launch([setting] { setting->Open(); }, setting->name);

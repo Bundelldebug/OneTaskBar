@@ -1,4 +1,5 @@
 #include "search/SearchData.h"
+#include "search/RecentApps.h"
 
 #include "shell/DataStore.h"
 
@@ -105,27 +106,7 @@ std::vector<const CatalogApp*> MatchApps(const std::vector<CatalogApp>& apps, co
 }
 
 std::vector<const CatalogApp*> RecommendApps(const std::vector<CatalogApp>& apps, size_t count) {
-    struct Use {
-        std::wstring key;
-        double ticks;
-    };
-    std::vector<Use> uses;
-    Json document = Json::ReadFile(LegacyDataFolder() + L"\\recent-apps.json");
-    for (const auto& row : document.Items()) {
-        std::wstring key = row["Key"].String();
-        if (!key.empty()) uses.push_back(Use{Lower(key), row["UsedUtcTicks"].Number()});
-    }
-    std::stable_sort(uses.begin(), uses.end(), [](const Use& a, const Use& b) { return a.ticks > b.ticks; });
-    std::vector<const CatalogApp*> result;
-    for (const auto& use : uses) {
-        for (const auto& app : apps)
-            if (Lower(app.appId) == use.key && std::find(result.begin(), result.end(), &app) == result.end()) {
-                result.push_back(&app);
-                break;
-            }
-        if (result.size() >= count) break;
-    }
-    return result;
+    return recent::Recommend(apps, count);
 }
 
 SearchHistory::SearchHistory() {

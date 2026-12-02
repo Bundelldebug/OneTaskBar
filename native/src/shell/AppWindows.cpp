@@ -11,6 +11,7 @@
 
 #include "core/Com.h"
 #include "core/Log.h"
+#include "search/RecentApps.h"
 
 namespace otb {
 
@@ -160,7 +161,18 @@ void LaunchApp(const std::wstring& appId, const std::wstring& target) {
     info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     info.lpFile = file.c_str();
     info.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&info)) Log("launch", "failed: " + Narrow(file));
+    if (!ShellExecuteExW(&info)) {
+        Log("launch", "failed: " + Narrow(file));
+        return;
+    }
+    if (!appId.empty()) {
+        recent::Record(appId);
+    } else {
+        const size_t dot = target.find_last_of(L'.');
+        if (dot != std::wstring::npos && _wcsicmp(target.substr(dot).c_str(), L".exe") == 0) {
+            recent::Record(target);
+        }
+    }
 }
 
 }  // namespace otb

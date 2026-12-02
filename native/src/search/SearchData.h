@@ -10,7 +10,8 @@ namespace otb {
 struct CatalogApp {
     std::wstring name, appId;
     std::wstring search;  // name plus the Korean aliases, for matching
-    std::wstring Source() const { return L"shell:AppsFolder\\" + appId; }
+    std::wstring launchTarget;  // observed standalone executables are opened directly
+    std::wstring Source() const { return launchTarget.empty() ? L"shell:AppsFolder\\" + appId : launchTarget; }
 };
 
 std::vector<CatalogApp> LoadCatalog();

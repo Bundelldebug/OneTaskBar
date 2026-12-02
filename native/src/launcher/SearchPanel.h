@@ -19,6 +19,7 @@ namespace otb {
 class SearchPanel : public LauncherPanel {
 public:
     SearchPanel();
+    static bool CheckRecentUI();
     ~SearchPanel() override;
     // Opens with this question already typed (from Start or all apps), or empty.
     void OpenWith(const std::wstring& query, LauncherPanel* from = nullptr);
