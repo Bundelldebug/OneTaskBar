@@ -24,7 +24,7 @@ class AudioWatcher;
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
 constexpr float kAppPitch = 46, kAppGroupGap = 12;
 // What is under the pointer on the apps window besides the apps (indexes).
-constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexAppsSlot = -5, kDexShowSlot = -6, kMoreSlot = -7;
+constexpr int kSearchSlot = -2, kDesktopsSlot = -3, kDexStartSlot = -4, kDexAppsSlot = -5, kDexShowSlot = -6, kMoreSlot = -7, kDexBackSlot = -8;
 constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
@@ -43,6 +43,7 @@ inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std:
 class Dock {
 public:
     explicit Dock(bool replace, HMONITOR monitor = nullptr);
+    static bool CheckDex();
     ~Dock();
 
     // For probes: the current items and the apps pill's window.

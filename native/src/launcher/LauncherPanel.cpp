@@ -1,4 +1,5 @@
 #include "launcher/LauncherPanel.h"
+#include "dock/TopBar.h"
 
 #include <windowsx.h>
 
@@ -83,7 +84,7 @@ void LauncherPanel::Place() {
     if (style::DockVertical() && Mirrors() && !topSide)
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     // (3: under the top bar, at a place of its own.)
-    if (topSide == 1 || topSide == 2) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), 30.f);
+    if (topSide == 1 || topSide == 2) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), TopBar::PanelTop());
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
     originY = 0;

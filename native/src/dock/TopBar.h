@@ -50,6 +50,8 @@ public:
     HWND LeftWindow() const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
+    static float Height();
+    static float PanelTop();
     static bool CheckPower();
     static bool CheckArtwork();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});

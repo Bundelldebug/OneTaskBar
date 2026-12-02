@@ -281,6 +281,12 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "windows-start") {
         for (float x : {2.f, 13.f})
             for (float y : {2.f, 13.f}) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + 9, y + 9), .5f, .5f), brush.Get());
+    } else if (kind == "dex-home") {
+        context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(12, 12), 7.5f, 7.5f), brush.Get(), 1.8f);
+    } else if (kind == "dex-recents") {
+        line(5, 5, 5, 19);
+        line(12, 5, 12, 19);
+        line(19, 5, 19, 19);
     } else if (kind == "dex-desktop") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(4, 5, 20, 16), 2, 2), brush.Get(), 1.8f, Round());
         line(9, 20, 15, 20);

@@ -1,6 +1,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
+#include "dock/DexLayout.h"
 #include "shell/AdminSupport.h"
 #include "dock/DockDisplays.h"
 
@@ -278,8 +279,8 @@ void Dock::Layout() {
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;
     appFirst = kSearchX + (searchButton ? kSearchWidth : 0) + (desktopsButton ? kSearchWidth : 0);
-    pitch = style::dexStyle ? 41.f : kItem;
-    groupGap = style::dexStyle ? 21.f : kGroupGap;
+    pitch = style::dexStyle ? dex::Pitch : kItem;
+    groupGap = style::dexStyle ? dex::GroupGap : kGroupGap;
     if (style::dexStyle) {
         LayoutDex(info);
         return;
@@ -532,7 +533,7 @@ bool Dock::StartContains(POINT screen) const {
         // The start and app list keys are the bar's own toggles, not presses outside their panels.
         if (!GetWindowRect(apps.Handle(), &box)) return false;
         float s = apps.Scale();
-        RECT keys{box.left + LONG(DexSlot(kDexStartSlot).left * s), box.top, box.left + LONG(DexSlot(kDexAppsSlot).right * s), box.bottom};
+        RECT keys{box.left + LONG(DexSlot(kDexAppsSlot).left * s), box.top, box.left + LONG(DexSlot(kDexAppsSlot).right * s), box.bottom};
         return PtInRect(&keys, screen);
     }
     return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
@@ -564,6 +565,7 @@ std::wstring Dock::PressKey(int index) const {
     if (index == kDexStartSlot) return L"#start";
     if (index == kDexAppsSlot) return L"#apps";
     if (index == kDexShowSlot) return L"#show";
+    if (index == kDexBackSlot) return L"#back";
     if (index == kMoreSlot) return L"#more";
     if (index < 0 || index >= int(items.size())) return {};
     return Lower(items[index].pin.key);
@@ -646,7 +648,7 @@ void Dock::DrawApps() {
             context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(divider, 10, divider + 1, 34)), .5f, .5f), brush.Get());
         }
         // The Dex bar is 2 shorter and its icons are 27.
-        const float iconSize = dex ? 27.f : kIcon;
+        const float iconSize = dex ? 28.f : kIcon;
         D2D1_MATRIX_3X2_F unshifted;
         context->GetTransform(&unshifted);
         if (dex) context->SetTransform(D2D1::Matrix3x2F::Translation(0, -1) * unshifted);
@@ -660,7 +662,9 @@ void Dock::DrawApps() {
             const DockPress* motion = PressOf(int(i));
             // The whole cell (icon and dot) also scales about its centre (x + 23, 22) and fades with Motion.Button.
             float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
-            float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
+            float baseline = dex ? 21.f : 22.f;
+            float icon = iconSize * cell * (motion ? motion->Scale() : 1.f);
+            float middle = baseline + ((dex ? 21.f : 20.f) + (motion ? motion->lift : 0) - baseline) * cell;
             D2D1_RECT_F box = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
             if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -671,7 +675,7 @@ void Dock::DrawApps() {
             }
             if (runningDots && !item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
-                float width = (front ? 12 : 4) * cell, dotY = 22 + 17 * cell, half = 2 * cell;
+                float width = (front ? 12 : 4) * cell, dotY = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f) * cell, half = 2 * cell;
                 brush->SetColor(Ink((front ? 1.f : .55f) * fade));
                 D2D1_ROUNDED_RECT dot{AppRect(D2D1::RectF(centre - width / 2, dotY - half, centre + width / 2, dotY + half)), half, half};
                 context->FillRoundedRectangle(dot, brush.Get());
@@ -1086,6 +1090,14 @@ void Dock::Click(int index) {
     }
     if (index == kDexAppsSlot) {
         if (appsAction) appsAction();
+        return;
+    }
+    if (index == kDexBackSlot) {
+        HWND front = GetForegroundWindow();
+        DWORD process = 0;
+        GetWindowThreadProcessId(front, &process);
+        if (front && process != GetCurrentProcessId())
+            PostMessageW(front, WM_APPCOMMAND, reinterpret_cast<WPARAM>(front), MAKELPARAM(0, APPCOMMAND_BROWSER_BACKWARD));
         return;
     }
     if (index == kDexShowSlot) {

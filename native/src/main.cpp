@@ -381,6 +381,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--dex-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = Dock::CheckDex();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--topbar-art-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1278,7 +1289,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         HWND front = GetForegroundWindow();
                         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
                         if (full && (top || island) && settings["FullscreenBand"].Bool(true) && FullscreenBand::Friendly(front)) {
-                            band.Show(front, 26, !island);
+                            band.Show(front, TopBar::Height(), !island);
                             return;
                         }
                         band.Hide();

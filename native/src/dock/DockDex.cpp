@@ -1,9 +1,8 @@
-// The Dex desktop style (C# Dex.cs, DockHost.BuildDexBar): one 42 DIP bar across the whole bottom edge. The finder pill,
-// the start key, the app list key and the apps stand centred as one group; the desktops and show desktop keys are at the
-// right. The status lives in the top bar.
+// The reference DeX desktop: a full-width 42 DIP dock with Finder, apps and three navigation keys.
 #include <algorithm>
 
 #include "dock/Dock.h"
+#include "dock/DexLayout.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Style.h"
@@ -13,17 +12,20 @@ namespace otb {
 namespace {
 
 // Dex: BarHeight, Pitch, GroupGap, PillWidth, PillHeight, StartLeft, GridLeft, AppsStart, TrailingPad.
-constexpr float kBar = 42, kPillWidth = 120, kPillHeight = 28, kStartLeft = 130, kGridLeft = 166, kAppsStart = 206, kTrailingPad = 4;
-constexpr float kNavKey = 38, kNavEnd = 12;
+constexpr float kBar = dex::Bar, kPillWidth = dex::PillWidth, kPillHeight = dex::PillHeight;
+constexpr float kGridLeft = dex::GridLeft, kAppsStart = dex::AppsStart;
+constexpr float kNavKey = dex::NavKey, kNavEnd = dex::NavEnd;
 
 }  // namespace
 
 void Dock::LayoutDex(const MONITORINFO& info) {
     float scale = apps.Scale();
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
-    float cluster = kAppsStart + pitch * float(items.size()) + groupGap + kTrailingPad;
+    bool separate = std::any_of(items.begin(), items.end(), [](const Item& item) { return item.pinned; }) &&
+                    std::any_of(items.begin(), items.end(), [](const Item& item) { return !item.pinned; });
+    groupGap = separate ? dex::GroupGap : 0;
     appsWidth = screenWidth;
-    dexLeft = std::max(0.f, (screenWidth - cluster) / 2);
+    dexLeft = dex::GroupLeft(screenWidth, items.size(), separate);
     appFirst = dexLeft + kAppsStart;
     int height = int(kBar * scale + .5f);
     int top = info.rcMonitor.bottom - height;
@@ -50,16 +52,16 @@ void Dock::LayoutDex(const MONITORINFO& info) {
 // The parts of the bar that are not apps.
 int Dock::HitDex(float dip) const {
     if (dip >= dexLeft && dip < dexLeft + kPillWidth) return kSearchSlot;
-    if (dip >= dexLeft + kStartLeft && dip < dexLeft + kStartLeft + 34) return kDexStartSlot;
     if (dip >= dexLeft + kGridLeft && dip < dexLeft + kGridLeft + 34) return kDexAppsSlot;
-    float show = appsWidth - kNavEnd - kNavKey, desktops = show - kNavKey;
+    float back = appsWidth - kNavEnd - kNavKey, show = back - kNavKey, desktops = show - kNavKey;
+    if (dip >= back && dip < back + kNavKey) return kDexBackSlot;
     if (dip >= desktops && dip < show) return kDesktopsSlot;
     if (dip >= show && dip < show + kNavKey) return kDexShowSlot;
     return -1;
 }
 
 D2D1_RECT_F Dock::DexSlot(int slot) const {
-    float left = slot == kSearchSlot ? dexLeft : dexLeft + (slot == kDexStartSlot ? kStartLeft : kGridLeft);
+    float left = slot == kSearchSlot ? dexLeft : dexLeft + kGridLeft;
     return D2D1::RectF(left, 0, left + (slot == kSearchSlot ? kPillWidth : 34), kBar);
 }
 
@@ -93,11 +95,11 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
                 D2D1::ColorF(0x4E5A66), false);
     context->SetTransform(outer);
-    key(kDexStartSlot, "windows-start", dexLeft + kStartLeft + 17, 19);
     key(kDexAppsSlot, "apps", dexLeft + kGridLeft + 17, 23);
-    float show = appsWidth - kNavEnd - kNavKey;
-    key(kDesktopsSlot, "dock-desktops", show - kNavKey / 2, 20);
-    key(kDexShowSlot, "dex-desktop", show + kNavKey / 2, 20);
+    float back = appsWidth - kNavEnd - kNavKey, show = back - kNavKey;
+    key(kDexBackSlot, "back", back + kNavKey / 2, 20);
+    key(kDesktopsSlot, "dex-recents", show - kNavKey / 2, 20);
+    key(kDexShowSlot, "dex-home", show + kNavKey / 2, 20);
 }
 
 void Dock::ShowSides() {

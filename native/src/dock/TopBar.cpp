@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "dock/DexLayout.h"
 #include "ui/Loc.h"
 
 #include <shellapi.h>
@@ -23,7 +24,8 @@ namespace otb {
 
 namespace {
 
-constexpr float kBand = 26;  // IslandSafeArea.Height
+float ClockSize() { return style::dexStyle ? 14.f : 11.5f; }
+float DateSize() { return style::dexStyle ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
 enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus };
@@ -95,10 +97,13 @@ std::wstring ClockText(const SYSTEMTIME& now) {
 
 }  // namespace
 
+float TopBar::Height() { return style::dexStyle ? dex::Band : 26.f; }
+float TopBar::PanelTop() { return Height() + (style::dexStyle ? 6.f : 4.f); }
+
 // The media chip's card: the quick settings media player under the top bar.
 class MediaDrop : public LauncherPanel {
 public:
-    MediaDrop() : LauncherPanel(L"One TaskBar 미디어", 26, Style::Rise) {}
+    MediaDrop() : LauncherPanel(L"One TaskBar 미디어", style::dexStyle ? 32.f : 26.f, Style::Rise) {}
     std::function<void()> openSound;
     float anchorRight = 0;  // screen pixels: the chip's right edge
     MediaSession* source = nullptr;
@@ -122,10 +127,10 @@ public:
 
 private:
     enum Id : int { kOutput = 1, kShuffle, kPrevious, kPlay, kNext, kSeek };
-    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(352, 164); }
+    D2D1_SIZE_F Preferred() override { return style::dexStyle ? D2D1::SizeF(464, 154) : D2D1::SizeF(352, 164); }
     D2D1_POINT_2F Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) override {
         float x = anchorRight / surface.Scale() - w;
-        return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), kBand + 4);
+        return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop());
     }
     void Content(ID2D1DeviceContext* context) override {
         MediaCard::Hooks hooks{[this, context](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { LauncherPanel::Press(context, id, rect, body); },
@@ -218,7 +223,7 @@ void TopBar::Reserve(bool on) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     data.uEdge = ABE_TOP;
-    int band = int(kBand * right->Scale() + .5f);
+    int band = int(Height() * right->Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
@@ -241,7 +246,7 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
-    float pill = 8 + draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 8;
+    float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
     leftParts = {{kClock, 0, pill + 4}};
 
     parts.clear();
@@ -261,11 +266,11 @@ void TopBar::Layout() {
     add(kTray, 11 + 4);
     float battery = batteryLevel >= 0 ? 7 + 46.f : 0;
     float statusSize = 8 + 15 + 5 + 14 + battery + 4 + 6;
-    x += pinnedTray.Layout(x, std::max(24.f, std::min(288.f, wide - pill - x - statusSize - 100)), false, 26);
+    x += pinnedTray.Layout(x, std::max(24.f, std::min(288.f, wide - pill - x - statusSize - 100)), false, Height());
     add(kStatus, statusSize);
     float rightWidth = x + 4;
 
-    int top = info.rcMonitor.top, band = int(kBand * s + .5f);
+    int top = info.rcMonitor.top, band = int(Height() * s + .5f);
     left->Place(info.rcMonitor.left + int(6 * s + .5f), top, int((pill + 8) * s + .5f), band);
     right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * s + .5f), top, int(rightWidth * s + .5f), band);
     DrawLeft();
@@ -277,12 +282,13 @@ void TopBar::DrawLeft() {
         return;
     left->Draw([&](ID2D1DeviceContext* context) {
         float pill = leftParts.front().width - 4;
-        D2D1_RECT_F capsule = D2D1::RectF(2, 3, 2 + pill, 23);
+        float cy = Height() / 2, half = style::dexStyle ? 12.f : 10.f;
+        D2D1_RECT_F capsule = D2D1::RectF(2, cy - half, 2 + pill, cy + half);
         // A nearly clear fill so the whole piece takes the pointer.
         Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
-        float time = draw::TextWidth(clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        draw::Label(context, clock, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(10, 3, 12 + time, 23), Ink(0), false);
-        draw::Label(context, date, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(10 + time + 8, 3, capsule.right, 23), Ink(0), false);
+        float time = draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(10, cy - half, 12 + time, cy + half), Ink(0), false);
+        draw::Label(context, date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(10 + time + 8, cy - half, capsule.right, cy + half), Ink(0), false);
     });
 }
 
@@ -298,6 +304,7 @@ void TopBar::DrawRight() {
         return;
     right->Draw([&](ID2D1DeviceContext* context) {
         PrepareArtwork(context);
+        float cy = Height() / 2, half = style::dexStyle ? 12.f : 10.f;
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
         pinnedTray.Draw(context, Ink(1));
@@ -306,47 +313,47 @@ void TopBar::DrawRight() {
             bool over = hover == part.id;
             switch (part.id) {
             case kChip: {
-                D2D1_RECT_F chip = D2D1::RectF(x + 10, 4, x + part.width, 22);
+                D2D1_RECT_F chip = D2D1::RectF(x + 10, cy - 9, x + part.width, cy + 9);
                 Capsule(context, chip, chipTone);
-                D2D1_RECT_F art = D2D1::RectF(chip.left + 3, 6.5f, chip.left + 16, 19.5f);
+                D2D1_RECT_F art = D2D1::RectF(chip.left + 3, cy - 6.5f, chip.left + 16, cy + 6.5f);
                 if (coverArt.bitmap)
                     draw::Cover(context, coverArt.bitmap.Get(), art, 4);
                 std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
-                draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, 4, chip.right - 9, 22),
+                draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, cy - 9, chip.right - 9, cy + 9),
                             D2D1::ColorF(0xFFFFFF), false);
                 break;
             }
             case kCapture:
-                Capsule(context, D2D1::RectF(x + 4, 3, x + part.width - 4, 23), over ? tint : D2D1::ColorF(0, .012f));
-                glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, 13), 15);
+                Capsule(context, D2D1::RectF(x + 4, cy - half, x + part.width - 4, cy + half), over ? tint : D2D1::ColorF(0, .012f));
+                glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, cy), 15);
                 break;
             case kLanguage:
-                Capsule(context, D2D1::RectF(x + 2, 3, x + part.width - 2, 23), over ? tint : D2D1::ColorF(0, .012f));
-                draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, 3, x + part.width, 23), Ink(1), false);
+                Capsule(context, D2D1::RectF(x + 2, cy - half, x + part.width - 2, cy + half), over ? tint : D2D1::ColorF(0, .012f));
+                draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, cy - half, x + part.width, cy + half), Ink(1), false);
                 break;
             case kNotices: {
-                D2D1_RECT_F capsule = D2D1::RectF(x + 3, 3, x + part.width - 3, 23);
+                D2D1_RECT_F capsule = D2D1::RectF(x + 3, cy - half, x + part.width - 3, cy + half);
                 Capsule(context, capsule, over ? lit : tint);
                 if (noticeIcons.empty()) {
-                    glyphs::Draw(context, "notification", Ink(1), D2D1::Point2F((capsule.left + capsule.right) / 2, 13), 12);
+                    glyphs::Draw(context, "notification", Ink(1), D2D1::Point2F((capsule.left + capsule.right) / 2, cy), 12);
                     break;
                 }
                 float at = capsule.left + 7;
                 for (const auto& icon : noticeArt) {
                     if (icon.bitmap)
-                        context->DrawBitmap(icon.bitmap.Get(), D2D1::RectF(at, 6.5f, at + 13, 19.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                        context->DrawBitmap(icon.bitmap.Get(), D2D1::RectF(at, cy - 6.5f, at + 13, cy + 6.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                     at += 17;
                 }
                 if (moreNotices) {
                     Com<ID2D1SolidColorBrush> dot;
                     context->CreateSolidColorBrush(Ink(1), dot.Put());
-                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(at + 2.6f, 13), 1.6f, 1.6f), dot.Get());
+                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(at + 2.6f, cy), 1.6f, 1.6f), dot.Get());
                 }
                 break;
             }
             case kTray: {
-                D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, 13);
-                Capsule(context, D2D1::RectF(x, 3, x + part.width, 23), D2D1::ColorF(0, .012f));
+                D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, cy);
+                Capsule(context, D2D1::RectF(x, cy - half, x + part.width, cy + half), D2D1::ColorF(0, .012f));
                 D2D1_MATRIX_3X2_F outer;
                 context->GetTransform(&outer);
                 context->SetTransform(D2D1::Matrix3x2F::Rotation(90, centre) * outer);
@@ -355,7 +362,7 @@ void TopBar::DrawRight() {
                 break;
             }
             case kStatus: {
-                D2D1_RECT_F capsule = D2D1::RectF(x + 3, 3, x + part.width - 3, 23);
+                D2D1_RECT_F capsule = D2D1::RectF(x + 3, cy - half, x + part.width - 3, cy + half);
                 Capsule(context, capsule, over ? lit : tint);
                 float at = capsule.left + 8;
                 if (charging >= 0)
@@ -365,12 +372,12 @@ void TopBar::DrawRight() {
                 mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
                 mark.generation = network.generation;
                 if (network.present)
-                    glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", Ink(1, network.connected ? 1.f : .55f), D2D1::Point2F(at + 7.5f, 13), 15, &mark);
+                    glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", Ink(1, network.connected ? 1.f : .55f), D2D1::Point2F(at + 7.5f, cy), 15, &mark);
                 else
-                    glyphs::Draw(context, "network", Ink(1, .55f), D2D1::Point2F(at + 7.5f, 13), 15);
+                    glyphs::Draw(context, "network", Ink(1, .55f), D2D1::Point2F(at + 7.5f, cy), 15);
                 at += 20;
                 const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
-                glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, 13), 14);
+                glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, cy), 14);
                 at += 14 + 7;
                 if (charging >= 0)
                     context->PopLayer();
@@ -378,7 +385,7 @@ void TopBar::DrawRight() {
                     auto motion = charge;
                     motion.expandedWidth = std::max(46.f, part.width - 10);
                     motion.expandedHeight = 22;
-                    DrawBatteryPill(context, D2D1::RectF(at, 4, at + 46, 22), batteryLevel, batteryConnected, charging >= 0 ? &motion : nullptr);
+                    DrawBatteryPill(context, D2D1::RectF(at, cy - 9, at + 46, cy + 9), batteryLevel, batteryConnected, charging >= 0 ? &motion : nullptr);
                 }
                 break;
             }
