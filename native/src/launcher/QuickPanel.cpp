@@ -220,34 +220,28 @@ bool QuickPanel::On(const std::wstring& key) const {
 }
 
 void QuickPanel::Content(ID2D1DeviceContext* context) {
-    float kHeader = style::Glass95() ? 36.f : 47.f, kHeaderGap = style::Glass95() ? 10.f : 12.f;
+    float kHeader = 66, kHeaderGap = style::Glass95() ? 10.f : 12.f;
     float right = width - kRight;
-    // Reference header: one baseline for H:mm and the date, with actions at the right.
+    // Match NoticePanel: H:mm:ss at28 semibold, localized date at12 below, centred in a66-DIP header.
     SYSTEMTIME now;
     GetLocalTime(&now);
     bool reference = style::Glass95();
     wchar_t time[32];
-    if (reference) swprintf(time, ARRAYSIZE(time), L"%d:%02d", now.wHour, now.wMinute);
-    else swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
+    swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
     const std::wstring date = loc::Date(now, L"M월 d일 dddd");
-    float headerTop = kTop, headerLeft = kLeft + 4, headerRight = right - 2;
-    float timeFont = reference ? 24.f : 23.f, dateFont = reference ? 11.5f : 11.f;
-    float timeWidth = TextWidth(time, timeFont, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    float headerTop = 22, headerLeft = 25, headerRight = right - 2;
+    float clockHeight = draw::TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+    float dateHeight = draw::TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float blockTop = headerTop + (kHeader - clockHeight - dateHeight) / 2;
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
     float clockRight = headerRight - actionsWidth - 4;
-    D2D1_RECT_F clock = D2D1::RectF(headerLeft, headerTop, clockRight, headerTop + kHeader);
+    float clockWidth = std::max(TextWidth(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, 12, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
+    D2D1_RECT_F clock = D2D1::RectF(headerLeft, blockTop, std::min(clockRight, headerLeft + clockWidth), blockTop + clockHeight + dateHeight);
     Press(context, kClock, clock, [&] {
-        if (reference) {
-            Label(context, time, timeFont, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(headerLeft, headerTop, headerLeft + timeWidth + 1, headerTop + kHeader), material::Text(), false, true);
-            Label(context, date, dateFont, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(headerLeft + timeWidth + 6, headerTop + 4, clockRight, headerTop + kHeader), material::Text(.9f), false, true);
-        } else {
-            Label(context, time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(headerLeft, headerTop - 3, clockRight, headerTop + 24), material::Text(), false, true);
-            Label(context, date, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(headerLeft, headerTop + 22, clockRight, headerTop + kHeader + 3), material::Muted(), false, true);
-        }
+        Label(context, time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(headerLeft, blockTop, clockRight, blockTop + clockHeight), material::Text(), false, true);
+        Label(context, date, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(headerLeft, blockTop + clockHeight, clockRight, blockTop + clockHeight + dateHeight), material::Muted(), false, true);
     });
     std::vector<std::pair<int, const char*>> tools;
     if (reference) tools.emplace_back(kEdit, "edit");
@@ -306,7 +300,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     });
 
     // The board, scrolled between the header and the footer: four columns (step (344 + 10) / 4), rows of 60 + 10.
-    boardTop = kTop + kHeader + kHeaderGap;
+    boardTop = headerTop + kHeader + kHeaderGap;
     boardBottom = footer - kFooterGap;
     if (classic) {
         DrawClassic(context, boardTop, boardBottom);

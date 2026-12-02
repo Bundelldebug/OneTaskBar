@@ -67,3 +67,5 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
 
 ## Quick Settings icon identity
 The One TaskBar settings action (QuickPanel kHome) keeps its house glyph in every UI version. This is the owner's explicit preference (2026-12-02); keep it distinct from the separate Samsung settings shortcut.
+
+Quick Settings' clock/date presentation follows the notification panel's header (owner,2026-12-02): same time/date format, font sizes and stacked arrangement. Keep the house action while changing the clock.
