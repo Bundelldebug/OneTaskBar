@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "dock/MediaDrop.h"
 #include "dock/DexLayout.h"
 #include "ui/Loc.h"
 
@@ -99,78 +100,6 @@ std::wstring ClockText(const SYSTEMTIME& now) {
 
 float TopBar::Height() { return style::dexStyle ? dex::Band : 26.f; }
 float TopBar::PanelTop() { return Height() + (style::dexStyle ? 6.f : 4.f); }
-
-// The media chip's card: the quick settings media player under the top bar.
-class MediaDrop : public LauncherPanel {
-public:
-    MediaDrop() : LauncherPanel(L"One TaskBar 미디어", style::dexStyle ? 32.f : 26.f, Style::Rise) {}
-    std::function<void()> openSound;
-    float anchorRight = 0;  // screen pixels: the chip's right edge
-    MediaSession* source = nullptr;
-
-    void Play(const MediaSession::State& media) {
-        state = media;
-        player.Reset();
-        Open();
-        player.Update(surface.Handle(), true, state);
-    }
-    void Update(const MediaSession::State& media) {
-        state = media;
-        if (!Visible()) return;
-        if (!state.active) {
-            Close();
-            return;
-        }
-        player.Update(surface.Handle(), true, state);
-        Render();
-    }
-
-private:
-    enum Id : int { kOutput = 1, kShuffle, kPrevious, kPlay, kNext, kSeek };
-    D2D1_SIZE_F Preferred() override { return style::dexStyle ? D2D1::SizeF(464, 154) : D2D1::SizeF(352, 164); }
-    D2D1_POINT_2F Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) override {
-        float x = anchorRight / surface.Scale() - w;
-        return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop());
-    }
-    void Content(ID2D1DeviceContext* context) override {
-        MediaCard::Hooks hooks{[this, context](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { LauncherPanel::Press(context, id, rect, body); },
-                               [this](int id, const D2D1_RECT_F& rect) { Spot(id, rect); }};
-        player.Draw(context, D2D1::RectF(0, 0, width, height), radius, state, std::wstring(), surface.Scale(), hooks);
-    }
-    void Pressed(int id) override {
-        if (id == kOutput) {
-            Close();
-            if (openSound) openSound();
-        } else {
-            player.Run(id, source);
-        }
-    }
-    bool Enabled(int id) const override { return player.Enabled(id, state); }
-    bool Pointer(UINT message, float x, float y) override {
-        if (message == WM_LBUTTONDOWN && player.Down(x, y, state)) {
-            SetCapture(surface.Handle());
-            Render();
-            return true;
-        }
-        if (!player.Seeking()) return false;
-        if (message == WM_MOUSEMOVE) player.Move(x);
-        if (message == WM_LBUTTONUP) {
-            player.Up(x, source);
-            ReleaseCapture();
-        }
-        Render();
-        return true;
-    }
-    bool Extra(UINT message, WPARAM w, LPARAM, LRESULT&) override {
-        if (message == WM_SHOWWINDOW && !w) player.Stop(surface.Handle());
-        if (message != WM_TIMER || w != player.Timer()) return false;
-        if (player.Tick(surface.Handle(), Visible(), state)) Render();
-        return true;
-    }
-
-    MediaSession::State state;
-    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek}, 7};
-};
 
 TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
@@ -539,6 +468,7 @@ void TopBar::Press(int id) {
         for (const Part& part : parts)
             if (part.id == kChip) drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
         drop->FromTop(3);
+        drop->SetOutput(audio->DeviceName());
         drop->Play(media);
         break;
     }
@@ -670,6 +600,9 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
     case AudioWatcher::kDeviceMessage:
         audio->Rebind();
         audio->Read(volume, muted);
+        if (drop) {
+            drop->SetOutput(audio->DeviceName());
+        }
         DrawRight();
         return true;
     case WifiWatcher::kWifiMessage:

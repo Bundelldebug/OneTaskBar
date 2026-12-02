@@ -54,6 +54,7 @@ public:
     static float PanelTop();
     static bool CheckPower();
     static bool CheckArtwork();
+    static bool CheckOutput();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
