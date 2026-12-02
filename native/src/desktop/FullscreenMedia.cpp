@@ -29,7 +29,7 @@ constexpr UINT_PTR kClockTimer = 1;
 constexpr UINT kTileAction = WM_APP + 145, kQuickAction = WM_APP + 146, kLaunchApp = WM_APP + 147;
 constexpr float kPillWidth = 380, kPillHeight = 84, kPillArt = 44;
 // The live activity's player in its own units (NowBar: 400 wide, the large cover 288 + 178, or 130 without a cover).
-constexpr float kPlayerWidth = 400, kPlayerCover = 288, kPlayerExtra = 178, kPlayerPlain = 130, kPlayerRound = 22, kPlayerZoom = 1.8f;
+constexpr float kPlayerWidth = 400, kPlayerCover = 360, kPlayerExtra = 178, kPlayerPlain = 130, kPlayerRound = 22, kPlayerZoom = 1.8f;
 
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
 
@@ -203,6 +203,14 @@ void FullscreenMedia::Probe(bool folded, bool covered) {
     }
 }
 
+void FullscreenMedia::ProbeViewport(float wide, float tall) {
+    if (!probe || !surface || !GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
+    width = wide;
+    height = tall;
+    surface->Place(80, 60, int(wide * surface->Scale()), int(tall * surface->Scale()));
+    Paint();
+}
+
 void FullscreenMedia::Pace() {
     if (surface) player.Update(surface->Handle(), target > .5, media);
 }
@@ -284,9 +292,9 @@ void FullscreenMedia::Paint() {
         // Under the Fluid UI the field of colour lies over the wallpaper, tinted by the cover.
         if (fluid) fluid_look::Field(context, all, all, 0, (style::Day() ? .84f : .8f) * p);
         D2D1_COLOR_F wash = tone;
-        wash.a = (fluid ? style::Day() ? .2f : .46f : .86f) * p;
+        wash.a = (fluid ? style::Day() ? .16f : .36f : .35f) * p;
         Fill(context, all, 0, wash);
-        if (!fluid) Fill(context, all, 0, D2D1::ColorF(0, 0, 0, .28f * p));
+        if (!fluid) Fill(context, all, 0, D2D1::ColorF(0, 0, 0, .2f * p));
         bool lightWall = GetRValue(wallpaper.average) * .299 + GetGValue(wallpaper.average) * .587 + GetBValue(wallpaper.average) * .114 > 150;
         D2D1_COLOR_F ink = p < .5f && lightWall ? D2D1::ColorF(0x10151C) : fluid && p >= .5f ? fluid_look::Ink() : White();
         // The words on the open screen and the pill.
@@ -315,16 +323,21 @@ void FullscreenMedia::Paint() {
         wchar_t time[8];
         swprintf(time, 8, L"%d:%02d", now.wHour % 12 == 0 ? 12 : now.wHour % 12, int(now.wMinute));
         std::wstring date = loc::Date(now, L"M월 d일 dddd");
-        float foldedTop = std::max(42.f, height * .12f), size = (64 - 32 * p) * clockScale;
+        bool reference = style::Glass95();
+        float foldedTop = std::max(42.f, height * .12f), size = (reference ? 64.f : 64 - 32 * p) * clockScale;
         float line = foldedTop + 28 + (18 - foldedTop - 28) * p;
         float day = foldedTop + (18 + 32 * clockScale * 1.15f + 6 - foldedTop) * p;
+        if (reference) {
+            day = foldedTop;
+            line = day + 24;
+        }
         ride(.14, [&] {
             draw::Label(context, time, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(0, line, width, line + size * 1.3f), ink, false);
             draw::Label(context, date, 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, day, width, day + 22), ink, false);
         });
 
         // The live activity's player, enlarged, between the date and the bottom edge; folded, the small cover's pill.
-        float top = std::max(82.f, 18 + 32 * clockScale * 1.15f + 32);
+        float top = reference ? line + size * 1.3f + height * .08f : std::max(82.f, 18 + 32 * clockScale * 1.15f + 32);
         bool poster = media.cover.Get() != nullptr;
         float tall = poster ? kPlayerCover + kPlayerExtra : kPlayerPlain;
         float zoom = std::max(.5f, std::min({kPlayerZoom, (width - 48) / kPlayerWidth, (height - top - 24) / tall}));
@@ -350,12 +363,12 @@ void FullscreenMedia::Paint() {
         ride(.2, [&] {
             if (p < 1)
                 Fill(context, card, cardRound, fluid ? fluid_look::Pill((style::Day() ? .94f : .8f) * (1 - p)) : D2D1::ColorF(.08f, .09f, .11f, .62f * (1 - p)));
-            if (p > 0 && media.active) {
+            if (p > 0 && p < 1 && media.active) {
                 // The live activity's glass: the cover's palette, darker downwards.
                 D2D1_COLOR_F glassTone = media.cover ? tone : ArtworkPalette::Neutral().background;
                 D2D1_GRADIENT_STOP stops[] = {
-                    {0.f, D2D1::ColorF(glassTone.r, glassTone.g, glassTone.b, 220 / 255.f * p)},
-                    {1.f, D2D1::ColorF(glassTone.r * .78f, glassTone.g * .78f, glassTone.b * .78f, 220 / 255.f * p)}};
+                    {0.f, D2D1::ColorF(glassTone.r, glassTone.g, glassTone.b, 220 / 255.f * p * (1 - p))},
+                    {1.f, D2D1::ColorF(glassTone.r * .78f, glassTone.g * .78f, glassTone.b * .78f, 220 / 255.f * p * (1 - p))}};
                 Com<ID2D1GradientStopCollection> collection;
                 Com<ID2D1LinearGradientBrush> glass;
                 context->CreateGradientStopCollection(stops, 2, collection.Put());
@@ -364,7 +377,7 @@ void FullscreenMedia::Paint() {
                                                        collection.Get(), glass.Put());
                 if (glass) context->FillRoundedRectangle(D2D1::RoundedRect(card, cardRound, cardRound), glass.Get());
             }
-            if (fluid) fluid_look::Rim(context, card, cardRound, 1.4f, turn, .75f);
+            if (fluid && p < 1) fluid_look::Rim(context, card, cardRound, 1.4f, turn, .75f * (1 - p));
         });
         if (!media.active) {
             draw::Label(context, L"재생 중인 미디어가 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, pill, words(1), false);
@@ -449,7 +462,7 @@ void FullscreenMedia::Paint() {
                         body();
                     };
                     hooks.spot = spot;
-                    player.SetPoster(poster ? kPlayerCover : 0);
+                    player.SetPoster(poster ? kPlayerCover : 0, false);
                     player.Draw(context, D2D1::RectF(0, 0, kPlayerWidth, tall), kPlayerRound, media, device, surface->Scale() * zoom, hooks);
                     context->SetTransform(before);
                     context->PopLayer();
@@ -517,7 +530,10 @@ void FullscreenMedia::Press(int id) {
         if (session) session->Next();
         break;
     case kShuffle:
-        if (session) session->Shuffle();
+        if (session && media.canShuffle) session->Shuffle();
+        break;
+    case kRepeat:
+        if (session && media.canRepeat) session->Repeat();
         break;
     case kFold:
         Aim(true);

@@ -636,6 +636,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return passed ? 0 : 1;
     }
     // --fullscreen-test: the fullscreen media surface with a sample track (no input).
+    if (arguments.find(L"--reference-ui-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = RunReferenceTest();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
+    // --flight-test: a window of our own folds into the media capsule and opens out again (no input).
     if (arguments.find(L"--fullscreen-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();

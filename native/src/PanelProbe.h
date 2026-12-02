@@ -27,6 +27,7 @@ void RunBandTest();
 // The island with a sample track: its pill, the volume and charge moments (screenshots, no input).
 void RunIslandTest();
 // The fullscreen media surface with the sample track, open and folded (screenshots, no input).
+bool RunReferenceTest();
 bool RunFullscreenTest();
 bool RunDockEdgesTest();
 // --chips-test: the live activity chips beside the dock, without and with the media capsule (screenshots, no input).

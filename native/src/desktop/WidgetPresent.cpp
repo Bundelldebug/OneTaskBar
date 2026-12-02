@@ -13,6 +13,7 @@
 #include "ui/ArtworkPalette.h"
 #include "ui/FluidLook.h"
 #include "ui/Style.h"
+#include "ui/Material.h"
 
 namespace otb {
 
@@ -114,7 +115,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     // they show.
     const widgets::Colour* picked = widgets::FindColour(widget.color);
     const widgets::Kind* kind = widgets::Find(tile.family);
-    bool coloured = picked ? picked->top != 0 : (glass && style::Fluid() && kind != nullptr);
+    bool coloured = picked ? picked->top != 0 : (glass && style::Fluid() && kind != nullptr && kind->top != 0);
     unsigned top = 0, bottom = 0;
     if (coloured) {
         top = picked ? picked->top : kind->top;
@@ -208,7 +209,7 @@ void DesktopWidgets::Paint(Widget& widget) {
     } else {
         D2D1_COLOR_F c = tint.surface;
         auto lift = [](float v) { return v + (1 - v) * .38f; };
-        auto film = Gradient(context.Get(), {{0.f, D2D1::ColorF(lift(c.r), lift(c.g), lift(c.b), std::min(1.f, c.a + 22 / 255.f))}, {.55f, c}, {1.f, c}},
+        auto film = Gradient(context.Get(), {{0.f, D2D1::ColorF(lift(c.r), lift(c.g), lift(c.b), std::min(1.f, c.a + 10 / 255.f))}, {.55f, c}, {1.f, c}},
                              D2D1::Point2F(w * .15f, 0), D2D1::Point2F(w * .7f, h));
         if (film) context->FillRectangle(card, film.Get());
     }
@@ -216,22 +217,16 @@ void DesktopWidgets::Paint(Widget& widget) {
     // soft reflection at (.3, .12).
     D2D1_RECT_F box = D2D1::RectF(.65f, .65f, w - .65f, h - .65f);
     if (glass) {
-        auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(27, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
+        auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(15, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
         if (depth) context->FillRectangle(box, depth.Get());
         float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
-        auto sheen = Gradient(context.Get(), {{0.f, Argb(26, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
+        auto sheen = Gradient(context.Get(), {{0.f, Argb(16, 255, 255, 255)}, {1.f, Argb(0, 255, 255, 255)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.top + sheenHeight));
         if (sheen) context->FillRectangle(D2D1::RectF(box.left, box.top, box.right, box.top + sheenHeight), sheen.Get());
-        float bw = box.right - box.left;
-        auto rim = Gradient(context.Get(), {{0.f, Argb(155, 255, 255, 255)}, {.18f, Argb(72, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(33, 84, 108, 142)}},
-                            D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom));
-        if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), rim.Get(), .85f);
+        material::GlassEdge(context.Get(), card, radius);
         D2D1_RECT_F inner = D2D1::RectF(1.5f, 1.5f, w - 1.5f, h - 1.5f);
         float iw = inner.right - inner.left, ih = inner.bottom - inner.top;
         Pool(context.Get(), inner, D2D1::Point2F(inner.left + iw * .3f, inner.top + ih * .12f), iw * .75f, ih * .8f, Argb(10, 255, 255, 255));
-        // The 1 px light rim (#46FFFFFF).
-        Com<ID2D1SolidColorBrush> edge;
-        context->CreateSolidColorBrush(Argb(0x46, 255, 255, 255), edge.Put());
-        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
+
     }
 
     // The tile, scaled uniformly into the card inside its 1 px border (a Viewbox).

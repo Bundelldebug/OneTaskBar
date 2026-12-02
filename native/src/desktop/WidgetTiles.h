@@ -99,6 +99,7 @@ private:
     void DrawAnalog(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawBriefing(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawDate(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawProgress(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawSystem(ID2D1DeviceContext* context, const TileScheme& scheme);

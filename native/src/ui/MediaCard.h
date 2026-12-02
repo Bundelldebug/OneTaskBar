@@ -26,6 +26,7 @@ public:
         int output, shuffle, previous, play, next, seek;
         int fold = 0;  // MediaPlayerView's fold key (the Now Bar), none when 0
         int art = 0;   // ArtworkButton: the large cover, else the title line; opens the playing app
+        int repeat = 0;
     };
     struct Hooks {
         std::function<void(int id, const D2D1_RECT_F& rect, const std::function<void()>& body)> press;
@@ -69,7 +70,7 @@ public:
     // The UI 8.5 condensed MediaPlayerView in `rect` (a 4-wide card, 152 high while something plays, 48 for the idle row):
     // the output route, the 32 cover with the title and artist, a slim seek bar with the times, previous / play / next.
     void DrawClassic(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const MediaSession::State& media, const std::wstring& output, const Hooks& hooks);
-    void SetPoster(float edge) { posterEdge = edge; }
+    void SetPoster(float edge, bool surface = true) { posterEdge = edge; posterSurface = surface; }
     // ArtworkPalette.PlayerSurface over `rect` at `opacity` (nothing without a cover).
     void DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, float opacity);
     // The cover as a bitmap of `context` (after Draw or DrawSurface), null without one.
@@ -92,6 +93,7 @@ private:
     D2D1_RECT_F seekRect{};
     double seekShown = 0;
     float posterEdge = 0;
+    bool posterSurface = true;
     // The long titles that scroll; they share the wave's timer.
     Marquee titleLine, artistLine;
     HWND host = nullptr;

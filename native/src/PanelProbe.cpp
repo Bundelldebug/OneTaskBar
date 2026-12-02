@@ -622,6 +622,39 @@ bool RunDockEdgesTest() {
     return passed;
 }
 
+bool RunReferenceTest() {
+    style::Reload();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    Surface background(L"One TaskBar reference fixture backdrop", false, false);
+    background.Place(monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top);
+    background.Draw([&](ID2D1DeviceContext* context) {
+        D2D1_GRADIENT_STOP stops[] = {{0, D2D1::ColorF(0x6FBEC4)}, {.45f, D2D1::ColorF(0x95C1C8)}, {1, D2D1::ColorF(0xCCABB6)}};
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> brush;
+        context->CreateGradientStopCollection(stops, 3, collection.Put());
+        if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(900, 900)), collection.Get(), brush.Put());
+        if (brush) context->FillRectangle(D2D1::RectF(0, 0, 6000, 6000), brush.Get());
+    });
+    background.Show();
+    QuickPanel quick;
+    quick.FromTop(2);
+    quick.Open();
+    quick.ProbeMedia();
+    Pump(1000);
+    RECT bounds{};
+    bool passed = quick.Visible() && GetWindowRect(quick.Handle(), &bounds) && bounds.right > bounds.left && bounds.bottom > bounds.top;
+    passed = SaveProbeWindow(quick.Handle(), DataFolder() + L"\\reference-quick.png") && passed;
+    quick.ProbeExpand();
+    Pump(850);
+    passed = SaveProbeWindow(quick.Handle(), DataFolder() + L"\\reference-quick-expanded.png") && passed;
+    quick.HideNow();
+    background.Hide();
+    Log("reference-ui", passed ? "PASS" : "FAIL");
+    return passed;
+}
+
 bool RunFullscreenTest() {
     // C# first-fit placement: upper-row preference, fill a lower gap, centre a lone one-row tile, reject overflow.
     auto cells = FullscreenTiles::Place({2, 1, 1, 1, 4}, {2, 1, 1, 1, 2}, 4);
@@ -669,6 +702,15 @@ bool RunFullscreenTest() {
     screen.ProbeAppPicker();
     Pump(400);
     SaveScreen(DataFolder() + L"\\native-panel-full-app-picker.png");
+    screen.Close();
+    screen.Open(nullptr);
+    screen.Probe(false);
+    screen.ProbeViewport(450, 900);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-full-portrait-open.png");
+    screen.Probe(true);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-full-portrait-folded.png");
     screen.Close();
     return packed && edits == "PASS";
 }

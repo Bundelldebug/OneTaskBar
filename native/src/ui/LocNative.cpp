@@ -4,6 +4,11 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"데일리 브리핑", L"Daily briefing", L"デイリーブリーフィング", L"每日简报"},
+    {L"아침 브리핑입니다", L"Your morning briefing", L"朝のブリーフィングです", L"早间简报"},
+    {L"오후 브리핑입니다", L"Your afternoon briefing", L"午後のブリーフィングです", L"午后简报"},
+    {L"저녁 브리핑입니다", L"Your evening briefing", L"夕方のブリーフィングです", L"晚间简报"},
+    {L"오늘의 날씨와 일정을 확인해 보세요.", L"Check today's weather and your schedule.", L"今日の天気と予定を確認しましょう。", L"查看今日天气和日程。"},
     {L"로그인", L"Sign-in", L"サインイン", L"登录"},
     {L"모니터와 크기", L"Monitors and size", L"モニターとサイズ", L"显示器与大小"},
     {L"작업표시줄 버튼과 시계", L"Taskbar buttons and clock", L"タスクバーのボタンと時計", L"任务栏按钮与时钟"},

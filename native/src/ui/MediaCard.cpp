@@ -229,16 +229,18 @@ bool MediaCard::Enabled(int id, const MediaSession::State& media) const {
     if (id == ids.previous) return media.canPrevious;
     if (id == ids.next) return media.canNext;
     if (id == ids.shuffle) return media.canShuffle;
+    if (ids.repeat && id == ids.repeat) return media.canRepeat;
     return true;
 }
 
 bool MediaCard::Run(int id, MediaSession* session) const {
-    if (id != ids.play && id != ids.previous && id != ids.next && id != ids.shuffle) return false;
+    if (id != ids.play && id != ids.previous && id != ids.next && id != ids.shuffle && (!ids.repeat || id != ids.repeat)) return false;
     if (!session) return true;
     if (id == ids.play) session->PlayPause();
     else if (id == ids.previous) session->Previous();
     else if (id == ids.next) session->Next();
-    else session->Shuffle();
+    else if (id == ids.shuffle) session->Shuffle();
+    else session->Repeat();
     return true;
 }
 
@@ -317,7 +319,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         progressColor = palette.progress;
         toneColor = palette.background;
     }
-    DrawSurface(context, rect, corner, media, .94f);
+    if (posterSurface || posterEdge < 120) DrawSurface(context, rect, corner, media, .94f);
     // Without a cover the card has no surface of its own; its light words need a dark one in the Fluid light mode.
     if (!media.cover && style::Day()) {
         D2D1_COLOR_F neutral = ArtworkPalette::Neutral().background;
@@ -412,10 +414,11 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shadeTop), D2D1::Point2F(0, cover.bottom)), shadeCollection.Get(), shade.Put());
         if (shade) context->FillRectangle(D2D1::RectF(cover.left, shadeTop, cover.right, cover.bottom), shade.Get());
         context->PopLayer();
-        float font = std::max(14.f, std::min(20.f, posterEdge / 15));
+        float font = std::clamp(posterEdge / 15, 14.f, 24.f);
+        float artistFont = std::clamp(posterEdge / 21, 12.f, 18.f);
         std::wstring name = media.title.empty() ? L"미디어" : media.title;
         float titleHeight = draw::TextHeight(L"가", font, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
-        float artistHeight = media.artist.empty() ? 0 : 3 + draw::TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        float artistHeight = media.artist.empty() ? 0 : 3 + draw::TextHeight(L"가", artistFont, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
         float wordsBottom = cover.bottom - 16, wordsTop = wordsBottom - titleHeight - artistHeight;
         float room = std::max(1.f, posterEdge - 24), symbol = logo ? font + 5 : 0;
         float titleWidth = std::min(TextWidth(name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1, std::max(1.f, room - symbol));
@@ -426,7 +429,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         }
         titleLine.Draw(context, name, font, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(lineLeft + symbol, wordsTop, lineLeft + symbol + titleWidth, wordsTop + titleHeight), ink);
         if (!media.artist.empty())
-            artistLine.Draw(context, media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink);
+            artistLine.Draw(context, media.artist, artistFont, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cover.left + 12, wordsTop + titleHeight + 3, cover.right - 12, wordsBottom), ink);
         else artistLine.Rest();
         if (ids.fold) foldKey = D2D1::RectF(cover.right - 28, cover.top, cover.right, cover.top + 28);
         if (making) {
@@ -500,9 +503,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     // 18) at the left, #54FFFFFF while shuffling; a key the app does not allow at .35.
     float cy = y3 + rows[3] / 2, small = 28, big = 32, gap = 16, keyGlyph = 18;
     if (poster) {
-        small = 36;
-        big = 44;
-        gap = 22;
+        small = posterSurface ? 36.f : 54.f;
+        big = posterSurface ? 44.f : 54.f;
+        gap = posterSurface ? 22.f : 16.f;
         keyGlyph = 20;
     } else if (h < 128) {
         small = 24;
@@ -530,7 +533,10 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
             glyphs::Draw(context, glyph, WithAlpha(ink, alpha), D2D1::Point2F(cx, cy), glyphSize);
         });
     };
-    born(stage(.3, .14), [&] { key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false); });
+    born(stage(.3, .14), [&] {
+        key(ids.shuffle, "shuffle", left + shuffle / 2, shuffle, 18, media.canShuffle, media.shuffling, false);
+        if (ids.repeat) key(ids.repeat, media.repeat == 1 ? "repeat-one" : "repeat", right - shuffle / 2, shuffle, 18, media.canRepeat, media.repeat != 0, false);
+    });
     // Now Bar only: the side keys start inside the play key and draw out of it on liquid threads. In the notification
     // centre and quick settings nothing moves between the player's keys.
     float parted = making ? float(SpringPosition(std::clamp((since - (ringed ? .44 : .16)) / .5, 0.0, 1.0), .72)) : 1;
@@ -590,7 +596,7 @@ namespace otb {
 MediaSession::State MediaCard::Sample() {
     // The C# media9 check's track: 1:43 of 3:34, playing, a pink cover (ArtworkPalette.Sample(rgb(210, 38, 144))).
     MediaSession::State sample;
-    sample.active = sample.playing = sample.canPlay = sample.canPrevious = sample.canNext = sample.canSeek = sample.canShuffle = true;
+    sample.active = sample.playing = sample.canPlay = sample.canPrevious = sample.canNext = sample.canSeek = sample.canShuffle = sample.canRepeat = true;
     sample.title = L"中央に表示する曲名";
     sample.artist = L"아티스트";
     // --panel-probe with a title too long for its slot, for the marquee.

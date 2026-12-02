@@ -270,6 +270,14 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         stroke(SvgPath("M2,11 L12,2 22,11 M5,9 L5,21 10,21 10,14 14,14 14,21 19,21 19,9"), 1.8f);
     } else if (kind == "power") {
         stroke(SvgPath("M12,1 L12,12 M7,4 A9,9 0 1 0 17,4"), 1.8f);
+    } else if (kind == "repeat" || kind == "repeat-one") {
+        stroke(SvgPath("M4,9 L4,7 Q4,5 6,5 L20,5 M16,1 L20,5 16,9 M20,15 L20,17 Q20,19 18,19 L4,19 M8,15 L4,19 8,23"), 1.8f);
+        if (kind == "repeat-one") {
+            line(10, 11, 12, 9);
+            line(12, 9, 12, 15);
+        }
+    } else if (kind == "edit") {
+        stroke(SvgPath("M4,16 L16,4 Q18,2 20,4 Q22,6 20,8 L8,20 3,21 Z M14,6 L18,10"), 1.8f);
     } else if (kind == "back") {
         line(15, 5, 8, 12);
         line(8, 12, 15, 19);

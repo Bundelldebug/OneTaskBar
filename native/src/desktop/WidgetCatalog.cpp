@@ -28,6 +28,7 @@ const std::vector<Kind>& Kinds() {
         {L"rain", L"강수 확률", 1, {L"1x1"}, 0x3A70C6, 0x2C93B8},
         {L"moon", L"달의 위상", 1, {L"1x1"}, 0x2A3157, 0x453978},
         {L"calendar", L"달력", 2, {L"2x2", L"4x4"}, 0xE45E78, 0xA84684},
+        {L"briefing", L"데일리 브리핑", 2, {L"4x2"}, 0, 0},
         {L"todo", L"리마인더", 2, {L"2x2", L"4x2", L"2x1"}, 0xE99A34, 0xD2682E},
         {L"player", L"플레이어", 3, {L"4x1", L"2x2"}, 0xC24CA4, 0x6948C4},
         {L"photo", L"사진", 3, {L"2x2", L"4x2", L"4x4"}, 0x4A5870, 0x2C3448},
@@ -87,7 +88,7 @@ std::wstring FirstOf(std::initializer_list<const wchar_t*> apps, const wchar_t* 
 
 std::wstring DefaultTarget(const std::wstring& family) {
     if (family.rfind(L"clock-", 0) == 0) return FirstOf({L"Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"}, L"ms-settings:dateandtime");
-    if (family == L"calendar" || family == L"date" || family == L"progress")
+    if (family == L"briefing" || family == L"calendar" || family == L"date" || family == L"progress")
         return FirstOf({L"microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar",
                         L"Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows"},
                        L"ms-settings:dateandtime");

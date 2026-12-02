@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('reference-ui','widgets','dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
-    [ValidateRange(10,120)][int]$Timeout = 60
+    [ValidateRange(10,300)][int]$Timeout = 60
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

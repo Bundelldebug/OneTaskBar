@@ -7,6 +7,7 @@
 
 #include "core/Json.h"
 #include "ui/Loc.h"
+#include "ui/Style.h"
 #include "desktop/WidgetTiles.h"
 #include "shell/Pins.h"
 #include "system/DeviceLevels.h"
@@ -215,13 +216,19 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
     float left = rows == 2 || columns == 1 ? (w - size) / 2 : 8, top = (h - size) / 2;
     D2D1_POINT_2F centre = D2D1::Point2F(left + size / 2, top + size / 2);
     auto caps = RoundCaps();
+    D2D1_COLOR_F dialInk = style::Glass95() ? D2D1::ColorF(0x171A20) : scheme.ink;
+    D2D1_COLOR_F dialMuted = style::Glass95() ? D2D1::ColorF(0x9A9DA3) : scheme.muted;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(scheme.muted, brush.Put());
+    if (style::Glass95()) {
+        brush->SetColor(D2D1::ColorF(0xFCFCFD));
+        context->FillEllipse(D2D1::Ellipse(centre, size / 2, size / 2), brush.Get());
+    }
     for (int i = 0; i < 60; ++i) {
         double angle = i * kPi / 30, inner = i % 5 == 0 ? .84 : .92;
         D2D1_POINT_2F from = D2D1::Point2F(left + size * float(.5 + .48 * inner * std::sin(angle) * 1.04), top + size * float(.5 - .48 * inner * std::cos(angle) * 1.04));
         D2D1_POINT_2F to = D2D1::Point2F(left + size * float(.5 + .49 * std::sin(angle)), top + size * float(.5 - .49 * std::cos(angle)));
-        brush->SetColor(i % 5 == 0 ? scheme.ink : scheme.muted);
+        brush->SetColor(i % 5 == 0 ? dialInk : dialMuted);
         context->DrawLine(from, to, brush.Get(), size * (i % 5 == 0 ? .012f : .004f));
     }
     auto hand = [&](double degrees, float length, float thickness, D2D1_COLOR_F color) {
@@ -229,8 +236,8 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
         brush->SetColor(color);
         context->DrawLine(centre, D2D1::Point2F(centre.x + float(length * std::sin(angle)), centre.y - float(length * std::cos(angle))), brush.Get(), thickness, caps.Get());
     };
-    hand((now.wHour % 12 + now.wMinute / 60.0) * 30, size * .25f, size * .028f, scheme.ink);
-    hand(now.wMinute * 6, size * .38f, size * .022f, scheme.ink);
+    hand((now.wHour % 12 + now.wMinute / 60.0) * 30, size * .25f, size * .028f, dialInk);
+    hand(now.wMinute * 6, size * .38f, size * .022f, dialInk);
     SYSTEM_POWER_STATUS power{};
     if (!GetSystemPowerStatus(&power) || power.ACLineStatus != 0) hand(now.wSecond * 6, size * .42f, std::max(.6f, size * .006f), D2D1::ColorF(0xE5483B));
     if (rows == 2 || columns == 1) return;

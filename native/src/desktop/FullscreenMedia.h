@@ -34,6 +34,7 @@ public:
     bool Visible() const;
     // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
     void Probe(bool folded, bool covered = true);
+    void ProbeViewport(float width, float height);
     // --fullscreen-test filming: folds or opens with its motion.
     void ProbeAim(bool folded) { Aim(folded); }
     void ProbeEditing();
@@ -46,7 +47,7 @@ public:
     std::function<void()> openSound;
 
 private:
-    enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek, kFold, kOutput };
+    enum Hot : int { kNone, kClose, kLock, kCover, kPrevious, kPlay, kNext, kShuffle, kSeek, kFold, kOutput, kRepeat };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
@@ -84,7 +85,7 @@ private:
     float clockScale = 1;
     bool probe = false, seeking = false;
     // The live activity's player (NowBar), drawn at `playerZoom` from `playerAt`.
-    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kCover}, 2};
+    MediaCard player{{kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kCover, kRepeat}, 2};
     std::unique_ptr<AudioWatcher> audio;
     std::wstring device;
     D2D1_POINT_2F playerAt{};

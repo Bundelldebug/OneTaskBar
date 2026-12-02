@@ -50,16 +50,16 @@ namespace {
 constexpr UINT kBluetoothNames = WM_APP + 94;
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
-constexpr float kWidth = 380, kHeight = 650, kRadius = 30;
+constexpr float kWidth = 380, kHeight = 713, kRadius = 30;
 constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
-constexpr float kHeader = 47, kHeaderGap = 12, kFooter = 31, kFooterGap = 9;
+constexpr float kFooter = 31, kFooterGap = 9;
 constexpr float kGap = 10, kControl = 60;
 constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
-D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x3A, 0x1C, 0x2B, 0x3B) : Argb(0x18, 255, 255, 255); }
+D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x32, 0x36, 0x47, 0x58) : Argb(0x18, 255, 255, 255); }
 D2D1_COLOR_F FlatInactive() {
     // A step lighter than the Fluid UI's cards.
     if (style::Fluid()) return material::Wash(0x24 / 255.f);
@@ -200,7 +200,7 @@ D2D1_SIZE_F QuickPanel::Preferred() {
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
     // ToggleQuick: 380 wide, min(650, max(320, screen - 100)) high.
-    return D2D1::SizeF(kWidth, std::min(kHeight, std::max(320.f, sh - 100)));
+    return D2D1::SizeF(kWidth, std::min(style::Glass95() ? kHeight : 650.f, std::max(320.f, sh - 100)));
 }
 
 D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
@@ -220,28 +220,40 @@ bool QuickPanel::On(const std::wstring& key) const {
 }
 
 void QuickPanel::Content(ID2D1DeviceContext* context) {
+    float kHeader = style::Glass95() ? 36.f : 47.f, kHeaderGap = style::Glass95() ? 10.f : 12.f;
     float right = width - kRight;
-    // Header: the time (23 semibold, H:mm:ss) over the date (11, M월 d일 dddd); the keys at the right (32, glyph 21).
+    // Reference header: one baseline for H:mm and the date, with actions at the right.
     SYSTEMTIME now;
     GetLocalTime(&now);
+    bool reference = style::Glass95();
     wchar_t time[32];
-    swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
+    if (reference) swprintf(time, ARRAYSIZE(time), L"%d:%02d", now.wHour, now.wMinute);
+    else swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
     const std::wstring date = loc::Date(now, L"M월 d일 dddd");
     float headerTop = kTop, headerLeft = kLeft + 4, headerRight = right - 2;
-    float timeHeight = draw::TextHeight(time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), dateHeight = draw::TextHeight(date, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-    float blockTop = headerTop + (kHeader - timeHeight - dateHeight) / 2;
-    D2D1_RECT_F clock = D2D1::RectF(headerLeft, headerTop, headerLeft + std::max(TextWidth(time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, 11, DWRITE_FONT_WEIGHT_NORMAL)),
-                                    headerTop + kHeader);
+    float timeFont = reference ? 24.f : 23.f, dateFont = reference ? 11.5f : 11.f;
+    float timeWidth = TextWidth(time, timeFont, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
+    float clockRight = headerRight - actionsWidth - 4;
+    D2D1_RECT_F clock = D2D1::RectF(headerLeft, headerTop, clockRight, headerTop + kHeader);
     Press(context, kClock, clock, [&] {
-        Label(context, time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(headerLeft, blockTop, headerRight, blockTop + timeHeight),
-              material::Text(), false, true);
-        Label(context, date, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(headerLeft, blockTop + timeHeight, headerRight, blockTop + timeHeight + dateHeight), material::Muted(), false, true);
+        if (reference) {
+            Label(context, time, timeFont, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(headerLeft, headerTop, headerLeft + timeWidth + 1, headerTop + kHeader), material::Text(), false, true);
+            Label(context, date, dateFont, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(headerLeft + timeWidth + 6, headerTop + 4, clockRight, headerTop + kHeader), material::Text(.9f), false, true);
+        } else {
+            Label(context, time, 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(headerLeft, headerTop - 3, clockRight, headerTop + 24), material::Text(), false, true);
+            Label(context, date, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(headerLeft, headerTop + 22, clockRight, headerTop + kHeader + 3), material::Muted(), false, true);
+        }
     });
     std::vector<std::pair<int, const char*>> tools;
+    if (reference) tools.emplace_back(kEdit, "edit");
     if (!samsungSettings.empty()) tools.emplace_back(kSamsung, "settings");
     tools.emplace_back(kPower, "power");
-    tools.emplace_back(kHome, "home");
+    tools.emplace_back(kHome, reference ? "settings" : "home");
     // QuickWindow (8.5): 34 keys with a 20 glyph; QuickGridSurface: 32 with 21.
     bool classic = style::Version() < 90;
     float tool = classic ? 34.f : 32.f;
@@ -376,6 +388,7 @@ void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, 
         Com<ID2D1SolidColorBrush> card;
         context->CreateSolidColorBrush(FlatCard(), card.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(rect, corner, corner), card.Get());
+        material::GlassEdge(context, rect, corner);
         if (slot.key == L"toggles") DrawToggles(context, rect);
         else if (slot.key == L"media") DrawMedia(context, rect);
         else DrawTile(context, slot, index, rect);
@@ -420,6 +433,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
         Com<ID2D1SolidColorBrush> fill;
         context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
         context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
+        material::GlassEdge(context, circle, size / 2);
         if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
         if (slot.key == L"mute") glyph = muted ? "mute" : "volume";
@@ -504,6 +518,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             Com<ID2D1SolidColorBrush> fill;
             context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
+        material::GlassEdge(context, circle, size / 2);
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
             if (!DrawBuds(context, members[i], on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))

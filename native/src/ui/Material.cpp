@@ -66,15 +66,19 @@ void Light(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, fl
 static void LensRim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
     float w = box.right - box.left;
     D2D1_GRADIENT_STOP stops[] = {
-        {0.f, Argb(150, 255, 255, 255)},
-        {.23f, Argb(53, 236, 244, 255)},
+        {0.f, Argb(82, 255, 255, 255)},
+        {.23f, Argb(38, 236, 244, 255)},
         {.62f, Argb(0, 255, 255, 255)},
-        {1.f, Argb(30, 90, 112, 146)},
+        {1.f, Argb(18, 90, 112, 146)},
     };
     auto rim = Gradient(context, stops, 4, D2D1::Point2F(box.left + w * .16f, box.top), D2D1::Point2F(box.left + w * .746f, box.bottom));
     if (!rim) return;
     auto inset = D2D1::RectF(box.left + .55f, box.top + .55f, box.right - .55f, box.bottom - .55f);
     context->DrawRoundedRectangle(D2D1::RoundedRect(inset, radius - .55f, radius - .55f), rim.Get(), .85f);
+}
+
+void material::GlassEdge(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    if (style::Glass95()) LensRim(context, box, radius);
 }
 
 void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge, int level) {

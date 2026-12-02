@@ -55,7 +55,7 @@ TileScheme TileScheme::Tinted(COLORREF average) {
     scheme.muted = D2D1::ColorF(ink.r, ink.g, ink.b, 190 / 255.f);
     scheme.track = D2D1::ColorF(ink.r, ink.g, ink.b, 52 / 255.f);
     scheme.fill = D2D1::ColorF(ink.r, ink.g, ink.b, 96 / 255.f);
-    scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .12), 120) : Argb(34, 255, 255, 255);
+    scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .08), 62) : Argb(34, 255, 255, 255);
     return scheme;
 }
 
@@ -87,6 +87,7 @@ bool WidgetTile::Known() const {
     if (family == L"player") return true;
     if (family == L"search") return rows == 1;
     if (family == L"todo") return columns >= 2;
+    if (family == L"briefing") return columns == 4 && rows == 2;
     if (family == L"date") return rows <= 2 && columns <= 2;
     if (family == L"progress" || family == L"system" || family == L"network" || family == L"storage") return columns >= 2;
     if (family == L"apps") return columns >= 2;
@@ -113,6 +114,7 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"clock-analog") DrawAnalog(context, scheme, now);
     else if (family == L"clock-dual") DrawDual(context, scheme, now);
     else if (family == L"todo") DrawTodo(context, scheme);
+    else if (family == L"briefing") DrawBriefing(context, scheme, now);
     else if (family == L"date") DrawDate(context, scheme, now);
     else if (family == L"progress") DrawProgress(context, scheme, now);
     else if (family == L"system") DrawSystem(context, scheme);
