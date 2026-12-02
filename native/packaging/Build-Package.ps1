@@ -1,8 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A4',
+    [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A5',
     [switch]$Beta,
+    [string]$Executable = '',
+    [string]$ExpectedSha256 = '',
     [Parameter(Mandatory)][string]$Output
 )
 # Builds the native exe, the portable zip, the setup program and their checksums into $Output, then checks that the
@@ -16,10 +18,16 @@ $payload = Join-Path $Output 'payload'
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output directory.' }
 New-Item -ItemType Directory -Path $release, (Join-Path $payload 'assets') -Force | Out-Null
 $channel = if ($Beta) { 'beta' } else { 'stable' }
-$built = Join-Path $native ('out\package-' + $channel)
-& (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -OutputDirectory $built `
-    -BuildDirectory (Join-Path $native ('.build/package-' + $channel)) | Out-Null
-$exe = Join-Path $built 'OneTaskBarNative.exe'
+if ($Executable) {
+    $exe = (Resolve-Path -LiteralPath $Executable).Path
+    if (-not $ExpectedSha256 -or (Get-FileHash -LiteralPath $exe).Hash -ne $ExpectedSha256) { throw 'Reused executable must match the explicitly verified SHA256' }
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne "$Version $BuildCode") { throw 'Verified executable version does not match this package' }
+} else {
+    $built = Join-Path $native ('out\package-' + $channel)
+    & (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -OutputDirectory $built `
+        -BuildDirectory (Join-Path $native ('.build/package-' + $channel)) | Out-Null
+    $exe = Join-Path $built 'OneTaskBarNative.exe'
+}
 $product = $Version + ' ' + $BuildCode + $(if ($Beta) { ' Beta' } else { '' })
 
 $sources = [ordered]@{

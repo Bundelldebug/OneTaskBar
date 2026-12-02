@@ -162,6 +162,7 @@ private:
         return true;
     }
     bool Extra(UINT message, WPARAM w, LPARAM, LRESULT&) override {
+        if (message == WM_SHOWWINDOW && !w) player.Stop(surface.Handle());
         if (message != WM_TIMER || w != player.Timer()) return false;
         if (player.Tick(surface.Handle(), Visible(), state)) Render();
         return true;

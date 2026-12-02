@@ -135,3 +135,6 @@ cycle, double-launch guard, Wi-Fi, volume, battery, show desktop, clock with sec
 track, its cover and the card controls have not been seen on screen yet. Not yet: island notifications, tray, Start, search, all-apps, quick settings, notification centre, Now Bar,
 banners, Dex top bar, widgets, settings, accessibility (UI Automation), drag to reorder, multi-monitor, appbar edge
 choice. See `docs/HANDOFF.md` for the latest state.
+
+## Reference UI and artwork checks (A1A5)
+UI95+ Quick and fullscreen media follow the owner's reference proportions; native dock/DexLayout.h owns DeX metrics. Optional4x2 Daily briefing reads local date/configured weather and is available in the widget gallery; existing saved layouts remain. MediaLogo.cpp requests physical raster size after all transforms. MediaArtwork.cpp owns player image/tint/shape caches by source and canonical device and retires them on actual hide; FullscreenBackdrop.cpp caches diffuse wallpaper per opening. -Mode reference-ui, dex, media-logo, media-art and render-quality provide owned screenshots and resource/geometry checks. The render-quality report records actual hard/soft corner coverage across four scales; it does not replace a physical monitor transfer. Packaging can reuse an explicitly hash-verified executable with -Executable/-ExpectedSha256 so measured bytes are shipped unchanged.

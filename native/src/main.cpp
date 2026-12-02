@@ -28,6 +28,7 @@
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
 #include "ui/MediaLogo.h"
+#include "ui/MediaCard.h"
 #include "settings/IconStudio.h"
 #include "settings/SettingsChecks.h"
 #include "settings/SettingsProbe.h"
@@ -398,6 +399,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
         bool passed = Surface::CheckQuality();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--media-art-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = MediaCard::CheckArtwork();
         Icons::Clear();
         wc::Compositor::Instance().Release();
         Graphics::Instance().Release();

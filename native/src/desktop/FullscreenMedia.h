@@ -55,6 +55,7 @@ private:
 
     void Read();
     void Paint();
+    void PrepareBackdrop(ID2D1DeviceContext* context);
     void Aim(bool folded);
     // The player's wave and marquee run only while it is open.
     void Pace();
@@ -71,7 +72,8 @@ private:
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
     Wallpaper wallpaper;
-    Com<ID2D1Bitmap> backdrop, cover;
+    Com<ID2D1Bitmap> backdrop, frostedBackdrop, cover;
+    bool blurWallpaper = true;
     IWICBitmapSource* coverOf = nullptr;
     D2D1_COLOR_F tone{};
     std::vector<Spot> spots;

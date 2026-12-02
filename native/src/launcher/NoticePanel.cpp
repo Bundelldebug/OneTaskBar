@@ -697,6 +697,7 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         return true;
     }
     case WM_SHOWWINDOW:
+        if (!w) player.Stop(surface.Handle());
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
         if (countChanged) countChanged(w ? 0 : std::max(0, lastCount));
         return false;

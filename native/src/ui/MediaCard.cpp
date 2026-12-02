@@ -129,6 +129,8 @@ void MediaCard::Stop(HWND window) {
     titleLine.Rest();
     artistLine.Rest();
     appLogo.Reset();
+    ClearArtwork();
+    host = nullptr;
 }
 
 bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) {
@@ -310,16 +312,8 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     // rows {16, 24, 30, 28} plus a share of the height over 98 (.125, 0, .375, .5): the output route, the centred
     // "title · artist", the wave timeline with times under it, and shuffle at the left of previous / play / next.
     // Behind it the cover fills the card under a tone made from it (ArtworkPalette.PlayerSurface, .94).
-    float w = rect.right - rect.left, h = rect.bottom - rect.top;
-    if (coverSource.Get() != media.cover.Get() || coverContext != context) {
-        coverSource = media.cover;
-        coverContext = context;
-        coverBitmap.Reset();
-        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
-        ArtworkPalette palette = ArtworkPalette::Read(media.cover.Get());
-        progressColor = palette.progress;
-        toneColor = palette.background;
-    }
+    float h = rect.bottom - rect.top;
+    PrepareArtwork(context, media);
     if (posterSurface || posterEdge < 120) DrawSurface(context, rect, corner, media, .94f);
     // Without a cover the card has no surface of its own; its light words need a dark one in the Fluid light mode.
     if (!media.cover && style::Day()) {
@@ -622,42 +616,6 @@ MediaSession::State MediaCard::Sample() {
         cover->AddRef();
     }
     return sample;
-}
-
-}  // namespace otb
-
-namespace otb {
-
-void MediaCard::DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, float opacity) {
-    // ArtworkPalette.PlayerSurface: the cover filling the shape under a tone made from it (176 -> 196 alpha).
-    if (coverSource.Get() != media.cover.Get() || coverContext != context) {
-        coverSource = media.cover;
-        coverContext = context;
-        coverBitmap.Reset();
-        if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
-        ArtworkPalette palette = ArtworkPalette::Read(media.cover.Get());
-        progressColor = palette.progress;
-        toneColor = palette.background;
-    }
-    if (!coverBitmap) return;
-    float w = rect.right - rect.left, h = rect.bottom - rect.top;
-    Com<ID2D1RoundedRectangleGeometry> shape;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, corner, corner), shape.Put());
-    context->PushLayer(D2D1::LayerParameters1(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), opacity), nullptr);
-    D2D1_SIZE_F size = coverBitmap->GetSize();
-    float scale = std::max(w / size.width, h / size.height);
-    float sw = w / scale, sh = h / scale;
-    D2D1_RECT_F source = D2D1::RectF((size.width - sw) / 2, (size.height - sh) / 2, (size.width + sw) / 2, (size.height + sh) / 2);
-    context->DrawBitmap(coverBitmap.Get(), rect, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
-    D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneColor.r * 255 * .2f) / 255, std::round(toneColor.g * 255 * .2f) / 255, std::round(toneColor.b * 255 * .2f) / 255);
-    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 176 / 255.f)}, {1.f, D2D1::ColorF(tone.r, tone.g, tone.b, 196 / 255.f)}};
-    Com<ID2D1GradientStopCollection> collection;
-    Com<ID2D1LinearGradientBrush> tint;
-    context->CreateGradientStopCollection(stops, 2, collection.Put());
-    if (collection)
-        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
-    if (tint) context->FillRectangle(rect, tint.Get());
-    context->PopLayer();
 }
 
 }  // namespace otb

@@ -52,6 +52,7 @@ public:
     bool ringed = false;
     // --panel-probe: the C# media9 check's sample track.
     static MediaSession::State Sample();
+    static bool CheckArtwork();
     // The keys: true for those the playing app allows; Run carries out shuffle / previous / play / next.
     bool Enabled(int id, const MediaSession::State& media) const;
     // ArtworkButton works with a playing app known and its cover shown.
@@ -80,6 +81,8 @@ public:
 
 private:
     double SeekValue(const MediaSession::State& media) const;
+    void PrepareArtwork(ID2D1DeviceContext* context, const MediaSession::State& media);
+    void ClearArtwork();
     void DrawWave(ID2D1DeviceContext* context, const D2D1_RECT_F& bar, double value, bool enabled);
 
     Ids ids;
@@ -87,7 +90,12 @@ private:
     MediaLogo appLogo;
     Com<ID2D1Bitmap> coverBitmap;
     Com<IWICBitmapSource> coverSource;
-    ID2D1DeviceContext* coverContext = nullptr;
+    Com<IUnknown> coverDevice;
+    Com<ID2D1LinearGradientBrush> coverTint;
+    Com<ID2D1RoundedRectangleGeometry> coverShape;
+    D2D1_RECT_F coverBounds{};
+    float coverCorner = -1;
+    unsigned artworkBuilds = 0;
     D2D1_COLOR_F progressColor{}, toneColor{};
     bool waveRunning = false, seeking = false;
     double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;

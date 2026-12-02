@@ -83,11 +83,13 @@ void FullscreenMedia::Open(HWND over) {
     height = (area.bottom - area.top) / s;
     surface->SetInputArea(D2D1::RectF(0, 0, width, height));
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    blurWallpaper = settings["Blur"].Bool(true) && !style::Light();
     clockScale = float(std::clamp(settings["FullscreenClockPercent"].Number(100), 50.0, 200.0) / 100.0);
     tiles.Load(surface->Handle());
     corners.Load(surface->Handle());
     wallpaper = Wallpaper::Read(area);
     backdrop.Reset();
+    frostedBackdrop.Reset();
     cover.Reset();
     coverOf = nullptr;
     session = std::make_unique<MediaSession>(surface->Handle());
@@ -185,6 +187,7 @@ void FullscreenMedia::Close() {
     media = MediaSession::State{};
     wallpaper = Wallpaper{};
     backdrop.Reset();
+    frostedBackdrop.Reset();
     cover.Reset();
     coverOf = nullptr;
     surface->Draw([](ID2D1DeviceContext*) {});
@@ -276,9 +279,9 @@ void FullscreenMedia::Paint() {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
         }
         Fill(context, all, 0, D2D1::ColorF(0, 0, 0));
-        if (!backdrop && wallpaper.picture)
-            context->CreateBitmapFromWicBitmap(wallpaper.picture.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(backdrop.Put()));
-        if (backdrop) context->DrawBitmap(backdrop.Get(), all, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+        PrepareBackdrop(context);
+        if (backdrop) context->DrawBitmap(backdrop.Get(), all, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        if (frostedBackdrop && p > 0) context->DrawBitmap(frostedBackdrop.Get(), all, p, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         if (media.cover.Get() != coverOf) {
             coverOf = media.cover.Get();
             cover.Reset();
