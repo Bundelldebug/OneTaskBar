@@ -83,7 +83,8 @@ int TargetSize(const std::wstring& name) {
 
 std::wstring PackageFolder(const std::wstring& family) { return PackagePath(family); }
 
-std::wstring PackageLogoFile(const std::wstring& id) {
+std::wstring PackageLogoFile(const std::wstring& id, int desired) {
+    desired = std::clamp(desired, 32, 256);
     size_t bang = id.find(L'!');
     if (bang == std::wstring::npos || bang == 0) return {};
     std::wstring root = PackagePath(id.substr(0, bang));
@@ -131,7 +132,7 @@ std::wstring PackageLogoFile(const std::wstring& id) {
         if (lower.rfind(prefix, 0) != 0 || lower.find(L"altform-unplated") == std::wstring::npos) continue;
         int pixels = TargetSize(name);
         if (pixels < 0) continue;
-        int rank = pixels >= 160 ? pixels - 160 : 1000 + 160 - pixels;
+        int rank = pixels >= desired ? pixels - desired : 1000 + desired - pixels;
         if (rank < bestRank || (rank == bestRank && lower < Lower(best))) {
             bestRank = rank;
             best = name;

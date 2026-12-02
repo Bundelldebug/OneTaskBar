@@ -48,7 +48,7 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
     Com<IWICBitmap> bitmap;
     // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        std::wstring logo = PackageLogoFile(source.substr(17));
+        std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
         Com<IWICBitmapDecoder> decoder;
         Com<IWICBitmapFrameDecode> frame;
         auto* factory = Graphics::Instance().Wic();
@@ -58,9 +58,10 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
             SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
             // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
             Com<IWICBitmapScaler> scaler;
-            UINT sh = std::max(1u, UINT((unsigned long long)h * 160 / w));
+            UINT sw = std::min(w, UINT(std::max(160, pixels)));
+            UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
             if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
-                SUCCEEDED(scaler->Initialize(frame.Get(), 160, sh, WICBitmapInterpolationModeFant)) &&
+                SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
                 SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
                 return bitmap;
         }

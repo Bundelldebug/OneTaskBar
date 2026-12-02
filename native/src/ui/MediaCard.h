@@ -8,6 +8,7 @@
 #include "gfx/Graphics.h"
 #include "system/MediaSession.h"
 #include "ui/Marquee.h"
+#include "ui/MediaLogo.h"
 
 namespace otb {
 
@@ -83,6 +84,7 @@ private:
 
     Ids ids;
     UINT_PTR timer;
+    MediaLogo appLogo;
     Com<ID2D1Bitmap> coverBitmap;
     Com<IWICBitmapSource> coverSource;
     ID2D1DeviceContext* coverContext = nullptr;

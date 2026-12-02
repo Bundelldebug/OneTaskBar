@@ -128,6 +128,7 @@ void MediaCard::Stop(HWND window) {
     waveStrength = waveFrom = waveTarget = 0;
     titleLine.Rest();
     artistLine.Rest();
+    appLogo.Reset();
 }
 
 bool MediaCard::Tick(HWND window, bool shown, const MediaSession::State& media) {
@@ -375,7 +376,9 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     }
     float y0 = routeTop, y2 = timeTop, y3 = keysTop;
     float rows[] = {routeHeight, lineHeight, timeHeight, keysHeight};
-    ID2D1Bitmap* logo = media.appId.empty() ? nullptr : Icons::Get(context, L"shell:AppsFolder\\" + media.appId, int(std::lround(14 * dpiScale)));
+    float logoEdge = poster ? std::clamp(posterEdge / 15, 14.f, 24.f) + 1 : 14.f;
+    ID2D1Bitmap* logo = appLogo.Get(context, media.appId, logoEdge);
+    (void)dpiScale;  // The live context includes host DPI and every enclosing transform.
     D2D1_RECT_F foldKey{};
 
     bool making = arriving && ringed;
