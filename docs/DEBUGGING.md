@@ -131,6 +131,10 @@ Native output device icons: `system/OutputDevices.*` owns shared name/model matc
 cache). `ui/OutputIcons.*` draws original single-unit speaker and earphone/headphone/DAC silhouettes with cached
 geometry/brushes. OutputKind and BudsSymbol::Output route HUD/sliders/media/selector/widgets; direct Galaxy toggle
 art still uses the installed Samsung mask. `-Mode output-devices` checks matching, real pixels and cache lifetime.
+Muted volume paths must keep the output name: PillSlider passes the mute state to DrawOutputBuds, which overlays
+OutputIcons::Slash on the same model. The selected output row does likewise. Internal/unknown analog speaker names
+return false so the original level/mute glyph survives. Pixel checks compare base retention plus added slash at
+18/32/48 DIP; dedicated muted galleries and actual classic/glass slider frames accompany the report.
 Anonymous analog/USB endpoints cannot identify the attached speaker model; do not guess it from USB alone.
 
 Native Buds images: `system/BudsModel.*` normalizes public/internal/Korean model names. `ui/BudsSymbol.*` reads the

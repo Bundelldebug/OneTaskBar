@@ -11,9 +11,9 @@ namespace otb {
 // Retire the shared output symbol before releasing the drawing device.
 void ReleaseOutputBuds();
 
-// The volume bar's and the output list's icon when the output is a pair of Galaxy Buds: the Galaxy Wearable app's
-// picture of that model. False for any other output, or without the app (the caller draws its glyph then).
-bool DrawOutputBuds(ID2D1DeviceContext* context, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
+// Shared output icon (legacy function name). Buds use the installed mask; other kinds use the device catalog.
+// A muted device retains that icon with a slash. Built-in/unknown outputs return false for the original level glyph.
+bool DrawOutputBuds(ID2D1DeviceContext* context, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size, bool muted = false);
 
 // The C# DeviceSymbol of the Buds toggle: the installed Galaxy Wearable app's picture of the model (no artwork is
 // shipped), used as an alpha mask in the glyph's ink.

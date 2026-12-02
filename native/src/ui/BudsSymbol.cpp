@@ -8,6 +8,7 @@
 #include "shell/PackageLogo.h"
 #include "system/OutputDevices.h"
 #include "ui/Glyphs.h"
+#include "ui/OutputIcons.h"
 
 namespace otb {
 
@@ -29,8 +30,17 @@ BudsSymbol& OutputSymbol() {
 
 }  // namespace
 
-bool DrawOutputBuds(ID2D1DeviceContext* context, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size) {
-    return OutputSymbol().Output(context, output, ink, center, size);
+bool DrawOutputBuds(ID2D1DeviceContext* context, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size, bool muted) {
+    bool drawn = OutputSymbol().Output(context, output, ink, center, size);
+    if (!drawn) {
+        const char* glyph = OutputProfileFor(output).glyph;
+        if (!glyph)
+            return false;
+        glyphs::Draw(context, glyph, ink, center, size);
+    }
+    if (muted)
+        output_icons::Slash(context, ink, center, size);
+    return true;
 }
 
 void ReleaseOutputBuds() { OutputSymbol().Reset(); }

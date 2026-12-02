@@ -492,13 +492,18 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
                 context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
                 float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
                 D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
-                if (!DrawOutputBuds(context, output.name, OutputInk(), mark, 28)) glyphs::Draw(context, kind, OutputInk(), mark, 23);
+                if (!DrawOutputBuds(context, output.name, OutputInk(), mark, 28, muted || volume <= 0))
+                    glyphs::Draw(context, muted || volume <= 0 ? "mute" : kind, OutputInk(), mark, 23);
                 Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputInk(), true, true);
                 volumeRect = D2D1::RectF(textLeft, top + label + 9, textRight - 34, top + label + 9 + 22);
                 Spot(kVolume, volumeRect);
                 DrawGlassSlider(context, volumeRect, muted ? 0 : volume, nullptr);
                 D2D1_RECT_F mute = D2D1::RectF(box.right - 2 - 30, box.bottom - 7 - 30, box.right - 2, box.bottom - 7);
-                Press(context, kMute, mute, [&] { glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), D2D1::Point2F(mute.left + 15, mute.top + 15), 17); });
+                Press(context, kMute, mute, [&] {
+                    auto center = D2D1::Point2F(mute.left + 15, mute.top + 15);
+                    if (!DrawOutputBuds(context, output.name, OutputInk(), center, 19, muted))
+                        glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), center, 17);
+                });
             } else {
                 Press(context, kOutputs + line.index, box, [&] {
                     D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);

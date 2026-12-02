@@ -563,7 +563,7 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, 
     }
     const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
     const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-    DrawGlassSlider(context, rect, value, glyph, true, vertical[which], device ? audio->DeviceName() : std::wstring());
+    DrawGlassSlider(context, rect, value, glyph, true, vertical[which], isVolume && audio ? audio->DeviceName() : std::wstring());
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {

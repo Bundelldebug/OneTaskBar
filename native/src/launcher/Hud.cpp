@@ -133,7 +133,7 @@ void Hud::Opacity(float value) {
 }
 
 void Hud::Render(bool brightness, int value, bool muted) {
-    float s = surface.Scale(), height = style::Version() >= 90 ? 60.f : 62.f, radius = height / 2;
+    float height = style::Version() >= 90 ? 60.f : 62.f, radius = height / 2;
     D2D1_RECT_F box = D2D1::RectF(0, 0, kWidth, height);
     // A new level changes the content only; the glass is drawn when the bar comes up and while it grows.
     if (style::Fluid()) {
@@ -153,7 +153,7 @@ void Hud::Render(bool brightness, int value, bool muted) {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, box, radius, [&] {
         // From 9.0 the slider is the whole bar; before it is inset in the panel, on the dark track.
-        std::wstring output = !brightness && !muted && value > 0 ? audio->DeviceName() : std::wstring();
+        std::wstring output = !brightness ? audio->DeviceName() : std::wstring();
         if (style::Version() >= 90) DrawGlassSlider(context, box, shown, glyph, false, false, output);
         else DrawClassicSlider(context, D2D1::RectF(10, 9, kWidth - 10, height - 9), shown, glyph, output);
         });

@@ -5,6 +5,7 @@
 
 #include "core/Com.h"
 #include "ui/BudsSymbol.h"
+#include <cstring>
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -83,7 +84,8 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
         D2D1_POINT_2F centre = vertical ? D2D1::Point2F(rect.left + w / 2, rect.bottom - w * .5f) : D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);
         float icon = cross * .44f + 2;
         auto mark = [&](const D2D1_COLOR_F& ink) {
-            if (!DrawOutputBuds(context, output, ink, centre, icon + 3)) glyphs::Draw(context, glyph, ink, centre, icon);
+            if (!DrawOutputBuds(context, output, ink, centre, icon + 3, std::strcmp(glyph, "mute") == 0))
+                glyphs::Draw(context, glyph, ink, centre, icon);
         };
         mark(glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
         if (fillWidth > 0) {
@@ -120,7 +122,8 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
     if (!glyph) return;
     D2D1_POINT_2F centre = D2D1::Point2F(rect.left + h / 2, rect.top + h / 2);
     auto mark = [&](const D2D1_COLOR_F& ink) {
-        if (!DrawOutputBuds(context, output, ink, centre, h * .44f + 3)) glyphs::Draw(context, glyph, ink, centre, h * .44f);
+        if (!DrawOutputBuds(context, output, ink, centre, h * .44f + 3, std::strcmp(glyph, "mute") == 0))
+            glyphs::Draw(context, glyph, ink, centre, h * .44f);
     };
     mark(ControlWhite());
     if (p > 0) {

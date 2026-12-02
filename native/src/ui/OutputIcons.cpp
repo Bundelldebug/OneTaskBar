@@ -1,6 +1,7 @@
 #include "ui/OutputIcons.h"
 #include "ui/Glyphs.h"
 #include <map>
+#include <algorithm>
 
 namespace otb::output_icons {
 namespace {
@@ -48,6 +49,21 @@ void Release() {
     device = nullptr;
 }
 size_t CachedPaths() { return paths.size(); }
+
+void Slash(ID2D1DeviceContext* context, D2D1_COLOR_F ink, D2D1_POINT_2F center, float size) {
+    if (size <= 2)
+        return;
+    if (device != Graphics::Instance().D2D()) {
+        Release();
+        device = Graphics::Instance().D2D();
+    }
+    if (!brush && FAILED(context->CreateSolidColorBrush(ink, brush.Put())))
+        return;
+    brush->SetColor(ink);
+    float radius = (size - 2) * .43f;
+    context->DrawLine(D2D1::Point2F(center.x - radius, center.y + radius), D2D1::Point2F(center.x + radius, center.y - radius),
+                       brush.Get(), std::max(1.35f, (size - 2) * .075f), round.Get());
+}
 
 bool Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F ink) {
     if (kind.rfind("output-", 0) != 0)
