@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "core/Log.h"
+#include "desktop/WidgetDisplay.h"
 #include "shell/Pins.h"
 #include "gfx/FrameClock.h"
 #include "settings/SettingsArt.h"
@@ -230,10 +231,19 @@ Json SettingsWindow::ProbeControls() {
     Block* charge = block(4, Kind::Charge, L"충전 효과 미리 보기");
     record(L"Charge preview starts from its actual button", charge && click({charge, 1}) && ChargePreviewRunning());
 
-    prefs.Edit([](Json& data) { data.Set("WidgetGlass", Json::Of(false)); });
+    const auto displays = ReadWidgetScreens();
+    const std::wstring display = displays.empty() ? L"" : displays.front().id;
+    prefs.Edit([display](Json& data) {
+        data.Set("WidgetSettingsMonitor", Json::Of(display));
+        widgets::SetDisplayStyle(data, display, "Glass", Json::Of(false));
+    });
+    auto savedOpacity = [display] {
+        const Json disk = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        return widgets::ReadDisplayStyle(disk, display).opacity;
+    };
     ProbePage(7, 100000);
     Block* slider = block(7, Kind::Slider, L"위젯 불투명도");
-    record(L"Slider release commits its value", slider && click({slider, 0}) && prefs.Int("WidgetOpacity", 100) == 55);
+    record(L"Slider release commits to the selected display", slider && click({slider, 0}) && slider->get() == 55 && savedOpacity() == 55);
 
     auto contact = [&](UINT message, float x, float y, ULONGLONG time) {
         POINT at{int(x * surface.Scale()), int(y * surface.Scale())};
@@ -249,9 +259,9 @@ Json SettingsWindow::ProbeControls() {
         contact(WM_POINTERUPDATE, box.left + (box.right - box.left) * .8f, y, 150);
         contact(WM_POINTERUP, box.left + (box.right - box.left) * .8f, y, 180);
     }
-    int opacity = prefs.Int("WidgetOpacity", 100);
-    record(L"Touch slider drags and commits through the actual control", touched && opacity > 60 && opacity < 100 &&
-           Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["WidgetOpacity"].Number() == opacity && !dragging);
+    int opacity = slider ? slider->get() : -1;
+    record(L"Touch slider commits the selected display through the actual control", touched && opacity > 60 && opacity < 100 &&
+           savedOpacity() == opacity && !dragging);
 
     bool scrolled = false;
     for (int section = 0; section < int(sections.size()); ++section) {

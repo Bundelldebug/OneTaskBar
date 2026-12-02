@@ -4,6 +4,7 @@
 #include "system/Weather.h"
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
+#include "desktop/WidgetDisplay.h"
 
 #include <objbase.h>
 #include <commdlg.h>
@@ -363,9 +364,20 @@ void DesktopWidgets::ShowGallery(std::optional<POINT> anchor) {
         gallery = std::make_unique<WidgetGallery>(std::move(choices));
         gallery->add = [this](const std::wstring& family, const std::wstring& span, int screen, std::optional<POINT> at) -> std::wstring {
             if (!data::Writable()) return L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
-            if (widgets.size() >= kLimit) return L"위젯은 " + std::to_wstring(kLimit) + L"개까지 둘 수 있습니다";
+
             if (screens.empty()) screens = ReadWidgetScreens();
             if (screen < 0 || size_t(screen) >= screens.size()) return L"";
+            Json slots;
+            data::Load(kFile, slots);
+            size_t count = 0;
+            for (const auto& slot : slots.Items()) {
+                if (FindWidgetScreen(screens, slot["Monitor"].String()) == screen) {
+                    ++count;
+                }
+            }
+            if (count >= kLimit) {
+                return L"위젯은 " + std::to_wstring(kLimit) + L"개까지 둘 수 있습니다";
+            }
             // The nearest free place to where the desktop menu was opened, else from the top left.
             float x = kStep, y = kStep;
             if (at) {
@@ -420,7 +432,12 @@ void DesktopWidgets::Add(const std::wstring& family, const std::wstring& span, i
     Area chosen = FindFree(Area{nearX, nearY, w, h}, blocked, screens[size_t(screen)].width, screens[size_t(screen)].height);
     std::wstring monitor = screens[size_t(screen)].id;
     Edit([&](std::vector<Json>& rows) {
-        if (rows.size() >= kLimit) return;
+        size_t count = std::count_if(rows.begin(), rows.end(), [&](const Json& row) {
+            return FindWidgetScreen(screens, row["Monitor"].String()) == screen;
+        });
+        if (count >= kLimit) {
+            return;
+        }
         Json row = Json::Object();
         row.Set("Id", Json::Of(NewId()));
         row.Set("Key", Json::Of(family + L":" + span));
@@ -509,18 +526,31 @@ std::string DesktopWidgets::EditTest() {
 
 namespace otb {
 
-bool DesktopWidgets::ArrangeNow() {
-    if (!data::Writable() || widgets.empty()) return false;
-    Arrange();
+bool DesktopWidgets::ArrangeNow(std::optional<std::wstring> monitor) {
+    if (!data::Writable() || widgets.empty()) {
+        return false;
+    }
+    if (monitor) {
+        int screen = FindWidgetScreen(screens, *monitor);
+        if (screen < 0) {
+            return false;
+        }
+        ArrangeScreen(screen);
+    } else {
+        Arrange();
+    }
     return true;
 }
 
 // The default arrangement: a block four cells wide against the right edge of the primary monitor, a big clock over
 // weather and calendar, what is playing, the PC at a glance, favourite apps and search; row by row while it fits.
-bool DesktopWidgets::WriteDefault() {
+bool DesktopWidgets::WriteDefault(int screen) {
     if (screens.empty()) screens = ReadWidgetScreens();
-    if (!data::Writable() || screens.empty() || screens[0].width < SpanSize(4) + kStep * 2) return false;
-    float areaWidth = screens[0].width, areaHeight = screens[0].height;
+    int target = screen < 0 ? 0 : screen;
+    if (!data::Writable() || size_t(target) >= screens.size() || screens[size_t(target)].width < SpanSize(4) + kStep * 2) {
+        return false;
+    }
+    float areaWidth = screens[size_t(target)].width, areaHeight = screens[size_t(target)].height;
     SYSTEM_POWER_STATUS power{};
     bool battery = GetSystemPowerStatus(&power) && !(power.BatteryFlag & 128) && power.BatteryFlag != 255;
     bool weather = Weather::Instance().Configured();
@@ -532,9 +562,13 @@ bool DesktopWidgets::WriteDefault() {
         {{L"apps", L"4x1"}},
         {{L"search", L"4x1"}}};
     float left = areaWidth - kStep - SpanSize(4), top = kStep;
-    std::wstring monitor = screens[0].id;
+    std::wstring monitor = screens[size_t(target)].id;
     return Edit([&](std::vector<Json>& rows) {
-        rows.clear();
+        if (screen < 0) {
+            rows.clear();
+        } else {
+            widgets::KeepOtherDisplays(rows, screens, target);
+        }
         float y = top;
         for (const auto& line : layout) {
             float height = SpanSize(line.front().second[2] - L'0');
@@ -558,8 +592,14 @@ bool DesktopWidgets::WriteDefault() {
     });
 }
 
-bool DesktopWidgets::ResetDefault() {
-    if (!WriteDefault()) return false;
+bool DesktopWidgets::ResetDefault(std::optional<std::wstring> monitor) {
+    if (screens.empty()) {
+        screens = ReadWidgetScreens();
+    }
+    int screen = monitor ? FindWidgetScreen(screens, *monitor) : -1;
+    if ((monitor && screen < 0) || !WriteDefault(screen)) {
+        return false;
+    }
     chosen.clear();
     RebuildSoon();
     return true;

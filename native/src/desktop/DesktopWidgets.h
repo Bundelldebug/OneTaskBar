@@ -37,10 +37,11 @@ public:
     // --panel-probe: the gallery open (nothing is added).
     void ProbeGallery(bool open);
     // The settings page: "위젯 정리" and "기본 배치로 바꾸기" (DesktopWidgetLayouts.Default). False when nothing was saved.
-    bool ArrangeNow();
-    bool ResetDefault();
+    bool ArrangeNow(std::optional<std::wstring> monitor = std::nullopt);
+    bool ResetDefault(std::optional<std::wstring> monitor = std::nullopt);
     // --panel-probe on a copy of the data: adds, resizes, drops, arranges and removes, a 1 or 0 per check.
     std::string EditTest();
+    bool CheckDisplays();
     // --widgets-test on a copy of the data (WidgetChecks.cpp); `shootScreen` saves a picture of the screen.
     std::string Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen);
     // The search tile opens this (the native search panel).
@@ -68,7 +69,7 @@ private:
     void DropGroup();
     static LRESULT CALLBACK Watcher(HWND window, UINT message, WPARAM w, LPARAM l);
     // WidgetEditing.cpp: the default arrangement written to desktop-widgets.json, and one field of some rows.
-    bool WriteDefault();
+    bool WriteDefault(int screen = -1);
     void SetRows(const std::vector<std::wstring>& ids, const char* field, const std::wstring& value);
     // WidgetEditing.cpp: moving, sizes, adding, tidying and removing (only while the C# app is not running).
     void RebuildSoon();

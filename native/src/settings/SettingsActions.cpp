@@ -17,6 +17,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "desktop/DesktopWidgets.h"
+#include "desktop/WidgetScreens.h"
 #include "dock/Dock.h"
 #include "launcher/NoticePanel.h"
 #include "settings/SettingsWindow.h"
@@ -130,12 +131,23 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     if (name == "remove-classic") return RemoveClassic(app.window);
     if (name == "sound-notification") return Preview("NotificationSoundFile");
     if (name == "sound-charge") return Preview("ChargeSoundFile");
+    const auto widgetMonitor = [&] {
+        Json prefs;
+        data::Load(L"settings.json", prefs);
+        return prefs["WidgetSettingsMonitor"].String();
+    };
     if (name == "widgets-add") {
         if (!widgets) return L"바탕화면 위젯이 꺼져 있습니다";
-        return widgets->OpenGallery() ? L"" : L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
+        const auto screens = ReadWidgetScreens();
+        int screen = FindWidgetScreen(screens, widgetMonitor());
+        if (screen < 0) {
+            return L"연결되지 않은 디스플레이";
+        }
+        const RECT work = screens[size_t(screen)].work;
+        return widgets->OpenGallery(POINT{(work.left + work.right) / 2, (work.top + work.bottom) / 2}) ? L"" : L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
     }
-    if (name == "widgets-arrange") return widgets && widgets->ArrangeNow() ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
-    if (name == "widgets-default") return widgets && widgets->ResetDefault() ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
+    if (name == "widgets-arrange") return widgets && widgets->ArrangeNow(widgetMonitor()) ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
+    if (name == "widgets-default") return widgets && widgets->ResetDefault(widgetMonitor()) ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
     if (name == "fullscreen-media") {
         if (app.fullscreenMedia) app.fullscreenMedia();
         return L"";

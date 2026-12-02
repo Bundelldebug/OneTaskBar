@@ -4,6 +4,14 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"모든 디스플레이의 위젯을 사용합니다. 아래에서 화면마다 따로 설정할 수 있습니다", L"Enable desktop widgets, then configure each display below", L"ウィジェットを有効にして、画面ごとに設定します", L"启用桌面小组件后，可在下方分别设置每个显示器"},
+    {L"디스플레이", L"Display", L"ディスプレイ", L"显示器"},
+    {L"주 모니터", L"Primary display", L"メインディスプレイ", L"主显示器"},
+    {L"설정할 디스플레이", L"Display to configure", L"設定するディスプレイ", L"要设置的显示器"},
+    {L"연결되지 않은 디스플레이", L"Disconnected display", L"未接続のディスプレイ", L"未连接的显示器"},
+    {L"이 디스플레이에 위젯 표시", L"Show widgets on this display", L"この画面にウィジェットを表示", L"在此显示器上显示小组件"},
+    {L"다른 화면의 위젯 배치와 표시 여부는 바꾸지 않습니다", L"Keep the layout and visibility of other displays", L"他の画面の配置や表示は変更しません", L"保留其他显示器的布局和显示状态"},
+    {L"추가, 정리, 기본 배치와 아래 재질은 선택한 디스플레이에만 적용됩니다", L"Adding, arranging, defaults and materials apply only to the selected display", L"追加・整列・初期配置・質感は選択した画面だけに適用されます", L"添加、整理、默认布局和材质仅应用于所选显示器"},
     {L"데일리 브리핑", L"Daily briefing", L"デイリーブリーフィング", L"每日简报"},
     {L"아침 브리핑입니다", L"Your morning briefing", L"朝のブリーフィングです", L"早间简报"},
     {L"오후 브리핑입니다", L"Your afternoon briefing", L"午後のブリーフィングです", L"午后简报"},

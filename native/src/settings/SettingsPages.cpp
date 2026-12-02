@@ -8,6 +8,8 @@
 
 #include "launcher/QuickToggles.h"
 #include "desktop/FullscreenTiles.h"
+#include "desktop/WidgetDisplay.h"
+#include "ui/Loc.h"
 #include "settings/SettingsModel.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/Maintenance.h"
@@ -676,22 +678,51 @@ Section Launcher(const Writer& w) {
 Section Widgets(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"위젯 배치"));
-    rows.push_back(Pref(w, L"바탕화면 위젯 표시", L"시계, 배터리, 미디어와 빠른 설정 기능을 바탕화면에 배치합니다", "DesktopWidgets", false));
-    rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
-    // The switch shows what is in the registry, not what was saved: it is written only when turned here.
-    rows.back().get = [w] { return w.context.host->state && w.context.host->state("desktop-menu") ? 1 : 0; };
-    rows.back().set = [w](int value) { w.Act("desktop-menu", value); };
+    rows.push_back(Pref(w, L"바탕화면 위젯 표시", L"모든 디스플레이의 위젯을 사용합니다. 아래에서 화면마다 따로 설정할 수 있습니다", "DesktopWidgets", false));
+    auto screens = std::make_shared<std::vector<WidgetScreen>>(ReadWidgetScreens());
+    std::vector<std::wstring> values{L""}, labels{loc::T(L"주 모니터")};
+    for (size_t i = 0; i < screens->size(); ++i) {
+        const auto& screen = (*screens)[i];
+        values.push_back(screen.id);
+        labels.push_back(loc::T(L"디스플레이") + L" " + std::to_wstring(i + 1) + L" · " + screen.device + L" · " +
+                         std::to_wstring(screen.bounds.right - screen.bounds.left) + L" × " + std::to_wstring(screen.bounds.bottom - screen.bounds.top));
+    }
+    std::wstring saved = w.prefs().Text("WidgetSettingsMonitor");
+    if (!saved.empty() && std::find(values.begin(), values.end(), saved) == values.end()) {
+        values.push_back(saved);
+        labels.push_back(loc::T(L"연결되지 않은 디스플레이"));
+    }
+    rows.push_back(TextCombo(w, L"설정할 디스플레이", "WidgetSettingsMonitor", L"", values, labels));
+    auto identity = [w, screens] {
+        std::wstring saved = w.prefs().Text("WidgetSettingsMonitor");
+        return saved.empty() && !screens->empty() ? screens->front().id : saved;
+    };
+    auto profile = [w, identity] { return widgets::ReadDisplayStyle(w.prefs().Snapshot(), identity()); };
+    auto set = [w, identity](const char* field, Json value) {
+        const auto monitor = identity();
+        w.Write([monitor, field, value](Json& data) { widgets::SetDisplayStyle(data, monitor, field, value); }, "NativeWidgetDisplays");
+    };
+    rows.push_back(Toggle(L"이 디스플레이에 위젯 표시", L"다른 화면의 위젯 배치와 표시 여부는 바꾸지 않습니다",
+                          [profile] { return profile().enabled ? 1 : 0; }, [set](int on) { set("Enabled", Json::Of(on != 0)); }));
     rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [w](int button) {
         w.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
     }, 12, 10, 12, 12));
+    rows.back().enabled = [screens, identity] { return FindWidgetScreen(*screens, identity()) >= 0; };
+    rows.push_back(Note(L"추가, 정리, 기본 배치와 아래 재질은 선택한 디스플레이에만 적용됩니다", 17, 0, 17, 10));
+    rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
+    rows.back().get = [w] { return w.context.host->state && w.context.host->state("desktop-menu") ? 1 : 0; };
+    rows.back().set = [w](int value) { w.Act("desktop-menu", value); };
     rows.push_back(Heading(L"위젯 재질"));
     auto version = [w] { return w.prefs().Int("UIVersion", 85); };
-    rows.push_back(Pref(w, L"글래스 재질", L"UI 9.5에서 위젯에 패널과 같은 글래스 재질을 씁니다. 끄면 아래 불투명도와 블러를 직접 정합니다", "WidgetGlass", true));
+    rows.push_back(Toggle(L"글래스 재질", L"UI 9.5에서 위젯에 패널과 같은 글래스 재질을 씁니다. 끄면 아래 불투명도와 블러를 직접 정합니다",
+                          [profile] { return profile().glass ? 1 : 0; }, [set](int on) { set("Glass", Json::Of(on != 0)); }));
     rows.back().visible = [version] { return version() >= 95; };
-    auto manual = [w, version] { return version() < 95 || !w.prefs().Flag("WidgetGlass", true); };
-    rows.push_back(PrefSlider(w, L"위젯 불투명도", "brightness", "WidgetOpacity", 100, 10, 100, 5, L"%"));
+    auto manual = [profile, version] { return version() < 95 || !profile().glass; };
+    rows.push_back(Slider(L"위젯 불투명도", "brightness", 10, 100, 5, L"%", [profile] { return profile().opacity; },
+                          [set](int value) { set("Opacity", Json::Of(double(value))); }));
     rows.back().visible = manual;
-    rows.push_back(PrefSlider(w, L"위젯 블러", "photo", "WidgetBlur", 0, 0, 40, 2, L""));
+    rows.push_back(Slider(L"위젯 블러", "photo", 0, 40, 2, L"", [profile] { return profile().blur; },
+                          [set](int value) { set("Blur", Json::Of(double(value))); }));
     rows.back().visible = manual;
     return {L"바탕화면 위젯", "apps", std::move(rows)};
 }

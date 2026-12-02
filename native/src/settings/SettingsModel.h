@@ -76,6 +76,7 @@ public:
     std::wstring Text(const char* key, const std::wstring& fallback = L"") const;
     std::vector<std::wstring> List(const char* key) const;
     bool Has(const char* key) const { return data.Has(key); }
+    const Json& Snapshot() const { return data; }
     // Writes through data::EditPreferences and reads the file again; false (with nothing changed) when refused.
     bool Edit(const std::function<void(Json&)>& change);
 

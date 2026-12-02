@@ -16,6 +16,9 @@ struct WidgetScreen {
     std::wstring device;  // the display name, which saves from before identities hold
     RECT bounds{}, work{};
     float scale = 1, width = 0, height = 0;  // the work area in DIPs
+    bool enabled = true, glass = true;
+    float opacity = 1;
+    int blurRadius = 26;
     Wallpaper wallpaper;
     TileScheme scheme{};
 };

@@ -71,6 +71,9 @@ TileScheme TileScheme::Coloured() {
 void DesktopWidgets::Paint(Widget& widget) {
     const WidgetScreen& screen = screens[size_t(widget.screen)];
     float scale = screen.scale;
+    const bool glass = screen.glass;
+    const float opacity = screen.opacity;
+    const int blurRadius = screen.blurRadius;
     const Wallpaper& wallpaper = screen.wallpaper;
     float w = widget.width, h = widget.height;
     ++widget.painted;

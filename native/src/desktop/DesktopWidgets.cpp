@@ -3,6 +3,7 @@
 #include "desktop/WidgetCatalog.h"
 #include "desktop/WidgetHost.h"
 #include "shell/DataStore.h"
+#include "desktop/WidgetDisplay.h"
 
 #include <windowsx.h>
 #include <shellscalingapi.h>
@@ -120,9 +121,17 @@ void DesktopWidgets::Start(bool probing) {
     int radius = std::clamp(int(settings["WidgetBlur"].Number(0)), 0, 40);
     opacity = percent / 100.f;
     blurRadius = glass ? std::max(26, radius) : radius;
-    bool tinted = glass || percent < 60;
     for (auto& screen : screens) {
+        const auto profile = widgets::ReadDisplayStyle(settings, screen.id, screen.device);
+        screen.enabled = profile.enabled;
+        screen.glass = style::Glass95() && profile.glass;
+        screen.opacity = profile.opacity / 100.f;
+        screen.blurRadius = screen.glass ? std::max(26, profile.blur) : profile.blur;
+        if (!screen.enabled) {
+            continue;
+        }
         screen.wallpaper = Wallpaper::Read(screen.bounds);
+        bool tinted = screen.glass || profile.opacity < 60;
         screen.scheme = tinted ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(style::Dark());
     }
     WNDCLASSEXW type{sizeof(type)};
@@ -149,15 +158,11 @@ void DesktopWidgets::Start(bool probing) {
         widget->color = slot["Color"].String();
         widget->open = slot["Open"].String();
         widget->selected = chosen.count(widget->id) != 0;
-        // A widget whose monitor is not connected is not shown (it keeps its saved place), as C#. With a single
-        // display it is shown there instead, so a changed display does not empty the desktop; its saved monitor stays
-        // until it is dragged.
+        // Disconnected displays retain their own layout without appearing on another monitor.
         widget->screen = FindWidgetScreen(screens, slot["Monitor"].String());
-        if (widget->screen < 0 && screens.size() == 1) {
-            widget->screen = 0;
-            widget->borrowed = true;
+        if (!widget->tile.Known() || widget->screen < 0 || !screens[size_t(widget->screen)].enabled) {
+            continue;
         }
-        if (!widget->tile.Known() || widget->screen < 0) continue;
         const WidgetScreen& screen = screens[size_t(widget->screen)];
         widget->x = float(slot["X"].Number());
         widget->y = float(slot["Y"].Number());

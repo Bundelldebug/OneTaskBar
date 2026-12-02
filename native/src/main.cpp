@@ -383,6 +383,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--widget-displays-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        bool passed = false;
+        {
+            DesktopWidgets checked;
+            passed = checked.CheckDisplays();
+        }
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--dex-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1482,7 +1492,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->ApplySettings();
                         return;
                     }
-                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation" || key == "WidgetGlass" || key == "WidgetOpacity" || key == "WidgetBlur") {
+                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation" || key == "WidgetGlass" || key == "WidgetOpacity" || key == "WidgetBlur" || key == "NativeWidgetDisplays") {
             widgets.reset();
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };

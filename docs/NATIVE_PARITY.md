@@ -179,3 +179,7 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 - [x] A1A5 final local validation:64-case matrix plus affected clock/input reruns, exact-byte normal Desktop/DeX/runtime/recovery8/8,16-file packages and Defender3/3 per channel. Publication record is in HANDOFF; unreached physical/integration cases above remain open.
 - [x] Published [9.5.15 A1A5 stable](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A5) as latest and [10.0.2 A1A5 Beta](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A5-beta) as prerelease, target2a8c1ca; all remote asset digests verified. Reference request complete; physical/integration limitations above remain open.
+
+## Native follow-up features (2026-12-02, A1A6 local)
+- [x] Display-specific widget visibility/materials and selected-display layout actions, preserving disconnected layouts. Legacy global defaults inherited; profile13 cases and21-kind regression both channels. Physical display transfer remains untested.
+- [ ] Battery optimization preserving motion/input; Quick footer; recent12 recommendations; fullscreen capsule colour; topbar output; Island order/app launch; tucked loader; Samsung link state; Now Bar/status monitor selection. Active details in HANDOFF.
