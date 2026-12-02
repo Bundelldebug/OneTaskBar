@@ -816,6 +816,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return 0;
     }
+    if (arguments.find(L"--island-order-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        const bool passed = Island::CheckOrder();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     // --island-test: the island with a sample track (no input).
     if (arguments.find(L"--island-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);

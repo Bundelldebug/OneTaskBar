@@ -1,5 +1,6 @@
 // The island's pictures, measured from the owner's MacBook island videos (points taken as DIPs).
 #include "island/Island.h"
+#include "ui/MediaCard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -184,6 +185,9 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
     Scroll(context, cardArtist, media.artist, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(x + 63, y + 38, x + 196, y + 54), White(.55f), false);
     DrawBars(context, D2D1::Point2F(x + 215, y + 34), 14, White(.85f));
     spots.push_back(Spot{D2D1::RectF(x, y, box.right, y + 60), kHead});
+    if (MediaCard::CanOpen(media)) {
+        spots.push_back(Spot{D2D1::RectF(x + 8, y + 12, x + 60, y + 58), kCover});
+    }
     // Elapsed, the thick bar, what is left.
     double at = media.Current(), length = media.duration;
     draw::Label(context, Clock(at), 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 13, y + 64, x + 42, y + 80), White(.5f), false);

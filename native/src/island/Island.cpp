@@ -16,6 +16,7 @@
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
 #include "ui/Style.h"
+#include "ui/MediaCard.h"
 
 namespace otb {
 
@@ -91,11 +92,11 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    WatchOrder(false);
     Band(false);
     FrameClock::Instance().Stop(this);
     activity::Unwatch(surface.Handle());
-    if (outside) UnhookWindowsHookEx(outside);
-    hooked = nullptr;
+    WatchOutside(false);
     if (power) UnregisterPowerSettingNotification(power);
     session.reset();
 }
@@ -285,6 +286,26 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     switch (message) {
+    case kOrderMessage:
+        orderPosted = false;
+        KeepAbove();
+        return true;
+    case WM_SHOWWINDOW:
+        WatchOrder(w && Expanded());
+        WatchOutside(w && Expanded());
+        if (w) {
+            QueueOrder(true);
+        }
+        return false;
+    case WM_WINDOWPOSCHANGING: {
+        auto* position = reinterpret_cast<WINDOWPOS*>(l);
+        if (position && Expanded() && IsWindowVisible(Handle()) && !(position->flags & SWP_HIDEWINDOW)) {
+            position->hwndInsertAfter = HWND_TOPMOST;
+            position->flags &= ~SWP_NOZORDER;
+            position->flags |= SWP_NOACTIVATE;
+        }
+        return false;
+    }
     case AudioWatcher::kVolumeMessage:
         ShowVolume(int(w), l != 0);
         return true;
@@ -432,14 +453,26 @@ void Island::SetExpanded(bool expanded) {
         if (list.empty()) return;
         Present(Content{Kind::Card, 0, false, list.front()}, 0);
         // A press anywhere outside the card closes it; the hook lives only while the card is open.
-        hooked = this;
-        outside = SetWindowsHookExW(WH_MOUSE_LL, &Island::OutsideHook, GetModuleHandleW(nullptr), 0);
+        WatchOutside(IsWindowVisible(Handle()));
     } else {
-        if (outside) UnhookWindowsHookEx(outside);
-        outside = nullptr;
-        hooked = nullptr;
+        WatchOutside(false);
         Present(Resting(), 0);
         Rearrange();
+    }
+}
+
+void Island::WatchOutside(bool watch) {
+    if (!watch) {
+        if (outside) {
+            UnhookWindowsHookEx(outside);
+        }
+        outside = nullptr;
+        if (hooked == this) {
+            hooked = nullptr;
+        }
+    } else if (!outside) {
+        hooked = this;
+        outside = SetWindowsHookExW(WH_MOUSE_LL, &Island::OutsideHook, GetModuleHandleW(nullptr), 0);
     }
 }
 
@@ -474,7 +507,7 @@ bool Island::SkipsTrack() const {
 }
 
 void Island::Press(float x, float y) {
-    if (fixedProbe)
+    if (fixedProbe && !probeOpenMedia)
         return;  // a synthetic flight target must never control the owner's real player
     if (content.kind == Kind::Notice) {
         // The chevron at the top right folds it; anywhere else opens the sender.
@@ -511,6 +544,19 @@ void Island::Press(float x, float y) {
             id = it->id;
             rect = it->rect;
         }
+    if (fixedProbe && id != kCover) {
+        return;
+    }
+    if (id == kCover && content.source == Source::Media && MediaCard::CanOpen(media)) {
+        const auto appId = media.appId;
+        SetExpanded(false);
+        if (probeOpenMedia) {
+            probeOpenMedia(appId);
+        } else {
+            MediaCard::OpenApp(appId);
+        }
+        return;
+    }
     bool activityCard = content.source != Source::Media;
     activity::Kind kind = content.source == Source::Recording ? activity::Kind::Recording
                           : content.source == Source::Timer   ? activity::Kind::Timer
@@ -559,6 +605,10 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
         if (squircled && before.kind == Kind::Compact && next.kind == Kind::Compact) swapDirection = next.source > before.source ? 1 : -1;
     }
     content = next;
+    WatchOrder(Expanded() && IsWindowVisible(Handle()));
+    if (Expanded()) {
+        KeepAbove();
+    }
     if (holdMilliseconds) SetTimer(surface.Handle(), kExpiry, holdMilliseconds, nullptr);
     if (!same) {
         // The words leave at once; the shape moves from wherever it is now.

@@ -2,6 +2,7 @@
 // or the activity's tile and its words at the right, slivers beside it for the activities before and after, a split
 // into two blobs when it changes, and a card that drops below, turns to the cover's dark glass and fills in.
 #include "island/Island.h"
+#include "ui/MediaCard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -337,6 +338,9 @@ void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     std::wstring line = L"♪  " + media.title + (media.artist.empty() ? L"" : L"  •  " + media.artist);
     Scroll(context, lineTitle, line, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(x + 24, y + 36, box.right - 24, y + 54), White(), true);
     spots.push_back(Spot{D2D1::RectF(x, y, box.right - 60, y + 54), kHead});
+    if (MediaCard::CanOpen(media)) {
+        spots.push_back(Spot{D2D1::RectF(x + w * .16f, y, box.right - w * .16f, box.bottom), kCover});
+    }
 
     // The progress with its waves and the ringed knob.
     double at = media.Current(), length = media.duration;

@@ -25,6 +25,7 @@ class AudioWatcher;
 class Island {
 public:
     Island();
+    static bool CheckOrder();
     ~Island();
 
     void ShowVolume(int volume, bool muted);
@@ -67,7 +68,7 @@ private:
         bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
@@ -75,6 +76,15 @@ private:
 
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void PlaceHost();
+    void WatchOrder(bool watch);
+    void WatchOutside(bool watch);
+    void KeepAbove();
+    void QueueOrder(bool showing = false);
+    static void CALLBACK ForegroundEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
+    static constexpr UINT kOrderMessage = WM_APP + 265;
+    HWINEVENTHOOK orderHook = nullptr;
+    bool orderPosted = false;
+    std::function<void(const std::wstring&)> probeOpenMedia;
     void Band(bool on);
     bool banded = false;
     // The live sources now, the pill's first.
