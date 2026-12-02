@@ -75,7 +75,8 @@ private:
     Com<ID2D1Bitmap> backdrop, frostedBackdrop, cover;
     bool blurWallpaper = true;
     IWICBitmapSource* coverOf = nullptr;
-    D2D1_COLOR_F tone{};
+    D2D1_COLOR_F tone{}, capsuleTone{};
+    bool capsuleDarkInk = false;
     std::vector<Spot> spots;
     FullscreenTiles tiles;
     FullscreenCorners corners;

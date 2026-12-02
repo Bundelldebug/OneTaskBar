@@ -236,3 +236,5 @@ Native per-display widgets: desktop/WidgetDisplay.* stores NativeWidgetDisplays 
 Quick footer: UI95+ editing remains in the header; pre95 keeps its only footer editor. Notification footer target is80DIP in95+, centred text. Preserve kHome and the notification-style clock independently.
 
 Native search MRU: search/RecentApps.* records after successful LaunchApp, merges current process starts on SearchPanel::Load, canonicalizes registered/executable IDs from resolved pin data and ranks at most12 (history64). Unknown standalone apps keep launchTarget instead of shell:AppsFolder. No idle scanner. -Mode recent-apps validates persistence/order/aliases and the real search scene without executing fixture apps. Preserve malformed history files and C# tick format.
+
+Fullscreen folded colour: FullscreenMedia caches capsuleTone from ArtworkPalette.dominant separately from the expanded background wash. Cache contrasting ink on cover change; Fluid transport faces must contrast with that ink. Fullscreen fixture folded landscape/portrait images expose white-on-white control regressions.

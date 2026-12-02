@@ -288,7 +288,11 @@ void FullscreenMedia::Paint() {
             tone = D2D1::ColorF(24 / 255.f, 26 / 255.f, 32 / 255.f);
             if (media.cover) {
                 context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(cover.Put()));
-                tone = ArtworkPalette::Read(media.cover.Get()).background;
+                const auto palette = ArtworkPalette::Read(media.cover.Get());
+                tone = palette.background;
+                capsuleTone = palette.dominant;
+                auto linear = [](float value) { return value <= .04045f ? value / 12.92f : std::pow((value + .055f) / 1.055f, 2.4f); };
+                capsuleDarkInk = .2126f * linear(capsuleTone.r) + .7152f * linear(capsuleTone.g) + .0722f * linear(capsuleTone.b) > .179f;
             }
         }
         // Open, the cover's tone washes over the wallpaper and a shade darkens it; folded it shows as it is.
@@ -301,7 +305,16 @@ void FullscreenMedia::Paint() {
         bool lightWall = GetRValue(wallpaper.average) * .299 + GetGValue(wallpaper.average) * .587 + GetBValue(wallpaper.average) * .114 > 150;
         D2D1_COLOR_F ink = p < .5f && lightWall ? D2D1::ColorF(0x10151C) : fluid && p >= .5f ? fluid_look::Ink() : White();
         // The words on the open screen and the pill.
-        auto words = [&](float alpha) { return fluid ? fluid_look::Ink(alpha) : White(alpha); };
+        auto words = [&](float alpha) -> D2D1_COLOR_F {
+            auto expanded = fluid ? fluid_look::Ink(alpha) : White(alpha);
+            if (!media.cover) {
+                return expanded;
+            }
+            const auto folded = capsuleDarkInk ? D2D1::ColorF(.035f, .035f, .035f, alpha) : White(alpha);
+            const float mix = Smooth(0, .72, p);
+            return D2D1::ColorF(folded.r + (expanded.r - folded.r) * mix, folded.g + (expanded.g - folded.g) * mix,
+                               folded.b + (expanded.b - folded.b) * mix, alpha);
+        };
         // A piece riding up behind the sheet.
         auto ride = [&](double from, const std::function<void()>& body) {
             float head = arriving ? Stage(from, .36) : 1;
@@ -364,8 +377,11 @@ void FullscreenMedia::Paint() {
         // The rims' colours turn while something moves and rest where they are otherwise.
         float turn = float(open * .9 + since * .8);
         ride(.2, [&] {
-            if (p < 1)
-                Fill(context, card, cardRound, fluid ? fluid_look::Pill((style::Day() ? .94f : .8f) * (1 - p)) : D2D1::ColorF(.08f, .09f, .11f, .62f * (1 - p)));
+            if (p < 1) {
+                auto fill = media.cover ? capsuleTone : fluid ? fluid_look::Pill(style::Day() ? .94f : .8f) : D2D1::ColorF(.08f, .09f, .11f, .62f);
+                fill.a *= 1 - p;
+                Fill(context, card, cardRound, fill);
+            }
             if (p > 0 && p < 1 && media.active) {
                 // The live activity's glass: the cover's palette, darker downwards.
                 D2D1_COLOR_F glassTone = media.cover ? tone : ArtworkPalette::Neutral().background;
@@ -419,7 +435,15 @@ void FullscreenMedia::Paint() {
                 if (head < 1 && std::fabs(end.x - from.x) > 1)
                     fluid_look::Thread(context, D2D1::RectF(from.x - radius, from.y - radius, from.x + radius, from.y + radius), box, true,
                                        r * 1.1f * (1 - Smooth(.35, .85, head)), shown);
-                Fill(context, box, r, fluid_look::Pill(shown));
+                D2D1_COLOR_F face = fluid_look::Pill();
+                if (media.cover) {
+                    const float channel = capsuleDarkInk ? 1.f : 0.f;
+                    const float mix = Smooth(.2, .72, p);
+                    face = D2D1::ColorF(channel + (face.r - channel) * mix, channel + (face.g - channel) * mix,
+                                        channel + (face.b - channel) * mix, .16f + (face.a - .16f) * mix);
+                }
+                face.a *= shown;
+                Fill(context, box, r, face);
                 fluid_look::Rim(context, box, r, 1.2f, turn + end.x * .003f, shown);
                 return at;
             };
