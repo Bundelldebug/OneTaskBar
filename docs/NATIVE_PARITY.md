@@ -171,8 +171,10 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 ## Owner reference UI update (2026-12-02)
 - [x] Reference DeX dock/topbar metrics, three navigation targets and top popup/media anchors; owned geometry, artwork/power and normal-loop DeX workload checked.
-- [x] UI95+ inline Quick header/glass grouping; shared restrained glass contours, white analog dials and optional Daily briefing (21 widget kinds). Owner layouts and explicit colours retained.
+- [x] Quick clock/date matches the stacked notification header, and the One TaskBar action keeps its house glyph; UI95+ glass grouping; shared restrained glass contours, white analog dials and optional Daily briefing (21 widget kinds). Owner layouts and explicit colours retained.
 - [x] Fullscreen poster/date/clock/output/round transport with capability-gated repeat, portrait layout and diffuse wallpaper cache.
 - [x] Media app logos use transformed physical size; common composition clips antialias across100/125/150/200%.
 - [x] Large artwork reuse/retirement checks; before/after idle CPU/RAM recorded without claiming a consistent whole-app reduction. Final QA/package/publication evidence follows in HANDOFF and VALIDATION.
 - [ ] Physical mixed-DPI monitor transfer, real Repeat integration with each player, new widget physical input and installer/update/uninstaller end-to-end remain unreached.
+
+- [x] A1A5 final local validation:64-case matrix plus affected clock/input reruns, exact-byte normal Desktop/DeX/runtime/recovery8/8,16-file packages and Defender3/3 per channel. Publication record is in HANDOFF; unreached physical/integration cases above remain open.

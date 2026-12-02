@@ -72,6 +72,25 @@ $result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git 
 # The panel workload takes 45 pictures (the top status bar adds five) and one of every widget kind placed.
 $panelCount = if ($settings.TopStatusBar) { 50 } else { 45 }
 function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }
+function Test-StressShots($names) {
+    $expected = @(foreach ($panel in @('start','apps','search')) {
+        foreach ($phase in @('hover','quick-turn','late-turn')) {
+            "native-stress-$panel-$phase.png"
+        }
+    })
+    if ($settings.TopStatusBar) {
+        $expected += @('native-panel-top.png','native-panel-top-media.png','native-panel-top-quick.png','native-panel-top-calendar.png','native-panel-top-notices.png')
+    }
+    if ($names.Count -ne $expected.Count) {
+        return $false
+    }
+    foreach ($name in $expected) {
+        if ($names -cnotcontains $name) {
+            return $false
+        }
+    }
+    return $true
+}
 $probe = $null
 try {
     & $installed --stop
@@ -117,7 +136,14 @@ try {
         $result.exitCode = $probe.ExitCode
         $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
         $log = Get-Content (Join-Path $target 'native.log') -Raw
-        $complete = if ($Scenario -eq 'Stress') { $result.screenshots.Count -eq 9 -and $log.Contains('stress done') } elseif ($Scenario -eq 'Folders') { $log -match 'widget edits 1{7}\b' } else { (Test-Shots $result.screenshots) -and $log.Contains('shots start drawer search query quick media wifi sound bluetooth power') }
+        $complete = if ($Scenario -eq 'Stress') {
+            (Test-StressShots $result.screenshots) -and $log.Contains('stress done') -and
+                (-not $settings.TopStatusBar -or $log.Contains('top bar done'))
+        } elseif ($Scenario -eq 'Folders') {
+            $log -match 'widget edits 1{7}\b'
+        } else {
+            (Test-Shots $result.screenshots) -and $log.Contains('shots start drawer search query quick media wifi sound bluetooth power')
+        }
         $result.passed = $probe.ExitCode -eq 0 -and $complete -and $log -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
     } else {
         $fixtureWindow = [IntPtr]::Zero

@@ -683,3 +683,29 @@ Full .qa-data/ui95-reference/06-final completed62/64 on BE0/0F30: nowbar-order f
 ## 2026-12-02 — final matrix and notification-style Quick clock
 [Full matrix (private)](.qa-data/ui95-reference/08-final-r2/summary.json):64/64 pass on8F8B9517... beta / AF1ADDEA... stable, source478ddb5. Both widgets21 kinds and nowbar-order14/14 normal context pass; prior62/64 failures remain in06-final.
 Owner then requested Quick time/date equal notification header. New beta09CF280441630289770316F33C6EB9D0AD0B17B46B3B31F24B559E44E51340BA / stableDD481B38CF39EFDC9CAD3B4B5121863369BDC5C588115F8C682453F4D503124E: reference-ui, touch, options all pass on both in09-*; actual stacked H:mm:ss/date and house inspected. Source478ddb5 plus Quick clock change. Compile-only missing draw:: qualifier corrected. The64-case matrix is prior build evidence; affected header/input tests are rerun on the new binaries. Final real-loop/runtime/package checks pending.
+
+## 2026-12-02 — final DeX stress runner diagnosis
+10-final-stress-beta (7874b39 /09CF2804...) exited0, logged top bar done and stress done, captured the nine expected launcher phases plus all five topbar frames, and restored the owner. The old runner expected exactly9 total screenshots and marked it failed. The retained failure is a manifest/count bug; the runner now checks exact named phases and optional topbar frames, count and completion markers. No product rebuild; fresh reruns pending.
+
+## 2026-12-02 — final A1A5 shipping bytes, sessions and packaging
+Source7874b39. Beta09CF280441630289770316F33C6EB9D0AD0B17B46B3B31F24B559E44E51340BA; stableDD481B38CF39EFDC9CAD3B4B5121863369BDC5C588115F8C682453F4D503124E. [Final normal-loop aggregate](.qa-data/ui95-reference/10-final-summary.json)8/8 pass: Fresh and Used Desktop runtime, DeX Stress and emergency recovery each. Full panel workload53 captures per channel; stress14 named frames each. DeX recovery restores exact work area/style/alpha in4ms beta/2ms stable, then restores installed owner. These are owned guard messages, not a physical shortcut. Actual normal-loop Quick/notice/DeX captures inspected. The runner's first stress count failure is retained as described above; same product bytes pass the corrected named manifest. Full matrix08(64/64) is the preceding house build; current header/input reference-ui/touch/options09 passes both. No misleading reassignment of old hashes.
+
+Final30s measured through tools/Measure-Runtime.ps1, main+guard,16 logical CPUs, normal production loop, panels closed and10s settled; no forced GC or working-set trimming:
+
+| Channel / Desktop scenario | Media | CPU(all cores) | Total WS MiB | Private WS MiB |
+| --- | --- | ---: | ---: | ---: |
+| Beta Fresh | Real session playing |0.0608%|265.57|176.42|
+| Beta Used | Sample playing after full panels |0.0611%|371.57|252.34|
+| Stable Fresh | Real session playing |0.0647%|268.25|179.47|
+| Stable Used | Sample playing after full panels |0.0290%|344.80|227.18|
+
+Reports10-final-{fresh,used}-{beta,stable}/runtime.json (private). Fresh media differs from05(no media), Used Desktop differs from05 DeX. No consistent whole-app idle CPU/RAM improvement established; retain all prior samples. Canonical-device artwork reuse, actual hidden-panel retirement and once-per-open fullscreen backdrop caching are independently checked. Active fullscreen playback, administrator helper, mouse-movement overhead, second physical monitor/mixed-DPI movement, real repeat with each provider, new-widget physical input and full real installer/update/uninstaller flow remain unreached.
+
+Exact-byte packages (16 payload files, setup self-extraction agrees with ZIP, NotSigned; no live installation/registration):
+
+| Channel / private directory | Setup SHA256 | Portable SHA256 |
+| --- | --- | --- |
+| Stable packages-stable-A1A5-r2 | A3D421628601BA3D7189DE8A5202042848E3C2D0A2CB951BAED55FED4110553D | 82031F4532035CD973F88E40DCD8AC2E8D98E7A4F0B02ECB6BC0D242656A6C66 |
+| Beta packages-beta-A1A5-r2 | AFE81CDD1429F54D6B4792252317929D16DF1AB21384C691C807B908C1666E72 | 8A99B4192052C929980F9C3BDB85D33A9997C1050B7E126DC3DA52534311FF0C |
+
+[Stable verification](.qa-data/ui95-reference/packages-stable-A1A5-r2/verification.json), [beta verification](.qa-data/ui95-reference/packages-beta-A1A5-r2/verification.json). Actual Defender3/3 targets each: native exe/Setup/ZIP, scan exit0, hashes unchanged,0 new relevant detections, protection enabled/exclusions unchanged; defender.json in each package directory. Initial restricted-context tool discovery found nothing; normal context exposed the official scanner and these are actual new scans, not old report reads. Prior package directories are superseded. [Installed check](.qa-data/ui95-reference/10-final-installed.json): exact beta hash, app+guard30236/40620. Publication pending this record's commit.
