@@ -188,3 +188,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - [x] Fullscreen collapsed capsule takes the cover dominant colour, with cached contrasting text/controls. Both-channel full/portrait fixture passes.
 - [x] DeX/topbar expanded player displays the actual endpoint name and shared model icon; existing audio event updates it without an extra watcher.12 checks per channel and captures pass.
 - [x] Expanded Island retains nonactivating order; visible-card subscriptions retire on hide/fold. Thumbnail opens its media app in Mac and squircle styles;31-case owned lifecycle/input checks per channel and flight regression pass.
+
+
+2026-12-02 A1A6 item8: common Fluid loading indicator is tucked into the top edge instead of crossing row text; completion/refresh/hide verified in isolated loading fixtures. Stable95 preserves its feature gate. See VALIDATION.md for exact executable hashes and scope.

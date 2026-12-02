@@ -242,3 +242,6 @@ Fullscreen folded colour: FullscreenMedia caches capsuleTone from ArtworkPalette
 Native topbar output label/icon: dock/MediaDrop.* renders the player; TopBar passes its existing AudioWatcher.DeviceName before Play and after kDeviceMessage/Rebind. SetOutput skips unchanged metadata. -Mode topbar-output tests actual read-only metadata and synthetic device scenes/owned output-button routing, without changing physical audio or media playback.
 
 Native expanded Island overlap/thumbnail: island/IslandOrder.cpp owns visible-card foreground/order policy; WindowPos guard keeps topmost without activation, WM_SHOWWINDOW queues with showing=true because WS_VISIBLE may not yet be committed. Fold/hide release foreground/outside hooks; stale posted messages recheck state. IslandMac/Squircle register kCover after header and before transport/seek; Press folds then MediaCard.OpenApp. -Mode island-order uses an owned cover and inert opener, no real media commands.
+
+
+Native loading orb: LauncherPanel tracks orbTucked while FluidLoading is true, clips an11-DIP ring at(width/2,-4), then fades/withdraws upward. Long waiting must not enter the legacy nonloading arrival8s expiry. HideNow clears ring state; RestartOrb resumes at the top. -Mode loading covers actual renderer and controlled lifecycle without scanning radios.

@@ -28,6 +28,7 @@ public:
     enum class Style { Launcher, Appear, Rise };
     LauncherPanel(const wchar_t* title, float radius, Style style = Style::Launcher);
     virtual ~LauncherPanel();
+    static bool CheckLoading();
 
     void Toggle();
     void Open();
@@ -210,7 +211,7 @@ private:
     int pressOrder = 0;      // buttons seen in this draw, to keep their turns apart
     bool inElement = false;  // inside an element: its buttons are not elements of their own
     D2D1_POINT_2F ringStart{}, ringAt{};  // where the ring began and where it is (window DIPs)
-    bool ringActive = false;
+    bool ringActive = false, orbTucked = false;
     D2D1_RECT_F focusBox{}, focusFrom{};
     float focusCorner = 0, focusFromCorner = 0;
     int focusKey = 0;

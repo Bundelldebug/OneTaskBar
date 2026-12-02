@@ -205,6 +205,7 @@ void LauncherPanel::BeginUnfold() {
     arriving = -1;
     orbSpun = 0;
     orbMorph = -1;
+    orbTucked = FluidLoading();
     rising = false;
     rise = -1;
     appear = 1;
@@ -496,6 +497,7 @@ void LauncherPanel::Close() {
 }
 
 void LauncherPanel::HideNow() {
+    ringActive = orbTucked = false;
     if (!surface.Visible()) return;
     if (!closing) Leaving();
     KillTimer(surface.Handle(), kReadTimer);
@@ -678,33 +680,44 @@ bool LauncherPanel::StepArrival(double seconds) {
     }
     if (ring) {
         orbSpun += seconds;
-        // Where the element being made now is; after the last one, where the current one is.
-        double turn = arriving < 0 ? 1e6 : (arriving - kSplitStart - .08) / kSplitStep;
-        auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
-        D2D1_POINT_2F aim = ringStart;
-        double before = -5;
-        bool past = true;
-        for (const auto& [order, rect] : elements) {
-            D2D1_POINT_2F next = centre(rect);
-            if (order >= turn) {
-                float k = float(std::clamp((turn - before) / std::max(.01, order - before), 0.0, 1.0));
-                aim = D2D1::Point2F(aim.x + (next.x - aim.x) * k, aim.y + (next.y - aim.y) * k);
-                past = false;
-                break;
+        if (FluidLoading()) {
+            orbTucked = true;
+            orbMorph = -1;
+            ringAt = D2D1::Point2F(width / 2, -4);
+        } else if (orbTucked) {
+            orbMorph = orbMorph < 0 ? 0 : orbMorph + seconds;
+            if (orbMorph >= kMorphSeconds) {
+                ringActive = orbTucked = false;
             }
-            aim = next;
-            before = order;
+        } else {
+            // Where the element being made now is; after the last one, where the current one is.
+            double turn = arriving < 0 ? 1e6 : (arriving - kSplitStart - .08) / kSplitStep;
+            auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+            D2D1_POINT_2F aim = ringStart;
+            double before = -5;
+            bool past = true;
+            for (const auto& [order, rect] : elements) {
+                D2D1_POINT_2F next = centre(rect);
+                if (order >= turn) {
+                    float k = float(std::clamp((turn - before) / std::max(.01, order - before), 0.0, 1.0));
+                    aim = D2D1::Point2F(aim.x + (next.x - aim.x) * k, aim.y + (next.y - aim.y) * k);
+                    past = false;
+                    break;
+                }
+                aim = next;
+                before = order;
+            }
+            D2D1_RECT_F box{};
+            float corner = 0;
+            if (past && OrbTarget(box, corner) && box.right > box.left) aim = centre(box);
+            float pull = 1 - std::exp(-float(seconds) * 18);
+            ringAt = D2D1::Point2F(ringAt.x + (aim.x - ringAt.x) * pull, ringAt.y + (aim.y - ringAt.y) * pull);
+            if (orbMorph >= 0) orbMorph += seconds;
+            // It leaves for the frame when everything is made, and waits while something is still being looked for (8 s).
+            else if (past && (std::hypot(aim.x - ringAt.x, aim.y - ringAt.y) < 8 || arriving == -2) && (!FluidLoading() || orbSpun > 8))
+                orbMorph = 0;
+            if (orbMorph >= kMorphSeconds) ringActive = false;
         }
-        D2D1_RECT_F box{};
-        float corner = 0;
-        if (past && OrbTarget(box, corner) && box.right > box.left) aim = centre(box);
-        float pull = 1 - std::exp(-float(seconds) * 18);
-        ringAt = D2D1::Point2F(ringAt.x + (aim.x - ringAt.x) * pull, ringAt.y + (aim.y - ringAt.y) * pull);
-        if (orbMorph >= 0) orbMorph += seconds;
-        // It leaves for the frame when everything is made, and waits while something is still being looked for (8 s).
-        else if (past && (std::hypot(aim.x - ringAt.x, aim.y - ringAt.y) < 8 || arriving == -2) && (!FluidLoading() || orbSpun > 8))
-            orbMorph = 0;
-        if (orbMorph >= kMorphSeconds) ringActive = false;
     }
     if (rows || ring || moved) Render();
     return arriving >= 0 || ringActive || focusMove >= 0;
@@ -714,6 +727,7 @@ void LauncherPanel::RestartOrb() {
     if (!budded || closing || !surface.Visible() || ringActive) return;
     orbSpun = 0;
     orbMorph = -1;
+    orbTucked = FluidLoading();
     ringStart = ringAt = D2D1::Point2F(width / 2, 34);
     ringActive = true;
     focusBox = D2D1_RECT_F{};
@@ -731,6 +745,7 @@ void LauncherPanel::Recreate(D2D1_POINT_2F from) {
     arriving = 0;
     orbSpun = 0;
     orbMorph = -1;
+    orbTucked = FluidLoading();
     ringStart = ringAt = from;
     ringActive = true;
     focusBox = D2D1_RECT_F{};
@@ -753,6 +768,14 @@ void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
     };
     if (budded && ringActive) {
         if (arriving == -1) return;  // the unfold draws it
+        if (orbTucked || FluidLoading()) {
+            const float fade = FluidLoading() ? 1.f : 1 - float(std::clamp(orbMorph / kMorphSeconds, 0.0, 1.0));
+            const auto tucked = D2D1::Point2F(width / 2, -4 - 10 * (1 - fade));
+            context->PushAxisAlignedClip(D2D1::RectF(0, 0, width, height), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            fluid_look::Orb(context, tucked, ring, turn, fade);
+            context->PopAxisAlignedClip();
+            return;
+        }
         if (orbMorph < 0) {
             fluid_look::Orb(context, ringAt, ring, turn);
             return;
