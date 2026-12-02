@@ -35,7 +35,7 @@ bool NowBar::CheckOrder() {
     using namespace nowbar_order_checks;
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
-    Json checks = Json::Array();
+    Json checks = Json::Array(), diagnostics = Json::Array();
     bool passed = true;
     auto record = [&](const wchar_t* name, bool ok) {
         Json item = Json::Object();
@@ -52,6 +52,18 @@ bool NowBar::CheckOrder() {
     RegisterClassW(&type);
     HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName, L"Owned opaque cover", WS_POPUP,
                                  0, 0, 400, 400, nullptr, nullptr, type.hInstance, nullptr);
+    auto inspect = [&](const wchar_t* phase, HWND bar, bool positioned, DWORD error) {
+        Json row = Json::Object();
+        row.Set("phase", Json::Of(std::wstring(phase)));
+        row.Set("coverCreated", Json::Of(IsWindow(cover) != FALSE));
+        row.Set("positioned", Json::Of(positioned));
+        row.Set("error", Json::Of(double(error)));
+        row.Set("coverVisible", Json::Of(IsWindowVisible(cover) != FALSE));
+        row.Set("coverTopmost", Json::Of((GetWindowLongPtrW(cover, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0));
+        row.Set("barTopmost", Json::Of((GetWindowLongPtrW(bar, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0));
+        row.Set("coverAbove", Json::Of(Above(cover, bar)));
+        diagnostics.Push(std::move(row));
+    };
     HWND foreground = GetForegroundWindow();
     {
         NowBar bar([] { return 700.f; }, [] { return 650.f; });
@@ -59,8 +71,17 @@ bool NowBar::CheckOrder() {
         Pump(1000);
         RECT before{};
         GetWindowRect(bar.Handle(), &before);
-        SetWindowPos(cover, HWND_TOPMOST, before.left, before.top, before.right - before.left, before.bottom - before.top,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetLastError(0);
+        bool coverPlaced = SetWindowPos(cover, HWND_TOPMOST, before.left, before.top, before.right - before.left, before.bottom - before.top,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW) != FALSE;
+        DWORD showError = GetLastError();
+        inspect(L"initial cover show", bar.Handle(), coverPlaced, showError);
+        // A newly shown nonactivating popup need not take the requested order until its show is committed.
+        // Establish the visible topmost cover before testing expansion; do not count a failed setup as an order bug.
+        Pump(100);
+        SetLastError(0);
+        coverPlaced = SetWindowPos(cover, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != FALSE;
+        inspect(L"visible cover placed", bar.Handle(), coverPlaced, GetLastError());
         record(L"Owned opaque topmost cover initially occludes the compact host", cover && Above(cover, bar.Handle()));
         bar.SetExpanded(true);
         Pump(1100);
@@ -84,8 +105,14 @@ bool NowBar::CheckOrder() {
         Pump(1000);
         record(L"Fold removes its subscription and settles its animation", !bar.orderHook && !bar.orderPosted && !FrameClock::Instance().Running(&bar));
         SetWindowPos(cover, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        PostMessageW(bar.Handle(), kOrderMessage, 0, 0);
-        Pump(100);
+        inspect(L"folded cover before retired message", bar.Handle(), true, GetLastError());
+        bool posted = PostMessageW(bar.Handle(), kOrderMessage, 0, 0) != FALSE;
+        MSG retired{};
+        bool queued = PeekMessageW(&retired, bar.Handle(), kOrderMessage, kOrderMessage, PM_REMOVE) != FALSE;
+        if (queued)
+            DispatchMessageW(&retired);
+        record(L"Retired order message was actually queued and dispatched", posted && queued);
+        inspect(L"folded cover after retired message", bar.Handle(), true, GetLastError());
         record(L"A retired order message does not raise the folded capsule", Above(cover, bar.Handle()));
         bar.SetExpanded(true);
         Pump(1000);
@@ -104,6 +131,7 @@ bool NowBar::CheckOrder() {
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
+    report.Set("diagnostics", std::move(diagnostics));
     report.Set("scope", Json::Of(std::wstring(L"Owned opaque overlap, actual SetWindowPos demotion, queued order messages, no global input or real app foreground change")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"nowbar-order-checks.json", std::ios::binary) << report.Serialize();
     return passed;

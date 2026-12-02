@@ -253,7 +253,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     if (reference) tools.emplace_back(kEdit, "edit");
     if (!samsungSettings.empty()) tools.emplace_back(kSamsung, "settings");
     tools.emplace_back(kPower, "power");
-    tools.emplace_back(kHome, reference ? "settings" : "home");
+    tools.emplace_back(kHome, "home");
     // QuickWindow (8.5): 34 keys with a 20 glyph; QuickGridSurface: 32 with 21.
     bool classic = style::Version() < 90;
     float tool = classic ? 34.f : 32.f;
