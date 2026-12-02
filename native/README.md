@@ -11,7 +11,7 @@ MinGW-w64 (WinLibs, UCRT, g++ 16) with CMake and Ninja on PATH; no Visual Studio
 ```powershell
 ./native/Build-Native.ps1          # -> native/out/OneTaskBarNative.exe (static C++ runtime, system DLLs only)
 ./native/Build-Native.ps1 -Clean
-./native/Build-Native.ps1 -Version 9.5.15 -BuildCode A1A1 -OutputDirectory native/out/stable
+./native/Build-Native.ps1 -Version 9.5.15 -BuildCode A1A5 -OutputDirectory native/out/stable
 ```
 
 The native version is independent of the C# app. CMake generates both the PE resource and update metadata from the

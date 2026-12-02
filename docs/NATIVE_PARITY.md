@@ -52,6 +52,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
   - A1A5 audio output icons: shared `OutputDevices` catalog covers generic earphones/headphones/speakers/DAC/display plus Pebble, Edifier R/MR/M/G, AirPods/Pro/Max generations and FiiO/iFi/Topping DACs. HUD, media, selector and widgets use it; speakers show one cabinet/unit at the owner's request. Both channels pass 43 matching/pixel/cache checks. Model recognition requires an identifying endpoint name; a generic analog/USB endpoint cannot reveal the attached product.
     - Owner follow-up: built-in/unknown analog speakers keep the original volume glyph; explicit USB/Bluetooth/external speakers keep the single-unit icon. Shared fallback checks now47/47 on both channels.
     - 2026-12-02: mute/zero retains the device icon with a slash in HUD, classic/glass sliders and the selected output row; internal speakers keep the old mute glyph. Both channels52/52, original pixels retained at18/32/48 DIP; actual slider and light/dark muted frames inspected.
+    - Official product/3D-render connection popups and related cutouts were cancelled by the owner2026-12-02. Their uninstalled draft was removed; retain the existing Buds notification behavior only. Do not count those cancelled features as implemented or resume them without a new request.
 - [x] YouTube high-quality artwork (`system/YouTubeArtwork`)
 - [x] Volume / brightness HUD in place of Windows' own (OSD host masking not tried with a real key press); output-device icon and slider value numbers
 
