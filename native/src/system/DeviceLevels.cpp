@@ -84,11 +84,11 @@ ULONGLONG AddressIn(const wchar_t* id) {
     }
     return found;
 }
-std::map<ULONGLONG, int> byAddress;
 
 // Battery levels by normalized device name, from the present Bluetooth device nodes (and, custom, by address in
 // byAddress: names differ between the radio list and the device nodes often enough to lose a device).
-std::map<std::wstring, int> WindowsLevels() {
+// Each caller gets its own copies: the Now Bar worker and the background refresh read at the same time.
+std::map<std::wstring, int> WindowsLevels(std::map<ULONGLONG, int>& byAddress) {
     std::map<std::wstring, int> levels;
     byAddress.clear();
     for (const wchar_t* filter : {L"BTHLE", L"BTHENUM"}) {
@@ -148,8 +148,8 @@ const char* Icon(ULONG classOfDevice, const std::wstring& name) {
 
 std::vector<LowEnergyDevice> LowEnergyDevices() {
     std::vector<LowEnergyDevice> devices;
-    WindowsLevels();  // fills byAddress
-    std::map<ULONGLONG, int> levels = byAddress;
+    std::map<ULONGLONG, int> levels;
+    WindowsLevels(levels);
     ULONG size = 0;
     if (CM_Get_Device_ID_List_SizeW(&size, L"BTHLE", CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS || size < 2 || size > 262144)
         return devices;
@@ -226,13 +226,14 @@ std::vector<DeviceLevel> ReadConnectedLevelsNow() {
     BLUETOOTH_DEVICE_INFO device{sizeof(device)};
     HBLUETOOTH_DEVICE_FIND find = BluetoothFindFirstDevice(&search, &device);
     std::map<std::wstring, int> levels;
+    std::map<ULONGLONG, int> byAddress;
     bool read = false;
     std::string unread;
     // with no classic device the Low Energy ones are still read (below).
     if (find) do {
         if (!device.fConnected) continue;
         if (!read) {
-            levels = WindowsLevels();
+            levels = WindowsLevels(byAddress);
             read = true;
         }
         std::wstring name = device.szName;
@@ -331,7 +332,8 @@ ConnectedNames ConnectedCaptions() {
 }
 
 int DeviceBattery(const std::wstring& name) {
-    auto levels = WindowsLevels();
+    std::map<ULONGLONG, int> byAddress;
+    auto levels = WindowsLevels(byAddress);
     auto found = levels.find(Normalize(name));
     return found == levels.end() ? -1 : found->second;
 }
