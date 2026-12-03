@@ -57,6 +57,7 @@ public:
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open, bool cover = true);
     static bool CheckOrder();
+    static bool CheckReference();
     // Its settings changed.
     void Reload() { Refresh(); }
     void SetDisplayAllowed(bool allowed) {
@@ -88,6 +89,9 @@ private:
     void Retarget(const Box& box);
     void Place();
     void Paint();
+    void DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, D2D1_COLOR_F ink);
+    float Corner() const { return 22.f; }
+    void RetireReference();
     void UpdateActivity();
     void WatchOrder(bool watch);
     void KeepAbove();
@@ -109,6 +113,11 @@ private:
     IWICBitmapSource* paletteOf = nullptr;
     D2D1_COLOR_F tone{};
     bool toneKnown = false;
+    bool referenceStyle = false;
+    D2D1_COLOR_F waveTone{};
+    Com<IUnknown> referenceDevice;
+    Com<ID2D1SolidColorBrush> waveBrushes[3];
+    std::function<void(int)> probeCommand;
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;

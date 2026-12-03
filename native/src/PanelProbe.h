@@ -13,6 +13,7 @@
 namespace otb {
 bool SaveProbeScreen(const std::wstring& path);
 bool SaveProbeWindow(HWND window, const std::wstring& path);
+bool SaveProbePart(HWND window, RECT client, const std::wstring& path);
 bool RunNoticeTest();
 
 // --panel-probe: opens Start and then all apps by itself and saves a screenshot of each to the data folder

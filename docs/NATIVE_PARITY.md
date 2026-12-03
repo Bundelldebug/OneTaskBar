@@ -200,3 +200,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-03 A1A6 additional item1: optional far-left bottom dock, centred live activity group, collision-aware app overflow. Top/side/Dex preserved;18 isolated checks per channel pass and local beta applied.
+
+
+2026-12-03 A1A6 additional item2: new default reference Now Bar with classic setting, final owner-refined240x44 capsule, circular art, title centred above play, long-title scrolling and playing-only lower waves.30 isolated checks per channel passed and local beta applied.

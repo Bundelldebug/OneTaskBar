@@ -758,6 +758,10 @@ Section Media(const Writer& w) {
     rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
                         17, 6, 17, 10));
     rows.push_back(DisplayChoice(w, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
+    rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
+                         [w] { return w.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
+                         [w](int value) { w.Set("NowBarStyle", value == 0 ? 1 : 0); }));
+    rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
     rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
     rows.push_back(Toggle(
         L"YouTube 고화질 커버",

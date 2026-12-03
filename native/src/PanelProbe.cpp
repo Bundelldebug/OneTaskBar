@@ -162,6 +162,17 @@ bool SaveProbeWindow(HWND window, const std::wstring& path) {
     return GetWindowRect(window, &box) && SaveScreen(path, &box);
 }
 
+bool SaveProbePart(HWND window, RECT client, const std::wstring& path) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    RECT bounds{}, clipped{};
+    if (process != GetCurrentProcessId() || !GetClientRect(window, &bounds) || !IntersectRect(&clipped, &bounds, &client)) return false;
+    POINT origin{clipped.left, clipped.top};
+    if (!ClientToScreen(window, &origin)) return false;
+    RECT screen{origin.x, origin.y, origin.x + clipped.right - clipped.left, origin.y + clipped.bottom - clipped.top};
+    return SaveScreen(path, &screen);
+}
+
 void RunBudsProbe(BudsPopup& card) {
     card.Probe();
     Pump(2600);

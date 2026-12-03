@@ -1,0 +1,189 @@
+#include "launcher/NowBar.h"
+
+#include <filesystem>
+#include <fstream>
+
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "PanelProbe.h"
+#include "settings/SettingsModel.h"
+#include "shell/DataStore.h"
+#include "ui/Style.h"
+
+namespace otb {
+namespace {
+void PumpReference(DWORD duration) {
+    const auto end = GetTickCount64() + duration;
+    do {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        if (FrameClock::Instance().Active() && !FrameClock::Instance().Early()) FrameClock::Instance().Tick();
+        Sleep(4);
+    } while (GetTickCount64() < end);
+}
+}  // namespace
+
+bool NowBar::CheckReference() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    bool passed = true;
+    Json checks = Json::Array();
+    auto check = [&](const wchar_t* name, bool ok) {
+        Json row = Json::Object();
+        row.Set("name", Json::Of(std::wstring(name)));
+        row.Set("passed", Json::Of(ok));
+        checks.Push(std::move(row));
+        passed = passed && ok;
+    };
+    Json original;
+    data::Load(L"settings.json", original);
+    Json fixture = original;
+    fixture.Remove("NowBarStyle");
+    fixture.Set("Animations", Json::Of(true));
+    fixture.Set("LightEffects", Json::Of(false));
+    fixture.Set("ShowNowBar", Json::Of(true));
+    fixture.Set("DexDesktop", Json::Of(false));
+    fixture.Set("DockEdge", Json::Of(3.0));
+    fixture.Set("DockAlignLeft", Json::Of(true));
+    fixture.Set("NowBarLargeCover", Json::Of(false));
+    check(L"Copied reference settings saved", data::Save(L"settings.json", fixture));
+    style::Reload();
+    {
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(style::DockMonitor(), &info);
+        NowBar bar([] { return 700.f; }, [] { return 650.f; });
+        bar.ProbeShow(false);
+        // Keep the fixture near the bottom of the actual monitor, independently of its size/DPI.
+        bar.dockTop = [&] { return (info.rcMonitor.bottom - info.rcMonitor.top) / bar.surface->Scale() * style::DockZoom() - 100; };
+        bar.Refresh();
+        PumpReference(1000);
+        check(L"Reference style is default in95 and Fluid", bar.referenceStyle);
+        const float width = bar.Fit(false).w;
+        auto wavePixels = [&] {
+            std::vector<COLORREF> colours;
+            const auto scale = bar.surface->Scale();
+            POINT origin{0, 0};
+            ClientToScreen(bar.Handle(), &origin);
+            HDC screen = GetDC(nullptr);
+            for (int i = 1; i <= 20; ++i) {
+                const int x = origin.x + int((bar.current.x - bar.host.x + bar.current.w * (.15f + i * .035f)) * scale);
+                const int y = origin.y + int((bar.current.y - bar.host.y + bar.current.h - 2.5f) * scale);
+                colours.push_back(GetPixel(screen, x, y));
+            }
+            ReleaseDC(nullptr, screen);
+            return colours;
+        };
+        check(L"Reference is wide and matches the44DIP dock thickness", width > 200 && width <= 240 && bar.Fit(false).h == 44 && bar.Corner() == 22);
+        auto capture = [&](const wchar_t* name) {
+            const float scale = bar.surface->Scale();
+            const auto& box = bar.current;
+            RECT clip{LONG((box.x - bar.host.x) * scale), LONG((box.y - bar.host.y) * scale),
+                      LONG((box.x - bar.host.x + box.w) * scale), LONG((box.y - bar.host.y + box.h) * scale)};
+            return SaveProbePart(bar.Handle(), clip, DataFolder() + L"\\" + name + L".png");
+        };
+        bar.media.title = L"풍요로운 밤";
+        bar.Refresh();
+        PumpReference(300);
+        check(L"Short title keeps width and has no marquee timer", bar.Fit(false).w == width && !bar.capsuleTitle.Moving() && !bar.titleTimer);
+        check(L"Playing ribbon uses the display frame clock", FrameClock::Instance().Running(&bar.activity));
+        const double phase = bar.activityTime;
+        PumpReference(150);
+        check(L"Playing ribbon phase advances", bar.activityTime > phase);
+        check(L"Actual folded geometry matches the dock", std::abs(bar.current.h - 44) < 1 && std::abs(bar.current.w - width) < 1);
+        check(L"Playing short-title capsule captured", capture(L"nowbar-reference-playing"));
+        const auto playingPixels = wavePixels();
+        bool centredPlay = false;
+        for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - bar.current.w / 2) < .5f;
+        check(L"Title centre axis is the actual play button centre", centredPlay);
+        bar.media.title = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
+        bar.Refresh();
+        PumpReference(250);
+        check(L"Long title keeps identical capsule width and scrolls", bar.Fit(false).w == width && bar.capsuleTitle.Moving());
+        check(L"Wave and title share one frame source", !bar.titleTimer && FrameClock::Instance().Running(&bar.activity));
+        bar.media.playing = false;
+        bar.Refresh();
+        PumpReference(200);
+        const double pausedPhase = bar.activityTime;
+        PumpReference(100);
+        check(L"Pause stops the ribbon clock immediately", !FrameClock::Instance().Running(&bar.activity) && bar.activityTime == pausedPhase);
+        check(L"Paused long title retains its own marquee clock", bar.titleTimer && bar.Fit(false).w == width);
+        check(L"Paused capsule captured without a ribbon", capture(L"nowbar-reference-paused"));
+        const auto pausedPixels = wavePixels();
+        int changedPixels = 0;
+        for (size_t i = 0; i < pausedPixels.size(); ++i) {
+            const auto a = playingPixels[i], b = pausedPixels[i];
+            if (std::abs(int(GetRValue(a)) - int(GetRValue(b))) + std::abs(int(GetGValue(a)) - int(GetGValue(b))) + std::abs(int(GetBValue(a)) - int(GetBValue(b))) > 45) ++changedPixels;
+        }
+        check(L"Actual ribbon pixels disappear when paused", changedPixels >= 8);
+        PumpReference(1800);
+        check(L"Long title captured after real scrolling", capture(L"nowbar-reference-scrolled"));
+        std::vector<int> commands;
+        bar.probeCommand = [&](int id) { commands.push_back(id); };
+        auto click = [&](int id) {
+            for (const auto& spot : bar.spots) {
+                if (spot.id != id) continue;
+                const auto box = spot.rect;
+                const float scale = bar.surface->Scale();
+                const auto point = MAKELPARAM(int((box.left + box.right) / 2 * scale), int((box.top + box.bottom) / 2 * scale));
+                SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+                SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, point);
+                return true;
+            }
+            return false;
+        };
+        check(L"Compact play and next route independently of opening", click(kPlay) && click(kNext) && commands == std::vector<int>{kPlay, kNext} && !bar.expanded);
+        bar.media.canNext = false;
+        bar.Refresh();
+        check(L"Unsupported next command has no target", !click(kNext));
+        bar.media.title = L"풍요로운 밤";
+        bar.Refresh();
+        PumpReference(200);
+        check(L"Paused short title has no continuous animation", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity) && !FrameClock::Instance().Running(&bar));
+        bar.SetExpanded(true);
+        PumpReference(1000);
+        check(L"Reference opens the normal full player", bar.expanded && bar.current.h > 44);
+        check(L"Expanded player captured", capture(L"nowbar-reference-expanded"));
+        bar.SetExpanded(false);
+        PumpReference(1000);
+        bar.media.cover.Reset();
+        bar.Refresh();
+        PumpReference(200);
+        check(L"Missing cover retains fixed size", bar.Fit(false).w == width);
+        check(L"No-cover capsule captured", capture(L"nowbar-reference-no-cover"));
+        data::SetPreferenceNumber("NowBarStyle", 0);
+        style::Reload();
+        bar.Refresh();
+        PumpReference(1000);
+        check(L"Classic style remains selectable and actually folded", !bar.referenceStyle && bar.Fit(false).h == 44 && std::abs(bar.current.h - 44) < 1 && !bar.expanded);
+        check(L"Classic capsule captured", capture(L"nowbar-classic"));
+        data::SetPreferenceNumber("NowBarStyle", 1);
+        data::SetPreference("Animations", false);
+        style::Reload();
+        bar.Refresh();
+        check(L"Disabled animations apply geometry immediately", bar.referenceStyle && !bar.moving && !FrameClock::Instance().Running(&bar));
+        check(L"Disabled animations stop title and wave clocks", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
+        bar.Conceal(true);
+        check(L"Hidden reference retires brushes and clocks", !bar.referenceDevice && !bar.waveBrushes[0] && !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
+    }
+    settings::Prefs prefs;
+    prefs.Load();
+    settings::Host host;
+    auto sections = settings::BuildSections({&prefs, &host, [](const auto&) {}, [] {}, nullptr});
+    bool choice = false;
+    for (auto& section : sections) for (auto& block : section.blocks) {
+        if (block.title != L"라이브 액티비티 스타일") continue;
+        block.set(1);
+        choice = prefs.Int("NowBarStyle", -1) == 0;
+        block.set(0);
+        choice = choice && prefs.Int("NowBarStyle", -1) == 1;
+    }
+    check(L"Actual style choice saves reference and classic", choice);
+    check(L"Copied settings restored", data::Save(L"settings.json", original));
+    style::Reload();
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("scope", Json::Of(std::wstring(L"Real Now Bar geometry/rendering, controlled playing/paused states, owned-window inert command routing and settings callbacks; no real media command")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"nowbar-reference.json", std::ios::binary) << report.Serialize();
+    return passed;
+}
+}  // namespace otb

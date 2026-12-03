@@ -254,3 +254,6 @@ Native component monitors: DockDisplays::Plan unions DockMonitor, NowBarMonitor 
 
 
 Native bottom-left alignment: DockAlignLeft -> style::DockBottomLeft (bottom/non-Dex only). Apps start at64, start piece at12. LiveActivityLayout defines responsive centre room; NowBar::Fit and ActivityChips centre the full group. Dock reserves that zone only while media/activities exist and SplitOverflow keeps at least its more key in a tight row. -Mode dock-alignment checks actual geometry/callback plus synthetic widths.
+
+
+Native reference Now Bar: NowBarStyle1(default95+) draws NowBarReference.cpp;0 retains classic. Owner final sizing240x44, same dock thickness, title viewport symmetric around actual play centre. Marquee scrolls long titles and centres short titles. Lower filled ribbons exist only for playing media; clamp sin endpoints before fractional pow or an invalid geometry silently removes every wave. Canonical-device brushes retire on hide. One frame source drives waves/title while playing; paused short title has no continuous timer. -Mode nowbar-reference checks actual pixels, settled geometry, inert owned controls, both style callbacks and captures. Earlier model-only success is insufficient.

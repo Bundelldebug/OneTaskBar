@@ -4,6 +4,10 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"라이브 액티비티 스타일", L"Live activity style", L"ライブアクティビティのスタイル", L"实时活动样式"},
+    {L"새 나우바", L"New Now Bar", L"新しいNow Bar", L"新Now Bar"},
+    {L"기존 스타일", L"Classic style", L"従来のスタイル", L"经典样式"},
+    {L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다", L"The new Now Bar keeps a fixed width, scrolls long titles and shows waves only during playback", L"新しいNow Barは幅を固定し、長いタイトルをスクロールして再生中だけ波を表示します", L"新Now Bar保持固定宽度，长标题自动滚动，仅在播放时显示波浪"},
     {L"하단 작업표시줄 정렬", L"Bottom taskbar alignment", L"下部タスクバーの配置", L"底部任务栏对齐"},
     {L"왼쪽 끝", L"Far left", L"左端", L"最左侧"},
     {L"왼쪽 끝으로 옮겨도 라이브 액티비티는 하단 중앙에 표시합니다", L"Live activities stay at the bottom centre when the taskbar moves left", L"左端に移動してもライブアクティビティは下部中央に表示します", L"任务栏移至左侧时，实时活动仍显示在底部中央"},

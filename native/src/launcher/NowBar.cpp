@@ -97,10 +97,10 @@ NowBar::Box NowBar::Fit(bool open) const {
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
     float taken = reserve ? reserve(gap, true) : 0.f;
-    float limit = std::max(1.f, std::min(kStatusWidth, gap - taken));
+    float limit = std::max(1.f, std::min(referenceStyle ? 240.f : kStatusWidth, gap - taken));
     std::wstring title = media.title.empty() ? L"미디어" : media.title;
-    float textWidth = TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    float compact = limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, textWidth + 64));
+    float compact = referenceStyle ? std::min(240.f, limit) : limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 64));
+    const float foldedHeight = kCompact;
     float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
     float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;
     if (cover < 120) cover = 0;
@@ -116,7 +116,7 @@ NowBar::Box NowBar::Fit(bool open) const {
     float popupX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, popupWidth) : 12.f;
     if (open) return Box{popupX, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
     float compactX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, compact + taken) : kMargin;
-    return Box{compactX, cy, compact, kCompact};
+    return Box{compactX, referenceStyle ? cy + kCompact - foldedHeight : cy, compact, foldedHeight};
 }
 
 void NowBar::Refresh() {
@@ -124,6 +124,7 @@ void NowBar::Refresh() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // The Dex bar has no room beside it; the media is in the top bar's chip.
     enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && displayAllowed;
+    referenceStyle = settings["NowBarStyle"].Number(1) != 0 && style::Glass95() && !style::DockVertical();
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);
     surface->SetZoom(style::DockZoom());
@@ -132,7 +133,7 @@ void NowBar::Refresh() {
     else if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
     if (spaceChanged) {
-        float length = wanted ? (sideCapsule ? 88.f : 44.f) : 0.f;
+        float length = wanted ? (referenceStyle ? 240.f : sideCapsule ? 88.f : 44.f) : 0.f;
         if (style::DockBottomLeft() && enabled && !concealed) {
             const auto screen = Screen();
             const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());
@@ -154,6 +155,7 @@ void NowBar::Refresh() {
             player.Stop(surface->Handle());
             FrameClock::Instance().Stop(this);
             FrameClock::Instance().Stop(&sweep);
+            RetireReference();
         }
         if (observed) observed();
         if (mediaChanged) mediaChanged();
@@ -252,7 +254,7 @@ void NowBar::FlightBump(double progress, POINT source) {
 }
 
 void NowBar::UpdateActivity() {
-    bool active = sideCapsule && shown && !expanded && media.playing && style::Animations();
+    bool active = (sideCapsule || referenceStyle) && shown && !expanded && media.playing && style::Animations();
     if (!active) {
         FrameClock::Instance().Stop(&activity);
         return;
@@ -261,7 +263,7 @@ void NowBar::UpdateActivity() {
     FrameClock::Instance().Run(&activity, [this](double seconds) {
         activityTime += seconds;
         Paint();
-        return sideCapsule && shown && !expanded && media.playing && style::Animations();
+        return (sideCapsule || referenceStyle) && shown && !expanded && media.playing && style::Animations();
     });
 }
 
@@ -274,10 +276,20 @@ void NowBar::Retarget(const Box& box) {
                       std::abs(box.w - target.w) < .1f && std::abs(box.h - target.h) < .1f;
     bool sameCurrent = std::abs(box.x - current.x) < .1f && std::abs(box.y - current.y) < .1f &&
                        std::abs(box.w - current.w) < .1f && std::abs(box.h - current.h) < .1f;
-    if (sameTarget && (moving || sameCurrent)) return;
+    if (style::Animations() && sameTarget && (moving || sameCurrent)) return;
     from = current;
     target = box;
     springTime = 0;
+    if (!style::Animations()) {
+        FrameClock::Instance().Stop(this);
+        moving = false;
+        current = target;
+        compactFade = expanded ? 0.f : 1.f;
+        playerFade = expanded ? 1.f : 0.f;
+        Place();
+        Paint();
+        return;
+    }
     if (moving) return;
     moving = true;
     FrameClock::Instance().Run(this, [this](double seconds) {
@@ -304,6 +316,7 @@ void NowBar::Retarget(const Box& box) {
         if (settled && !fading) {
             moving = false;
             Place();
+            Paint();
             return false;
         }
         return true;
@@ -350,7 +363,8 @@ void NowBar::Place() {
         surface->Place(info.rcMonitor.left + int(host.x * s + .5f), info.rcMonitor.top + int(host.y * s + .5f), int(host.w * s + .5f), int(host.h * s + .5f));
     }
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
-    surface->SetGlassShape(shape, kRadius);
+    const float corner = Corner();
+    surface->SetGlassShape(shape, corner);
     // The window region is applied at once while the picture follows a frame later: cutting it to a shrinking shape would
     // square off the picture still on screen, so while moving it covers where the shape starts and ends.
     D2D1_RECT_F area = shape;
@@ -362,7 +376,9 @@ void NowBar::Place() {
     // NowBar.ApplyPalette: the glass is the cover's palette (ArtworkPalette.Glass), neutral without a cover.
     if (!toneKnown || paletteOf != media.cover.Get()) {
         paletteOf = media.cover.Get();
-        tone = ArtworkPalette::Read(media.cover.Get()).background;
+        const auto palette = ArtworkPalette::Read(media.cover.Get());
+        tone = palette.background;
+        waveTone = palette.dominant;
         toneKnown = true;
     }
     // Fluid: while it opens, the ring that will make the player rides in a groove in the growing edge; the groove
@@ -370,7 +386,7 @@ void NowBar::Place() {
     double opening = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace() - .08;
     fluid_look::Sheet sheet;
     sheet.box = shape;
-    sheet.corner = kRadius;
+    sheet.corner = corner;
     sheet.at = (shape.left + shape.right) / 2;
     if (style::Fluid() && style::Animations() && expanded && fadeAt > 0 && !style::DockVertical() && !style::DockAtTop() && shape.bottom - shape.top > 70)
         sheet.depth = 23 * float(1 - Smooth((opening - .08) / .1));
@@ -386,10 +402,10 @@ void NowBar::Place() {
             context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, shape.top), D2D1::Point2F(0, shape.bottom)), collection.Get(), glass.Put());
         if (glass) {
             if (carved) context->FillGeometry(carved.Get(), glass.Get());
-            else context->FillRoundedRectangle(D2D1::RoundedRect(shape, kRadius, kRadius), glass.Get());
+            else context->FillRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), glass.Get());
         }
         // The Fluid rim, its colours going round as the bar opens or folds.
-        if (style::Fluid() && !carved) fluid_look::Rim(context, shape, kRadius, 1.2f, current.h * .004f, .75f);
+        if (style::Fluid() && !carved) fluid_look::Rim(context, shape, corner, 1.2f, current.h * .004f, .75f);
     });
     if (carved) surface->SetGlassOutline(carved.Get());
 }
@@ -411,52 +427,60 @@ void NowBar::Paint() {
     std::wstring device = audio ? audio->DeviceName() : L"";
     // The bar is the cover's dark glass in every colour mode, so its words and marks stay light (never the Fluid light
     // mode's dark ink).
+    const float corner = Corner();
     const D2D1_COLOR_F light = D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f);
     surface->Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1RoundedRectangleGeometry> clip;
-        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, kRadius, kRadius), clip.Put());
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, corner, corner), clip.Put());
         context->PushLayer(D2D1::LayerParameters1(shape, clip.Get()), nullptr);
         if (playerFade < 1) {
             // The capsule: its glow (the player surface at .2), the cover (28, radius 8; a card with the volume glyph
             // without one) in a 36 column 10 in, the title (12 semibold) centred in the rest.
-            player.DrawSurface(context, shape, kRadius, media, .2f * .94f);
+            player.DrawSurface(context, shape, corner, media, .2f * .94f);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
-            Box folded = Fit(false);
-            bool side = style::DockVertical();
-            float cy = side ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
-            float left = shape.left + (side ? 8 : 10);
-            bool circle = side || folded.w < 84;
-            D2D1_RECT_F cover = D2D1::RectF(left, cy - 14, left + 28, cy + 14);
-            if (player.Cover()) {
-                draw::Cover(context, player.Cover(), cover, circle ? 14.f : 8.f);
+            if (referenceStyle) {
+                DrawReference(context, shape, light);
             } else {
-                Com<ID2D1SolidColorBrush> face;
-                context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .12f), face.Put());
-                if (face) context->FillRoundedRectangle(D2D1::RoundedRect(cover, 8, 8), face.Get());
-                glyphs::Draw(context, "volume", light, D2D1::Point2F(left + 14, cy), 16);
-            }
-            if (!circle) {
-                std::wstring title = media.title.empty() ? L"미디어" : media.title;
-                if (expanded) capsuleTitle.Rest();
-                else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), light, false);
-            }
-            if (sideCapsule) {
-                Com<ID2D1SolidColorBrush> ink;
-                context->CreateSolidColorBrush(light, ink.Put());
-                if (ink) {
-                    for (int i = 0; i < 4; ++i) {
-                        float high = float(4 + (media.playing ? (std::sin(activityTime * 6 + i * 1.3) + 1) * 7 : 0));
-                        float x = shape.left + 12 + i * 6, y = shape.top + 66;
-                        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y - high / 2, x + 3, y + high / 2), 1.5f, 1.5f), ink.Get());
+                Box folded = Fit(false);
+                bool side = style::DockVertical();
+                float cy = side ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
+                float left = shape.left + (side ? 8 : 10);
+                bool circle = side || folded.w < 84;
+                D2D1_RECT_F cover = D2D1::RectF(left, cy - 14, left + 28, cy + 14);
+                if (player.Cover()) {
+                    draw::Cover(context, player.Cover(), cover, circle ? 14.f : 8.f);
+                } else {
+                    Com<ID2D1SolidColorBrush> face;
+                    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .12f), face.Put());
+                    if (face) context->FillRoundedRectangle(D2D1::RoundedRect(cover, 8, 8), face.Get());
+                    glyphs::Draw(context, "volume", light, D2D1::Point2F(left + 14, cy), 16);
+                }
+                if (!circle) {
+                    std::wstring title = media.title.empty() ? L"미디어" : media.title;
+                    if (expanded) capsuleTitle.Rest();
+                    else capsuleTitle.Draw(context, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 36, cy - 12, shape.right - 10, cy + 12), light, false);
+                }
+                if (sideCapsule) {
+                    Com<ID2D1SolidColorBrush> ink;
+                    context->CreateSolidColorBrush(light, ink.Put());
+                    if (ink) {
+                        for (int i = 0; i < 4; ++i) {
+                            float high = float(4 + (media.playing ? (std::sin(activityTime * 6 + i * 1.3) + 1) * 7 : 0));
+                            float x = shape.left + 12 + i * 6, y = shape.top + 66;
+                            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y - high / 2, x + 3, y + high / 2), 1.5f, 1.5f), ink.Get());
+                        }
                     }
                 }
             }
             context->PopLayer();
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
+            const float left = shape.left + (style::DockVertical() ? 8 : 10);
+            const float cy = style::DockVertical() ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
+            const bool circle = style::DockVertical() || Fit(false).w < 84;
             // Folding: the ring carries the player back into the capsule and settles round the cover.
             double folding = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace();
-            if (style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
+            if (!referenceStyle && style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
                 float k = float(Smooth((folding - .03) / .2));
                 D2D1_POINT_2F middle = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);
                 D2D1_POINT_2F home = D2D1::Point2F(left + 14, cy);
@@ -469,7 +493,7 @@ void NowBar::Paint() {
                                     float(folding) * 3, 1 - settle);
                 }
             }
-            if (!expanded) spots.push_back(Spot{side ? shape : style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
+            if (!expanded && !referenceStyle) spots.push_back(Spot{style::DockVertical() ? shape : style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
         }
         if (playerFade > 0) {
             // The player keeps its own size and rises with the shape's bottom; the shape cuts it while it moves.
@@ -489,7 +513,7 @@ void NowBar::Paint() {
         }
         context->PopLayer();
     });
-    bool scrolling = shown && !expanded && capsuleTitle.Moving();
+    bool scrolling = shown && !expanded && capsuleTitle.Moving() && !moving && !FrameClock::Instance().Running(&activity);
     if (scrolling != titleTimer) {
         titleTimer = scrolling;
         if (scrolling) SetTimer(surface->Handle(), 3, 33, nullptr);
@@ -577,7 +601,8 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 SetExpanded(false);
                 if (openSound) openSound();
             } else if (player.Enabled(id, media)) {
-                player.Run(id, session.get());
+                if (probeCommand) probeCommand(id);
+                else if (!probe) player.Run(id, session.get());
             }
         }
         down = 0;
