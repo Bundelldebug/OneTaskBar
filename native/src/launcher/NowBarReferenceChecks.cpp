@@ -107,8 +107,8 @@ bool NowBar::CheckReference() {
         paintCpuUs = (ticks(kernelB) + ticks(userB) - ticks(kernelA) - ticks(userA)) / 10.0 / 240;
         paintWallUs = (after.QuadPart - before.QuadPart) * 1000000.0 / frequency.QuadPart / 240;
         bool centredPlay = false;
-        for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - bar.current.w / 2) < .5f;
-        check(L"Title centre axis is the actual play button centre", centredPlay);
+        for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - (bar.current.w / 2 + 6)) < .5f;
+        check(L"Title centre axis follows the play button six DIPs right", centredPlay);
         bar.media.title = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
         bar.Refresh();
         PumpReference(250);

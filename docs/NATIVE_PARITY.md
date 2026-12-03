@@ -209,3 +209,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-03 next owner item1: external-display work-area re-negotiation and display/DPI lifecycle corrected.18-case injected checks per channel and real installed2560x1440 work area204px to68px verified, including six owned message repetitions. Physical future hotplug/mixed-DPI verification remains unreached.
+
+
+2026-12-03 next owner item2: compact Now Bar play/next/title shifted6DIP right, preserving164x44 and long-title clip past next. Reference35/35 per channel, actual image inspected and beta applied.

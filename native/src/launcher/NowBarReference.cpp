@@ -38,8 +38,8 @@ void NowBar::DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
     } else {
         glyphs::Draw(context, "volume", ink, D2D1::Point2F(left + 13, cy), 16);
     }
-    const float middle = (shape.left + shape.right) / 2;
-    const D2D1_RECT_F titleBox = D2D1::RectF(left + 32, shape.top + 2, shape.right - 12, shape.top + 20);
+    const float middle = (shape.left + shape.right) / 2 + 6;
+    const D2D1_RECT_F titleBox = D2D1::RectF(left + 38, shape.top + 2, shape.right - 12, shape.top + 20);
     static const std::wstring fallback = L"미디어";
     const auto& title = media.title.empty() ? fallback : media.title;
     if (expanded) capsuleTitle.Rest();
