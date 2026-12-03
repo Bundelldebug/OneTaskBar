@@ -277,38 +277,55 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
     draw(now, to, words, current, radius);
 }
 
+std::array<D2D1_RECT_F, 2> Island::CompactWings(const D2D1_RECT_F& box) const {
+    const float middle = (box.left + box.right) / 2;
+    return {D2D1::RectF(box.left + 4, box.top + 2, middle - kCameraWidth / 2 - 4, box.bottom - 2),
+            D2D1::RectF(middle + kCameraWidth / 2 + 4, box.top + 2, box.right - 4, box.bottom - 2)};
+}
+
+void Island::CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const std::function<void()>& body) {
+    Com<ID2D1Device> device;
+    context->GetDevice(device.Put());
+    const auto owner = device.As<IUnknown>();
+    if (owner.Get() != compactDevice.Get()) {
+        compactMask.Reset();
+        compactDevice = owner;
+    }
+    auto& mask = compactMask;
+    if (!mask) {
+        // Feather moving letters into the empty camera space; the square cover keeps its own complete silhouette.
+        const D2D1_GRADIENT_STOP colors[] = {{0, White(0)}, {.12f, White(.65f)}, {.22f, White()}, {.84f, White()}, {1, White(0)}};
+        Com<ID2D1GradientStopCollection> stops;
+        context->CreateGradientStopCollection(colors, 5, stops.Put());
+        if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, 0), D2D1::Point2F(box.right, 0)), stops.Get(), mask.Put());
+    }
+    if (mask) {
+        mask->SetStartPoint(D2D1::Point2F(box.left, 0));
+        mask->SetEndPoint(D2D1::Point2F(box.right, 0));
+    }
+    context->PushLayer(D2D1::LayerParameters1(box, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1, mask.Get()), nullptr);
+    body();
+    context->PopLayer();
+}
+
 void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    float middle = (box.top + box.bottom) / 2, high = box.bottom - box.top;
+    const float middle = (box.top + box.bottom) / 2, high = box.bottom - box.top;
+    const auto wings = CompactWings(box);
     if (content.source == Source::Media) {
-        Art(context, Cover(context), D2D1::RectF(box.left + 2, box.top + 2, box.left + 42, box.bottom - 2), (high - 4) / 2);
-        // The title at the right, fading where it runs out.
-        const float left = std::max(box.left + 52, (box.left + box.right + kCameraWidth) / 2);
-        const float right = box.right - 8;
-        float wide = draw::TextWidth(media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        D2D1_RECT_F area = D2D1::RectF(left, box.top, right, box.bottom);
-        if (wide <= right - left) {
-            draw::Label(context, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, area, White(), false);
-            return;
-        }
-        // A title too long for the pill runs, fading at the right edge.
-        D2D1_GRADIENT_STOP stops[] = {{0.f, White()}, {.78f, White()}, {1.f, White(0)}};
-        Com<ID2D1GradientStopCollection> collection;
-        Com<ID2D1LinearGradientBrush> fade;
-        context->CreateGradientStopCollection(stops, 3, collection.Put());
-        if (collection)
-            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(left, 0), D2D1::Point2F(right, 0)), collection.Get(), fade.Put());
-        context->PushLayer(D2D1::LayerParameters1(area, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1, fade.Get()), nullptr);
-        Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, area, White(), false);
-        context->PopLayer();
+        const float side = high - 4, x = (wings[0].left + wings[0].right - side) / 2;
+        Art(context, Cover(context), D2D1::RectF(x, box.top + 2, x + side, box.bottom - 2), side * .3f);
+        CompactWing(context, wings[1], [&] {
+            Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, wings[1], White(), true);
+        });
         return;
     }
     const activity::Item* item = Activity(content.source);
     if (!item) return;
-    D2D1_RECT_F tile = D2D1::RectF(box.left + 2, middle - (high - 4) / 2, box.left + high - 2, middle + (high - 4) / 2);
+    const float iconMiddle = (wings[0].left + wings[0].right) / 2;
+    D2D1_RECT_F tile = D2D1::RectF(iconMiddle - (high - 4) / 2, middle - (high - 4) / 2, iconMiddle + (high - 4) / 2, middle + (high - 4) / 2);
     if (!item->notice) Tile(context, tile, 9, Rgb(item->kind == activity::Kind::Timer ? 0x625DE0 : TileColour(item->kind)));
     live_view::Icon(context, *item, tile);
-    const float wordsLeft = std::max(tile.right + 2, (box.left + box.right + kCameraWidth) / 2);
-    draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(wordsLeft, box.top, box.right - 9, box.bottom),
+    draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, wings[1],
                 item->running ? White() : White(.6f), false);
 }
 

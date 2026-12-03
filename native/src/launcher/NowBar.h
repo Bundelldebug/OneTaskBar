@@ -97,6 +97,7 @@ private:
     void Place();
     void Paint();
     void DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, D2D1_COLOR_F ink);
+    void DrawReferenceWave(ID2D1DeviceContext* context, const D2D1_RECT_F& shape);
     float Corner() const { return 22.f; }
     void RetireReference();
     void UpdateActivity();
@@ -121,6 +122,7 @@ private:
     D2D1_COLOR_F tone{};
     bool toneKnown = false;
     bool referenceStyle = false;
+    float referenceWidth = 164;
     D2D1_COLOR_F waveTone{};
     Com<IUnknown> referenceDevice;
     Com<ID2D1SolidColorBrush> waveBrushes[3];
@@ -136,6 +138,7 @@ private:
     bool sideCapsule = false;
     char activity = 0;
     double activityTime = 0;
+    float waveAmount = 0;
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
     Box current, from, target, host;
     Box rest;  // the capsule's own place while a flight stretches it
@@ -147,6 +150,7 @@ private:
     float sweep = 1;
     bool moving = false;
     float compactFade = 1, playerFade = 0;  // the capsule's words and the player's content
+    float compactFrom = 1, playerFrom = 0;
     double fadeAt = 0;
     int down = 0;
     struct Spot { D2D1_RECT_F rect; int id; };

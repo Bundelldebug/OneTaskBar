@@ -150,6 +150,7 @@ void NowBar::Refresh() {
         if (shown) {
             FrameClock::Instance().Stop(this);
             FrameClock::Instance().Stop(&activity);
+            waveAmount = 0;
             moving = false;
             if (expanded) SetExpanded(false);
             surface->Hide();
@@ -177,6 +178,8 @@ void NowBar::Refresh() {
         expanded = false;
         compactFade = 1;
         playerFade = 0;
+        compactFrom = 1;
+        playerFrom = 0;
         Box folded = Fit(false);
         current = Box{folded.x, folded.y, kCompact, kCompact};
         host = Box{};
@@ -260,16 +263,27 @@ void NowBar::FlightBump(double progress, POINT source) {
 }
 
 void NowBar::UpdateActivity() {
-    bool active = (sideCapsule || referenceStyle) && shown && !expanded && media.playing && style::Animations();
-    if (!active) {
+    const bool eligible = (sideCapsule || referenceStyle) && shown && !expanded;
+    if (!eligible || !style::Animations()) {
+        waveAmount = eligible && media.playing ? 1.f : 0.f;
+        FrameClock::Instance().Stop(&activity);
+        return;
+    }
+    if (!media.playing && waveAmount == 0) {
         FrameClock::Instance().Stop(&activity);
         return;
     }
     if (FrameClock::Instance().Running(&activity)) return;
     FrameClock::Instance().Run(&activity, [this](double seconds) {
-        activityTime += seconds;
+        seconds *= style::Pace();
+        const float target = media.playing ? 1.f : 0.f;
+        waveAmount += (target - waveAmount) * float(1 - std::exp(-seconds * 12));
+        if (std::abs(waveAmount - target) < .002f) waveAmount = target;
+        activityTime += seconds * (.15 + .85 * waveAmount);
+        const bool keep = (sideCapsule || referenceStyle) && shown && !expanded && (media.playing || waveAmount > 0) && style::Animations();
+        if (!keep) FrameClock::Instance().Stop(&activity);
         Paint();
-        return (sideCapsule || referenceStyle) && shown && !expanded && media.playing && style::Animations();
+        return keep;
     });
 }
 
@@ -309,16 +323,22 @@ void NowBar::Retarget(const Box& box) {
             across = expanded ? spring(t, 30) : spring(t - .05, 30);
             down = expanded ? spring(t - .04, 28) : spring(t, 34);
         }
+        if (referenceStyle) {
+            across = expanded ? spring(t, 22) : spring(t - .045, 25);
+            down = expanded ? spring(t - .035, 24) : spring(t, 27);
+        }
         bool settled = std::min(across, down) > .998;
         if (settled) across = down = 1;
         current = Box{float(from.x + (target.x - from.x) * across), float(from.y + (target.y - from.y) * down),
                       float(from.w + (target.w - from.w) * across), float(from.h + (target.h - from.h) * down)};
         double since = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace();
-        compactFade = float(expanded ? 1 - Smooth(since / .09) : Smooth(since / .16));
-        playerFade = float(expanded ? Smooth(since / .21) : 1 - Smooth(since / .09));
+        const double compactTime = referenceStyle ? expanded ? since / .16 : (since - .08) / .25 : since / (expanded ? .09 : .16);
+        const double playerTime = referenceStyle ? expanded ? (since - .07) / .24 : since / .15 : since / (expanded ? .21 : .09);
+        compactFade = compactFrom + ((expanded ? 0.f : 1.f) - compactFrom) * float(Smooth(compactTime));
+        playerFade = playerFrom + ((expanded ? 1.f : 0.f) - playerFrom) * float(Smooth(playerTime));
         Place();
         Paint();
-        bool fading = since < (style::Fluid() ? .4 : .21);
+        bool fading = since < (referenceStyle ? .5 : style::Fluid() ? .4 : .21);
         if (settled && !fading) {
             moving = false;
             Place();
@@ -337,6 +357,8 @@ void NowBar::SetExpanded(bool value) {
     WatchOrder(value);
     if (value) KeepAbove();
     fadeAt = GetTickCount64() / 1000.0;
+    compactFrom = compactFade;
+    playerFrom = playerFade;
     spots.clear();
     if (value) {
         player.Reset(.08);
@@ -356,6 +378,7 @@ void NowBar::SetExpanded(bool value) {
 void NowBar::Place() {
     // The window holds the capsule, the player and the shape between them; only the shape takes input.
     Box folded = Fit(false), opened = Fit(true);
+    referenceWidth = folded.w;
     float left = std::min({folded.x, opened.x, current.x}), top = std::min({folded.y, opened.y, current.y});
     float right = std::max({folded.x + folded.w, opened.x + opened.w, current.x + current.w});
     float bottom = std::max({folded.y + folded.h, opened.y + opened.h, current.y + current.h});
@@ -455,7 +478,9 @@ void NowBar::Paint() {
             player.DrawSurface(context, shape, corner, media, .2f * .94f);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
             if (referenceStyle) {
-                DrawReference(context, shape, light);
+                const float x = (shape.left + shape.right - referenceWidth) / 2;
+                const float y = style::DockAtTop() ? shape.top : shape.bottom - 44;
+                DrawReference(context, D2D1::RectF(x, y, x + referenceWidth, y + 44), light);
             } else {
                 Box folded = Fit(false);
                 bool side = style::DockVertical();
@@ -491,12 +516,12 @@ void NowBar::Paint() {
             context->PopLayer();
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
-            const float left = shape.left + (style::DockVertical() ? 8 : 10);
-            const float cy = style::DockVertical() ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
-            const bool circle = style::DockVertical() || Fit(false).w < 84;
             // Folding: the ring carries the player back into the capsule and settles round the cover.
             double folding = (GetTickCount64() / 1000.0 - fadeAt) * style::Pace();
             if (!referenceStyle && style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
+                const float left = shape.left + (style::DockVertical() ? 8 : 10);
+                const float cy = style::DockVertical() ? shape.top + (sideCapsule ? 24 : 22) : style::DockAtTop() ? shape.top + kCompact / 2 : shape.bottom - kCompact / 2;
+                const bool circle = style::DockVertical() || Fit(false).w < 84;
                 float k = float(Smooth((folding - .03) / .2));
                 D2D1_POINT_2F middle = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);
                 D2D1_POINT_2F home = D2D1::Point2F(left + 14, cy);

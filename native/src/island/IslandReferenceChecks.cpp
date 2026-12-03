@@ -16,11 +16,21 @@
 
 namespace otb {
 namespace {
+unsigned excludedInput = 0;
 void PumpReference(DWORD duration) {
     const auto end = GetTickCount64() + duration;
     do {
         MSG message{};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            // Own input checks use synchronous SendMessage; physical queued input cannot steer the synthetic scene.
+            if ((message.message >= WM_MOUSEFIRST && message.message <= WM_MOUSELAST) ||
+                (message.message >= WM_KEYFIRST && message.message <= WM_KEYLAST) ||
+                (message.message >= WM_POINTERUPDATE && message.message <= WM_POINTERLEAVE) || message.message == WM_TOUCH) {
+                ++excludedInput;
+                continue;
+            }
+            DispatchMessageW(&message);
+        }
         if (FrameClock::Instance().Active() && !FrameClock::Instance().Early()) FrameClock::Instance().Tick();
         Sleep(4);
     } while (GetTickCount64() < end);
@@ -42,6 +52,7 @@ Com<IWICBitmapSource> ReferenceLogo(UINT color) {
 bool Island::CheckReference() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
+    excludedInput = 0;
     Json checks = Json::Array();
     auto check = [&](const wchar_t* name, bool ok) {
         Json row = Json::Object();
@@ -177,7 +188,18 @@ bool Island::CheckReference() {
         PumpReference(600);
         check(L"Only compact media widens to180DIP", std::abs(view.current.right - view.current.left - 180) < 1 && std::abs(view.TargetShape(Content{Kind::Compact, 0, false, timer}).right - view.TargetShape(Content{Kind::Compact, 0, false, timer}).left - 124) < 1);
         check(L"Scrolling media cannot cover the central camera", cameraIsBlack());
+        const auto wings = view.CompactWings(view.current);
+        check(L"Camera wings have equal width and mirrored offsets", std::abs(wings[0].right - wings[0].left - wings[1].right + wings[1].left) < .01f &&
+              std::abs(wings[0].left + wings[1].right - view.current.left - view.current.right) < .01f &&
+              std::abs(wings[0].right + wings[1].left - view.current.left - view.current.right) < .01f);
+        const auto rightMask = view.compactMask.Get();
+        view.Render();
+        check(L"Feather mask reuses its device resource", rightMask && rightMask == view.compactMask.Get());
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-pill.png");
+        view.media.title = L"Music";
+        view.Render();
+        PumpReference(80);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-short.png");
         view.SetExpanded(true);
         PumpReference(650);
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-deck.png");
@@ -268,6 +290,7 @@ bool Island::CheckReference() {
     style::Reload();
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
+    report.Set("excludedQueuedInput", Json::Of(double(excludedInput)));
     report.Set("checks", std::move(checks));
     report.Set("scope", Json::Of(std::wstring(L"Owned input messages and synthetic clocks/generic senders/media; app and transport callbacks inert, no real audio/clock/notification mutation")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"island-reference-checks.json") << report.Serialize();

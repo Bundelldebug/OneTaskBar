@@ -320,7 +320,11 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         KeepAbove();
         return true;
     case WM_SHOWWINDOW:
-        if (!w) CancelHold();
+        if (!w) {
+            CancelHold();
+            compactMask.Reset();
+            compactDevice.Reset();
+        }
         WatchOrder(w && Expanded());
         WatchOutside(w && Expanded());
         if (w) {

@@ -46,6 +46,11 @@ bool DockDisplays::CheckAlignment() {
     style::Reload();
     {
         Dock dock(false);
+        // This capacity scene supplies48 synthetic apps. Real shell events must not replace them while its row settles.
+        DeregisterShellHookWindow(dock.apps.Handle());
+        MSG pending{};
+        while (PeekMessageW(&pending, dock.apps.Handle(), dock.shellHook, dock.shellHook, PM_REMOVE)) {}
+        while (PeekMessageW(&pending, dock.apps.Handle(), WM_APP + 41, WM_APP + 41, PM_REMOVE)) {}
         NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
         ActivityChips chips([&] {
             const auto line = bar.DockLine();
@@ -78,6 +83,7 @@ bool DockDisplays::CheckAlignment() {
             const float right = (filled.right - info.rcMonitor.left) / scale;
             const float boundary = std::min(left, width - dock.statusWidth - 12);
             if (verify) {
+                check(L"Capacity workload retains all48 synthetic entries", dock.all.size() == 48);
                 check(L"Full apps row keeps the real twelve-DIP activity gap", !dock.hidden.empty() && right <= boundary - 11);
                 check(L"Another icon would cross the real activity gap", right + kAppPitch > boundary - 12);
             }

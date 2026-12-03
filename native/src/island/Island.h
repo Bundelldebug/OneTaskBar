@@ -185,6 +185,10 @@ private:
     size_t DeckHeaders() const;
     bool DeckMotion() const;
     void SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    std::array<D2D1_RECT_F, 2> CompactWings(const D2D1_RECT_F& box) const;
+    void CompactWing(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const std::function<void()>& body);
+    Com<IUnknown> compactDevice;
+    Com<ID2D1LinearGradientBrush> compactMask;
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     bool squircled = false;
     // Titles wider than their place run back and forth; `scrolls` keeps the picture being redrawn while one does.
