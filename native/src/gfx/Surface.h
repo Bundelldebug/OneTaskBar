@@ -51,6 +51,7 @@ public:
     void Resample();
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area);
+    void SetPresentation(float opacity, bool acceptsInput);
     // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
     // (originX, originY) as fractions of the window, and a vertical shift in DIPs. Used for the launcher motion.
     void SetContentMotion(float opacity, float scale, float originX, float originY, float shiftY);
@@ -89,6 +90,8 @@ private:
     void Rescale(float next);
     bool placing = false;
     RECT input{};
+    bool acceptsInput = true;
+    float presentationOpacity = 1;
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root;
     Layer content, plate;

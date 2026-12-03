@@ -204,6 +204,7 @@ void DockDisplays::Rebuild() {
         NowBar* bar = entry.media.get();
         bar->monitor = [dock] { return dock->Monitor(); };
         bar->spaceChanged = [dock](float length) { dock->SetMediaSpace(length); };
+        bar->openOutput = media.openOutput;
         bar->openSound = [this] {
             if (media.openSound)
                 media.openSound();

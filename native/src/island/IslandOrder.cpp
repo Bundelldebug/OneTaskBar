@@ -1,3 +1,4 @@
+#include "launcher/ActivityOrigin.h"
 #include "island/Island.h"
 #include <algorithm>
 
@@ -7,6 +8,7 @@ thread_local std::vector<Island*> watching;
 }
 
 void Island::WatchOrder(bool watch) {
+    watch = watch && !(outputOrigin && outputOrigin->Active());
     if (!watch) {
         if (orderHook) {
             UnhookWinEvent(orderHook);
@@ -59,6 +61,7 @@ void CALLBACK Island::ForegroundEvent(HWINEVENTHOOK hook, DWORD, HWND window, LO
 }
 
 void Island::KeepAbove() {
+    if (outputOrigin && outputOrigin->Active()) return;
     if (!Expanded() || !IsWindowVisible(Handle())) {
         return;
     }

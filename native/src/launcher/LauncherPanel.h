@@ -40,6 +40,7 @@ public:
     // fading out and shrinking 3.5 % over the first half, without its glass. Falls back to Open when the outlines
     // differ other than in height above.
     void OpenReplacing(LauncherPanel& old);
+    void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
@@ -56,6 +57,8 @@ public:
     static void KeepOnDeactivate(bool keep) { keepOnDeactivate = keep; }
 
 protected:
+    bool FromActivity() const { return activitySource; }
+    HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;
 
     // Called before opening: read what the panel shows.
@@ -165,6 +168,10 @@ private:
     bool StepUnfold(double seconds);
     void ShowUnfoldFrame();
     void EndUnfold(bool release);
+    void ReleaseActivity();
+    D2D1_POINT_2F ActivityPosition(const MONITORINFO& info);
+    bool activitySource = false;
+    Bud activityBud;
     // The Fluid UI's readability step for the panel at its place; true when it changed.
     bool Read(bool fresh);
     void DrawGlass(const D2D1_RECT_F& shape);

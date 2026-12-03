@@ -1,4 +1,5 @@
 #include "island/Island.h"
+#include "launcher/ActivityOrigin.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -92,6 +93,7 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    outputOrigin.reset();
     CancelHold();
     WatchOrder(false);
     Band(false);
@@ -241,6 +243,11 @@ void Island::Refresh() {
 }
 
 void Island::UpdateClocks() {
+    if (outputOrigin && outputOrigin->Active()) {
+        for (UINT_PTR timer : {kBars, kClock, kScroll}) KillTimer(surface.Handle(), timer);
+        barsPeriod = clockPeriod = 0;
+        return;
+    }
     // The playing bars: thirty frames a second look the same as more and cost far less.
     bool bars = media.active && media.playing && style::Animations() &&
                 ((content.kind == Kind::Compact && (content.source == Source::Media || std::find(neighbours.begin(), neighbours.end(), Source::Media) != neighbours.end())) ||
@@ -268,6 +275,7 @@ void Island::UpdateClocks() {
 }
 
 void Island::Rearrange() {
+    if (outputOrigin && outputOrigin->Active()) return;
     if (content.kind == Kind::Card) {
         if (!Present(content.source)) {
             SetExpanded(false);
@@ -523,7 +531,7 @@ void Island::WatchOutside(bool watch) {
 }
 
 LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && !hooked->fixedProbe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !(hooked->outputOrigin && hooked->outputOrigin->Active()) && !hooked->fixedProbe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);
@@ -559,7 +567,7 @@ void Island::CancelHold() {
 }
 
 void Island::Press(float x, float y) {
-    if (fixedProbe && !probeOpenMedia)
+    if (fixedProbe && !probeOpenMedia && !openOutput)
         return;  // a synthetic flight target must never control the owner's real player
     if (content.kind == Kind::Notice) {
         // The chevron at the top right folds it; anywhere else opens the sender.
@@ -596,7 +604,7 @@ void Island::Press(float x, float y) {
             id = it->id;
             rect = it->rect;
         }
-    if (fixedProbe && id != kCover) {
+    if (fixedProbe && id != kCover && !(id == kOutput && openOutput)) {
         return;
     }
     if (id == kCover && content.source == Source::Media && MediaCard::CanOpen(media)) {
@@ -618,8 +626,11 @@ void Island::Press(float x, float y) {
         else if (id == kShuffle) session->Shuffle();
         else if (id == kRepeat) session->Repeat();
         else if (id == kOutput) {
-            SetExpanded(false);
-            if (openSound) openSound();
+            if (openOutput) openOutput(OutputOrigin());
+            else {
+                SetExpanded(false);
+                if (openSound) openSound();
+            }
         } else if (id == kBack || id == kForward) {
             double step = id == kBack ? -10 : 10;
             // The squircle card has previous and next keys, as the phone's.
@@ -749,6 +760,7 @@ void Island::Enlarge(size_t first, D2D1_POINT_2F from, float scale) {
 }
 
 void Island::Render() {
+    if (outputOrigin && outputOrigin->Active()) return;
     surface.SetBackdropHidden(true);
     spots.clear();
     scrolls = false;

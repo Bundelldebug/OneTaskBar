@@ -13,6 +13,9 @@ namespace otb {
 
 class AudioWatcher;
 class Surface;
+class ActivityOrigin;
+class DetailPanel;
+struct Bud;
 
 // The Now Bar (C# NowBar, bottom dock, non-Fluid): while something plays, a 44-high capsule on the dock's line 12 in
 // from the left (NowBarLayout.Fit: 132 wide or the title + 64, at most up to 24 before the start piece) with the cover
@@ -26,6 +29,7 @@ public:
     ~NowBar();
     // The output key: the sound page.
     std::function<void()> openSound;
+    std::function<void(const Bud&)> openOutput;
     // The right-click menu's "전체화면 미디어".
     std::function<void()> openFullscreen;
     std::function<void(float)> spaceChanged;
@@ -78,6 +82,9 @@ public:
 
 private:
     friend class DockDisplays;
+    friend class DetailPanel;
+    Bud OutputOrigin();
+    std::unique_ptr<ActivityOrigin> outputOrigin;
     enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;

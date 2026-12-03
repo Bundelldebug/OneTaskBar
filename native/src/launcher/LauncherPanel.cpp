@@ -37,6 +37,7 @@ LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : 
 }
 
 LauncherPanel::~LauncherPanel() {
+    ReleaseActivity();
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(unfold.get());
     if (outside) UnhookWindowsHookEx(outside);
@@ -54,7 +55,7 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
 }
 
 void LauncherPanel::Place() {
-    HMONITOR monitor = topSide ? style::DockMonitor() : style::PanelMonitor();
+    HMONITOR monitor = PlacementMonitor();
     surface.UseMonitorDpi(monitor);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -65,7 +66,7 @@ void LauncherPanel::Place() {
     float bottom = std::min(sh, (info.rcWork.bottom - info.rcMonitor.top) / s);
     // Above the dock band (68 DIP at 100 %), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
     // For a dock at the top everything is computed upside down (the work area's foot becomes the top) and turned back.
-    bool mirrored = style::DockAtTop() && Mirrors() && !topSide;
+    bool mirrored = style::DockAtTop() && Mirrors() && !topSide && !activitySource;
     if (mirrored) {
         float foot = bottom;
         top = std::max(0.f, sh - foot);
@@ -81,10 +82,11 @@ void LauncherPanel::Place() {
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
     if (mirrored) at.y = sh - at.y - height;
-    if (style::DockVertical() && Mirrors() && !topSide)
+    if (style::DockVertical() && Mirrors() && !topSide && !activitySource)
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     // (3: under the top bar, at a place of its own.)
     if (topSide == 1 || topSide == 2) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), TopBar::PanelTop());
+    if (activitySource) at = ActivityPosition(info);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
     originY = 0;
@@ -185,7 +187,10 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
 void LauncherPanel::BeginUnfold() {
     bud = Bud{};
     // Under the top bar the drop comes out of the bar where it was pressed; the dock below gives nothing up.
-    if (topSide) bud.source = TopPart();
+    if (activitySource) {
+        bud = activityBud;
+        bud.release = nullptr;  // the source lease also covers disabled motion and destruction
+    } else if (topSide) bud.source = TopPart();
     else if (!budPlan || !budPlan(this, bud)) bud = Bud{};
     if (!IsRectEmpty(&morphFrom)) {
         // The dock part stays as it was given up; only the outline starts from the replaced panel.
@@ -194,6 +199,8 @@ void LauncherPanel::BeginUnfold() {
     }
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
     FrameClock::Instance().Stop(unfold.get());
+    unfold->plain = !style::Fluid();
+    unfold->solid = SolidPlate(unfold->plainColour);
     budded = true;
     // The unfold moves the content itself. A fade left from a close without one would otherwise be applied again by
     // the next frame of the panel's own motion, leaving only its glass on the screen.
@@ -257,7 +264,7 @@ void LauncherPanel::ShowUnfoldFrame() {
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
-    if (closing) {
+    if (closing || activitySource) {
         if (auto cut = unfold->Cut()) surface.SetContentClip(cut.Get());
     } else {
         surface.SetContentClip(nullptr);
@@ -380,7 +387,7 @@ void LauncherPanel::Open() {
     keepOnce = false;
     topSide = topNext;
     topNext = 0;
-    bool unfolds = style::Fluid() && style::Animations();
+    bool unfolds = (style::Fluid() || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -461,7 +468,7 @@ void LauncherPanel::Close() {
         folding = 0;
         FrameClock::Instance().Stop(unfold.get());
         // Closing goes back into the dock, whatever the panel opened out of.
-        if (bud.sheet) {
+        if (bud.sheet && !activitySource) {
             Bud part{};
             if (topSide) bud.source = TopPart();
             else if (budPlan && budPlan(this, part)) bud.source = part.source;
@@ -498,11 +505,15 @@ void LauncherPanel::Close() {
 
 void LauncherPanel::HideNow() {
     ringActive = orbTucked = false;
-    if (!surface.Visible()) return;
+    if (!surface.Visible()) {
+        ReleaseActivity();
+        return;
+    }
     if (!closing) Leaving();
     KillTimer(surface.Handle(), kReadTimer);
     FrameClock::Instance().Stop(this);
     EndUnfold(true);
+    ReleaseActivity();
     keepOnce = false;
     fade = -1;
     replacing = false;

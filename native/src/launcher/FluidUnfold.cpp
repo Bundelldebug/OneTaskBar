@@ -8,6 +8,7 @@
 #include "ui/Material.h"
 #include "ui/Motion.h"
 #include "ui/Style.h"
+#include "ui/Shapes.h"
 
 namespace otb {
 
@@ -113,6 +114,23 @@ float FluidUnfold::PillFrame(double at) {
 }
 
 float FluidUnfold::Frame(double at) {
+    if (plain) {
+        const float k = Glide(0, .44, at);
+        const auto shape = D2D1::RectF(Mix(source.left, panel.left, k), Mix(source.top, panel.top, k),
+                                       Mix(source.right, panel.right, k), Mix(source.bottom, panel.bottom, k));
+        drawnCorner = std::min(radius, std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
+        drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
+        drawn = Squircle(shape, drawnCorner, 2.6);
+        surface.DrawPlate([&](ID2D1DeviceContext* context) {
+            if (solid) {
+                Com<ID2D1SolidColorBrush> brush;
+                context->CreateSolidColorBrush(plainColour, brush.Put());
+                if (brush && drawn) context->FillGeometry(drawn.Get(), brush.Get());
+            } else material::GlassPlate(context, shape, drawnCorner, true, legibility);
+        });
+        if (drawn) surface.SetGlassOutline(drawn.Get());
+        return k;
+    }
     if (pill) return PillFrame(at);
     // Out of the dock part comes only a drop with the ring in it. It rises clear of the bar and opens into the panel
     // there: nothing wider than the part ever hangs on it. A sheet taking another's place changes shape straight over.

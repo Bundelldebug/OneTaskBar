@@ -9,7 +9,9 @@ namespace otb {
 
 // The part of the dock a Fluid panel comes out of (C# MorphPlan).
 struct Bud {
+    enum class Attachment { Automatic, Top, Bottom };
     RECT source{};          // the part in screen pixels
+    Attachment attachment = Attachment::Automatic;
     bool carried = false;   // the part is already taken (a page replacing quick settings)
     bool sheet = false;     // `source` is the panel being replaced: its sheet changes shape into the new one
     std::function<void(float)> take;  // 0..1: how far the dock has given the part up
@@ -36,6 +38,9 @@ public:
     // A popup's arrival instead of a panel's: a drop buds out of the dock part, becomes an empty glass outline at the
     // popup's place and a bright front fills it white from the left.
     bool pill = false;
+    // A UI9.5 source-sheet morph uses plain panel material, without the Fluid field/ring.
+    bool plain = false, solid = false;
+    D2D1_COLOR_F plainColour{};
     float PillContent(double at) const;
     // The panel's ring (panel DIPs): where it starts, and, once the panel draws it itself (`ringTaken`), where it is
     // now and how much of it there is. The sheet is only carved where the ring is.

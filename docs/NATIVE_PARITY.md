@@ -219,3 +219,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - 2026-12-03 Clock live controls: direct timer pause/resume/cancel and stopwatch pause/resume/lap/reset, body long press opens source, media-style window minimize/restore into visible Clock activity. Shared bottom/Island card, isolated UIA fixture verified; owner confirmed actual Clock controls normal. Reference squircle/stacked-card redesign remains item7.
 
 - 2026-12-03 dock row length: centred/left and side app rows resize through the shared frame clock; start/plate/input follow geometry, interrupted transitions remain continuous and hidden/disabled paths release motion. DeX retains its full-width reference bar. Both-channel row12/12 and geometry regression verified.
+
+- 2026-12-03 source output chooser: expanded Now Bar/Island output opens and returns at its own drawn card on that monitor, with natural source-sheet motion. Secondary bars pass their own origin. Weak source leases and disabled-motion cleanup verified, output17/17 per channel; stable uses plain9.5 material. Physical mixed-DPI/second-screen transition untested.

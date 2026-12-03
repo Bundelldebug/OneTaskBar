@@ -95,9 +95,14 @@ DetailPanel::~DetailPanel() {
 
 void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
     page = name;
-    if (Visible()) HideNow();
+    HideNow();
     if (from) OpenReplacing(*from);
     else Open();
+}
+
+void DetailPanel::OpenOutput(const Bud& source) {
+    page = L"sound";
+    OpenAtActivity(source);
 }
 
 std::wstring DetailPanel::Title() const {
@@ -158,7 +163,7 @@ void DetailPanel::Load() {
 }
 
 D2D1_SIZE_F DetailPanel::Preferred() {
-    HMONITOR monitor = style::DockMonitor();
+    HMONITOR monitor = PlacementMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
@@ -925,6 +930,7 @@ void DetailPanel::Pressed(int id) {
     switch (id) {
     case kBack:
         if (appsPage) ShowApps(false);
+        else if (FromActivity()) Close();
         else if (back) back();
         else Close();
         break;

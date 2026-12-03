@@ -1,3 +1,4 @@
+#include "launcher/ActivityOrigin.h"
 #include "launcher/NowBar.h"
 #include <algorithm>
 #include <vector>
@@ -8,6 +9,7 @@ thread_local std::vector<NowBar*> watched;
 }
 
 void NowBar::WatchOrder(bool watch) {
+    watch = watch && !(outputOrigin && outputOrigin->Active());
     if (!watch) {
         if (orderHook)
             UnhookWinEvent(orderHook);
@@ -47,6 +49,7 @@ void CALLBACK NowBar::ForegroundEvent(HWINEVENTHOOK hook, DWORD, HWND window, LO
 }
 
 void NowBar::KeepAbove() {
+    if (outputOrigin && outputOrigin->Active()) return;
     if (!shown || !expanded || concealed || !IsWindowVisible(Handle()))
         return;
     // Opening changes the picture inside a fixed host. Reassert its existing topmost policy even if Place is a no-op.

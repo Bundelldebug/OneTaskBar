@@ -14,6 +14,9 @@
 namespace otb {
 
 class AudioWatcher;
+class ActivityOrigin;
+class DetailPanel;
+struct Bud;
 
 // The native Dynamic Island at the top centre of the primary display, black in every version, as the MacBook island
 // of the owner's reference videos (IslandMac.cpp).
@@ -46,6 +49,7 @@ public:
     static inline bool holdsBand = false;
     // The squircle card's output key: the sound page.
     static inline std::function<void()> openSound;
+    static inline std::function<void(const Bud&)> openOutput;
     // --island-test: presses the next activity's sliver or circle.
     void ProbeSwitch(int side) { Step_(side); }
     D2D1_RECT_F Shape() const { return current; }
@@ -58,6 +62,9 @@ public:
     const MediaSession::State& Media() const { return media; }
 
 private:
+    friend class DetailPanel;
+    Bud OutputOrigin();
+    std::unique_ptr<ActivityOrigin> outputOrigin;
     enum class Kind { Idle, Compact, Volume, Charge, Card, Notice };
     // What a compact pill or card is about, in the order they take the pill.
     enum class Source { None, Recording, Timer, Stopwatch, Media };

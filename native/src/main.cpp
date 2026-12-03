@@ -451,6 +451,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--activity-output-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        const bool passed = DetailPanel::CheckActivityOutput();
+        activity::Shutdown();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--dock-row-motion-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1321,6 +1333,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
+                nowBar->openOutput = [page](const Bud& source) { page->OpenOutput(source); };
+                Island::openOutput = nowBar->openOutput;
                 Island::openSound = [page] { page->OpenPage(L"sound"); };
                 nowBar->openFullscreen = [&screenMedia, bar = nowBar.get()] { screenMedia.Open(bar->Handle()); };
                 // The other live activities (timer, stopwatch, screen recording) beside the media capsule.
@@ -1920,6 +1934,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             }
             if (dock) dock->laidOut = nullptr;
             Island::openSound = nullptr;
+            Island::openOutput = nullptr;
             flight.reset();
             displays.reset();
             chips.reset();

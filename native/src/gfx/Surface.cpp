@@ -108,6 +108,7 @@ void Surface::MakeLayer(Layer& layer) {
 LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
+        if (!self->acceptsInput && message == WM_NCHITTEST) return HTTRANSPARENT;
         if (self->touch.Message(message, w, l))
             return 0;
         LRESULT result = 0;
@@ -340,7 +341,17 @@ void Surface::SetInputArea(const D2D1_RECT_F& area) {
     if (EqualRect(&next, &input)) return;
     input = next;
     // A rectangular region only decides where the pointer lands; the shape itself is drawn by the visuals.
-    HRGN region = CreateRectRgn(next.left, next.top, next.right, next.bottom);
+    HRGN region = acceptsInput || presentationOpacity > .01f ? CreateRectRgn(next.left, next.top, next.right, next.bottom) : CreateRectRgn(0, 0, 0, 0);
+    if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
+}
+
+void Surface::SetPresentation(float opacity, bool receive) {
+    const bool wasDrawn = presentationOpacity > .01f;
+    presentationOpacity = std::clamp(opacity, 0.f, 1.f);
+    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity);
+    if (acceptsInput == receive && wasDrawn == (presentationOpacity > .01f)) return;
+    acceptsInput = receive;
+    HRGN region = receive || presentationOpacity > .01f ? CreateRectRgn(input.left, input.top, input.right, input.bottom) : CreateRectRgn(0, 0, 0, 0);
     if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
 }
 

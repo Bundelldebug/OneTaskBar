@@ -40,6 +40,8 @@ public:
         Render();
     }
     void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
+    void OpenOutput(const Bud& source);
+    static bool CheckActivityOutput();
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
     // The sound page's per-app volume list; back returns to the outputs.

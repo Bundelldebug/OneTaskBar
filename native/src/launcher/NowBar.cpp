@@ -1,4 +1,5 @@
 #include "launcher/NowBar.h"
+#include "launcher/ActivityOrigin.h"
 #include "launcher/LiveActivityLayout.h"
 #include "ui/TouchInput.h"
 
@@ -59,6 +60,7 @@ MONITORINFO NowBar::Screen() const {
 }
 
 NowBar::~NowBar() {
+    outputOrigin.reset();
     WatchOrder(false);
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&sweep);
@@ -131,6 +133,7 @@ void NowBar::Refresh() {
     surface->UseMonitorDpi(monitor ? monitor() : style::DockMonitor());
     if (sourceBar) media = sourceBar->media;
     else if (!probe && session) media = session->Read();
+    if (outputOrigin && outputOrigin->Active()) return;
     bool wanted = enabled && media.active && !concealed;
     if (spaceChanged) {
         float length = wanted ? (referenceStyle ? 164.f : sideCapsule ? 88.f : 44.f) : 0.f;
@@ -216,7 +219,7 @@ NowBar::Line NowBar::DockLine() const {
 }
 
 bool NowBar::FlightTarget(HMONITOR on, RECT& rect) const {
-    if (!shown || expanded) return false;
+    if (!shown || expanded || (outputOrigin && outputOrigin->Active())) return false;
     MONITORINFO info = Screen();
     if (on && MonitorFromRect(&info.rcMonitor, MONITOR_DEFAULTTONEAREST) != on) return false;
     // A press on the cover folds the player and opens the app at once: while folding, the place it folds to.
@@ -421,6 +424,7 @@ void NowBar::Place() {
 }
 
 void NowBar::Paint() {
+    if (outputOrigin && outputOrigin->Active()) return;
     spots.clear();
     if (style::Fluid() && style::Animations() && shown && !expanded && media.title != swept) {
         swept = media.title;
@@ -611,8 +615,11 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                     else if (!probe) MediaCard::OpenApp(app);
                 }
             } else if (id == kOutput) {
-                SetExpanded(false);
-                if (openSound) openSound();
+                if (openOutput) openOutput(OutputOrigin());
+                else {
+                    SetExpanded(false);
+                    if (openSound) openSound();
+                }
             } else if (player.Enabled(id, media)) {
                 if (probeCommand) probeCommand(id);
                 else if (!probe) player.Run(id, session.get());
@@ -651,7 +658,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 
 LRESULT CALLBACK NowBar::OutsideHook(int code, WPARAM w, LPARAM l) {
     // MenuDismiss: a press outside the open player folds it (CollapseOutside).
-    if (code == HC_ACTION && hooked && !hooked->probe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !(hooked->outputOrigin && hooked->outputOrigin->Active()) && !hooked->probe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         NowBar* bar = hooked;
         MONITORINFO info = bar->Screen();
