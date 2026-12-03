@@ -4,6 +4,9 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"하단 작업표시줄 정렬", L"Bottom taskbar alignment", L"下部タスクバーの配置", L"底部任务栏对齐"},
+    {L"왼쪽 끝", L"Far left", L"左端", L"最左侧"},
+    {L"왼쪽 끝으로 옮겨도 라이브 액티비티는 하단 중앙에 표시합니다", L"Live activities stay at the bottom centre when the taskbar moves left", L"左端に移動してもライブアクティビティは下部中央に表示します", L"任务栏移至左侧时，实时活动仍显示在底部中央"},
     {L"작업표시줄과 같이", L"Follow taskbar", L"タスクバーと同じ", L"跟随任务栏"},
     {L"상태 알약 표시 모니터", L"Status pill display", L"ステータスピルの画面", L"状态胶囊显示器"},
     {L"라이브 액티비티 표시 모니터", L"Live activity display", L"ライブアクティビティの画面", L"实时活动显示器"},

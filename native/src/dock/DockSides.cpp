@@ -209,6 +209,7 @@ void Dock::DrawSideStatus() {
 }
 
 float Dock::MinimumApps(float statusAt) const {
+    if (style::DockBottomLeft()) return 64;
     return mediaSpace > 0 ? std::min(mediaSpace, std::max(1.f, statusAt - 204)) + 76 : 66;
 }
 void Dock::SetMediaSpace(float length) {

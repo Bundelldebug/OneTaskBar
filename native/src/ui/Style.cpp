@@ -85,6 +85,7 @@ void style::Reload() {
     version = update::EffectiveUi(int(settings["UIVersion"].Number(85)));
     dexStyle = version >= 95 && settings["DexDesktop"].Bool(false);
     dockEdge = dexStyle ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
+    dockAlignLeft = settings["DockAlignLeft"].Bool(false);
     // The top bar and the island hold a 26 DIP band at the top.
     dockInset = settings["TopStatusBar"].Bool(false) || settings["DynamicIsland"].Bool(false) ? 26.f : 0.f;
     dockDisplay = settings["DockMonitor"].String();

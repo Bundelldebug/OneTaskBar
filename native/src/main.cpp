@@ -384,6 +384,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--dock-alignment-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        const bool passed = DockDisplays::CheckAlignment();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--display-parts-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1531,7 +1542,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
+                        key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockAlignLeft" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
                         style::Reload();
                         media->Reload();
                         owner->ApplySettings();

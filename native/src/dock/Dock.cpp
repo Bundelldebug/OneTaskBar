@@ -309,11 +309,13 @@ void Dock::Layout() {
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
     float statusX = screenWidth - statusWidth - 12;
-    const float statusLimit = displayStatus ? statusX : screenWidth;
+    float statusLimit = displayStatus ? statusX : screenWidth;
+    if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2 - 12);
     SplitOverflow(statusLimit);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
     float x = std::max(MinimumApps(statusLimit), std::min((screenWidth - appsWidth) / 2, statusLimit - appsWidth - 12));
+    if (style::DockBottomLeft()) x = 12 + kStartSize + kStartGap;
     int height = int(kHeight * scale + .5f);
     const bool atTop = style::DockAtTop();
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);

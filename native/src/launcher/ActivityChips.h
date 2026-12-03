@@ -57,6 +57,7 @@ public:
     HWND Handle() const;
 
 private:
+    friend class DockDisplays;
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };

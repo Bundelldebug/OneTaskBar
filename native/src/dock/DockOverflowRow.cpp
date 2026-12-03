@@ -13,7 +13,8 @@ void Dock::SplitOverflow(float statusX) {
     float fixed = appFirst + 22;
     size_t capacity = size_t(std::max(0.f, std::floor((std::max(fixed, statusX - MinimumApps(statusX) - 12) - fixed) / kAppPitch)));
     if (forcedCapacity) capacity = std::min(capacity, forcedCapacity);
-    if (items.size() > capacity && capacity > 0) {
+    if (items.size() > capacity) {
+        capacity = std::max(size_t(1), capacity);
         // The "more" key takes one of the places.
         hidden.assign(items.begin() + (capacity - 1), items.end());
         items.resize(capacity - 1);

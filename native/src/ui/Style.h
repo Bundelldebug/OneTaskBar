@@ -33,6 +33,8 @@ inline int dockEdge = 3;
 inline float dockInset = 0;
 inline bool DockAtTop() { return dockEdge == 1; }
 inline bool DockVertical() { return dockEdge == 0 || dockEdge == 2; }
+inline bool dockAlignLeft = false;
+inline bool DockBottomLeft() { return dockAlignLeft && dockEdge == 3 && !dexStyle; }
 // The band between the dock's screen edge and its far side, and the part of it at the foot of the screen.
 inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
 inline float DockBelow() { return dockEdge == 3 ? DockReserved() : 0.f; }

@@ -251,3 +251,6 @@ Native connected Samsung toggles: QuickPanel checks linkedState before static Qu
 
 
 Native component monitors: DockDisplays::Plan unions DockMonitor, NowBarMonitor and StatusMonitor. Empty component follows dock; @all/all, @primary/main or stable interface ID. Disconnected selection falls back to primary. Dock::SetDisplayParts hides app/start/status separately, no appbar for component-only hosts. NowBar displayAllowed participates in enabled separately from Conceal; DockLine gates activity chips on every host. -Mode display-parts covers synthetic policy and actual owned visibility/settings callbacks; physical transfer remains separate. Settings fixtures must supply Context.status even if a no-op.
+
+
+Native bottom-left alignment: DockAlignLeft -> style::DockBottomLeft (bottom/non-Dex only). Apps start at64, start piece at12. LiveActivityLayout defines responsive centre room; NowBar::Fit and ActivityChips centre the full group. Dock reserves that zone only while media/activities exist and SplitOverflow keeps at least its more key in a tight row. -Mode dock-alignment checks actual geometry/callback plus synthetic widths.

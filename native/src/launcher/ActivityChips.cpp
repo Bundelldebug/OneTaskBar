@@ -166,6 +166,12 @@ void ActivityChips::Layout() {
         round = true;
     }
     float wide = round ? kRound : kWide;
+    if (style::DockBottomLeft() && !at.media) {
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(monitor ? monitor() : style::DockMonitor(), &info);
+        const float width = (info.rcMonitor.right - info.rcMonitor.left) / surface->Scale();
+        x = (width - (plan.chips * wide + std::max(0, plan.chips - 1) * kSpace)) / 2;
+    }
     for (int i = 0; i < plan.chips && i < int(items.size()); ++i) {
         chips.push_back(Box{x, y, wide, kHigh});
         if (side) y += kHigh + kSpace;

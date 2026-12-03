@@ -1,4 +1,5 @@
 #include "launcher/NowBar.h"
+#include "launcher/LiveActivityLayout.h"
 #include "ui/TouchInput.h"
 
 #include "ui/GlassMenu.h"
@@ -94,7 +95,7 @@ NowBar::Box NowBar::Fit(bool open) const {
     // The dock gives monitor DIPs; the bar is drawn at the dock size (NowBar.dockZoom).
     float zoom = style::DockZoom();
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
-    float gap = std::max(1.f, startX - 24);
+    float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
     float taken = reserve ? reserve(gap, true) : 0.f;
     float limit = std::max(1.f, std::min(kStatusWidth, gap - taken));
     std::wstring title = media.title.empty() ? L"미디어" : media.title;
@@ -112,8 +113,10 @@ NowBar::Box NowBar::Fit(bool open) const {
         popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, room));
         if (open) return Box{12, below, popupWidth, popupHeight};
     }
-    if (open) return Box{12, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
-    return Box{kMargin, cy, compact, kCompact};
+    float popupX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, popupWidth) : 12.f;
+    if (open) return Box{popupX, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
+    float compactX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, compact + taken) : kMargin;
+    return Box{compactX, cy, compact, kCompact};
 }
 
 void NowBar::Refresh() {
@@ -128,7 +131,15 @@ void NowBar::Refresh() {
     if (sourceBar) media = sourceBar->media;
     else if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
-    if (spaceChanged) spaceChanged(wanted ? (sideCapsule ? 88.f : 44.f) : 0.f);
+    if (spaceChanged) {
+        float length = wanted ? (sideCapsule ? 88.f : 44.f) : 0.f;
+        if (style::DockBottomLeft() && enabled && !concealed) {
+            const auto screen = Screen();
+            const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());
+            if (wanted || (reserve && reserve(room, false) > 0)) length = room;
+        }
+        spaceChanged(length);
+    }
     if (!wanted) {
         if (shown) {
             FrameClock::Instance().Stop(this);
@@ -190,7 +201,7 @@ NowBar::Line NowBar::DockLine() const {
         return line;
     }
     float startX = dockStart ? dockStart() / zoom : (info.rcMonitor.right - info.rcMonitor.left) / s / 2;
-    line.gap = std::max(1.f, startX - 24);
+    line.gap = style::DockBottomLeft() ? live_layout::CentreRoom((info.rcMonitor.right - info.rcMonitor.left) / s) : std::max(1.f, startX - 24);
     line.top = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     if (shown) {
         Box folded = Fit(false);

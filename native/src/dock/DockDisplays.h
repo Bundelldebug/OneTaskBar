@@ -15,6 +15,7 @@ public:
     struct Parts { Display display; bool apps = false, media = false, status = false; };
     static std::vector<Parts> Plan(const std::vector<Display>& screens, const std::wstring& dock, const std::wstring& media, const std::wstring& status);
     static bool CheckParts();
+    static bool CheckAlignment();
     static std::vector<Display> Resolve(const std::vector<Display>& screens, const std::wstring& selection);
     static std::vector<Dock::Item> OpenOn(std::vector<Dock::Item> items, const std::function<bool(HWND)>& onScreen);
     static bool CheckSelection();
