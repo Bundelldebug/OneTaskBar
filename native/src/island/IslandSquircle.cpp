@@ -312,8 +312,7 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     const float middle = (box.top + box.bottom) / 2, high = box.bottom - box.top;
     const auto wings = CompactWings(box);
     if (content.source == Source::Media) {
-        const float side = high - 4, x = (wings[0].left + wings[0].right - side) / 2;
-        Art(context, Cover(context), D2D1::RectF(x, box.top + 2, x + side, box.bottom - 2), side * .3f);
+        Art(context, Cover(context), D2D1::RectF(box.left + 2, box.top + 2, box.left + 42, box.bottom - 2), (high - 4) / 2);
         CompactWing(context, wings[1], [&] {
             Scroll(context, pillTitle, media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, wings[1], White(), true);
         });
