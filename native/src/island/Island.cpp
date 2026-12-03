@@ -661,6 +661,8 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
         contentAge = 0;
         from = current;
         to = TargetShape(next);
+        spring.omega = squircled ? 22 : 34;
+        spring.damping = squircled ? .82 : .86;
         spring.Reset(0);
         spring.Target(1);
         surface.SetInputArea(Covered(Union(from, to)));
@@ -684,6 +686,7 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
 }
 
 bool Island::Step(double seconds) {
+    seconds *= style::Pace();
     spring.Step(seconds);
     contentAge += seconds;
     neighbourAge += seconds;
@@ -701,7 +704,7 @@ bool Island::Step(double seconds) {
     renderMs += double(b.QuadPart - a.QuadPart) * 1000 / double(frequency.QuadPart);
     ++renderCount;
     // The charging light runs for as long as the pill shows it.
-    bool settled = spring.AtRest() && contentAge > .42 && neighbourAge > .42 && (!level || levelShown == aim) &&
+    bool settled = spring.AtRest() && contentAge > (squircled ? .5 : .42) && neighbourAge > .42 && (!level || levelShown == aim) &&
                    !(content.kind == Kind::Charge && contentAge < 3.0);
     if (settled) {
         current = to;

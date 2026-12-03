@@ -113,7 +113,7 @@ D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
     case Kind::Idle:
         break;
     case Kind::Compact:
-        width = kSquirclePillWidth;
+        width = of.source == Source::Media ? kSquircleMediaWidth : kSquirclePillWidth;
         height = kSquirclePillHeight;
         break;
     case Kind::Volume:
@@ -282,7 +282,8 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     if (content.source == Source::Media) {
         Art(context, Cover(context), D2D1::RectF(box.left + 2, box.top + 2, box.left + 42, box.bottom - 2), (high - 4) / 2);
         // The title at the right, fading where it runs out.
-        float left = box.left + 52, right = box.right - 8;
+        const float left = std::max(box.left + 52, (box.left + box.right + kCameraWidth) / 2);
+        const float right = box.right - 8;
         float wide = draw::TextWidth(media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         D2D1_RECT_F area = D2D1::RectF(left, box.top, right, box.bottom);
         if (wide <= right - left) {
@@ -306,7 +307,8 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     D2D1_RECT_F tile = D2D1::RectF(box.left + 2, middle - (high - 4) / 2, box.left + high - 2, middle + (high - 4) / 2);
     if (!item->notice) Tile(context, tile, 9, Rgb(item->kind == activity::Kind::Timer ? 0x625DE0 : TileColour(item->kind)));
     live_view::Icon(context, *item, tile);
-    draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(tile.right + 2, box.top, box.right - 9, box.bottom),
+    const float wordsLeft = std::max(tile.right + 2, (box.left + box.right + kCameraWidth) / 2);
+    draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(wordsLeft, box.top, box.right - 9, box.bottom),
                 item->running ? White() : White(.6f), false);
 }
 

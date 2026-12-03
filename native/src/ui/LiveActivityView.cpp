@@ -6,6 +6,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
+#include "ui/Shapes.h"
 
 namespace otb::live_view {
 D2D1_COLOR_F Background(const activity::Item& item) {
@@ -93,7 +94,8 @@ void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2
     const auto icon = D2D1::RectF(box.left + 14, box.top + 14, box.left + 56, box.top + 56);
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(D2D1::ColorF(0x625DE0, alpha), brush.Put());
-    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(icon, 13, 13), brush.Get());
+    const auto tile = Squircle(icon, 15, 2.6);
+    if (brush && tile) context->FillGeometry(tile.Get(), brush.Get());
     Icon(context, item, icon);
     draw::Label(context, activity::Text(item, watch), 27, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(icon.right + 14, box.top + 8, box.right - 18, box.top + 43), white, false);

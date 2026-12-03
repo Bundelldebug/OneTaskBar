@@ -22,6 +22,7 @@ constexpr float kNoticeWidth = 360, kNoticeHeight = 156;
 constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 24, kSquircleCardTop = 12;
 constexpr float kSquircleActivityWidth = 357, kSquircleActivityHeight = 108;
 constexpr float kSquirclePillWidth = 124, kSquirclePillHeight = 30;
+constexpr float kSquircleMediaWidth = 180, kCameraWidth = 36;
 // The safe area above maximized windows (the top bar's height).
 constexpr float kBandHeight = 26;
 

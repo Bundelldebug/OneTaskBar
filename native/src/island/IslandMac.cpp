@@ -9,6 +9,7 @@
 #include "island/IslandParts.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
+#include "ui/BudsSymbol.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
@@ -177,7 +178,9 @@ void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     D2D1_RECT_F place = D2D1::RectF(track.right - 44, track.top, track.right - 12, track.bottom);
     // Light on the dark track, dark where the white fill covers it.
     auto words = [&](D2D1_COLOR_F ink) {
-        glyphs::Draw(context, glyph, ink, mark, height * .5f + 1);
+        if (content.light || !DrawOutputBuds(context, deckDevice, ink, mark, height * .5f + 1, content.muted || content.value == 0)) {
+            glyphs::Draw(context, glyph, ink, mark, height * .5f + 1);
+        }
         if (!number.empty()) draw::Label(context, number, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, place, ink, false);
     };
     words(White());

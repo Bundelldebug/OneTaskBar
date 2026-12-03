@@ -90,6 +90,21 @@ bool Island::CheckReference() {
         check(L"Clock, distinct generic senders and media all have separate sources", view.Ordered().size() == 5 &&
               view.Ordered()[2].kind == Source::External && view.Ordered()[3].kind == Source::External && view.Ordered()[2] != view.Ordered()[3]);
         check(L"Reference compact capsule keeps 124 by 30 DIPs", std::abs(view.current.right - view.current.left - 124) < 1 && std::abs(view.current.bottom - view.current.top - 30) < 1);
+        auto cameraIsBlack = [&] {
+            POINT origin{};
+            ClientToScreen(view.Handle(), &origin);
+            const auto box = view.current;
+            HDC screen = GetDC(nullptr);
+            bool black = true;
+            for (int x : {-15, 0, 15}) for (int y : {-6, 0, 6}) {
+                const auto pixel = GetPixel(screen, origin.x + LONG(((box.left + box.right) / 2 + x) * view.Scale()),
+                                           origin.y + LONG(((box.top + box.bottom) / 2 + y) * view.Scale()));
+                black = black && GetRValue(pixel) < 12 && GetGValue(pixel) < 12 && GetBValue(pixel) < 12;
+            }
+            ReleaseDC(nullptr, screen);
+            return black;
+        };
+        check(L"Clock leaves the central camera area black", cameraIsBlack());
         RECT window{};
         GetClientRect(view.Handle(), &window);
         check(L"Compact host retires expanded transparent canvas", window.bottom <= 42 * view.Scale());
@@ -104,7 +119,12 @@ bool Island::CheckReference() {
         PumpReference(500);
         check(L"Compact swipe selects next source without expanding", view.content.kind == Kind::Compact && view.content.source == Source::Stopwatch);
         view.SelectSource(timer, true);
-        PumpReference(700);
+        PumpReference(80);
+        check(L"Deck opening shows an intermediate spring frame", FrameClock::Instance().Running(&view) && view.current.bottom > view.from.bottom + 5 && view.current.bottom < view.to.bottom - 5);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-opening-080.png");
+        PumpReference(120);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-opening-200.png");
+        PumpReference(500);
         auto tap = [&](int id) {
             for (const auto& spot : view.spots) {
                 if (spot.id != id) continue;
@@ -129,6 +149,9 @@ bool Island::CheckReference() {
         Source header;
         for (const auto& spot : view.spots) if (spot.id == kSourcePick) { header = spot.source; break; }
         check(L"Exposed header promotes that exact activity", tap(kSourcePick) && view.content.source == header && view.Expanded());
+        PumpReference(80);
+        check(L"Expanded source exchange retains the departing card during motion", FrameClock::Instance().Running(&view) && view.before.kind == Kind::Card && view.before.source != view.content.source && view.contentAge < .3);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-exchange-080.png");
         PumpReference(600);
         view.SelectSource(view.Ordered()[3], true);
         PumpReference(600);
@@ -152,6 +175,8 @@ bool Island::CheckReference() {
         check(L"Clock long press opens once and release does not re-expand", opened.size() == 2 && opened.back() == L"Microsoft.WindowsAlarms_8wekyb3d8bbwe!App" && !view.Expanded());
         view.SelectSource(Source::Media, false);
         PumpReference(600);
+        check(L"Only compact media widens to180DIP", std::abs(view.current.right - view.current.left - 180) < 1 && std::abs(view.TargetShape(Content{Kind::Compact, 0, false, timer}).right - view.TargetShape(Content{Kind::Compact, 0, false, timer}).left - 124) < 1);
+        check(L"Scrolling media cannot cover the central camera", cameraIsBlack());
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\island-reference-media-pill.png");
         view.SetExpanded(true);
         PumpReference(650);
@@ -200,6 +225,41 @@ bool Island::CheckReference() {
         check(L"Disabled animations settle the new Clock geometry", !FrameClock::Instance().Running(&view) && view.current.bottom == view.to.bottom);
         view.SetExpanded(false);
         check(L"Disabled collapse settles directly", !view.Expanded() && !FrameClock::Instance().Running(&view));
+        // Render the production level bar with synthetic friendly names; do not change this PC's endpoint or volume.
+        auto symbol = [&](const wchar_t* device, bool muted, bool light, const wchar_t* file) {
+            view.deckDevice = device;
+            if (light) view.ShowBrightness(72);
+            else view.ShowVolume(72, muted);
+            view.Render();
+            PumpReference(80);
+            POINT origin{};
+            ClientToScreen(view.Handle(), &origin);
+            const float x = view.current.left + 23, y = (view.current.top + view.current.bottom) / 2;
+            HDC screen = GetDC(nullptr);
+            HDC memory = CreateCompatibleDC(screen);
+            const int size = int(24 * view.Scale());
+            HBITMAP bitmap = CreateCompatibleBitmap(screen, size, size);
+            const auto old = SelectObject(memory, bitmap);
+            BitBlt(memory, 0, 0, size, size, screen, origin.x + LONG((x - 12) * view.Scale()), origin.y + LONG((y - 12) * view.Scale()), SRCCOPY);
+            std::vector<COLORREF> pixels;
+            for (int dy = 0; dy < size; ++dy) for (int dx = 0; dx < size; ++dx)
+                pixels.push_back(GetPixel(memory, dx, dy));
+            SelectObject(memory, old);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(nullptr, screen);
+            SaveProbeWindow(view.Handle(), DataFolder() + L"\\" + file + L".png");
+            return pixels;
+        };
+        const auto internal = symbol(L"Galaxy Book internal speakers", false, false, L"island-volume-internal");
+        const auto pebble = symbol(L"Creative Pebble V3", false, false, L"island-volume-pebble");
+        const auto airpods = symbol(L"AirPods Pro", false, false, L"island-volume-airpods");
+        const auto muted = symbol(L"AirPods Pro", true, false, L"island-volume-airpods-muted");
+        check(L"Level bar renders distinct actual speaker and earbud silhouettes", internal != pebble && pebble != airpods && internal != airpods);
+        check(L"Muted level bar retains its device with a slash", muted != airpods && muted != internal);
+        const auto lightInternal = symbol(L"Galaxy Book internal speakers", false, true, L"island-brightness");
+        const auto lightExternal = symbol(L"AirPods Pro", false, true, L"island-brightness-external");
+        check(L"Brightness symbol remains independent of audio output", lightInternal == lightExternal);
     }
     activity::Probe(false);
     activity::ResetNotifications();

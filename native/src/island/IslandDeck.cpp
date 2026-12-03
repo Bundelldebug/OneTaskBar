@@ -77,7 +77,7 @@ size_t Island::DeckHeaders() const {
     return deckSources.empty() ? 0 : std::min<size_t>(2, deckSources.size() - 1);
 }
 bool Island::DeckMotion() const {
-    return content.kind == Kind::Card || (before.kind == Kind::Card && contentAge < .43 && style::Animations());
+    return content.kind == Kind::Card || (before.kind == Kind::Card && (!spring.AtRest() || contentAge < .48) && style::Animations());
 }
 D2D1_RECT_F Island::MainCardBox(const D2D1_RECT_F& shape) const {
     float progress = 1;
@@ -137,25 +137,42 @@ void Island::RenderDeck(ID2D1DeviceContext* context) {
     const auto* item = Activity(selected);
     Plate(context, front, item && item->notice ? live_view::Background(*item) : D2D1::ColorF(0x000000), std::min(24.f, (front.bottom - front.top) / 2));
     if (!shape) return;
-    const float alpha = Fade(progress, .48f, .94f) * (opening ? Fade(float(contentAge), .1f, .28f) : 1);
-    content.source = selected;
-    content.kind = Kind::Card;
-    const auto design = D2D1::RectF(front.left, front.top, front.right, front.top + CardHeight(selected));
-    const size_t first = spots.size();
-    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                           D2D1::IdentityMatrix(), alpha), nullptr);
-    if (selected == Source::Media) SquircleCard(context, design);
-    else DrawActivityCard(context, design);
-    context->PopLayer();
-    if (!opening || progress < .96f) spots.resize(first);
+    const bool switching = opening && before.kind == Kind::Card && before.source != selected && style::Animations() && contentAge < .44;
+    const float exchanged = switching ? Fade(float(contentAge), .02f, .42f) : 1;
+    const float alpha = Fade(progress, .25f, .94f);
+    auto card = [&](Source source, float opacity, float offset, bool actionable) {
+        if (opacity < .001f || !Present(source)) return;
+        content.source = source;
+        content.kind = Kind::Card;
+        const auto design = D2D1::RectF(front.left, front.top, front.right, front.top + CardHeight(source));
+        const size_t first = spots.size();
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                               D2D1::IdentityMatrix(), opacity), nullptr);
+        D2D1_MATRIX_3X2_F saved;
+        context->GetTransform(&saved);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0, offset) * saved);
+        if (source == Source::Media) SquircleCard(context, design);
+        else DrawActivityCard(context, design);
+        context->SetTransform(saved);
+        context->PopLayer();
+        if (!actionable) spots.resize(first);
+    };
+    if (switching) card(before.source, alpha * (1 - exchanged), -18 * exchanged, false);
+    card(selected, alpha * exchanged, switching ? 20 * (1 - exchanged) : -12 * (1 - progress),
+         opening && progress > .995f && !switching);
     content = kept;
-    if (!opening) {
-        // The compact title/icon return as the deck gathers back into its pill.
-        const float words = 1 - Fade(progress, .08f, .4f);
+    if (!opening || before.kind == Kind::Compact) {
+        // Keep the old compact content visible as it opens; bring it back as the deck gathers into the camera pill.
+        const float words = 1 - Fade(progress, .08f, .5f);
+        const auto compact = opening ? from : to;
+        const float left = (current.left + current.right - (compact.right - compact.left)) / 2;
+        const auto pill = D2D1::RectF(left, current.top, left + compact.right - compact.left, current.top + compact.bottom - compact.top);
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                D2D1::IdentityMatrix(), words), nullptr);
-        SquircleCompact(context, front);
+        if (opening) content = before;
+        SquircleCompact(context, pill);
         context->PopLayer();
+        content = kept;
     }
 }
 }  // namespace otb
