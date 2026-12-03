@@ -7,6 +7,7 @@
 
 #include "core/Log.h"
 #include "gfx/FramePacer.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -38,6 +39,25 @@ bool FrameClock::Early() const {
     QueryPerformanceFrequency(&frequency);
     // A little under 1/60 s, so a 60 Hz display never skips and a 120 Hz one takes every other frame.
     return double(now.QuadPart - last) / double(frequency.QuadPart) < 1.0 / 66;
+}
+
+double FrameClock::Paced() {
+    auto& clock = Instance();
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    double real = double(now.QuadPart) / double(frequency.QuadPart), pace = style::Pace();
+    if (clock.pacedAt < 0) {
+        clock.pacedAt = real;
+        clock.realAt = real;
+        clock.pacedWith = pace;
+    }
+    if (pace != clock.pacedWith) {
+        clock.pacedAt += (real - clock.realAt) * clock.pacedWith;
+        clock.realAt = real;
+        clock.pacedWith = pace;
+    }
+    return clock.pacedAt + (real - clock.realAt) * pace;
 }
 
 void FrameClock::Tick() {

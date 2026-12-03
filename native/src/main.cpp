@@ -14,6 +14,7 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
+#include "gfx/Surface.h"
 #include "gfx/Graphics.h"
 #include "gfx/WinComp.h"
 #include "ui/TouchChecks.h"
@@ -1061,6 +1062,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // Restarted after the notification connection: ask for Windows' consent right away.
                 if (identity::Current() && arguments.find(L"--notify-access") != std::wstring::npos) notice->RequestAccess();
                 // The Now Bar left of the dock while something plays; its output key opens the sound page.
+                Surface::raised = nullptr;
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
                 Island::openSound = [page] { page->OpenPage(L"sound"); };
@@ -1078,6 +1080,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             at.mediaBottom = line.bottom;
                             at.top = line.top;
                             at.gap = line.gap;
+                            at.origin = line.origin;
+                            at.centre = line.centre;
+                            at.middle = line.middle;
+                            at.roomLeft = line.roomLeft;
+                            at.roomRight = line.roomRight;
+                            at.mediaWidth = line.mediaWidth;
                             return at;
                         },
                         [] { return style::DockMonitor(); }));
@@ -1089,8 +1097,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     media->folded = [beside] { beside->Fold(); };
                     media->starting = [] { activity::OpenClock(); };
                     beside->changed = [media] { media->Reload(); };
+                    // Several Now Bar items: in one bar (NowBarStack) or side by side, the media capsule among them.
+                    beside->mediaPresent = [media] { return media->MediaWanted(); };
+                    beside->raiseMedia = [media] { media->Raise(); };
+                    // An open player or card is never covered by a dock piece that raises itself; a panel (reaching
+                    // higher than the open Now Bar) may still come over it.
+                    Surface::raised = [media, beside](HWND window) {
+                        HWND player = media->Expanded() ? media->Handle() : nullptr, card = beside->Expanded() ? beside->Handle() : nullptr;
+                        for (HWND open : {player, card}) {
+                            if (!open || open == window || window == media->Handle() || window == beside->Handle()) continue;
+                            RECT mine, theirs, both;
+                            if (!GetWindowRect(open, &mine) || !GetWindowRect(window, &theirs) || !IntersectRect(&both, &mine, &theirs)) continue;
+                            if (theirs.top < mine.top + 12) continue;
+                            SetWindowPos(open, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                        }
+                    };
+                    media->moved = [beside] { beside->Follow(); };
+                    // The chips lay out the whole row, the media capsule's place included.
+                    media->slot = [beside] { return beside->MediaSlot(); };
+                    media->round = [beside] { return beside->MediaRound(); };
+                    media->canDrag = [beside] { return beside->CanDragMedia(); };
+                    media->dragging = [beside](float offset) { beside->MediaDrag(offset); };
+                    media->dragged = [beside] { beside->MediaDragEnd(); };
+                    beside->mediaMoved = [media] { media->Replace(); };
+                    beside->mediaOpen = [media] { return media->Opened(); };
+                    media->yielded = [beside] { return beside->MediaYields(); };
+                    media->switchTo = [beside](int direction) { beside->Switch(direction); };
+                    media->stackDots = [beside] { return beside->Stacked() ? beside->Dots() : std::pair<int, int>{0, 0}; };
+                    media->dotsAlpha = [beside] { return beside->DotsAlpha(); };
                     beside->expanding = [media] { media->Fold(); };
-                    owner->laidOut = [media] { media->Reload(); };
+                    owner->laidOut = [media] {
+                        media->Reload();
+                        media->ReloadSoon();  // once more when the dock's own resizing has settled
+                    };
                     media->Reload();
                 }
                 quick->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
@@ -1401,7 +1440,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
-                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule") {
+                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" ||
+                               key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" ||
+                               key.rfind("Live", 0) == 0) {
                         media->Reload();
                     } else {
                         owner->ApplySettings();
@@ -1652,6 +1693,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             Island::openSound = nullptr;
             flight.reset();
             displays.reset();
+            Surface::raised = nullptr;
             chips.reset();
             nowBar.reset();
             activity::Shutdown();

@@ -29,6 +29,10 @@ public:
     void LimitTo60(bool value) { limited = value; }
     // True while the next step is not due yet under the limit.
     bool Early() const;
+    // A clock in seconds at the animation speed (style::Pace), for animations that time themselves rather than
+    // adding up their steps. A change of speed carries on from the time reached.
+    static double Paced();
+    static unsigned long long PacedTicks() { return (unsigned long long)(Paced() * 1000); }
 
 private:
     struct Entry { const void* key; Step step; unsigned serial; };
@@ -37,6 +41,7 @@ private:
     long long last = 0;
     int frames = 0;
     bool limited = false;
+    double pacedAt = -1, realAt = 0, pacedWith = 1;
 };
 
 // The application's message loop. Exits when WM_QUIT arrives.

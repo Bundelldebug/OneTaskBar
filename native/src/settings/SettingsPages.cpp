@@ -722,6 +722,30 @@ Section Media(const Writer& w) {
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
     rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
+    // Several Now Bar items, and the live sources beside the media.
+    rows.push_back(Heading(L"Now Bar 표시 방식"));
+    rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
+    rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
+                        L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
+    rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
+    // Only for the side-by-side display; "항상 원형" keeps the leftmost item open.
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"항상 원형이면 맨 왼쪽 항목만 펼쳐지고 나머지는 원형으로 표시됩니다";
+    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 220, 160, 360, 10, L"px"));
+    rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
+    rows.push_back(Pref(w, L"Now Bar 윤곽선", L"미디어 플레이어와 다른 Now Bar 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
+    rows.push_back(Heading(L"Now Bar 항목"));
+    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
+    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
+    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
+    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
+    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
+    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
+    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
+    rows.push_back(Pref(w, L"휴대폰과 연결 통화", L"휴대폰과 연결로 PC에서 통화하는 동안 통화 시간을 표시합니다", "LivePhone", true));
+    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
     rows.push_back(Heading(L"전체화면 미디어"));
     Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
     open.stretch = true;

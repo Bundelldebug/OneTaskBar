@@ -66,7 +66,7 @@ bool EndsWith(const std::wstring& text, const std::wstring& tail) {
 }
 
 // C# DoNotDisturb.Read: on unless the active profile is the "off" one (or an unrestricted one).
-bool ReadState(IQuietHoursSettings* settings, std::wstring& active, std::wstring& off, bool& enabled) {
+bool ReadState(IQuietHoursSettings* settings, std::wstring& active, std::wstring& off, bool& enabled, bool* automatic = nullptr) {
     LPWSTR raw = nullptr;
     if (FAILED(settings->GetOff(&raw))) return false;
     off = Take(raw);
@@ -75,6 +75,12 @@ bool ReadState(IQuietHoursSettings* settings, std::wstring& active, std::wstring
     active = Take(raw);
     if (active.empty() || off.empty()) return false;
     enabled = !(_wcsicmp(active.c_str(), off.c_str()) == 0 || EndsWith(active, L".Unrestricted"));
+    if (automatic) {
+        // What the user picked: when that is "off" while it is on, a rule (full screen, game...) is holding it.
+        LPWSTR picked = nullptr;
+        std::wstring selected = SUCCEEDED(settings->GetSelected(&picked)) ? Take(picked) : std::wstring();
+        *automatic = enabled && !selected.empty() && (_wcsicmp(selected.c_str(), off.c_str()) == 0 || EndsWith(selected, L".Unrestricted"));
+    }
     return true;
 }
 
@@ -85,10 +91,11 @@ void Work(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
         Com<IQuietHoursSettings> settings;
         if (SUCCEEDED(CoCreateInstance(CLSID_QuietHoursSettings, nullptr, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, IID_QuietHoursSettings, settings.PutVoid()))) {
             std::wstring active, off;
-            bool enabled = false;
-            if (ReadState(settings.Get(), active, off, enabled)) {
+            bool enabled = false, automatic = false;
+            if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
                 next.available = true;
                 next.enabled = enabled;
+                next.automatic = automatic;
                 if (toggle) {
                     std::wstring profile;
                     {
@@ -103,7 +110,10 @@ void Work(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
                         Com<IQuietMomentsManager> moments;
                         if (SUCCEEDED(settings->GetMoments(moments.Put())) && moments) moments->TurnOffCurrent();
                     }
-                    if (ReadState(settings.Get(), active, off, enabled)) next.enabled = enabled;
+                    if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
+                        next.enabled = enabled;
+                        next.automatic = automatic;
+                    }
                     if (next.enabled != wanted) Log("dnd", "Windows kept do-not-disturb as it was");
                 }
             }
@@ -111,8 +121,8 @@ void Work(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
     }
     CoUninitialize();
     std::lock_guard<std::mutex> lock(shared->gate);
-    bool changed = shared->state.available != next.available || shared->state.enabled != next.enabled;
-    if (changed) Log("dnd", next.available ? (next.enabled ? "on" : "off") : "unavailable");
+    bool changed = shared->state.available != next.available || shared->state.enabled != next.enabled || shared->state.automatic != next.automatic;
+    if (changed) Log("dnd", next.available ? (next.enabled ? (next.automatic ? "on (automatic rule)" : "on") : "off") : "unavailable");
     shared->state = next;
     if (changed || toggle) shared->Post();
 }

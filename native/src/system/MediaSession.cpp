@@ -150,6 +150,11 @@ struct MediaSession::Shared {
     unsigned request = 0;  // the newest property read; older completions are dropped
     std::wstring sharpKey;  // the track whose large YouTube cover was loaded or is being looked for
     Com<IWICBitmapSource> sharpCover;
+    // the cover's pixels (a hash), so a re-read finding the same picture changes nothing; when the title
+    // last changed, and the track's key the re-reads are for.
+    unsigned long long coverHash = 0;
+    ULONGLONG titleAt = 0;
+    std::wstring trackKey;
     void Post() {
         if (alive) PostMessageW(target, kMediaMessage, 0, 0);
     }
@@ -190,7 +195,8 @@ Com<IWICBitmapSource> Picture(IStream* stream, UINT longest) {
 void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wstring& key, const std::wstring& appId, const std::wstring& title) {
     std::thread([shared, key, appId, title] {
         HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        for (DWORD wait : {0u, 2000u, 6000u}) {
+        // also 15 and 40 s after (Whale often writes the visit down late).
+        for (DWORD wait : {0u, 2000u, 4000u, 9000u, 25000u}) {
             Sleep(wait);
             {
                 std::lock_guard<std::mutex> lock(shared->gate);
@@ -218,6 +224,21 @@ void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wst
     }).detach();
 }
 
+// a picture's pixels as one number (FNV-1a over a sample of them).
+unsigned long long PixelHash(IWICBitmapSource* picture) {
+    UINT w = 0, h = 0;
+    if (!picture || FAILED(picture->GetSize(&w, &h)) || !w || !h) return 0;
+    std::vector<BYTE> pixels(size_t(w) * h * 4);
+    if (FAILED(picture->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) return 0;
+    unsigned long long hash = 1469598103934665603ULL ^ ((unsigned long long)w << 32 | h);
+    size_t step = std::max<size_t>(1, pixels.size() / 65536);
+    for (size_t i = 0; i < pixels.size(); i += step) {
+        hash ^= pixels[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
 void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned request, IInspectable* thumbnail) {
     if (!thumbnail) return;
     // The thumbnail comes as IRandomAccessStreamReference, whose first method opens the stream.
@@ -230,12 +251,18 @@ void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned reques
         if (FAILED(CreateStreamOverRandomAccessStream(stream, __uuidof(IStream), classic.PutVoid()))) return;
         Com<IWICBitmapSource> picture = Picture(classic.Get(), 0);
         if (!picture) return;
+        unsigned long long hash = PixelHash(picture.Get());
         std::lock_guard<std::mutex> lock(shared->gate);
         if (request != shared->request) return;
         if (shared->sharpCover) return;  // the large cover of this track is already up
+        // the same picture again (a re-read, or the browser still giving the last track's) changes nothing.
+        if (hash && hash == shared->coverHash && shared->state.cover) return;
+        bool late = shared->state.cover && shared->titleAt;
+        shared->coverHash = hash;
         shared->state.cover = picture;
         ++shared->state.version;
         shared->Post();
+        if (late) Log("media", "cover changed " + std::to_string(GetTickCount64() - shared->titleAt) + " ms after the title");
     });
 }
 
@@ -357,11 +384,41 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
             bool fresh = permitted && key != shared->sharpKey;
             if (!permitted || fresh) shared->sharpCover.Reset();
             shared->sharpKey = permitted ? key : L"";
+            // the last track's cover stays until this one's arrives (no flash of a bare bar); only a
+            // track without a picture drops it.
             if (shared->sharpCover) shared->state.cover = shared->sharpCover;
-            else shared->state.cover.Reset();
+            else if (!thumbnail) {
+                shared->state.cover.Reset();
+                shared->coverHash = 0;
+            }
+            bool newTrack = key != shared->trackKey;
+            if (newTrack) {
+                shared->trackKey = key;
+                shared->titleAt = GetTickCount64();
+            }
             ++shared->state.version;
             shared->Post();
             if (fresh) Sharpen(shared, key, app, name);
+            // a browser that goes on to the next track by itself names it first and changes the picture a
+            // moment later, without saying so: the picture is read again 0.5, 1.5, 3 and 6 s on.
+            if (newTrack) {
+                std::weak_ptr<MediaSession::Shared> weak = shared;
+                std::thread([weak, key] {
+                    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                    for (DWORD wait : {500u, 1000u, 1500u, 3000u}) {
+                        Sleep(wait);
+                        auto alive = weak.lock();
+                        if (!alive) break;
+                        {
+                            std::lock_guard<std::mutex> lock(alive->gate);
+                            if (!alive->alive || alive->trackKey != key || alive->sharpCover) break;
+                        }
+                        ReadProperties(alive);
+                    }
+                    Sleep(1500);  // the last read finishes first
+                    if (SUCCEEDED(init)) CoUninitialize();
+                }).detach();
+            }
         }
         Decode(shared, request, thumbnail.Get());
     });

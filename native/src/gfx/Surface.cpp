@@ -182,6 +182,7 @@ void Surface::Place(int x, int y, int width, int height) {
     nudged = false;
     placing = true;
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+    if (raised) raised(window);
     placing = false;
     if (width == pixelWidth && height == pixelHeight) return;
     pixelWidth = width;
@@ -220,6 +221,7 @@ void Surface::Show() {
     if (shown) return;
     ShowWindow(window, SW_SHOWNOACTIVATE);
     shown = true;
+    if (raised) raised(window);
 }
 
 void Surface::Hide() {

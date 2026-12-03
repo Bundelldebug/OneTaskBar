@@ -75,6 +75,13 @@ public:
     // The cover as a bitmap of `context` (after Draw or DrawSurface), null without one.
     ID2D1Bitmap* Cover() const { return coverBitmap.Get(); }
     UINT_PTR Timer() const { return timer; }
+    // the cover's progress colour (the seek bar's), white without a cover.
+    D2D1_COLOR_F Tone() const { return coverBitmap ? progressColor : D2D1::ColorF(1, 1, 1, 1); }
+    // a new cover comes in as a wave from `origin` (the cover's place): what it has passed shows the new
+    // surface. Only where the owner keeps painting while Rippling() (the Now Bar); elsewhere it changes at once.
+    void EnableRipple(bool on) { rippleOn = on; }
+    void SetRippleOrigin(D2D1_POINT_2F at) { rippleOrigin = at; }
+    bool Rippling() const;
 
 private:
     double SeekValue(const MediaSession::State& media) const;
@@ -86,6 +93,11 @@ private:
     Com<IWICBitmapSource> coverSource;
     ID2D1DeviceContext* coverContext = nullptr;
     D2D1_COLOR_F progressColor{}, toneColor{};
+    bool rippleOn = false;    D2D1_POINT_2F rippleOrigin{-1, -1};
+    double rippleAt = -1;
+    Com<ID2D1Bitmap> oldBitmap;
+    D2D1_COLOR_F oldTone{};
+    void Surface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, ID2D1Bitmap* bitmap, D2D1_COLOR_F tone);
     bool waveRunning = false, seeking = false;
     double waveStrength = 0, waveFrom = 0, waveTarget = 0, waveAt = 0;
     ULONGLONG waveStart = 0, seekUntil = 0;

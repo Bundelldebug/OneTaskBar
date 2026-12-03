@@ -3,19 +3,25 @@
 #include <d2d1_1.h>
 
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "activity/Activities.h"
+#include "ui/Rubber.h"
 
 namespace otb {
 
 class Surface;
 
-// The live activities beside the dock, after the media capsule (which is one of them): at most three in all, two when
-// the room before the start piece is too small even for round chips. A chip shows its symbol and time (only the symbol
-// when tight); a press stretches it into a black capsule with its keys and the time large, as the reference video.
+// The live activities beside the dock, after the media capsule (which is one of them). A chip shows its symbol, its
+// name and its time or detail (only the symbol when tight); a press opens it in place into a black card with its keys.
+// two lines, a glow of the symbol's colour, a progress ring; side by side (drag to reorder; the last
+// place takes turns when there is no room for all) or in one bar (NowBarStack: drag or wheel to turn; with media
+// playing a new one peeks out from under it and goes back); every movement springs, with a Fluid version (overshoot,
+// a light along the edge, growing from a round) beside the plain one.
 class ActivityChips {
 public:
     // What fits: how many chips beside the media, whether they are only round symbols, and the most the media capsule
@@ -38,6 +44,12 @@ public:
         float mediaRight = 0, mediaBottom = 0;  // the capsule's right edge (or bottom, on a side dock)
         float top = 0;                          // the dock line
         float gap = 0;
+        float origin = -1;     // without the media, where the chips start (-1: the screen's margin)
+        bool centre = false;   // ... centred in `gap` from there
+        float middle = -1;     // ... on this x (kept within the room)
+        // the row's room (left and right) and the media capsule's folded width — the chips lay out the
+        // whole row, the media capsule's place included.
+        float roomLeft = -1, roomRight = -1, mediaWidth = 0;
     };
     ActivityChips(std::function<Place()> place, std::function<HMONITOR()> monitor);
     ~ActivityChips();
@@ -56,31 +68,76 @@ public:
     void ProbeOpen(int index) { Open(index); }
     HWND Handle() const;
 
+    // NowBarStack: the items take turns in one bar (Galaxy) instead of standing side by side.
+    std::function<bool()> mediaPresent;
+    // Puts the media capsule's window over these (a peeking item comes out from under it).
+    std::function<void()> raiseMedia;
+    bool Stacked() const { return stack; }
+    // The media gives its place to the item chosen in one bar.
+    bool MediaYields();
+    // The next (1) or previous (-1) item in one bar.
+    void Switch(int direction);
+    // How many take turns, and which shows (media first).
+    std::pair<int, int> Dots();
+    // the one-bar dots show for a moment after a turn: 1 then, fading to 0.
+    float DotsAlpha() const;
+    // the media capsule moved; the chips after it follow at once.
+    void Follow();
+    // where the media capsule's place in the row starts (-1: not laid out here); dragging it to another
+    // place (the offset from where the drag began, DIPs) and letting go; the place moved; the player is open.
+    float MediaSlot() const { return mediaSlotX; }
+    // the media capsule folded to a round (NowBarRound "always", and it is not the leftmost).
+    bool MediaRound() const { return mediaRound; }
+    void MediaDrag(float offset);
+    void MediaDragEnd();
+    bool CanDragMedia() const { return !stack && !style::DockVertical() && !chips.empty(); }
+    std::function<void()> mediaMoved;
+    std::function<bool()> mediaOpen;
+
 private:
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
+    // A chip's movement: where it is drawn, its speed, how far it has come in (0 new .. 1 there).
+    struct Motion {
+        float x = 0, speed = 0;
+        float w = 0, wSpeed = 0;   // its width moves too (round <-> full), with a little bounce
+        float target = 0;          // the place it was last sent to
+        double wait = 0;           // it starts moving at this (paced) time — a gap held, a stagger
+        float appear = 0, appearSpeed = 0;
+        double appearTime = 0;
+        bool placed = false;
+    };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Open(int index);
     void Layout();
-    Box CardBox() const;
+    void LayoutChips();
+    Box CardBox() const { return CardBox(open); }
+    Box CardBox(int index) const;
+    Box Drawn(size_t index) const;
     void Paint();
     void PlaceWindow();
     void Tick();
     void Animate();
+    void AnimateCard();
+    void StepMotions(double seconds, bool& moving);
+    std::vector<activity::Item> Ordered();
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     std::function<Place()> place;
     std::function<HMONITOR()> monitor;
     std::unique_ptr<Surface> surface;
-    std::vector<activity::Item> items;
-    std::vector<Box> chips;  // where each shown item's chip is
+    std::vector<activity::Item> items;  // what each chip shows
+    std::vector<Box> chips;             // where each shown item's chip belongs
     Box card, host;
     bool round = false;
-    int open = -1;           // the item whose card is open
+    int open = -1;           // the item whose card is open (or folding)
+    bool folding = false;
     activity::Kind openKind = activity::Kind::Timer;
     double grow = 0;         // 0 chip .. 1 card
-    double growTime = 0, growFrom = 0, growTo = 0;
+    double growTime = 0, growFrom = 0, growTo = 0, growSpeed = 0;
+    // as the media player — across (x, width) and down (y, height) on their own springs.
+    double growAcross = 0, growDown = 0, fromAcross = 0, fromDown = 0;
     bool shown = false;
     int pressed = 0;
     struct Spot {
@@ -89,6 +146,56 @@ private:
     };
     std::vector<Spot> spots;
     HHOOK outside = nullptr;
+
+    bool stack = false, outlined = true;
+    int selected = 0;                      // in one bar: 0 the media (when there is media), then the items in order
+    std::set<std::wstring> seen;           // the items that were there, to turn to (or peek with) a new one
+    bool seenOnce = false;
+    int overflowAt = -1, overflowCount = 0, overflowIndex = 0;  // the last place's turns when not all fit
+    std::map<std::wstring, Motion> motions;
+    bool animating = false;
+    // A held chip: dragged to reorder (side by side), pulled with resistance (otherwise).
+    int held = -1;
+    float heldFrom = 0, heldPull = 0, heldScale = 1;
+    POINT heldStart{};
+    bool heldDragged = false, reordering = false;
+    // One bar with media: a new item peeks out from under the media capsule, then goes back.
+    std::wstring peek;
+    bool peekOut = false;
+    // in one bar the items change up and down — the last turn's direction, and the held pull.
+    int turned = 1;
+    ULONGLONG turnedAt = 0;
+    float pullY = 0, pullYSpeed = 0;
+    int pullIndex = -1;  // the chip pulled up or down
+    Rubber rubber;  // pulling the whole window (one chip alone)
+    // a chip that went keeps being drawn while it leaves (fades and sinks; Fluid: draws in to a round).
+    struct Leaving {
+        activity::Item item;
+        Box box;
+        double start = 0;
+        std::wstring id;
+    };
+    std::vector<Leaving> leaving;
+    // the order of the row by kind ("M" the media capsule), kept on disk; the ones placed by hand.
+    std::vector<std::wstring> order;
+    std::set<std::wstring> arranged;
+    bool orderLoaded = false;
+    void LoadOrder();
+    void SaveOrder();
+    std::vector<std::wstring> rowTokens;  // the row as laid out, left to right
+    float mediaSlotX = -1, mediaDragFrom = -1;
+    bool mediaDragging = false;
+    bool alwaysRound = false;
+    bool mediaRound = false;
+    bool mediaWas = false;  // the media capsule was in the row at the last layout
+    double holdUntil = 0;   // the row keeps its places until then (a gap held)
+    std::vector<bool> roundAt;  // each chip's own shape (only the leftmost item stays open when always round)
+    std::map<std::wstring, UINT> accents;  // an icon's main colour (0: none)
+    // where an icon's visible pixels are (fractions of its size), and whether they fill that box.
+    struct Shape { float left = 0, top = 0, right = 1, bottom = 1; bool solid = true; };
+    std::map<std::wstring, Shape> shapes;
+    void DrawRoundIcon(ID2D1DeviceContext* context, ID2D1Bitmap* picture, const activity::Item& item, D2D1_POINT_2F centre, float radius, D2D1_COLOR_F accent);
+    UINT Accent(const activity::Item& item);
 };
 
 }  // namespace otb
