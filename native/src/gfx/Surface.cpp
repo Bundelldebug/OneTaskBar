@@ -79,6 +79,11 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
 }
 
 Surface::~Surface() {
+    // the owner's message callback goes first. DestroyWindow below still sends messages, and the object that
+    // set the callback is already being torn down (with libc++ its unique_ptr to this surface is null by then), so a
+    // message reaching it crashed every exit (ActivityChips: alert restarts, notification linking, startup changes).
+    message = nullptr;
+    if (window) SetWindowLongPtrW(window, GWLP_USERDATA, 0);
     touch.Detach();
     if (shown) Graphics::Instance().RestSoon();
     content = Layer{};
@@ -182,8 +187,8 @@ void Surface::Place(int x, int y, int width, int height) {
     nudged = false;
     placing = true;
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
-    if (raised) raised(window);
     placing = false;
+    if (raised) raised(window);
     if (width == pixelWidth && height == pixelHeight) return;
     pixelWidth = width;
     pixelHeight = height;

@@ -3,7 +3,7 @@
 
 #include "activity/Activities.h"
 
-namespace otb::live {
+namespace otb::custom {
 
 // The live activities of the custom build, beside the Clock app's timer and stopwatch and the screen recording:
 // a Discord call, Claude (desktop app) answering, a file download (Whale, Chrome, Edge) or Explorer copy, the
@@ -45,4 +45,4 @@ void KeepLive(activity::Kind kind, bool keep);
 // Before exit.
 void StopLive();
 
-}  // namespace otb::live
+}  // namespace otb::custom

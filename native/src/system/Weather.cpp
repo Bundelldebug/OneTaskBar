@@ -64,6 +64,9 @@ std::mutex lock;
 WeatherReport current;
 bool hasReport = false, busy = false;
 std::wstring problem;
+// the name of the place Windows located (reverse geocoded), shown instead of "현재 위치".
+std::wstring locatedName;
+double namedLatitude = 1000, namedLongitude = 1000;
 ULONGLONG nextAt = 0;
 
 struct Settings {
@@ -263,7 +266,9 @@ bool Weather::Configured() const {
 
 std::wstring Weather::PlaceName() const {
     Settings settings = ReadSettings();
-    return settings.autoLocation ? L"현재 위치" : settings.place;
+    if (!settings.autoLocation) return settings.place;
+    std::lock_guard<std::mutex> guard(lock);
+    return locatedName.empty() ? L"현재 위치" : locatedName;
 }
 
 bool Weather::Current(WeatherReport& report) const {
@@ -298,6 +303,29 @@ void Weather::Fetch(HWND notify, UINT message) {
         std::lock_guard<std::mutex> guard(lock);
         nextAt = GetTickCount64() + 5 * 60 * 1000ULL;
         ok = false;
+    }
+    // the located coordinates named once per place (BigDataCloud's free client lookup, rounded coordinates
+    // only); the widget shows that name instead of "현재 위치".
+    if (ok && settings.autoLocation) {
+        bool moved;
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            moved = std::abs(latitude - namedLatitude) > .005 || std::abs(longitude - namedLongitude) > .005 || locatedName.empty();
+        }
+        if (moved) {
+            std::string body = Download(L"api.bigdatacloud.net", L"/data/reverse-geocode-client?latitude=" + Number(latitude, 2) +
+                                                                       L"&longitude=" + Number(longitude, 2) + L"&localityLanguage=ko");
+            Json place = Json::Parse(body);
+            std::wstring locality = place["locality"].String(), city = place["city"].String(), region = place["principalSubdivision"].String();
+            std::wstring name = !locality.empty() && !city.empty() && locality != city ? locality + L", " + city
+                              : !city.empty() ? city : !locality.empty() ? locality : region;
+            if (!name.empty()) {
+                std::lock_guard<std::mutex> guard(lock);
+                locatedName = name;
+                namedLatitude = latitude;
+                namedLongitude = longitude;
+            }
+        }
     }
     if (ok) {
         SetProblem(L"");

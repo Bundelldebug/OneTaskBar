@@ -16,6 +16,7 @@ struct DesktopWidgets::Widget {
     WidgetTile tile;
     int screen = 0;                             // which of the owner's monitors
     bool borrowed = false;                      // shown away from its saved monitor (not connected)
+    bool bare = false;                          // custom "배경 제거": only the icons and numbers, on the wallpaper
     float x = 0, y = 0, width = 0, height = 0;  // DIPs from that monitor's work area corner
     int px = 0, py = 0, pw = 0, ph = 0;           // the same in pixels (screen)
     float tileScale = 1;

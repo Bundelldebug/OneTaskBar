@@ -71,7 +71,7 @@ void Dock::LayoutSide(const MONITORINFO& info) {
             Reserve(0);
         reservedSide = side;
         reservedMonitor = Monitor();
-        int band = behindDock || autoHide ? 0 : int(68 * s + .5f);
+        int band = behindDock || autoHide ? 0 : int((44 + 2 * spacing) * s + .5f);
         if (band != reservedBand)
             Reserve(band);
     }
@@ -117,7 +117,7 @@ void Dock::DrawSideStatus() {
         auto ink = [this](float a = 1.f) {
             return darkInk[2] ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, a) : D2D1::ColorF(1, 1, 1, a);
         };
-        bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
+        bool quickTaken = false, clockTaken = false;  // nothing gives way
         float gap = (quickTaken ? 34 : clockTaken ? clockWidth : 0) * takenK;
         material::DockPlate(c, D2D1::RectF(0, quickTaken ? gap : 0, 44, statusWidth - (clockTaken ? gap : 0)), 22);
         auto part = [&](int id, float y, const std::function<void()>& draw) {
@@ -170,7 +170,7 @@ void Dock::DrawSideStatus() {
             SYSTEM_POWER_STATUS p{};
             GetSystemPowerStatus(&p);
             DrawBatteryPill(c, D2D1::RectF(2, powerX + 2, 42, powerX + 20), p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1,
-                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr);
+                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr, nullptr);
             });
         }
         if (!clockTaken) {
@@ -208,7 +208,9 @@ void Dock::DrawSideStatus() {
 }
 
 float Dock::MinimumApps(float statusAt) const {
-    return mediaSpace > 0 ? std::min(mediaSpace, std::max(1.f, statusAt - 204)) + 76 : 66;
+    // the start piece sits DockEdgeGap from the screen edge, DockStartGap before the apps (12 and 12 give 66).
+    float base = edgeGap + 2 + 40 + startGap;
+    return mediaSpace > 0 ? std::min(mediaSpace, std::max(1.f, statusAt - 204)) + base + 10 : base;
 }
 void Dock::SetMediaSpace(float length) {
     if (mediaSpace == length)

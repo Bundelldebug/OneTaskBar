@@ -3,16 +3,24 @@
 
 namespace otb::tray_art {
 bool Neutral(const TrayIconImage& image) {
-    unsigned colored = 0;
+    unsigned colored = 0, light = 0, dark = 0;
     for (uint32_t pixel : image.pixels) {
-        if ((pixel >> 24) < 96)
+        unsigned alpha = pixel >> 24;
+        if (alpha < 96)
             continue;
         int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
         colored += std::max({r, g, b}) - std::min({r, g, b}) > 36;
         if (colored >= 3)
             return false;
+        // its brightness (unpremultiplied) — an icon of light and dark parts (Discord's face with its
+        // eyes) is drawn as it is: painting it one colour filled the eyes in.
+        if (alpha >= 200) {
+            int level = std::max({r, g, b}) * 255 / int(alpha);
+            light += level >= 170;
+            dark += level <= 80;
+        }
     }
-    return true;
+    return !(light >= 4 && dark >= 4);
 }
 Com<ID2D1Bitmap> Bitmap(ID2D1DeviceContext* context, const TrayIconImage& image, D2D1_COLOR_F ink) {
     Com<ID2D1Bitmap> bitmap;

@@ -1,7 +1,10 @@
 #pragma once
 #include <windows.h>
 
+#include <atomic>
+#include <mutex>
 #include <string>
+#include <thread>
 
 namespace otb {
 
@@ -23,12 +26,22 @@ public:
 
     explicit WifiWatcher(HWND target);
     ~WifiWatcher();
+    // the last state read on the watcher's own thread (the WLAN calls can block for a second while the
+    // connection changes, and they used to run on the UI thread); the byte counters are read fresh.
     State Read() const;
 
 private:
     static void WINAPI Notify(void* data, void* context);
+    State ReadNow() const;
+    void Work();
     HANDLE client = nullptr;
     HWND target;
+    HANDLE wake = nullptr;
+    std::atomic<bool> stopping{false};
+    std::thread worker;
+    mutable std::mutex gate;
+    State cached;
+    mutable unsigned long long luid = 0;
 };
 
 }  // namespace otb

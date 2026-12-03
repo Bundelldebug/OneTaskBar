@@ -1,5 +1,5 @@
 #include "activity/Activities.h"
-#include "activity/LiveSources.h"
+#include "custom/LiveSources.h"
 
 #include <shlobj.h>
 #include <shellapi.h>
@@ -308,7 +308,7 @@ std::vector<Item> List() {
     hidden = model.hiddenWatch[0] == clock.watchStart && model.hiddenWatch[1] == clock.elapsed;
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
     // the live sources, already in Kind order.
-    for (auto& item : live::LiveItems()) items.push_back(std::move(item));
+    for (auto& item : custom::LiveItems()) items.push_back(std::move(item));
     return items;
 }
 
@@ -320,7 +320,7 @@ void LiveChanged() { Tell(); }
 
 void Dismiss(Kind kind) {
     if (Live(kind)) {
-        live::DismissLive(kind);
+        custom::DismissLive(kind);
         Tell();
         return;
     }
@@ -492,7 +492,7 @@ UINT Colour(Kind kind) {
 }
 
 void Shutdown() {
-    live::StopLive();
+    custom::StopLive();
     if (stop) SetEvent(stop);
     if (scanner.joinable()) scanner.join();
     if (stop) CloseHandle(stop);

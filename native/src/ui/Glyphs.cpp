@@ -353,6 +353,24 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "microphone") {
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 2, 16, 15), 4, 4), brush.Get());
         stroke(SvgPath("M5,11 L5,12 A7,7 0 0 0 19,12 L19,11 M12,19 L12,22 M8,22 L16,22"), 1.8f);
+    } else if (kind == "clipboard") {
+        stroke(SvgPath("M8,4.5 L6,4.5 A2,2 0 0 0 4,6.5 L4,20 A2,2 0 0 0 6,22 L18,22 A2,2 0 0 0 20,20 L20,6.5 A2,2 0 0 0 18,4.5 L16,4.5"), 1.8f);
+        stroke(SvgPath("M9,2.5 L15,2.5 A1,1 0 0 1 16,3.5 L16,5.5 A1,1 0 0 1 15,6.5 L9,6.5 A1,1 0 0 1 8,5.5 L8,3.5 A1,1 0 0 1 9,2.5 Z"), 1.8f);
+        line(8, 12, 16, 12);
+        line(8, 16, 13, 16);
+    } else if (kind == "watch") {
+        // watch, tablet and game pad, from the C# Paint.Icon paths.
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 6, 18, 18), 4, 4), brush.Get(), 1.8f, Round());
+        stroke(SvgPath("M9,6 L9.5,2 L14.5,2 L15,6 M9,18 L9.5,22 L14.5,22 L15,18"), 1.8f);
+        line(12, 12, 12, 9);
+        line(12, 12, 14, 13);
+    } else if (kind == "tablet") {
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 2, 21, 22), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
+        line(11, 19, 13, 19);
+    } else if (kind == "gamepad") {
+        stroke(SvgPath("M7,8 L17,8 Q21,8 22,13 L22,16 Q22,19 19,19 Q17,19 15,16 L9,16 Q7,19 5,19 Q2,19 2,16 L2,13 Q3,8 7,8 Z M6,10.5 L6,14.5 M4,12.5 L8,12.5"), 1.8f);
+        dot(16, 11.5f, .9f);
+        dot(18, 13.5f, .9f);
     } else if (kind == "mouse") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 2, 18, 22), 6, 6), brush.Get(), 1.8f, Round());
         line(12, 3, 12, 9);

@@ -1,4 +1,6 @@
-#include "activity/LiveSources.h"
+#include "custom/LiveSources.h"
+
+#include "shell/DataStore.h"
 #include "ui/Loc.h"
 
 #include <windows.h>
@@ -35,7 +37,7 @@ namespace otb {
 
 std::wstring LegacyDataFolder();
 
-namespace live {
+namespace custom {
 namespace {
 
 using activity::Item;
@@ -57,6 +59,8 @@ std::atomic<bool> discordMuted{false}, discordDeafened{false};
 // the charger's and the Bluetooth device's items kept; when one was let go (its moment starts again then).
 std::atomic<bool> keepCharge{false}, keepBuds{false};
 std::atomic<ULONGLONG> letChargeGo{0}, letBudsGo{0};
+// the test items closed (a bit per kind) — they no longer count, and raising the count brings them back.
+std::atomic<unsigned> dummyGone{0};
 ULONGLONG focusStart = 0, focusLength = 0;  // GetTickCount64 and milliseconds; 0 when none
 
 std::wstring Lower(std::wstring text) {
@@ -583,6 +587,41 @@ std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<s
         alerts[app] = badge;
     }
     return alerts;
+}
+
+// the icon a real item of this kind would show, for a test item: the app (running, else where it is
+// usually installed), or none for the kinds that show their own symbol.
+std::wstring DummyIcon(Kind kind) {
+    auto expand = [](const wchar_t* text) {
+        wchar_t out[MAX_PATH * 2] = L"";
+        ExpandEnvironmentStringsW(text, out, MAX_PATH * 2);
+        return std::wstring(out);
+    };
+    auto first = [&](std::initializer_list<const wchar_t*> running, std::initializer_list<const wchar_t*> installed) {
+        for (const wchar_t* leaf : running) {
+            std::wstring path = ProcessPath(leaf);
+            if (!path.empty()) return path;
+        }
+        for (const wchar_t* place : installed) {
+            std::wstring path = expand(place);
+            if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return path;
+        }
+        return std::wstring();
+    };
+    switch (kind) {
+    case Kind::Transfer:
+        return first({L"whale.exe", L"chrome.exe", L"msedge.exe"},
+                     {L"%ProgramFiles%\\Naver\\Naver Whale\\Application\\whale.exe", L"%ProgramFiles(x86)%\\Naver\\Naver Whale\\Application\\whale.exe",
+                      L"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe", L"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"});
+    case Kind::Call: {
+        std::wstring path = first({L"Discord.exe"}, {L"%LOCALAPPDATA%\\Discord\\Update.exe"});
+        return path.empty() ? L"shell:AppsFolder\\com.squirrel.Discord.Discord" : path;
+    }
+    case Kind::Claude: return first({L"claude.exe"}, {L"%LOCALAPPDATA%\\AnthropicClaude\\claude.exe", L"%LOCALAPPDATA%\\Programs\\Claude\\Claude.exe"});
+    case Kind::Steam: return first({L"steam.exe"}, {L"%ProgramFiles(x86)%\\Steam\\steam.exe", L"%ProgramFiles%\\Steam\\steam.exe"});
+    case Kind::Phone: return L"shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App";
+    default: return L"";  // the microphone, focus, charging, earbuds and do not disturb show their symbol
+    }
 }
 
 bool DiscordDeafenName(const std::wstring& text);
@@ -1147,6 +1186,72 @@ void Work() {
             items.push_back(item);
         }
 
+        // test items (settings: 테스트용 더미 Now Bar), each of a kind nothing real shows now, with moving
+        // progress and times; their card keys do nothing.
+        {
+            int dummies = std::clamp(int(settings["NowBarDummy"].Number(0)), 0, 10);
+            // a higher count than before brings the closed ones back.
+            static int dummiesBefore = 0;
+            if (dummies > dummiesBefore) dummyGone = 0;
+            dummiesBefore = dummies;
+            static ULONGLONG dummyFrom = 0;
+            if (!dummies) dummyFrom = 0;
+            else if (!dummyFrom) dummyFrom = now;
+            double age = double(now - dummyFrom) / 1000;
+            wchar_t windows[MAX_PATH] = L"";
+            GetWindowsDirectoryW(windows, MAX_PATH);
+            auto clock = [](double seconds) {
+                long long s = (long long)seconds;
+                wchar_t text[16];
+                swprintf(text, 16, L"%lld:%02lld", s / 60, s % 60);
+                return std::wstring(text);
+            };
+            struct Dummy {
+                Kind kind;
+                std::wstring title;
+            };
+            // up to ten, one of each live kind (a Now Bar item is told apart by its kind).
+            const Dummy kinds[] = {{Kind::Transfer, L"테스트 파일.zip"},     {Kind::Call, L"디스코드 통화 중 (테스트)"}, {Kind::Claude, L"테스트 채팅"},
+                                   {Kind::Steam, L"테스트 게임 업데이트"},     {Kind::Privacy, L"마이크 사용 중"},          {Kind::Phone, L"휴대폰 통화 (테스트)"},
+                                   {Kind::Focus, L"집중 모드 (테스트)"},       {Kind::Charging, L"충전 중 (테스트)"},       {Kind::Buds, L"Galaxy Buds (테스트)"},
+                                   {Kind::Quiet, L"방해 금지 (테스트)"}};
+            int added = 0;
+            for (const auto& dummy : kinds) {
+                if (added >= dummies) break;
+                bool taken = std::any_of(items.begin(), items.end(), [&](const Item& real) { return real.kind == dummy.kind; });
+                if (taken || (dummyGone & (1u << unsigned(dummy.kind)))) continue;
+                Item item;
+                item.kind = dummy.kind;
+                item.title = dummy.title;
+                item.key = L"dummy|" + std::to_wstring(int(dummy.kind));
+                item.seconds = age;
+                item.icon = DummyIcon(dummy.kind);
+                switch (dummy.kind) {
+                case Kind::Transfer: {
+                    item.progress = std::fmod(age / 20, 1.0);
+                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · 12.4MB/s";
+                    break;
+                }
+                case Kind::Steam:
+                    item.progress = std::fmod(age / 30, 1.0);
+                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + Left(clock(30 - std::fmod(age, 30)));
+                    break;
+                case Kind::Claude: item.detail = Count(int(age / 60), L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟"); break;
+                case Kind::Privacy: item.detail = L"테스트 앱"; break;
+                case Kind::Charging:
+                    item.progress = std::fmod(.35 + age / 120, 1.0);
+                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + UntilFull((long long)(60 * (1 - item.progress)));
+                    break;
+                case Kind::Buds: item.detail = BudsLevels(80, 75, 60); break;
+                case Kind::Focus: item.detail = Left(clock(std::max(0.0, 1500 - age))); break;
+                case Kind::Quiet: item.detail = Count(int(age / 60), L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟"); break;
+                default: item.detail = clock(age); break;
+                }
+                items.push_back(item);
+                ++added;
+            }
+        }
+
         // Dismissed ones stay away until their key changes.
         std::vector<Item> shown;
         std::wstring next;
@@ -1201,6 +1306,25 @@ void KeepLive(Kind kind, bool keep) {
 void DismissLive(Kind kind) {
     if (kind == Kind::Charging) keepCharge = false;
     if (kind == Kind::Buds) keepBuds = false;
+    // a test item closed is not remembered as dismissed (it would never come back): it leaves, and the
+    // count in the settings goes down by one; raising it again brings it back.
+    bool dummy = false;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        for (auto it = current.begin(); it != current.end(); ++it)
+            if (it->kind == kind && it->key.rfind(L"dummy|", 0) == 0) {
+                dummy = true;
+                current.erase(it);
+                break;
+            }
+    }
+    if (dummy) {
+        dummyGone |= 1u << unsigned(kind);
+        Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        int count = std::clamp(int(settings["NowBarDummy"].Number(0)), 0, 10);
+        if (count > 0) data::SetPreferenceNumber("NowBarDummy", count - 1);
+        return;
+    }
     std::lock_guard<std::mutex> lock(gate);
     if (kind == Kind::Focus) {
         focusLength = 0;
@@ -1521,5 +1645,5 @@ void StopLive() {
     current.clear();
 }
 
-}  // namespace live
+}  // namespace custom
 }  // namespace otb

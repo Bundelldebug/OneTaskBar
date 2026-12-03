@@ -1,4 +1,5 @@
 #include "ui/Material.h"
+#include "custom/Look.h"
 
 #include <algorithm>
 
@@ -113,7 +114,27 @@ void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, f
     LensRim(context, box, radius);
 }
 
+namespace {
+// the 1 px outline drawn inside a piece's edge.
+void Outline(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F color) {
+    Com<ID2D1SolidColorBrush> line;
+    context->CreateSolidColorBrush(color, line.Put());
+    if (!line) return;
+    float r = std::max(0.f, std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2) - .5f);
+    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f), r, r), line.Get(), 1);
+}
+void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);
+}  // namespace
+
 void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    DockPlateBody(context, box, radius);
+    // DockAppearance.Outline: #66FFFFFF on a dark dock, #48000000 on a light one.
+    if (custom::look.dockOutline) Outline(context, box, radius, style::DockDark() ? Argb(0x66, 255, 255, 255) : Argb(0x48, 0, 0, 0));
+}
+
+namespace {
+void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius) {
+    using namespace material;
     float own = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
     // The user's own background or tuned tint comes before every version's glass.
     if (dock_look::PaintDock(context, box, own)) {
@@ -133,15 +154,20 @@ void material::DockPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
     if (face) context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), face.Get());
     if (style::Glass95()) LensRim(context, box, r);
 }
+}  // namespace
 
 void material::Card(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {
+    // Custom CardOutline: #42FFFFFF around panel cards.
     if (!style::Glass95()) {
         // Paint.Button before 9.5: #1CFFFFFF, corners of 18.
-        Flat(context, box, std::min({radius, 18.f, (box.bottom - box.top) / 2}), Argb(0x1C, 255, 255, 255), opacity);
+        float r = std::min({radius, 18.f, (box.bottom - box.top) / 2});
+        Flat(context, box, r, Argb(0x1C, 255, 255, 255), opacity);
+        if (custom::look.panelOutline) Outline(context, box, r, Argb(BYTE(0x42 * opacity), 255, 255, 255));
         return;
     }
     Film(context, box, radius, opacity);
     Rim(context, box, radius, opacity);
+    if (custom::look.panelOutline) Outline(context, box, radius, Argb(BYTE(0x42 * opacity), 255, 255, 255));
 }
 
 void material::Film(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity) {

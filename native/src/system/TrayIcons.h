@@ -38,7 +38,7 @@ public:
     // Reads names and pictures again (kUpdated when they changed, kGone when the overflow has closed).
     void Refresh();
     // A press (or the context menu) on icon `index`; the overflow is then closed, or shown for the menu.
-    void Invoke(size_t index, bool context);
+    void Invoke(size_t index, bool context, int times = 1);
     // Closes the overflow unless a menu was left open on it.
     void End();
     std::vector<TrayIconItem> Items() const;

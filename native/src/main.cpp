@@ -11,6 +11,10 @@
 #include <filesystem>
 #include <fstream>
 #include "ui/Loc.h"
+#include "custom/Look.h"
+#include "custom/ClipboardPanel.h"
+#include "custom/FirstRun.h"
+#include "custom/CrashLog.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
@@ -246,6 +250,9 @@ void RunDockProbe(Dock& dock) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     std::wstring arguments = commandLine ? commandLine : L"";
+    // a start made by the shell for an elevated one (identity) takes the words that one was given.
+    if (arguments.find_first_not_of(L" \t") == std::wstring::npos && identity::Current()) arguments = identity::HandedArguments();
+    custom::InstallCrashLog();
     // --guard <process>: waits for the replacing app and gives the taskbar back if it ended without doing so;
     // --restore does that now.
     if (size_t at = arguments.find(L"--guard "); at != std::wstring::npos) {
@@ -888,6 +895,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<CatalogRefresh> installed;
             std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
+            std::unique_ptr<ClipboardPanel> clipboardPanel;  // custom
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<ActivityChips> chips;
             std::unique_ptr<DesktopWidgets> widgets;
@@ -929,7 +937,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     return [owner, part](const void* holder, Bud& bud) { return owner->PlanBud(part, holder, bud); };
                 };
                 start->SetBud(budOf(DockPart::Start));
+                start->leftAnchor = [owner](RECT& box) { return owner->StartLeftRect(box); };
+                drawer->leftAnchor = [owner](RECT& box) { return owner->StartLeftRect(box); };
                 search->SetBud(budOf(DockPart::Search));
+                search->leftAnchor = [owner](RECT& box) { return owner->SearchLeftRect(box); };
                 // One launcher screen takes another's place (in the Fluid UI its sheet changes into the next one's).
                 auto showApps = [menu, apps, finder] {
                     LauncherPanel* from = nullptr;
@@ -1004,6 +1015,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
                 // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
                 quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
+                quick->showAppVolumes = [panel, page] {
+                    page->OpenPage(L"sound", panel);
+                    page->ShowApps(true);
+                };
                 quick->SetBud(budOf(DockPart::Quick));
                 // A page keeps the part quick settings (or the notification centre) had taken.
                 detail->SetBud([owner](const void* holder, Bud& bud) { return owner->PlanBud(owner->Taken(), holder, bud); });
@@ -1057,6 +1072,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 CalendarPanel* days = calendar.get();
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
+                // the clipboard panel from the quick settings header.
+                if (replace) {
+                    clipboard_history::Start();
+                    clipboardPanel.reset(new ClipboardPanel());
+                    ClipboardPanel* clips = clipboardPanel.get();
+                    quick->openClipboard = [clips](HWND beside) { clips->ToggleBeside(beside); };
+                }
                 notice->link = [] { LinkNotifications(nullptr); };
                 notice->Start();
                 // Restarted after the notification connection: ask for Windows' consent right away.
@@ -1065,6 +1087,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 Surface::raised = nullptr;
                 nowBar.reset(new NowBar([owner] { return owner->StartX(); }, [owner] { return owner->Top(); }));
                 nowBar->openSound = [page] { page->OpenPage(L"sound"); };
+                nowBar->spaceChanged = [owner](float length) { owner->SetMediaSpace(length); };
+                // Custom MediaBesideTray.
+                nowBar->insideLeft = [owner] { return owner->StatusLeft(); };
+                nowBar->insideChanged = [owner](float width) { owner->SetMediaInside(width); };
+                {
+                    NowBar* bar = nowBar.get();
+                    owner->statusMoved = [bar] { bar->Follow(); };
+                    owner->mediaLeadPressed = [bar] { bar->Open(); };
+                    nowBar->freeSpan = [owner](float& left, float& right) {
+                        if (!owner->AppsLeft() || owner->AppsRight() < 0 || owner->StatusLeft() < 0) return false;
+                        left = owner->AppsRight();
+                        right = owner->StatusLeft();
+                        return true;
+                    };
+                }
                 Island::openSound = [page] { page->OpenPage(L"sound"); };
                 nowBar->openFullscreen = [&screenMedia, bar = nowBar.get()] { screenMedia.Open(bar->Handle()); };
                 // The other live activities (timer, stopwatch, screen recording) beside the media capsule.
@@ -1097,11 +1134,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     media->folded = [beside] { beside->Fold(); };
                     media->starting = [] { activity::OpenClock(); };
                     beside->changed = [media] { media->Reload(); };
-                    // Several Now Bar items: in one bar (NowBarStack) or side by side, the media capsule among them.
+                    // Now Bar items in one bar (NowBarStack).
                     beside->mediaPresent = [media] { return media->MediaWanted(); };
                     beside->raiseMedia = [media] { media->Raise(); };
-                    // An open player or card is never covered by a dock piece that raises itself; a panel (reaching
-                    // higher than the open Now Bar) may still come over it.
+                    // an open player or card is never covered by a dock piece that raises itself; a
+                    // panel (reaching higher than the open Now Bar) may still come over it.
                     Surface::raised = [media, beside](HWND window) {
                         HWND player = media->Expanded() ? media->Handle() : nullptr, card = beside->Expanded() ? beside->Handle() : nullptr;
                         for (HWND open : {player, card}) {
@@ -1113,7 +1150,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                     };
                     media->moved = [beside] { beside->Follow(); };
-                    // The chips lay out the whole row, the media capsule's place included.
+                    // the chips lay out the whole row, the media capsule's place included.
                     media->slot = [beside] { return beside->MediaSlot(); };
                     media->round = [beside] { return beside->MediaRound(); };
                     media->canDrag = [beside] { return beside->CanDragMedia(); };
@@ -1401,7 +1438,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
-                        key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
+                        key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "DockSpacing" || key == "DockEdgeGap" ||
+                        key == "DockStartGap" || key == "DockAppsLeft" || key == "ShowDesktopButton" || key == "DockPowerWatts" || key == "QuickPowerWatts" ||
+                        key == "QuickPowerChargeOnly" || key == "DesktopPowerLive" || key == "DesktopChargeIcon" || key == "PowerCalibration" ||
+                        key == "ChargeTransitionMs" || key == "DockOutline" || key == "PanelOutline" || key == "ClickShowsPreview" ||
+                        key == "RoundMaximizedWindows" || key == "MediaBesideTray" || key == "StartIconWindows" || key == "FluidMotion" || key == "FluidMotionSpeed" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
                         key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
                         style::Reload();
                         media->Reload();
@@ -1430,7 +1471,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->ApplySettings();
                         return;
                     }
-                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation" || key == "WidgetGlass" || key == "WidgetOpacity" || key == "WidgetBlur") {
+                    if (key == "DesktopWidgets" || key == "WeatherAutoLocation" || key == "WidgetGlass" || key == "WidgetOpacity" || key == "WidgetBlur" ||
+                        key == "WidgetTheme" || key == "WidgetOutline" || key == "WidgetRingThickness") {
             widgets.reset();
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
@@ -1440,8 +1482,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
-                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" ||
-                               key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" ||
+                    } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" || key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" || key == "NowBarDummy" || key == "NowBarDummyMedia" ||
                                key.rfind("Live", 0) == 0) {
                         media->Reload();
                     } else {
@@ -1458,6 +1499,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     options->Open();
                 };
                 quick->openSettings = showSettings;
+                // the first-run guide once per build.
+                if (replace) {
+                    NoticePanel* centreForGuide = centre;
+                    custom::ScheduleFirstRun({[&reading] { return reading; }, [centreForGuide] { LinkNotifications(centreForGuide); }, showSettings});
+                }
                 menu->SetSettings(showSettings);
                 openAppSettings = showSettings;
                 quick->preferenceChanged = [options](const std::string& key) {
@@ -1655,7 +1701,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     code = RunMessageLoop();
                 }
             } else {
+                // Windows' rounded corners on maximized windows (RoundMaximizedWindows).
+                if (replace) custom::StartWindowCorners();
                 code = RunMessageLoop();
+                custom::RestoreWindowCorners();
             }
             dockPinsChanged = nullptr;
             if (control) {
@@ -1696,6 +1745,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             Surface::raised = nullptr;
             chips.reset();
             nowBar.reset();
+            clipboardPanel.reset();
+            custom::EndFirstRun();
             activity::Shutdown();
             calendar.reset();
             banners.reset();

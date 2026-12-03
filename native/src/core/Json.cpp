@@ -3,6 +3,8 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <map>
+#include <mutex>
 #include <cstdlib>
 
 #include "core/Log.h"
@@ -136,6 +138,27 @@ Json Json::ReadFile(const std::wstring& path) {
                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return Json();
+    // settings.json is read again by many parts on every change and layout; an unchanged file (same write time
+    // and size) gives the parsed copy from the last read instead of reading and parsing it again.
+    struct Parsed {
+        FILETIME written{};
+        DWORD sizeLow = 0, sizeHigh = 0;
+        Json value;
+    };
+    static std::mutex gate;
+    static std::map<std::wstring, Parsed> parsed;
+    BY_HANDLE_FILE_INFORMATION info{};
+    bool cacheable = path.size() >= 13 && _wcsicmp(path.c_str() + path.size() - 13, L"settings.json") == 0 &&
+                     GetFileInformationByHandle(file, &info);
+    if (cacheable) {
+        std::lock_guard<std::mutex> lock(gate);
+        auto found = parsed.find(path);
+        if (found != parsed.end() && CompareFileTime(&found->second.written, &info.ftLastWriteTime) == 0 &&
+            found->second.sizeLow == info.nFileSizeLow && found->second.sizeHigh == info.nFileSizeHigh) {
+            CloseHandle(file);
+            return found->second.value;
+        }
+    }
     std::string data;
     char buffer[16384];
     DWORD read = 0;
@@ -152,7 +175,12 @@ Json Json::ReadFile(const std::wstring& path) {
     CloseHandle(file);
     if (!complete)
         return Json();
-    return Parse(data);
+    Json value = Parse(data);
+    if (cacheable && !value.IsNull()) {
+        std::lock_guard<std::mutex> lock(gate);
+        parsed[path] = Parsed{info.ftLastWriteTime, info.nFileSizeLow, info.nFileSizeHigh, value};
+    }
+    return value;
 }
 
 const Json& Json::operator[](const std::string& key) const {

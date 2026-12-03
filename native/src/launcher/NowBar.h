@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/Rubber.h"
+#include "custom/Rubber.h"
 #include <windows.h>
 
 #include <functional>
@@ -89,7 +89,8 @@ public:
         float origin = -1;
         bool centre = false;
         float middle = -1;  // the x everything centres on (the screen's middle, or the room's)
-        float roomLeft = -1, roomRight = -1, mediaWidth = 0;    };
+        float roomLeft = -1, roomRight = -1, mediaWidth = 0;
+    };
     Line DockLine() const;
     HWND Handle() const;
     bool Expanded() const { return expanded; }
@@ -184,7 +185,7 @@ private:
     struct Spot { D2D1_RECT_F rect; int id; };
     std::vector<Spot> spots;
     std::vector<Spot> miniKeys;
-    Rubber rubber;       // the held capsule's pull
+    custom::Rubber rubber;       // the held capsule's pull
     bool reorderDrag = false;    // the held capsule is being moved to another place
     bool outlined = true;        // NowBarOutline
     float mediaWidth = 220;      // NowBarMediaWidth

@@ -11,6 +11,8 @@
 #include "core/Com.h"
 #include "core/Log.h"
 
+#include <thread>
+
 namespace otb {
 
 namespace {
@@ -137,7 +139,7 @@ void ActivateWindow(HWND window) {
     if (GetClassNameW(window, kind, 32) && wcscmp(kind, L"TaskManagerWindow") == 0) {
         wchar_t system[MAX_PATH];
         if (GetSystemDirectoryW(system, MAX_PATH)) {
-            LaunchApp(L"", std::wstring(system) + L"\Taskmgr.exe");
+            LaunchApp(L"", std::wstring(system) + L"\\Taskmgr.exe");
             return;
         }
     }
@@ -159,14 +161,69 @@ void ActivateWindow(HWND window) {
     if (GetForegroundWindow() != window) Log("dock", "foreground refused");
 }
 
-void LaunchApp(const std::wstring& appId, const std::wstring& target) {
-    std::wstring file = !appId.empty() ? L"shell:AppsFolder\\" + appId : target;
-    if (file.empty()) return;
+namespace {
+// what an app's Start entry points at (its shortcut's program and arguments), for starting it directly.
+bool LinkTarget(const std::wstring& parsing, std::wstring& program, std::wstring& arguments) {
+    Com<IShellItem2> item;
+    if (FAILED(SHCreateItemFromParsingName(parsing.c_str(), nullptr, __uuidof(IShellItem2), item.PutVoid())) || !item) return false;
+    wchar_t* text = nullptr;
+    if (SUCCEEDED(item->GetString(PKEY_Link_TargetParsingPath, &text)) && text) {
+        program = text;
+        CoTaskMemFree(text);
+        text = nullptr;
+    }
+    if (SUCCEEDED(item->GetString(PKEY_Link_Arguments, &text)) && text) {
+        arguments = text;
+        CoTaskMemFree(text);
+    }
+    return !program.empty();
+}
+
+bool Start(const std::wstring& file, const std::wstring& arguments, DWORD& error) {
     SHELLEXECUTEINFOW info{sizeof(info)};
     info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     info.lpFile = file.c_str();
+    info.lpParameters = arguments.empty() ? nullptr : arguments.c_str();
     info.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&info)) Log("launch", "failed: " + Narrow(file));
+    if (ShellExecuteExW(&info)) return true;
+    error = GetLastError();
+    return false;
+}
+}  // namespace
+
+void LaunchApp(const std::wstring& appId, const std::wstring& target) {
+    std::wstring file = !appId.empty() ? L"shell:AppsFolder\\" + appId : target;
+    if (file.empty()) return;
+    // started on a thread of its own: the shell takes a few hundred milliseconds to start an app, and on
+    // the dock's thread the press, its bounce and the launch picture all waited for it. The foreground right belongs
+    // to the process, so the app still comes to the front.
+    std::thread([file, target] {
+        HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        DWORD error = 0;
+        bool started = Start(file, L"", error);
+        // refused (an app kept in another account's folder is out of reach for the shell's own start):
+        // the program its entry or shortcut points at is started directly, with this app's rights.
+        if (!started) {
+            Log("launch", "failed: " + Narrow(file) + " (error " + std::to_string(error) + "), trying its program");
+            std::wstring program, arguments;
+            for (const std::wstring& entry : {file, target})
+                if (!entry.empty() && LinkTarget(entry, program, arguments)) break;
+            DWORD again = 0;
+            if (!program.empty() && Start(program, arguments, again)) {
+                started = true;
+                Log("launch", "started " + Narrow(program) + " directly");
+            } else if (!program.empty()) {
+                error = again ? again : error;
+            }
+        }
+        if (!started && (error == ERROR_ACCESS_DENIED || error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)) {
+            std::wstring text = error == ERROR_ACCESS_DENIED
+                                    ? L"앱을 열 권한이 없습니다.\n\n이 앱은 다른 사용자 계정의 폴더에 설치되어 있을 수 있습니다. 지금 계정에서 앱을 다시 설치하거나 그 폴더에 접근 권한을 주세요.\n\n" + file
+                                    : L"앱을 찾을 수 없습니다. 삭제되었거나 옮겨졌을 수 있습니다.\n\n" + file;
+            MessageBoxW(nullptr, text.c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+        }
+        if (SUCCEEDED(com)) CoUninitialize();
+    }).detach();
 }
 
 }  // namespace otb

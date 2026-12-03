@@ -6,9 +6,12 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <cstring>
+#include <map>
 #include <mutex>
 
 #include "core/Json.h"
+#include "core/Log.h"
 #include "system/Sqlite.h"
 
 namespace otb {
@@ -30,10 +33,19 @@ std::string Utf8(const std::wstring& text) {
     return result;
 }
 
-bool Supported(const std::wstring& appId) {
+// besides Samsung Internet, the Chromium browsers (Whale, Chrome, Edge) — the same History database.
+// The browser's own "User Data" folder under %LOCALAPPDATA%, or empty when the app is not one of them.
+std::wstring BrowserData(const std::wstring& appId) {
     std::wstring id = Lower(appId);
-    return id == L"internet" || id == L"internet.exe" || id == L"samsunginternet" || id == L"samsunginternet.exe";
+    if (id.size() > 4 && id.compare(id.size() - 4, 4, L".exe") == 0) id.resize(id.size() - 4);
+    if (id == L"internet" || id == L"samsunginternet") return L"Samsung\\Internet\\User Data";
+    if (id == L"whale" || id == L"naver_whale" || id == L"naverwhale") return L"Naver\\Naver Whale\\User Data";
+    if (id == L"chrome" || id.rfind(L"chrome.", 0) == 0) return L"Google\\Chrome\\User Data";
+    if (id == L"msedge" || id.rfind(L"msedge.", 0) == 0) return L"Microsoft\\Edge\\User Data";
+    return L"";
 }
+
+bool Supported(const std::wstring& appId) { return !BrowserData(appId).empty(); }
 
 // C# TrackKey: base64 of SHA-256 over "<app id in lower case>|<title>".
 std::wstring TrackKey(const std::wstring& appId, const std::wstring& title) {
@@ -82,6 +94,15 @@ std::string VideoId(const std::string& address) {
         value = path.substr(1);
         if (!value.empty() && value.back() == '/') value.pop_back();
     } else if (host == "www.youtube.com" || host == "youtube.com" || host == "m.youtube.com") {
+        // a Short (/shorts/<id>) or a live (/live/<id>) names its video in the path.
+        for (const char* lead : {"/shorts/", "/live/"}) {
+            size_t length = strlen(lead);
+            if (path.compare(0, length, lead) == 0) {
+                value = path.substr(length);
+                if (!value.empty() && value.back() == '/') value.pop_back();
+                return VideoCharacters(value) ? value : "";
+            }
+        }
         if (path != "/watch" || query == std::string::npos) return "";
         size_t at = query + 1;
         while (at < rest.size()) {
@@ -141,7 +162,9 @@ std::string Query(const std::wstring& file, const std::wstring& title, bool unlo
     if (status == 0) {
         const char* select =
             "SELECT DISTINCT one_taskbar_video(url) AS video FROM urls "
-            "WHERE (title=?1 OR title=?2) AND one_taskbar_video(url) IS NOT NULL LIMIT 2";
+            // a tab title with a notification count in front ("(3) <title> - YouTube") counts too.
+            "WHERE (title=?1 OR title=?2 OR (substr(title,1,1)='(' AND instr(title,') ')>1 AND substr(title,instr(title,') ')+2) IN (?1,?2))) "
+            "AND one_taskbar_video(url) IS NOT NULL LIMIT 2";
         status = sql.prepare(database, select, -1, &statement, nullptr);
     }
     if (status == 0) {
@@ -191,10 +214,10 @@ std::string StableStamp(const std::wstring& file) {
            std::to_string(attributes.ftLastWriteTime.dwLowDateTime) + "|" + std::string(reinterpret_cast<char*>(header), 100);
 }
 
-std::wstring History() {
+std::wstring History(const std::wstring& appId) {
     wchar_t user[MAX_PATH]{};
     if (!GetEnvironmentVariableW(L"USERPROFILE", user, MAX_PATH)) return L"";
-    std::wstring root = std::wstring(user) + L"\\AppData\\Local\\Samsung\\Internet\\User Data";
+    std::wstring root = std::wstring(user) + L"\\AppData\\Local\\" + BrowserData(appId);
     std::wstring profile = Json::ReadFile(root + L"\\Local State")["profile"]["last_used"].String();
     bool numbered = profile.size() > 8 && profile.rfind(L"Profile ", 0) == 0 && profile.find_first_not_of(L"0123456789", 8) == std::wstring::npos;
     if (!numbered) profile = L"Default";
@@ -274,8 +297,28 @@ std::vector<unsigned char> Read(const std::wstring& appId, const std::wstring& t
     std::lock_guard<std::mutex> lock(gate);
     std::wstring key = appId + L"|" + title;
     if (key == cachedKey && !cached.empty()) return cached;
-    std::string video = Find(History(), title);
-    if (video.empty()) return {};
+    // a title that is not a YouTube video (a stream on another site, a web page) was looked up in the
+    // browser history again and again. A missed title is tried at most five times in ten minutes (c21: the browser
+    // may write its history half a minute late), never twice within 1.5 s (several surfaces asking at once).
+    struct Miss { int count = 0; ULONGLONG first = 0, last = 0; };
+    static std::map<std::wstring, Miss> misses;
+    ULONGLONG now = GetTickCount64();
+    auto missed = misses.find(key);
+    if (missed != misses.end()) {
+        if (now - missed->second.first > 600000) misses.erase(missed);
+        else if (missed->second.count >= 5 || now - missed->second.last < 1500) return {};
+    }
+    std::string video = Find(History(appId), title);
+    if (video.empty()) {
+        Miss& miss = misses[key];
+        if (!miss.count) miss.first = now;
+        ++miss.count;
+        miss.last = now;
+        if (misses.size() > 200) misses.clear();
+        Log("youtube", "no video for \"" + Utf8(title) + "\" in " + Utf8(appId) + " history (" + std::to_string(miss.count) + "/5)");
+        return {};
+    }
+    misses.erase(key);
     std::vector<unsigned char> bytes = Download(video);
     if (!bytes.empty()) {
         cachedKey = key;

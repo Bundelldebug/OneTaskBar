@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "activity/Activities.h"
-#include "ui/Rubber.h"
+#include "custom/Rubber.h"
 #include "ui/Marquee.h"
 
 namespace otb {
@@ -174,7 +174,7 @@ private:
     ULONGLONG turnedAt = 0;
     float pullY = 0, pullYSpeed = 0;
     int pullIndex = -1;  // the chip pulled up or down
-    Rubber rubber;  // pulling the whole window (one chip alone)
+    custom::Rubber rubber;  // pulling the whole window (one chip alone)
     // a chip that went keeps being drawn while it leaves (fades and sinks; Fluid: draws in to a round).
     struct Leaving {
         activity::Item item;

@@ -242,6 +242,8 @@ void DesktopWidgets::Menu(Widget& widget) {
         open.children.push_back({203, L"열지 않음", widget.open == L"none" ? "next" : nullptr});
         menu.push_back(open);
     }
+    // the card's background on or off.
+    menu.push_back({9, widget.bare ? L"배경 표시" : L"배경 제거"});
     menu.push_back({});
     menu.push_back({3, L"위젯 추가"});
     menu.push_back({1, L"정리"});
@@ -256,6 +258,18 @@ void DesktopWidgets::Menu(Widget& widget) {
         Remove(id);
     } else if (choice == 3) {
         OpenGallery(at);
+    } else if (choice == 9) {
+        // the widget's own "Bare" flag in desktop-widgets.json (the C# DesktopWidgetSlot.Bare).
+        bool next = !widget.bare;
+        bool saved = Edit([&](std::vector<Json>& rows) {
+            for (auto& row : rows)
+                if (row["Id"].String() == id) row.Set("Bare", Json::Of(next));
+        });
+        if (saved) {
+            widget.bare = next;
+            widget.source.Reset();
+            Paint(widget);
+        }
     } else if (choice >= 100 && choice < 200) {
         if (kind && size_t(choice - 100) < kind->spans.size()) Resize(id, family, kind->spans[size_t(choice - 100)]);
     } else if (choice == 200) {

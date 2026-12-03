@@ -408,6 +408,27 @@ Section Desktop(const Writer& w) {
     rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
     rows.push_back(PrefSlider(w, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
+    rows.push_back(Heading(L"작업표시줄 배치"));
+    // dock spacing, alignment and the show-desktop strip.
+    rows.push_back(PrefSlider(w, L"작업표시줄 위·아래 여백", "desktops", "DockSpacing", 12, 0, 16, 1, L"px"));
+    rows.back().detail = L"작업표시줄과 화면 가장자리 사이, 그리고 작업표시줄과 창 사이의 빈 공간입니다. 기본값은 12px입니다";
+    rows.push_back(PrefSlider(w, L"작업표시줄 좌우 여백", "desktops", "DockEdgeGap", 12, 0, 40, 1, L"px"));
+    rows.back().detail = L"화면 왼쪽·오른쪽 끝과 작업표시줄 사이의 간격입니다. 기본값은 12px입니다";
+    rows.push_back(PrefSlider(w, L"윈도우 버튼과 앱 영역 간격", "desktops", "DockStartGap", 12, 0, 40, 1, L"px"));
+    rows.back().detail = L"왼쪽 윈도우(앱 목록) 버튼과 앱이 모여 있는 작업표시줄 사이의 간격입니다. 기본값은 12px입니다";
+    rows.push_back(Pref(w, L"앱 아이콘을 왼쪽에 배치", L"작업표시줄의 시작 버튼과 앱 모음을 가운데 대신 왼쪽 끝에 맞춥니다", "DockAppsLeft", false));
+    rows.push_back(Pref(w, L"미디어 플레이어를 트레이 왼쪽에 붙이기",
+                        L"앱 아이콘을 왼쪽에 배치했을 때만 적용됩니다. 미디어 플레이어를 상태 캡슐 안, 숨겨진 아이콘 버튼 왼쪽에 작게 넣습니다", "MediaBesideTray", false));
+    rows.back().visible = [w] { return w.prefs().Flag("DockAppsLeft", false); };
+    rows.push_back(Pref(w, L"바탕화면 보기 버튼", L"시계 오른쪽 끝의 얇은 영역을 누르면 모든 창을 최소화하고 바탕화면을 표시합니다. 다시 누르면 복원합니다",
+                        "ShowDesktopButton", false));
+    rows.push_back(Pref(w, L"앱 목록 아이콘을 Windows 로고로", L"아이콘만 Windows 로고로 바꿉니다. 누르면 열리는 화면은 그대로입니다. 색은 작업표시줄 색과 반대로 표시합니다",
+                        "StartIconWindows", false));
+    rows.push_back(Pref(w, L"작업표시줄 윤곽선", L"시작 버튼·앱 모음·상태 영역 조각마다 얇은 테두리를 그려 주변과 구분합니다", "DockOutline", false));
+    rows.push_back(Pref(w, L"앱 클릭 시 창 미리보기", L"창이 여러 개인 앱을 작업표시줄에서 누르면 창을 차례로 바꾸는 대신 창 미리보기를 엽니다", "ClickShowsPreview", true));
+    rows.push_back(Pref(w, L"최대화한 창 모서리 둥글게",
+                        L"최대화된 앱 창의 모서리를 윈도우 기본 둥근 모서리로 그립니다. 곡률은 윈도우가 정하며 일부 앱에서는 적용되지 않을 수 있습니다. 전체화면 창은 그대로 둡니다",
+                        "RoundMaximizedWindows", true));
     rows.push_back(Heading(L"작업표시줄 버튼과 시계"));
     rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
     rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
@@ -519,7 +540,51 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));
-    return {L"다이나믹 아일랜드와 상단바", "notification", std::move(rows)};
+    // the Now Bar settings live here, beside the island.
+    rows.push_back(Heading(L"Now Bar"));
+    rows.push_back(Pref(w, L"Now Bar 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
+    rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
+                        17, 6, 17, 10));
+    rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
+    rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
+    // the live sources beside the media.
+    rows.push_back(Heading(L"Now Bar 표시 방식"));
+    rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
+    rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
+                        L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
+    rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
+    // only for the side-by-side display; "항상 원형" keeps the leftmost item open.
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
+    // which one stays open among the rounds (side by side only).
+    rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
+    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 220, 160, 360, 10, L"px"));
+    rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
+    rows.push_back(Pref(w, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
+    // test items, to try the layouts and animations without real activities.
+    rows.push_back(Heading(L"테스트"));
+    // 0 to 10.
+    rows.push_back(PrefSlider(w, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
+    rows.push_back(Pref(w, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
+    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
+                        L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
+    rows.push_back(Heading(L"Now Bar 항목"));
+    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
+    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
+    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
+    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
+    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
+    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
+    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
+    rows.push_back(Pref(w, L"휴대폰과 연결 통화", L"휴대폰과 연결로 PC에서 통화하는 동안 통화 시간을 표시합니다", "LivePhone", true));
+    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
+    rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
+    return {L"Now Bar와 Dynamic Island", "notification", std::move(rows)};
 }
 
 Section Display(const Writer& w) {
@@ -618,13 +683,31 @@ Section MotionPage(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"화면 전환"));
     rows.push_back(Pref(w, L"부드러운 전환", L"패널 열기와 닫기 애니메이션을 사용합니다", "Animations", true));
+    // one speed for every animation in the app (the frame clock's elapsed time is multiplied by it).
+    rows.push_back(PrefSlider(w, L"애니메이션 속도", "motion", "FluidMotionSpeed", 100, 50, 200, 10, L"%"));
+    rows.back().detail = L"시작·검색·빠른 설정 패널, 앱 실행 효과, Now Bar, 알림 팝업 등 앱의 모든 애니메이션 빠르기입니다. 100%가 기본이고 높을수록 빠릅니다";
     rows.push_back(Heading(L"충전 효과"));
     rows.push_back(Pref(w, L"충전 애니메이션", L"연결할 때 배터리 아이콘이 커졌다가 돌아옵니다", "ChargeAnimation", true));
     Block charge{Kind::Charge};
     charge.title = L"충전 효과 미리 보기";
     charge.set = [w](int) { w.Act("charge-preview"); };
     rows.push_back(charge);
-    return {L"움직임", "motion", std::move(rows)};
+    // the Fluid movements on their own switch.
+    rows.push_back(Heading(L"플루이드 애니메이션"));
+    rows.push_back(Chips(L"플루이드 애니메이션", {L"UI 따라가기", L"항상 켜기", L"항상 끄기"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("FluidMotion", 0), 0, 2); }, [w](int value) { w.Set("FluidMotion", value); }));
+    rows.push_back(Note(L"패널이 링에서 펼쳐지는 효과, 요소가 차례로 나타나는 효과, 앱 등장 효과 같은 플루이드 전용 움직임입니다. "
+                        L"항상 끄기는 플루이드 UI에서도 일반 열기·닫기를 쓰고, 항상 켜기는 이전 UI에서도 이 움직임을 씁니다.", 17, 2, 17, 10));
+    rows.push_back(Pref(w, L"앱 실행 효과의 배경 흐림", L"앱을 켤 때 펼쳐지는 유리 판 뒤를 흐리게 합니다. 끄면 흐림 없이 색 판만 보입니다",
+                        "LaunchBloomBlur", true));
+    rows.push_back(Heading(L"Now Bar와 미디어"));
+    rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
+    rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
+                          "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
+    // the unplug bolt fade and number slide.
+    rows.push_back(PrefSlider(w, L"애니메이션 전환 시간", "motion", "ChargeTransitionMs", 1000, 200, 2000, 100, L"ms"));
+    rows.back().detail = L"충전기를 뽑았을 때 번개가 사라지고 숫자가 가운데로 오는 데 걸리는 시간입니다";
+    return {L"전환과 움직임", "motion", std::move(rows)};
 }
 
 Section Panels(const Writer& w) {
@@ -637,9 +720,6 @@ Section Panels(const Writer& w) {
     rows.push_back(Pref(w, L"사용자 알림음", L"새 알림 팝업에 선택한 소리를 재생합니다. Windows 알림음은 Windows 설정에서 끌 수 있습니다",
                         "NotificationSoundEnabled", false));
     SoundBlocks(rows, w, "NotificationSoundFile", "NotificationSoundEnabled", L"알림음 선택", L"알림음 선택", "sound-notification");
-    rows.push_back(Heading(L"Galaxy Buds"));
-    rows.push_back(Pref(w, L"Galaxy Buds 연결 팝업", L"버즈 연결 정보를 오른쪽 아래에 표시합니다. 등록된 기기의 상태 변경만 감지합니다",
-                        "BudsConnectionPopups", true));
     Block link = Buttons({L"Windows 알림 연결 · 권한 관리"}, [w](int) { w.Act("notification-access"); }, 12, 5, 12, 12);
     link.stretch = true;
     rows.push_back(link);
@@ -654,6 +734,8 @@ Section Panels(const Writer& w) {
     rows.push_back(Heading(L"입력"));
     rows.push_back(Pref(w, L"슬라이더 스크롤 조절", L"밝기·음량·재생 위치 위에서 휠이나 트랙패드 스크롤로 값을 바꿉니다. 기본은 꺼짐입니다",
                         "QuickSliderScroll", false));
+    // Custom CardOutline.
+    rows.push_back(Pref(w, L"패널 카드 윤곽선", L"빠른 설정 카드, 검색의 추천 앱·검색 기록 등에 얇은 테두리를 그려 배경과 구분합니다", "PanelOutline", false));
     return {L"패널 선택", "notification", std::move(rows)};
 }
 
@@ -693,6 +775,14 @@ Section Widgets(const Writer& w) {
     rows.back().visible = manual;
     rows.push_back(PrefSlider(w, L"위젯 블러", "photo", "WidgetBlur", 0, 0, 40, 2, L""));
     rows.back().visible = manual;
+    // colour mode, outline and battery ring thickness.
+    rows.push_back(Heading(L"위젯 색 모드"));
+    rows.push_back(Chips(L"위젯 색 모드", {L"Windows 따르기", L"라이트", L"다크"}, 3, [w] { return std::clamp(w.prefs().Int("WidgetTheme", 0), 0, 2); },
+                         [w](int value) { w.Set("WidgetTheme", value); }));
+    rows.push_back(Pref(w, L"위젯 윤곽선", L"모든 위젯 가장자리에 얇은 윤곽선을 둘러 배경화면과 구분되게 합니다", "WidgetOutline", true));
+    rows.push_back(PrefSlider(w, L"배터리 링 굵기", "battery", "WidgetRingThickness", 5, 2, 8, 1, L" px"));
+    rows.back().detail = L"배터리 위젯의 원형 링 두께입니다. 충전 중인 PC는 작업표시줄 충전 아이콘과 같은 색으로 표시됩니다";
+    rows.push_back(Note(L"위젯마다 배경을 없애려면 위젯을 오른쪽 클릭한 뒤 '배경 제거'를 누르세요.", 17, 6, 17, 6));
     return {L"바탕화면 위젯", "apps", std::move(rows)};
 }
 
@@ -700,57 +790,6 @@ const std::vector<FullscreenFamily>& Families() { return FullscreenFamilies(); }
 
 Section Media(const Writer& w) {
     std::vector<Block> rows;
-    rows.push_back(Heading(L"라이브 액티비티"));
-    rows.push_back(Pref(w, L"라이브 액티비티 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
-    rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
-                        17, 6, 17, 10));
-    rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
-    rows.push_back(Toggle(
-        L"YouTube 고화질 커버",
-        std::wstring(w.prefs().Text("YouTubeArtworkTrack").empty() ? L"" : L"현재 영상만 허용됨 · ") +
-            L"삼성 브라우저의 재생 제목과 일치하는 기록에서 영상 ID만 읽어 YouTube 이미지 서버에서 커버를 가져옵니다",
-        [w] { return w.prefs().Flag("YouTubeHighResArtwork", false) ? 1 : 0; },
-        [w](int value) {
-            w.Write(
-                [value](Json& data) {
-                    data.Set("YouTubeHighResArtwork", Json::Of(value != 0));
-                    data.Set("YouTubeArtworkTrack", Json());
-                },
-                "YouTubeHighResArtwork");
-        }));
-    rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
-    rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
-                          "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
-    rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
-    // Several Now Bar items, and the live sources beside the media.
-    rows.push_back(Heading(L"Now Bar 표시 방식"));
-    rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
-    rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
-                        L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
-    rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
-    // Only for the side-by-side display; "항상 원형" keeps the leftmost item open.
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
-    rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
-    // Which one stays open among the rounds (side by side only).
-    rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
-    rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
-    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 220, 160, 360, 10, L"px"));
-    rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
-    rows.push_back(Pref(w, L"Now Bar 윤곽선", L"미디어 플레이어와 다른 Now Bar 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
-    rows.push_back(Heading(L"Now Bar 항목"));
-    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
-    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
-    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
-    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
-    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
-    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
-    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
-    rows.push_back(Pref(w, L"휴대폰과 연결 통화", L"휴대폰과 연결로 PC에서 통화하는 동안 통화 시간을 표시합니다", "LivePhone", true));
-    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
     rows.push_back(Heading(L"전체화면 미디어"));
     Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
     open.stretch = true;
@@ -837,6 +876,20 @@ Section Media(const Writer& w) {
             }));
     }
 
+    rows.push_back(Heading(L"YouTube 커버"));
+    rows.push_back(Toggle(
+        L"YouTube 고화질 커버",
+        std::wstring(w.prefs().Text("YouTubeArtworkTrack").empty() ? L"" : L"현재 영상만 허용됨 · ") +
+            L"웨일·크롬·엣지·삼성 인터넷의 방문 기록에서 재생 중인 제목과 같은 YouTube 영상을 찾아, YouTube 이미지 서버에서 고화질 커버를 가져옵니다",
+        [w] { return w.prefs().Flag("YouTubeHighResArtwork", false) ? 1 : 0; },
+        [w](int value) {
+            w.Write(
+                [value](Json& data) {
+                    data.Set("YouTubeHighResArtwork", Json::Of(value != 0));
+                    data.Set("YouTubeArtworkTrack", Json());
+                },
+                "YouTubeHighResArtwork");
+        }));
     rows.push_back(Heading(L"시계"));
     rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
                              {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
@@ -894,6 +947,24 @@ Section Hardware(const Writer& w) {
                         "LightEffects", false));
     rows.back().visible = [w] { return w.prefs().Int("UIVersion", 85) >= 95; };
     rows.push_back(Pref(w, L"60Hz 모드", L"120Hz 화면에서도 애니메이션을 60프레임으로 제한해 발열과 전력 사용을 줄입니다. 앱을 다시 시작하면 적용됩니다", "Limit60Hz", false));
+    // where the battery number shows watts instead of percent.
+    rows.push_back(Heading(L"배터리 표시"));
+    rows.push_back(Pref(w, L"작업표시줄 배터리를 출력(W)으로 표시", L"노트북에서 작업표시줄 배터리의 숫자를 퍼센트 대신 현재 충전·방전 전력(W)으로 보여 줍니다",
+                        "DockPowerWatts", false));
+    rows.push_back(Pref(w, L"빠른 설정 배터리를 출력(W)으로 표시", L"빠른 설정창의 배터리 숫자를 현재 전력(W)으로 보여 줍니다. 빠른 설정창의 배터리 옆 %/W 버튼으로도 바꿀 수 있습니다",
+                        "QuickPowerWatts", false));
+    rows.push_back(Pref(w, L"빠른 설정: 충전 중에만 충전 W 표시", L"켜면 빠른 설정 배터리가 충전기에 연결됐을 때만 현재 충전 와트를 보여 주고, 뽑으면 퍼센트로 돌아갑니다",
+                        "QuickPowerChargeOnly", false));
+    rows.push_back(Heading(L"블루투스와 Galaxy Buds"));
+    rows.push_back(Pref(w, L"Galaxy Buds 연결 팝업", L"버즈 연결 정보를 오른쪽 아래에 표시합니다. 등록된 기기의 상태 변경만 감지합니다",
+                        "BudsConnectionPopups", true));
+    // external monitors' backlight through DDC/CI.
+    rows.push_back(Heading(L"외장 모니터"));
+    rows.push_back(Chips(L"외장 모니터 밝기 조절", {L"자동", L"항상 켜기", L"끄기"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("MonitorBrightnessMode", 0), 0, 2); },
+                         [w](int value) { w.Set("MonitorBrightnessMode", value); }));
+    rows.push_back(Note(L"빠른 설정 밝기 슬라이더와 밝기 단축키로 DDC/CI를 지원하는 외장 모니터의 실제 밝기도 바꿉니다. "
+                        L"자동은 노트북처럼 내장 화면이 있으면 내장 화면만 조절합니다.", 17, 2, 17, 10));
     rows.push_back(Heading(L"관리자 권한 창"));
     rows.push_back(Toggle(L"관리자 권한 창 지원",
                           L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
@@ -902,10 +973,18 @@ Section Hardware(const Writer& w) {
     rows.push_back(Heading(L"전력 표시"));
     Block power{Kind::Power};
     power.title = L"배터리 없는 PC 전력 표시";
-    power.detail = L"0: 숨김 · 1~9999 W: 직접 입력한 값 (실시간 측정 아님)";
+    power.detail = L"0: 숨김 · 1~9999 W: 이 PC의 최대 전력. 실시간 표시를 켜면 이 값을 기준으로 현재 사용량을 계산합니다";
     power.get = [w] { return std::clamp(w.prefs().Int("DesktopPowerWatts", 0), 0, 9999); };
     power.set = [w](int value) { w.Set("DesktopPowerWatts", value); };
     rows.push_back(power);
+    // live power for PCs without a battery.
+    rows.push_back(Pref(w, L"PC 전력 실시간 표시",
+                        L"배터리 없는 PC에서 위 최대 W를 기준으로 현재 사용량을 계산해 아이콘을 채웁니다. Energy Meter 센서가 있으면 그 값을, 없으면 CPU 사용률과 NVIDIA 그래픽카드 측정값으로 추정합니다",
+                        "DesktopPowerLive", true));
+    rows.push_back(PrefSlider(w, L"전력 보정 (W)", "bolt", "PowerCalibration", 0, -300, 300, 5, L" W"));
+    rows.back().detail = L"추정값에 더하거나 뺄 값입니다. 전력계나 스마트 플러그의 실제 값과 맞을 때까지 조절하세요. 노트북은 배터리가 알려 주는 값을 그대로 씁니다";
+    rows.push_back(Pref(w, L"PC 배터리 영역을 충전 아이콘으로 표시",
+                        L"배터리 없는 PC에서도 작업표시줄과 빠른 설정의 배터리 영역을 충전 중 모양(번개, 충전 색, 흰 숫자)으로 그립니다", "DesktopChargeIcon", false));
     return {L"PC 호환성", "computer", std::move(rows)};
 }
 
@@ -988,8 +1067,13 @@ Section About(const Writer& w) {
         });
     }, 12, 2, 12, 12);
     install.stretch = true;
-    install.visible = [] { return update::Pending().Ready() && maintenance::CanInstallUpdate(); };
+    // installing upstream's release would replace this customized build, so the
+    // button stays hidden and a note says a new version exists; the update is merged into the custom build instead.
+    install.visible = [] { return false; };
     rows.push_back(install);
+    rows.push_back(Note(L"새 원본 버전이 있습니다. 이 빌드는 직접 설치하지 않습니다. 원본을 설치하면 커스텀 기능이 사라지므로, 새 버전을 커스텀 빌드에 합친 올인원으로 업데이트하세요.",
+                        17, 2, 17, 10));
+    rows.back().visible = [] { return update::Pending().Ready(); };
     // Only while an earlier C# installation is still beside this one.
     static bool classic = false;
     classic = maintenance::ClassicPresent();
@@ -1035,16 +1119,17 @@ std::vector<Section> BuildSections(const Context& context) {
         sections.push_back(std::move(section));
     };
     add(Desktop(w), L"독 위치와 데스크톱 스타일", L"독 작업표시줄 바탕화면 UI 버전 dock taskbar desktop theme ui version");
-    add(FluidPage(w), L"유리, 색상과 빛", L"플루이드 리퀴드 블러 투명 애니메이션 속도 fluid glass blur transparency color animation speed");
-    add(Island(w), L"아일랜드와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 island dynamic topbar status bar");
-    add(Display(w), L"화면과 배경 프리셋", L"화면 배경 잠금화면 display wallpaper lock screen preset");
-    add(MotionPage(w), L"전환과 움직임", L"애니메이션 모션 속도 animation motion transition speed");
-    add(Panels(w), L"알림과 빠른 설정 패널", L"알림 빠른 설정 트레이 notification quick settings tray");
+    // renamed from 아일랜드와 상단 상태 표시줄; the old words still find it.
+    add(Island(w), L"Now Bar와 Dynamic Island", L"나우바 다이나믹 아일랜드 아일랜드와 상단 상태 표시줄 상단바 라이브 액티비티 미디어 플레이어 디스코드 Claude 다운로드 방해 금지 스팀 now bar island dynamic topbar status bar live activity");
+    add(Panels(w), L"알림과 빠른 설정 패널", L"알림 빠른 설정 트레이 패널 선택 notification quick settings tray");
     add(Launcher(w), L"시작 화면, 검색과 앱 정리", L"시작 검색 휴대폰 앱 폴더 start search phone link apps folder launcher");
-    add(Widgets(w), L"위젯 배치와 재질", L"위젯 위젯배치 widget layout material");
-    add(Media(w), L"미디어, 시계와 날씨", L"미디어 음악 타이머 스톱워치 녹화 시계 날씨 도시 위치 media music timer stopwatch recording live activities clock weather city time zone location");
+    add(Widgets(w), L"위젯 배치와 재질", L"위젯 위젯배치 바탕화면 위젯 widget layout material");
+    add(Media(w), L"미디어, 시계와 날씨", L"미디어 음악 전체화면 유튜브 YouTube 고화질 커버 타이머 스톱워치 녹화 시계 날씨 도시 위치 media music fullscreen cover timer stopwatch recording clock weather city time zone location");
+    add(FluidPage(w), L"유리, 색상과 빛", L"플루이드 리퀴드 블러 흐림 투명 글로우 fluid glass blur transparency color glow");
+    add(MotionPage(w), L"전환과 움직임", L"애니메이션 속도 플루이드 애니메이션 앱 실행 효과 블러 흐림 모션 충전 애니메이션 미디어 앱 전환 나우바 animation motion transition speed fluid");
+    add(Display(w), L"화면과 배경 프리셋", L"화면 색 모드 배경 잠금화면 아이콘 상태 영역 display wallpaper lock screen preset");
+    add(Hardware(w), L"배터리와 장치", L"하드웨어 배터리 표시 출력 와트 W 전력 외장 모니터 블루투스 버즈 Galaxy Buds hardware battery power device bluetooth monitor");
     add(ChargeSound(w), L"알림음과 충전 효과", L"소리 알림음 충전 sound audio charging battery");
-    add(Hardware(w), L"배터리와 장치", L"하드웨어 배터리 전력 hardware battery power device");
     add(Recovery(w), L"복구와 창 동작", L"복구 초기화 관리자 창 recovery reset administrator window");
     add(About(w), L"업데이트와 앱 정보", L"정보 업데이트 언어 버전 about update language version");
     // Just above the software information, only while something is left.

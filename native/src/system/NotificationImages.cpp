@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <set>
 #include <vector>
 
+#include "core/Log.h"
 #include "shell/PackageLogo.h"
 #include "system/NotificationActivation.h"
 
@@ -120,9 +122,10 @@ std::wstring Resolve(const std::wstring& appId, const std::wstring& src) {
         std::wstring relative = Unescape(src.substr(14));
         wchar_t local[MAX_PATH]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH)) return {};
-        const wchar_t* states[][2] = {{L"local/", L"LocalState/"}, {L"roaming/", L"RoamingState/"}, {L"temp/", L"TempState/"}};
+        // also LocalCache (Phone Link keeps the phone apps' icons there), with any letter case.
+        const wchar_t* states[][2] = {{L"local/", L"LocalState/"}, {L"roaming/", L"RoamingState/"}, {L"temp/", L"TempState/"}, {L"localcache/", L"LocalCache/"}};
         for (const auto& state : states)
-            if (relative.rfind(state[0], 0) == 0)
+            if (_wcsnicmp(relative.c_str(), state[0], std::wcslen(state[0])) == 0)
                 return Within(std::wstring(local) + L"\\Packages\\" + family, state[1] + relative.substr(std::wcslen(state[0])));
     }
     return {};
@@ -210,7 +213,15 @@ Com<IWICBitmapSource> ReadXml(const std::wstring& appId, const std::wstring& xml
     }
     if (source.src.empty()) return {};
     std::wstring path = Resolve(appId, source.src);
-    return path.empty() ? Com<IWICBitmapSource>() : Square(path, source.round);
+    Com<IWICBitmapSource> picture = path.empty() ? Com<IWICBitmapSource>() : Square(path, source.round);
+    // written down once per kind of address, so a picture out of reach can be found.
+    if (!picture) {
+        static std::set<std::wstring> told;
+        std::wstring kind = source.src.substr(0, std::min<size_t>(source.src.find(L'/', 15), 60));
+        if (told.insert(appId + L"|" + kind).second)
+            Log("notifications", "picture out of reach for " + Narrow(appId) + ": " + Narrow(source.src.substr(0, 160)) + (path.empty() ? " (no path)" : " (unreadable)"));
+    }
+    return picture;
 }
 
 Com<IWICBitmapSource> Read(const std::wstring& appId, UINT32 id, Com<IWICBitmapSource>* artwork) {

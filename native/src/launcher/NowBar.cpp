@@ -1,3 +1,4 @@
+#include "custom/Look.h"
 #include "launcher/NowBar.h"
 #include "ui/TouchInput.h"
 
@@ -198,6 +199,12 @@ void NowBar::Refresh() {
     else if (!probe && session) media = session->Read();
     outlined = settings["NowBarOutline"].Bool(true);
     mediaWidth = float(std::clamp(settings["NowBarMediaWidth"].Number(220), 160.0, 360.0));
+    // a test media capsule (settings: 더미 미디어 플레이어) while nothing really plays.
+    if (!media.active && settings["NowBarDummyMedia"].Bool(false)) {
+        media = MediaCard::Sample();
+        media.title = L"테스트 미디어 · One TaskBar";
+        media.artist = L"더미";
+    }
     // a player between two tracks reports itself stopped for a moment (pressing next, or the track ending):
     // the capsule stays as it was for up to 2.5 s instead of leaving and coming back.
     if (media.active) {
@@ -461,7 +468,7 @@ void NowBar::Retarget(const Box& box, bool bounce) {
         auto spring = [](double time, double omega) { return time <= 0 ? 0.0 : 1 - (1 + omega * time) * std::exp(-omega * time); };
         double t = springTime, across = spring(t, kOmega), down = across;
         // The Fluid UI pours: opening widens first and then rises, folding drops first and then narrows.
-        if (style::Fluid()) {
+        if (style::FluidMotion()) {
             across = expanded ? spring(t, 30) : spring(t - .05, 30);
             down = expanded ? spring(t - .04, 28) : spring(t, 34);
         }
@@ -469,7 +476,7 @@ void NowBar::Retarget(const Box& box, bool bounce) {
         // a new place in the row (or round <-> full) settles with a little bounce — plain about 5 % past,
         // Fluid about 12 %.
         if (bouncy) {
-            double zeta = style::Fluid() ? .55 : .69, omega = 22, damped = omega * std::sqrt(1 - zeta * zeta);
+            double zeta = style::FluidMotion() ? .55 : .69, omega = 22, damped = omega * std::sqrt(1 - zeta * zeta);
             double v = 1 - std::exp(-zeta * omega * t) * (std::cos(damped * t) + zeta / std::sqrt(1 - zeta * zeta) * std::sin(damped * t));
             across = down = v;
             settled = t > 4.6 / (zeta * omega);
@@ -477,13 +484,13 @@ void NowBar::Retarget(const Box& box, bool bounce) {
         if (settled) across = down = 1;
         current = Box{float(from.x + (target.x - from.x) * across), float(from.y + (target.y - from.y) * down),
                       float(from.w + (target.w - from.w) * across), float(from.h + (target.h - from.h) * down)};
-        double since = FrameClock::Paced() - fadeAt;
+        double since = (FrameClock::Paced() - fadeAt) * style::Pace();
         // the two overlap (the new begins before the old is gone), so the shape is never left empty.
         compactFade = float(expanded ? 1 - Smooth((since - .03) / .12) : Smooth((since - .04) / .16));
         playerFade = float(expanded ? Smooth((since - .02) / .2) : 1 - Smooth(since / .12));
         FrameDraw(true);
         if (moved && !expanded && playerFade <= 0) moved();
-        bool fading = since < (style::Fluid() ? .4 : .26);
+        bool fading = since < (style::FluidMotion() ? .4 : .26);
         if (settled && !fading) {
             moving = false;
             Place();
@@ -573,12 +580,12 @@ void NowBar::Place() {
     }
     // Fluid: while it opens, the ring that will make the player rides in a groove in the growing edge; the groove
     // closes as the ring leaves it.
-    double opening = FrameClock::Paced() - fadeAt - .08;
+    double opening = (FrameClock::Paced() - fadeAt) * style::Pace() - .08;
     fluid_look::Sheet sheet;
     sheet.box = shape;
     sheet.corner = std::min(kRadius, current.h / 2);
     sheet.at = (shape.left + shape.right) / 2;
-    if (style::Fluid() && style::Animations() && expanded && fadeAt > 0 && !style::DockVertical() && !style::DockAtTop() && shape.bottom - shape.top > 70)
+    if (style::FluidMotion() && style::Animations() && expanded && fadeAt > 0 && !style::DockVertical() && !style::DockAtTop() && shape.bottom - shape.top > 70)
         sheet.depth = 23 * float(1 - Smooth((opening - .08) / .1));
     Com<ID2D1PathGeometry> carved;
     surface->DrawPlate([&](ID2D1DeviceContext* context) {
@@ -638,12 +645,12 @@ void NowBar::Paint() {
                 });
         }
     } waveFrames{this};
-    if (style::Fluid() && style::Animations() && shown && !expanded && media.title != swept) {
+    if (style::FluidMotion() && style::Animations() && shown && !expanded && media.title != swept) {
         swept = media.title;
         sweepFrom = FrameClock::PacedTicks();
         sweep = 0;
         FrameClock::Instance().Run(&sweep, [this](double) {
-            sweep = std::min(1.f, float(FrameClock::PacedTicks() - sweepFrom) / 800.f);
+            sweep = std::min(1.f, float(FrameClock::PacedTicks() - sweepFrom) * float(style::Pace()) / 800.f);
             if (shown) FrameDraw(false);
             return sweep < 1;
         });
@@ -812,8 +819,8 @@ void NowBar::Paint() {
             // A new track arrives under a light running along the capsule.
             if (sweep < 1) fluid_look::Sweep(context, shape, kRadius, sweep);
             // Folding: the ring carries the player back into the capsule and settles round the cover.
-            double folding = FrameClock::Paced() - fadeAt;
-            if (style::Fluid() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
+            double folding = (FrameClock::Paced() - fadeAt) * style::Pace();
+            if (style::FluidMotion() && style::Animations() && !expanded && fadeAt > 0 && folding < .38) {
                 float k = float(Smooth((folding - .03) / .2));
                 D2D1_POINT_2F middle = D2D1::Point2F((shape.left + shape.right) / 2, (shape.top + shape.bottom) / 2);
                 D2D1_POINT_2F home = D2D1::Point2F(left + 14, cy);

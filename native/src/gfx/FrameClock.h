@@ -22,6 +22,7 @@ public:
         return false;
     }
     bool Active() const { return !steps.empty(); }
+    size_t Count() const { return steps.size(); }
     // One frame: advances every step by the real time since the last frame.
     void Tick();
     int Frames() const { return frames; }
@@ -32,8 +33,10 @@ public:
     void LimitTo60(bool value) { limited = value; }
     // True while the next step is not due yet under the limit.
     bool Early() const;
-    // A clock in seconds at the animation speed (style::Pace), for animations that time themselves rather than
-    // adding up their steps. A change of speed carries on from the time reached.
+    // the app-wide animation speed (Settings > 전환과 움직임 > 애니메이션 속도). Every step's elapsed time is
+    // multiplied by it, and Paced() is a clock in the same paced seconds for animations that time themselves.
+    void SetPace(double value);
+    double Pace() const { return pace; }
     static double Paced();
     static unsigned long long PacedTicks() { return (unsigned long long)(Paced() * 1000); }
 
@@ -47,8 +50,13 @@ private:
     long long last = 0;
     int frames = 0;
     bool limited = false;
-    double pacedAt = -1, realAt = 0, pacedWith = 1;
+    double pace = 1;
+    double pacedBase = 0, realBase = -1;
 };
+
+// counted up by every modal loop of its own (the glass menus), which keeps the animations running; the
+// stall log leaves out a message that ran one, as its length is the time the menu stayed open.
+inline unsigned modalLoops = 0;
 
 // The application's message loop. Exits when WM_QUIT arrives.
 int RunMessageLoop();

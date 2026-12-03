@@ -1,0 +1,276 @@
+#include "custom/Power.h"
+
+#include <windows.h>
+#include <winioctl.h>
+#include <setupapi.h>
+#include <batclass.h>
+#include <devguid.h>
+#include <initguid.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "shell/DataStore.h"
+
+namespace otb::custom {
+namespace {
+DEFINE_GUID(kBatteryClass, 0x72631e54, 0x78a4, 0x11d0, 0xbc, 0xf7, 0x00, 0xaa, 0x00, 0xb7, 0xb3, 0x2a);
+
+std::mutex gate;
+std::wstring batteryPath;
+double flowCached = NAN;
+ULONGLONG flowUntil = 0;
+
+std::wstring FindBattery() {
+    HDEVINFO set = SetupDiGetClassDevsW(&kBatteryClass, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (set == INVALID_HANDLE_VALUE) return L"";
+    std::wstring path;
+    SP_DEVICE_INTERFACE_DATA data{sizeof(data)};
+    if (SetupDiEnumDeviceInterfaces(set, nullptr, &kBatteryClass, 0, &data)) {
+        DWORD required = 0;
+        SetupDiGetDeviceInterfaceDetailW(set, &data, nullptr, 0, &required, nullptr);
+        if (required) {
+            std::vector<BYTE> buffer(required);
+            auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
+            detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+            if (SetupDiGetDeviceInterfaceDetailW(set, &data, detail, required, nullptr, nullptr)) path = detail->DevicePath;
+        }
+    }
+    SetupDiDestroyDeviceInfoList(set);
+    return path;
+}
+
+double QueryFlow() {
+    if (batteryPath.empty()) batteryPath = FindBattery();
+    if (batteryPath.empty()) return NAN;
+    HANDLE device = CreateFileW(batteryPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (device == INVALID_HANDLE_VALUE) {
+        batteryPath.clear();
+        return NAN;
+    }
+    double result = NAN;
+    DWORD wait = 0, tag = 0, returned = 0;
+    if (DeviceIoControl(device, IOCTL_BATTERY_QUERY_TAG, &wait, sizeof(wait), &tag, sizeof(tag), &returned, nullptr) && tag) {
+        BATTERY_WAIT_STATUS request{};
+        request.BatteryTag = tag;
+        BATTERY_STATUS status{};
+        if (DeviceIoControl(device, IOCTL_BATTERY_QUERY_STATUS, &request, sizeof(request), &status, sizeof(status), &returned, nullptr)) {
+            LONG rate = status.Rate;
+            if (rate != LONG(0x80000000)) result = rate / 1000.0;
+        }
+    }
+    CloseHandle(device);
+    return result;
+}
+
+// Desktop estimate.
+double meterWatts = -1, gpuWatts = -1, load = .1;
+ULONGLONG lastIdle = 0, lastTotal = 0, sensorsUntil = 0;
+std::atomic<bool> busy{false};
+bool noMeter = false, noSmi = false;
+PDH_HQUERY meterQuery = nullptr;
+PDH_HCOUNTER meterCounter = nullptr;
+std::wstring smi;
+
+ULONGLONG Ticks(const FILETIME& time) { return (ULONGLONG(time.dwHighDateTime) << 32) | time.dwLowDateTime; }
+
+void UpdateLoad() {
+    FILETIME idle, kernel, user;
+    if (!GetSystemTimes(&idle, &kernel, &user)) return;
+    ULONGLONG total = Ticks(kernel) + Ticks(user), quiet = Ticks(idle);
+    if (lastTotal && total > lastTotal) {
+        double span = double(total - lastTotal), busyTime = span - double(quiet - lastIdle);
+        load = std::clamp(busyTime / span, 0.0, 1.0);
+    }
+    if (!lastTotal || total - lastTotal > 20000000ull) {
+        lastTotal = total;
+        lastIdle = quiet;
+    }
+}
+
+double ReadMeter() {
+    if (noMeter) return -1;
+    if (!meterQuery) {
+        if (PdhOpenQueryW(nullptr, 0, &meterQuery) != ERROR_SUCCESS ||
+            PdhAddEnglishCounterW(meterQuery, L"\\Power Meter(*)\\Power", 0, &meterCounter) != ERROR_SUCCESS) {
+            noMeter = true;
+            return -1;
+        }
+        PdhCollectQueryData(meterQuery);
+        return -1;
+    }
+    if (PdhCollectQueryData(meterQuery) != ERROR_SUCCESS) return -1;
+    DWORD size = 0, count = 0;
+    if (PdhGetFormattedCounterArrayW(meterCounter, PDH_FMT_DOUBLE, &size, &count, nullptr) != PDH_MORE_DATA || !size) {
+        noMeter = true;
+        return -1;
+    }
+    std::vector<BYTE> buffer(size);
+    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
+    if (PdhGetFormattedCounterArrayW(meterCounter, PDH_FMT_DOUBLE, &size, &count, items) != ERROR_SUCCESS) return -1;
+    double sum = 0;
+    for (DWORD i = 0; i < count; ++i) sum += items[i].FmtValue.doubleValue;
+    return sum > 0 ? sum / 1000.0 : -1;  // milliwatts
+}
+
+double ReadNvidia() {
+    if (noSmi) return -1;
+    if (smi.empty()) {
+        wchar_t path[MAX_PATH];
+        for (const wchar_t* candidate : {L"%SystemRoot%\\System32\\nvidia-smi.exe", L"%ProgramFiles%\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe"}) {
+            ExpandEnvironmentStringsW(candidate, path, MAX_PATH);
+            if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+                smi = path;
+                break;
+            }
+        }
+        if (smi.empty()) {
+            noSmi = true;
+            return -1;
+        }
+    }
+    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+    HANDLE readPipe = nullptr, writePipe = nullptr;
+    if (!CreatePipe(&readPipe, &writePipe, &inherit, 0)) return -1;
+    SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW start{sizeof(start)};
+    start.dwFlags = STARTF_USESTDHANDLES;
+    start.hStdOutput = writePipe;
+    start.hStdError = writePipe;
+    PROCESS_INFORMATION process{};
+    std::wstring line = L"\"" + smi + L"\" --query-gpu=power.draw --format=csv,noheader,nounits";
+    bool started = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process);
+    CloseHandle(writePipe);
+    if (!started) {
+        CloseHandle(readPipe);
+        noSmi = true;
+        return -1;
+    }
+    std::string output;
+    if (WaitForSingleObject(process.hProcess, 2500) == WAIT_OBJECT_0) {
+        char chunk[256];
+        DWORD got = 0;
+        while (ReadFile(readPipe, chunk, sizeof(chunk), &got, nullptr) && got) output.append(chunk, got);
+    } else {
+        TerminateProcess(process.hProcess, 1);
+    }
+    CloseHandle(readPipe);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    double sum = 0;
+    bool any = false;
+    size_t at = 0;
+    while (at < output.size()) {
+        size_t end = output.find_first_of("\r\n", at);
+        std::string part = output.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        char* stop = nullptr;
+        double value = strtod(part.c_str(), &stop);
+        if (stop != part.c_str()) {
+            sum += value;
+            any = true;
+        }
+        if (end == std::string::npos) break;
+        at = end + 1;
+    }
+    return any ? sum : -1;
+}
+}  // namespace
+
+void ReloadPower(const Json& s) {
+    power.dockWatts = s["DockPowerWatts"].Bool(false);
+    power.quickWatts = s["QuickPowerWatts"].Bool(false);
+    power.quickChargeOnly = s["QuickPowerChargeOnly"].Bool(false);
+    power.desktopLive = s["DesktopPowerLive"].Bool(true);
+    power.desktopChargeIcon = s["DesktopChargeIcon"].Bool(false);
+    power.calibration = std::clamp(int(s["PowerCalibration"].Number(0)), -300, 300);
+    power.transitionMs = std::clamp(int(s["ChargeTransitionMs"].Number(1000)), 200, 2000);
+}
+
+std::atomic<bool> flowBusy{false};
+double BatteryFlow() {
+    // The device is opened and read on a worker every 3 s; the caller (the dock's thread) only takes the last value.
+    std::lock_guard<std::mutex> lock(gate);
+    ULONGLONG now = GetTickCount64();
+    if (now >= flowUntil && !flowBusy.exchange(true)) {
+        flowUntil = now + 3000;
+        std::thread([] {
+            double value = QueryFlow();
+            {
+                std::lock_guard<std::mutex> inner(gate);
+                flowCached = value;
+            }
+            flowBusy = false;
+        }).detach();
+    }
+    return flowCached;
+}
+
+double DesktopDraw(int maximum) {
+    if (maximum <= 0 || !power.desktopLive) return -1;
+    double composed;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        UpdateLoad();
+        ULONGLONG now = GetTickCount64();
+        if (now >= sensorsUntil && !busy.exchange(true)) {
+            sensorsUntil = now + 3000;
+            std::thread([] {
+                double meter = ReadMeter(), gpu = ReadNvidia();
+                {
+                    std::lock_guard<std::mutex> inner(gate);
+                    meterWatts = meter;
+                    gpuWatts = gpu;
+                }
+                busy = false;
+            }).detach();
+        }
+        if (meterWatts > 0) composed = meterWatts;
+        else {
+            double cpu = maximum * (gpuWatts >= 0 ? .4 : .6) * (.2 + .8 * load);
+            double gpu = gpuWatts >= 0 ? gpuWatts : maximum * .4 * (.15 + .85 * load * .5);
+            composed = cpu + gpu;
+        }
+    }
+    return std::max(0.0, std::round(composed + power.calibration));
+}
+
+std::wstring PowerText(double watts) {
+    wchar_t text[32];
+    watts = std::fabs(watts);
+    if (watts < 10) swprintf(text, 32, L"%.1f W", watts);
+    else swprintf(text, 32, L"%d W", int(std::lround(watts)));
+    std::wstring value = text;
+    if (watts < 10 && value.size() > 4 && value.compare(value.size() - 4, 4, L".0 W") == 0) value = value.substr(0, value.size() - 4) + L" W";
+    return value;
+}
+
+int QuickMode() { return !power.quickWatts ? 0 : power.quickChargeOnly ? 2 : 1; }
+
+void QuickNext() {
+    int next = (QuickMode() + 1) % 3;
+    power.quickWatts = next != 0;
+    power.quickChargeOnly = next == 2;
+    data::EditPreferences([next](Json& data) {
+        data.Set("QuickPowerWatts", Json::Of(next != 0));
+        data.Set("QuickPowerChargeOnly", Json::Of(next == 2));
+    });
+}
+
+const wchar_t* QuickLabel() {
+    int mode = QuickMode();
+    return mode == 0 ? L"%" : mode == 1 ? L"W" : L"⚡W";
+}
+
+bool QuickShowsWatts(bool connected) {
+    int mode = QuickMode();
+    return mode == 1 || (mode == 2 && connected);
+}
+
+}  // namespace otb::custom

@@ -26,8 +26,8 @@ public:
 
     // Places the window in screen pixels and resizes the drawing surfaces when the size changes.
     void Place(int x, int y, int width, int height);
-    // Told whenever a surface puts itself on top (placed or shown), so an open Now Bar can stay over the dock pieces
-    // that keep raising themselves.
+    // told whenever a surface puts itself on top (placed or shown), so an open Now Bar can stay over the
+    // dock pieces that keep raising themselves.
     static inline std::function<void(HWND)> raised;
     void Show();
     void Hide();

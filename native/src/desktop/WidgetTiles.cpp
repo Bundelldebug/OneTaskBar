@@ -55,6 +55,7 @@ TileScheme TileScheme::Tinted(COLORREF average) {
     scheme.muted = D2D1::ColorF(ink.r, ink.g, ink.b, 190 / 255.f);
     scheme.track = D2D1::ColorF(ink.r, ink.g, ink.b, 52 / 255.f);
     scheme.fill = D2D1::ColorF(ink.r, ink.g, ink.b, 96 / 255.f);
+    scheme.monochrome = true;
     scheme.surface = bright ? FromHsl(hue, std::min(.5, saturation), std::max(.35, light - .12), 120) : Argb(34, 255, 255, 255);
     return scheme;
 }

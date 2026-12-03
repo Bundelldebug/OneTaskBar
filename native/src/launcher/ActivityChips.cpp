@@ -7,7 +7,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
-#include "activity/LiveSources.h"
+#include "custom/LiveSources.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "ui/Draw.h"
@@ -26,7 +26,6 @@ namespace otb {
 std::wstring LegacyDataFolder();
 
 namespace {
-
 
 double Smooth(double t) {
     t = std::clamp(t, 0.0, 1.0);
@@ -928,7 +927,7 @@ void ActivityChips::Paint() {
     spots.clear();
     auto local = [this](const Box& box) { return D2D1::RectF(box.x - host.x, box.y - host.y, box.x - host.x + box.w, box.y - host.y + box.h); };
     const D2D1_COLOR_F ground = Rgb(0x000000, .94f), light = Rgb(0xFFFFFF);
-    const bool fluid = style::Fluid() && style::Animations();
+    const bool fluid = style::FluidMotion() && style::Animations();
     const double now = FrameClock::Paced();
     // The window takes the pointer only on its pieces.
     D2D1_RECT_F input = chips.empty() ? D2D1::RectF(0, 0, 0, 0) : local(Drawn(0));
@@ -1252,25 +1251,25 @@ void ActivityChips::Paint() {
             case activity::Kind::Call:
                 // Discord's own microphone and headset mute, and leaving the call.
                 // struck through (and red) while Discord has them muted.
-                glyphKey(kMute, "microphone", live::DiscordMuted() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, live::DiscordMuted());
-                glyphKey(kDeafen, "headphones", live::DiscordDeafened() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, live::DiscordDeafened());
+                glyphKey(kMute, "microphone", custom::DiscordMuted() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, custom::DiscordMuted());
+                glyphKey(kDeafen, "headphones", custom::DiscordDeafened() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, custom::DiscordDeafened());
                 glyphKey(kLeave, "call", Rgb(0xE5484D), light, false);
                 break;
             case activity::Kind::Privacy:
                 // the microphone muted, the camera denied (struck through while so).
                 if (UsesMic(item)) {
-                    bool muted = live::MicrophoneMuted();
+                    bool muted = custom::MicrophoneMuted();
                     glyphKey(kMic, "microphone", muted ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, muted);
                 }
                 if (UsesCam(item)) {
-                    bool blocked = live::CameraBlocked();
+                    bool blocked = custom::CameraBlocked();
                     glyphKey(kCam, "camera-share", blocked ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, blocked);
                 }
                 break;
             case activity::Kind::Charging:
             case activity::Kind::Buds: {
                 // keep it (it no longer goes after its moment) until closed; pressed again it goes as usual.
-                bool kept = live::LiveKept(item.kind);
+                bool kept = custom::LiveKept(item.kind);
                 glyphKey(kKeep, "pin", kept ? D2D1::ColorF(accent.r, accent.g, accent.b, .85f) : Rgb(0xFFFFFF, .16f), light, false);
                 break;
             }
@@ -1379,7 +1378,7 @@ void ActivityChips::FrameDraw(bool place) {
 
 // frames for the Fluid keys and the folding orb, which outlast the card's own spring.
 void ActivityChips::RunReveal(double length) {
-    if (!style::Fluid() || !style::Animations()) return;
+    if (!style::FluidMotion() || !style::Animations()) return;
     revealUntil = std::max(revealUntil, FrameClock::Paced() + length);
     if (FrameClock::Instance().Running(&revealFrames)) return;
     FrameClock::Instance().Run(&revealFrames, [this](double) {
@@ -1415,7 +1414,7 @@ void ActivityChips::AnimateCard() {
         auto spring = [](double time, double omega) { return time <= 0 ? 0.0 : 1 - (1 + omega * time) * std::exp(-omega * time); };
         double t = growTime, across = spring(t, 36), down = across;
         bool opening = growTo > 0;
-        if (style::Fluid()) {
+        if (style::FluidMotion()) {
             across = opening ? spring(t, 30) : spring(t - .05, 30);
             down = opening ? spring(t - .04, 28) : spring(t, 34);
         }
@@ -1436,7 +1435,7 @@ void ActivityChips::AnimateCard() {
 }
 
 void ActivityChips::StepMotions(double seconds, bool& moving) {
-    bool fluid = style::Fluid();
+    bool fluid = style::FluidMotion();
     double pace = style::Pace();
     for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
         Motion& motion = motions[Identity(items[i])];
@@ -1704,21 +1703,29 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             if (id >= kChip) Open(id - kChip);
             else if (open >= 0 && id == kOpen) {
                 activity::Kind kind = openKind;
+                // a test item's key does nothing (do not disturb's key would turn the real one off).
+                bool dummy = size_t(open) < items.size() && items[size_t(open)].key.rfind(L"dummy|", 0) == 0;
                 Fold();
-                if (activity::Live(kind)) live::OpenLive(kind);
+                if (dummy) {
+                } else if (activity::Live(kind)) custom::OpenLive(kind);
                 else activity::OpenClock();
             } else if (open >= 0 && id == kClose) {
                 activity::Kind kind = openKind;
                 Fold();
                 activity::Dismiss(kind);
+            } else if (open >= 0 && (id == kMute || id == kDeafen || id == kLeave || id == kMic || id == kCam) && size_t(open) < items.size() &&
+                       items[size_t(open)].key.rfind(L"dummy|", 0) == 0) {
+                // a test item's keys do nothing (no keys to Discord, no microphone switched).
+                if (id == kLeave) Fold();
             } else if (open >= 0 && (id == kMute || id == kDeafen || id == kLeave || id == kMic || id == kCam)) {
-                live::RunLive(id == kMute ? live::LiveAction::DiscordMute : id == kDeafen ? live::LiveAction::DiscordDeafen
-                                : id == kLeave ? live::LiveAction::DiscordLeave : id == kMic ? live::LiveAction::Microphone
-                                                                                   : live::LiveAction::Camera);
+                custom::RunLive(id == kMute ? custom::LiveAction::DiscordMute : id == kDeafen ? custom::LiveAction::DiscordDeafen
+                                : id == kLeave ? custom::LiveAction::DiscordLeave : id == kMic ? custom::LiveAction::Microphone
+                                                                                   : custom::LiveAction::Camera);
                 if (id == kLeave) Fold();
                 else SetTimer(surface->Handle(), 3, 400, nullptr);  // the key's state is read again shortly
             } else if (open >= 0 && id == kKeep) {
-                live::KeepLive(openKind, !live::LiveKept(openKind));
+                bool dummy = size_t(open) < items.size() && items[size_t(open)].key.rfind(L"dummy|", 0) == 0;
+                if (!dummy) custom::KeepLive(openKind, !custom::LiveKept(openKind));
             } else if (open >= 0 && id == kStop) {
                 Fold();
                 activity::StopRecording();

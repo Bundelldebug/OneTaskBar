@@ -12,6 +12,13 @@ int Version();
 // Glass95.Enabled: UI 9.5 or later.
 bool Glass95();
 bool Fluid();
+// Custom FluidMotion setting: the Fluid UI's own movements (panels unfolding from a ring, element arrivals, the media
+// capsule's pour, app arrivals). 0 follows the UI, 1 always (also on the earlier UIs), 2 never.
+bool FluidMotion();
+inline int fluidMotionMode = 0;
+// Custom FluidMotionSpeed (50–200 %): how fast the Fluid movements run; their elapsed time is multiplied by this.
+inline double fluidPace = 1;
+inline double FluidPace() { return fluidPace; }
 // The Fluid UI's light mode (pale field, dark words); its dark mode is the same design on the deep field.
 bool Day();
 // SliderValueNumbers: the level written on the volume and brightness sliders.
@@ -34,7 +41,9 @@ inline float dockInset = 0;
 inline bool DockAtTop() { return dockEdge == 1; }
 inline bool DockVertical() { return dockEdge == 0 || dockEdge == 2; }
 // The band between the dock's screen edge and its far side, and the part of it at the foot of the screen.
-inline float DockReserved() { return (dexStyle ? 42 : 68) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
+// DockSpacing above and below the 44 bar (12 gives the original 68).
+inline float dockSpacing = 12;
+inline float DockReserved() { return (dexStyle ? 42 : 44 + 2 * dockSpacing) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
 inline float DockBelow() { return dockEdge == 3 ? DockReserved() : 0.f; }
 // DockMonitor: the monitor the dock and its panels are on; the primary one when unset or not connected.
 HMONITOR DockMonitor();

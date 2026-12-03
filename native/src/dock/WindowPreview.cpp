@@ -18,6 +18,7 @@ namespace otb {
 
 namespace {
 
+constexpr UINT kOutsidePress = WM_APP + 121;
 constexpr UINT_PTR kShowTimer = 1, kHideTimer = 2, kRefreshTimer = 3, kRebuildTimer = 4;
 constexpr float kHeight = 255, kRadius = 8;
 
@@ -56,6 +57,7 @@ void WindowPreviews::Leave() {
 }
 
 void WindowPreviews::Close() {
+    outside.Disarm();
     KillTimer(surface.Handle(), kShowTimer);
     KillTimer(surface.Handle(), kHideTimer);
     KillTimer(surface.Handle(), kRefreshTimer);
@@ -82,15 +84,7 @@ void WindowPreviews::Open() {
     }
     shownKey = key;
     page = 0;
-    // WindowPreviewManager.Open + Fit: up to three tiles of 300 (fewer and narrower on a small screen), placed beside the
-    // button (DockGeometry.Beside: above it, 12 apart, kept in the work area).
-    HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    float scale = surface.Scale();
-    float available = (info.rcWork.right - info.rcWork.left - 24) / scale;
-    pageSize = std::clamp(int(std::floor((available - 24) / 308)), 1, 3);
-    tileWidth = std::clamp(available - 32, 100.f, 300.f);
+    // Placed beside the button (DockGeometry.Beside: above it, 12 apart, kept in the work area); Rebuild sizes the tiles.
     Rebuild();
     SetTimer(surface.Handle(), kRefreshTimer, 700, nullptr);
 }
@@ -102,6 +96,19 @@ void WindowPreviews::Rebuild() {
     if (sources.empty()) {
         Close();
         return;
+    }
+    {
+        // no limit of three. Every window gets a tile, 300 wide while they fit and narrower (down to 150) to
+        // keep them all in one row; only a screen too small even for that still pages with the arrows.
+        HMONITOR screen = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO work{sizeof(work)};
+        GetMonitorInfoW(screen, &work);
+        surface.UseMonitorDpi(screen);
+        float available = (work.rcWork.right - work.rcWork.left - 24) / surface.Scale() - 24;
+        int count = int(sources.size());
+        int fit = std::max(1, int(std::floor(available / (150 + 8))));
+        pageSize = std::clamp(count, 1, fit);
+        tileWidth = std::clamp(available / float(pageSize) - 8, 100.f, 300.f);
     }
     pages = std::max(1, int((sources.size() + pageSize - 1) / pageSize));
     page = std::clamp(page, 0, pages - 1);
@@ -147,6 +154,7 @@ void WindowPreviews::Rebuild() {
     surface.SetContentMotion(1, 1, .5f, 1, 0);
     Render();
     if (!surface.Visible()) surface.Show();
+    outside.Arm(surface.Handle(), kOutsidePress);
     for (auto& tile : tiles)
         if (FAILED(DwmRegisterThumbnail(surface.Handle(), tile.source, &tile.thumbnail))) tile.thumbnail = nullptr;
     UpdateThumbnails();
@@ -235,6 +243,9 @@ int WindowPreviews::HitTile(float x, float y, bool& onClose) const {
 bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     switch (message) {
+    case kOutsidePress:
+        Close();
+        return true;
     case WM_TIMER:
         if (w == kShowTimer) {
             KillTimer(surface.Handle(), kShowTimer);

@@ -7,7 +7,7 @@
 #include "gfx/FrameClock.h"
 #include "ui/Style.h"
 
-namespace otb {
+namespace otb::custom {
 
 // a held Now Bar piece follows the pointer sideways a little, ever more stiffly, and
 // springs back when let go. The window itself moves; it is put back exactly where it was.
@@ -97,4 +97,4 @@ private:
     }
 };
 
-}  // namespace otb
+}  // namespace otb::custom

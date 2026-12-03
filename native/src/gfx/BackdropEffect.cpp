@@ -155,18 +155,22 @@ Com<C::ICompositionEffectFactory> Factory(float blur, float saturation) {
         FAILED(parameters->Create(parameterName, parameter.Put())) || FAILED(parameter->QueryInterface(__uuidof(E::IGraphicsEffectSource), input.PutVoid())))
         return result;
     // GaussianBlur: standard deviation, balanced optimisation, hard border.
-    const Effect::Value soft[] = {{Effect::Value::Number, blur}, {Effect::Value::Whole, 1}, {Effect::Value::Whole, 1}};
-    Effect* blurred = new Effect(L"Soft", CLSID_D2D1GaussianBlur, soft, 3, input.Get());
+    // speed optimisation (the blur runs on a reduced copy), and no blur pass at all when none is asked for —
+    // the host backdrop comes already blurred by the compositor, and a second full blur under every always-visible
+    // piece was redone by DWM on each frame of anything moving behind (a video), slowing the whole PC.
+    const Effect::Value soft[] = {{Effect::Value::Number, blur}, {Effect::Value::Whole, 0}, {Effect::Value::Whole, 1}};
+    Effect* blurred = blur > .5f ? new Effect(L"Soft", CLSID_D2D1GaussianBlur, soft, 3, input.Get()) : nullptr;
     // The saturation lift as a colour matrix: D2D1Saturation takes 0..1 when built, and C# animates it past 1.
     const float r = .213f * (1 - saturation), g = .715f * (1 - saturation), b = .072f * (1 - saturation);
     const float matrix[20] = {r + saturation, r, r, 0, g, g + saturation, g, 0, b, b, b + saturation, 0, 0, 0, 0, 1, 0, 0, 0, 0};
     // The matrix, premultiplied alpha, clamped output.
     const Effect::Value lift[] = {{Effect::Value::Matrix, 0, matrix}, {Effect::Value::Whole, 1}, {Effect::Value::Truth, 1}};
-    Effect* vivid = new Effect(L"Vivid", CLSID_D2D1ColorMatrix, lift, 3, static_cast<E::IGraphicsEffectSource*>(blurred));
+    Effect* vivid = new Effect(L"Vivid", CLSID_D2D1ColorMatrix, lift, 3,
+                               blurred ? static_cast<E::IGraphicsEffectSource*>(blurred) : input.Get());
     HRESULT hr = Compositor::Instance().Get()->CreateEffectFactory(static_cast<E::IGraphicsEffect*>(vivid), result.Put());
     if (FAILED(hr)) Log("composition", "effect factory hr=" + std::to_string(long(hr)));
     vivid->Release();
-    blurred->Release();
+    if (blurred) blurred->Release();
     return result;
 }
 

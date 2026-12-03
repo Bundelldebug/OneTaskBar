@@ -9,6 +9,17 @@
 
 namespace otb {
 
+namespace {
+// the place name in a colour that stands out on the card (the muted grey was hard to see): a soft blue on dark
+// cards, a deeper one on light cards, the card's own ink on tinted (one-colour) tiles.
+D2D1_COLOR_F PlaceInk(const TileScheme& scheme) {
+    if (scheme.monochrome) return scheme.ink;
+    bool darkCard = scheme.surface.r + scheme.surface.g + scheme.surface.b < 1.5f;
+    return darkCard ? D2D1::ColorF(0x8CC4FF) : D2D1::ColorF(0x2F6FDB);
+}
+}  // namespace
+
+
 using draw::Label;
 using draw::TextHeight;
 
@@ -79,7 +90,7 @@ void WidgetTile::DrawWeather(ID2D1DeviceContext* context, const TileScheme& sche
     top += temperatureHeight + 2;
     Label(context, summary, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(14, top, 14 + inner, top + summaryHeight), scheme.ink, true, true);
     top += summaryHeight + 4;
-    if (!place.empty()) Label(context, place, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(14, top, 14 + inner, top + placeHeight), scheme.muted, false, true);
+    if (!place.empty()) Label(context, place, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(14, top, 14 + inner, top + placeHeight), PlaceInk(scheme), false, true);
 }
 
 }  // namespace otb

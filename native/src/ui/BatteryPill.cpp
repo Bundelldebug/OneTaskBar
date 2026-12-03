@@ -7,6 +7,9 @@
 #include "ui/Glyphs.h"
 #include "ui/Motion.h"
 #include "ui/Text.h"
+#include "custom/Power.h"
+#include "ui/Style.h"
+#include <functional>
 
 namespace otb {
 
@@ -46,7 +49,8 @@ bool ChargeAt(double seconds, BatteryCharge& charge) {
     return true;
 }
 
-void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int level, bool connected, const BatteryCharge* charge) {
+void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int level, bool connected, const BatteryCharge* charge,
+                     const PillOptions* options) {
     D2D1_RECT_F rect = at;
     if (charge) {
         // The right edge stays on the icon; only the capsule grows.
@@ -58,68 +62,128 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     float height = rect.bottom - rect.top, width = rect.right - rect.left;
     auto capsule = D2D1::RoundedRect(rect, height / 2, height / 2);
     Com<ID2D1SolidColorBrush> brush;
-    if (level < 0 && desktopWatts > 0) {
-        context->CreateSolidColorBrush(Hex(0xFF19221E), brush.Put());
-        context->FillRoundedRectangle(capsule, brush.Get());
-        std::wstring watts = std::to_wstring(desktopWatts) + L" W";
-        auto* digits = Text::Message(height * .55f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
-        brush->SetColor(D2D1::ColorF(1, 1, 1));
-        Text::Draw(context, watts, digits, D2D1::RectF(rect.left, rect.top - 4, rect.right, rect.bottom + 4), brush.Get());
-        return;
-    }
-    context->CreateSolidColorBrush(Hex(charge ? 0xFF5F7470 : 0x667B8581), brush.Put());
-    context->FillRoundedRectangle(capsule, brush.Get());
-    bool low = level >= 0 && level <= 20 && !connected && !charge;
-    float fill = width * std::max(0, level) / 100.f * (charge ? charge->reveal : 1);
-    if (fill > 0) {
+    double watts = options ? options->watts : -1;
+    // BatteryPill.ChargeBrush: purple, cyan and blue trading places along the capsule (phase 0..1).
+    auto chargeBrush = [&](float phase, float left, float right) {
+        float blend = (std::sin(phase * 6.2831853f) + 1) / 2;
+        auto mix = [blend](UINT32 a, UINT32 b) {
+            D2D1_COLOR_F x = Hex(a), y = Hex(b);
+            return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
+        };
+        const UINT32 purple = 0xFF9D70FF, cyan = 0xFF1BDBF1, blue = 0xFF1D26F6;
+        D2D1_GRADIENT_STOP stops[] = {{0.f, mix(purple, cyan)}, {.48f, mix(cyan, blue)}, {1.f, mix(blue, purple)}};
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> run;
+        context->CreateGradientStopCollection(stops, 3, collection.Put());
+        if (collection)
+            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(left, 0), D2D1::Point2F(std::max(left + 1, right), 0)),
+                                               collection.Get(), run.Put());
+        return run;
+    };
+    auto clipped = [&](const std::function<void()>& body) {
         Com<ID2D1RoundedRectangleGeometry> outline;
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(capsule, outline.Put());
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get()), nullptr);
-        brush->SetColor(Hex(low ? 0xFFB92835 : 0xFF19221E));
-        auto filled = D2D1::RectF(rect.left, rect.top, rect.left + fill, rect.bottom);
-        if (charge) {
-            // BatteryPill.ChargeBrush: purple, cyan and blue trading places along the capsule.
-            float blend = (std::sin(charge->phase * 6.2831853f) + 1) / 2;
-            auto mix = [blend](UINT32 a, UINT32 b) {
-                D2D1_COLOR_F x = Hex(a), y = Hex(b);
-                return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
-            };
-            const UINT32 purple = 0xFF9D70FF, cyan = 0xFF1BDBF1, blue = 0xFF1D26F6;
-            D2D1_GRADIENT_STOP stops[] = {{0.f, mix(purple, cyan)}, {.48f, mix(cyan, blue)}, {1.f, mix(blue, purple)}};
-            Com<ID2D1GradientStopCollection> collection;
-            Com<ID2D1LinearGradientBrush> run;
-            context->CreateGradientStopCollection(stops, 3, collection.Put());
-            if (collection)
-                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(rect.left, 0), D2D1::Point2F(rect.left + fill, 0)),
-                                                   collection.Get(), run.Put());
-            if (run) context->FillRectangle(filled, run.Get());
-        } else {
-            context->FillRectangle(filled, brush.Get());
-        }
+        body();
         context->PopLayer();
+    };
+    // BatteryPill.Digits: the number (and the bolt, faded by `reveal`) centred in the capsule, in two passes: `fillInk`
+    // over the charged part (left of `fillRight`), `trackInk` over the rest.
+    auto digits = [&](const std::wstring& label, float reveal, D2D1_COLOR_F fillInk, D2D1_COLOR_F trackInk, float fillRight) {
+        float size = height * .61f, glyph = height * .53f, gap = height * .055f;
+        auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
+        float text = Width(label, format), extra = (glyph + gap) * reveal;
+        float group = text + extra;
+        if (group > width - 8) {
+            float shrink = std::max(.5f, (width - 8) / group);
+            size *= shrink;
+            format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
+            text = Width(label, format);
+            extra = (glyph + gap) * reveal;
+            group = text + extra;
+        }
+        float x = rect.left + (width - group) / 2;
+        for (int pass = 0; pass < 2; ++pass) {
+            D2D1_RECT_F clip = pass == 0 ? D2D1::RectF(rect.left, rect.top, std::max(rect.left, fillRight), rect.bottom)
+                                         : D2D1::RectF(std::min(rect.right, fillRight), rect.top, rect.right, rect.bottom);
+            if (clip.right - clip.left <= 0) continue;
+            D2D1_COLOR_F ink = pass == 0 ? fillInk : trackInk;
+            context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+            if (reveal > .01f) {
+                D2D1_COLOR_F faded = ink;
+                faded.a *= reveal;
+                // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
+                glyphs::Draw(context, "bolt", faded, D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
+            }
+            Com<ID2D1SolidColorBrush> brushInk;
+            context->CreateSolidColorBrush(ink, brushInk.Put());
+            Text::Draw(context, label, format, D2D1::RectF(x + extra, rect.top - 4, x + extra + text + 2, rect.bottom + 4), brushInk.Get());
+            context->PopAxisAlignedClip();
+        }
+    };
+    // The pill is drawn against the dock: a dark capsule on a light dock, a white capsule on a dark dock. The charged
+    // part is always the stronger tone and the empty part the softer one; while plugged in the number stays white.
+    bool onDark = style::DockDark();
+    const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1), lightInk = Hex(0xFF14201C);
+    UINT32 track = onDark ? 0xFFA7B0AB : 0xFF2A322E;
+    D2D1_COLOR_F restInk = onDark ? lightInk : white;
+    bool plugged = connected || charge;
+    if (plugged && onDark) track = 0xFF55605B;
+
+    if (level < 0) {
+        if (desktopWatts <= 0) return;
+        double share = watts >= 0 ? std::clamp(watts / desktopWatts, 0.0, 1.0) : 1.0;
+        std::wstring label = watts >= 0 ? custom::PowerText(watts) : std::to_wstring(desktopWatts) + L" W";
+        if (custom::power.desktopChargeIcon) {
+            // A PC without a battery can use the charging look: plugged-in track, charge colour fill, bolt, white number.
+            float edge = rect.left + width * float(share);
+            clipped([&] {
+                context->CreateSolidColorBrush(Hex(onDark ? 0xFF55605B : 0xFF2A322E), brush.Put());
+                context->FillRectangle(rect, brush.Get());
+                auto run = chargeBrush(custom::kEndPhase, rect.left, rect.right);
+                if (run && share > 0) context->FillRectangle(D2D1::RectF(rect.left, rect.top, edge, rect.bottom), run.Get());
+                digits(label, 1, white, white, edge);
+            });
+            return;
+        }
+        context->CreateSolidColorBrush(Hex(track), brush.Put());
+        context->FillRoundedRectangle(capsule, brush.Get());
+        if (watts >= 0) {
+            float right = rect.left + width * float(share);
+            clipped([&] {
+                brush->SetColor(Hex(onDark ? 0xFFFFFFFF : 0xFF0F1512));
+                context->FillRectangle(D2D1::RectF(rect.left, rect.top, right, rect.bottom), brush.Get());
+                digits(label, 0, restInk, restInk, right);
+            });
+            return;
+        }
+        digits(label, 0, restInk, restInk, rect.right);
+        return;
     }
-    std::wstring label = level >= 0 ? std::to_wstring(level) : L"–";
-    float size = height * .61f, glyph = height * .53f, gap = height * .055f;
-    auto* format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
-    float text = Width(label, format);
-    if (charge) connected = true;
-    float group = text + (connected ? glyph + gap : 0), x = rect.left + (width - group) / 2;
-    if (group > width - 8) {
-        size *= std::max(.5f, (width - 8) / group);
-        format = Text::Message(size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
-        text = Width(label, format);
-        group = text + (connected ? glyph + gap : 0);
-        x = rect.left + (width - group) / 2;
-    }
-    D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1);
-    if (charge) connected = true;
-    if (connected) {
-        // Paint.Icon draws at the given size; glyphs::Draw takes a Glyph element's size (2 larger).
-        glyphs::Draw(context, "bolt", white, D2D1::Point2F(x + glyph / 2, rect.top + height / 2), glyph + 2);
-        x += glyph + gap;
-    }
-    brush->SetColor(white);
-    Text::Draw(context, label, format, D2D1::RectF(x, rect.top - 4, x + text + 2, rect.bottom + 4), brush.Get());
+    bool low = level >= 0 && level <= 20 && !connected && !charge;
+    float fillWidth = width * std::max(0, level) / 100.f * (charge ? charge->reveal : 1);
+    float fillRight = rect.left + fillWidth;
+    std::wstring label = watts >= 0 ? custom::PowerText(watts) : std::to_wstring(level);
+    float reveal = charge ? 1.f : options && options->bolt >= 0 ? options->bolt : connected ? 1.f : 0.f;
+    UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
+    clipped([&] {
+        context->CreateSolidColorBrush(Hex(track), brush.Put());
+        context->FillRectangle(rect, brush.Get());
+        if (fillWidth > 0) {
+            auto filled = D2D1::RectF(rect.left, rect.top, fillRight, rect.bottom);
+            // while plugged in, the resting pill keeps the colours the charge animation stops on.
+            Com<ID2D1LinearGradientBrush> run;
+            if (plugged) run = chargeBrush(charge ? charge->phase : custom::kEndPhase, rect.left, fillRight);
+            if (run) {
+                context->FillRectangle(filled, run.Get());
+            } else {
+                brush->SetColor(Hex(rest));
+                context->FillRectangle(filled, brush.Get());
+            }
+        }
+        D2D1_COLOR_F fillInk = plugged ? white : restInk;
+        digits(label, reveal, fillInk, plugged ? white : restInk, fillRight);
+    });
 }
 
 }  // namespace otb

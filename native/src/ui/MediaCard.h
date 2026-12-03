@@ -93,7 +93,8 @@ private:
     Com<IWICBitmapSource> coverSource;
     ID2D1DeviceContext* coverContext = nullptr;
     D2D1_COLOR_F progressColor{}, toneColor{};
-    bool rippleOn = false;    D2D1_POINT_2F rippleOrigin{-1, -1};
+    bool rippleOn = false;
+    D2D1_POINT_2F rippleOrigin{-1, -1};
     double rippleAt = -1;
     Com<ID2D1Bitmap> oldBitmap;
     D2D1_COLOR_F oldTone{};

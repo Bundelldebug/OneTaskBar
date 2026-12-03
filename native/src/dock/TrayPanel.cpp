@@ -21,7 +21,9 @@ namespace otb {
 namespace {
 
 constexpr UINT kSessionMessage = WM_APP + 71, kOutsideMessage = WM_APP + 72;
-constexpr UINT_PTR kRefreshTimer = 1, kHideTimer = 2;
+constexpr UINT_PTR kRefreshTimer = 1, kHideTimer = 2, kClickTimer = 3;
+// a lone click waits for the double-click time; a second click on the same icon sends a double activation.
+int pendingClick = -1;
 constexpr float kRadius = 28;
 TrayPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
@@ -89,6 +91,7 @@ void TrayPanel::Present() {
     bitmaps.clear();
     presses.clear();
     hover = down = -1;
+    pendingClick = -1;
     zoom = Size();
     int count = int(items.size());
     columns = std::clamp(int(std::ceil(std::sqrt(double(count)))), 1, 5);
@@ -324,6 +327,14 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             session->Refresh();
         } else if (w == kHideTimer) {
             End();
+        } else if (w == kClickTimer) {
+            KillTimer(surface.Handle(), kClickTimer);
+            int at = pendingClick;
+            pendingClick = -1;
+            if (at >= 0 && session && !leaving) {
+                session->Invoke(size_t(at), false);
+                End();
+            }
         }
         return true;
     case WM_MOUSEMOVE: {
@@ -366,8 +377,21 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!leaving && pinned && at >= 0 && (context || at == down)) {
             pinned->Invoke(pinnedKeys[size_t(at)], context);
             End();
-        } else if (!leaving && session && at >= 0 && (context || at == down)) {
+        } else if (!leaving && session && at >= 0 && !context && at == down) {
+            if (pendingClick == at) {
+                KillTimer(surface.Handle(), kClickTimer);
+                pendingClick = -1;
+                session->Invoke(size_t(at), false, 2);
+                End();
+            } else {
+                pendingClick = at;
+                SetTimer(surface.Handle(), kClickTimer, GetDoubleClickTime(), nullptr);
+                presses[down].Up(true);
+                react();
+            }
+        } else if (!leaving && session && at >= 0 && context) {
             // The panel goes at once; the session finishes the press and then closes the overflow.
+            pendingClick = -1;
             session->Invoke(size_t(at), context);
             End();
         } else if (down >= 0) {
@@ -386,7 +410,7 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 LRESULT CALLBACK TrayPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hookedWindow, &window);

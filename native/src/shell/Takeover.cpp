@@ -103,7 +103,18 @@ bool revealed = false;
 
 void takeover::Take() {
     // Without a record of how it was, the taskbar is left alone.
-    if (Saved() < 0 && !Save(BarState())) return;
+    if (Saved() < 0) {
+        UINT state = BarState();
+        // a taskbar still carrying our mask was left by an instance that ended without restoring it, so its
+        // auto-hide is ours, not the user's: recording it would turn auto-hide on for good.
+        bool leftOver = false;
+        for (HWND window : Taskbars())
+            if (reinterpret_cast<LONG_PTR>(GetPropW(window, kState)) & kMarker) leftOver = true;
+        if (leftOver) state &= ~UINT(ABS_AUTOHIDE);
+        bool saved = false;
+        for (int attempt = 0; attempt < 3 && !(saved = Save(state)); ++attempt) Sleep(50);
+        if (!saved) return;
+    }
     revealed = false;
     Maintain();
     Log("takeover", "taken, was " + std::to_string(Saved()));

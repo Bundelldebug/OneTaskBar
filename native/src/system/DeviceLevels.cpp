@@ -1,4 +1,5 @@
 #include "system/DeviceLevels.h"
+#include "custom/Widgets.h"
 #include "core/Log.h"
 
 #include <windows.h>
@@ -10,37 +11,11 @@
 #include <cwctype>
 #include <map>
 #include <mutex>
-#include <regex>
 #include <thread>
 
 namespace otb {
 
 namespace {
-// What a device is by its name (its class of device is often just "audio" or missing): earbuds named "Buds4 Pro",
-// a watch, a mouse... The name wins over a headphones class for earbuds.
-bool NameHas(const std::wstring& name, const wchar_t* pattern) {
-    return std::regex_search(name, std::wregex(pattern, std::regex::icase));
-}
-const char* FromName(const std::wstring& name, const char* fallback) {
-    if (name.find_first_not_of(L" \t") == std::wstring::npos) return fallback;
-    if (NameHas(name, L"buds|airpods|earbud|earphone|\\bear ?\\(|\\bear\\b|in-?ear|이어폰|이어버드|버즈|\\btws\\b|wf-|\\bpods\\b")) return "earbuds";
-    if (NameHas(name, L"watch|\\bband\\b|\\bfit\\d|gear s|garmin|amazfit|mi band")) return "watch";
-    if (NameHas(name, L"\\btab\\b|galaxy tab|ipad")) return "tablet";
-    if (NameHas(name, L"galaxy (s|z|a|note|m)\\s?\\d|\\bz ?(flip|fold)|iphone|pixel \\d|phone|\\bsm-[a-z]\\d")) return "phone";
-    if (NameHas(name, L"headset|headphone|wh-|\\bqc\\s?\\d|\\bbose\\b|\\bjbl\\b|\\bsennheiser\\b|\\bmomentum\\b|\\bbeats\\b|\\bsteelseries\\b|\\barctis\\b|\\bhyperx\\b"))
-        return "headphones";
-    if (NameHas(name, L"keyboard|\\bkeys\\b|키보드")) return "keyboard";
-    if (NameHas(name, L"mouse|\\bmx (master|anywhere)|마우스")) return "mouse";
-    if (NameHas(name, L"controller|dualsense|dualshock|xbox|gamepad|joy-?con|pro controller")) return "gamepad";
-    return fallback;
-}
-const char* RefineDeviceIcon(const char* icon, const std::wstring& name) {
-    std::string kind = icon ? icon : "";
-    if (kind.empty() || kind == "bluetooth" || kind == "volume" || kind == "devices") return FromName(name, kind.empty() ? "bluetooth" : icon);
-    if ((kind == "headphones" || kind == "microphone") && FromName(name, "") == std::string("earbuds")) return "earbuds";
-    return icon;
-}
-
 
 const DEVPROPKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 const DEVPROPKEY kDescription = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 2};
@@ -169,7 +144,7 @@ std::vector<LowEnergyDevice> LowEnergyDevices() {
         device.connected = Connected(instance) == 1;
         auto level = levels.find(device.address);
         if (level != levels.end()) device.level = level->second;
-        device.icon = RefineDeviceIcon("bluetooth", device.name);
+        device.icon = custom::RefineDeviceIcon("bluetooth", device.name);
         devices.push_back(device);
     }
     return devices;
@@ -265,7 +240,7 @@ std::vector<DeviceLevel> ReadConnectedLevelsNow() {
         DeviceLevel entry;
         entry.name = name;
         entry.buds = IsBuds(name);
-        entry.icon = RefineDeviceIcon(Icon(device.ulClassofDevice, name), name);
+        entry.icon = custom::RefineDeviceIcon(Icon(device.ulClassofDevice, name), name);
         entry.level = percent;
         result.push_back(entry);
         device.dwSize = sizeof(device);

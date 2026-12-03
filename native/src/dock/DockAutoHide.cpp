@@ -169,7 +169,7 @@ void Dock::ApplyPresence() {
         }
         piece.surface->SetContentMotion(presence, 1, .5f, .5f, 0);
         piece.surface->SetPlateOpacity(presence);
-        piece.surface->SetBackdropOpacity(piece.surface == &start && taken == DockPart::Start ? 0 : presence);
+        piece.surface->SetBackdropOpacity(presence);
     }
 }
 

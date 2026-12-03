@@ -62,6 +62,8 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     session.reset(new MediaSession(surface.Handle()));
     activity::Watch(surface.Handle());
     activities = activity::List();
+    // the island keeps the Clock app's and the recording; the live sources stay beside the dock.
+    activities.erase(std::remove_if(activities.begin(), activities.end(), [](const activity::Item& item) { return activity::Live(item.kind); }), activities.end());
     power = RegisterPowerSettingNotification(surface.Handle(), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     Render();
     Rearrange();
@@ -302,6 +304,8 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case activity::kChangedMessage:
         activities = activity::List();
+    // the island keeps the Clock app's and the recording; the live sources stay beside the dock.
+    activities.erase(std::remove_if(activities.begin(), activities.end(), [](const activity::Item& item) { return activity::Live(item.kind); }), activities.end());
         Rearrange();
         return true;
     case WM_POWERBROADCAST:
@@ -320,6 +324,8 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_TIMER:
         if (w == kBars || w == kClock || w == kScroll) {
             if (w == kClock) activities = activity::List();
+    // the island keeps the Clock app's and the recording; the live sources stay beside the dock.
+    activities.erase(std::remove_if(activities.begin(), activities.end(), [](const activity::Item& item) { return activity::Live(item.kind); }), activities.end());
             // Nothing to draw while a fullscreen window has the island hidden.
             if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
             return true;
@@ -444,7 +450,7 @@ void Island::SetExpanded(bool expanded) {
 }
 
 LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);

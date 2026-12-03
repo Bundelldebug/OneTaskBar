@@ -260,7 +260,7 @@ bool DockOverflowPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& resul
 }
 
 LRESULT CALLBACK DockOverflowPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hookedWindow, &window);
