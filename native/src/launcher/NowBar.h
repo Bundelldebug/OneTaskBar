@@ -59,6 +59,11 @@ public:
     static bool CheckOrder();
     // Its settings changed.
     void Reload() { Refresh(); }
+    void SetDisplayAllowed(bool allowed) {
+        if (displayAllowed == allowed) return;
+        displayAllowed = allowed;
+        Refresh();
+    }
     // Folds the open player (another surface takes the screen).
     void Fold() {
         if (expanded) SetExpanded(false);
@@ -107,6 +112,7 @@ private:
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;
+    bool displayAllowed = true;
     bool enabled = false;  // ShowNowBar, and a style with room for it
     bool sideCapsule = false;
     char activity = 0;

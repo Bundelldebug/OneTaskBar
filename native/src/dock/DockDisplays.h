@@ -4,13 +4,17 @@
 #include <vector>
 #include "dock/Dock.h"
 #include "launcher/NowBar.h"
+#include "launcher/ActivityChips.h"
 
 namespace otb {
 
 // DockDisplays.cs: selection follows device names, and a disconnected selection falls back to the primary screen.
 class DockDisplays {
 public:
-    struct Display { HMONITOR handle = nullptr; std::wstring device; bool primary = false; };
+    struct Display { HMONITOR handle = nullptr; std::wstring device; bool primary = false; std::wstring id; };
+    struct Parts { Display display; bool apps = false, media = false, status = false; };
+    static std::vector<Parts> Plan(const std::vector<Display>& screens, const std::wstring& dock, const std::wstring& media, const std::wstring& status);
+    static bool CheckParts();
     static std::vector<Display> Resolve(const std::vector<Display>& screens, const std::wstring& selection);
     static std::vector<Dock::Item> OpenOn(std::vector<Dock::Item> items, const std::function<bool(HWND)>& onScreen);
     static bool CheckSelection();
@@ -34,6 +38,7 @@ private:
         Display display;
         std::unique_ptr<Dock> dock;
         std::unique_ptr<NowBar> media;
+        std::unique_ptr<ActivityChips> chips;
     };
     static void CALLBACK Moved(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     void RefreshWindows();

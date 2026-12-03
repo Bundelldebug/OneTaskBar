@@ -13,8 +13,13 @@ std::vector<DockDisplays::Display> Screens() {
         auto& screens = *reinterpret_cast<std::vector<DockDisplays::Display>*>(context);
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(monitor, &info))
-            screens.push_back({monitor, info.szDevice, (info.dwFlags & MONITORINFOF_PRIMARY) != 0});
+        if (GetMonitorInfoW(monitor, &info)) {
+            DISPLAY_DEVICEW device{};
+            device.cb = sizeof(device);
+            std::wstring id = L"id:" + std::wstring(info.szDevice);
+            if (EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) && device.DeviceID[0]) id = L"id:" + std::wstring(device.DeviceID);
+            screens.push_back({monitor, info.szDevice, (info.dwFlags & MONITORINFOF_PRIMARY) != 0, id});
+        }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&result));
     return result;
@@ -43,7 +48,7 @@ std::vector<DockDisplays::Display> DockDisplays::Resolve(const std::vector<Displ
         return {};
     std::wstring device = selection == L"@primary" ? primary->device : selection;
     for (const auto& screen : screens)
-        if (_wcsicmp(screen.device.c_str(), device.c_str()) == 0)
+        if (_wcsicmp(screen.device.c_str(), device.c_str()) == 0 || (!screen.id.empty() && _wcsicmp(screen.id.c_str(), device.c_str()) == 0))
             return {screen};
     return {*primary};
 }
@@ -116,7 +121,23 @@ void DockDisplays::Rebuild() {
         return;
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     auto connected = Screens();
-    auto wanted = Resolve(connected, settings["DockMonitor"].String());
+    auto plan = Plan(connected, settings["DockMonitor"].String(), settings["NowBarMonitor"].String(), settings["StatusMonitor"].String());
+    if (style::dexStyle) {
+        plan.erase(std::remove_if(plan.begin(), plan.end(), [](const auto& parts) { return !parts.apps; }), plan.end());
+    }
+    auto partsAt = [&](HMONITOR handle) {
+        for (const auto& parts : plan) if (parts.display.handle == handle) return parts;
+        return Parts{};
+    };
+    auto apply = [&](Dock& dock, NowBar& bar) {
+        const auto parts = partsAt(dock.Monitor());
+        dock.SetDisplayParts(parts.apps, parts.status);
+        bar.SetDisplayAllowed(parts.media);
+    };
+    apply(primary, media);
+    for (auto& entry : others) apply(*entry.dock, *entry.media);
+    std::vector<Display> wanted;
+    for (const auto& parts : plan) wanted.push_back(parts.display);
     wanted.erase(std::remove_if(wanted.begin(), wanted.end(), [&](const auto& screen) { return screen.handle == primary.Monitor(); }), wanted.end());
     bool same = wanted.size() == others.size() && configured == primary.Monitor();
     for (size_t i = 0; same && i < wanted.size(); ++i)
@@ -137,7 +158,8 @@ void DockDisplays::Rebuild() {
     for (const auto& display : wanted) {
         Entry entry;
         entry.display = display;
-        entry.dock = std::make_unique<Dock>(replace, display.handle);
+        const auto parts = partsAt(display.handle);
+        entry.dock = std::make_unique<Dock>(replace, display.handle, parts.apps, parts.status);
         Dock* dock = entry.dock.get();
         dock->master = &primary;
         dock->startAction = [this] {
@@ -192,6 +214,20 @@ void DockDisplays::Rebuild() {
         dock->panelsOpen = [this, bar] { return (primary.panelsOpen && primary.panelsOpen()) || bar->Expanded(); };
         dock->shownChanged = [bar](bool shown) { bar->Conceal(!shown); };
         dock->fullscreenChanged = [bar](bool full) { bar->Conceal(full); };
+        entry.chips = std::make_unique<ActivityChips>([bar] {
+            const auto line = bar->DockLine();
+            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+        }, [dock] { return dock->Monitor(); });
+        auto* chips = entry.chips.get();
+        bar->reserve = [chips](float gap, bool playing) { return chips->Reserved(gap, playing); };
+        bar->spaceChanged = [dock, chips](float length) { dock->SetMediaSpace(length + chips->SideLength(length > 0)); };
+        bar->placed = [chips] { chips->Refresh(); };
+        bar->unfolding = [chips] { chips->Fold(); };
+        bar->folded = [chips] { chips->Fold(); };
+        bar->starting = [] { activity::OpenClock(); };
+        chips->changed = [bar] { bar->Reload(); };
+        chips->expanding = [this, bar] { bar->Fold(); FoldMedia(bar); };
+        bar->SetDisplayAllowed(parts.media);
         bar->Conceal(primary.concealedTray);
         others.push_back(std::move(entry));
     }

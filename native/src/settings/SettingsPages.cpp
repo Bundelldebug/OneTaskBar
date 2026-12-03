@@ -310,6 +310,25 @@ BOOL CALLBACK EachMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM list) {
     return TRUE;
 }
 
+Block DisplayChoice(const Writer& w, const wchar_t* title, const char* key) {
+    std::vector<std::wstring> values{L"", L"@all", L"@primary"};
+    std::vector<std::wstring> labels{L"작업표시줄과 같이", L"모든 모니터", L"주 모니터만"};
+    int index = 1;
+    for (const auto& screen : ReadWidgetScreens()) {
+        values.push_back(screen.id);
+        labels.push_back(L"모니터 " + std::to_wstring(index++) + L" · " + screen.device);
+    }
+    const auto saved = w.prefs().Text(key);
+    if (std::find(values.begin(), values.end(), saved) == values.end()) {
+        values.push_back(saved);
+        labels.push_back(L"연결되지 않은 모니터 · " + saved);
+    }
+    auto block = TextCombo(w, title, key, L"", values, labels);
+    block.detail = L"작업표시줄과 별도로 표시할 화면을 고릅니다. 연결이 끊기면 주 모니터에 표시합니다";
+    block.size = 15;
+    return block;
+}
+
 Section Desktop(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"데스크톱 스타일"));
@@ -406,6 +425,8 @@ Section Desktop(const Writer& w) {
     monitor.detail = L"지정한 모니터가 연결되지 않으면 주 모니터에 표시합니다";
     monitor.size = 15;
     rows.push_back(monitor);
+
+    rows.push_back(DisplayChoice(w, L"상태 알약 표시 모니터", "StatusMonitor"));
 
     rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
@@ -735,6 +756,7 @@ Section Media(const Writer& w) {
     rows.push_back(Pref(w, L"라이브 액티비티 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
     rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
                         17, 6, 17, 10));
+    rows.push_back(DisplayChoice(w, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
     rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
     rows.push_back(Toggle(
         L"YouTube 고화질 커버",

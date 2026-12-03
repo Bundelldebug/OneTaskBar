@@ -194,3 +194,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-03 A1A6 item9: Second Screen, Storage Share, Camera Share and Galaxy Buds Quick tiles reflect detected connection and device caption. Demand-only cached reads; no permanent background polling. Synthetic connect/disconnect and read-only source scan checked; physical Samsung connections remain unverified.
+
+
+2026-12-03 A1A6 item10: Now Bar/live activity and bottom status capsule each have independent follow/all/primary/specific-display settings. Component-only monitor hosts preserve dock selection and reserve no work area.27 isolated checks per channel plus beta edge/settings/localization regression passed; physical second-display transfer unverified.

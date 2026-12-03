@@ -42,7 +42,8 @@ inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std:
 // band itself as an appbar.
 class Dock {
 public:
-    explicit Dock(bool replace, HMONITOR monitor = nullptr);
+    explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true);
+    void SetDisplayParts(bool showApps, bool showStatus);
     static bool CheckDex();
     ~Dock();
 
@@ -246,6 +247,7 @@ private:
     void Reserve(int heightPixels);
 
     bool replace;
+    bool displayApps = true, displayStatus = true;
     Surface start, apps, status;
     PinnedTrayView pinnedTray;
     float quickX = 39;

@@ -4,6 +4,10 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"작업표시줄과 같이", L"Follow taskbar", L"タスクバーと同じ", L"跟随任务栏"},
+    {L"상태 알약 표시 모니터", L"Status pill display", L"ステータスピルの画面", L"状态胶囊显示器"},
+    {L"라이브 액티비티 표시 모니터", L"Live activity display", L"ライブアクティビティの画面", L"实时活动显示器"},
+    {L"작업표시줄과 별도로 표시할 화면을 고릅니다. 연결이 끊기면 주 모니터에 표시합니다", L"Choose a display independently of the taskbar. Falls back to the primary display when disconnected", L"タスクバーとは別に画面を選択します。未接続時はメイン画面に表示します", L"独立选择显示器。断开连接时显示在主显示器"},
     {L"모든 디스플레이의 위젯을 사용합니다. 아래에서 화면마다 따로 설정할 수 있습니다", L"Enable desktop widgets, then configure each display below", L"ウィジェットを有効にして、画面ごとに設定します", L"启用桌面小组件后，可在下方分别设置每个显示器"},
     {L"디스플레이", L"Display", L"ディスプレイ", L"显示器"},
     {L"주 모니터", L"Primary display", L"メインディスプレイ", L"主显示器"},

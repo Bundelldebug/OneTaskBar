@@ -248,3 +248,6 @@ Native loading orb: LauncherPanel tracks orbTucked while FluidLoading is true, c
 
 
 Native connected Samsung toggles: QuickPanel checks linkedState before static QuickToggles handlers. system/LinkedApps owns a demand-only joined reader; present PnP nodes plus SamsungLink.cs log events distinguish real connection from installation/pairing. Latest Camera close/toggle/shutdown and Storage tooltip must clear stale state. Buds uses connected BT names or the active Buds endpoint. -Mode linked-apps covers parser/worker/actual Quick states and captures without changing devices.
+
+
+Native component monitors: DockDisplays::Plan unions DockMonitor, NowBarMonitor and StatusMonitor. Empty component follows dock; @all/all, @primary/main or stable interface ID. Disconnected selection falls back to primary. Dock::SetDisplayParts hides app/start/status separately, no appbar for component-only hosts. NowBar displayAllowed participates in enabled separately from Conceal; DockLine gates activity chips on every host. -Mode display-parts covers synthetic policy and actual owned visibility/settings callbacks; physical transfer remains separate. Settings fixtures must supply Context.status even if a no-op.

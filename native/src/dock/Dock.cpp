@@ -139,8 +139,8 @@ float Dock::SlideOf(const std::wstring& key) const {
     return found == slides.end() ? 0.f : found->second.value;
 }
 
-Dock::Dock(bool replace, HMONITOR monitor)
-    : fixedMonitor(monitor), replace(replace),
+Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus)
+    : fixedMonitor(monitor), replace(replace), displayApps(showApps), displayStatus(showStatus),
       start(L"One TaskBar · start", false, true),
       apps(L"One TaskBar · apps", false, true),
       status(L"One TaskBar · status", false, true) {
@@ -157,7 +157,7 @@ Dock::Dock(bool replace, HMONITOR monitor)
     ReadWifi();
     ReadSettings();
     Refresh();
-    apps.Show();
+    if (displayApps) apps.Show();
     ShowSides();
     ScheduleClock();
     SampleInk();
@@ -190,6 +190,10 @@ void Dock::ReloadPins() {
 }
 
 void Dock::Refresh() {
+    if (!displayApps) {
+        Layout();
+        return;
+    }
     // A dragged row is not rebuilt under the pointer; the drop refreshes it.
     if (!dragKey.empty()) return;
     foreground = GetForegroundWindow();
@@ -305,10 +309,11 @@ void Dock::Layout() {
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
     float statusX = screenWidth - statusWidth - 12;
-    SplitOverflow(statusX);
+    const float statusLimit = displayStatus ? statusX : screenWidth;
+    SplitOverflow(statusLimit);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
-    float x = std::max(MinimumApps(statusX), std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
+    float x = std::max(MinimumApps(statusLimit), std::min((screenWidth - appsWidth) / 2, statusLimit - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
     const bool atTop = style::DockAtTop();
     int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
@@ -356,6 +361,7 @@ void Dock::Layout() {
 }
 
 void Dock::Reserve(int heightPixels) {
+    if (!displayApps) heightPixels = 0;
     // The dock's band of its display, kept clear of maximised windows like the Windows taskbar's.
     APPBARDATA data{sizeof(data)};
     data.hWnd = apps.Handle();
@@ -402,7 +408,7 @@ bool Dock::SearchContains(POINT screen) const {
 bool Dock::StatusContains(POINT screen) const {
     if (Origin() != this) return Origin()->StatusContains(screen);
     RECT box;
-    return GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
+    return displayStatus && status.Visible() && GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
 }
 
 bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
@@ -540,6 +546,7 @@ bool Dock::StartContains(POINT screen) const {
 }
 
 void Dock::DrawStart() {
+    if (!displayApps) return;
     start.Draw([&](ID2D1DeviceContext* context) {
         if (taken == DockPart::Start) return;
         inkDark = darkInk[0];
@@ -614,6 +621,7 @@ void Dock::AnimateStatus() {
 }
 
 void Dock::DrawApps() {
+    if (!displayApps) return;
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[1];
@@ -695,6 +703,10 @@ void Dock::DrawApps() {
 }
 
 void Dock::ReadWifi() {
+    if (!displayStatus || style::dexStyle) {
+        KillTimer(status.Handle(), kWifiTimer);
+        return;
+    }
     network = wifi->Read();
     // As the C# shell: an arrow is lit when its counter grew since the previous read.
     if (network.connected && network.sent >= 0 && network.received >= 0) {
@@ -777,6 +789,7 @@ void Dock::UseInk(const double* values) {
 }
 
 void Dock::DrawStatus() {
+    if (!displayStatus) return;
     if (style::DockVertical()) {
         DrawSideStatus();
         return;
@@ -880,6 +893,10 @@ void Dock::DrawStatus() {
 }
 
 void Dock::ScheduleClock() {
+    if (!displayStatus || style::dexStyle) {
+        KillTimer(status.Handle(), kClockTimer);
+        return;
+    }
     // The clock shows seconds (the owner's setting), so it wakes just after each second; nothing runs between.
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -905,6 +922,7 @@ int Dock::HitItem(int x) const {
 }
 
 int Dock::HitStatus(int x) const {
+    if (!displayStatus) return -1;
     float dip = float(x) / status.Scale();
     if (style::DockVertical()) return SideStatusHit(dip);
     if (dip < kTrayX || dip >= clockX + clockWidth) return -1;
@@ -934,7 +952,7 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     } else if (autoHide && away) {
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
     } else {
-        apps.Show();
+        if (displayApps) apps.Show();
         ShowSides();
         if (autoHide) Reveal();
     }
@@ -1565,6 +1583,26 @@ void Dock::ReadSettings() {
     if (connectedBefore < 0) {
         bool connected = false;
         if (Battery(connected) >= 0) connectedBefore = connected ? 1 : 0;
+    }
+}
+
+void Dock::SetDisplayParts(bool showApps, bool showStatus) {
+    if (displayApps == showApps && displayStatus == showStatus) return;
+    displayApps = showApps;
+    displayStatus = showStatus;
+    if (!displayApps) {
+        start.Hide();
+        apps.Hide();
+        SetAutoHide(false);
+        Reserve(0);
+    }
+    if (!displayStatus) status.Hide();
+    Layout();
+    ReadWifi();
+    ScheduleClock();
+    if (!concealedFull && !concealedTray && !away) {
+        if (displayApps) apps.Show();
+        ShowSides();
     }
 }
 

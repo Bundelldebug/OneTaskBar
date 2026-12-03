@@ -49,9 +49,10 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
     statusWidth = clockX + clockWidth + 2;
     float statusAt = length - statusWidth - 12;
-    SplitOverflow(statusAt);
+    const float statusLimit = displayStatus ? statusAt : length;
+    SplitOverflow(statusLimit);
     appsWidth = appFirst + pitch * float(items.size() + (hidden.empty() ? 0 : 1)) + 22;
-    float at = std::max(MinimumApps(statusAt), std::min((length - appsWidth) / 2, statusAt - appsWidth - 12));
+    float at = std::max(MinimumApps(statusLimit), std::min((length - appsWidth) / 2, statusLimit - appsWidth - 12));
     bool left = style::dockEdge == 0;
     int cross = int(44 * s + .5f);
     int x = left ? info.rcMonitor.left + int(12 * s) : info.rcMonitor.right - int(12 * s) - cross;

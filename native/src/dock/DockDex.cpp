@@ -104,8 +104,10 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
 
 void Dock::ShowSides() {
     if (style::dexStyle) return;
-    start.Show();
-    status.Show();
+    if (displayApps) start.Show();
+    else start.Hide();
+    if (displayStatus) status.Show();
+    else status.Hide();
 }
 
 }  // namespace otb

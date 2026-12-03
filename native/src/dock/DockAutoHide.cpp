@@ -32,6 +32,7 @@ LRESULT CALLBACK Dock::EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM
 }
 
 void Dock::SetAutoHide(bool value) {
+    value = value && displayApps;
     if (value == autoHide) return;
     autoHide = value;
     if (autoHideMirror) autoHideMirror(value);
@@ -66,7 +67,7 @@ void Dock::SetAutoHide(bool value) {
         ApplyPresence();
         Layout();
         if (!concealedFull && !concealedTray) {
-            apps.Show();
+            if (displayApps) apps.Show();
             ShowSides();
         }
         if (shownChanged) shownChanged(true);
@@ -113,7 +114,7 @@ void Dock::Present(bool show) {
         if (edge) ShowWindow(edge, SW_HIDE);
         presence = std::min(presence, 1.f);
         ApplyPresence();
-        apps.Show();
+        if (displayApps) apps.Show();
         ShowSides();
         if (shownChanged) shownChanged(true);
     } else {
