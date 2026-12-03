@@ -308,6 +308,8 @@ extern const Word kNative[] = {
     {L"사진 폴더의 사진", L"Photos from Pictures", L"ピクチャの写真", L"“图片”中的照片"},
     {L"사진 폴더가 비어 있습니다", L"The Pictures folder is empty", L"ピクチャ フォルダーは空です", L"“图片”文件夹为空"},
     {L"위젯을 끌면 옮기고, 빈 곳에서 끌면 여러 개를 고릅니다. 우클릭하면 크기·색을 바꿉니다.", L"Drag to move; drag on the desktop to select several. Right-click for size and color.", L"ドラッグで移動、何もない所からドラッグで複数選択。右クリックでサイズと色。", L"拖动可移动；从空白处拖动可多选。右键更改大小和颜色。"},
+    {L"앱 열기", L"Open app", L"アプリを開く", L"打开应用"},
+    {L"숨기기", L"Hide", L"非表示", L"隐藏"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

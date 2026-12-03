@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/Com.h"
+#include "system/LiveNotification.h"
 
 namespace otb {
 
@@ -23,6 +24,8 @@ public:
         UINT32 id = 0;
         std::wstring app, appId, title, body;
         INT64 created = 0;                  // FILETIME (UTC)
+        LiveNotification live;
+        Com<IWICBitmapSource> liveLogo;
         Com<IWICBitmapSource> logo;         // the app's logo from Windows, null without one
         Com<IWICBitmapSource> picture;      // the notification's own image, shown instead of the logo
         Com<IWICBitmapSource> artwork;      // uncropped hero/inline artwork for a rich Buds connection card

@@ -11,6 +11,8 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
+#include "ui/LiveActivityView.h"
+#include "ui/GlassMenu.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
 
@@ -24,7 +26,6 @@ constexpr float kCardWidth = 304, kCardHeight = 68;
 constexpr UINT_PTR kClock = 1;
 constexpr UINT kOutside = WM_APP + 99;
 // Spots: chips are 100 + index; the card's keys are below.
-enum : int { kOpen = 1, kClose, kStop, kCard, kChip = 100 };
 ActivityChips* hooked = nullptr;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
@@ -117,17 +118,26 @@ float ActivityChips::SideLength(bool media) const {
     return style::DockVertical() ? float(Arrange(1000, media, int(activity::List().size())).chips) * (kHigh + kSpace) : 0.f;
 }
 
+void ActivityChips::ReadItems() {
+    items = activity::List();
+    if (!preferredKey.empty()) {
+        const auto found = std::find_if(items.begin(), items.end(), [&](const auto& item) { return activity::Key(item) == preferredKey; });
+        if (found != items.end()) std::rotate(items.begin(), found, found + 1);
+        else preferredKey.clear();
+    }
+}
+
 void ActivityChips::Refresh() {
     surface->SetZoom(style::DockZoom());
     surface->UseMonitorDpi(monitor ? monitor() : style::DockMonitor());
-    items = activity::List();
+    ReadItems();
     Layout();
     bool wanted = !chips.empty();
     if (open >= 0) {
         // The card follows its activity; it folds when that one is gone.
         open = -1;
         for (size_t i = 0; i < chips.size(); ++i)
-            if (items[i].kind == openKind) open = int(i);
+            if (activity::Key(items[i]) == openKey) open = int(i);
         if (open < 0) Fold();
     }
     if (!wanted) {
@@ -191,8 +201,9 @@ ActivityChips::Box ActivityChips::CardBox() const {
         return Box{x, chip.y, kCardWidth, kCardHeight};
     }
     float x = std::clamp(chip.x, kMargin, std::max(kMargin, width - kMargin - kCardWidth));
-    float y = style::DockAtTop() ? chip.y + chip.h + kSpace : chip.y - kSpace - kCardHeight;
-    return Box{x, y, kCardWidth, kCardHeight};
+    const float height = items[open].notice ? 124.f : kCardHeight;
+    float y = style::DockAtTop() ? chip.y + chip.h + kSpace : chip.y - kSpace - height;
+    return Box{x, y, kCardWidth, height};
 }
 
 void ActivityChips::PlaceWindow() {
@@ -238,14 +249,21 @@ void ActivityChips::Paint() {
             const auto& item = items[i];
             D2D1_RECT_F box = local(chips[i]);
             join(box);
-            Fill(context, box, kHigh / 2, ground);
+            Fill(context, box, kHigh / 2, live_view::Background(item));
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
-            Fill(context, disc, 14, Rgb(activity::Colour(item.kind)));
-            glyphs::Draw(context, activity::Glyph(item.kind), light, D2D1::Point2F(disc.left + 14, disc.top + 14), 16);
+            if (!item.notice) Fill(context, disc, 14, Rgb(activity::Colour(item.kind)));
+            live_view::Icon(context, item, disc);
             if (!round)
                 draw::Label(context, activity::Text(item), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                            D2D1::RectF(disc.right + 2, box.top, box.right - 8, box.bottom), item.running ? light : Rgb(0xFFFFFF, .55f), false);
+                            D2D1::RectF(disc.right + 2, box.top, box.right - 8, box.bottom), item.notice ? live_view::Ink(item) : item.running ? light : Rgb(0xFFFFFF, .55f), false);
             spots.push_back(Spot{box, kChip + int(i)});
+        }
+        if (items.size() > chips.size() && !chips.empty()) {
+            const auto last = local(chips.back());
+            const auto more = D2D1::RectF(last.right - 18, last.bottom - 18, last.right, last.bottom);
+            Fill(context, more, 9, Rgb(0x000000, .8f));
+            draw::Label(context, L"+", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, more, light, false);
+            spots.push_back({more, kMore});
         }
         if (open < 0 && grow <= 0) return;
         const auto& item = items[open >= 0 ? open : 0];
@@ -254,11 +272,17 @@ void ActivityChips::Paint() {
         Box now{from.x + (card.x - from.x) * k, from.y + (card.y - from.y) * k, from.w + (card.w - from.w) * k, from.h + (card.h - from.h) * k};
         D2D1_RECT_F box = local(now);
         join(box);
-        Fill(context, box, std::min(box.bottom - box.top, box.right - box.left) / 2, ground);
+        Fill(context, box, std::min(22.f, std::min(box.bottom - box.top, box.right - box.left) / 2), live_view::Background(item));
         if (open < 0) return;
         float alpha = std::clamp((k - .55f) / .45f, 0.f, 1.f);
         spots.push_back(Spot{box, kCard});
         if (alpha <= 0) return;
+        if (item.notice) {
+            live_view::ExternalCard(context, item, box, alpha, [&](const auto& target, bool openApp) {
+                spots.push_back({target, openApp ? kOpen : kClose});
+            });
+            return;
+        }
         float middle = (box.top + box.bottom) / 2, x = box.left + 12;
         auto key = [&](int id, const wchar_t* sign, D2D1_COLOR_F face, D2D1_COLOR_F ink) {
             D2D1_RECT_F disc = D2D1::RectF(x, middle - 22, x + 44, middle + 22);
@@ -290,6 +314,7 @@ void ActivityChips::Open(int index) {
     if (expanding) expanding();
     open = index;
     openKind = items[index].kind;
+    openKey = activity::Key(items[index]);
     card = CardBox();
     grow = 0;
     growFrom = 0;
@@ -336,8 +361,8 @@ void ActivityChips::Animate() {
 
 void ActivityChips::Tick() {
     // The times move with the clock; the list changes by message.
-    items = activity::List();
-    if (items.size() < chips.size()) {
+    ReadItems();
+    if (items.size() < chips.size() || (open >= 0 && (open >= int(items.size()) || activity::Key(items[open]) != openKey))) {
         Refresh();
         return;
     }
@@ -365,13 +390,16 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         pressed = 0;
         if (id && id == was) {
             if (id >= kChip) Open(id - kChip);
+            else if (id == kMore) ShowList();
             else if (open >= 0 && id == kOpen) {
+                const auto item = items[open];
                 Fold();
-                activity::OpenClock();
+                if (probeOpen) probeOpen(item);
+                else activity::OpenItem(item);
             } else if (open >= 0 && id == kClose) {
-                activity::Kind kind = openKind;
+                const auto item = items[open];
                 Fold();
-                activity::Dismiss(kind);
+                activity::DismissItem(item);
             } else if (open >= 0 && id == kStop) {
                 Fold();
                 activity::StopRecording();
@@ -384,7 +412,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_RBUTTONUP: {
         Fold();
-        activity::OpenClock();
+        ShowList();
         return true;
     }
     case WM_TIMER:
@@ -407,7 +435,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 LRESULT CALLBACK ActivityChips::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !hooked->fixedProbe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         // The window's input region is the card and the chips.
         if (WindowFromPoint(data->pt) != hooked->surface->Handle()) PostMessageW(hooked->surface->Handle(), kOutside, 0, 0);

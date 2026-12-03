@@ -4,6 +4,9 @@
 #include "system/NotificationFeed.h"
 
 #include "system/NotificationImages.h"
+#include "system/LiveNotificationWatch.h"
+#include "system/NotificationActivation.h"
+#include "shell/Icons.h"
 #include "system/BudsModel.h"
 
 #include <roapi.h>
@@ -109,9 +112,13 @@ struct NotificationFeed::Shared {
     // By notification id: its own image and how often it was looked for (the database can lag behind the event).
     struct Picture {
         int attempts = 0;
-        Com<IWICBitmapSource> icon, artwork;
+        Com<IWICBitmapSource> icon, artwork, liveLogo;
+        std::wstring signature;
+        LiveNotification live;
+        int liveAttempts = 0;
     };
     std::map<UINT32, Picture> pictures;
+    std::unique_ptr<LiveNotificationWatch> liveWatch;
 
     void Post() {
         if (alive) PostMessageW(target, kNotificationMessage, 0, 0);
@@ -183,6 +190,7 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
             SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + appId).c_str(), nullptr, __uuidof(IShellItem), installed.PutVoid())))
             return;
         std::lock_guard<std::mutex> lock(s->gate);
+        if (s->state.access == NotificationFeed::Access::Denied || !s->alive) return;
         s->logos[appId] = logo;
         for (auto& item : s->state.items)
             if (item.appId == appId) item.logo = logo;
@@ -202,6 +210,17 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
     int richCount = 0;
     for (auto& item : items) {
         auto entry = known[item.id];
+        const auto signature = item.appId + L"\n" + item.title + L"\n" + item.body + std::to_wstring(item.created);
+        std::wstring xml;
+        if (entry.signature != signature || entry.live.Ongoing() || entry.liveAttempts < 2) {
+            xml = activation::StoredXml(item.appId, item.id);
+            entry.live = LiveNotification::Parse(xml);
+            entry.liveAttempts = xml.empty() ? entry.liveAttempts + 1 : 2;
+            entry.signature = signature;
+        }
+        item.live = entry.live;
+        if (item.live.Ongoing() && !entry.liveLogo) entry.liveLogo = Icons::Original(L"shell:AppsFolder\\" + item.appId, 64).As<IWICBitmapSource>();
+        item.liveLogo = entry.liveLogo;
         bool buds = (item.appId.find(L"SamsungSettings") != std::wstring::npos || item.appId.find(L"GalaxyBuds") != std::wstring::npos) &&
                     IsBudsName(item.title + L" " + item.body);
         bool rich = buds && richCount < 6;
@@ -212,7 +231,8 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
         if ((!entry.icon || (rich && !entry.artwork)) && entry.attempts < 2 && !item.appId.empty()) {
             ++entry.attempts;
             Com<IWICBitmapSource> artwork;
-            auto icon = notification_images::Read(item.appId, item.id, rich ? &artwork : nullptr);
+            if (xml.empty()) xml = activation::StoredXml(item.appId, item.id);
+            auto icon = notification_images::ReadXml(item.appId, xml, rich ? &artwork : nullptr);
             if (icon)
                 entry.icon = std::move(icon);
             if (artwork)
@@ -230,12 +250,17 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
 void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared);
 
 void Finish(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector<NotificationFeed::Item> items, NotificationFeed::Access access) {
+    if (shared->liveWatch) shared->liveWatch->SetActive(access == NotificationFeed::Access::Allowed && std::any_of(items.begin(), items.end(), [](const auto& item) { return item.live.Ongoing(); }));
     bool again;
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         for (auto& item : items) {
             auto found = shared->logos.find(item.appId);
             if (found != shared->logos.end()) item.logo = found->second;
+        }
+        if (access != NotificationFeed::Access::Allowed) {
+            shared->pictures.clear();
+            shared->logos.clear();
         }
         shared->state.items = std::move(items);
         shared->state.access = access;
@@ -336,6 +361,7 @@ void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared) {
 }  // namespace
 
 NotificationFeed::NotificationFeed(HWND target) : shared(std::make_shared<Shared>()) {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) shared->liveWatch = std::make_unique<LiveNotificationWatch>(target);
     shared->target = target;
     if (!identity::Current()) {
         Log("notifications", "no package identity; Windows notifications cannot be read");
@@ -358,6 +384,7 @@ NotificationFeed::NotificationFeed(HWND target) : shared(std::make_shared<Shared
 }
 
 NotificationFeed::~NotificationFeed() {
+    if (shared->liveWatch) shared->liveWatch->SetActive(false);
     std::lock_guard<std::mutex> lock(shared->gate);
     shared->alive = false;
     if (shared->listener && shared->changedToken.value) shared->listener->remove_NotificationChanged(shared->changedToken);

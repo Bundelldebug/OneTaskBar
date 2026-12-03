@@ -2,17 +2,20 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
+#include "system/NotificationFeed.h"
 #include <string>
 #include <vector>
 
 namespace otb {
+struct LiveActivityArtwork;
 
 // The live activities beside the media: the Windows Clock app's timer and stopwatch (read, never written), and a screen
 // recording found on disk (the file a recorder is still writing). Lives on the UI thread.
 namespace activity {
 
 // In the order they are kept when not all of them fit.
-enum class Kind { Recording, Timer, Stopwatch };
+enum class Kind { Recording, Timer, Stopwatch, External };
 
 struct Item {
     Kind kind = Kind::Timer;
@@ -20,6 +23,11 @@ struct Item {
     double seconds = 0;  // timer: what is left; stopwatch and recording: what has passed
     double total = 0;    // timer: its length
     std::wstring file;   // recording: the video being written
+    std::wstring key;
+    std::shared_ptr<const NotificationFeed::Item> notice;
+    UINT accent = 0x5269CA;
+    bool lightInk = true;
+    std::shared_ptr<LiveActivityArtwork> artwork;
 };
 
 // Message sent (posted) to every watcher when an item appears, goes, pauses or runs on; the numbers themselves move by
@@ -31,6 +39,14 @@ void Unwatch(HWND window);
 // Ordered by Kind.
 std::vector<Item> List();
 bool Any();
+std::wstring Key(const Item& item);
+void ObserveNotifications(const NotificationFeed::State& state);
+void OpenItem(const Item& item);
+void DismissItem(const Item& item);
+std::vector<Item> NotificationItems();
+void ResetNotifications();
+void NotifyChanged();
+bool CheckNotifications();
 
 // The Clock app, where its timer and stopwatch are started, paused and reset.
 void OpenClock();

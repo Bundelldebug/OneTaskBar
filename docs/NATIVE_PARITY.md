@@ -212,3 +212,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-03 next owner item2: compact Now Bar play/next/title shifted6DIP right, preserving164x44 and long-title clip past next. Reference35/35 per channel, actual image inspected and beta applied.
+
+
+2026-12-03 next owner item3: generic progress/alarm/reminder/incoming-call notification sources, actual app icon/brand colour, data-only source updates and reachable overflow cards.31 isolated checks per channel plus five affected regressions pass; beta applied. No app whitelist.64-record bound and unknown binding/private-app state limits are recorded in VALIDATION. Island presentation is still part of item7.

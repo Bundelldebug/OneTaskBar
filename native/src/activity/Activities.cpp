@@ -306,10 +306,14 @@ std::vector<Item> List() {
         items.push_back(Item{Kind::Timer, clock.timerRunning, TimerLeft(), double(clock.duration) / 1e7, L""});
     hidden = model.hiddenWatch[0] == clock.watchStart && model.hiddenWatch[1] == clock.elapsed;
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
+    const auto external = NotificationItems();
+    items.insert(items.end(), external.begin(), external.end());
     return items;
 }
 
 bool Any() { return !List().empty(); }
+void NotifyChanged() { Tell(); }
+std::wstring Key(const Item& item) { return item.key.empty() ? L"native:" + std::to_wstring(int(item.kind)) : item.key; }
 
 void OpenClock() { clock_app::Open(); }
 
@@ -412,6 +416,10 @@ void StopRecording() {
 }
 
 std::wstring Text(const Item& item, bool tenths) {
+    if (item.notice) {
+        if (item.notice->live.progress >= 0) return std::to_wstring(int(std::lround(item.notice->live.progress * 100))) + L"%";
+        return item.notice->live.status.empty() ? item.notice->title : item.notice->live.status;
+    }
     // A countdown shows the second it is in (4:59.2 reads 5:00).
     double value = item.kind == Kind::Timer ? std::ceil(item.seconds - .001) : item.seconds;
     long long whole = (long long)value;
@@ -430,6 +438,7 @@ const char* Glyph(Kind kind) { return kind == Kind::Timer ? "timer" : kind == Ki
 UINT Colour(Kind kind) { return kind == Kind::Timer ? 0x5B4BD0 : kind == Kind::Stopwatch ? 0xF08A24 : 0xC4121F; }
 
 void Shutdown() {
+    ResetNotifications();
     if (stop) SetEvent(stop);
     if (scanner.joinable()) scanner.join();
     if (stop) CloseHandle(stop);

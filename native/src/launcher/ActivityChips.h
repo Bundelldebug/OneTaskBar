@@ -58,12 +58,17 @@ public:
 
 private:
     friend class DockDisplays;
+    friend bool activity::CheckNotifications();
+    enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kChip = 100 };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Open(int index);
+    void OpenAny(int index);
+    void ShowList();
     void Layout();
+    void ReadItems();
     Box CardBox() const;
     void Paint();
     void PlaceWindow();
@@ -80,6 +85,9 @@ private:
     bool round = false;
     int open = -1;           // the item whose card is open
     activity::Kind openKind = activity::Kind::Timer;
+    std::wstring openKey, preferredKey;
+    std::function<void(const activity::Item&)> probeOpen;
+    bool fixedProbe = false;
     double grow = 0;         // 0 chip .. 1 card
     double growTime = 0, growFrom = 0, growTo = 0;
     bool shown = false;
