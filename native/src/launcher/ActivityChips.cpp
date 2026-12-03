@@ -27,6 +27,12 @@ std::wstring LegacyDataFolder();
 
 namespace {
 
+
+double Smooth(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    return t * t * (3 - 2 * t);
+}
+
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
@@ -35,7 +41,7 @@ constexpr float kRoom = 34;  // the window's spare room on both sides, for a pul
 constexpr UINT_PTR kClock = 1, kPeekTimer = 2;
 constexpr UINT kOutside = WM_APP + 99, kPeekDone = WM_APP + 98, kHideNow = WM_APP + 97, kMediaMoved = WM_APP + 96;
 // Spots: chips are 100 + index; the card's keys are below.
-enum : int { kOpen = 1, kClose, kStop, kCard, kMute, kDeafen, kLeave, kMic, kCam, kChip = 100 };
+enum : int { kOpen = 1, kClose, kStop, kCard, kMute, kDeafen, kLeave, kMic, kCam, kKeep, kChip = 100 };
 ActivityChips* hooked = nullptr;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
@@ -260,9 +266,12 @@ void ActivityChips::MediaDrag(float offset) {
     if (!mediaDragging) {
         mediaDragging = true;
         mediaDragFrom = mediaSlotX;
+        mediaDragOpen = !mediaRound;
+        mediaDragWidth = mediaRound ? kRound : place().mediaWidth;
     }
-    float mw = place().mediaWidth;
-    float middle = mediaDragFrom + mw / 2 + offset;
+    // the capsule keeps its shape while dragged (the row lays out around that shape), and a place is
+    // swapped only once the capsule's middle is well past the neighbour's — no swapping back and forth.
+    float middle = mediaDragFrom + mediaDragWidth / 2 + offset;
     auto here = std::find(rowTokens.begin(), rowTokens.end(), L"M");
     if (here == rowTokens.end()) return;
     size_t at = size_t(here - rowTokens.begin());
@@ -273,8 +282,8 @@ void ActivityChips::MediaDrag(float offset) {
     };
     bool lastIsTurns = overflowAt >= 0;
     std::wstring other;
-    if (at > 0 && middle < centreOf(rowTokens[at - 1])) other = rowTokens[at - 1];
-    if (at + 1 < rowTokens.size() - (lastIsTurns ? 1 : 0) && middle > centreOf(rowTokens[at + 1])) other = rowTokens[at + 1];
+    if (at > 0 && middle < centreOf(rowTokens[at - 1]) - 6) other = rowTokens[at - 1];
+    if (at + 1 < rowTokens.size() - (lastIsTurns ? 1 : 0) && middle > centreOf(rowTokens[at + 1]) + 6) other = rowTokens[at + 1];
     if (other.empty()) return;
     auto a = std::find(order.begin(), order.end(), L"M"), b = std::find(order.begin(), order.end(), other);
     if (a != order.end() && b != order.end()) std::iter_swap(a, b);
@@ -462,6 +471,7 @@ void ActivityChips::Refresh() {
         stack = settings["NowBarStack"].Number(0) == 1;
         outlined = settings["NowBarOutline"].Bool(true);
         alwaysRound = settings["NowBarRound"].Number(0) == 1;
+        openPrefer = std::clamp(int(settings["NowBarOpen"].Number(0)), 0, 2);
     }
     // the row's order by kind — a kind not in it yet goes to the right end; one that went and was never
     // placed by hand leaves it (so it comes back at the right end too).
@@ -649,29 +659,22 @@ void ActivityChips::LayoutChips() {
         float left = at.roomLeft >= 0 ? at.roomLeft : (at.origin >= 0 ? at.origin : kMargin);
         float right = at.roomRight > left ? at.roomRight : left + at.gap;
         float room = right - left;
-        auto need = [&](int k, bool small) {
-            float wide = small ? kRound : kWide;
+        // three shapes — all open; one open (the one NowBarOpen prefers, the media capsule alike) and the
+        // rest round; all round. Rounds come when not all fit open (or always by NowBarRound); all round only when
+        // even one open does not fit; the last place takes turns only when not even that fits.
+        auto need = [&](int k, int mode) {
             int pieces = k + (mediaIn ? 1 : 0);
-            // always round: everything round but the leftmost, which may be the widest of them.
-            if (alwaysRound) return (mediaIn ? kRound : 0.f) + k * kRound + std::max(kWide, mw) - kRound + std::max(0, pieces - 1) * kSpace;
-            return mw + k * wide + std::max(0, pieces - 1) * kSpace;
+            float gaps = std::max(0, pieces - 1) * kSpace;
+            if (mode == 0) return mw + k * kWide + gaps;
+            if (mode == 2) return pieces * kRound + gaps;
+            return (pieces - 1) * kRound + std::max(kWide, mw) + gaps;
         };
         int total = int(all.size()), n = total;
-        bool small = alwaysRound;
-        while (n > 0 && need(n, small) > room) --n;
-        if (!small && n < total) {
-            int m = total;
-            while (m > 0 && need(m, true) > room) --m;
-            if (m > n) {
-                n = m;
-                small = true;
-            }
-        }
-        if (n <= 0 && total > 0) {
-            n = 1;
-            small = true;
-        }
-        round = small;
+        int mode = alwaysRound ? 1 : 0;
+        while (mode < 2 && need(n, mode) > room) ++mode;
+        while (n > 1 && need(n, mode) > room) --n;
+        if (n <= 0 && total > 0) n = 1;
+        round = mode != 0;
         if (total > n) {
             overflowAt = n - 1;
             overflowCount = total - n + 1;
@@ -690,19 +693,45 @@ void ActivityChips::LayoutChips() {
             if (std::find(seq.begin(), seq.end(), token) == seq.end()) seq.push_back(token);
         if (mediaIn && std::find(seq.begin(), seq.end(), L"M") == seq.end()) seq.push_back(L"M");
         if (overflowAt >= 0) seq.push_back(Identity(items[size_t(overflowAt)]));
-        float wide = round ? kRound : kWide, width = 0;
-        // always round keeps only the leftmost open — the media capsule too folds to a round elsewhere.
-        bool leftOpen = alwaysRound && !seq.empty();
-        mediaRound = leftOpen && mediaIn && seq.front() != L"M";
-        float mediaWide = mediaRound ? kRound : mw;
-        auto widthOf = [&](size_t t) {
-            if (seq[t] == L"M") return mediaWide;
-            return leftOpen ? (t == 0 ? kWide : kRound) : wide;
-        };
-        for (size_t t = 0; t < seq.size(); ++t) width += widthOf(t);
-        width += std::max(0, int(seq.size()) - 1) * kSpace;
         float middle = at.middle >= 0 ? at.middle : left + room / 2;
-        float x = std::clamp(middle - width / 2, left, std::max(left, right - width));
+        auto widthAt = [&](size_t t, int opened) -> float {
+            bool media = seq[t] == L"M";
+            if (mode == 0 || int(t) == opened) return media ? mw : kWide;
+            return kRound;
+        };
+        auto startOf = [&](int opened) {
+            float sum = std::max(0, int(seq.size()) - 1) * kSpace;
+            for (size_t t = 0; t < seq.size(); ++t) sum += widthAt(t, opened);
+            return std::clamp(middle - sum / 2, left, std::max(left, right - sum));
+        };
+        int opened = -1;
+        if (mode == 1 && !seq.empty()) {
+            opened = openPrefer == 2 ? int(seq.size()) - 1 : 0;
+            if (openPrefer == 1) {
+                // The one on the screen's middle when it is open; none reaching it (a long taskbar on the left): the leftmost.
+                MONITORINFO info{sizeof(info)};
+                GetMonitorInfoW(monitor ? monitor() : style::DockMonitor(), &info);
+                float centre = (info.rcMonitor.right - info.rcMonitor.left) / surface->Scale() / 2;
+                for (int o = 0; o < int(seq.size()); ++o) {
+                    float x = startOf(o);
+                    for (int t = 0; t < o; ++t) x += widthAt(size_t(t), o) + kSpace;
+                    if (centre >= x - kSpace / 2 && centre <= x + widthAt(size_t(o), o) + kSpace / 2) {
+                        opened = o;
+                        break;
+                    }
+                }
+            }
+        }
+        // a dragged media capsule keeps the shape it had (open, or round with another open).
+        if (mediaDragging && mode == 1 && mediaIn) {
+            int m = int(std::find(seq.begin(), seq.end(), L"M") - seq.begin());
+            if (mediaDragOpen) opened = m;
+            else if (opened == m) opened = m > 0 ? m - 1 : (int(seq.size()) > 1 ? m + 1 : -1);
+        }
+        mediaRound = mode != 0 && mediaIn && (opened < 0 || seq[size_t(opened)] != L"M");
+        float mediaWide = mediaRound ? kRound : mw;
+        auto widthOf = [&](size_t t) { return widthAt(t, opened); };
+        float x = startOf(opened);
         std::vector<activity::Item> laid;
         float slotBefore = mediaSlotX;
         mediaSlotX = -1;
@@ -805,18 +834,29 @@ ActivityChips::Box ActivityChips::Drawn(size_t index) const {
 }
 
 namespace {
+// the privacy item's title in any language names the microphone or the camera.
+bool Names(const std::wstring& title, std::initializer_list<const wchar_t*> words) {
+    for (const wchar_t* word : words)
+        if (title.find(word) != std::wstring::npos) return true;
+    return false;
+}
+bool UsesMic(const activity::Item& item) { return Names(item.title, {L"마이크", L"Microphone", L"マイク", L"麦克风"}); }
+bool UsesCam(const activity::Item& item) { return Names(item.title, {L"카메라", L"amera", L"カメラ", L"摄像头"}); }
+
 // how many keys a card has, and so how wide it is.
 int CardKeys(const activity::Item& item) {
     using activity::Kind;
     switch (item.kind) {
     case Kind::Call: return 4;
     case Kind::Privacy:
-        return (item.title.find(L"마이크") != std::wstring::npos ? 1 : 0) + (item.title.find(L"카메라") != std::wstring::npos ? 1 : 0) + 1;
+        return (UsesMic(item) ? 1 : 0) + (UsesCam(item) ? 1 : 0) + 1;
     case Kind::Quiet:
     case Kind::Claude:
     case Kind::Transfer:
     case Kind::Phone:
-    case Kind::Steam: return 2;
+    case Kind::Steam:
+    case Kind::Charging:  // keep, close
+    case Kind::Buds: return 2;
     default: return activity::Live(item.kind) ? 1 : 2;
     }
 }
@@ -914,26 +954,37 @@ void ActivityChips::Paint() {
             D2D1_POINT_2F centre = D2D1::Point2F(disc.left + 14, disc.top + 14);
             // each chip its own shape (always round keeps the leftmost open).
             bool small = slot >= 0 && size_t(slot) < roundAt.size() ? bool(roundAt[size_t(slot)]) : round;
-            if (!small) Glow(context, box, radius, centre, accent, item.running ? 1.f : .6f);
+            // the words go with the drawn width (a chip shrinking to a round keeps them until it is narrow,
+            // then they fade), and a round has its icon's glow too.
+            float drawnWide = box.right - box.left;
+            float words = std::clamp((drawnWide - kRound - 16) / 50, 0.f, 1.f);
+            if (words <= 0) small = true;
+            else if (small && words > 0) small = false;
+            Glow(context, box, radius, centre, accent, (item.running ? 1.f : .6f) * (drawnWide < kRound + 8 ? .85f : 1.f));
+            // the Fluid rim, as on the media capsule.
+            if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
             if (outlined) {
                 Com<ID2D1SolidColorBrush> rim;
                 context->CreateSolidColorBrush(Rgb(0xFFFFFF, 0x66 / 255.f), rim.Put());
                 if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), radius - .5f, radius - .5f), rim.Get(), 1);
             }
-            if (picture) {
-                DrawRoundIcon(context, picture, item, centre, 14, accent);
-            } else if (item.kind == activity::Kind::Charging) {
-                Com<ID2D1Brush> charge = ChargeBrush(context, disc);
-                if (charge) context->FillEllipse(D2D1::Ellipse(centre, 14, 14), charge.Get());
-                glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, 16);
-            } else {
-                Fill(context, disc, 14, accent);
-                glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, 16);
-            }
             double progress = item.progress;
             if (item.kind == activity::Kind::Timer && item.total > 0) progress = 1 - item.seconds / item.total;
+            // with a ring round it the icon is a little smaller (12, not 14), so the two do not crowd.
+            const float iconRadius = progress >= 0 ? 12.f : 14.f, glyphSize = progress >= 0 ? 14.f : 16.f;
+            if (picture) {
+                DrawRoundIcon(context, picture, item, centre, iconRadius, accent);
+            } else if (item.kind == activity::Kind::Charging) {
+                Com<ID2D1Brush> charge = ChargeBrush(context, disc);
+                if (charge) context->FillEllipse(D2D1::Ellipse(centre, iconRadius, iconRadius), charge.Get());
+                glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
+            } else {
+                Fill(context, D2D1::RectF(centre.x - iconRadius, centre.y - iconRadius, centre.x + iconRadius, centre.y + iconRadius), iconRadius, accent);
+                glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
+            }
             if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
             if (!small) {
+                context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), words), nullptr);
                 context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 // Two lines: the name or main fact on top, the time or detail below in a thinner face.
                 std::wstring top = activity::Live(item.kind) ? item.title : activity::Title(item.kind);
@@ -944,6 +995,7 @@ void ActivityChips::Paint() {
                 draw::Label(context, activity::Text(item), 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                             D2D1::RectF(disc.right + 8, box.top + 22, textRight, box.bottom - 4), Rgb(0xFFFFFF, item.running ? .66f : .45f), false);
                 context->PopAxisAlignedClip();
+                context->PopLayer();
                 // The turns: in one bar, or the last place when not all fit.
                 if (slot >= 0 && stack && DotsAlpha() > 0) {
                     auto [count, index] = Dots();
@@ -962,7 +1014,7 @@ void ActivityChips::Paint() {
         // the ones leaving, under the rest — plain: they fade and sink; Fluid: they draw in to a round
         // at the symbol and fade there.
         for (const auto& gone : leaving) {
-            double length = .25;
+            double length = fluid ? .4 : .25;
             float p = float(std::clamp((now - gone.start) / length, 0.0, 1.0));
             D2D1_RECT_F full = local(gone.box), box = full;
             float alpha;
@@ -974,6 +1026,19 @@ void ActivityChips::Paint() {
                 box.top += shift;
                 box.bottom += shift;
                 alpha = 1 - k;
+            } else if (fluid) {
+                // Fluid (as the media capsule leaves): it draws in to a round at its symbol, the round swells
+                // a little and closes, a coloured rim going round it.
+                float draw = float(std::clamp(p / .55, 0.0, 1.0)), close = float(std::clamp((p - .5) / .5, 0.0, 1.0));
+                float e = draw * draw * (3 - 2 * draw);
+                float w = (full.right - full.left) + (kHigh - (full.right - full.left)) * e;
+                float swell = close < .35f ? 1 + .08f * std::sin(close / .35f * 1.5708f) : 1.08f * (1 - (close - .35f) / .65f);
+                float size = (full.bottom - full.top) * (close > 0 ? swell : 1);
+                float cx = full.left + std::min(w, kHigh) / 2, cy = (full.top + full.bottom) / 2;
+                box = close > 0 ? D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2) : D2D1::RectF(full.left, full.top, full.left + w, full.bottom);
+                alpha = close > .35f ? 1 - (close - .35f) / .65f : 1.f;
+                if (close > 0 && size > 2)
+                    fluid_look::Rim(context, draw::Inset(box, -2, -2), size / 2 + 2, 2.2f, float(now) * 3, std::clamp(1 - close, 0.f, 1.f) * .9f);
             } else {
                 // it goes gently — a little smaller about its middle as it fades, in one piece.
                 float k = 1 - (1 - p) * (1 - p) * (1 - p);
@@ -984,6 +1049,33 @@ void ActivityChips::Paint() {
             }
             if (alpha > 0) drawChip(gone.item, box, full.right, alpha, 9, -1);
         }
+        // Fluid (the media player folding): a small orb carries the card back to its chip's symbol and a
+        // rim settles round it there — drawn last, over the folding card.
+        struct AtEnd {
+            std::function<void()> step;
+            ~AtEnd() { step(); }
+        } foldOrb{[&] {
+            double folded = now - foldAt;
+            if (!fluid || foldAt < 0 || folded >= .42) return;
+            for (size_t i = 0; i < chips.size(); ++i) {
+                if (Identity(items[i]) != foldId) continue;
+                D2D1_RECT_F box = local(Drawn(i));
+                // it leaves from the rightmost key (where the opening orb ended).
+                D2D1_RECT_F from = local(foldFrom);
+                float startX = cardKeys > 0 ? std::min(from.left + cardLastKey, from.right - 22) : (from.left + from.right) / 2;
+                D2D1_POINT_2F middle = D2D1::Point2F(startX, (from.top + from.bottom) / 2);
+                D2D1_POINT_2F home = D2D1::Point2F(box.left + 22, (box.top + box.bottom) / 2);
+                if (folded < .26) {
+                    float k = float(Smooth((folded - .03) / .2));
+                    fluid_look::Orb(context, D2D1::Point2F(middle.x + (home.x - middle.x) * k, middle.y + (home.y - middle.y) * k), 9, float(folded) * 3);
+                } else {
+                    float settle = float(Smooth((folded - .26) / .16));
+                    float r = 9 + 7 * settle;
+                    fluid_look::Rim(context, D2D1::RectF(home.x - r, home.y - r, home.x + r, home.y + r), r, 2.4f, float(folded) * 3, 1 - settle);
+                }
+                break;
+            }
+        }};
         for (size_t i = 0; i < chips.size(); ++i) {
             if (int(i) == open && grow > 0) continue;
             const auto& item = items[i];
@@ -1032,6 +1124,8 @@ void ActivityChips::Paint() {
         D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(activity::Colour(item.kind));
         if (UINT own = Accent(item)) accent = Rgb(own);
         Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(k, 0.f, 1.f));
+        // the Fluid rim, its colours going round as the card opens or folds (the media player's).
+        if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
         if (outlined) {
             Com<ID2D1SolidColorBrush> rim;
             context->CreateSolidColorBrush(Rgb(0xFFFFFF, 0x66 / 255.f), rim.Put());
@@ -1046,33 +1140,111 @@ void ActivityChips::Paint() {
         }
         float alpha = std::clamp((k - (folding ? .4f : .35f)) / .5f, 0.f, 1.f);
         if (!folding) spots.push_back(Spot{box, kCard});
-        if (alpha <= 0) return;
+        // Fluid (not the media player, after its movement): a small orb comes out of the chip's symbol
+        // and runs right over the keys' places; where it has passed a round grows and shows the key (swinging a little
+        // past, a light going round it), and at the last place the orb itself grows into the last key. Folding, the keys
+        // draw back into rounds one after another (the orb then goes from the last key back to the symbol).
+        const double atNow = FrameClock::Paced();  // (`now` is the card's box here)
+        const bool reveal = fluid && cardAt >= 0;
+        // the orb comes out of the folded chip's symbol, goes (while the card opens) to the leftmost key's
+        // place, then runs right making the keys; at the rightmost it grows into that key.
+        constexpr float kOrb = 7, kOrbSpeed = 500;  // DIPs a second along the keys
+        constexpr double kToFirst = .22;            // from the symbol to the leftmost key
+        const double orbStart = cardAt;
+        const D2D1_RECT_F chipFace = local(from), finalCard = local(card);
+        const D2D1_POINT_2F icon = D2D1::Point2F(chipFace.left + 22, (chipFace.top + chipFace.bottom) / 2);
+        const int lastIndex = cardKeys > 0 ? cardKeys - 1 : 99;
+        // When the orb gets to key `index` (by the card's final places).
+        const D2D1_POINT_2F firstKey = D2D1::Point2F(finalCard.left + 34, (finalCard.top + finalCard.bottom) / 2);
+        auto reachedAt = [&](int index) { return orbStart + kToFirst + 50.0 * index / kOrbSpeed; };
+        float keyAlpha = reveal && !folding ? std::clamp(k * 3, 0.f, 1.f) : alpha;
+        if (alpha <= 0 && !(reveal && !folding && k > .05f)) return;
         float middle = (box.top + box.bottom) / 2, x = box.left + 12;
+        int keyIndex = 0;
+        float lastKey = -1;
+        // How far key `index` has come out (0 none .. 1, a little past on the way); its round's light, 0 when done.
+        auto grown = [&](int index, float& bloom) {
+            bloom = 0;
+            if (!reveal) return 1.f;
+            if (folding) {
+                double t = atNow - foldAt - index * .03;
+                return float(1 - Smooth(t / .13));
+            }
+            double t = (atNow - reachedAt(index)) / .28;
+            bool last = index == lastIndex;
+            if (t <= 0) return 0.f;
+            if (t >= 1) return 1.f;
+            if (!last) bloom = float(1 - t);
+            // Out past its size and back (the media player's Fluid swing, about 12 %); the last starts at the orb's size.
+            double c = 2.2;
+            double back = 1 + (c + 1) * std::pow(t - 1, 3) + c * std::pow(t - 1, 2);
+            float from0 = last ? kOrb / 22 : 0.f;
+            return float(from0 + (1 - from0) * back);
+        };
+        auto bloomed = [&](D2D1_POINT_2F centre, float g, float bloom, const std::function<void()>& body) {
+            if (g <= .01f) return;
+            D2D1_MATRIX_3X2_F before;
+            context->GetTransform(&before);
+            context->SetTransform(D2D1::Matrix3x2F::Scale(g, g, centre) * before);
+            body();
+            context->SetTransform(before);
+            if (bloom > 0) {
+                float r = 22 * std::max(g, .2f) + 3;
+                fluid_look::Rim(context, D2D1::RectF(centre.x - r, centre.y - r, centre.x + r, centre.y + r), r, 2.f, float(atNow) * 3, bloom * .9f);
+            }
+        };
         auto key = [&](int id, const wchar_t* sign, D2D1_COLOR_F face, D2D1_COLOR_F ink) {
             D2D1_RECT_F disc = D2D1::RectF(x, middle - 22, x + 44, middle + 22);
-            face.a *= alpha * (pressed == id ? .65f : 1);
-            ink.a *= alpha;
-            Fill(context, disc, 22, face);
-            Symbol(context, sign, 16, disc, ink);
+            float bloom = 0, g = grown(keyIndex++, bloom);
+            face.a *= keyAlpha * (pressed == id ? .65f : 1);
+            ink.a *= keyAlpha;
+            bloomed(D2D1::Point2F(x + 22, middle), g, bloom, [&] {
+                Fill(context, disc, 22, face);
+                Symbol(context, sign, 16, disc, ink);
+            });
             spots.push_back(Spot{disc, id});
+            lastKey = x + 22;
             x += 50;
+        };
+        // The orb itself, from the symbol to the last key, over the keys; then the counts for the next drawing.
+        auto orb = [&] {
+            if (!folding && keyIndex > 0) {
+                cardKeys = keyIndex;
+                cardLastKey = lastKey - box.left;
+            }
+            if (!reveal || folding || lastKey < 0) return;
+            double t = atNow - orbStart, end = reachedAt(keyIndex - 1);
+            if (t < 0 || atNow >= end) return;
+            D2D1_POINT_2F at;
+            if (t < kToFirst) {
+                float k = float(Smooth(t / kToFirst));
+                at = D2D1::Point2F(icon.x + (firstKey.x - icon.x) * k, icon.y + (firstKey.y - icon.y) * k);
+            } else {
+                at = D2D1::Point2F(std::min(firstKey.x + float(t - kToFirst) * kOrbSpeed, lastKey), middle);
+            }
+            float radius = kOrb * float(Smooth(t / .08));
+            if (radius > .5f) fluid_look::Orb(context, at, radius, float(atNow) * 3);
         };
         D2D1_COLOR_F orange = Rgb(0xFF9F0A);
         if (activity::Live(item.kind)) {
             // The live sources' card: its keys, then its name on top and the detail below.
             auto glyphKey = [&](int id, const char* glyph, D2D1_COLOR_F face, D2D1_COLOR_F ink, bool struck) {
                 D2D1_RECT_F disc = D2D1::RectF(x, middle - 22, x + 44, middle + 22);
-                face.a *= alpha * (pressed == id ? .65f : 1);
-                ink.a *= alpha;
-                Fill(context, disc, 22, face);
+                float bloom = 0, g = grown(keyIndex++, bloom);
+                face.a *= keyAlpha * (pressed == id ? .65f : 1);
+                ink.a *= keyAlpha;
                 D2D1_POINT_2F centre = D2D1::Point2F(x + 22, middle);
-                glyphs::Draw(context, glyph, ink, centre, 18);
-                if (struck) {
-                    Com<ID2D1SolidColorBrush> line;
-                    context->CreateSolidColorBrush(ink, line.Put());
-                    if (line) context->DrawLine(D2D1::Point2F(centre.x - 9, centre.y - 9), D2D1::Point2F(centre.x + 9, centre.y + 9), line.Get(), 2);
-                }
+                bloomed(centre, g, bloom, [&] {
+                    Fill(context, disc, 22, face);
+                    glyphs::Draw(context, glyph, ink, centre, 18);
+                    if (struck) {
+                        Com<ID2D1SolidColorBrush> line;
+                        context->CreateSolidColorBrush(ink, line.Put());
+                        if (line) context->DrawLine(D2D1::Point2F(centre.x - 9, centre.y - 9), D2D1::Point2F(centre.x + 9, centre.y + 9), line.Get(), 2);
+                    }
+                });
                 spots.push_back(Spot{disc, id});
+                lastKey = x + 22;
                 x += 50;
             };
             D2D1_COLOR_F soft = D2D1::ColorF(accent.r, accent.g, accent.b, .30f), red = Rgb(0xFF453A);
@@ -1086,15 +1258,22 @@ void ActivityChips::Paint() {
                 break;
             case activity::Kind::Privacy:
                 // the microphone muted, the camera denied (struck through while so).
-                if (item.title.find(L"마이크") != std::wstring::npos) {
+                if (UsesMic(item)) {
                     bool muted = live::MicrophoneMuted();
                     glyphKey(kMic, "microphone", muted ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, muted);
                 }
-                if (item.title.find(L"카메라") != std::wstring::npos) {
+                if (UsesCam(item)) {
                     bool blocked = live::CameraBlocked();
                     glyphKey(kCam, "camera-share", blocked ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, blocked);
                 }
                 break;
+            case activity::Kind::Charging:
+            case activity::Kind::Buds: {
+                // keep it (it no longer goes after its moment) until closed; pressed again it goes as usual.
+                bool kept = live::LiveKept(item.kind);
+                glyphKey(kKeep, "pin", kept ? D2D1::ColorF(accent.r, accent.g, accent.b, .85f) : Rgb(0xFFFFFF, .16f), light, false);
+                break;
+            }
             case activity::Kind::Quiet:
                 // Do not disturb's key turns it off.
                 key(kOpen, L"\xE7E8", soft, accent);
@@ -1112,10 +1291,10 @@ void ActivityChips::Paint() {
             key(kClose, L"\xE711", Rgb(0xFFFFFF, .16f), light);
             D2D1_RECT_F text = D2D1::RectF(x + 4, box.top + 10, box.right - 18, box.bottom - 10);
             float mid = (text.top + text.bottom) / 2;
-            draw::Label(context, loc::T(item.title), 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(text.left, text.top, text.right, mid + 2),
-                        Rgb(0xFFFFFF, alpha), false);
-            draw::Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(text.left, mid + 1, text.right, text.bottom),
-                        Rgb(0xFFFFFF, .66f * alpha), false);
+            // longer than the room, they run (as the media player's title).
+            cardTitle.Draw(context, loc::T(item.title), 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(text.left, text.top, text.right, mid + 2), Rgb(0xFFFFFF, alpha), false);
+            cardDetail.Draw(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(text.left, mid + 1, text.right, text.bottom), Rgb(0xFFFFFF, .66f * alpha), false);
+            orb();
             return;
         }
         if (item.kind == activity::Kind::Recording) {
@@ -1129,8 +1308,15 @@ void ActivityChips::Paint() {
         D2D1_COLOR_F ink = item.kind == activity::Kind::Recording ? Rgb(0xFF453A, alpha) : Rgb(0xFF9F0A, alpha);
         draw::Label(context, activity::Text(item, item.kind == activity::Kind::Stopwatch), 26, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
                     D2D1::RectF(x - 4, box.top, box.right - 18, box.bottom), ink, false);
+        orb();
     });
     surface->SetInputArea(input);
+    bool scrolling = open >= 0 && !folding && (cardTitle.Moving() || cardDetail.Moving());
+    if (scrolling != cardScrolling) {
+        cardScrolling = scrolling;
+        if (scrolling) SetTimer(surface->Handle(), 7, 33, nullptr);
+        else KillTimer(surface->Handle(), 7);
+    }
 }
 
 void ActivityChips::Open(int index) {
@@ -1143,6 +1329,13 @@ void ActivityChips::Open(int index) {
     growFrom = grow;
     growTo = 1;
     growTime = 0;
+    cardAt = FrameClock::Paced();
+    foldAt = -1;
+    cardTitle.Rest();
+    cardDetail.Rest();
+    if (openKind != lastCardKind) cardKeys = 0;
+    lastCardKind = openKind;
+    RunReveal(1.3);
     hooked = this;
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &ActivityChips::OutsideHook, GetModuleHandleW(nullptr), 0);
     // an opened card is over the media capsule (and anything else beside it).
@@ -1161,7 +1354,38 @@ void ActivityChips::Fold() {
     growFrom = grow;
     growTo = 0;
     growTime = 0;
+    foldAt = FrameClock::Paced();
+    foldId = Identity(items[size_t(open)]);
+    foldFrom = card;
+    if (grow > 0) {
+        Box from = Drawn(size_t(open));
+        foldFrom = Box{from.x + (card.x - from.x) * float(growAcross), from.y + (card.y - from.y) * float(growDown),
+                       from.w + (card.w - from.w) * float(growAcross), from.h + (card.h - from.h) * float(growDown)};
+    }
+    RunReveal(.5);
     AnimateCard();
+}
+
+void ActivityChips::FrameDraw(bool place) {
+    framePlace = framePlace || place;
+    FrameClock::Instance().Later(this, [this] {
+        bool placing = framePlace;
+        framePlace = false;
+        if (!shown || (chips.empty() && leaving.empty())) return;
+        if (placing && !chips.empty()) PlaceWindow();
+        Paint();
+    });
+}
+
+// frames for the Fluid keys and the folding orb, which outlast the card's own spring.
+void ActivityChips::RunReveal(double length) {
+    if (!style::Fluid() || !style::Animations()) return;
+    revealUntil = std::max(revealUntil, FrameClock::Paced() + length);
+    if (FrameClock::Instance().Running(&revealFrames)) return;
+    FrameClock::Instance().Run(&revealFrames, [this](double) {
+        if (shown && !chips.empty()) FrameDraw(false);
+        return FrameClock::Paced() < revealUntil;
+    });
 }
 
 void ActivityChips::AnimateCard() {
@@ -1206,10 +1430,7 @@ void ActivityChips::AnimateCard() {
             settle();
             return false;
         }
-        if (shown && !chips.empty()) {
-            PlaceWindow();
-            Paint();
-        }
+        if (shown && !chips.empty()) FrameDraw(true);
         return true;
     });
 }
@@ -1228,8 +1449,20 @@ void ActivityChips::StepMotions(double seconds, bool& moving) {
             if (!started && motion.wait < now) motion.wait = std::max(now, holdUntil) + .02 * double(i);
         }
         if (motion.w <= 1) motion.w = chips[i].w;
-        if (FrameClock::Paced() < motion.wait) {
+        bool dragging = int(i) == held && heldDragged && reordering;
+        if (FrameClock::Paced() < motion.wait && !dragging) {
             moving = true;
+        } else if (dragging) {
+            // a dragged chip turning round (or back) shrinks about where it is held — icon and background
+            // together, not the words alone.
+            Spring(motion.w, motion.wSpeed, chips[i].w, seconds * pace, fluid);
+            if (std::fabs(motion.w - chips[i].w) < .3f && std::fabs(motion.wSpeed) < 1) {
+                motion.w = chips[i].w;
+                motion.wSpeed = 0;
+            } else {
+                moving = true;
+            }
+            motion.x = heldPointer - heldGrab * motion.w / heldWidth;
         } else if (!(int(i) == held && heldDragged)) {
             Spring(motion.x, motion.speed, chips[i].x, seconds * pace, fluid);
             if (std::fabs(motion.x - chips[i].x) < .3f && std::fabs(motion.speed) < 1) {
@@ -1289,7 +1522,7 @@ void ActivityChips::StepMotions(double seconds, bool& moving) {
     }
     // the leaving ones finish; with nothing left the window goes.
     {
-        double length = .25 / pace;
+        double length = (fluid ? .4 : .25) / pace;
         leaving.erase(std::remove_if(leaving.begin(), leaving.end(), [&](const Leaving& gone) { return now - gone.start >= length; }), leaving.end());
         if (!leaving.empty()) moving = true;
         else if (chips.empty() && shown) PostMessageW(surface->Handle(), kHideNow, 0, 0);
@@ -1321,8 +1554,7 @@ void ActivityChips::Animate() {
         bool moving = false;
         StepMotions(seconds, moving);
         if (shown && !chips.empty()) {
-            PlaceWindow();
-            Paint();
+            FrameDraw(true);
         }
         if (!moving) animating = false;
         return moving;
@@ -1360,6 +1592,9 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             GetCursorPos(&heldStart);
             heldScale = s;
             heldFrom = Drawn(size_t(held)).x;
+            heldWidth = std::max(1.f, Drawn(size_t(held)).w);
+            heldGrab = std::clamp(x - (heldFrom - host.x), 0.f, heldWidth);
+            heldPointer = heldFrom + heldGrab;
             heldPull = 0;
             heldDragged = false;
             reordering = !stack && (items.size() > 1 || mediaSlotX >= 0) && held != overflowAt;
@@ -1394,26 +1629,30 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (reordering) {
             // Side by side: the chip follows the pointer along the row; passing a neighbour's middle (a chip's, or,
             // c19, the media capsule's place) swaps them in the order.
-            float wideHeld = chips[size_t(held)].w;
+            float wideHeld = motion.w > 1 ? motion.w : chips[size_t(held)].w;
             float lowest = std::min(chips[0].x, mediaSlotX >= 0 ? mediaSlotX : chips[0].x) - 12;
             float highest = chips.back().x + 12;
-            motion.x = std::clamp(heldFrom + dx, lowest, highest);
+            // the pressed point stays under the pointer, also while the chip changes shape.
+            float grab = heldGrab * wideHeld / heldWidth;
+            heldPointer = std::clamp(heldFrom + dx, lowest, highest) + heldGrab;
+            motion.x = heldPointer - grab;
             motion.speed = 0;
-            float middle = motion.x + wideHeld / 2;
+            // by where it is held (it changes shape as it goes), well past the neighbour's middle.
+            float middle = heldPointer;
             std::wstring mine = Identity(items[size_t(held)]);
             auto here = std::find(rowTokens.begin(), rowTokens.end(), mine);
             if (here != rowTokens.end()) {
                 size_t at = size_t(here - rowTokens.begin());
                 auto centreOf = [&](const std::wstring& token) {
-                    if (token == L"M") return mediaSlotX + (place().mediaWidth) / 2;
+                    if (token == L"M") return mediaSlotX + (mediaRound ? kRound : place().mediaWidth) / 2;
                     for (size_t i = 0; i < items.size(); ++i)
                         if (Identity(items[i]) == token) return chips[i].x + chips[i].w / 2;
                     return -1.f;
                 };
                 std::wstring other;
                 bool lastIsTurns = overflowAt >= 0;
-                if (at > 0 && middle < centreOf(rowTokens[at - 1])) other = rowTokens[at - 1];
-                if (at + 1 < rowTokens.size() - (lastIsTurns ? 1 : 0) && middle > centreOf(rowTokens[at + 1])) other = rowTokens[at + 1];
+                if (at > 0 && middle < centreOf(rowTokens[at - 1]) - 6) other = rowTokens[at - 1];
+                if (at + 1 < rowTokens.size() - (lastIsTurns ? 1 : 0) && middle > centreOf(rowTokens[at + 1]) + 6) other = rowTokens[at + 1];
                 if (!other.empty()) {
                     auto a = std::find(order.begin(), order.end(), mine), b = std::find(order.begin(), order.end(), other);
                     if (a != order.end() && b != order.end()) std::iter_swap(a, b);
@@ -1478,6 +1717,8 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                                                                                    : live::LiveAction::Camera);
                 if (id == kLeave) Fold();
                 else SetTimer(surface->Handle(), 3, 400, nullptr);  // the key's state is read again shortly
+            } else if (open >= 0 && id == kKeep) {
+                live::KeepLive(openKind, !live::LiveKept(openKind));
             } else if (open >= 0 && id == kStop) {
                 Fold();
                 activity::StopRecording();
@@ -1496,6 +1737,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_TIMER:
         if (w == kClock) Tick();
+        if (w == 7 && shown) Paint();
         if (w == 3) {
             KillTimer(surface->Handle(), 3);
             if (shown) Paint();

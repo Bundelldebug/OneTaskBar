@@ -25,6 +25,9 @@ public:
     // One frame: advances every step by the real time since the last frame.
     void Tick();
     int Frames() const { return frames; }
+    // runs `work` once at the end of this frame, after every step (one key runs once however often it is
+    // asked); outside a frame it runs now. Several springs of one window then draw it once a frame, not once each.
+    void Later(const void* key, std::function<void()> work);
     // On a faster display, animations step at about 60 per second.
     void LimitTo60(bool value) { limited = value; }
     // True while the next step is not due yet under the limit.
@@ -36,6 +39,9 @@ public:
 
 private:
     struct Entry { const void* key; Step step; unsigned serial; };
+    struct Deferred { const void* key; std::function<void()> work; };
+    std::vector<Deferred> later;
+    bool ticking = false;
     unsigned serials = 0;
     std::vector<Entry> steps;
     long long last = 0;

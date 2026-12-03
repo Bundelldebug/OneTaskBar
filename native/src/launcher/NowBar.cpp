@@ -433,7 +433,7 @@ void NowBar::UpdateActivity() {
     if (FrameClock::Instance().Running(&activity)) return;
     FrameClock::Instance().Run(&activity, [this](double seconds) {
         activityTime += seconds;
-        Paint();
+        FrameDraw(false);
         return sideCapsule && shown && !expanded && media.playing && style::Animations();
     });
 }
@@ -481,8 +481,7 @@ void NowBar::Retarget(const Box& box, bool bounce) {
         // the two overlap (the new begins before the old is gone), so the shape is never left empty.
         compactFade = float(expanded ? 1 - Smooth((since - .03) / .12) : Smooth((since - .04) / .16));
         playerFade = float(expanded ? Smooth((since - .02) / .2) : 1 - Smooth(since / .12));
-        Place();
-        Paint();
+        FrameDraw(true);
         if (moved && !expanded && playerFade <= 0) moved();
         bool fading = since < (style::Fluid() ? .4 : .26);
         if (settled && !fading) {
@@ -613,6 +612,16 @@ void NowBar::Place() {
     if (carved) surface->SetGlassOutline(carved.Get());
 }
 
+void NowBar::FrameDraw(bool place) {
+    framePlace = framePlace || place;
+    FrameClock::Instance().Later(this, [this] {
+        bool placing = framePlace;
+        framePlace = false;
+        if (placing) Place();
+        Paint();
+    });
+}
+
 void NowBar::Paint() {
     spots.clear();
     miniKeys.clear();
@@ -624,7 +633,7 @@ void NowBar::Paint() {
         ~WaveFrames() {
             if ((bar->player.Rippling() || bar->toneAt >= 0) && !FrameClock::Instance().Running(&bar->waveFrames))
                 FrameClock::Instance().Run(&bar->waveFrames, [b = bar](double) {
-                    if (b->shown) b->Paint();
+                    if (b->shown) b->FrameDraw(false);
                     return b->player.Rippling() || b->toneAt >= 0;
                 });
         }
@@ -635,7 +644,7 @@ void NowBar::Paint() {
         sweep = 0;
         FrameClock::Instance().Run(&sweep, [this](double) {
             sweep = std::min(1.f, float(FrameClock::PacedTicks() - sweepFrom) / 800.f);
-            if (shown) Paint();
+            if (shown) FrameDraw(false);
             return sweep < 1;
         });
     }
@@ -693,12 +702,16 @@ void NowBar::Paint() {
             // the part of the track played as a ring round the cover, from the top clockwise (as the
             // chips' progress) — folded to a round among the chips or not; the cover is then 14 round, as a chip's icon.
             bool ringed = !side && media.duration > 1;
+            // with the ring, the cover sits on the centre of the capsule's end (22 in), so the ring follows
+            // the background's curve with the same gap all round; everything after it moves with it.
+            if (ringed && !roundSlot) left = shape.left + kCompact / 2 - 14;
             float coverX = left + 14;
             if (roundSlot) {
                 coverX = (shape.left + shape.right) / 2;
                 left = coverX - 14;
             }
-            float coverRadius = ringed || roundSlot ? 14.f : 16.f;
+            // inside the ring the cover is a little smaller (12), so the two do not crowd.
+            float coverRadius = ringed ? 12.f : roundSlot ? 14.f : 16.f;
             cover = D2D1::RectF(coverX - coverRadius, cy - coverRadius, coverX + coverRadius, cy + coverRadius);
             if (ringed) {
                 double played = std::clamp(media.Current() / media.duration, 0.0, 1.0);

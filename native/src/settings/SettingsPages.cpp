@@ -732,7 +732,12 @@ Section Media(const Writer& w) {
                          [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
     // Only for the side-by-side display; "항상 원형" keeps the leftmost item open.
     rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
-    rows.back().detail = L"항상 원형이면 맨 왼쪽 항목만 펼쳐지고 나머지는 원형으로 표시됩니다";
+    rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
+    // Which one stays open among the rounds (side by side only).
+    rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
     rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 220, 160, 360, 10, L"px"));
     rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
     rows.push_back(Pref(w, L"Now Bar 윤곽선", L"미디어 플레이어와 다른 Now Bar 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));

@@ -1,5 +1,7 @@
 #include "ui/Loc.h"
 
+#include <atomic>
+
 #include <algorithm>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +20,7 @@ namespace {
 enum class Language { Korean, English, Japanese, Chinese };
 
 Language language = Language::Korean;
+std::atomic<int> which{0};
 std::unordered_map<std::wstring, std::wstring> table, cache;
 std::vector<const std::wstring*> pieces;  // longest first
 
@@ -35,6 +38,7 @@ size_t Trimmed(const std::wstring& text) {
 void Load(Language next) {
     if (next == language) return;
     language = next;
+    which = int(next);
     table.clear();
     cache.clear();
     pieces.clear();
@@ -124,6 +128,7 @@ void Reload(const Json& settings) {
 }
 
 bool Korean() { return language == Language::Korean; }
+int Which() { return which.load(); }
 
 const std::wstring& T(const std::wstring& korean) {
     if (language == Language::Korean || korean.empty()) return korean;

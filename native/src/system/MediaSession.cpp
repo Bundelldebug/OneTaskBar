@@ -155,6 +155,9 @@ struct MediaSession::Shared {
     unsigned long long coverHash = 0;
     ULONGLONG titleAt = 0;
     std::wstring trackKey;
+    // a read without a picture keeps the last cover for a moment (the browser gives the next track's title
+    // before its thumbnail); bareTicket names that wait, and a cover arriving meanwhile cancels it.
+    unsigned bareTicket = 0;
     void Post() {
         if (alive) PostMessageW(target, kMediaMessage, 0, 0);
     }
@@ -214,6 +217,7 @@ void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wst
             if (shared->sharpKey == key) {
                 shared->sharpCover = picture;
                 shared->state.cover = picture;
+                ++shared->bareTicket;
                 ++shared->state.version;
                 shared->Post();
                 Log("media", "large cover " + std::to_string(w) + "x" + std::to_string(h));
@@ -258,6 +262,7 @@ void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned reques
         // the same picture again (a re-read, or the browser still giving the last track's) changes nothing.
         if (hash && hash == shared->coverHash && shared->state.cover) return;
         bool late = shared->state.cover && shared->titleAt;
+        ++shared->bareTicket;
         shared->coverHash = hash;
         shared->state.cover = picture;
         ++shared->state.version;
@@ -387,9 +392,24 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
             // the last track's cover stays until this one's arrives (no flash of a bare bar); only a
             // track without a picture drops it.
             if (shared->sharpCover) shared->state.cover = shared->sharpCover;
-            else if (!thumbnail) {
-                shared->state.cover.Reset();
-                shared->coverHash = 0;
+            else if (!thumbnail && shared->state.cover) {
+                // between two tracks (or Shorts) the bar would show the browser's logo for a moment; the
+                // last cover stays up to 1.5 s and only a track that still has no picture then drops it.
+                unsigned ticket = ++shared->bareTicket;
+                std::weak_ptr<MediaSession::Shared> weak = shared;
+                std::thread([weak, ticket] {
+                    Sleep(1500);
+                    auto alive = weak.lock();
+                    if (!alive) return;
+                    std::lock_guard<std::mutex> lock(alive->gate);
+                    if (!alive->alive || alive->bareTicket != ticket) return;
+                    alive->state.cover.Reset();
+                    alive->coverHash = 0;
+                    ++alive->state.version;
+                    alive->Post();
+                }).detach();
+            } else if (thumbnail) {
+                ++shared->bareTicket;
             }
             bool newTrack = key != shared->trackKey;
             if (newTrack) {

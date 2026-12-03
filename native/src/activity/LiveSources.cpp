@@ -1,4 +1,5 @@
 #include "activity/LiveSources.h"
+#include "ui/Loc.h"
 
 #include <windows.h>
 #include <powrprof.h>
@@ -52,7 +53,11 @@ std::map<std::wstring, double> appProgress;  // program → 0..1
 std::map<std::wstring, bool> appAlerts;     // app id → its Windows taskbar button carries a badge
 std::atomic<ULONGLONG> claudeSignal{0};     // when Claude last flashed its window or sent a notification
 std::function<void()> quietSwitch;            // turns do not disturb off
-std::atomic<bool> discordMuted{false}, discordDeafened{false};ULONGLONG focusStart = 0, focusLength = 0;  // GetTickCount64 and milliseconds; 0 when none
+std::atomic<bool> discordMuted{false}, discordDeafened{false};
+// the charger's and the Bluetooth device's items kept; when one was let go (its moment starts again then).
+std::atomic<bool> keepCharge{false}, keepBuds{false};
+std::atomic<ULONGLONG> letChargeGo{0}, letBudsGo{0};
+ULONGLONG focusStart = 0, focusLength = 0;  // GetTickCount64 and milliseconds; 0 when none
 
 std::wstring Lower(std::wstring text) {
     for (auto& c : text) c = wchar_t(towlower(c));
@@ -72,6 +77,39 @@ std::wstring Wide(const char* text) {
     std::wstring result(size_t(std::max(0, length - 1)), L'\0');
     if (length > 1) MultiByteToWideChar(CP_UTF8, 0, text, -1, result.data(), length);
     return result;
+}
+
+// words in the chosen language (loc::Say), with a number in place of %d.
+std::wstring Count(long long n, const wchar_t* ko, const wchar_t* en, const wchar_t* ja, const wchar_t* zh) {
+    std::wstring text = loc::Say(ko, en, ja, zh);
+    size_t at = text.find(L"%d");
+    if (at != std::wstring::npos) text.replace(at, 2, std::to_wstring(n));
+    return text;
+}
+std::wstring Left(const std::wstring& time) {
+    std::wstring text = loc::Say(L"%t 남음", L"%t left", L"残り %t", L"剩余 %t");
+    text.replace(text.find(L"%t"), 2, time);
+    return text;
+}
+std::wstring UntilFull(long long minutes) {
+    std::wstring hours = minutes >= 60 ? Count(minutes / 60, L"%d시간 ", L"%d h ", L"%d 時間 ", L"%d 小时 ") : L"";
+    std::wstring span = hours + Count(minutes % 60, L"%d분", L"%d min", L"%d 分", L"%d 分钟");
+    std::wstring text = loc::Say(L"완충까지 %t", L"Full in %t", L"満充電まで %t", L"%t 后充满");
+    text.replace(text.find(L"%t"), 2, span);
+    return text;
+}
+// a pair of earbuds and its case, short (L · R · the case in the chosen language); -1 leaves one out.
+std::wstring BudsLevels(int left, int right, int box) {
+    std::wstring text;
+    auto add = [&](const std::wstring& label, int level) {
+        if (level < 0) return;
+        if (!text.empty()) text += L" · ";
+        text += label + L" " + std::to_wstring(level) + L"%";
+    };
+    add(L"L", left);
+    add(L"R", right);
+    add(loc::Say(L"케이스", L"Case", L"ケース", L"充电盒"), box);
+    return text;
 }
 
 std::wstring Clock(double seconds) {
@@ -658,7 +696,7 @@ std::wstring ClaudeChat(std::wstring title) {
         size_t at = title.rfind(tail);
         if (at != std::wstring::npos && at + wcslen(tail) == title.size()) title.resize(at);
     }
-    if (title.empty() || title == L"Claude") return L"Claude 답변 중";
+    if (title.empty() || title == L"Claude") return loc::Say(L"Claude 답변 중", L"Claude is answering", L"Claude が回答中", L"Claude 正在回答");
     return title;
 }
 
@@ -713,7 +751,7 @@ void Work() {
                     Item item;
                     item.kind = Kind::Call;
                     item.seconds = SinceFiletime(use.since);
-                    item.title = L"디스코드 통화 중";
+                    item.title = loc::Say(L"디스코드 통화 중", L"Discord call", L"Discord 通話中", L"Discord 通话中");
                     item.detail = Clock(item.seconds);
                     item.icon = use.app;
                     item.key = L"discord|" + std::to_wstring(use.since);
@@ -729,7 +767,7 @@ void Work() {
                     Item item;
                     item.kind = Kind::Phone;
                     item.seconds = SinceFiletime(use.since);
-                    item.title = L"전화 통화 중";
+                    item.title = loc::Say(L"전화 통화 중", L"Phone call", L"通話中", L"电话通话中");
                     item.detail = Clock(item.seconds);
                     item.key = L"phone|" + std::to_wstring(use.since);
                     item.icon = use.app.find(L'\\') != std::wstring::npos ? use.app : L"";
@@ -759,7 +797,7 @@ void Work() {
                 const SteamDownload& game = steamNow.front();
                 Item item;
                 item.kind = Kind::Steam;
-                item.title = steamNow.size() > 1 ? L"게임 " + std::to_wstring(steamNow.size()) + L"개 받는 중" : game.name;
+                item.title = steamNow.size() > 1 ? Count(steamNow.size(), L"게임 %d개 받는 중", L"Downloading %d games", L"%d 本のゲームをダウンロード中", L"正在下载 %d 个游戏") : game.name;
                 item.progress = std::clamp(double(game.done) / double(game.total), 0.0, 1.0);
                 double speed = steamSpeed[game.id];
                 item.detail = std::to_wstring(int(item.progress * 100)) + L"%" + (speed > 0 ? L" · " + Bytes(speed) + L"/s" : L"");
@@ -855,7 +893,8 @@ void Work() {
                 item.title = claudeTitle;
                 item.icon = ProcessPath(L"claude.exe");
                 long long minutes = (long long)(item.seconds / 60);
-                item.detail = minutes > 0 ? std::to_wstring(minutes) + L"분째 생각 중" : std::to_wstring((long long)item.seconds) + L"초째 생각 중";
+                item.detail = minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
+                                           : Count((long long)item.seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
                 item.key = L"claude|" + std::to_wstring(claudeSince);
                 items.push_back(item);
             }
@@ -911,7 +950,7 @@ void Work() {
                 const Download& first = downloads.front();
                 Item item;
                 item.kind = Kind::Transfer;
-                item.title = downloads.size() > 1 ? L"파일 " + std::to_wstring(downloads.size()) + L"개 받는 중" : first.name;
+                item.title = downloads.size() > 1 ? Count(downloads.size(), L"파일 %d개 받는 중", L"Downloading %d files", L"%d 個のファイルをダウンロード中", L"正在下载 %d 个文件") : first.name;
                 double speed = 0;
                 long long received = 0, total = 0;
                 for (const auto& download : downloads) {
@@ -932,9 +971,12 @@ void Work() {
             } else if (copy >= 0) {
                 Item item;
                 item.kind = Kind::Transfer;
-                item.title = operation == 2 ? L"파일 삭제 중" : operation == 1 ? L"파일 이동 중" : operation == 0 ? L"파일 복사 중" : L"파일 작업 중";
+                item.title = operation == 2   ? loc::Say(L"파일 삭제 중", L"Deleting files", L"ファイルを削除中", L"正在删除文件")
+                             : operation == 1 ? loc::Say(L"파일 이동 중", L"Moving files", L"ファイルを移動中", L"正在移动文件")
+                             : operation == 0 ? loc::Say(L"파일 복사 중", L"Copying files", L"ファイルをコピー中", L"正在复制文件")
+                                              : loc::Say(L"파일 작업 중", L"Working on files", L"ファイルを処理中", L"正在处理文件");
                 item.progress = copy / 100.0;
-                item.detail = std::to_wstring(copy) + L"% 완료";
+                item.detail = Count(copy, L"%d% 완료", L"%d% done", L"%d% 完了", L"已完成 %d%");
                 item.key = L"copy|" + std::to_wstring(operation);
                 {
                     wchar_t windows[MAX_PATH] = L"";
@@ -973,7 +1015,9 @@ void Work() {
             if (micOn || camOn) {
                 Item item;
                 item.kind = Kind::Privacy;
-                item.title = micOn && camOn ? L"마이크·카메라 사용 중" : micOn ? L"마이크 사용 중" : L"카메라 사용 중";
+                item.title = micOn && camOn ? loc::Say(L"마이크·카메라 사용 중", L"Microphone and camera in use", L"マイク・カメラ使用中", L"麦克风和摄像头使用中")
+                            : micOn        ? loc::Say(L"마이크 사용 중", L"Microphone in use", L"マイク使用中", L"麦克风使用中")
+                                           : loc::Say(L"카메라 사용 중", L"Camera in use", L"カメラ使用中", L"摄像头使用中");
                 for (size_t i = 0; i < apps.size(); ++i) item.detail += (i ? L", " : L"") + apps[i];
                 item.key = item.title + L"|" + item.detail;
                 item.icon = firstPath;
@@ -994,8 +1038,8 @@ void Work() {
                 item.seconds = double(focusLength - (now - focusStart)) / 1000;
                 item.total = double(focusLength) / 1000;
                 item.progress = 1 - item.seconds / item.total;
-                item.title = L"집중 세션";
-                item.detail = Clock(std::ceil(item.seconds)) + L" 남음";
+                item.title = loc::Say(L"집중 세션", L"Focus session", L"集中セッション", L"专注时段");
+                item.detail = Left(Clock(std::ceil(item.seconds)));
                 item.key = L"focus|" + std::to_wstring(focusStart);
                 items.push_back(item);
             }
@@ -1017,9 +1061,11 @@ void Work() {
                 Item item;
                 item.kind = Kind::Quiet;
                 item.seconds = double(now - quietSince) / 1000;
-                item.title = L"방해 금지";
+                item.title = loc::Say(L"방해 금지", L"Do not disturb", L"応答不可", L"勿扰");
                 long long minutes = (long long)(item.seconds / 60);
-                item.detail = minutes >= 60 ? std::to_wstring(minutes / 60) + L"시간째 켜짐" : minutes > 0 ? std::to_wstring(minutes) + L"분째 켜짐" : L"켜짐";
+                item.detail = minutes >= 60 ? Count(minutes / 60, L"%d시간째 켜짐", L"On for %d h", L"%d 時間オン", L"已开启 %d 小时")
+                             : minutes > 0  ? Count(minutes, L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟")
+                                            : loc::Say(L"켜짐", L"On", L"オン", L"已开启");
                 item.key = L"quiet|" + std::to_wstring(quietSince);
                 items.push_back(item);
             } else {
@@ -1035,21 +1081,25 @@ void Work() {
         if (GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255) {
             bool ac = power.ACLineStatus == 1;
             if (acKnown && ac && !wasAc && Wanted(settings, "LiveCharging")) chargeShown = now;
-            if (!ac) chargeShown = 0;
+            if (!ac) {
+                chargeShown = 0;
+                keepCharge = false;
+            }
+            if (ULONGLONG let = letChargeGo.exchange(0); let && chargeShown) chargeShown = let;
             wasAc = ac;
             acKnown = true;
-            if (chargeShown && now - chargeShown < 10000) {
+            if (chargeShown && (keepCharge || now - chargeShown < 10000)) {
                 Item item;
                 item.kind = Kind::Charging;
                 int level = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : -1;
-                item.title = level >= 0 ? L"충전 중 · " + std::to_wstring(level) + L"%" : L"충전 중";
+                item.title = std::wstring(loc::Say(L"충전 중", L"Charging", L"充電中", L"正在充电")) + (level >= 0 ? L" · " + std::to_wstring(level) + L"%" : L"");
                 SYSTEM_BATTERY_STATE state{};
-                item.detail = L"충전기 연결됨";
+                item.detail = loc::Say(L"충전기 연결됨", L"Charger connected", L"充電器接続済み", L"已连接充电器");
                 if (CallNtPowerInformation(SystemBatteryState, nullptr, 0, &state, sizeof(state)) == 0 && state.Charging && LONG(state.Rate) > 0 &&
                     state.MaxCapacity > state.RemainingCapacity) {
                     double hours = double(state.MaxCapacity - state.RemainingCapacity) / double(LONG(state.Rate));
                     long long minutes = (long long)std::ceil(hours * 60);
-                    item.detail = L"완충까지 " + (minutes >= 60 ? std::to_wstring(minutes / 60) + L"시간 " : L"") + std::to_wstring(minutes % 60) + L"분";
+                    item.detail = UntilFull(minutes);
                 }
                 item.progress = level >= 0 ? level / 100.0 : -1;
                 item.key = L"charge|" + std::to_wstring(chargeShown);
@@ -1064,18 +1114,30 @@ void Work() {
             std::set<std::wstring> names;
             for (const auto& device : ConnectedDevices()) {
                 names.insert(device.name);
+                // a kept device's battery keeps moving.
+                if (keepBuds && device.name == budsName && budsShown)
+                    budsDetail = device.level > 0 ? Count(device.level, L"연결됨 · 배터리 %d%", L"Connected · Battery %d%", L"接続済み・バッテリー %d%", L"已连接 · 电量 %d%")
+                                                  : loc::Say(L"연결됨", L"Connected", L"接続済み", L"已连接");
                 if (budsKnown && !knownBuds.count(device.name)) {
                     budsShown = now;
+                    keepBuds = false;
                     budsName = device.name;
                     budsSymbol = device.icon ? device.icon : "bluetooth";
-                    budsDetail = device.level > 0 ? L"연결됨 · 배터리 " + std::to_wstring(device.level) + L"%" : L"연결됨";
+                    budsDetail = device.level > 0 ? Count(device.level, L"연결됨 · 배터리 %d%", L"Connected · Battery %d%", L"接続済み・バッテリー %d%", L"已连接 · 电量 %d%")
+                                                  : loc::Say(L"연결됨", L"Connected", L"接続済み", L"已连接");
                 }
+            }
+            // a kept device that went away goes with it.
+            if (budsShown && !names.count(budsName)) {
+                keepBuds = false;
+                budsShown = 0;
             }
             knownBuds = names;
             budsKnown = true;
         }
+        if (ULONGLONG let = letBudsGo.exchange(0); let && budsShown) budsShown = let;
         // as long as a new item peeks out beside a stacked Now Bar (3.5 s).
-        if (budsShown && now - budsShown < 3500) {
+        if (budsShown && (keepBuds || now - budsShown < 3500)) {
             Item item;
             item.kind = Kind::Buds;
             item.title = budsName;
@@ -1125,7 +1187,20 @@ std::vector<Item> LiveItems() {
     return current;
 }
 
+bool CanKeepLive(Kind kind) { return kind == Kind::Charging || kind == Kind::Buds; }
+bool LiveKept(Kind kind) { return kind == Kind::Charging ? keepCharge.load() : kind == Kind::Buds ? keepBuds.load() : false; }
+void KeepLive(Kind kind, bool keep) {
+    if (!CanKeepLive(kind)) return;
+    std::atomic<bool>& flag = kind == Kind::Charging ? keepCharge : keepBuds;
+    if (flag == keep) return;
+    flag = keep;
+    if (!keep) (kind == Kind::Charging ? letChargeGo : letBudsGo) = GetTickCount64();
+    wake.notify_all();
+}
+
 void DismissLive(Kind kind) {
+    if (kind == Kind::Charging) keepCharge = false;
+    if (kind == Kind::Buds) keepBuds = false;
     std::lock_guard<std::mutex> lock(gate);
     if (kind == Kind::Focus) {
         focusLength = 0;

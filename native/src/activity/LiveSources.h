@@ -37,6 +37,11 @@ bool AppAlert(const std::wstring& appId);
 // a notification. Claude's answer ends with one; its window, when hidden, keeps showing the stop key to UI Automation.
 void NoteAttention(HWND window);
 void NoteNotification(const std::wstring& appId);
+// a passing item (the charger, a Bluetooth device just connected) kept until closed, or let go again (then
+// it goes after its usual moment). Only those two kinds can be kept.
+bool CanKeepLive(activity::Kind kind);
+bool LiveKept(activity::Kind kind);
+void KeepLive(activity::Kind kind, bool keep);
 // Before exit.
 void StopLive();
 

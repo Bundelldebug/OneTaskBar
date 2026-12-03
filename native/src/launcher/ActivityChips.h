@@ -11,6 +11,7 @@
 
 #include "activity/Activities.h"
 #include "ui/Rubber.h"
+#include "ui/Marquee.h"
 
 namespace otb {
 
@@ -116,6 +117,9 @@ private:
     Box CardBox(int index) const;
     Box Drawn(size_t index) const;
     void Paint();
+    // one drawing at the end of the frame for all its springs (placing the window first if any asked).
+    void FrameDraw(bool place);
+    bool framePlace = false;
     void PlaceWindow();
     void Tick();
     void Animate();
@@ -157,6 +161,9 @@ private:
     // A held chip: dragged to reorder (side by side), pulled with resistance (otherwise).
     int held = -1;
     float heldFrom = 0, heldPull = 0, heldScale = 1;
+    // where in the held chip it was pressed (DIPs from its left), its width then, and where the pointer is
+    // along the row now — a chip changing shape while dragged shrinks or grows about the pressed point.
+    float heldGrab = 0, heldWidth = 0, heldPointer = 0;
     POINT heldStart{};
     bool heldDragged = false, reordering = false;
     // One bar with media: a new item peeks out from under the media capsule, then goes back.
@@ -176,6 +183,19 @@ private:
         std::wstring id;
     };
     std::vector<Leaving> leaving;
+    // Fluid (after the media player's): when the card began opening (its keys come out of rounds a small
+    // orb leaves as it passes) and folding (the orb carries the card back to its chip's symbol and settles there).
+    double cardAt = -1, foldAt = -1, revealUntil = 0;
+    std::wstring foldId;
+    Box foldFrom;
+    int revealFrames = 0;
+    // the opened card's name and detail run like the media player's title when longer than their room.
+    Marquee cardTitle, cardDetail;
+    bool cardScrolling = false;
+    activity::Kind lastCardKind = activity::Kind::Timer;
+    int cardKeys = 0;           // the open card's keys at its last drawing,
+    float cardLastKey = 0;      // and its rightmost key's middle from the card's left (where the folding orb starts)
+    void RunReveal(double length);
     // the order of the row by kind ("M" the media capsule), kept on disk; the ones placed by hand.
     std::vector<std::wstring> order;
     std::set<std::wstring> arranged;
@@ -184,8 +204,11 @@ private:
     void SaveOrder();
     std::vector<std::wstring> rowTokens;  // the row as laid out, left to right
     float mediaSlotX = -1, mediaDragFrom = -1;
+    float mediaDragWidth = 0;   // the media capsule's width when its drag began
+    bool mediaDragOpen = true;  // it was open (not round) then — it keeps that shape until let go
     bool mediaDragging = false;
     bool alwaysRound = false;
+    int openPrefer = 0;  // NowBarOpen: the one kept open among rounds — 0 the leftmost, 1 the screen's middle, 2 the rightmost
     bool mediaRound = false;
     bool mediaWas = false;  // the media capsule was in the row at the last layout
     double holdUntil = 0;   // the row keeps its places until then (a gap held)

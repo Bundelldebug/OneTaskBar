@@ -135,6 +135,9 @@ private:
     bool bouncy = false;  // this movement settles with a little bounce (a new place in the row)
     void Place();
     void Paint();
+    // draws once at the end of the frame however many of its springs asked (and places it first if any did).
+    void FrameDraw(bool place);
+    bool framePlace = false;
     void UpdateActivity();
     MONITORINFO Screen() const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);

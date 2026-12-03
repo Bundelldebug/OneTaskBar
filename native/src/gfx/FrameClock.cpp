@@ -75,11 +75,30 @@ void FrameClock::Tick() {
     auto registered = [this](const Entry& copy) {
         return std::find_if(steps.begin(), steps.end(), [&](const Entry& e) { return e.key == copy.key && e.serial == copy.serial; });
     };
+    ticking = true;
     for (auto& entry : current) {
         if (registered(entry) == steps.end() || entry.step(seconds)) continue;
         auto done = registered(entry);
         if (done != steps.end()) steps.erase(done);
     }
+    ticking = false;
+    // the drawing asked for during the frame, once per window.
+    std::vector<Deferred> due;
+    due.swap(later);
+    for (auto& job : due) job.work();
+}
+
+void FrameClock::Later(const void* key, std::function<void()> work) {
+    if (!ticking) {
+        work();
+        return;
+    }
+    for (auto& job : later)
+        if (job.key == key) {
+            job.work = std::move(work);
+            return;
+        }
+    later.push_back(Deferred{key, std::move(work)});
 }
 
 namespace {

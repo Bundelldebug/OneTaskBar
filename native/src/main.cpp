@@ -1441,7 +1441,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
                     } else if (key == "ShowNowBar" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" ||
-                               key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" ||
+                               key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" ||
                                key.rfind("Live", 0) == 0) {
                         media->Reload();
                     } else {
