@@ -418,6 +418,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--work-area-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        const bool passed = DockDisplays::CheckWorkArea();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--display-parts-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();

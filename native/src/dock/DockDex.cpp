@@ -34,7 +34,10 @@ void Dock::LayoutDex(const MONITORINFO& info) {
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
     if (replace) {
         int band = behindDock || autoHide ? 0 : height;
-        if (band != reservedBand) Reserve(band);
+        if (appbar && (reservedSide != ABE_BOTTOM || reservedMonitor != Monitor())) Reserve(0);
+        reservedSide = ABE_BOTTOM;
+        reservedMonitor = Monitor();
+        if (NeedsReservation(band, info.rcMonitor)) Reserve(band);
     }
     if (edge) {
         int strip = std::max(2, int(2 * scale / style::DockZoom() + .5f));

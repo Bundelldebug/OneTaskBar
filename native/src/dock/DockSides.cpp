@@ -73,7 +73,7 @@ void Dock::LayoutSide(const MONITORINFO& info) {
         reservedSide = side;
         reservedMonitor = Monitor();
         int band = behindDock || autoHide ? 0 : int(68 * s + .5f);
-        if (band != reservedBand)
+        if (NeedsReservation(band, info.rcMonitor))
             Reserve(band);
     }
     if (edge) {

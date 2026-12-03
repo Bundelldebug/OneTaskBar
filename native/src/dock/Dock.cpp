@@ -80,7 +80,6 @@ void SendWinKey(WORD key) {
     SendInput(4, keys, sizeof(INPUT));
 }
 constexpr UINT kRefreshMessage = WM_APP + 41;
-constexpr UINT kAppbarMessage = WM_APP + 42;
 
 // The ink of the piece being drawn: white, or the C# Paint.OnLight rgb(25,34,30) over a light backdrop (DockAdaptiveInk).
 bool inkDark = false;
@@ -172,11 +171,7 @@ Dock::~Dock() {
     FrameClock::Instance().Stop(&slideAway);
     if (edge) DestroyWindow(edge);
     DeregisterShellHookWindow(apps.Handle());
-    if (appbar) {
-        APPBARDATA data{sizeof(data)};
-        data.hWnd = apps.Handle();
-        SHAppBarMessage(ABM_REMOVE, &data);
-    }
+    Reserve(0);
 }
 
 void Dock::ReloadPins() {
@@ -338,7 +333,7 @@ void Dock::Layout() {
         if (appbar && (side != reservedSide || monitor != reservedMonitor)) Reserve(0);
         reservedSide = side;
         reservedMonitor = monitor;
-        if (band != reservedBand) Reserve(band);
+        if (NeedsReservation(band, info.rcMonitor)) Reserve(band);
     }
     int startSize = int(kStartSize * scale + .5f);
     pillTop = top;
@@ -360,37 +355,6 @@ void Dock::Layout() {
     DrawStart();
     DrawStatus();
     if (presence < 1) ApplyPresence();
-}
-
-void Dock::Reserve(int heightPixels) {
-    if (!displayApps) heightPixels = 0;
-    // The dock's band of its display, kept clear of maximised windows like the Windows taskbar's.
-    APPBARDATA data{sizeof(data)};
-    data.hWnd = apps.Handle();
-    data.uCallbackMessage = kAppbarMessage;
-    if (heightPixels <= 0) {
-        if (appbar) SHAppBarMessage(ABM_REMOVE, &data);
-        appbar = false;
-        reservedBand = 0;
-        return;
-    }
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(reservedMonitor ? reservedMonitor : Monitor(), &info);
-    if (!appbar && !SHAppBarMessage(ABM_NEW, &data)) return;
-    appbar = true;
-    data.uEdge = reservedSide;
-    data.rc = info.rcMonitor;
-    auto hold = [&] {
-        if (reservedSide == ABE_TOP) data.rc.bottom = data.rc.top + heightPixels;
-        else if (reservedSide == ABE_LEFT) data.rc.right = data.rc.left + heightPixels;
-        else if (reservedSide == ABE_RIGHT) data.rc.left = data.rc.right - heightPixels;
-        else data.rc.top = data.rc.bottom - heightPixels;
-    };
-    hold();
-    SHAppBarMessage(ABM_QUERYPOS, &data);
-    hold();
-    SHAppBarMessage(ABM_SETPOS, &data);
-    reservedBand = heightPixels;
 }
 
 bool Dock::SearchContains(POINT screen) const {
@@ -1326,7 +1290,8 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case kAppbarMessage:
-        if (w == ABN_POSCHANGED) {
+        if (w == ABN_POSCHANGED && !reservingBand) {
+            bandDirty = true;
             Layout();
             DrawApps();
         }
@@ -1336,9 +1301,16 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return true;
     case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+        QueueDisplayReflow();
+        return false;
+    case kDisplayReflowMessage:
+        displayReflowPosted = false;
+        if (replace) Reserve(0);
+        bandDirty = true;
         Layout();
         DrawApps();
-        return false;
+        return true;
     case WM_CLOSE:
         PostQuitMessage(0);
         return true;

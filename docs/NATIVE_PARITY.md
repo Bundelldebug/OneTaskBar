@@ -206,3 +206,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-03 final follow-up: left-aligned apps reserve only actual media/chip width and one12DIP gap, using spare space until another icon would collide (32-case alignment checks both channels). Settled Now Bar hosts release their expanded transparent canvas; endpoint/text resources are reused and duplicate loading timers suppressed. Expanded-hide/reopen and component-only fullscreen lifecycle are covered. Final8-mode affected regression passed per channel, in addition to the preceding21-mode matrix. Final battery-power Used samples: beta120.11 frame ticks/s,1.3261% CPU; stable119.89,1.2898%, main+guard/16 logical CPUs. Actual battery endurance, physical second-display/mixed-DPI transfer and live Samsung connect/disconnect remain unmeasured. No new release published.
+
+
+2026-12-03 next owner item1: external-display work-area re-negotiation and display/DPI lifecycle corrected.18-case injected checks per channel and real installed2560x1440 work area204px to68px verified, including six owned message repetitions. Physical future hotplug/mixed-DPI verification remains unreached.

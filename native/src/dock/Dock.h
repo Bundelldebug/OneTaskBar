@@ -16,6 +16,7 @@
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "ui/Motion.h"
+#include <shellapi.h>
 
 namespace otb {
 
@@ -136,6 +137,10 @@ private:
     std::function<void(int)> noticeMirror;
     std::function<void(bool)> trayMirror, autoHideMirror;
     void Layout();
+    static constexpr UINT kAppbarMessage = WM_APP + 42;
+    static constexpr UINT kDisplayReflowMessage = WM_APP + 195;
+    void QueueDisplayReflow();
+    bool NeedsReservation(int pixels, const RECT& bounds) const;
     void LayoutSide(const MONITORINFO& info);
     void DrawSideStatus();
     int SideStatusHit(float dip) const;
@@ -274,6 +279,9 @@ private:
     bool muted = false;
     float appsWidth = 0, startDip = 0, topDip = 0;
     bool appbar = false;
+    bool reservingBand = false, bandDirty = false, displayReflowPosted = false;
+    RECT reservedBounds{};
+    std::function<UINT_PTR(DWORD, APPBARDATA*)> appbarProbe;
     int reservedBand = 0;  // pixels the appbar holds
     UINT reservedSide = 3;  // ABE_BOTTOM or ABE_TOP
     HMONITOR reservedMonitor = nullptr;
