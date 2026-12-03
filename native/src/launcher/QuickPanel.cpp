@@ -4,7 +4,6 @@
 #include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
-#include <thread>
 
 #include "system/DeviceLevels.h"
 
@@ -47,7 +46,6 @@ using draw::TextWidth;
 
 namespace {
 
-constexpr UINT kBluetoothNames = WM_APP + 94;
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
 constexpr float kWidth = 380, kHeight = 713, kRadius = 30;
@@ -76,6 +74,7 @@ QuickPanel::QuickPanel() : LauncherPanel(L"One TaskBar · quick settings", kRadi
 }
 
 QuickPanel::~QuickPanel() {
+    linkedApps.reset();
     FrameClock::Instance().Stop(&frames);
     FrameClock::Instance().Stop(&expandFrom);
 }
@@ -187,11 +186,8 @@ void QuickPanel::Load() {
 
 void QuickPanel::ReadBluetooth() {
     bluetoothAge = 0;
-    HWND window = surface.Handle();
-    std::thread([window] {
-        auto* names = new ConnectedNames(ConnectedCaptions());
-        if (!PostMessageW(window, kBluetoothNames, 0, reinterpret_cast<LPARAM>(names))) delete names;
-    }).detach();
+    if (!linkedApps) linkedApps = std::make_unique<LinkedApps>(surface.Handle());
+    linkedApps->Refresh();
 }
 
 D2D1_SIZE_F QuickPanel::Preferred() {
@@ -210,6 +206,8 @@ D2D1_POINT_2F QuickPanel::Position(float w, float h, float sw, float sh, const D
 }
 
 bool QuickPanel::On(const std::wstring& key) const {
+    if (key == L"buds") return !budsNames.empty() || BudsOutput();
+    if (key == L"second-screen" || key == L"storage-share" || key == L"camera-share") return !linkedState.Name(key).empty();
     if (toggles::Handles(key)) return toggles::On(key);
     if (key == L"mute") return muted;
     if (key == L"efficiency") return powermode::Efficient();
@@ -408,7 +406,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
     float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
     bool on = On(slot.key);
     // A Samsung feature or devices app that is not installed.
-    bool available = !toggles::Handles(slot.key) || toggles::Available(slot.key);
+    bool available = on || !toggles::Handles(slot.key) || toggles::Available(slot.key);
     if (!available) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), .45f), nullptr);
     std::wstring title = spec->title, caption = Caption(slot.key);
     if (!solo) {
@@ -454,6 +452,10 @@ std::wstring QuickPanel::Caption(const std::wstring& key) const {
     bool wifiOn = radio.known ? radio.wifiOn : network.present;
     if (key == L"wifi") return network.connected ? network.network : wifiOn ? L"연결 안 됨" : L"꺼짐";
     if (key == L"buds") return !budsNames.empty() ? budsNames : BudsOutput() ? L"연결됨" : L"연결 안 됨";
+    if (key == L"second-screen" || key == L"storage-share" || key == L"camera-share") {
+        const auto name = linkedState.Name(key);
+        return name.empty() ? L"연결 안 됨" : name;
+    }
     if (toggles::Handles(key)) return toggles::Caption(key);
     if (key == L"dnd" || key == L"efficiency" || key == L"mute") return On(key) ? L"켜짐" : L"꺼짐";
     if (key == L"bluetooth") return !radio.known || !radio.bluetoothPresent ? L"연결 설정" : radio.bluetoothOn ? bluetoothNames.empty() ? L"연결 안 됨" : bluetoothNames : L"꺼짐";
@@ -1055,11 +1057,13 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         return false;
-    case kBluetoothNames: {
-        std::unique_ptr<ConnectedNames> names(reinterpret_cast<ConnectedNames*>(l));
-        if (names->all == bluetoothNames && names->buds == budsNames) return true;
-        bluetoothNames = names->all;
-        budsNames = names->buds;
+    case LinkedApps::kChanged: {
+        if (!linkedApps) return true;
+        auto state = linkedApps->Read();
+        if (state == linkedState) return true;
+        linkedState = std::move(state);
+        bluetoothNames = linkedState.bluetooth;
+        budsNames = linkedState.buds;
         if (surface.Visible()) Render();
         return true;
     }
@@ -1070,6 +1074,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case AudioWatcher::kDeviceMessage:
         if (audio) audio->Rebind();
+        if (surface.Visible()) Render();
         return true;
     case Brightness::kBrightnessMessage:
         if (dragging != 0) light = int(w);

@@ -191,3 +191,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 2026-12-02 A1A6 item8: common Fluid loading indicator is tucked into the top edge instead of crossing row text; completion/refresh/hide verified in isolated loading fixtures. Stable95 preserves its feature gate. See VALIDATION.md for exact executable hashes and scope.
+
+
+2026-12-03 A1A6 item9: Second Screen, Storage Share, Camera Share and Galaxy Buds Quick tiles reflect detected connection and device caption. Demand-only cached reads; no permanent background polling. Synthetic connect/disconnect and read-only source scan checked; physical Samsung connections remain unverified.

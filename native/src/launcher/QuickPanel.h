@@ -11,6 +11,7 @@
 #include "system/MediaSession.h"
 #include "system/Radios.h"
 #include "system/WifiWatcher.h"
+#include "system/LinkedApps.h"
 #include "ui/MediaCard.h"
 #include "ui/TextField.h"
 #include "ui/ScrollView.h"
@@ -33,6 +34,7 @@ public:
     // --panel-probe: shows the C# media9 check's sample track (a pink cover, 1:43 of 3:34, playing) instead of the
     // system's session until the app ends.
     void ProbeMedia();
+    static bool CheckConnections();
     // ShowDetail: the owner swaps quick settings for one of its pages ("wifi", ...).
     std::function<void(const std::wstring&)> showDetail;
     // The clock: the calendar beside this panel.
@@ -196,6 +198,8 @@ private:
     std::wstring samsungSettings;
     // The connected Bluetooth devices for the tile captions, read on a worker thread.
     std::wstring bluetoothNames, budsNames;
+    std::unique_ptr<LinkedApps> linkedApps;
+    linked::State linkedState;
     int bluetoothAge = 0;
     void ReadBluetooth();
     BudsSymbol budsSymbol;

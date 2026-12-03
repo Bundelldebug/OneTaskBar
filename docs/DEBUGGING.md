@@ -245,3 +245,6 @@ Native expanded Island overlap/thumbnail: island/IslandOrder.cpp owns visible-ca
 
 
 Native loading orb: LauncherPanel tracks orbTucked while FluidLoading is true, clips an11-DIP ring at(width/2,-4), then fades/withdraws upward. Long waiting must not enter the legacy nonloading arrival8s expiry. HideNow clears ring state; RestartOrb resumes at the top. -Mode loading covers actual renderer and controlled lifecycle without scanning radios.
+
+
+Native connected Samsung toggles: QuickPanel checks linkedState before static QuickToggles handlers. system/LinkedApps owns a demand-only joined reader; present PnP nodes plus SamsungLink.cs log events distinguish real connection from installation/pairing. Latest Camera close/toggle/shutdown and Storage tooltip must clear stale state. Buds uses connected BT names or the active Buds endpoint. -Mode linked-apps covers parser/worker/actual Quick states and captures without changing devices.
