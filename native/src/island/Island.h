@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ class Island {
 public:
     Island();
     static bool CheckOrder();
+    static bool CheckReference();
     ~Island();
 
     void ShowVolume(int volume, bool muted);
@@ -67,7 +69,19 @@ private:
     std::unique_ptr<ActivityOrigin> outputOrigin;
     enum class Kind { Idle, Compact, Volume, Charge, Card, Notice };
     // What a compact pill or card is about, in the order they take the pill.
-    enum class Source { None, Recording, Timer, Stopwatch, Media };
+    struct Source {
+        enum Value { None, Recording, Timer, Stopwatch, Media, External };
+        Value kind = None;
+        std::shared_ptr<const std::wstring> identity;
+        Source(Value kind = None, std::wstring key = {}) : kind(kind) {
+            if (!key.empty()) identity = std::make_shared<const std::wstring>(std::move(key));
+        }
+        const std::wstring& Key() const { static const std::wstring empty; return identity ? *identity : empty; }
+        bool operator==(const Source& other) const { return kind == other.kind && Key() == other.Key(); }
+        bool operator==(Value value) const { return kind == value; }
+        bool operator>(const Source& other) const { return kind == other.kind ? Key() > other.Key() : kind > other.kind; }
+        explicit operator int() const { return int(kind); }
+    };
     struct Content {
         Kind kind = Kind::Idle;
         int value = 0;
@@ -76,13 +90,15 @@ private:
         bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap, kSourcePick, kSourceList };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
+        Source source;
     };
 
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    bool GestureMessage(UINT message, WPARAM w, LPARAM l);
     void PlaceHost();
     void WatchOrder(bool watch);
     void WatchOutside(bool watch);
@@ -97,6 +113,29 @@ private:
     bool banded = false;
     // The live sources now, the pill's first.
     std::vector<Source> Sources() const;
+    void ReadDeck(Source selected);
+    std::vector<Source> deckSources;
+    size_t fromHeaders = 0;
+    struct DeckText {
+        Source source;
+        double bucket = -1;
+        float width = 0;
+        std::shared_ptr<const NotificationFeed::Item> notice;
+        std::wstring device;
+        std::wstring locale;
+        Com<IDWriteTextLayout> layout;
+        Com<ID2D1SolidColorBrush> brush;
+    };
+    std::array<DeckText, 2> deckText;
+    std::wstring deckDevice;
+    Com<IUnknown> deckBrushOwner;
+    void DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source source, const activity::Item* item,
+                         const D2D1_RECT_F& box, float width, float alpha);
+    static Source ItemSource(const activity::Item& item);
+    void SelectSource(Source source, bool expanded);
+    void SourceList();
+    void StepDeck(int side);
+    void OpenSource(Source source);
     bool Present(Source source) const;
     const activity::Item* Activity(Source source) const;
     // What the island shows when nothing temporary is on it.
@@ -115,6 +154,9 @@ private:
     void CancelHold();
     POINT heldAt{};
     bool holdArmed = false, longPressed = false;
+    bool gestureDown = false;
+    Source heldSource;
+    std::function<void(const activity::Item&, activity::Control)> probeClock;
     ID2D1Bitmap* Cover(ID2D1DeviceContext* context);
     bool SkipsTrack() const;  // music apps change tracks; browsers and video apps jump ten seconds
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
@@ -137,6 +179,11 @@ private:
     void Step_(int side);  // the activity before or after takes the pill
     void ReadTone();
     void RenderSquircle(ID2D1DeviceContext* context);
+    void RenderDeck(ID2D1DeviceContext* context);
+    D2D1_RECT_F MainCardBox(const D2D1_RECT_F& shape) const;
+    float CardHeight(Source source) const;
+    size_t DeckHeaders() const;
+    bool DeckMotion() const;
     void SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     void SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     bool squircled = false;
@@ -162,6 +209,7 @@ private:
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
     bool fixedProbe = false;
+    bool probeActivities = false;
     std::vector<activity::Item> activities;
     Source preferred = Source::None;  // brought into the pill by a press
     std::vector<Source> neighbours;

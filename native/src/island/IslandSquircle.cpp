@@ -3,6 +3,7 @@
 // into two blobs when it changes, and a card that drops below, turns to the cover's dark glass and fills in.
 #include "island/Island.h"
 #include "ui/MediaCard.h"
+#include "ui/LiveActivityView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -112,7 +113,8 @@ D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
     case Kind::Idle:
         break;
     case Kind::Compact:
-        width = kCompactWidth;
+        width = kSquirclePillWidth;
+        height = kSquirclePillHeight;
         break;
     case Kind::Volume:
     case Kind::Charge:
@@ -121,7 +123,7 @@ D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
         break;
     case Kind::Card:
         width = of.source == Source::Media ? kSquircleCardWidth : kSquircleActivityWidth;
-        height = of.source == Source::Media ? kSquircleCardHeight : kSquircleActivityHeight;
+        height = CardHeight(of.source) + float(DeckHeaders()) * 30;
         top = kSquircleCardTop;
         break;
     case Kind::Notice:
@@ -131,13 +133,6 @@ D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
     }
     float left = (kHostWidth - width) / 2;
     return D2D1::RectF(left, top, left + width, top + height);
-}
-
-std::vector<Island::Source> Island::Ordered() const {
-    std::vector<Source> list;
-    for (Source source : {Source::Recording, Source::Timer, Source::Stopwatch, Source::Media})
-        if (Present(source)) list.push_back(source);
-    return list;
 }
 
 bool Island::Sliver(int side, D2D1_RECT_F& box) const {
@@ -171,6 +166,10 @@ void Island::ReadTone() {
 
 void Island::RenderSquircle(ID2D1DeviceContext* context) {
     ReadTone();
+    if (DeckMotion()) {
+        RenderDeck(context);
+        return;
+    }
     const Content now = content;
     float words = Smooth((contentAge - (now.kind == Kind::Card ? .24 : before.kind == Kind::Card ? .1 : .14)) / .16);
     float leaving = 1 - Smooth(contentAge / .1);
@@ -281,7 +280,7 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
 void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     float middle = (box.top + box.bottom) / 2, high = box.bottom - box.top;
     if (content.source == Source::Media) {
-        Art(context, Cover(context), D2D1::RectF(box.left + 2, box.top + 2, box.left + 40, box.bottom - 2), (high - 4) / 2);
+        Art(context, Cover(context), D2D1::RectF(box.left + 2, box.top + 2, box.left + 42, box.bottom - 2), (high - 4) / 2);
         // The title at the right, fading where it runs out.
         float left = box.left + 52, right = box.right - 8;
         float wide = draw::TextWidth(media.title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -305,9 +304,9 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
     const activity::Item* item = Activity(content.source);
     if (!item) return;
     D2D1_RECT_F tile = D2D1::RectF(box.left + 2, middle - (high - 4) / 2, box.left + high - 2, middle + (high - 4) / 2);
-    Tile(context, tile, (high - 4) / 2, Rgb(TileColour(item->kind)));
-    glyphs::Draw(context, activity::Glyph(item->kind), White(), D2D1::Point2F((tile.left + tile.right) / 2, middle), 12);
-    draw::Label(context, activity::Text(*item), 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(tile.right + 2, box.top, box.right - 9, box.bottom),
+    if (!item->notice) Tile(context, tile, 9, Rgb(item->kind == activity::Kind::Timer ? 0x625DE0 : TileColour(item->kind)));
+    live_view::Icon(context, *item, tile);
+    draw::Label(context, activity::Text(*item), 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(tile.right + 2, box.top, box.right - 9, box.bottom),
                 item->running ? White() : White(.6f), false);
 }
 

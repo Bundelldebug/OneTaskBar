@@ -7,8 +7,9 @@ Bud Island::OutputOrigin() {
     RECT window{};
     GetWindowRect(surface.Handle(), &window);
     const float scale = surface.Scale();
-    const RECT source{window.left + LONG(current.left * scale), window.top + LONG(current.top * scale),
-                      window.left + LONG(current.right * scale), window.top + LONG(current.bottom * scale)};
+    const auto card = squircled && Expanded() ? MainCardBox(current) : current;
+    const RECT source{window.left + LONG(card.left * scale), window.top + LONG(card.top * scale),
+                      window.left + LONG(card.right * scale), window.top + LONG(card.bottom * scale)};
     if (!outputOrigin) outputOrigin = std::make_unique<ActivityOrigin>([this](float progress) {
         surface.SetPresentation(progress < 0 ? 1.f : 1.f - progress, progress < 0);
         if (progress >= 0) {

@@ -19,8 +19,9 @@ constexpr float kLevelWidth = 236, kLevelHeight = 42, kLevelInset = 4;
 constexpr float kCardWidth = 360, kMediaCardHeight = 192, kActivityCardHeight = 124, kCardRadius = 38;
 constexpr float kNoticeWidth = 360, kNoticeHeight = 156;
 // The squircle island's cards, from the phone videos.
-constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 46, kSquircleCardTop = 12;
-constexpr float kSquircleActivityWidth = 330, kSquircleActivityHeight = 124;
+constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 24, kSquircleCardTop = 12;
+constexpr float kSquircleActivityWidth = 357, kSquircleActivityHeight = 108;
+constexpr float kSquirclePillWidth = 124, kSquirclePillHeight = 30;
 // The safe area above maximized windows (the top bar's height).
 constexpr float kBandHeight = 26;
 

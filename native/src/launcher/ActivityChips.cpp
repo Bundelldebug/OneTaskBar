@@ -197,14 +197,16 @@ ActivityChips::Box ActivityChips::CardBox() const {
     GetMonitorInfoW(monitor ? monitor() : style::DockMonitor(), &info);
     float s = surface->Scale();
     float width = (info.rcMonitor.right - info.rcMonitor.left) / s;
+    const bool clock = items[open].kind == activity::Kind::Timer || items[open].kind == activity::Kind::Stopwatch;
+    const float wide = clock ? 357.f : kCardWidth;
+    const float height = clock ? 108.f : items[open].kind == activity::Kind::Recording ? kCardHeight : 124.f;
     if (style::DockVertical()) {
-        float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - kCardWidth;
-        return Box{x, chip.y, kCardWidth, items[open].kind == activity::Kind::Recording ? kCardHeight : 124.f};
+        float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - wide;
+        return Box{x, chip.y, wide, height};
     }
-    float x = std::clamp(chip.x, kMargin, std::max(kMargin, width - kMargin - kCardWidth));
-    const float height = items[open].kind == activity::Kind::Recording ? kCardHeight : 124.f;
+    float x = std::clamp(chip.x, kMargin, std::max(kMargin, width - kMargin - wide));
     float y = style::DockAtTop() ? chip.y + chip.h + kSpace : chip.y - kSpace - height;
-    return Box{x, y, kCardWidth, height};
+    return Box{x, y, wide, height};
 }
 
 void ActivityChips::PlaceWindow() {
@@ -258,7 +260,7 @@ void ActivityChips::Paint() {
                 if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(edge, 21, 21), rim.Get(), 1.5f);
             }
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
-            if (!item.notice) Fill(context, disc, 14, Rgb(activity::Colour(item.kind)));
+            if (!item.notice) Fill(context, disc, item.kind == activity::Kind::Recording ? 14.f : 9.f, Rgb(activity::Colour(item.kind)));
             live_view::Icon(context, item, disc);
             if (!round)
                 draw::Label(context, activity::Text(item), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,

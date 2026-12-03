@@ -88,7 +88,9 @@ bool Island::CheckOrder() {
         PumpOrder(900);
         RECT expanded{};
         GetWindowRect(island.Handle(), &expanded);
-        check(L"Same-size expanded host rises above the cover", EqualRect(&compact, &expanded) && Above(island.Handle(), cover));
+        const bool expectedHost = square ? expanded.left == compact.left && expanded.top == compact.top &&
+            expanded.right == compact.right && expanded.bottom > compact.bottom : EqualRect(&compact, &expanded);
+        check(L"Expanded host rises above cover with retained or resized bounds", expectedHost && Above(island.Handle(), cover));
         check(L"Expanded island has one order and outside subscription", island.orderHook && island.outside);
         check(L"Expanded island never activates an owned window during animation", !activatedOwnWindow);
         SetWindowPos(island.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

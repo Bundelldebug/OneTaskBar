@@ -94,6 +94,12 @@ void Island::DrawCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     }
     const activity::Item* item = Activity(content.source);
     if (!item) return;
+    if (item->notice) {
+        live_view::Icon(context, *item, D2D1::RectF(box.left + 7, box.top + 4, box.left + 23, box.bottom - 4));
+        draw::Label(context, activity::Text(*item), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+                    D2D1::RectF(box.left + 30, box.top, box.right - 10, box.bottom), live_view::Ink(*item), false);
+        return;
+    }
     D2D1_COLOR_F ink = content.source == Source::Recording ? kRed : kOrange;
     glyphs::Draw(context, activity::Glyph(item->kind), ink, D2D1::Point2F(box.left + 19, middle), 13);
     if (!item->running) ink.a = .6f;
@@ -113,6 +119,10 @@ void Island::DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     }
     const activity::Item* item = Activity(source);
     if (!item) return;
+    if (item->notice) {
+        live_view::Icon(context, *item, D2D1::RectF(box.left + 4, box.top + 4, box.right - 4, box.bottom - 4));
+        return;
+    }
     D2D1_COLOR_F ink = source == Source::Recording ? kRed : kOrange;
     ink.a = alpha;
     glyphs::Draw(context, activity::Glyph(item->kind), ink, centre, half * 1.1f);
@@ -261,6 +271,11 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
 void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
     const activity::Item* item = Activity(content.source);
     if (!item) return;
+    if (item->notice) {
+        Round(context, shape, 24, live_view::Background(*item));
+        live_view::ExternalCard(context, *item, shape, 1, [&](const auto& target, bool open) { spots.push_back({target, open ? kOpen : kClose}); });
+        return;
+    }
     if (item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch) {
         live_view::ClockCard(context, *item, shape, 1, [&](const auto& target, activity::Control action) {
             spots.push_back({target, action == activity::Control::Toggle ? kClockToggle : action == activity::Control::Reset ? kClockReset : kClockLap});

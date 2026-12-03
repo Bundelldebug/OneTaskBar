@@ -54,7 +54,7 @@ bool ActivityChips::CheckClock() {
         pump(550);
         bool openButton = false;
         for (const auto& spot : view.spots) openButton = openButton || spot.id == kOpen;
-        check(L"Expanded Clock uses direct controls without app-open button", !openButton && view.card.h == 124);
+        check(L"Expanded Clock uses direct controls without app-open button", !openButton && view.card.h == 108 && view.card.w == 357);
         check(L"Pause button routes to clock command", press(kToggle) != -1 && commands == 1 && last == activity::Control::Toggle);
         check(L"Cancel routes to real reset rather than dismiss", press(kReset) != -1 && commands == 2 && last == activity::Control::Reset);
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\clock-card.png");

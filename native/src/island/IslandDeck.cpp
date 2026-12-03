@@ -1,0 +1,161 @@
+#include "island/Island.h"
+
+#include <algorithm>
+#include <cmath>
+#include "island/IslandParts.h"
+#include "system/AudioWatcher.h"
+#include "ui/Draw.h"
+#include "ui/LiveActivityView.h"
+#include "ui/Loc.h"
+#include "ui/Shapes.h"
+#include "ui/Style.h"
+#include "ui/Text.h"
+
+namespace otb {
+namespace {
+constexpr float kHeader = 30;
+float Fade(float value, float from, float to) {
+    const float k = std::clamp((value - from) / (to - from), 0.f, 1.f);
+    return k * k * (3 - 2 * k);
+}
+void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, D2D1_COLOR_F color, float corner = 24) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), brush.Get());
+}
+}  // namespace
+
+void Island::DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source source, const activity::Item* item,
+                            const D2D1_RECT_F& box, float width, float alpha) {
+    auto& cached = deckText[depth - 1];
+    const double bucket = item && !item->notice ? item->kind == activity::Kind::Timer ? std::ceil(item->seconds - .001) : std::floor(item->seconds) : 0;
+    const auto notice = item ? item->notice : nullptr;
+    const wchar_t* locale = loc::Locale();
+    if (!locale) locale = L"";  // Windows' user-default locale is represented by a null pointer.
+    if (!cached.layout || cached.source != source || cached.bucket != bucket || cached.notice != notice || cached.width != width || cached.locale != locale ||
+        (source == Source::Media && cached.device != deckDevice)) {
+        const auto label = source == Source::Media ? deckDevice : item ?
+            (item->notice ? item->notice->app : loc::T(activity::Title(item->kind))) + L"  " + activity::Text(*item) : L"";
+        cached.source = source;
+        cached.bucket = bucket;
+        cached.width = width;
+        cached.notice = notice;
+        cached.device = source == Source::Media ? deckDevice : L"";
+        cached.locale = locale;
+        auto* format = Text::Message(11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading);
+        if (format) Graphics::Instance().Write()->CreateTextLayout(label.c_str(), UINT32(label.size()), format, width, 30, cached.layout.Put());
+        if (cached.layout) {
+            cached.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            const DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            Com<IDWriteInlineObject> ellipsis;
+            Graphics::Instance().Write()->CreateEllipsisTrimmingSign(format, ellipsis.Put());
+            cached.layout->SetTrimming(&trim, ellipsis.Get());
+        }
+    }
+    Com<ID2D1Device> device;
+    context->GetDevice(device.Put());
+    const auto owner = device.As<IUnknown>();
+    if (owner.Get() != deckBrushOwner.Get()) {
+        for (auto& each : deckText) each.brush.Reset();
+        deckBrushOwner = owner;
+    }
+    const auto color = item ? live_view::Ink(*item, alpha) : D2D1::ColorF(1, 1, 1, alpha);
+    if (!cached.brush) context->CreateSolidColorBrush(color, cached.brush.Put());
+    else cached.brush->SetColor(color);
+    if (cached.layout && cached.brush) {
+        context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->DrawTextLayout(D2D1::Point2F(box.left, box.top), cached.layout.Get(), cached.brush.Get());
+        context->PopAxisAlignedClip();
+    }
+}
+
+float Island::CardHeight(Source source) const {
+    if (source == Source::Media) return island::kSquircleCardHeight;
+    return source == Source::External ? 124.f : island::kSquircleActivityHeight;
+}
+size_t Island::DeckHeaders() const {
+    return deckSources.empty() ? 0 : std::min<size_t>(2, deckSources.size() - 1);
+}
+bool Island::DeckMotion() const {
+    return content.kind == Kind::Card || (before.kind == Kind::Card && contentAge < .43 && style::Animations());
+}
+D2D1_RECT_F Island::MainCardBox(const D2D1_RECT_F& shape) const {
+    float progress = 1;
+    if (content.kind == Kind::Card && before.kind != Kind::Card) progress = float(std::clamp(spring.Value(), 0.0, 1.0));
+    else if (content.kind != Kind::Card) progress = float(1 - std::clamp(spring.Value(), 0.0, 1.0));
+    float headers = float(DeckHeaders()) * progress;
+    if (content.kind == Kind::Card && before.kind == Kind::Card)
+        headers = float(fromHeaders) + (float(DeckHeaders()) - float(fromHeaders)) * float(std::clamp(spring.Value(), 0.0, 1.0));
+    return D2D1::RectF(shape.left, shape.top + kHeader * headers, shape.right, shape.bottom);
+}
+
+void Island::RenderDeck(ID2D1DeviceContext* context) {
+    const Content kept = content;
+    const bool opening = content.kind == Kind::Card;
+    const Source selected = opening ? content.source : before.source;
+    const auto& list = deckSources;
+    float progress = 1;
+    if (opening && before.kind != Kind::Card) progress = float(std::clamp(spring.Value(), 0.0, 1.0));
+    else if (!opening) progress = float(1 - std::clamp(spring.Value(), 0.0, 1.0));
+    const size_t count = DeckHeaders();
+    const float headerAlpha = Fade(progress, .16f, .8f);
+    // Back cards show just their header, inset as in the phone's deck. The complete selected card is in front.
+    for (size_t depth = count; depth > 0; --depth) {
+        if (depth >= list.size()) continue;
+        const auto& source = list[depth];
+        const auto* item = Activity(source);
+        const float inset = 7.f * float(depth) * progress;
+        const float y = MainCardBox(current).top - kHeader * float(depth) * progress;
+        const auto head = D2D1::RectF(current.left + inset, y, current.right - inset, y + kHeader * progress + 20);
+        auto face = item ? live_view::Background(*item) : D2D1::ColorF(0x111318);
+        face.a *= headerAlpha;
+        Plate(context, head, face, 22);
+        const auto row = D2D1::RectF(head.left + 10, y + 3, head.right - 10, y + kHeader - 2);
+        if (headerAlpha > .3f) {
+            const auto icon = D2D1::RectF(row.left + 3, y + 6, row.left + 21, y + 24);
+            if (item) {
+                if (!item->notice) Plate(context, icon, D2D1::ColorF(item->kind == activity::Kind::Timer ? 0x625DE0 : activity::Colour(item->kind), headerAlpha), 5);
+                live_view::Icon(context, *item, icon);
+            }
+            else if (auto* picture = Cover(context)) draw::Cover(context, picture, icon, 5);
+            const float more = depth == count && list.size() > count + 1 ? 38.f : 0.f;
+            DrawDeckCaption(context, depth, source, item, D2D1::RectF(row.left + 30, y, row.right - more, y + kHeader),
+                            island::kSquircleCardWidth - 14.f * float(depth) - 50 - more, headerAlpha);
+        }
+        if (opening && progress > .96f) {
+            spots.push_back({D2D1::RectF(head.left, y, head.right, y + kHeader), kSourcePick, source});
+            if (depth == count && list.size() > count + 1) {
+                const auto more = D2D1::RectF(head.right - 42, y, head.right - 5, y + kHeader);
+                draw::Label(context, L"+" + std::to_wstring(list.size() - count - 1), 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, more,
+                            D2D1::ColorF(1, 1, 1, headerAlpha), false);
+                spots.push_back({more, kSourceList});
+            }
+        }
+    }
+    const auto front = MainCardBox(current);
+    auto shape = Squircle(front, std::min(24.f, (front.bottom - front.top) / 2), 2.6);
+    const auto* item = Activity(selected);
+    Plate(context, front, item && item->notice ? live_view::Background(*item) : D2D1::ColorF(0x000000), std::min(24.f, (front.bottom - front.top) / 2));
+    if (!shape) return;
+    const float alpha = Fade(progress, .48f, .94f) * (opening ? Fade(float(contentAge), .1f, .28f) : 1);
+    content.source = selected;
+    content.kind = Kind::Card;
+    const auto design = D2D1::RectF(front.left, front.top, front.right, front.top + CardHeight(selected));
+    const size_t first = spots.size();
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                           D2D1::IdentityMatrix(), alpha), nullptr);
+    if (selected == Source::Media) SquircleCard(context, design);
+    else DrawActivityCard(context, design);
+    context->PopLayer();
+    if (!opening || progress < .96f) spots.resize(first);
+    content = kept;
+    if (!opening) {
+        // The compact title/icon return as the deck gathers back into its pill.
+        const float words = 1 - Fade(progress, .08f, .4f);
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                               D2D1::IdentityMatrix(), words), nullptr);
+        SquircleCompact(context, front);
+        context->PopLayer();
+    }
+}
+}  // namespace otb

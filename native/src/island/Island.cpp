@@ -85,7 +85,7 @@ void Island::Band(bool on) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     data.uEdge = ABE_TOP;
-    const int band = int(kBandHeight * surface.Scale() + .5f);
+    const int band = int((squircled ? kSquirclePillHeight + 2 : kBandHeight) * surface.Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
@@ -108,31 +108,15 @@ void Island::PlaceHost() {
     HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
-    int width = int(kHostWidth * scale + .5f), height = int(kHostHeight * scale + .5f);
+    const float wanted = squircled ? std::max({36.f, current.bottom + 2, to.bottom + 2}) : kHostHeight;
+    int width = int(kHostWidth * scale + .5f), height = int(std::ceil(wanted * scale));
     int x = info.rcMonitor.left + (info.rcMonitor.right - info.rcMonitor.left - width) / 2;
-    surface.Place(x, info.rcMonitor.top, width, height);
-}
-
-const activity::Item* Island::Activity(Source source) const {
-    for (const auto& item : activities) {
-        Source of = item.kind == activity::Kind::Recording ? Source::Recording : item.kind == activity::Kind::Timer ? Source::Timer : Source::Stopwatch;
-        if (of == source) return &item;
-    }
-    return nullptr;
-}
-
-bool Island::Present(Source source) const {
-    if (source == Source::Media) return media.active && !media.title.empty();
-    return Activity(source) != nullptr;
-}
-
-std::vector<Island::Source> Island::Sources() const {
-    std::vector<Source> list;
-    if (Present(preferred)) list.push_back(preferred);
-    for (Source source : {Source::Recording, Source::Timer, Source::Stopwatch, Source::Media})
-        if (source != preferred && Present(source)) list.push_back(source);
-    return list;
+    RECT old{};
+    GetWindowRect(surface.Handle(), &old);
+    if (old.left != x || old.top != info.rcMonitor.top || old.right - old.left != width || old.bottom - old.top != height)
+        surface.Place(x, info.rcMonitor.top, width, height);
 }
 
 Island::Content Island::Resting() const {
@@ -219,7 +203,8 @@ bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
     RECT window{};
     GetWindowRect(surface.Handle(), &window);
     const float scale = surface.Scale();
-    const auto box = TargetShape(content);
+    const auto outline = TargetShape(content);
+    const auto box = squircled && content.kind == Kind::Card ? MainCardBox(outline) : outline;
     rect = RECT{window.left + LONG(box.left * scale), window.top + LONG(box.top * scale),
                 window.left + LONG(box.right * scale), window.top + LONG(box.bottom * scale)};
     return true;
@@ -263,10 +248,16 @@ void Island::UpdateClocks() {
     // The running times.
     UINT clock = 0;
     const activity::Item* item = Activity(content.source);
-    if (item && item->running && (content.kind == Kind::Compact || content.kind == Kind::Card))
+    if (item && item->kind != activity::Kind::External && item->running && (content.kind == Kind::Compact || content.kind == Kind::Card))
         clock = content.kind == Kind::Card && content.source == Source::Stopwatch ? 100 : 500;
     else if (content.kind == Kind::Card && content.source == Source::Media && media.playing)
         clock = 500;
+    if (squircled && content.kind == Kind::Card) {
+        for (size_t i = 1; i < std::min(deckSources.size(), size_t(3)); ++i) {
+            const auto* header = Activity(deckSources[i]);
+            if (header && header->kind != activity::Kind::External && header->running) clock = clock ? std::min(clock, 500u) : 500;
+        }
+    }
     if (clock != clockPeriod) {
         clockPeriod = clock;
         if (clock) SetTimer(surface.Handle(), kClock, clock, nullptr);
@@ -276,6 +267,8 @@ void Island::UpdateClocks() {
 
 void Island::Rearrange() {
     if (outputOrigin && outputOrigin->Active()) return;
+    const size_t previousHeaders = DeckHeaders();
+    ReadDeck(content.source);
     if (content.kind == Kind::Card) {
         if (!Present(content.source)) {
             SetExpanded(false);
@@ -288,6 +281,19 @@ void Island::Rearrange() {
     if (beside != neighbours) {
         neighbourAge = beside.size() > neighbours.size() ? 0 : 10;
         neighbours = beside;
+    }
+    if (squircled && content.kind == Kind::Card) {
+        const auto wanted = TargetShape(content);
+        if (wanted.bottom != to.bottom || wanted.right != to.right) {
+            fromHeaders = previousHeaders;
+            before = content;
+            from = current;
+            to = wanted;
+            spring.Reset(0);
+            spring.Target(1);
+            if (style::Animations()) FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+            else current = to;
+        }
     }
     // Only a resting island changes shape; a moment of volume or charge keeps its place.
     if (content.kind == Kind::Idle || content.kind == Kind::Compact) {
@@ -302,8 +308,9 @@ void Island::Rearrange() {
 }
 
 bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (GestureMessage(message, w, l)) return true;
     if (fixedProbe && (message == AudioWatcher::kVolumeMessage || message == AudioWatcher::kDeviceMessage ||
-        message == MediaSession::kMediaMessage || message == activity::kChangedMessage || message == WM_POWERBROADCAST)) {
+        message == MediaSession::kMediaMessage || (message == activity::kChangedMessage && !probeActivities) || message == WM_POWERBROADCAST)) {
         result = message == WM_POWERBROADCAST ? TRUE : 0;
         return true;
     }
@@ -334,6 +341,8 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case AudioWatcher::kDeviceMessage:
         if (audio) audio->Rebind();
+        ReadDeck(content.source);
+        if (IsWindowVisible(Handle())) Render();
         return true;
     case MediaSession::kMediaMessage: {
         MSG pending;
@@ -363,18 +372,20 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case WM_TIMER:
         if (w == kHold && holdArmed) {
-            const auto* item = Activity(content.source);
+            const auto source = heldSource;
             CancelHold();
             longPressed = true;
-            if (!fixedProbe && item) {
-                const auto held = *item;
-                SetExpanded(false);
-                activity::OpenItem(held);
-            }
+            OpenSource(source);
             return true;
         }
         if (w == kBars || w == kClock || w == kScroll) {
-            if (w == kClock) activities = activity::List();
+            if (w == kClock) {
+                activities = activity::List();
+                if ((content.kind == Kind::Compact || content.kind == Kind::Card) && !Present(content.source)) {
+                    Rearrange();
+                    return true;
+                }
+            }
             // Nothing to draw while a fullscreen window has the island hidden.
             if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
             return true;
@@ -399,57 +410,6 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             }
         }
         return true;
-    case WM_LBUTTONDOWN: {
-        longPressed = false;
-        heldAt = POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        const float x = heldAt.x / surface.Scale(), y = heldAt.y / surface.Scale();
-        bool control = false;
-        for (const auto& spot : spots)
-            if (spot.id != kHead && island::Inside(spot.rect, x, y)) control = true;
-        if (!control && Activity(content.source) && Inside(current, x, y)) {
-            holdArmed = true;
-            SetCapture(surface.Handle());
-            SetTimer(surface.Handle(), kHold, 550, nullptr);
-        }
-        if (squircled && content.kind == Kind::Compact) {
-            pressed = true;
-            SetCapture(surface.Handle());
-            Render();
-        }
-        return true;
-    }
-    case WM_MOUSEMOVE:
-        if (holdArmed && (std::abs(GET_X_LPARAM(l) - heldAt.x) > 8 * surface.Scale() || std::abs(GET_Y_LPARAM(l) - heldAt.y) > 8 * surface.Scale())) CancelHold();
-        return false;
-    case WM_MOUSEWHEEL:
-        if (content.kind == Kind::Compact) Step_(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);
-        return true;
-    case WM_CANCELMODE:
-    case WM_CAPTURECHANGED:
-        CancelHold();
-        if (pressed) {
-            pressed = false;
-            Render();
-        }
-        return true;
-    case WM_LBUTTONUP: {
-        CancelHold();
-        if (longPressed) return true;
-        if (pressed) {
-            pressed = false;
-            ReleaseCapture();
-            Render();
-        }
-        float scale = surface.Scale();
-        Press(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale);
-        return true;
-    }
-    case WM_RBUTTONUP: {
-        // The Clock app's timer and stopwatch, from the island itself.
-        if (content.kind == Kind::Card) SetExpanded(false);
-        activity::OpenClock();
-        return true;
-    }
     case kCollapseMessage:
         SetExpanded(false);
         return true;
@@ -599,12 +559,23 @@ void Island::Press(float x, float y) {
     if (content.kind != Kind::Card) return;
     int id = 0;
     D2D1_RECT_F rect{};
+    Source picked;
     for (auto it = spots.rbegin(); it != spots.rend() && !id; ++it)
         if (Inside(it->rect, x, y)) {
             id = it->id;
             rect = it->rect;
+            picked = it->source;
         }
-    if (fixedProbe && id != kCover && !(id == kOutput && openOutput)) {
+    if (id == kSourcePick) {
+        SelectSource(picked, true);
+        return;
+    }
+    if (id == kSourceList) {
+        SourceList();
+        return;
+    }
+    if (fixedProbe && id != kCover && !(id == kOpen && probeOpenMedia) && !(id == kOutput && openOutput) &&
+        !(probeClock && (id == kClockToggle || id == kClockReset || id == kClockLap))) {
         return;
     }
     if (id == kCover && content.source == Source::Media && MediaCard::CanOpen(media)) {
@@ -618,9 +589,6 @@ void Island::Press(float x, float y) {
         return;
     }
     bool activityCard = content.source != Source::Media;
-    activity::Kind kind = content.source == Source::Recording ? activity::Kind::Recording
-                          : content.source == Source::Timer   ? activity::Kind::Timer
-                                                              : activity::Kind::Stopwatch;
     if (!activityCard && session) {
         if (id == kPlay) session->PlayPause();
         else if (id == kShuffle) session->Shuffle();
@@ -646,14 +614,18 @@ void Island::Press(float x, float y) {
         return;
     }
     if (id == kClockToggle || id == kClockReset || id == kClockLap) {
-        if (const auto* item = Activity(content.source))
-            activity::ControlItem(*item, id == kClockToggle ? activity::Control::Toggle : id == kClockReset ? activity::Control::Reset : activity::Control::Lap);
+        if (const auto* item = Activity(content.source)) {
+            const auto action = id == kClockToggle ? activity::Control::Toggle : id == kClockReset ? activity::Control::Reset : activity::Control::Lap;
+            if (probeClock) probeClock(*item, action);
+            else activity::ControlItem(*item, action);
+        }
         return;
     }
     if (id == kOpen) {
-        SetExpanded(false);
-        activity::OpenClock();
-    } else if (id == kClose) activity::Dismiss(kind);
+        OpenSource(content.source);
+    } else if (id == kClose) {
+        if (const auto* item = Activity(content.source)) activity::DismissItem(*item);
+    }
     else if (id == kStop) {
         SetExpanded(false);
         activity::StopRecording();
@@ -670,9 +642,15 @@ void Island::Present(const Content& next, UINT holdMilliseconds) {
         for (Marquee* marquee : {&pillTitle, &lineTitle, &cardTitle, &cardArtist}) marquee->Rest();
         // Charging fills from empty; a level that comes up shows where it already is.
         levelShown = next.kind == Kind::Charge ? 0.f : float(next.muted ? 0 : next.value);
-        if (squircled && before.kind == Kind::Compact && next.kind == Kind::Compact) swapDirection = next.source > before.source ? 1 : -1;
+        if (squircled && before.kind == Kind::Compact && next.kind == Kind::Compact) {
+            const auto order = Ordered();
+            const auto old = std::find(order.begin(), order.end(), before.source), fresh = std::find(order.begin(), order.end(), next.source);
+            if (old != order.end() && fresh != order.end()) swapDirection = fresh > old ? 1 : -1;
+        }
     }
+    fromHeaders = DeckHeaders();
     content = next;
+    if (next.kind == Kind::Card) ReadDeck(next.source);
     WatchOrder(Expanded() && IsWindowVisible(Handle()));
     if (Expanded()) {
         KeepAbove();
@@ -761,6 +739,7 @@ void Island::Enlarge(size_t first, D2D1_POINT_2F from, float scale) {
 
 void Island::Render() {
     if (outputOrigin && outputOrigin->Active()) return;
+    PlaceHost();
     surface.SetBackdropHidden(true);
     spots.clear();
     scrolls = false;

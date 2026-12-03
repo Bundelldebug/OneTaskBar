@@ -1,6 +1,7 @@
 #include "ui/LiveActivityView.h"
 
 #include <algorithm>
+#include <cmath>
 #include "shell/Icons.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -82,31 +83,59 @@ void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2
     const auto white = Ink(item, alpha);
     const bool watch = item.kind == activity::Kind::Stopwatch;
     const bool busy = activity::Busy(item);
-    const auto icon = D2D1::RectF(box.left + 16, box.top + 15, box.left + 44, box.top + 43);
+    const D2D1_GRADIENT_STOP colors[] = {{0.f, D2D1::ColorF(0x4A365F, alpha * .93f)},
+                                        {.52f, D2D1::ColorF(0x1D2939, alpha * .96f)}, {1.f, D2D1::ColorF(0x210708, alpha * .96f)}};
+    Com<ID2D1GradientStopCollection> stops;
+    Com<ID2D1LinearGradientBrush> film;
+    context->CreateGradientStopCollection(colors, 3, stops.Put());
+    if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), film.Put());
+    if (film) context->FillRoundedRectangle(D2D1::RoundedRect(box, 24, 24), film.Get());
+    const auto icon = D2D1::RectF(box.left + 14, box.top + 14, box.left + 56, box.top + 56);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x6862E7, alpha), brush.Put());
-    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(icon, 9, 9), brush.Get());
+    context->CreateSolidColorBrush(D2D1::ColorF(0x625DE0, alpha), brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(icon, 13, 13), brush.Get());
     Icon(context, item, icon);
-    draw::Label(context, activity::Text(item, watch), 31, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                D2D1::RectF(box.left + 48, box.top + 8, box.right - 20, box.top + 56), white, false);
-    std::wstring label = activity::Failed(item) ? loc::T(L"길게 눌러 시계 열기") : busy ? loc::T(L"처리 중") :
-                         item.label.empty() ? loc::T(activity::Title(item.kind)) : item.label;
-    draw::Label(context, label, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-                D2D1::RectF(box.left + 16, box.top + 53, box.right - 16, box.bottom - 43), white, false);
+    draw::Label(context, activity::Text(item, watch), 27, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                D2D1::RectF(icon.right + 14, box.top + 8, box.right - 18, box.top + 43), white, false);
+    std::wstring label = item.label.empty() ? loc::T(activity::Title(item.kind)) : item.label;
+    if (!watch && item.total > 0) {
+        activity::Item duration = item;
+        duration.seconds = item.total;
+        label = item.total < 3600 && std::fmod(item.total, 60.0) < .01 ? std::to_wstring(int(item.total / 60)) + loc::T(L"분") : activity::Text(duration);
+        if (item.running) {
+            FILETIME now{}, local{};
+            GetSystemTimeAsFileTime(&now);
+            ULARGE_INTEGER value{};
+            value.LowPart = now.dwLowDateTime;
+            value.HighPart = now.dwHighDateTime;
+            value.QuadPart += ULONGLONG(std::max(0.0, item.seconds) * 1e7);
+            const FILETIME end{value.LowPart, value.HighPart};
+            SYSTEMTIME time{};
+            wchar_t text[64]{};
+            if (FileTimeToLocalFileTime(&end, &local) && FileTimeToSystemTime(&local, &time) &&
+                GetTimeFormatEx(loc::Locale(), TIME_NOSECONDS, &time, nullptr, text, ARRAYSIZE(text))) label += L" / " + std::wstring(text);
+        } else label += L" · " + loc::T(L"일시정지");
+    }
+    if (activity::Failed(item)) label = loc::T(L"길게 눌러 시계 열기");
+    else if (busy) label = loc::T(L"처리 중");
+    draw::Label(context, label, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                D2D1::RectF(icon.right + 14, box.top + 43, box.right - 16, box.top + 64), white, false);
     const float center = (box.left + box.right) / 2;
-    const auto left = D2D1::RectF(box.left + 14, box.bottom - 39, center - 5, box.bottom - 9);
-    const auto right = D2D1::RectF(center + 5, box.bottom - 39, box.right - 14, box.bottom - 9);
-    for (const auto& target : {left, right}) {
-        if (!brush) break;
-        brush->SetColor(D2D1::ColorF(target.left == left.left ? 0x333338 : 0xE5E5EA, alpha * (busy ? .5f : 1.f)));
-        context->FillRoundedRectangle(D2D1::RoundedRect(target, 15, 15), brush.Get());
+    const auto left = D2D1::RectF(box.left + 12, box.bottom - 37, center - 7, box.bottom - 7);
+    const auto right = D2D1::RectF(center + 7, box.bottom - 37, box.right - 12, box.bottom - 7);
+    if (brush) {
+        brush->SetColor(D2D1::ColorF(1, 1, 1, alpha * .24f));
+        context->DrawLine(D2D1::Point2F(center, box.bottom - 30), D2D1::Point2F(center, box.bottom - 14), brush.Get(), 1);
     }
     const auto leftAction = watch && item.running ? activity::Control::Lap : activity::Control::Reset;
-    draw::Label(context, loc::T(watch ? item.running ? L"랩" : L"초기화" : L"취소"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, left, white, false);
-    draw::Label(context, loc::T(item.running ? L"일시정지" : L"계속"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, right, D2D1::ColorF(0x17171B, alpha), false);
+    auto ink = white;
+    if (busy) ink.a *= .5f;
+    draw::Label(context, loc::T(watch ? item.running ? L"랩" : L"초기화" : L"취소"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, left, ink, false);
+    draw::Label(context, loc::T(item.running ? L"일시정지" : L"계속"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, right, ink, false);
     if (!busy) {
         key(left, leftAction);
         key(right, activity::Control::Toggle);
     }
 }
+
 }  // namespace otb::live_view
