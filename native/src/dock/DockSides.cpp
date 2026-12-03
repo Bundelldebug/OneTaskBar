@@ -63,8 +63,6 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     pillTop = info.rcMonitor.top + int(at * s + .5f);
     startTop = info.rcMonitor.top + int((at - 52) * s + .5f);
     sideStatusTop = info.rcMonitor.top + int(statusAt * s + .5f);
-    startDip = (at - 52) * style::DockZoom();
-    topDip = (x - info.rcMonitor.left) / (s / style::DockZoom());
     style::dockLift = 0;
     if (replace) {
         UINT side = left ? ABE_LEFT : ABE_RIGHT;
@@ -82,14 +80,13 @@ void Dock::LayoutSide(const MONITORINFO& info) {
                      strip, info.rcMonitor.bottom - info.rcMonitor.top,
                      SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
     }
-    start.Place(x + int(2 * s), startTop, int(40 * s + .5f), int(40 * s + .5f));
-    apps.Place(x, pillTop, cross, int(appsWidth * s + .5f));
+    const RECT row{x, pillTop, x + cross, pillTop + int(appsWidth * s + .5f)};
+    const RECT button{x + int(2 * s), startTop, x + int(2 * s) + int(40 * s + .5f), startTop + int(40 * s + .5f)};
+    MoveRow(row, button, true);
     status.Place(x, sideStatusTop, cross, int(statusWidth * s + .5f));
     start.SetGlassShape(D2D1::RectF(0, 0, 40, 40), 20);
-    apps.SetGlassShape(D2D1::RectF(0, 0, 44, appsWidth), 22);
     status.SetGlassShape(D2D1::RectF(0, 0, 44, statusWidth), 22);
     start.SetInputArea(D2D1::RectF(0, 0, 40, 40));
-    apps.SetInputArea(D2D1::RectF(0, 0, 44, appsWidth));
     status.SetInputArea(D2D1::RectF(0, 0, 44, statusWidth));
     DrawStart();
     DrawStatus();

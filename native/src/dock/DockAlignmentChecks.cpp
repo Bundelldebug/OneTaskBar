@@ -72,6 +72,7 @@ bool DockDisplays::CheckAlignment() {
             const auto sample = dock.all.empty() ? Dock::Item{} : dock.all.front();
             dock.all.resize(48, sample);
             dock.Layout();
+            PumpAlignment(850);
             RECT filled{};
             GetWindowRect(dock.apps.Handle(), &filled);
             const float right = (filled.right - info.rcMonitor.left) / scale;

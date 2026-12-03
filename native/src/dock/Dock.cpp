@@ -169,6 +169,7 @@ Dock::~Dock() {
                             static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
         FrameClock::Instance().Stop(key);
     FrameClock::Instance().Stop(&slideAway);
+    FrameClock::Instance().Stop(&rowKey);
     if (edge) DestroyWindow(edge);
     DeregisterShellHookWindow(apps.Handle());
     Reserve(0);
@@ -319,10 +320,6 @@ void Dock::Layout() {
     // Under the top bar or the island (their band is `dockInset` unzoomed DIPs).
     int inset = int(style::dockInset * scale / style::DockZoom() + .5f);
     if (atTop) top = (replace ? info.rcMonitor.top : info.rcWork.top) + inset + int(kBottom * scale);
-    float startBefore = startDip, topBefore = topDip;
-    startDip = (x - kStartGap - kStartSize) * style::DockZoom();
-    topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
-    if (laidOut && (startBefore != startDip || topBefore != topDip)) laidOut();
     auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace) {
         int band = behindDock || autoHide ? 0 : height + int(kBottom * 2 * scale);
@@ -343,13 +340,12 @@ void Dock::Layout() {
         SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, atTop ? info.rcMonitor.top : info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
                      SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
     }
-    start.Place(px(x - kStartGap - kStartSize), top + int(2 * scale + .5f), startSize, startSize);
-    apps.Place(px(x), top, int(appsWidth * scale + .5f), height);
+    const RECT row{px(x), top, px(x) + int(appsWidth * scale + .5f), top + height};
+    const RECT button{px(x - kStartGap - kStartSize), top + int(2 * scale + .5f), px(x - kStartGap - kStartSize) + startSize, top + int(2 * scale + .5f) + startSize};
+    MoveRow(row, button, false);
     status.Place(px(statusX), top, int(statusWidth * scale + .5f), height);
     start.SetGlassShape(D2D1::RectF(0, 0, kStartSize, kStartSize), kStartSize / 2);
-    apps.SetGlassShape(D2D1::RectF(0, 0, appsWidth, kHeight), kRadius);
     status.SetGlassShape(D2D1::RectF(0, 0, statusWidth, kHeight), kRadius);
-    apps.SetInputArea(D2D1::RectF(0, 0, appsWidth, kHeight));
     start.SetInputArea(D2D1::RectF(0, 0, kStartSize, kStartSize));
     status.SetInputArea(D2D1::RectF(0, 0, statusWidth, kHeight));
     DrawStart();
@@ -593,7 +589,7 @@ void Dock::DrawApps() {
         inkDark = darkInk[1];
         const bool dex = style::dexStyle;
         if (dex) DrawDexBar(context);
-        else Plate(context, AppRect(D2D1::RectF(0, 0, appsWidth, kHeight)));
+        else Plate(context, AppRect(D2D1::RectF(0, 0, rowExtent > 0 ? rowExtent : appsWidth, kHeight)));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
@@ -908,6 +904,7 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     bool now = concealedFull || concealedTray;
     if (was == now) return;
     if (now) {
+        SettleRow();
         previews.Close();
         if (overflow) overflow->Close();
         HideTip();

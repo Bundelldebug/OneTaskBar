@@ -217,3 +217,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 2026-12-03 next owner item3: generic progress/alarm/reminder/incoming-call notification sources, actual app icon/brand colour, data-only source updates and reachable overflow cards.31 isolated checks per channel plus five affected regressions pass; beta applied. No app whitelist.64-record bound and unknown binding/private-app state limits are recorded in VALIDATION. Island presentation is still part of item7.
 
 - 2026-12-03 Clock live controls: direct timer pause/resume/cancel and stopwatch pause/resume/lap/reset, body long press opens source, media-style window minimize/restore into visible Clock activity. Shared bottom/Island card, isolated UIA fixture verified; owner confirmed actual Clock controls normal. Reference squircle/stacked-card redesign remains item7.
+
+- 2026-12-03 dock row length: centred/left and side app rows resize through the shared frame clock; start/plate/input follow geometry, interrupted transitions remain continuous and hidden/disabled paths release motion. DeX retains its full-width reference bar. Both-channel row12/12 and geometry regression verified.

@@ -3,6 +3,7 @@
 
 #include "dock/Dock.h"
 #include "dock/DexLayout.h"
+#include "gfx/FrameClock.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Style.h"
@@ -24,6 +25,9 @@ void Dock::LayoutDex(const MONITORINFO& info) {
     bool separate = std::any_of(items.begin(), items.end(), [](const Item& item) { return item.pinned; }) &&
                     std::any_of(items.begin(), items.end(), [](const Item& item) { return !item.pinned; });
     groupGap = separate ? dex::GroupGap : 0;
+    FrameClock::Instance().Stop(&rowKey);
+    rowMotion.known = false;
+    rowExtent = 0;
     appsWidth = screenWidth;
     dexLeft = dex::GroupLeft(screenWidth, items.size(), separate);
     appFirst = dexLeft + kAppsStart;

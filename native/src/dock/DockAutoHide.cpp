@@ -109,6 +109,7 @@ void Dock::CheckAutoHide() {
 }
 
 void Dock::Present(bool show) {
+    if (!show) SettleRow();
     away = !show;
     if (show) {
         if (edge) ShowWindow(edge, SW_HIDE);

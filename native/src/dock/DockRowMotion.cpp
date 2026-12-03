@@ -1,0 +1,88 @@
+#include "dock/Dock.h"
+
+#include <algorithm>
+#include <cmath>
+#include "gfx/FrameClock.h"
+#include "ui/Style.h"
+
+namespace otb {
+void Dock::MoveRow(const RECT& row, const RECT& button, bool vertical) {
+    auto& motion = rowMotion;
+    const float scale = apps.Scale();
+    const bool samePlane = motion.known && motion.monitor == Monitor() && motion.scale == scale && motion.vertical == vertical &&
+        (vertical ? motion.apps.left == row.left && motion.apps.right == row.right : motion.apps.top == row.top && motion.apps.bottom == row.bottom);
+    const double along = vertical ? row.top : row.left;
+    const double length = vertical ? row.bottom - row.top : row.right - row.left;
+    const bool animate = samePlane && style::Animations() && displayApps && apps.Visible() && presence >= 1 &&
+                         !concealedFull && !concealedTray && taken == DockPart::None;
+    const bool unchanged = samePlane && EqualRect(&row, &motion.apps) && EqualRect(&button, &motion.start);
+    motion.apps = row;
+    motion.start = button;
+    motion.monitor = Monitor();
+    motion.scale = scale;
+    motion.vertical = vertical;
+    motion.known = true;
+    motion.along.omega = motion.length.omega = 34;
+    motion.along.damping = motion.length.damping = 1;
+    motion.along.Target(along);
+    motion.length.Target(length);
+    if (!animate) {
+        SettleRow();
+        return;
+    }
+    if (unchanged) return;
+    FrameClock::Instance().Run(&rowKey, [this](double seconds) {
+        auto& motion = rowMotion;
+        motion.along.Step(std::min(seconds, .05));
+        motion.length.Step(std::min(seconds, .05));
+        const bool done = motion.along.AtRest() && motion.length.AtRest();
+        PlaceRow();
+        DrawStart();
+        DrawApps();
+        return !done;
+    });
+}
+
+void Dock::SettleRow() {
+    FrameClock::Instance().Stop(&rowKey);
+    if (!rowMotion.known) return;
+    rowMotion.along.Reset(rowMotion.along.Goal());
+    rowMotion.length.Reset(rowMotion.length.Goal());
+    PlaceRow();
+}
+
+void Dock::PlaceRow() {
+    const auto& motion = rowMotion;
+    RECT row = motion.apps, button = motion.start;
+    const LONG along = LONG(std::lround(motion.along.Value()));
+    const LONG length = std::max<LONG>(1, LONG(std::lround(motion.length.Value())));
+    if (motion.vertical) {
+        const LONG shift = along - row.top;
+        row.top = along;
+        row.bottom = along + length;
+        OffsetRect(&button, 0, shift);
+    } else {
+        const LONG shift = along - row.left;
+        row.left = along;
+        row.right = along + length;
+        OffsetRect(&button, shift, 0);
+    }
+    apps.Place(row.left, row.top, row.right - row.left, row.bottom - row.top);
+    start.Place(button.left, button.top, button.right - button.left, button.bottom - button.top);
+    rowExtent = float(length) / motion.scale;
+    const auto shape = AppRect(D2D1::RectF(0, 0, rowExtent, 44));
+    apps.SetGlassShape(shape, 22);
+    apps.SetInputArea(shape);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(motion.monitor, &info);
+    const float baseScale = motion.scale / style::DockZoom();
+    const float nextStart = (motion.vertical ? button.top - info.rcMonitor.top : button.left - info.rcMonitor.left) / baseScale;
+    const float nextTop = (motion.vertical ? row.left - info.rcMonitor.left : row.top - info.rcMonitor.top) / baseScale;
+    const bool changed = startDip != nextStart || topDip != nextTop;
+    startDip = nextStart;
+    topDip = nextTop;
+    startTop = button.top;
+    pillTop = row.top;
+    if (changed && laidOut) laidOut();
+}
+}  // namespace otb

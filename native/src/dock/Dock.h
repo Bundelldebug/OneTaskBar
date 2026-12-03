@@ -16,6 +16,7 @@
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "ui/Motion.h"
+#include "ui/Spring.h"
 #include <shellapi.h>
 
 namespace otb {
@@ -46,6 +47,7 @@ public:
     explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true);
     void SetDisplayParts(bool showApps, bool showStatus);
     static bool CheckDex();
+    static bool CheckRowMotion();
     ~Dock();
 
     // For probes: the current items and the apps pill's window.
@@ -137,6 +139,18 @@ private:
     std::function<void(int)> noticeMirror;
     std::function<void(bool)> trayMirror, autoHideMirror;
     void Layout();
+    void MoveRow(const RECT& row, const RECT& button, bool vertical);
+    void PlaceRow();
+    void SettleRow();
+    struct RowMotion {
+        Spring along, length;
+        RECT apps{}, start{};
+        HMONITOR monitor = nullptr;
+        float scale = 0;
+        bool vertical = false, known = false;
+    } rowMotion;
+    char rowKey = 0;
+    float rowExtent = 0;
     static constexpr UINT kAppbarMessage = WM_APP + 42;
     static constexpr UINT kDisplayReflowMessage = WM_APP + 195;
     void QueueDisplayReflow();
