@@ -27,7 +27,13 @@ if ($Native) {
 using System;
 using System.Runtime.InteropServices;
 public static class NativeRuntimeReader {
+ [StructLayout(LayoutKind.Sequential)] public struct PowerStatus { public byte AcLine,BatteryFlag,BatteryPercent,Reserved; public uint BatterySeconds,FullBatterySeconds; }
+ [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out PowerStatus status);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+ [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access,bool inherit,uint id);
+ [DllImport("kernel32.dll")] public static extern int GetThreadDescription(IntPtr thread,out IntPtr text);
+ [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+ [DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr memory);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint message,IntPtr w,IntPtr l,uint flags,uint timeout,out UIntPtr result);
 }
@@ -46,6 +52,10 @@ $taskStarts=@($taskProcesses|ForEach-Object {$_.StartTime})
 $taskFilter=($taskProcesses|ForEach-Object {'IDProcess='+$_.Id}) -join ' OR '
 function Read-RuntimeState {
     if ($Native) {
+        $powerStatus = [NativeRuntimeReader+PowerStatus]::new()
+        $powerRead = [NativeRuntimeReader]::GetSystemPowerStatus([ref]$powerStatus)
+        $acLine = if ($powerRead -and $powerStatus.AcLine -le 1) { [int]$powerStatus.AcLine } else { $null }
+        $batteryPercent = if ($powerRead -and $powerStatus.BatteryPercent -le 100) { [int]$powerStatus.BatteryPercent } else { $null }
         $control = [NativeRuntimeReader]::FindWindow('OneTaskBar.Native.Control',[NullString]::Value)
         [uint32]$controlProcess = 0
         $null = [NativeRuntimeReader]::GetWindowThreadProcessId($control,[ref]$controlProcess)
@@ -54,7 +64,14 @@ function Read-RuntimeState {
         $answered = [NativeRuntimeReader]::SendMessageTimeout($control,0x805F,[IntPtr]::Zero,[IntPtr]::Zero,2,2000,[ref]$bits)
         $value = $bits.ToUInt64()
         if ($answered -eq [IntPtr]::Zero -or ($value -band 0x01000000) -eq 0) { return [pscustomobject]@{fixture='native-state-unavailable'} }
-        return [pscustomobject]@{fixture='native-shell';uiVersion=(($value -shr 8) -band 255);mediaActive=(($value -band 1) -ne 0);mediaPlaying=(($value -band 2) -ne 0);nowBarExpanded=(($value -band 4) -ne 0);islandCreated=(($value -band 8) -ne 0);panelOpen=(($value -band 16) -ne 0);replacing=(($value -band 32) -ne 0)}
+        $frameCount = $null
+        [UIntPtr]$counter = [UIntPtr]::Zero
+        $signature = [NativeRuntimeReader]::SendMessageTimeout($control,0x805F,[IntPtr]2,[IntPtr]::Zero,2,2000,[ref]$counter)
+        if ($signature -ne [IntPtr]::Zero -and $counter.ToUInt64() -eq 0x4F544246) {
+            $received = [NativeRuntimeReader]::SendMessageTimeout($control,0x805F,[IntPtr]1,[IntPtr]::Zero,2,2000,[ref]$counter)
+            if ($received -ne [IntPtr]::Zero) { $frameCount = $counter.ToUInt64() }
+        }
+        return [pscustomobject]@{acLineStatus=$acLine;batteryPercent=$batteryPercent;frameCount=$frameCount;fixture='native-shell';uiVersion=(($value -shr 8) -band 255);mediaActive=(($value -band 1) -ne 0);mediaPlaying=(($value -band 2) -ne 0);nowBarExpanded=(($value -band 4) -ne 0);islandCreated=(($value -band 8) -ne 0);panelOpen=(($value -band 16) -ne 0);replacing=(($value -band 32) -ne 0)}
     }
     $taskStateFile=Join-Path $DataDirectory 'live-state.json'
     if(-not(Test-Path -LiteralPath $taskStateFile)){return $null}
@@ -64,6 +81,8 @@ function Read-RuntimeState {
 $null=Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $taskFilter
 $taskBefore=Read-RuntimeState
 if($IsolatedFixture -and -not $Native -and $taskBefore.fixture -ne 'idle-topbar-dock'){throw 'The isolated fixture is not ready'}
+$threadBefore = @{}
+if ($Native) { foreach ($thread in $taskMain.Threads) { try { $threadBefore[$thread.Id] = $thread.TotalProcessorTime.TotalSeconds } catch {} } }
 $taskCpu=($taskProcesses|ForEach-Object {$_.TotalProcessorTime.TotalSeconds}|Measure-Object -Sum).Sum
 $taskSamples=[Collections.Generic.List[object]]::new()
 $taskTimer=[Diagnostics.Stopwatch]::StartNew()
@@ -89,10 +108,38 @@ $taskProcesses|ForEach-Object {$_.Refresh()}
 $taskCpuAfter=($taskProcesses|ForEach-Object {$_.TotalProcessorTime.TotalSeconds}|Measure-Object -Sum).Sum
 $taskResult=[ordered]@{version=$taskMain.MainModule.FileVersionInfo.ProductVersion;mode=$(if($IsolatedFixture){'isolated-topbar-dock'}else{'installed-app-and-guard'});mainSha256=(Get-FileHash -LiteralPath $Executable).Hash;seconds=[Math]::Round($taskElapsed,2);cpuPercent=[Math]::Round(($taskCpuAfter-$taskCpu)/$taskElapsed/[Environment]::ProcessorCount*100,4);before=$taskBefore;after=(Read-RuntimeState);samples=$taskSamples.ToArray();forcedGc=$false;workingSetTrim=$false}
 if ($Native) { $taskResult.mode = if ($IsolatedFixture) { 'native-copy-main-and-guard' } else { 'native-installed-main-and-guard' } }
+if ($Native -and $null -ne $taskResult.before.frameCount -and $null -ne $taskResult.after.frameCount -and $taskResult.after.frameCount -ge $taskResult.before.frameCount) {
+    $taskResult.animationFramesPerSecond = [Math]::Round(($taskResult.after.frameCount - $taskResult.before.frameCount) / $taskElapsed, 2)
+}
 $taskResult.scenario = $Scenario
 $taskResult.cpuOneCorePercent = [Math]::Round(($taskCpuAfter-$taskCpu)/$taskElapsed*100,4)
 $taskResult.logicalProcessors = [Environment]::ProcessorCount
 $taskResult.processes = @($taskProcesses | ForEach-Object { [ordered]@{id=$_.Id;path=$_.Path} })
+if ($Native) {
+    $modules = @($taskMain.Modules | ForEach-Object { [pscustomobject]@{Name=$_.ModuleName;Start=$_.BaseAddress.ToInt64();End=$_.BaseAddress.ToInt64()+$_.ModuleMemorySize} })
+    $threadRows = foreach ($thread in $taskMain.Threads) {
+        try {
+            $previous = if ($threadBefore.ContainsKey($thread.Id)) { $threadBefore[$thread.Id] } else { 0 }
+            $cpuMs = ($thread.TotalProcessorTime.TotalSeconds - $previous) * 1000
+            if ($cpuMs -le 0) { continue }
+            $address = $thread.StartAddress.ToInt64()
+            $module = $modules | Where-Object { $address -ge $_.Start -and $address -lt $_.End } | Select-Object -First 1
+            $description = ''
+            $handle = [NativeRuntimeReader]::OpenThread(0x0800,$false,$thread.Id)
+            if ($handle -ne [IntPtr]::Zero) {
+                try {
+                    $memory = [IntPtr]::Zero
+                    if ([NativeRuntimeReader]::GetThreadDescription($handle,[ref]$memory) -ge 0 -and $memory -ne [IntPtr]::Zero) {
+                        $description = [Runtime.InteropServices.Marshal]::PtrToStringUni($memory)
+                        $null = [NativeRuntimeReader]::LocalFree($memory)
+                    }
+                } finally { $null = [NativeRuntimeReader]::CloseHandle($handle) }
+            }
+            [pscustomobject]@{id=$thread.Id;cpuMs=[Math]::Round($cpuMs,2);module=$module.Name;description=$description}
+        } catch {}
+    }
+    $taskResult.threads = @($threadRows | Sort-Object cpuMs -Descending | Select-Object -First 12)
+}
 $taskResult.sourceCommit = (& git -C (Split-Path -Parent $PSScriptRoot) rev-parse HEAD)
 New-Item -ItemType Directory -Path (Split-Path -Parent ([IO.Path]::GetFullPath($Report))) -Force | Out-Null
 $taskResult|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $Report -Encoding utf8

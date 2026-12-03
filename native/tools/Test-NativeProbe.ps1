@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('rows','nowbar-reference','dock-alignment','display-parts','linked-apps','loading','island-order','topbar-output','recent-apps','widget-displays','media-art','render-quality','media-logo','reference-ui','widgets','dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('rows','power-cadence','nowbar-reference','dock-alignment','display-parts','linked-apps','loading','island-order','topbar-output','recent-apps','widget-displays','media-art','render-quality','media-logo','reference-ui','widgets','dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',

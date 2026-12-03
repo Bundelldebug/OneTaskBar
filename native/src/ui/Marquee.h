@@ -5,6 +5,7 @@
 #include <dwrite.h>
 
 #include <string>
+#include "core/Com.h"
 
 namespace otb {
 
@@ -12,14 +13,18 @@ namespace otb {
 // back. On battery it makes one pass and stays at the start. The host draws it again while Moving() (a 33 ms timer).
 class Marquee {
 public:
+    static bool CheckCache();
     // Draws `text` in `box` (centred or from its left) when it fits, else clipped to it at the scrolled place.
-    void Draw(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box, D2D1_COLOR_F color, bool centred = true);
+    void Draw(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& box, D2D1_COLOR_F color, bool centred = true, float centreAt = -1);
     // The last drawing did not fit and has not finished its pass.
     bool Moving() const { return moving; }
     // The title is no longer shown: the next drawing starts from the beginning.
     void Rest() {
         moving = false;
         shown.clear();
+        layout.Reset();
+        brush.Reset();
+        device.Reset();
     }
 
 private:
@@ -27,6 +32,15 @@ private:
     float room = 0;
     ULONGLONG start = 0;
     bool moving = false;
+    float height = 0, fontSize = 0, natural = 0;
+    DWRITE_FONT_WEIGHT fontWeight = DWRITE_FONT_WEIGHT_NORMAL;
+    bool centre = true;
+    Com<IDWriteTextLayout> layout;
+    Com<ID2D1SolidColorBrush> brush;
+    Com<IUnknown> device;
+    ULONGLONG powerChecked = 0;
+    bool battery = false;
+    unsigned layouts = 0, brushes = 0;
 };
 
 }  // namespace otb

@@ -1,4 +1,5 @@
 #include "shell/AppControl.h"
+#include "gfx/FrameClock.h"
 
 #include "shell/AdminSupport.h"
 #include "shell/Takeover.h"
@@ -104,6 +105,8 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         if (notificationsLinked) notificationsLinked(int(w));
         return 0;
     case kRuntimeStateMessage:
+        if (w == 2) return 0x4F544246;  // diagnostic counter availability
+        if (w == 1) return FrameClock::Instance().Frames();
         return runtimeState ? runtimeState() : 0;
     case kSettingsMessage:
         if (openSettings) openSettings();

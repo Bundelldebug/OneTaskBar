@@ -4,11 +4,42 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
+#include <filesystem>
+#include <fstream>
+#include "core/Json.h"
 
 #include "core/Log.h"
 #include "gfx/FramePacer.h"
 
 namespace otb {
+namespace {
+struct ProfileRow { unsigned calls = 0; double totalMs = 0, maxMs = 0; };
+std::map<std::string, ProfileRow> frameProfile;
+bool ProfileFrames() {
+    static const bool enabled = GetEnvironmentVariableW(L"ONETASKBAR_FRAME_PROFILE", nullptr, 0) != 0 && GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) != 0;
+    return enabled;
+}
+void FlushProfile() {
+    static auto last = GetTickCount64();
+    const auto now = GetTickCount64();
+    if (now - last < 5000) return;
+    Json report = Json::Object(), rows = Json::Array();
+    for (const auto& [name, values] : frameProfile) {
+        Json row = Json::Object();
+        row.Set("type", Json::Of(Widen(name)));
+        row.Set("calls", Json::Of(double(values.calls)));
+        row.Set("totalMs", Json::Of(values.totalMs));
+        row.Set("maxMs", Json::Of(values.maxMs));
+        rows.Push(std::move(row));
+    }
+    report.Set("windowMs", Json::Of(double(now - last)));
+    report.Set("rows", std::move(rows));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"frame-profile.json", std::ios::binary) << report.Serialize();
+    frameProfile.clear();
+    last = now;
+}
+}  // namespace
 
 FrameClock& FrameClock::Instance() {
     static FrameClock clock;
@@ -56,10 +87,24 @@ void FrameClock::Tick() {
         return std::find_if(steps.begin(), steps.end(), [&](const Entry& e) { return e.key == copy.key && e.serial == copy.serial; });
     };
     for (auto& entry : current) {
-        if (registered(entry) == steps.end() || entry.step(seconds)) continue;
+        if (registered(entry) == steps.end()) continue;
+        bool keep;
+        if (ProfileFrames()) {
+            LARGE_INTEGER before{}, after{};
+            QueryPerformanceCounter(&before);
+            keep = entry.step(seconds);
+            QueryPerformanceCounter(&after);
+            auto& row = frameProfile[entry.step.target_type().name()];
+            const double ms = (after.QuadPart - before.QuadPart) * 1000.0 / frequency.QuadPart;
+            ++row.calls;
+            row.totalMs += ms;
+            row.maxMs = std::max(row.maxMs, ms);
+        } else keep = entry.step(seconds);
+        if (keep) continue;
         auto done = registered(entry);
         if (done != steps.end()) steps.erase(done);
     }
+    if (ProfileFrames()) FlushProfile();
 }
 
 namespace {

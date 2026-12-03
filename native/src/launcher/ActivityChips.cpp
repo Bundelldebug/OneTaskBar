@@ -109,7 +109,8 @@ HWND ActivityChips::Handle() const { return surface->Handle(); }
 float ActivityChips::Reserved(float gap, bool media) const {
     int waiting = int(activity::List().size());
     Plan plan = Arrange(gap, media, waiting);
-    return plan.chips * ((plan.round ? kRound : kWide) + kSpace);
+    const float length = plan.chips * ((plan.round ? kRound : kWide) + kSpace);
+    return length - (!media && plan.chips ? kSpace : 0.f);
 }
 
 float ActivityChips::SideLength(bool media) const {

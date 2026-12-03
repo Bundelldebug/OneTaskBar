@@ -96,6 +96,7 @@ protected:
     virtual bool Pointer(UINT, float, float) { return false; }
 
     void Render();
+    bool HasLoadingClock() const;
     // The unfold's wavefront: the content masked behind it and the band of light over it (C# ShowContent, FluidFlare).
     // The lights of a panel that has just opened, over its glass (C# GlassLens).
     void Lights(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner);

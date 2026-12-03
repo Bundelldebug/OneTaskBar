@@ -67,16 +67,56 @@ bool DockDisplays::CheckAlignment() {
         const auto line = bar.DockLine();
         check(L"Start piece is at the far left", std::abs((start.left - info.rcMonitor.left) / scale - 12) < 1);
         check(L"Apps pill follows the far-left start piece", std::abs((app.left - info.rcMonitor.left) / scale - 64) < 1);
+        auto filledCapacity = [&](float left, bool verify) {
+            const auto originalItems = dock.all;
+            const auto sample = dock.all.empty() ? Dock::Item{} : dock.all.front();
+            dock.all.resize(48, sample);
+            dock.Layout();
+            RECT filled{};
+            GetWindowRect(dock.apps.Handle(), &filled);
+            const float right = (filled.right - info.rcMonitor.left) / scale;
+            const float boundary = std::min(left, width - dock.statusWidth - 12);
+            if (verify) {
+                check(L"Full apps row keeps the real twelve-DIP activity gap", !dock.hidden.empty() && right <= boundary - 11);
+                check(L"Another icon would cross the real activity gap", right + kAppPitch > boundary - 12);
+            }
+            const auto capacity = dock.items.size() + (dock.hidden.empty() ? 0 : 1);
+            dock.all = originalItems;
+            dock.Layout();
+            return capacity;
+        };
         const float reserved = chips.Reserved(line.gap, true);
+        check(L"Media reserves only its actual group width", std::abs(dock.mediaSpace - folded.w - reserved) < 1);
         check(L"Media and activity group remain centred", std::abs(folded.x + (folded.w + reserved) / 2 - width / 2) < 1);
         check(L"Left dock remains clear of central activity zone", (app.right - info.rcMonitor.left) / scale <= (width - dock.mediaSpace) / 2 - 11);
         check(L"Centre media scene captured", SaveProbeWindow(bar.Handle(), DataFolder() + L"\\alignment-media.png"));
         check(L"Left apps scene captured", SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\alignment-apps.png"));
+        filledCapacity(folded.x, true);
         bar.media.active = false;
         bar.Refresh();
         PumpAlignment(800);
         check(L"Activities without media retain central placement", !chips.chips.empty() && std::abs((chips.chips.front().x + chips.chips.back().x + chips.chips.back().w) / 2 - width / 2) < 1);
+        if (!chips.chips.empty()) {
+            const float chipWidth = chips.chips.back().x + chips.chips.back().w - chips.chips.front().x;
+            check(L"Activities alone reserve no extra trailing chip gap", std::abs(dock.mediaSpace - chipWidth) < 1);
+            filledCapacity(chips.chips.front().x, true);
+        }
         activity::Probe(false);
+        for (int choice : {0, 1}) {
+            data::SetPreferenceNumber("NowBarStyle", choice);
+            style::Reload();
+            bar.ProbeShow(false);
+            PumpAlignment(800);
+            const auto mediaOnly = bar.Fit(false);
+            check(L"Media alone reserves its actual compact width in both styles", std::abs(dock.mediaSpace - mediaOnly.w) < 1);
+            const auto actualCapacity = filledCapacity(mediaOnly.x, true);
+            const float actualSpace = dock.mediaSpace;
+            dock.SetMediaSpace(live_layout::CentreRoom(width));
+            const auto conservativeCapacity = filledCapacity((width - dock.mediaSpace) / 2, false);
+            dock.SetMediaSpace(actualSpace);
+            check(L"Real capsule width releases additional visible app slots", actualCapacity > conservativeCapacity);
+        }
+        bar.media.active = false;
         bar.Refresh();
         check(L"No live activity releases central reserved room", dock.mediaSpace == 0);
         for (int edge : {0, 1, 2}) {

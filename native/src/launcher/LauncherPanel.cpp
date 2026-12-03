@@ -723,6 +723,10 @@ bool LauncherPanel::StepArrival(double seconds) {
     return arriving >= 0 || ringActive || focusMove >= 0;
 }
 
+bool LauncherPanel::HasLoadingClock() const {
+    return ringActive && orbTucked && surface.Visible() && FrameClock::Instance().Running(this);
+}
+
 void LauncherPanel::RestartOrb() {
     if (!budded || closing || !surface.Visible() || ringActive) return;
     orbSpun = 0;

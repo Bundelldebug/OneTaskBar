@@ -13,6 +13,7 @@ class AudioWatcher {
 public:
     static constexpr UINT kVolumeMessage = WM_APP + 21;
     static constexpr UINT kDeviceMessage = WM_APP + 22;
+    static bool CheckCache();
 
     explicit AudioWatcher(HWND target);
     ~AudioWatcher();
@@ -22,7 +23,7 @@ public:
     // Sets the default output's level (0..100) and mute; the callback reports the change back.
     void SetVolume(int volume);
     void SetMuted(bool muted);
-    // The default output device's friendly name ("헤드폰 (Galaxy Buds4 Pro)").
+    // Friendly name cached on Rebind, on the owner's UI thread; no endpoint/property-store calls while painting.
     std::wstring DeviceName() const;
 
 private:

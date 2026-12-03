@@ -310,7 +310,7 @@ void Dock::Layout() {
     powerX = extrasX - powerWidth;
     float statusX = screenWidth - statusWidth - 12;
     float statusLimit = displayStatus ? statusX : screenWidth;
-    if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2 - 12);
+    if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2);
     SplitOverflow(statusLimit);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.

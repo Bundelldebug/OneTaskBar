@@ -117,7 +117,10 @@ private:
     D2D1_COLOR_F waveTone{};
     Com<IUnknown> referenceDevice;
     Com<ID2D1SolidColorBrush> waveBrushes[3];
+    Com<ID2D1RoundedRectangleGeometry> bodyClip;
+    D2D1_RECT_F clipBounds{};
     std::function<void(int)> probeCommand;
+    std::function<void(const std::wstring&)> probeOpenMedia;
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;

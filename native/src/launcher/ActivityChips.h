@@ -45,7 +45,7 @@ public:
     void Refresh();
     void Fold();
     bool Expanded() const { return open >= 0; }
-    // The room these need beside the media capsule, for the media capsule's own width.
+    // Actual chip width, including the leading media gap only when media is present.
     float Reserved(float gap, bool media) const;
     // The chips' length down a side dock.
     float SideLength(bool media) const;

@@ -90,6 +90,7 @@ DockDisplays::DockDisplays(Dock& main, NowBar& bar, bool replace, std::function<
     Rebuild();
 }
 DockDisplays::~DockDisplays() {
+    if (componentForeground) UnhookWinEvent(componentForeground);
     if (moved)
         UnhookWinEvent(moved);
     if (location)
@@ -145,6 +146,7 @@ void DockDisplays::Rebuild() {
     bool watch = connected.size() > 1 && (!wanted.empty() || settings["SecondaryDockOpenWindowsOnly"].Bool(false));
     if (same) {
         WatchPlacement(watch);
+        WatchComponents();
         return;
     }
     rebuilding = true;
@@ -233,6 +235,7 @@ void DockDisplays::Rebuild() {
     }
     Log("dock-displays", "secondary hosts=" + std::to_string(others.size()));
     WatchPlacement(watch);
+    WatchComponents();
 }
 void DockDisplays::WatchPlacement(bool enabled) {
     if (!enabled) {
@@ -267,8 +270,10 @@ void DockDisplays::RefreshWindows() {
         PostMessageW(entry.dock->AppsWindow(), kRefresh, 0, 0);
 }
 void CALLBACK DockDisplays::Moved(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
-    if (active && window && object == OBJID_WINDOW && child == 0 && GetAncestor(window, GA_ROOT) == window)
+    if (active && window && object == OBJID_WINDOW && child == 0 && GetAncestor(window, GA_ROOT) == window) {
         active->RefreshWindows();
+        if (active->componentForeground && window == GetForegroundWindow()) active->RefreshComponentFullscreen(window);
+    }
 }
 
 bool DockDisplays::CheckSelection() {

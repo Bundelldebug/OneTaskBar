@@ -50,7 +50,9 @@ FramePacer::FramePacer() : state(new State) {
 void FramePacer::Wait() {
     if (state->compositorClock) {
         // Returns once per compositor frame; the timeout keeps a stalled clock from hanging the loop.
-        if (state->compositorClock(0, nullptr, 100) != WAIT_FAILED) return;
+        const DWORD result = state->compositorClock(0, nullptr, 100);
+        // Occluded displays and NTSTATUS failures can return immediately; only a clock tick/timeout paces us.
+        if (result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT) return;
     }
     if (state->output && SUCCEEDED(state->output->WaitForVBlank())) return;
     Sleep(state->interval ? state->interval : 1);

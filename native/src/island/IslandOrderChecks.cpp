@@ -11,6 +11,7 @@
 
 namespace otb {
 namespace {
+bool activatedOwnWindow = false;
 void PumpOrder(DWORD duration) {
     const auto until = GetTickCount64() + duration;
     do {
@@ -21,6 +22,9 @@ void PumpOrder(DWORD duration) {
         if (FrameClock::Instance().Active() && !FrameClock::Instance().Early()) {
             FrameClock::Instance().Tick();
         }
+        DWORD foregroundProcess = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &foregroundProcess);
+        activatedOwnWindow = activatedOwnWindow || foregroundProcess == GetCurrentProcessId();
         Sleep(4);
     } while (GetTickCount64() < until);
 }
@@ -41,6 +45,7 @@ bool Island::CheckOrder() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
         return false;
     }
+    activatedOwnWindow = false;
     Json original;
     data::Load(L"settings.json", original);
     const bool reserved = holdsBand;
@@ -60,7 +65,7 @@ bool Island::CheckOrder() {
     type.lpszClassName = L"OneTaskBar.IslandOrderCover";
     type.hbrBackground = static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH));
     RegisterClassW(&type);
-    HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName, L"Owned Island cover", WS_POPUP,
+    HWND cover = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName, L"Owned Island cover", WS_POPUP,
                                   0, 0, 100, 100, nullptr, nullptr, type.hInstance, nullptr);
     for (bool square : {false, true}) {
         Json fixture = original;
@@ -72,7 +77,6 @@ bool Island::CheckOrder() {
         sample.appId = L"fixture.island.media";
         island.ProbeMedia(sample, true);
         PumpOrder(800);
-        const HWND foreground = GetForegroundWindow();
         RECT compact{};
         GetWindowRect(island.Handle(), &compact);
         SetWindowPos(cover, HWND_TOPMOST, compact.left, compact.top, compact.right - compact.left, compact.bottom - compact.top,
@@ -86,7 +90,7 @@ bool Island::CheckOrder() {
         GetWindowRect(island.Handle(), &expanded);
         check(L"Same-size expanded host rises above the cover", EqualRect(&compact, &expanded) && Above(island.Handle(), cover));
         check(L"Expanded island has one order and outside subscription", island.orderHook && island.outside);
-        check(L"Expanded island does not change foreground", GetForegroundWindow() == foreground);
+        check(L"Expanded island never activates an owned window during animation", !activatedOwnWindow);
         SetWindowPos(island.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         check(L"Expanded island rejects accidental demotion", (GetWindowLongPtrW(island.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
         SetWindowPos(cover, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -97,6 +101,7 @@ bool Island::CheckOrder() {
         bool found = PeekMessageW(&queued, island.Handle(), kOrderMessage, kOrderMessage, PM_REMOVE) != FALSE;
         MSG duplicate{};
         check(L"Repeated requests coalesce into one owned message", found && !PeekMessageW(&duplicate, island.Handle(), kOrderMessage, kOrderMessage, PM_REMOVE));
+        const HWND foreground = GetForegroundWindow();
         if (found) {
             DispatchMessageW(&queued);
         }

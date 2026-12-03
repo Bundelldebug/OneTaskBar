@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include "core/Json.h"
 
 #include "core/Com.h"
 #include "core/Log.h"
@@ -67,10 +70,16 @@ public:
         if (flow == eRender && role == eMultimedia) PostMessageW(target, AudioWatcher::kDeviceMessage, 0, 0);
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override {
+        PostMessageW(target, AudioWatcher::kDeviceMessage, 0, 0);
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY key) override {
+        if (IsEqualPropertyKey(key, PKEY_Device_FriendlyName)) PostMessageW(target, AudioWatcher::kDeviceMessage, 0, 0);
+        return S_OK;
+    }
 
 private:
     std::atomic<ULONG> references{1};
@@ -85,6 +94,8 @@ struct AudioWatcher::Impl {
     Com<IAudioEndpointVolume> endpoint;
     VolumeCallback* volume = nullptr;
     DeviceCallback* device = nullptr;
+    std::wstring name;
+    unsigned nameReads = 0;
 };
 
 AudioWatcher::AudioWatcher(HWND target) : impl(new Impl{target}) {
@@ -108,9 +119,18 @@ AudioWatcher::~AudioWatcher() {
 void AudioWatcher::Rebind() {
     if (impl->endpoint && impl->volume) impl->endpoint->UnregisterControlChangeNotify(impl->volume);
     impl->endpoint.Reset();
+    impl->name.clear();
     if (!impl->devices) return;
     Com<IMMDevice> device;
     if (FAILED(impl->devices->GetDefaultAudioEndpoint(eRender, eMultimedia, device.Put()))) return;
+    ++impl->nameReads;
+    Com<IPropertyStore> store;
+    if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, store.Put()))) {
+        PROPVARIANT value;
+        PropVariantInit(&value);
+        if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR && value.pwszVal) impl->name = value.pwszVal;
+        PropVariantClear(&value);
+    }
     if (FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr, impl->endpoint.PutVoid()))) return;
     if (!impl->volume) impl->volume = new VolumeCallback(impl->target);
     impl->endpoint->RegisterControlChangeNotify(impl->volume);
@@ -135,18 +155,54 @@ void AudioWatcher::SetMuted(bool muted) {
     if (impl->endpoint) impl->endpoint->SetMute(muted, nullptr);
 }
 
-std::wstring AudioWatcher::DeviceName() const {
-    if (!impl->devices) return {};
-    Com<IMMDevice> device;
-    if (FAILED(impl->devices->GetDefaultAudioEndpoint(eRender, eMultimedia, device.Put()))) return {};
-    Com<IPropertyStore> store;
-    if (FAILED(device->OpenPropertyStore(STGM_READ, store.Put()))) return {};
-    PROPVARIANT value;
-    PropVariantInit(&value);
-    std::wstring name;
-    if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR && value.pwszVal) name = value.pwszVal;
-    PropVariantClear(&value);
-    return name;
+std::wstring AudioWatcher::DeviceName() const { return impl->name; }
+
+bool AudioWatcher::CheckCache() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    bool passed = true;
+    Json checks = Json::Array();
+    auto check = [&](const wchar_t* name, bool ok) {
+        Json row = Json::Object();
+        row.Set("name", Json::Of(std::wstring(name)));
+        row.Set("passed", Json::Of(ok));
+        checks.Push(std::move(row));
+        passed = passed && ok;
+    };
+    WNDCLASSW type{};
+    type.lpfnWndProc = DefWindowProcW;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = L"OneTaskBar.AudioCacheFixture";
+    RegisterClassW(&type);
+    HWND window = CreateWindowW(type.lpszClassName, L"Owned audio metadata fixture", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
+    check(L"Owned notification target created", window != nullptr);
+    {
+        AudioWatcher reader(window);
+        const auto name = reader.DeviceName();
+        const auto reads = reader.impl->nameReads;
+        bool same = true;
+        for (int i = 0; i < 50000; ++i) same = same && reader.DeviceName() == name;
+        check(L"50000 frame reads do not reopen the endpoint or property store", same && reader.impl->nameReads == reads && reads <= 1);
+        if (reader.impl->device) {
+            reader.impl->device->OnPropertyValueChanged(L"inert fixture ID", PKEY_Device_FriendlyName);
+            MSG message{};
+            const bool event = PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE) != FALSE;
+            check(L"Friendly-name change queues a refresh instead of polling", event);
+            if (event) reader.Rebind();
+            check(L"Owned rebind refreshes metadata once", reader.impl->nameReads == reads + (reader.impl->endpoint ? 1 : 0));
+            check(L"Rebind retains actual default name", reader.DeviceName() == name);
+            reader.impl->device->OnDefaultDeviceChanged(eCapture, eMultimedia, L"inert fixture ID");
+            check(L"Capture-device event does not refresh render metadata", !PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE));
+        }
+        reader.impl->name.clear();
+        check(L"No endpoint name is represented by an empty caption", reader.DeviceName().empty());
+    }
+    DestroyWindow(window);
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("scope", Json::Of(std::wstring(L"Read-only current endpoint and synthetic own callback; no volume, mute or device changes")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"audio-cache.json", std::ios::binary) << report.Serialize();
+    return passed;
 }
 
 }  // namespace otb

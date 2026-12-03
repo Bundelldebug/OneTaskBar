@@ -97,9 +97,9 @@ NowBar::Box NowBar::Fit(bool open) const {
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
     float taken = reserve ? reserve(gap, true) : 0.f;
-    float limit = std::max(1.f, std::min(referenceStyle ? 240.f : kStatusWidth, gap - taken));
-    std::wstring title = media.title.empty() ? L"미디어" : media.title;
-    float compact = referenceStyle ? std::min(240.f, limit) : limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 64));
+    float limit = std::max(1.f, std::min(referenceStyle ? 164.f : kStatusWidth, gap - taken));
+    const std::wstring title = referenceStyle ? std::wstring() : media.title.empty() ? L"미디어" : media.title;
+    float compact = referenceStyle ? std::min(164.f, limit) : limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 64));
     const float foldedHeight = kCompact;
     float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
     float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;
@@ -133,11 +133,13 @@ void NowBar::Refresh() {
     else if (!probe && session) media = session->Read();
     bool wanted = enabled && media.active && !concealed;
     if (spaceChanged) {
-        float length = wanted ? (referenceStyle ? 240.f : sideCapsule ? 88.f : 44.f) : 0.f;
+        float length = wanted ? (referenceStyle ? 164.f : sideCapsule ? 88.f : 44.f) : 0.f;
         if (style::DockBottomLeft() && enabled && !concealed) {
             const auto screen = Screen();
             const float room = live_layout::CentreRoom((screen.rcMonitor.right - screen.rcMonitor.left) / surface->Scale());
-            if (wanted || (reserve && reserve(room, false) > 0)) length = room;
+            // CentreRoom is a planning limit; reserve only the pieces actually shown.
+            length = wanted ? Fit(false).w : 0.f;
+            if (reserve) length += reserve(room, wanted);
         }
         spaceChanged(length);
     }
@@ -154,6 +156,7 @@ void NowBar::Refresh() {
             titleTimer = false;
             player.Stop(surface->Handle());
             FrameClock::Instance().Stop(this);
+            moving = false;
             FrameClock::Instance().Stop(&sweep);
             RetireReference();
         }
@@ -353,6 +356,13 @@ void NowBar::Place() {
     float left = std::min({folded.x, opened.x, current.x}), top = std::min({folded.y, opened.y, current.y});
     float right = std::max({folded.x + folded.w, opened.x + opened.w, current.x + current.w});
     float bottom = std::max({folded.y + folded.h, opened.y + opened.h, current.y + current.h});
+    // Resting media redraws only the actual capsule, not an invisible expanded-player canvas at the display rate.
+    if (!moving && !expanded && !receiving) {
+        left = current.x;
+        top = current.y;
+        right = current.x + current.w;
+        bottom = current.y + current.h;
+    }
     MONITORINFO info = Screen();
     float s = surface->Scale();
     Box next{std::floor(left * s) / s, std::floor(top * s) / s, 0, 0};
@@ -424,15 +434,17 @@ void NowBar::Paint() {
     }
     float s = surface->Scale();
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
-    std::wstring device = audio ? audio->DeviceName() : L"";
+    std::wstring device = playerFade > 0 && audio ? audio->DeviceName() : L"";
     // The bar is the cover's dark glass in every colour mode, so its words and marks stay light (never the Fluid light
     // mode's dark ink).
     const float corner = Corner();
     const D2D1_COLOR_F light = D2D1::ColorF(0xF4 / 255.f, 0xF8 / 255.f, 0xF5 / 255.f);
     surface->Draw([&](ID2D1DeviceContext* context) {
-        Com<ID2D1RoundedRectangleGeometry> clip;
-        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, corner, corner), clip.Put());
-        context->PushLayer(D2D1::LayerParameters1(shape, clip.Get()), nullptr);
+        if (!bodyClip || clipBounds.left != shape.left || clipBounds.top != shape.top || clipBounds.right != shape.right || clipBounds.bottom != shape.bottom) {
+            Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, corner, corner), bodyClip.Put());
+            clipBounds = shape;
+        }
+        context->PushLayer(D2D1::LayerParameters1(shape, bodyClip.Get()), nullptr);
         if (playerFade < 1) {
             // The capsule: its glow (the player surface at .2), the cover (28, radius 8; a card with the volume glyph
             // without one) in a 36 column 10 in, the title (12 semibold) centred in the rest.
@@ -586,7 +598,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         int id = hit();
         if (id && id == down) {
-            if (id == kCapsule) {
+            if (id == kCapsule || (id == kArt && !expanded)) {
                 SetExpanded(true);
             } else if (id == kFold) {
                 SetExpanded(false);
@@ -595,7 +607,8 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                     // CollapseForLaunch: the player folds, then the app comes up.
                     std::wstring app = media.appId;
                     SetExpanded(false);
-                    MediaCard::OpenApp(app);
+                    if (probeOpenMedia) probeOpenMedia(app);
+                    else if (!probe) MediaCard::OpenApp(app);
                 }
             } else if (id == kOutput) {
                 SetExpanded(false);
@@ -638,7 +651,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 
 LRESULT CALLBACK NowBar::OutsideHook(int code, WPARAM w, LPARAM l) {
     // MenuDismiss: a press outside the open player folds it (CollapseOutside).
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !hooked->probe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         NowBar* bar = hooked;
         MONITORINFO info = bar->Screen();

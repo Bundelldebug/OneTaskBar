@@ -26,6 +26,7 @@ void PumpReference(DWORD duration) {
 bool NowBar::CheckReference() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
+    double paintCpuUs = 0, paintWallUs = 0;
     Json checks = Json::Array();
     auto check = [&](const wchar_t* name, bool ok) {
         Json row = Json::Object();
@@ -72,7 +73,7 @@ bool NowBar::CheckReference() {
             ReleaseDC(nullptr, screen);
             return colours;
         };
-        check(L"Reference is wide and matches the44DIP dock thickness", width > 200 && width <= 240 && bar.Fit(false).h == 44 && bar.Corner() == 22);
+        check(L"Reference is wide and matches the44DIP dock thickness", width > 150 && width <= 164 && bar.Fit(false).h == 44 && bar.Corner() == 22);
         auto capture = [&](const wchar_t* name) {
             const float scale = bar.surface->Scale();
             const auto& box = bar.current;
@@ -89,8 +90,22 @@ bool NowBar::CheckReference() {
         PumpReference(150);
         check(L"Playing ribbon phase advances", bar.activityTime > phase);
         check(L"Actual folded geometry matches the dock", std::abs(bar.current.h - 44) < 1 && std::abs(bar.current.w - width) < 1);
+        RECT resting{};
+        GetWindowRect(bar.Handle(), &resting);
+        check(L"Resting renderer retains no expanded-player canvas", resting.right - resting.left <= LONG(width * bar.surface->Scale() + 2) && resting.bottom - resting.top <= LONG(44 * bar.surface->Scale() + 2));
         check(L"Playing short-title capsule captured", capture(L"nowbar-reference-playing"));
         const auto playingPixels = wavePixels();
+        FILETIME created{}, exited{}, kernelA{}, userA{}, kernelB{}, userB{};
+        LARGE_INTEGER before{}, after{}, frequency{};
+        QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&before);
+        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelA, &userA);
+        for (int i = 0; i < 240; ++i) { bar.activityTime += 1.0 / 144; bar.Paint(); }
+        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelB, &userB);
+        QueryPerformanceCounter(&after);
+        auto ticks = [](FILETIME value) { return (static_cast<unsigned long long>(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
+        paintCpuUs = (ticks(kernelB) + ticks(userB) - ticks(kernelA) - ticks(userA)) / 10.0 / 240;
+        paintWallUs = (after.QuadPart - before.QuadPart) * 1000000.0 / frequency.QuadPart / 240;
         bool centredPlay = false;
         for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - bar.current.w / 2) < .5f;
         check(L"Title centre axis is the actual play button centre", centredPlay);
@@ -138,10 +153,29 @@ bool NowBar::CheckReference() {
         bar.Refresh();
         PumpReference(200);
         check(L"Paused short title has no continuous animation", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity) && !FrameClock::Instance().Running(&bar));
-        bar.SetExpanded(true);
+        int opened = 0;
+        bar.media.appId = L"fixture.nowbar.media";
+        bar.probeOpenMedia = [&](const std::wstring& app) {
+            if (app == L"fixture.nowbar.media" && !bar.expanded) ++opened;
+        };
+        bar.Refresh();
+        const auto scale = bar.surface->Scale();
+        const auto artPoint = MAKELPARAM(int((bar.current.x - bar.host.x + 24) * scale), int((bar.current.y - bar.host.y + 22) * scale));
+        SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, artPoint);
+        SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, artPoint);
         PumpReference(1000);
+        check(L"Folded thumbnail expands without opening an app", bar.expanded && opened == 0 && commands == std::vector<int>{kPlay, kNext});
         check(L"Reference opens the normal full player", bar.expanded && bar.current.h > 44);
         check(L"Expanded player captured", capture(L"nowbar-reference-expanded"));
+        check(L"Expanded media title opens its app only after folding", click(kArt) && opened == 1 && !bar.expanded);
+        PumpReference(1000);
+        bar.SetExpanded(true);
+        PumpReference(1000);
+        bar.Conceal(true);
+        check(L"Hiding an expanded owner clears its moving state", !bar.moving && !FrameClock::Instance().Running(&bar));
+        bar.Conceal(false);
+        PumpReference(1000);
+        check(L"Fullscreen return completes the full compact shape", bar.shown && !bar.expanded && !bar.moving && std::abs(bar.current.w - bar.Fit(false).w) < 1 && std::abs(bar.current.h - 44) < 1);
         bar.SetExpanded(false);
         PumpReference(1000);
         bar.media.cover.Reset();
@@ -180,6 +214,8 @@ bool NowBar::CheckReference() {
     check(L"Copied settings restored", data::Save(L"settings.json", original));
     style::Reload();
     Json report = Json::Object();
+    report.Set("paintCpuUs", Json::Of(paintCpuUs));
+    report.Set("paintWallUs", Json::Of(paintWallUs));
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
     report.Set("scope", Json::Of(std::wstring(L"Real Now Bar geometry/rendering, controlled playing/paused states, owned-window inert command routing and settings callbacks; no real media command")));

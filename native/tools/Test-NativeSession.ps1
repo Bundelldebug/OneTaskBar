@@ -5,6 +5,7 @@ param(
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
     [ValidateSet('Owner','Desktop','Dex')][string]$DesktopProfile = 'Owner',
+    [ValidateSet('Owner','Primary')][string]$WidgetProfile = 'Owner',
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
     [ValidateRange(5,60)][int]$Seconds = 30
 )
@@ -30,6 +31,17 @@ $settings.UIVersion = $UIVersion
 if ($DesktopProfile -ne 'Owner') {
     $settings.DexDesktop = $DesktopProfile -eq 'Dex'
     $settings.TopStatusBar = $DesktopProfile -eq 'Dex'
+}
+# A disconnected monitor's widgets correctly stay hidden in the owner profile.
+# Remap only the isolated copy when an explicit primary-display workload is requested.
+if ($WidgetProfile -eq 'Primary') {
+    $widgetPath = Join-Path $data 'desktop-widgets.json'
+    $slots = @(Get-Content -LiteralPath $widgetPath -Raw | ConvertFrom-Json -AsHashtable)
+    if ($slots.Count -eq 0) { throw 'The primary widget workload needs existing copied widgets' }
+    foreach ($slot in $slots) { $slot.Monitor = '' }
+    ConvertTo-Json -InputObject $slots -Depth 50 | Set-Content -LiteralPath $widgetPath -Encoding utf8
+    $settings.DesktopWidgets = $true
+    $settings.NativeWidgetDisplays = @()
 }
 $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
@@ -68,7 +80,7 @@ function Close-Fixture($process) {
 $names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE')
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; passed = $false; ownerRestored = $false }
+$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; passed = $false; ownerRestored = $false }
 # The panel workload takes 45 pictures (the top status bar adds five) and one of every widget kind placed.
 $panelCount = if ($settings.TopStatusBar) { 50 } else { 45 }
 function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }

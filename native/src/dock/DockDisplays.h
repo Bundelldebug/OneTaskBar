@@ -45,12 +45,17 @@ private:
     void RefreshWindows();
     void FoldMedia(NowBar* keep);
     void WatchPlacement(bool enabled);
+    void WatchComponents();
+    void RefreshComponentFullscreen(HWND foreground);
+    static bool CoversComponent(HWND window, HMONITOR monitor);
+    static void CALLBACK ComponentForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     Dock& primary;
     NowBar& media;
     bool replace;
     std::function<void(HWND)> fullscreen;
     std::vector<Entry> others;
     HWINEVENTHOOK moved = nullptr, location = nullptr;
+    HWINEVENTHOOK componentForeground = nullptr;
     HMONITOR configured = nullptr;
     bool rebuilding = false;
     static inline DockDisplays* active = nullptr;

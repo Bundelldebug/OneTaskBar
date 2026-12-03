@@ -182,7 +182,7 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 ## Native follow-up features (2026-12-02, A1A6 local)
 - [x] Display-specific widget visibility/materials and selected-display layout actions, preserving disconnected layouts. Legacy global defaults inherited; profile13 cases and21-kind regression both channels. Physical display transfer remains untested.
-- [ ] Battery optimization preserving motion/input; tucked loader; Samsung link state; Now Bar/status monitor selection. Active details in HANDOFF.
+- [x] Render/event optimization preserving motion/input; tucked loader; Samsung link state; independent Now Bar/status display selection. Final runtime evidence and physical limitations are recorded in VALIDATION.
 - [x] Quick UI95+ footer editor removed in favour of the header action; notification target widened to80DIP. Both-channel captures and input fixture pass.
 - [x] Search recommendations refresh by recent native launches/observed running starts,12 maximum, exact registered/path deduplication and64 saved uses;20-case/actual-scene checks both channels.
 - [x] Fullscreen collapsed capsule takes the cover dominant colour, with cached contrasting text/controls. Both-channel full/portrait fixture passes.
@@ -202,4 +202,7 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 2026-12-03 A1A6 additional item1: optional far-left bottom dock, centred live activity group, collision-aware app overflow. Top/side/Dex preserved;18 isolated checks per channel pass and local beta applied.
 
 
-2026-12-03 A1A6 additional item2: new default reference Now Bar with classic setting, final owner-refined240x44 capsule, circular art, title centred above play, long-title scrolling and playing-only lower waves.30 isolated checks per channel passed and local beta applied.
+2026-12-03 A1A6 additional item2: new default reference Now Bar with classic setting, final owner-refined164x44DIP capsule, circular art, short title centred above play, long-title clipping beyond next toward the right edge, and playing-only lower waves. Folded thumbnail expands; expanded art/title opens the media app.35 isolated checks per channel passed and final local beta applied.
+
+
+2026-12-03 final follow-up: left-aligned apps reserve only actual media/chip width and one12DIP gap, using spare space until another icon would collide (32-case alignment checks both channels). Settled Now Bar hosts release their expanded transparent canvas; endpoint/text resources are reused and duplicate loading timers suppressed. Expanded-hide/reopen and component-only fullscreen lifecycle are covered. Final8-mode affected regression passed per channel, in addition to the preceding21-mode matrix. Final battery-power Used samples: beta120.11 frame ticks/s,1.3261% CPU; stable119.89,1.2898%, main+guard/16 logical CPUs. Actual battery endurance, physical second-display/mixed-DPI transfer and live Samsung connect/disconnect remain unmeasured. No new release published.

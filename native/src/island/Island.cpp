@@ -477,7 +477,7 @@ void Island::WatchOutside(bool watch) {
 }
 
 LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !hooked->fixedProbe && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);

@@ -93,6 +93,27 @@ bool DockDisplays::CheckParts() {
         dock.Conceal(true, false);
         dock.Conceal(false, false);
         check(L"Standalone status returns without resurrecting apps", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible());
+        WNDCLASSW coverType{};
+        coverType.lpfnWndProc = DefWindowProcW;
+        coverType.hInstance = GetModuleHandleW(nullptr);
+        coverType.lpszClassName = L"OneTaskBar.ComponentFullscreenFixture";
+        RegisterClassW(&coverType);
+        MONITORINFO screen{sizeof(screen)};
+        GetMonitorInfoW(dock.Monitor(), &screen);
+        HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned component cover", WS_POPUP,
+                                     screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
+                                     screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
+        ShowWindow(cover, SW_SHOWNOACTIVATE);
+        manager.RefreshComponentFullscreen(cover);
+        check(L"Component-only host hides behind a fullscreen owner without an appbar", dock.concealedFull && !dock.status.Visible());
+        SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
+        check(L"Ordinary captioned maximize is not mistaken for fullscreen", !CoversComponent(cover, dock.Monitor()));
+        SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_MAXIMIZE | WS_VISIBLE);
+        check(L"Borderless maximize still counts as a fullscreen cover", CoversComponent(cover, dock.Monitor()));
+        ShowWindow(cover, SW_HIDE);
+        manager.RefreshComponentFullscreen(cover);
+        check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
+        DestroyWindow(cover);
         dock.SetDisplayParts(true, true);
         bar.SetDisplayAllowed(true);
         PumpDisplays(100);

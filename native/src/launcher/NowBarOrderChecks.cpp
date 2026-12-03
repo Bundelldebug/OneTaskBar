@@ -9,6 +9,7 @@
 
 namespace otb {
 namespace nowbar_order_checks {
+bool activatedOwnWindow = false;
 void Pump(DWORD milliseconds) {
     auto end = GetTickCount64() + milliseconds;
     while (GetTickCount64() < end) {
@@ -17,6 +18,9 @@ void Pump(DWORD milliseconds) {
             DispatchMessageW(&message);
         if (FrameClock::Instance().Active() && !FrameClock::Instance().Early())
             FrameClock::Instance().Tick();
+        DWORD foregroundProcess = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &foregroundProcess);
+        activatedOwnWindow = activatedOwnWindow || foregroundProcess == GetCurrentProcessId();
         Sleep(4);
     }
 }
@@ -50,7 +54,7 @@ bool NowBar::CheckOrder() {
     type.lpszClassName = L"OneTaskBar.NowBarOrderCover";
     type.hbrBackground = static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH));
     RegisterClassW(&type);
-    HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName, L"Owned opaque cover", WS_POPUP,
+    HWND cover = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName, L"Owned opaque cover", WS_POPUP,
                                  0, 0, 400, 400, nullptr, nullptr, type.hInstance, nullptr);
     auto inspect = [&](const wchar_t* phase, HWND bar, bool positioned, DWORD error) {
         Json row = Json::Object();
@@ -64,7 +68,7 @@ bool NowBar::CheckOrder() {
         row.Set("coverAbove", Json::Of(Above(cover, bar)));
         diagnostics.Push(std::move(row));
     };
-    HWND foreground = GetForegroundWindow();
+    activatedOwnWindow = false;
     {
         NowBar bar([] { return 700.f; }, [] { return 650.f; });
         bar.ProbeShow(false);
@@ -72,7 +76,12 @@ bool NowBar::CheckOrder() {
         RECT before{};
         GetWindowRect(bar.Handle(), &before);
         SetLastError(0);
-        bool coverPlaced = SetWindowPos(cover, HWND_TOPMOST, before.left, before.top, before.right - before.left, before.bottom - before.top,
+        const auto expandedBox = bar.Fit(true);
+        const auto screen = bar.Screen();
+        const float scale = bar.surface->Scale();
+        RECT occluder{std::min(before.left, screen.rcMonitor.left + LONG(expandedBox.x * scale)), std::min(before.top, screen.rcMonitor.top + LONG(expandedBox.y * scale)),
+                      std::max(before.right, screen.rcMonitor.left + LONG((expandedBox.x + expandedBox.w) * scale)), std::max(before.bottom, screen.rcMonitor.top + LONG((expandedBox.y + expandedBox.h) * scale))};
+        bool coverPlaced = SetWindowPos(cover, HWND_TOPMOST, occluder.left, occluder.top, occluder.right - occluder.left, occluder.bottom - occluder.top,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW) != FALSE;
         DWORD showError = GetLastError();
         inspect(L"initial cover show", bar.Handle(), coverPlaced, showError);
@@ -87,17 +96,27 @@ bool NowBar::CheckOrder() {
         Pump(1100);
         RECT opened{};
         GetWindowRect(bar.Handle(), &opened);
-        record(L"Same-size host expansion raises the player above its cover", EqualRect(&before, &opened) && Above(bar.Handle(), cover));
+        record(L"Compact-canvas expansion raises the player above its cover", opened.bottom - opened.top > before.bottom - before.top && Above(bar.Handle(), cover));
         record(L"Expanded player owns one foreground subscription", bar.orderHook != nullptr);
-        record(L"Expanded player retains the previous foreground window", GetForegroundWindow() == foreground);
+        bar.Fold();
+        Pump(40);
+        RECT interrupted{};
+        GetWindowRect(bar.Handle(), &interrupted);
+        SetWindowPos(cover, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        bar.SetExpanded(true);
+        Pump(1100);
+        RECT resumed{};
+        GetWindowRect(bar.Handle(), &resumed);
+        record(L"Interrupted-fold same-size expansion still raises above its cover", EqualRect(&interrupted, &resumed) && Above(bar.Handle(), cover));
+        record(L"Animated expansion never activates an owned window", !activatedOwnWindow);
         record(L"Expanded player picture", SaveProbeWindow(bar.Handle(), DataFolder() + L"\\nowbar-order-open.png"));
         SetWindowPos(bar.Handle(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Pump(80);
-        record(L"Expanded player rejects accidental topmost demotion without activating", (GetWindowLongPtrW(bar.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) && GetForegroundWindow() == foreground);
+        record(L"Expanded player rejects accidental topmost demotion without activating", (GetWindowLongPtrW(bar.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) && !activatedOwnWindow);
         SetWindowPos(cover, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         PostMessageW(bar.Handle(), kOrderMessage, 0, 0);
         Pump(100);
-        record(L"Queued order repair raises without moving, resizing or taking focus", Above(bar.Handle(), cover) && GetForegroundWindow() == foreground);
+        record(L"Queued order repair raises without moving, resizing or taking focus", Above(bar.Handle(), cover) && !activatedOwnWindow);
         RECT repaired{};
         GetWindowRect(bar.Handle(), &repaired);
         record(L"Order-only repair preserves the host rectangle", EqualRect(&opened, &repaired));
@@ -122,7 +141,7 @@ bool NowBar::CheckOrder() {
         record(L"Fullscreen conceal hides and retires order work", !IsWindowVisible(bar.Handle()) && !bar.orderHook && !bar.orderPosted);
         bar.Conceal(false);
         Pump(1000);
-        record(L"Unconceal returns a folded capsule without a subscription", IsWindowVisible(bar.Handle()) && !bar.Expanded() && !bar.orderHook);
+        record(L"Unconceal returns a folded capsule without a subscription", IsWindowVisible(bar.Handle()) && !bar.Expanded() && !bar.orderHook && !bar.moving && std::abs(bar.current.w - bar.Fit(false).w) < 1);
         bar.SetExpanded(true);
         Pump(700);
     }

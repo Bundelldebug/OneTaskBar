@@ -80,6 +80,7 @@ bool LauncherPanel::CheckLoading() {
         PumpLoading(2300);
         const bool fluid = style::Fluid();
         check(L"Loading indicator is tucked above the content", fluid ? panel.orbTucked && panel.ringActive && panel.ringAt.y < 0 : !panel.ringActive);
+        check(L"Shared loading clock owns frame delivery", fluid ? panel.HasLoadingClock() : !panel.HasLoadingClock());
         check(L"Waiting scene captured", SaveProbeWindow(panel.Handle(), DataFolder() + L"\\loading-wait.png"));
         if (fluid) {
             panel.orbSpun = 9;

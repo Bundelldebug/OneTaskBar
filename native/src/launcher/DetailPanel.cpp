@@ -1,4 +1,5 @@
 #include "launcher/DetailPanel.h"
+#include "gfx/FrameClock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -182,7 +183,7 @@ void DetailPanel::Rescan() {
     RestartOrb();
     status = current->bluetooth ? L"주변 블루투스 기기를 다시 검색하는 중…" : L"Wi-Fi 네트워크를 다시 검색하는 중…";
     HWND window = surface.Handle();
-    SetTimer(window, kSpinTimer, 16, nullptr);
+    if (!HasLoadingClock()) SetTimer(window, kSpinTimer, 16, nullptr);
     std::thread([current, window] {
         if (current->bluetooth) current->peers = ScanBluetooth(current->cancel);
         else current->result = ScanWifi(current->cancel);
@@ -1005,8 +1006,8 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return false;
     case WM_TIMER:
         if (w == kSpinTimer) {
-            if (!scanning || !surface.Visible()) KillTimer(surface.Handle(), kSpinTimer);
-            else Render();
+            if (!scanning || !surface.Visible() || HasLoadingClock()) KillTimer(surface.Handle(), kSpinTimer);
+            else if (!FrameClock::Instance().Running(this)) Render();
             return true;
         }
         if (w == kTickTimer) {
