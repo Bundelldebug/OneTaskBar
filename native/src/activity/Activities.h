@@ -23,7 +23,7 @@ struct Item {
     double seconds = 0;  // timer: what is left; stopwatch and recording: what has passed
     double total = 0;    // timer: its length
     std::wstring file;   // recording: the video being written
-    std::wstring key;
+    std::wstring key, label;
     std::shared_ptr<const NotificationFeed::Item> notice;
     UINT accent = 0x5269CA;
     bool lightInk = true;
@@ -50,6 +50,10 @@ bool CheckNotifications();
 
 // The Clock app, where its timer and stopwatch are started, paused and reset.
 void OpenClock();
+enum class Control { Toggle, Reset, Lap };
+bool ControlItem(const Item& item, Control action);
+bool Busy(const Item& item);
+bool Failed(const Item& item);
 // Takes a timer or stopwatch off the bar until the Clock app starts, pauses or resets it again.
 void Dismiss(Kind kind);
 // Stops the recording where that can be asked for (Game Bar), else brings the recorder forward.

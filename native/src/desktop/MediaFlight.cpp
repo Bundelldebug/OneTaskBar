@@ -129,7 +129,7 @@ void CALLBACK MediaFlight::Event(HWINEVENTHOOK, DWORD event, HWND window, LONG o
     if (self->held != window || self->armed != window) return;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!self->hooks.enabled() || !self->hooks.target(MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return;
+    if (!self->hooks.enabled() || !self->FindTarget(window, MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return;
     self->Begin(false, capsule, recipient);
 }
 
@@ -186,6 +186,12 @@ bool MediaFlight::Hold(HWND window) {
         return armed == window;
     }
     Let();
+    if (hooks.targetForWindow) {
+        RECT bounds{}, rect{};
+        HWND owner = nullptr;
+        GetWindowRect(window, &bounds);
+        if (!FindTarget(window, MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), rect, owner)) return false;
+    }
     try {
         plane = std::make_unique<Surface>(L"One TaskBar · 미디어 전환", true);
     } catch (const HrError&) {
@@ -234,8 +240,12 @@ bool MediaFlight::PrepareRestore(HWND window) {
     if (held != window || armed != window || !IsIconic(window) || !hooks.enabled()) return false;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!hooks.target(MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return false;
+    if (!FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return false;
     return Begin(true, capsule, recipient);
+}
+
+bool MediaFlight::FindTarget(HWND window, HMONITOR on, RECT& rect, HWND& owner) {
+    return hooks.targetForWindow ? hooks.targetForWindow(window, on, rect, owner) : hooks.target(on, rect, owner);
 }
 
 bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {

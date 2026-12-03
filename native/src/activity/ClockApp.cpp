@@ -1,6 +1,7 @@
 #include "activity/ClockApp.h"
 
 #include <shellapi.h>
+#include "ui/MediaCard.h"
 
 #include <cstdint>
 
@@ -46,6 +47,27 @@ std::map<std::wstring, long long> Numbers(const BYTE* data, size_t size) {
     return numbers;
 }
 
+std::wstring Label(const BYTE* data, size_t size) {
+    for (size_t at = 0; at + 12 <= size;) {
+        uint32_t length = 0, type = 0, letters = 0;
+        memcpy(&length, data + at, 4);
+        memcpy(&type, data + at + 4, 4);
+        memcpy(&letters, data + at + 8, 4);
+        if (length < 16 || length > size - at || letters > 200) break;
+        const size_t value = 12 + (size_t(letters) + 1) * 2;
+        if (type == 12 && value <= length && !((length - value) & 1)) {
+            const std::wstring name(reinterpret_cast<const wchar_t*>(data + at + 12), letters);
+            if (name == L"Name") {
+                std::wstring text(reinterpret_cast<const wchar_t*>(data + at + value), (length - value) / 2);
+                while (!text.empty() && text.back() == 0) text.pop_back();
+                return text;
+            }
+        }
+        at += (size_t(length) + 7) & ~size_t(7);
+    }
+    return {};
+}
+
 template <typename Each>
 void Values(HKEY root, const wchar_t* path, Each each) {
     HKEY key = nullptr;
@@ -56,7 +78,7 @@ void Values(HKEY root, const wchar_t* path, Each each) {
         DWORD length = 256, type = 0, size = DWORD(data.size());
         LSTATUS status = RegEnumValueW(key, index, name, &length, nullptr, &type, data.data(), &size);
         if (status == ERROR_NO_MORE_ITEMS) break;
-        if (status == ERROR_SUCCESS && type == kComposite) each(Numbers(data.data(), size));
+        if (status == ERROR_SUCCESS && type == kComposite) each(Numbers(data.data(), size), std::wstring(name, length), Label(data.data(), size));
     }
     RegCloseKey(key);
 }
@@ -96,7 +118,7 @@ bool Read(const std::wstring& file, State& state) {
     if (RegLoadAppKeyW(file.c_str(), &root, KEY_READ, 0, 0) != ERROR_SUCCESS) return false;
     State next;
     long long soonest = 0, now = Now();
-    Values(root, L"LocalState\\Timers", [&](const std::map<std::wstring, long long>& numbers) {
+    Values(root, L"LocalState\\Timers", [&](const std::map<std::wstring, long long>& numbers, const std::wstring& id, const std::wstring& label) {
         auto get = [&](const wchar_t* name) {
             auto found = numbers.find(name);
             return found == numbers.end() ? 0ll : found->second;
@@ -111,13 +133,15 @@ bool Read(const std::wstring& file, State& state) {
         // The running one that ends first; a paused one only while none runs.
         if (next.timer && (running < next.timerRunning || (running == next.timerRunning && left >= soonest))) return;
         next.timer = true;
+        next.timerId = id;
+        next.timerName = label;
         next.timerRunning = running;
         next.duration = duration;
         next.remaining = remaining;
         next.timerStart = start;
         soonest = left;
     });
-    Values(root, L"LocalState\\Stopwatch", [&](const std::map<std::wstring, long long>& numbers) {
+    Values(root, L"LocalState\\Stopwatch", [&](const std::map<std::wstring, long long>& numbers, const std::wstring&, const std::wstring&) {
         auto get = [&](const wchar_t* name) {
             auto found = numbers.find(name);
             return found == numbers.end() ? 0ll : found->second;
@@ -134,7 +158,7 @@ bool Read(const std::wstring& file, State& state) {
     return true;
 }
 
-void Open() { ShellExecuteW(nullptr, L"open", L"ms-clock:", nullptr, nullptr, SW_SHOWNORMAL); }
+void Open() { MediaCard::OpenApp(L"Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"); }
 
 bool WriteSample(const std::wstring& file, const State& state) {
     if (file.find(L"WindowsAlarms") != std::wstring::npos) return false;

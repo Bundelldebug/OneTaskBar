@@ -23,7 +23,7 @@ namespace otb {
 using namespace island;
 
 namespace {
-constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3, kScroll = 9;
+constexpr UINT_PTR kExpiry = 1, kBars = 2, kClock = 3, kScroll = 9, kHold = 10;
 constexpr UINT kCollapseMessage = WM_APP + 51;
 constexpr UINT kBandMessage = WM_APP + 152;
 Island* hooked = nullptr;
@@ -92,6 +92,7 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    CancelHold();
     WatchOrder(false);
     Band(false);
     FrameClock::Instance().Stop(this);
@@ -209,6 +210,19 @@ bool Island::FlightTarget(HMONITOR on, RECT& rect) const {
     return true;
 }
 
+bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
+    if ((content.kind != Kind::Compact && content.kind != Kind::Card) ||
+        (content.source != Source::Timer && content.source != Source::Stopwatch) || !IsWindowVisible(surface.Handle())) return false;
+    if (on && MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST) != on) return false;
+    RECT window{};
+    GetWindowRect(surface.Handle(), &window);
+    const float scale = surface.Scale();
+    const auto box = TargetShape(content);
+    rect = RECT{window.left + LONG(box.left * scale), window.top + LONG(box.top * scale),
+                window.left + LONG(box.right * scale), window.top + LONG(box.bottom * scale)};
+    return true;
+}
+
 void Island::Refresh() {
     bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIsland"].Bool(false);
     if (wanted != squircled) {
@@ -291,6 +305,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         KeepAbove();
         return true;
     case WM_SHOWWINDOW:
+        if (!w) CancelHold();
         WatchOrder(w && Expanded());
         WatchOutside(w && Expanded());
         if (w) {
@@ -339,6 +354,17 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         result = TRUE;
         return true;
     case WM_TIMER:
+        if (w == kHold && holdArmed) {
+            const auto* item = Activity(content.source);
+            CancelHold();
+            longPressed = true;
+            if (!fixedProbe && item) {
+                const auto held = *item;
+                SetExpanded(false);
+                activity::OpenItem(held);
+            }
+            return true;
+        }
         if (w == kBars || w == kClock || w == kScroll) {
             if (w == kClock) activities = activity::List();
             // Nothing to draw while a fullscreen window has the island hidden.
@@ -365,23 +391,42 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             }
         }
         return true;
-    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDOWN: {
+        longPressed = false;
+        heldAt = POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        const float x = heldAt.x / surface.Scale(), y = heldAt.y / surface.Scale();
+        bool control = false;
+        for (const auto& spot : spots)
+            if (spot.id != kHead && island::Inside(spot.rect, x, y)) control = true;
+        if (!control && Activity(content.source) && Inside(current, x, y)) {
+            holdArmed = true;
+            SetCapture(surface.Handle());
+            SetTimer(surface.Handle(), kHold, 550, nullptr);
+        }
         if (squircled && content.kind == Kind::Compact) {
             pressed = true;
             SetCapture(surface.Handle());
             Render();
         }
         return true;
+    }
+    case WM_MOUSEMOVE:
+        if (holdArmed && (std::abs(GET_X_LPARAM(l) - heldAt.x) > 8 * surface.Scale() || std::abs(GET_Y_LPARAM(l) - heldAt.y) > 8 * surface.Scale())) CancelHold();
+        return false;
     case WM_MOUSEWHEEL:
         if (content.kind == Kind::Compact) Step_(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);
         return true;
+    case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        CancelHold();
         if (pressed) {
             pressed = false;
             Render();
         }
         return true;
     case WM_LBUTTONUP: {
+        CancelHold();
+        if (longPressed) return true;
         if (pressed) {
             pressed = false;
             ReleaseCapture();
@@ -447,6 +492,7 @@ void Island::ShowCharge(int percent) {
 }
 
 void Island::SetExpanded(bool expanded) {
+    CancelHold();
     if (expanded == (content.kind == Kind::Card)) return;
     if (expanded) {
         auto list = Sources();
@@ -504,6 +550,12 @@ bool Island::SkipsTrack() const {
     for (const wchar_t* video : {L"chrome", L"msedge", L"browser", L"firefox", L"whale", L"brave", L"opera", L"netflix", L"youtube"})
         if (app.find(video) != std::wstring::npos) return false;
     return true;
+}
+
+void Island::CancelHold() {
+    KillTimer(surface.Handle(), kHold);
+    holdArmed = false;
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
 }
 
 void Island::Press(float x, float y) {
@@ -580,6 +632,11 @@ void Island::Press(float x, float y) {
         } else if (id == kHead || !id) {
             SetExpanded(false);
         }
+        return;
+    }
+    if (id == kClockToggle || id == kClockReset || id == kClockLap) {
+        if (const auto* item = Activity(content.source))
+            activity::ControlItem(*item, id == kClockToggle ? activity::Control::Toggle : id == kClockReset ? activity::Control::Reset : activity::Control::Lap);
         return;
     }
     if (id == kOpen) {

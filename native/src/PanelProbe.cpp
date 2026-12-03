@@ -283,6 +283,8 @@ bool RunFlightTest() {
     int bumps = 0;
     bool enabled = true;
     std::unique_ptr<Island> flightIsland;
+    std::unique_ptr<ActivityChips> flightChips;
+    int sourceTargets = 0;
     MediaFlight::Hooks hooks;
     hooks.enabled = [&enabled] { return enabled; };
     hooks.media = [own](HWND window) { return window == own; };
@@ -294,17 +296,35 @@ bool RunFlightTest() {
         owner = bar.Handle();
         return bar.FlightTarget(on, rect);
     };
-    hooks.receive = [&bar, &bumps](double progress, POINT from) {
+    hooks.targetForWindow = [target = hooks.target, &flightChips, &sourceTargets, own](HWND source, HMONITOR on, RECT& rect, HWND& owner) {
+        ++sourceTargets;
+        if (source != own) return false;
+        if (flightChips) {
+            owner = flightChips->Handle();
+            return flightChips->FlightTarget(on, rect);
+        }
+        return target(on, rect, owner);
+    };
+    hooks.receive = [&bar, &bumps, &flightChips](double progress, POINT from) {
         if (progress >= 0) ++bumps;
-        bar.FlightBump(progress, from);
+        if (flightChips) flightChips->FlightBump(progress);
+        else bar.FlightBump(progress, from);
     };
     MediaFlight flight(std::move(hooks));
     bool passed = true;
-    for (int round = 0; round < 2; ++round) {
+    for (int round = 0; round < 3; ++round) {
         if (round == 1) {
             flightIsland = std::make_unique<Island>();
             flightIsland->ProbeMedia(MediaCard::Sample(), true);
             Pump(900);
+        }
+        if (round == 2) {
+            flightIsland.reset();
+            activity::Probe(true);
+            flightChips = std::make_unique<ActivityChips>([] { return ActivityChips::Place{true, false, 0, 0, 700, 900}; }, [] {
+                return MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
+            });
+            Pump(500);
         }
         bool watched = flight.Watch(own);
         Pump(600);
@@ -341,9 +361,10 @@ bool RunFlightTest() {
         bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
                                " restore " + (back ? "1" : "0") + (done ? "1" : "0") + " bumps " + std::to_string(bumps) +
-                               (flightIsland ? " target island" : " target Now Bar"));
+                               (flightChips ? " target Clock chip" : flightIsland ? " target island" : " target Now Bar"));
         passed = passed && watched && left && landed && back && done;
     }
+    passed = passed && sourceTargets >= 6;
     enabled = false;
     flight.Refresh();
     ShowWindow(own, SW_MINIMIZE);
@@ -352,6 +373,8 @@ bool RunFlightTest() {
     ShowWindow(own, SW_RESTORE);
     Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
     passed = disabled && passed;
+    flightChips.reset();
+    activity::Probe(false);
     DestroyWindow(own);
     return passed;
 }

@@ -1,6 +1,7 @@
 // The island's pictures, measured from the owner's MacBook island videos (points taken as DIPs).
 #include "island/Island.h"
 #include "ui/MediaCard.h"
+#include "ui/LiveActivityView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -260,6 +261,12 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
 void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
     const activity::Item* item = Activity(content.source);
     if (!item) return;
+    if (item->kind == activity::Kind::Timer || item->kind == activity::Kind::Stopwatch) {
+        live_view::ClockCard(context, *item, shape, 1, [&](const auto& target, activity::Control action) {
+            spots.push_back({target, action == activity::Control::Toggle ? kClockToggle : action == activity::Control::Reset ? kClockReset : kClockLap});
+        });
+        return;
+    }
     float scale = (shape.bottom - shape.top) / (kActivityCardHeight / kCardDesign);
     D2D1_RECT_F box = D2D1::RectF(shape.left, shape.top, shape.left + (shape.right - shape.left) / scale, shape.top + (shape.bottom - shape.top) / scale);
     D2D1_MATRIX_3X2_F kept;

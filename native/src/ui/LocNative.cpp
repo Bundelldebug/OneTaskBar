@@ -4,6 +4,9 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"길게 눌러 시계 열기", L"Hold to open Clock", L"長押しで時計を開く", L"长按打开时钟"},
+    {L"처리 중", L"Working", L"処理中", L"正在处理"},
+    {L"랩", L"Lap", L"ラップ", L"计次"},
     {L"라이브 액티비티 스타일", L"Live activity style", L"ライブアクティビティのスタイル", L"实时活动样式"},
     {L"새 나우바", L"New Now Bar", L"新しいNow Bar", L"新Now Bar"},
     {L"기존 스타일", L"Classic style", L"従来のスタイル", L"经典样式"},

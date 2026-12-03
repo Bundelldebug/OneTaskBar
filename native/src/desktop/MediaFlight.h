@@ -46,6 +46,7 @@ public:
         std::function<bool(HMONITOR, RECT&, HWND&)> target;  // the capsule in screen pixels and its window
         // The capsule takes the arriving window: progress 0..1 from the window at `from`; below 0 it lets go.
         std::function<void(double progress, POINT from)> receive;
+        std::function<bool(HWND source, HMONITOR, RECT&, HWND&)> targetForWindow;
     };
     explicit MediaFlight(Hooks hooks);
     ~MediaFlight();
@@ -90,6 +91,7 @@ private:
     void Open();
     void Land();
     bool Arm(HWND window);
+    bool FindTarget(HWND window, HMONITOR on, RECT& rect, HWND& owner);
     void Disarm();
 
     Hooks hooks;

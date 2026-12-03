@@ -29,6 +29,9 @@ public:
     static Plan Arrange(float gap, bool media, int waiting);
     // --activity-test
     static bool SelfTest(std::string& report);
+    static bool CheckClock();
+    bool FlightTarget(HMONITOR on, RECT& rect) const;
+    void FlightBump(double progress);
 
     // Where the media capsule is: shown, its right edge, the line's top, the room before the start piece, and the
     // monitor with its drawing scale. All DIPs of that monitor at that scale.
@@ -59,10 +62,11 @@ public:
 private:
     friend class DockDisplays;
     friend bool activity::CheckNotifications();
-    enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kChip = 100 };
+    enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kToggle, kReset, kLap, kChip = 100 };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
+    void CancelHold();
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Open(int index);
     void OpenAny(int index);
@@ -88,6 +92,11 @@ private:
     std::wstring openKey, preferredKey;
     std::function<void(const activity::Item&)> probeOpen;
     bool fixedProbe = false;
+    std::function<void(const activity::Item&, activity::Control)> probeControl;
+    POINT heldAt{};
+    int heldIndex = -1;
+    bool longPressed = false;
+    float flightLight = 0;
     double grow = 0;         // 0 chip .. 1 card
     double growTime = 0, growFrom = 0, growTo = 0;
     bool shown = false;

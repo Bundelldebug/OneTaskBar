@@ -68,6 +68,8 @@
 #include "launcher/NowBar.h"
 #include "launcher/ActivityChips.h"
 #include "activity/Activities.h"
+#include "activity/ClockControls.h"
+#include "activity/ClockFlight.h"
 #include "desktop/DesktopWidgets.h"
 #include "search/RecentApps.h"
 #include "shell/DataStore.h"
@@ -417,6 +419,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Release();
         RoUninitialize();
         return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--clock-controls-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        const bool commands = clock_controls::Check();
+        const bool views = ActivityChips::CheckClock();
+        activity::Shutdown();
+        Icons::Clear();
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return commands && views ? 0 : 1;
+    }
+    if (arguments.find(L"--clock-inspect-test") != std::wstring::npos) {
+        const HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const bool inspected = clock_controls::InspectReal();
+        if (SUCCEEDED(ready)) CoUninitialize();
+        return inspected ? 0 : 1;
     }
     if (arguments.find(L"--live-notifications-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1761,7 +1782,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     MediaFlight::Hooks hooks;
                     NowBar* bar = nowBar.get();
                     hooks.enabled = [bar, &screenMedia] {
-                        return style::Glass95() && style::Animations() && !bar->PlayingApp().empty() && !screenMedia.Visible() &&
+                        return style::Glass95() && style::Animations() && (!bar->PlayingApp().empty() || clock_flight::Active()) && !screenMedia.Visible() &&
                                Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true);
                     };
                     hooks.media = [bar](HWND window) { return MediaCard::Plays(window, bar->PlayingApp()); };
@@ -1791,9 +1812,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (alive) flightBar->FlightBump(progress, from);
                         if (progress < 0 || !alive) flightBar = nullptr;
                     };
-                    mediaArrivalFrom = [target = hooks.target](HMONITOR on, RECT& from) {
+                    auto clockChips = [&chips, &displays] {
+                        auto list = displays ? displays->Chips() : std::vector<ActivityChips*>();
+                        if (chips) list.insert(list.begin(), chips.get());
+                        return list;
+                    };
+                    clock_flight::Extend(hooks, clockChips, [&island] { return island.get(); });
+                    mediaArrivalFrom = [target = hooks.target, clockChips, &island](const std::wstring& appId, HMONITOR on, RECT& from) {
                         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true)) return false;
                         HWND owner = nullptr;
+                        if (_wcsicmp(appId.c_str(), L"Microsoft.WindowsAlarms_8wekyb3d8bbwe!App") == 0) {
+                            if (island && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaFlightToIsland"].Bool(true) && island->ClockFlightTarget(on, from)) return true;
+                            for (auto* each : clockChips())
+                                if (each && each->FlightTarget(on, from)) return true;
+                            return false;
+                        }
                         if (!target(on, from, owner)) {
                             POINT at{};
                             GetCursorPos(&at);

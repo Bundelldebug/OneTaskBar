@@ -27,6 +27,12 @@ public:
     void ApplySettings();
     std::function<void()> beforeRebuild;
     size_t Count() const { return others.size(); }
+    std::vector<ActivityChips*> Chips() const {
+        std::vector<ActivityChips*> result;
+        for (const auto& entry : others)
+            if (entry.chips) result.push_back(entry.chips.get());
+        return result;
+    }
     // The other monitors' media bars.
     std::vector<NowBar*> Bars() const {
         std::vector<NowBar*> bars;

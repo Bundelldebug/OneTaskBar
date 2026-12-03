@@ -17,4 +17,6 @@ D2D1_COLOR_F Ink(const activity::Item& item, float alpha = 1);
 void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box);
 void ExternalCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
                   const std::function<void(const D2D1_RECT_F&, bool open)>& key);
+void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
+               const std::function<void(const D2D1_RECT_F&, activity::Control)>& key);
 }  // namespace otb::live_view

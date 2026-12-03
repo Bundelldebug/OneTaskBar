@@ -178,7 +178,7 @@ bool Arrive(const std::wstring& appId, HWND window, std::function<void()> restor
     POINT at{};
     input::PointerPosition(&at);
     RECT from{};
-    if (!openingApp || !mediaArrivalFrom || !mediaArrivalFrom(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), from)) return false;
+    if (!openingApp || !mediaArrivalFrom || !mediaArrivalFrom(appId, MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), from)) return false;
     std::wstring wanted = Lower(appId);
     Pin pin{appId, appId, appId, L"", L""};
     if (window && wanted.size() > 4 && wanted.compare(wanted.size() - 4, 4, L".exe") == 0) {

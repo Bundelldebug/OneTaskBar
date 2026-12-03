@@ -23,7 +23,7 @@ namespace {
 constexpr float kHigh = 44, kWide = 104, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
 constexpr float kCardWidth = 304, kCardHeight = 68;
-constexpr UINT_PTR kClock = 1;
+constexpr UINT_PTR kClock = 1, kHold = 2;
 constexpr UINT kOutside = WM_APP + 99;
 // Spots: chips are 100 + index; the card's keys are below.
 ActivityChips* hooked = nullptr;
@@ -99,6 +99,7 @@ ActivityChips::ActivityChips(std::function<Place()> where, std::function<HMONITO
 }
 
 ActivityChips::~ActivityChips() {
+    CancelHold();
     FrameClock::Instance().Stop(this);
     activity::Unwatch(surface->Handle());
     if (outside) UnhookWindowsHookEx(outside);
@@ -198,10 +199,10 @@ ActivityChips::Box ActivityChips::CardBox() const {
     float width = (info.rcMonitor.right - info.rcMonitor.left) / s;
     if (style::DockVertical()) {
         float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - kCardWidth;
-        return Box{x, chip.y, kCardWidth, kCardHeight};
+        return Box{x, chip.y, kCardWidth, items[open].kind == activity::Kind::Recording ? kCardHeight : 124.f};
     }
     float x = std::clamp(chip.x, kMargin, std::max(kMargin, width - kMargin - kCardWidth));
-    const float height = items[open].notice ? 124.f : kCardHeight;
+    const float height = items[open].kind == activity::Kind::Recording ? kCardHeight : 124.f;
     float y = style::DockAtTop() ? chip.y + chip.h + kSpace : chip.y - kSpace - height;
     return Box{x, y, kCardWidth, height};
 }
@@ -234,7 +235,7 @@ void ActivityChips::Paint() {
     if (chips.empty()) return;
     spots.clear();
     auto local = [this](const Box& box) { return D2D1::RectF(box.x - host.x, box.y - host.y, box.x - host.x + box.w, box.y - host.y + box.h); };
-    const D2D1_COLOR_F ground = Rgb(0x000000, .94f), light = Rgb(0xFFFFFF);
+    const D2D1_COLOR_F light = Rgb(0xFFFFFF);
     // The window takes the pointer only on its pieces.
     D2D1_RECT_F input = local(chips[0]);
     auto join = [&input](const D2D1_RECT_F& box) {
@@ -250,6 +251,12 @@ void ActivityChips::Paint() {
             D2D1_RECT_F box = local(chips[i]);
             join(box);
             Fill(context, box, kHigh / 2, live_view::Background(item));
+            if (flightLight > 0 && (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch)) {
+                Com<ID2D1SolidColorBrush> rim;
+                context->CreateSolidColorBrush(Rgb(0xA8A2FF, flightLight * .8f), rim.Put());
+                const auto edge = D2D1::RectF(box.left + 1, box.top + 1, box.right - 1, box.bottom - 1);
+                if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(edge, 21, 21), rim.Get(), 1.5f);
+            }
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
             if (!item.notice) Fill(context, disc, 14, Rgb(activity::Colour(item.kind)));
             live_view::Icon(context, item, disc);
@@ -280,6 +287,12 @@ void ActivityChips::Paint() {
         if (item.notice) {
             live_view::ExternalCard(context, item, box, alpha, [&](const auto& target, bool openApp) {
                 spots.push_back({target, openApp ? kOpen : kClose});
+            });
+            return;
+        }
+        if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) {
+            live_view::ClockCard(context, item, box, alpha, [&](const auto& target, activity::Control action) {
+                spots.push_back({target, action == activity::Control::Toggle ? kToggle : action == activity::Control::Reset ? kReset : kLap});
             });
             return;
         }
@@ -327,6 +340,7 @@ void ActivityChips::Open(int index) {
 }
 
 void ActivityChips::Fold() {
+    CancelHold();
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     if (hooked == this) hooked = nullptr;
@@ -369,6 +383,32 @@ void ActivityChips::Tick() {
     if (shown && !FrameClock::Instance().Running(this)) Paint();
 }
 
+void ActivityChips::CancelHold() {
+    KillTimer(surface->Handle(), kHold);
+    heldIndex = -1;
+    if (GetCapture() == surface->Handle()) ReleaseCapture();
+}
+
+void ActivityChips::FlightBump(double progress) {
+    flightLight = progress < 0 ? 0.f : float(std::sin(std::clamp(progress, 0.0, 1.0) * 3.141592653589793));
+    if (shown) Paint();
+}
+
+bool ActivityChips::FlightTarget(HMONITOR on, RECT& rect) const {
+    if (!shown || on != (monitor ? monitor() : style::DockMonitor())) return false;
+    for (size_t i = 0; i < chips.size(); ++i) {
+        if (items[i].kind != activity::Kind::Timer && items[i].kind != activity::Kind::Stopwatch) continue;
+        const Box& box = int(i) == open ? card : chips[i];
+        POINT at{};
+        ClientToScreen(surface->Handle(), &at);
+        const float s = surface->Scale();
+        rect = RECT{at.x + LONG((box.x - host.x) * s), at.y + LONG((box.y - host.y) * s),
+                    at.x + LONG((box.x - host.x + box.w) * s), at.y + LONG((box.y - host.y + box.h) * s)};
+        return IsWindowVisible(surface->Handle());
+    }
+    return false;
+}
+
 bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float s = surface->Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
     auto hit = [&]() {
@@ -383,15 +423,28 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_LBUTTONDOWN:
         style::UsePanelMonitor(monitor ? monitor() : style::DockMonitor());
         pressed = hit();
+        longPressed = false;
+        heldAt = POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        heldIndex = pressed >= kChip ? pressed - kChip : pressed == kCard ? open : -1;
+        if (heldIndex >= 0) {
+            SetCapture(surface->Handle());
+            SetTimer(surface->Handle(), kHold, 550, nullptr);
+        }
         if (shown) Paint();
         return true;
     case WM_LBUTTONUP: {
-        int id = hit(), was = pressed;
+        int id = hit(), was = longPressed ? 0 : pressed;
+        CancelHold();
         pressed = 0;
         if (id && id == was) {
             if (id >= kChip) Open(id - kChip);
             else if (id == kMore) ShowList();
-            else if (open >= 0 && id == kOpen) {
+            else if (open >= 0 && (id == kToggle || id == kReset || id == kLap)) {
+                const auto item = items[open];
+                const auto action = id == kToggle ? activity::Control::Toggle : id == kReset ? activity::Control::Reset : activity::Control::Lap;
+                if (probeControl) probeControl(item, action);
+                else activity::ControlItem(item, action);
+            } else if (open >= 0 && id == kOpen) {
                 const auto item = items[open];
                 Fold();
                 if (probeOpen) probeOpen(item);
@@ -410,12 +463,28 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (shown) Paint();
         return true;
     }
+    case WM_MOUSEMOVE:
+        if (heldIndex >= 0 && (std::abs(GET_X_LPARAM(l) - heldAt.x) > 8 * s || std::abs(GET_Y_LPARAM(l) - heldAt.y) > 8 * s)) CancelHold();
+        return false;
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
+        CancelHold();
+        pressed = 0;
+        return false;
     case WM_RBUTTONUP: {
         Fold();
         ShowList();
         return true;
     }
     case WM_TIMER:
+        if (w == kHold && heldIndex >= 0 && heldIndex < int(items.size())) {
+            const auto item = items[heldIndex];
+            longPressed = true;
+            CancelHold();
+            Fold();
+            if (probeOpen) probeOpen(item);
+            else activity::OpenItem(item);
+        }
         if (w == kClock) Tick();
         return true;
     case activity::kChangedMessage:

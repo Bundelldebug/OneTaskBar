@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "activity/ClockApp.h"
+#include "activity/ClockCommand.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
@@ -48,6 +49,8 @@ Model model;
 std::vector<HWND> watchers;
 HWND host = nullptr;
 bool loaded = false;
+std::wstring commanding, failedCommand;
+ULONGLONG clockOverride = 0;
 
 std::thread scanner;
 HANDLE stop = nullptr;
@@ -70,7 +73,7 @@ std::wstring Environment(const wchar_t* name) {
 
 bool Same(const clock_app::State& a, const clock_app::State& b) {
     return a.timer == b.timer && a.timerRunning == b.timerRunning && a.duration == b.duration && a.remaining == b.remaining &&
-           a.timerStart == b.timerStart && a.watch == b.watch && a.watchRunning == b.watchRunning && a.elapsed == b.elapsed &&
+           a.timerStart == b.timerStart && a.timerId == b.timerId && a.timerName == b.timerName && a.watch == b.watch && a.watchRunning == b.watchRunning && a.elapsed == b.elapsed &&
            a.watchStart == b.watchStart;
 }
 
@@ -259,12 +262,56 @@ void Watching(HWND target) {
 }
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_TIMER && w == 1) {
+        KillTimer(window, 1);
+        clockOverride = 0;
+        if (!model.probing) {
+            std::lock_guard<std::mutex> lock(gate);
+            model.clock = clockFound;
+        }
+        Tell();
+        return 0;
+    }
+    if (message == clock_command::kResult) {
+        clock_command::Result done;
+        if (!clock_command::Take(done)) return 0;
+        const bool same = done.target.stopwatch || done.target.id == model.clock.timerId;
+        if (done.ok && same) {
+            auto& clock = model.clock;
+            const auto action = done.action;
+            if (done.target.stopwatch) {
+                if (action == clock_controls::Action::Reset) clock.watch = clock.watchRunning = false;
+                else if (action == clock_controls::Action::Pause) {
+                    clock.elapsed = (long long)(WatchElapsed() * 1e7);
+                    clock.watchStart = 0;
+                    clock.watchRunning = false;
+                } else if (action == clock_controls::Action::Resume) {
+                    clock.watchStart = Now();
+                    clock.watchRunning = true;
+                }
+            } else if (action == clock_controls::Action::Reset) clock.timer = clock.timerRunning = false;
+            else if (action == clock_controls::Action::Pause) {
+                clock.remaining = (long long)(TimerLeft() * 1e7);
+                clock.timerStart = 0;
+                clock.timerRunning = false;
+            } else if (action == clock_controls::Action::Resume) {
+                clock.timerStart = Now();
+                clock.timerRunning = true;
+            }
+            clockOverride = GetTickCount64() + 3000;
+            SetTimer(host, 1, 3100, nullptr);
+        }
+        failedCommand = done.ok ? L"" : commanding;
+        commanding.clear();
+        Tell();
+        return 0;
+    }
     if (message == kScanMessage) {
         bool was = model.recording.active;
         {
             std::lock_guard<std::mutex> lock(gate);
             model.recording = found;
-            if (!model.probing) model.clock = clockFound;
+            if (!model.probing && GetTickCount64() >= clockOverride) model.clock = clockFound;
         }
         if (was != model.recording.active)
             Log("activity", model.recording.active ? "recording " + Narrow(model.recording.file) : "recording ended");
@@ -302,8 +349,12 @@ std::vector<Item> List() {
     const clock_app::State& clock = model.clock;
     if (model.recording.active) items.push_back(Item{Kind::Recording, true, std::max(0.0, Since(model.recording.started)), 0, model.recording.file});
     bool hidden = model.hiddenTimer[0] == clock.timerStart && model.hiddenTimer[1] == clock.remaining;
-    if (clock.timer && !hidden && TimerLeft() > 0)
-        items.push_back(Item{Kind::Timer, clock.timerRunning, TimerLeft(), double(clock.duration) / 1e7, L""});
+    if (clock.timer && !hidden && TimerLeft() > 0) {
+        Item item{Kind::Timer, clock.timerRunning, TimerLeft(), double(clock.duration) / 1e7, L""};
+        if (!clock.timerId.empty()) item.key = L"clock:timer:" + clock.timerId;
+        item.label = clock.timerName;
+        items.push_back(std::move(item));
+    }
     hidden = model.hiddenWatch[0] == clock.watchStart && model.hiddenWatch[1] == clock.elapsed;
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
     const auto external = NotificationItems();
@@ -316,6 +367,23 @@ void NotifyChanged() { Tell(); }
 std::wstring Key(const Item& item) { return item.key.empty() ? L"native:" + std::to_wstring(int(item.kind)) : item.key; }
 
 void OpenClock() { clock_app::Open(); }
+bool Busy(const Item& item) { return Key(item) == commanding; }
+bool Failed(const Item& item) { return Key(item) == failedCommand; }
+bool ControlItem(const Item& item, Control action) {
+    if ((item.kind != Kind::Timer && item.kind != Kind::Stopwatch) || !commanding.empty()) return false;
+    clock_controls::Target target;
+    target.stopwatch = item.kind == Kind::Stopwatch;
+    target.id = target.stopwatch ? L"" : model.clock.timerId;
+    target.label = item.label;
+    target.seconds = item.seconds;
+    auto command = action == Control::Reset ? clock_controls::Action::Reset : action == Control::Lap ? clock_controls::Action::Lap :
+                   item.running ? clock_controls::Action::Pause : clock_controls::Action::Resume;
+    if (!clock_command::Submit(host, target, command)) return false;
+    commanding = Key(item);
+    failedCommand.clear();
+    Tell();
+    return true;
+}
 
 void Dismiss(Kind kind) {
     if (kind == Kind::Timer) {
@@ -438,6 +506,10 @@ const char* Glyph(Kind kind) { return kind == Kind::Timer ? "timer" : kind == Ki
 UINT Colour(Kind kind) { return kind == Kind::Timer ? 0x5B4BD0 : kind == Kind::Stopwatch ? 0xF08A24 : 0xC4121F; }
 
 void Shutdown() {
+    clock_command::Shutdown();
+    commanding.clear();
+    failedCommand.clear();
+    clockOverride = 0;
     ResetNotifications();
     if (stop) SetEvent(stop);
     if (scanner.joinable()) scanner.join();

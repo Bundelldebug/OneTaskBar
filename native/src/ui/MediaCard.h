@@ -19,7 +19,7 @@ namespace otb {
 // the wave timer, and runs the commands the card returns.
 // Where a playing app's window comes out of when its cover is pressed (the live activity, else the pointer), in screen
 // pixels; false when the media window animation is off.
-inline std::function<bool(HMONITOR on, RECT& from)> mediaArrivalFrom;
+inline std::function<bool(const std::wstring& appId, HMONITOR on, RECT& from)> mediaArrivalFrom;
 
 class MediaCard {
 public:

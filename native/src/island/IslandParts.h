@@ -16,11 +16,11 @@ constexpr float kCardDesign = 1.5f;
 constexpr float kIdleWidth = 46, kCompactWidth = 108, kSatelliteGap = 6;
 // Volume, brightness and charging: one pill, the keyboard bar's slider inside the island's black.
 constexpr float kLevelWidth = 236, kLevelHeight = 42, kLevelInset = 4;
-constexpr float kCardWidth = 360, kMediaCardHeight = 192, kActivityCardHeight = 96, kCardRadius = 38;
+constexpr float kCardWidth = 360, kMediaCardHeight = 192, kActivityCardHeight = 124, kCardRadius = 38;
 constexpr float kNoticeWidth = 360, kNoticeHeight = 156;
 // The squircle island's cards, from the phone videos.
 constexpr float kSquircleCardWidth = 357, kSquircleCardHeight = 150, kSquircleCardRadius = 46, kSquircleCardTop = 12;
-constexpr float kSquircleActivityWidth = 330, kSquircleActivityHeight = 88;
+constexpr float kSquircleActivityWidth = 330, kSquircleActivityHeight = 124;
 // The safe area above maximized windows (the top bar's height).
 constexpr float kBandHeight = 26;
 

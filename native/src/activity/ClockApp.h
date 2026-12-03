@@ -11,6 +11,7 @@ namespace clock_app {
 
 struct State {
     bool timer = false, timerRunning = false;
+    std::wstring timerId, timerName;
     long long duration = 0, remaining = 0, timerStart = 0;  // 100 ns units; the start is a UTC FILETIME, 0 while paused
     bool watch = false, watchRunning = false;
     long long elapsed = 0, watchStart = 0;

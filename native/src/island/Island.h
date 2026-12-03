@@ -54,6 +54,7 @@ public:
     bool Expanded() const { return content.kind == Kind::Card; }
     // The media pill in screen pixels, for a window flying into it; false while the island shows something else.
     bool FlightTarget(HMONITOR on, RECT& rect) const;
+    bool ClockFlightTarget(HMONITOR on, RECT& rect) const;
     const MediaSession::State& Media() const { return media; }
 
 private:
@@ -68,7 +69,7 @@ private:
         bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
@@ -104,6 +105,9 @@ private:
     void Render();
     void UpdateClocks();
     void Press(float x, float y);
+    void CancelHold();
+    POINT heldAt{};
+    bool holdArmed = false, longPressed = false;
     ID2D1Bitmap* Cover(ID2D1DeviceContext* context);
     bool SkipsTrack() const;  // music apps change tracks; browsers and video apps jump ten seconds
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
