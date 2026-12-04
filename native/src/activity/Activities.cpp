@@ -368,7 +368,9 @@ std::vector<Item> List() {
     const auto external = NotificationItems();
     items.insert(items.end(), external.begin(), external.end());
     // the live sources, already in Kind order.
-    for (auto& item : custom::LiveItems()) items.push_back(std::move(item));
+    if (!model.probing) {
+        for (auto& item : custom::LiveItems()) items.push_back(std::move(item));
+    }
     return items;
 }
 
@@ -531,6 +533,10 @@ std::wstring Title(Kind kind) {
     case Kind::Phone: return L"전화 통화 중";
     case Kind::Steam: return L"스팀 다운로드";
     case Kind::Claude: return L"Claude";
+    case Kind::Antigravity: return L"Antigravity";
+    case Kind::ChatGPT: return L"ChatGPT";
+    case Kind::Gemini: return L"Gemini";
+    case Kind::Bandizip: return L"반디집 압축 해제";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -551,6 +557,10 @@ const char* Glyph(Kind kind) {
     case Kind::Phone: return "phone";
     case Kind::Steam: return "gamepad";
     case Kind::Claude: return "message";
+    case Kind::Antigravity:
+    case Kind::ChatGPT:
+    case Kind::Gemini: return "message";
+    case Kind::Bandizip: return "storage-share";
     case Kind::Transfer: return "storage-share";
     case Kind::Privacy: return "microphone";
     case Kind::Focus: return "focus";
@@ -571,6 +581,10 @@ UINT Colour(Kind kind) {
     case Kind::Phone: return 0x2EB872;
     case Kind::Steam: return 0x66C0F4;
     case Kind::Claude: return 0xD97757;
+    case Kind::Antigravity: return 0x25354C;
+    case Kind::ChatGPT: return 0x10A37F;
+    case Kind::Gemini: return 0x4285F4;
+    case Kind::Bandizip: return 0x3478DF;
     case Kind::Transfer: return 0x2F7FE0;
     case Kind::Privacy: return 0xE0A100;
     case Kind::Focus: return 0x1FA37A;

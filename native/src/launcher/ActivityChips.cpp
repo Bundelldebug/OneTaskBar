@@ -192,6 +192,7 @@ ActivityChips::~ActivityChips() {
     CancelHold();
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&growTime);
+    FrameClock::Instance().Stop(&revealFrames);
     activity::Unwatch(surface->Handle());
     if (outside) UnhookWindowsHookEx(outside);
     if (hooked == this) hooked = nullptr;
@@ -703,7 +704,6 @@ void ActivityChips::LayoutChips() {
             if (std::find(seq.begin(), seq.end(), token) == seq.end()) seq.push_back(token);
         if (mediaIn && std::find(seq.begin(), seq.end(), L"M") == seq.end()) seq.push_back(L"M");
         if (overflowAt >= 0) seq.push_back(Identity(items[size_t(overflowAt)]));
-        float middle = at.middle >= 0 ? at.middle : left + room / 2;
         auto widthAt = [&](size_t t, int opened) -> float {
             bool media = seq[t] == L"M";
             if (mode == 0 || int(t) == opened) return media ? mw : kWide;
@@ -1284,6 +1284,18 @@ void ActivityChips::Paint() {
 
 void ActivityChips::Open(int index) {
     if (index < 0 || index >= int(chips.size())) return;
+    if (open >= 0 && index != open) {
+        const auto next = activity::Key(items[size_t(index)]);
+        if (!style::Animations()) {
+            Fold();
+            Open(index);
+        } else {
+            if (!folding) Fold();
+            pendingOpen = next;
+        }
+        return;
+    }
+    pendingOpen.clear();
     if (expanding) expanding();
     open = index;
     folding = false;
@@ -1309,6 +1321,7 @@ void ActivityChips::Open(int index) {
 }
 
 void ActivityChips::Fold() {
+    pendingOpen.clear();
     CancelHold();
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
@@ -1359,6 +1372,15 @@ void ActivityChips::AnimateCard() {
             open = -1;
             folding = false;
             grow = growAcross = growDown = 0;
+            const auto pending = std::move(pendingOpen);
+            pendingOpen.clear();
+            if (!pending.empty()) {
+                for (size_t i = 0; i < items.size(); ++i) {
+                    if (activity::Key(items[i]) != pending) continue;
+                    Open(int(i));
+                    return;
+                }
+            }
         }
         if (shown && !chips.empty()) {
             PlaceWindow();
@@ -1597,7 +1619,6 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             heldPull = 0;
             heldDragged = false;
             reordering = !stack && (items.size() > 1 || mediaSlotX >= 0) && held != overflowAt;
-            SetCapture(surface->Handle());
         }
         if (shown) Paint();
         return true;
@@ -1745,6 +1766,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_CAPTURECHANGED:
+        if (reinterpret_cast<HWND>(l) == surface->Handle()) return false;
         held = -1;
         heldDragged = false;
         CancelHold();

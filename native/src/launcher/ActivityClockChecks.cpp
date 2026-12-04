@@ -50,6 +50,20 @@ bool ActivityChips::CheckClock() {
             }
             return LPARAM(-1);
         };
+        pump(450);
+        const auto tapped = press(kChip);
+        check(L"Compact chip receives a tap and enters expanded state", tapped != -1 && view.Expanded());
+        pump(550);
+        check(L"Tap expansion remains open after clock refresh", view.Expanded() && view.card.h == 108 && view.card.w == 357);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\tap-expanded.png");
+        const auto nextTap = press(kChip + 1);
+        check(L"Switching activities starts folding instead of replacing instantly", nextTap != -1 && view.folding && !view.pendingOpen.empty());
+        pump(100);
+        check(L"Switch retains an intermediate animated card", view.grow > 0 && view.grow < 1);
+        pump(1100);
+        check(L"Switch finishes by expanding the requested source", view.Expanded() && view.items[size_t(view.open)].kind == activity::Kind::Stopwatch && view.pendingOpen.empty());
+        view.Fold();
+        pump(450);
         view.ProbeOpen(0);
         pump(550);
         bool openButton = false;
@@ -60,6 +74,7 @@ bool ActivityChips::CheckClock() {
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\clock-card.png");
         view.Fold();
         view.Refresh();
+        pump(450);  // The PR now animates folding; hold the settled compact chip.
         const auto held = press(kChip, false);
         pump(620);
         check(L"Holding compact chip opens source once", held != -1 && opened == 1 && !view.Expanded());

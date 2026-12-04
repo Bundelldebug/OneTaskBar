@@ -854,6 +854,10 @@ Section Media(const Writer& w) {
     rows.push_back(Heading(L"Now Bar 항목"));
     rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
     rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
+    rows.push_back(Pref(w, L"Antigravity 응답 중", L"Antigravity 에이전트가 응답을 생성하는 동안 작업 이름과 경과 시간을 표시합니다", "LiveAntigravity", true));
+    rows.push_back(Pref(w, L"ChatGPT 답변 중", L"ChatGPT 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveChatGPT", true));
+    rows.push_back(Pref(w, L"Gemini 답변 중", L"Gemini 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveGemini", true));
+    rows.push_back(Pref(w, L"반디집 압축 해제", L"반디집의 압축 해제 작업과 앱에서 제공하는 진행률을 표시합니다", "LiveBandizip", true));
     rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
     rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
     rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
@@ -1192,11 +1196,11 @@ std::vector<Section> BuildSections(const Context& context) {
     };
     add(Desktop(w), L"독 위치와 데스크톱 스타일", L"독 작업표시줄 바탕화면 UI 버전 dock taskbar desktop theme ui version");
     // renamed from 아일랜드와 상단 상태 표시줄; the old words still find it.
-    add(Island(w), L"Dynamic Island와 상단바", L"나우바 다이나믹 아일랜드 아일랜드와 상단 상태 표시줄 상단바 라이브 액티비티 미디어 플레이어 디스코드 Claude 다운로드 방해 금지 스팀 now bar island dynamic topbar status bar live activity");
+    add(Island(w), L"Dynamic Island와 상단바", L"다이나믹 아일랜드 아일랜드와 상단 상태 표시줄 상단바 island dynamic topbar status bar");
     add(Panels(w), L"알림과 빠른 설정 패널", L"알림 빠른 설정 트레이 패널 선택 notification quick settings tray");
     add(Launcher(w), L"시작 화면, 검색과 앱 정리", L"시작 검색 휴대폰 앱 폴더 start search phone link apps folder launcher");
     add(Widgets(w), L"위젯 배치와 재질", L"위젯 위젯배치 바탕화면 위젯 widget layout material");
-    add(Media(w), L"미디어, 시계와 날씨", L"미디어 음악 전체화면 유튜브 YouTube 고화질 커버 타이머 스톱워치 녹화 시계 날씨 도시 위치 media music fullscreen cover timer stopwatch recording clock weather city time zone location");
+    add(Media(w), L"라이브 액티비티와 미디어", L"나우바 라이브 액티비티 디스코드 Claude Antigravity ChatGPT Gemini 반디집 다운로드 방해 금지 스팀 미디어 음악 전체화면 유튜브 YouTube 고화질 커버 타이머 스톱워치 녹화 시계 날씨 도시 위치 now bar live activity bandizip media music fullscreen cover timer stopwatch recording clock weather city time zone location");
     add(FluidPage(w), L"유리, 색상과 빛", L"플루이드 리퀴드 블러 흐림 투명 글로우 fluid glass blur transparency color glow");
     add(MotionPage(w), L"전환과 움직임", L"애니메이션 속도 플루이드 애니메이션 앱 실행 효과 블러 흐림 모션 충전 애니메이션 미디어 앱 전환 나우바 animation motion transition speed fluid");
     add(Display(w), L"화면과 배경 프리셋", L"화면 색 모드 배경 잠금화면 아이콘 상태 영역 display wallpaper lock screen preset");

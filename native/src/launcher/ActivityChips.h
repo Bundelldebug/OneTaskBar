@@ -118,6 +118,7 @@ private:
     };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void Open(int index);
+    std::wstring pendingOpen;
     void OpenAny(int index);
     void ShowList();
     void Layout();

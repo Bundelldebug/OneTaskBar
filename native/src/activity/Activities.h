@@ -17,7 +17,7 @@ namespace activity {
 // In the order they are kept when not all of them fit.
 // the live sources after the Clock app's (custom/LiveSources): a Discord call, Claude answering, a file
 // copy or download, the microphone or camera in use, a focus session, the charger just connected, earbuds just connected.
-enum class Kind { Recording, Timer, Stopwatch, External, Call, Phone, Claude, Transfer, Steam, Privacy, Focus, Charging, Buds, Quiet };
+enum class Kind { Recording, Timer, Stopwatch, External, Call, Phone, Claude, Transfer, Steam, Privacy, Focus, Charging, Buds, Quiet, Antigravity, ChatGPT, Gemini, Bandizip };
 
 struct Item {
     Kind kind = Kind::Timer;
@@ -38,6 +38,8 @@ struct Item {
     std::wstring icon;
     // a symbol of its own instead of its kind's (a Bluetooth device's: a mouse, a keyboard...).
     std::string symbol;
+    std::wstring appId, launchTarget;
+    HWND sourceWindow = nullptr;
 };
 // true for the kinds custom/LiveSources gives.
 inline bool Live(Kind kind) { return kind >= Kind::Call; }

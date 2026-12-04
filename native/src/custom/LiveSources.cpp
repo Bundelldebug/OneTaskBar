@@ -1,5 +1,6 @@
 #include "custom/LiveSources.h"
 #include "custom/PhoneCalls.h"
+#include "custom/WorkActivities.h"
 #include "ui/MediaCard.h"
 
 #include "shell/DataStore.h"
@@ -949,6 +950,12 @@ void Work() {
             claudeAnswering = false;
         }
 
+        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") || Wanted(settings, "LiveBandizip")) {
+            if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+        }
+        for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
+        for (auto& item : BandizipItems(automation.Get(), Wanted(settings, "LiveBandizip"))) items.push_back(std::move(item));
+
         // Downloads and copies.
         if (Wanted(settings, "LiveTransfer")) {
             if (now - lastDownloads >= 2000) {
@@ -1350,6 +1357,7 @@ void DismissLive(Kind kind) {
 
 void OpenLive(const activity::Item& item) {
     if (item.key.rfind(L"dummy|", 0) == 0) return;
+    if (OpenWorkActivity(item)) return;
     if (item.kind == Kind::Phone) {
         const auto client = item.key.rfind(L"phone:samsung|", 0) == 0 ? phone_calls::Client::Samsung : phone_calls::Client::PhoneLink;
         MediaCard::OpenApp(phone_calls::AppId(client));
@@ -1612,6 +1620,7 @@ void RunLive(LiveAction action) {
 
 void NoteAttention(HWND window) {
     if (!window) return;
+    NoteAssistantAttention(window);
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
     HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
@@ -1624,6 +1633,7 @@ void NoteAttention(HWND window) {
 }
 
 void NoteNotification(const std::wstring& appId) {
+    NoteAssistantNotification(appId);
     std::wstring id = Lower(appId);
     if (id.find(L"claude") != std::wstring::npos && id.find(L"yourphone") == std::wstring::npos) claudeSignal = GetTickCount64();
 }

@@ -1,0 +1,192 @@
+#include "custom/WorkActivities.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cwctype>
+#include "core/Com.h"
+#include "shell/AppWindows.h"
+#include "ui/Loc.h"
+
+namespace otb::custom {
+namespace {
+struct Client { activity::Kind kind; const wchar_t* name; const wchar_t* exe; const char* setting; };
+constexpr Client clients[] = {{activity::Kind::Antigravity, L"Antigravity", L"antigravity.exe", "LiveAntigravity"},
+                              {activity::Kind::ChatGPT, L"ChatGPT", L"chatgpt.exe", "LiveChatGPT"},
+                              {activity::Kind::Gemini, L"Gemini", L"gemini.exe", "LiveGemini"}};
+std::array<std::atomic<ULONGLONG>, 3> signals{};
+std::wstring Lower(std::wstring text) {
+    for (auto& c : text) c = wchar_t(towlower(c));
+    return text;
+}
+std::wstring Leaf(const std::wstring& path) { return path.substr(path.find_last_of(L"\\/") + 1); }
+int Identify(const std::wstring& path, const std::wstring& appId = L"") {
+    const auto leaf = Lower(Leaf(path)), id = Lower(appId);
+    for (int i = 0; i < 3; ++i) {
+        if (leaf == clients[i].exe) return i;
+        if (i == 0 && id == L"electron.app.antigravity") return i;
+        if (i == 1 && (id.rfind(L"openai.codex_", 0) == 0 || id.rfind(L"openai.chatgpt-desktop_", 0) == 0)) return i;
+        if (i == 2 && id == L"com.google.gemini.windows") return i;
+    }
+    return -1;
+}
+bool Contains(const std::wstring& text, std::initializer_list<const wchar_t*> words) {
+    for (const auto* word : words) if (text.find(word) != std::wstring::npos) return true;
+    return false;
+}
+bool Answering(IUIAutomation* automation, HWND window, bool agent) {
+    if (!automation || !window) return false;
+    Com<IUIAutomationElement> root;
+    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
+    VARIANT type{};
+    type.vt = VT_I4;
+    type.lVal = UIA_ButtonControlTypeId;
+    Com<IUIAutomationCondition> buttons;
+    Com<IUIAutomationCacheRequest> cache;
+    Com<IUIAutomationElementArray> found;
+    if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, buttons.Put())) ||
+        FAILED(automation->CreateCacheRequest(cache.Put()))) return false;
+    for (auto property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_IsEnabledPropertyId}) cache->AddProperty(property);
+    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return false;
+    int count = 0;
+    found->get_Length(&count);
+    for (int i = 0; i < count && i < 600; ++i) {
+        Com<IUIAutomationElement> button;
+        if (FAILED(found->GetElement(i, button.Put())) || !button) continue;
+        VARIANT enabled{};
+        if (SUCCEEDED(button->GetCachedPropertyValue(UIA_IsEnabledPropertyId, &enabled)) && enabled.vt == VT_BOOL && !enabled.boolVal) {
+            VariantClear(&enabled);
+            continue;
+        }
+        VariantClear(&enabled);
+        BSTR raw = nullptr;
+        button->get_CachedName(&raw);
+        const auto text = Lower(raw ? raw : L"");
+        SysFreeString(raw);
+        raw = nullptr;
+        button->get_CachedAutomationId(&raw);
+        const auto id = Lower(raw ? raw : L"");
+        SysFreeString(raw);
+        if (Contains(text, {L"dictation", L"record", L"voice", L"speech", L"audio", L"microphone", L"terminal", L"debug", L"음성", L"녹음", L"터미널", L"읽기"})) continue;
+        if (Contains(text, {L"stop generating", L"stop responding", L"stop response", L"stop streaming", L"cancel response", L"cancel generation", L"stop agent", L"cancel agent",
+                            L"생성 중지", L"응답 중지", L"답변 중지", L"생성중지", L"응답중지", L"생성 중단", L"응답 중단", L"生成を停止", L"応答を停止", L"停止生成", L"停止回答"})) return true;
+        const bool generic = text == L"stop" || text == L"중지" || text == L"停止";
+        const bool chat = Contains(id, {L"chat", L"agent", L"response", L"generat", L"composer"});
+        if ((generic && (!agent || chat)) || (chat && (text == L"cancel" || text == L"취소" || Contains(id, {L"cancel", L"stop"})))) return true;
+    }
+    return false;
+}
+std::wstring Caption(std::wstring title, const wchar_t* name) {
+    for (const auto* separator : {L" - ", L" – ", L" | "}) {
+        const auto tail = std::wstring(separator) + name;
+        if (title.size() >= tail.size() && title.compare(title.size() - tail.size(), tail.size(), tail) == 0) title.resize(title.size() - tail.size());
+    }
+    return title.empty() || Lower(title) == Lower(name) ? name : std::wstring(name) + L" · " + title;
+}
+std::wstring Elapsed(double seconds) {
+    const bool minutes = seconds >= 60;
+    std::wstring text = minutes ? loc::Say(L"%d분째 응답 중", L"Responding for %d min", L"%d 分応答中", L"已响应 %d 分钟")
+                        : loc::Say(L"%d초째 응답 중", L"Responding for %d s", L"%d 秒応答中", L"已响应 %d 秒");
+    text.replace(text.find(L"%d"), 2, std::to_wstring((long long)(minutes ? seconds / 60 : seconds)));
+    return text;
+}
+struct Session { bool answering = false, stale = false; ULONGLONG since = 0; AppWindow window; };
+}  // namespace
+
+std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json& settings) {
+    static std::array<Session, 3> sessions;
+    static ULONGLONG checked = 0;
+    bool enabled = false;
+    for (const auto& client : clients) enabled = enabled || settings[client.setting].Bool(true);
+    if (!enabled) {
+        sessions = {};
+        checked = 0;
+        return {};
+    }
+    const auto now = GetTickCount64();
+    if (!checked || now - checked >= 3000) {
+        checked = now;
+        const auto windows = ListAppWindows(true);
+        for (int i = 0; i < 3; ++i) {
+            auto& session = sessions[i];
+            if (!settings[clients[i].setting].Bool(true)) {
+                session = {};
+                continue;
+            }
+            AppWindow selected;
+            bool answering = false;
+            for (const auto& window : windows) {
+                if (Identify(window.executable, window.appId) != i) continue;
+                if (Answering(automation, window.handle, i == 0)) {
+                    selected = window;
+                    answering = true;
+                    break;
+                }
+            }
+            if (session.answering && signals[size_t(i)].load() > session.since) {
+                session.stale = true;
+                session.answering = false;
+            }
+            if (session.stale) {
+                if (!answering || selected.handle == GetForegroundWindow()) session.stale = false;
+                else answering = false;
+            }
+            if (answering && (!session.answering || selected.handle != session.window.handle)) session.since = now;
+            session.answering = answering;
+            session.window = std::move(selected);
+        }
+    }
+    std::vector<activity::Item> result;
+    for (int i = 0; i < 3; ++i) {
+        const auto& session = sessions[i];
+        if (!session.answering || !settings[clients[i].setting].Bool(true)) continue;
+        activity::Item item;
+        item.kind = clients[i].kind;
+        item.seconds = double(now - session.since) / 1000;
+        item.title = Caption(session.window.title, clients[i].name);
+        item.detail = Elapsed(item.seconds);
+        item.key = Lower(clients[i].name) + L"|" + std::to_wstring(session.since) + L"|" + std::to_wstring(ULONG_PTR(session.window.handle));
+        item.icon = item.launchTarget = session.window.executable;
+        item.appId = session.window.appId;
+        item.sourceWindow = session.window.handle;
+        result.push_back(std::move(item));
+    }
+    return result;
+}
+
+void NoteAssistantAttention(HWND window) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) return;
+    wchar_t path[1024]{};
+    DWORD length = ARRAYSIZE(path);
+    const int client = QueryFullProcessImageNameW(handle, 0, path, &length) ? Identify(path) : -1;
+    CloseHandle(handle);
+    if (client >= 0) signals[size_t(client)] = GetTickCount64();
+}
+void NoteAssistantNotification(const std::wstring& appId) {
+    const auto id = Lower(appId);
+    for (int i = 0; i < 3; ++i) {
+        if (Identify(L"", appId) == i || id.find(Lower(clients[i].name)) != std::wstring::npos) signals[size_t(i)] = GetTickCount64();
+    }
+}
+bool OpenWorkActivity(const activity::Item& item) {
+    if (item.kind != activity::Kind::Antigravity && item.kind != activity::Kind::ChatGPT && item.kind != activity::Kind::Gemini && item.kind != activity::Kind::Bandizip) return false;
+    if (item.sourceWindow && IsWindow(item.sourceWindow)) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(item.sourceWindow, &process);
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        wchar_t path[1024]{};
+        DWORD length = ARRAYSIZE(path);
+        const bool same = handle && QueryFullProcessImageNameW(handle, 0, path, &length) && Lower(path) == Lower(item.launchTarget);
+        if (handle) CloseHandle(handle);
+        if (same) {
+            ActivateWindow(item.sourceWindow);
+            return true;
+        }
+    }
+    if (!item.appId.empty() || !item.launchTarget.empty()) LaunchApp(item.appId, item.launchTarget);
+    return true;
+}
+}  // namespace otb::custom
