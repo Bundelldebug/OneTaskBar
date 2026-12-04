@@ -612,17 +612,6 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, 
     const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
     const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
     DrawGlassSlider(context, rect, value, glyph, true, vertical[which], isVolume && audio ? audio->DeviceName() : std::wstring());
-    // the "앱별 음량" key inside the sound slider (left of the value number, or in its place).
-    appsKey = D2D1_RECT_F{};
-    if (isVolume && !vertical[which] && showAppVolumes && !editing) {
-        float h = rect.bottom - rect.top, d = std::min(30.f, h - 10);
-        float cx = style::ValueNumbers() ? rect.right - std::max(h * .34f, 18.f) * 2 - 14 : rect.right - std::max(h * .34f, 18.f);
-        appsKey = D2D1::RectF(cx - d / 2, (rect.top + rect.bottom) / 2 - d / 2, cx + d / 2, (rect.top + rect.bottom) / 2 + d / 2);
-        Com<ID2D1SolidColorBrush> face;
-        context->CreateSolidColorBrush(material::Wash(.14f), face.Put());
-        if (face) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, (appsKey.top + appsKey.bottom) / 2), d / 2, d / 2), face.Get());
-        glyphs::Draw(context, "apps", material::Text(), D2D1::Point2F(cx, (appsKey.top + appsKey.bottom) / 2), 15);
-    }
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
@@ -957,10 +946,6 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
             if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && r.right > r.left) {
                 if (i == 0 && light < 0) return true;  // no software brightness on this display
                 // PillSlider.WithOutputAction: the volume bar's icon end (a square of its height) opens the sound page.
-                if (i == 1 && showAppVolumes && appsKey.right > appsKey.left && x >= appsKey.left && x < appsKey.right && y >= appsKey.top && y < appsKey.bottom) {
-                    showAppVolumes();
-                    return true;
-                }
                 if (i == 1 && showDetail && (vertical[i] ? y >= r.bottom - (r.right - r.left) : x < r.left + (r.bottom - r.top))) {
                     showDetail(L"sound");
                     return true;

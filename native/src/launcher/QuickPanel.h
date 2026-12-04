@@ -217,7 +217,6 @@ private:
     bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
     bool BudsOutput() const;
     friend struct ReferenceUiChecks;
-    D2D1_RECT_F appsKey{};  // the app volume key inside the sound slider
 };
 
 }  // namespace otb

@@ -308,3 +308,5 @@ PR36 settings organization: SettingsPages.Media is the Live Activities tab and o
 Custom live cards in Island/DeX: do not filter activity::Live out of Island's activity list. LiveSourceView.cpp owns shared source-specific controls; Island maps their action IDs and TopBarActivities opens LiveActivityDrop anchored to the clicked chip. Keep keyed selection, overflow access, Clock/generic notification rendering, retired watcher/timer cleanup and inert dummy actions. Additional custom kinds automatically share these routes.
 
 NowBar row placement: ActivityChips.LayoutChips starts at roomLeft for both media-only and multi-item/stack layouts; NowBar.FitAlone uses the actual free span's left boundary as fallback. Preserve saved order/shape/overflow and spring targets. The owner's latest left-start request supersedes the earlier centered-group presentation.
+
+QuickPanel volume slider: the owner removed the PR appsKey button. DrawSlider must not add the in-track grid control and Pointer must not intercept that removed rectangle; preserve the existing output-icon action and normal slider gestures.

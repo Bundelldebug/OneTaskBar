@@ -955,3 +955,8 @@ Beta SHA256 19755D029D99A65259D787EE390118576E7094B8021024839870BCCD72CBD0B1, ap
 ## 2026-12-04 — Live follow-up item3: start the NowBar row at its left boundary
 
 Beta SHA256 3ED9B3850B0CAAA64B4D6F706DD7DC2A87A94B3F1FAE187043C7E9B758B4B7E0, applied 12/04/2026 19:03:32, app/guard 2516/38672. Evidence: .qa-data/live-20261204/03-left-applied/installed.json; build .qa-data/live-20261204/03-build.txt. Source base 7a510bf6e447302d6a3ba43cc00458e99ce2e2de plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. No geometry fixtures or screenshots run at this stage. Final regression must cover media alone, no-media chips, stacking, reorder, long left dock and overflow on secondary monitors.
+
+
+## 2026-12-04 — Owner correction: remove the added volume-slider button
+
+Beta SHA256 2A97A589B6E1CD82DBD12070826768B5FB4B31854C643154A4B4F55B6DFE12DE, applied 12/04/2026 19:06:55, app/guard 13240/38828. Evidence: .qa-data/live-20261204/03a-volume-applied/installed.json; build .qa-data/live-20261204/03a-build.txt. Source base 64bcb3dfc17cb33e3f35a2e318df78c62bc33044 plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. Compiled/applied only. No playback, volume or endpoint setting changed by automation; functional verification remains for pre-publication.

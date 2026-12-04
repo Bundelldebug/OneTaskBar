@@ -1264,3 +1264,12 @@ Owner now requests left-start ordering. Media alone, side-by-side activities and
 Changed: native/src/launcher/ActivityChips.cpp, native/src/launcher/NowBar.cpp, native/src/settings/SettingsPages.cpp; linked HANDOFF/DEBUGGING/NATIVE_PARITY/VALIDATION. Beta SHA256 3ED9B3850B0CAAA64B4D6F706DD7DC2A87A94B3F1FAE187043C7E9B758B4B7E0, applied 12/04/2026 19:03:32, app/guard 2516/38672. Evidence: .qa-data/live-20261204/03-left-applied/installed.json; build .qa-data/live-20261204/03-build.txt. Source base 7a510bf6e447302d6a3ba43cc00458e99ce2e2de plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded.
 
 Remaining items4 AI apps and Bandizip extraction,5 optional status language/charging colour. Then pending pre-release full debug/optimization/publication; no tests per implementation commit. Protected AGENTS.md/CLAUDE.md/native/.build-tmp.pl remain excluded. No active build/UI session.
+
+
+### Owner correction: remove the added volume-slider button — completed/applied, 2026-12-04
+
+Removed the PR app-volume grid button drawn inside the volume slider and its separate click interception, as requested from the supplied screenshot. The slider again uses the full track. Other sound/output routes remain.
+
+Changed: native/src/launcher/QuickPanel.cpp, native/src/launcher/QuickPanel.h; linked HANDOFF/DEBUGGING/NATIVE_PARITY/VALIDATION. Beta SHA256 2A97A589B6E1CD82DBD12070826768B5FB4B31854C643154A4B4F55B6DFE12DE, applied 12/04/2026 19:06:55, app/guard 13240/38828. Evidence: .qa-data/live-20261204/03a-volume-applied/installed.json; build .qa-data/live-20261204/03a-build.txt. Source base 64bcb3dfc17cb33e3f35a2e318df78c62bc33044 plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded.
+
+Continue active item4 AI/Bandizip sources and item5 status-pill preferences. Keep the pre-publication debug/optimization/release queue pending until the new work is complete. Protected AGENTS.md/CLAUDE.md/native/.build-tmp.pl remain excluded. No active build/UI session.

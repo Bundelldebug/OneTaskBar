@@ -250,3 +250,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - 2026-12-04: Follow-up2 adds all custom live sources and expanded cards to both Island designs and DeX/topbar, including existing Clock/generic/recording cards and overflow selection. Beta built/applied; functional checks deferred to pre-publication.
 
 - 2026-12-04: Follow-up3 changes the activity row to start at the available left boundary, preserving drag order and overflow. Beta built/applied; functional checks deferred to pre-publication.
+
+- 2026-12-04: Removed the added in-track app-volume button from Quick Settings at the owner's request. Beta built/applied; functional checks deferred to pre-publication.
