@@ -128,7 +128,8 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     UINT32 track = onDark ? 0xFFA7B0AB : 0xFF2A322E;
     D2D1_COLOR_F restInk = onDark ? lightInk : white;
     bool plugged = connected || charge;
-    if (plugged && onDark) track = 0xFF55605B;
+    const bool coloredCharge = !options || options->coloredCharge;
+    if (plugged && coloredCharge && onDark) track = 0xFF55605B;
 
     if (level < 0) {
         if (desktopWatts <= 0) return;
@@ -140,9 +141,13 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
             clipped([&] {
                 context->CreateSolidColorBrush(Hex(onDark ? 0xFF55605B : 0xFF2A322E), brush.Put());
                 context->FillRectangle(rect, brush.Get());
-                auto run = chargeBrush(custom::kEndPhase, rect.left, rect.right);
+                auto run = coloredCharge ? chargeBrush(custom::kEndPhase, rect.left, rect.right) : Com<ID2D1LinearGradientBrush>{};
+                if (!run) {
+                    brush->SetColor(Hex(onDark ? 0xFFFFFFFF : 0xFF0F1512));
+                    context->FillRectangle(D2D1::RectF(rect.left, rect.top, edge, rect.bottom), brush.Get());
+                }
                 if (run && share > 0) context->FillRectangle(D2D1::RectF(rect.left, rect.top, edge, rect.bottom), run.Get());
-                digits(label, 1, white, white, edge);
+                digits(label, 1, coloredCharge ? white : restInk, coloredCharge ? white : restInk, edge);
             });
             return;
         }
@@ -165,7 +170,7 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     float fillRight = rect.left + fillWidth;
     std::wstring label = watts >= 0 ? custom::PowerText(watts) : std::to_wstring(level);
     float reveal = charge ? 1.f : options && options->bolt >= 0 ? options->bolt : connected ? 1.f : 0.f;
-    UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
+    UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged && coloredCharge ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
     clipped([&] {
         context->CreateSolidColorBrush(Hex(track), brush.Put());
         context->FillRectangle(rect, brush.Get());
@@ -173,7 +178,7 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
             auto filled = D2D1::RectF(rect.left, rect.top, fillRight, rect.bottom);
             // while plugged in, the resting pill keeps the colours the charge animation stops on.
             Com<ID2D1LinearGradientBrush> run;
-            if (plugged) run = chargeBrush(charge ? charge->phase : custom::kEndPhase, rect.left, fillRight);
+            if (plugged && coloredCharge) run = chargeBrush(charge ? charge->phase : custom::kEndPhase, rect.left, fillRight);
             if (run) {
                 context->FillRectangle(filled, run.Get());
             } else {
@@ -181,8 +186,8 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
                 context->FillRectangle(filled, brush.Get());
             }
         }
-        D2D1_COLOR_F fillInk = plugged ? white : restInk;
-        digits(label, reveal, fillInk, plugged ? white : restInk, fillRight);
+        D2D1_COLOR_F fillInk = plugged && coloredCharge ? white : restInk;
+        digits(label, reveal, fillInk, plugged && coloredCharge ? white : restInk, fillRight);
     });
 }
 

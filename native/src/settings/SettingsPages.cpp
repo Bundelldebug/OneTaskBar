@@ -453,6 +453,8 @@ Section Desktop(const Writer& w) {
                         L"최대화된 앱 창의 모서리를 윈도우 기본 둥근 모서리로 그립니다. 곡률은 윈도우가 정하며 일부 앱에서는 적용되지 않을 수 있습니다. 전체화면 창은 그대로 둡니다",
                         "RoundMaximizedWindows", true));
     rows.push_back(Heading(L"작업표시줄 버튼과 시계"));
+    rows.push_back(Pref(w, L"상태 알약에 입력 언어 표시", L"오른쪽 아래 상태 알약에 한/A 입력 언어 버튼을 표시합니다", "DockInputLanguage", false));
+    rows.push_back(Pref(w, L"상태 알약 충전 색상", L"충전 중 배터리 채움에 파란색 계열의 색상을 사용합니다", "DockChargingColor", false));
     rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
     rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
     rows.push_back(PrefSlider(w, L"숨겨진 아이콘 패널 크기", "desktops", "TrayPanelPercent", 100, 50, 130, 5, L"%"));

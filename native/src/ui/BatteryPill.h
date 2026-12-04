@@ -17,6 +17,7 @@ struct BatteryCharge {
 struct PillOptions {
     double watts = -1;
     float bolt = -1;
+    bool coloredCharge = true;
 };
 void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr,
                      const PillOptions* options = nullptr);

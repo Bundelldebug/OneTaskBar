@@ -167,8 +167,9 @@ void Dock::DrawSideStatus() {
             part(kPower, powerX + 11, [&] {
             SYSTEM_POWER_STATUS p{};
             GetSystemPowerStatus(&p);
+            auto options = PowerOptions(p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1, p.ACLineStatus == 1);
             DrawBatteryPill(c, D2D1::RectF(2, powerX + 2, 42, powerX + 20), p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1,
-                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr, nullptr);
+                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr, &options);
             });
         }
         if (!clockTaken) {

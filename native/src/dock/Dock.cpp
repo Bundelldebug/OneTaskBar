@@ -315,7 +315,7 @@ void Dock::Layout() {
                                 clockMode == 1 ? 0.f : draw::TextWidth(L"2026-12-31", clockMode == 2 ? 12.5f : 10.5f, DWRITE_FONT_WEIGHT_NORMAL));
         clockWidth -= std::clamp(clockWidth - (widest + 8), 0.f, 15.f);
     }
-    inputWidth = duoStatus ? 0.f : custom::InputSlot();
+    inputWidth = duoStatus || !showInputLanguage ? 0.f : custom::InputSlot();
     stripWidth = desktopStrip ? 12.f : 0.f;
     lead = mediaInside > 0 && appsLeft ? mediaInside + 10 : 0.f;
     statusWidth = (duoStatus ? 172.f : std::min(252.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
@@ -1023,6 +1023,7 @@ void Dock::SetMediaInside(float width) {
 
 PillOptions Dock::PowerOptions(int battery, bool connected) {
     PillOptions options;
+    options.coloredCharge = coloredCharging;
     if (battery >= 0) {
         if (custom::power.dockWatts) {
             double flow = custom::BatteryFlow();
@@ -1761,6 +1762,7 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             if (!unplugAt) KillTimer(status.Handle(), kBoltTimer);
             DrawStatus();
         } else if (w == kInputTimer) {
+            if (!showInputLanguage) return true;
             std::wstring next = custom::InputLabel();
             if (next != inputLabel) {
                 inputLabel = next;
@@ -1907,8 +1909,16 @@ void Dock::ReadSettings() {
     appsLeft = settings["DockAlignLeft"].Bool(false);
     startLogo = settings["StartIconWindows"].Bool(false);
     desktopStrip = settings["ShowDesktopButton"].Bool(false);
-    inputLabel = custom::InputLabel();
-    if (status.Handle()) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
+    showInputLanguage = settings["DockInputLanguage"].Bool(false);
+    coloredCharging = settings["DockChargingColor"].Bool(false);
+    if (showInputLanguage && !duoStatus && !style::dexStyle && displayStatus) {
+        inputLabel = custom::InputLabel();
+        if (status.Handle()) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
+    } else {
+        if (status.Handle()) KillTimer(status.Handle(), kInputTimer);
+        inputLabel.clear();
+        if (!showInputLanguage) custom::StopInputIndicator();
+    }
     // DockStatusItems.Clean: known keys, once each, four at most.
     extras.clear();
     for (const auto& entry : settings["DockStatusItems"].Items()) {

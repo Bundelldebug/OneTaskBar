@@ -355,6 +355,7 @@ private:
     bool previewsAtPress = false;
     float lead = 0, mediaInside = 0, statusDip = -1, appsRightDip = -1;  // room for the media capsule before the tray
     bool appsLeft = false, desktopStrip = false, startLogo = false;
+    bool showInputLanguage = false, coloredCharging = false;
     // live watts in the battery pill and the unplug bolt fade (ChargeTransitionMs).
     int lastConnected = -1;
     ULONGLONG unplugAt = 0;

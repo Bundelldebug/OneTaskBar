@@ -1768,7 +1768,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
                         key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "DockSpacing" || key == "DockEdgeGap" ||
-                        key == "DockStartGap" || key == "DockAppsLeft" || key == "ShowDesktopButton" || key == "DockPowerWatts" || key == "QuickPowerWatts" ||
+                        key == "DockStartGap" || key == "DockInputLanguage" || key == "DockChargingColor" || key == "ShowDesktopButton" || key == "DockPowerWatts" || key == "QuickPowerWatts" ||
                         key == "QuickPowerChargeOnly" || key == "DesktopPowerLive" || key == "DesktopChargeIcon" || key == "PowerCalibration" ||
                         key == "ChargeTransitionMs" || key == "DockOutline" || key == "PanelOutline" || key == "ClickShowsPreview" ||
                         key == "RoundMaximizedWindows" || key == "MediaBesideTray" || key == "StartIconWindows" || key == "FluidMotion" || key == "FluidMotionSpeed" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
