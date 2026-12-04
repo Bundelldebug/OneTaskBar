@@ -310,3 +310,5 @@ Custom live cards in Island/DeX: do not filter activity::Live out of Island's ac
 NowBar row placement: ActivityChips.LayoutChips starts at roomLeft for both media-only and multi-item/stack layouts; NowBar.FitAlone uses the actual free span's left boundary as fallback. Preserve saved order/shape/overflow and spring targets. The owner's latest left-start request supersedes the earlier centered-group presentation.
 
 QuickPanel volume slider: the owner removed the PR appsKey button. DrawSlider must not add the in-track grid control and Pointer must not intercept that removed rectangle; preserve the existing output-icon action and normal slider gestures.
+
+Folded activity tap lost: WM_LBUTTONUP must snapshot pressed/longPressed before ReleaseCapture. WM_CAPTURECHANGED runs synchronously and cancels stored press/hold/drag state. Use the snapshot for the click comparison; dragged and long-held releases still suppress the click. ActivityChips custom cards use LiveSourceView just like Island and DeX, with144DIP height and existing host animation.

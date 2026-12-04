@@ -1273,3 +1273,12 @@ Removed the PR app-volume grid button drawn inside the volume slider and its sep
 Changed: native/src/launcher/QuickPanel.cpp, native/src/launcher/QuickPanel.h; linked HANDOFF/DEBUGGING/NATIVE_PARITY/VALIDATION. Beta SHA256 2A97A589B6E1CD82DBD12070826768B5FB4B31854C643154A4B4F55B6DFE12DE, applied 12/04/2026 19:06:55, app/guard 13240/38828. Evidence: .qa-data/live-20261204/03a-volume-applied/installed.json; build .qa-data/live-20261204/03a-build.txt. Source base 64bcb3dfc17cb33e3f35a2e318df78c62bc33044 plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded.
 
 Continue active item4 AI/Bandizip sources and item5 status-pill preferences. Keep the pre-publication debug/optimization/release queue pending until the new work is complete. Protected AGENTS.md/CLAUDE.md/native/.build-tmp.pl remain excluded. No active build/UI session.
+
+
+### Owner correction: expand live cards in every desktop mode — completed/applied, 2026-12-04
+
+Static diagnosis found folded ActivityChips.ReleaseCapture synchronously delivered WM_CAPTURECHANGED, clearing pressed before the release compared its target; ordinary taps therefore never opened. Snapshot the released target and long-hold state before releasing capture. Normal bottom/side/top dock live cards now use the same144DIP shared LiveSourceView controls as Island/DeX, with the existing host spring/content fade, source brand colours and source-specific actions. Removed the duplicate bottom-only custom card rendering block. This corrects the earlier incomplete click handling, not merely DeX routing.
+
+Changed: native/src/launcher/ActivityChips.cpp; linked HANDOFF/DEBUGGING/NATIVE_PARITY/VALIDATION. Beta SHA256 E4211FDE70D26E3AE5E96E22086FB59ABD97414B80FA25254980906B1EAB596A, applied 12/04/2026 19:10:18, app/guard 25484/31164. Evidence: .qa-data/live-20261204/03b-click-applied/installed.json; build .qa-data/live-20261204/03b-build.txt. Source base 9b4fec830b896ff00729dce2f8ffd181d3127f4c plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded.
+
+Continue item4 Antigravity/ChatGPT/Gemini and Bandizip, then item5 status-pill options. Preserve current tap fix and queued pre-publication touch/all-mode regression. Protected AGENTS.md/CLAUDE.md/native/.build-tmp.pl remain excluded. No active build/UI session.

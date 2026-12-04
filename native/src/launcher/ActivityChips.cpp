@@ -878,8 +878,9 @@ ActivityChips::Box ActivityChips::CardBox(int index) const {
     float s = surface->Scale();
     float width = (info.rcMonitor.right - info.rcMonitor.left) / s;
     const bool clock = items[size_t(index)].kind == activity::Kind::Timer || items[size_t(index)].kind == activity::Kind::Stopwatch;
-    const float wide = clock ? 357.f : kCardWidth;
-    const float height = clock ? 108.f : items[size_t(index)].kind == activity::Kind::Recording || activity::Live(items[size_t(index)].kind) ? kCardHeight : 124.f;
+    const bool live = activity::Live(items[size_t(index)].kind);
+    const float wide = clock || live ? 357.f : kCardWidth;
+    const float height = clock ? 108.f : live ? 144.f : items[size_t(index)].kind == activity::Kind::Recording ? kCardHeight : 124.f;
     if (style::DockVertical()) {
         float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - wide;
         return Box{x, chip.y, wide, height};
@@ -951,7 +952,7 @@ void ActivityChips::Paint() {
         auto drawChip = [&](const activity::Item& item, D2D1_RECT_F box, float fullRight, float alpha, double since, int slot) {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
             float radius = std::min(kHigh, box.bottom - box.top) / 2;
-            Fill(context, box, radius, item.notice ? live_view::Background(item) : ground);
+            Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
             D2D1_COLOR_F accent = Rgb(activity::Colour(item.kind));
             if (item.notice) accent = Rgb(item.accent);
             if (item.kind == activity::Kind::Charging) accent = Rgb(0x38C3F4);
@@ -1132,7 +1133,7 @@ void ActivityChips::Paint() {
         join(box);
         float radius = std::max(1.f, std::min(box.bottom - box.top, box.right - box.left) / 2);
         radius = std::min(radius, 34.f);
-        Fill(context, box, radius, item.notice ? live_view::Background(item) : ground);
+        Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
         D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(activity::Colour(item.kind));
         if (UINT own = Accent(item)) accent = Rgb(own);
         Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(k, 0.f, 1.f));
@@ -1251,74 +1252,12 @@ void ActivityChips::Paint() {
         };
         D2D1_COLOR_F orange = Rgb(0xFF9F0A);
         if (activity::Live(item.kind)) {
-            // The live sources' card: its keys, then its name on top and the detail below.
-            auto glyphKey = [&](int id, const char* glyph, D2D1_COLOR_F face, D2D1_COLOR_F ink, bool struck) {
-                D2D1_RECT_F disc = D2D1::RectF(x, middle - 22, x + 44, middle + 22);
-                float bloom = 0, g = grown(keyIndex++, bloom);
-                face.a *= keyAlpha * (pressed == id ? .65f : 1);
-                ink.a *= keyAlpha;
-                D2D1_POINT_2F centre = D2D1::Point2F(x + 22, middle);
-                bloomed(centre, g, bloom, [&] {
-                    Fill(context, disc, 22, face);
-                    glyphs::Draw(context, glyph, ink, centre, 18);
-                    if (struck) {
-                        Com<ID2D1SolidColorBrush> line;
-                        context->CreateSolidColorBrush(ink, line.Put());
-                        if (line) context->DrawLine(D2D1::Point2F(centre.x - 9, centre.y - 9), D2D1::Point2F(centre.x + 9, centre.y + 9), line.Get(), 2);
-                    }
-                });
-                spots.push_back(Spot{disc, id});
-                lastKey = x + 22;
-                x += 50;
-            };
-            D2D1_COLOR_F soft = D2D1::ColorF(accent.r, accent.g, accent.b, .30f), red = Rgb(0xFF453A);
-            switch (item.kind) {
-            case activity::Kind::Call:
-                // Discord's own microphone and headset mute, and leaving the call.
-                // struck through (and red) while Discord has them muted.
-                glyphKey(kMute, "microphone", custom::DiscordMuted() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, custom::DiscordMuted());
-                glyphKey(kDeafen, "headphones", custom::DiscordDeafened() ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, custom::DiscordDeafened());
-                glyphKey(kLeave, "call", Rgb(0xE5484D), light, false);
-                break;
-            case activity::Kind::Privacy:
-                // the microphone muted, the camera denied (struck through while so).
-                if (UsesMic(item)) {
-                    bool muted = custom::MicrophoneMuted();
-                    glyphKey(kMic, "microphone", muted ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, muted);
-                }
-                if (UsesCam(item)) {
-                    bool blocked = custom::CameraBlocked();
-                    glyphKey(kCam, "camera-share", blocked ? Rgb(0xE5484D, .85f) : Rgb(0xFFFFFF, .16f), light, blocked);
-                }
-                break;
-            case activity::Kind::Charging:
-            case activity::Kind::Buds: {
-                // keep it (it no longer goes after its moment) until closed; pressed again it goes as usual.
-                bool kept = custom::LiveKept(item.kind);
-                glyphKey(kKeep, "pin", kept ? D2D1::ColorF(accent.r, accent.g, accent.b, .85f) : Rgb(0xFFFFFF, .16f), light, false);
-                break;
-            }
-            case activity::Kind::Quiet:
-                // Do not disturb's key turns it off.
-                key(kOpen, L"\xE7E8", soft, accent);
-                break;
-            case activity::Kind::Claude:
-            case activity::Kind::Transfer:
-            case activity::Kind::Phone:
-            case activity::Kind::Steam:
-                key(kOpen, L"\xE8A7", soft, accent);
-                break;
-            default:
-                break;
-            }
-            (void)red;
-            key(kClose, L"\xE711", Rgb(0xFFFFFF, .16f), light);
-            D2D1_RECT_F text = D2D1::RectF(x + 4, box.top + 10, box.right - 18, box.bottom - 10);
-            float mid = (text.top + text.bottom) / 2;
-            // longer than the room, they run (as the media player's title).
-            cardTitle.Draw(context, loc::T(item.title), 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(text.left, text.top, text.right, mid + 2), Rgb(0xFFFFFF, alpha), false);
-            cardDetail.Draw(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(text.left, mid + 1, text.right, text.bottom), Rgb(0xFFFFFF, .66f * alpha), false);
-            orb();
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+            live_view::SourceCard(context, item, box, [&](const auto& target, live_view::Action action) {
+                const int ids[] = {kOpen, kClose, kMute, kDeafen, kLeave, kMic, kCam, kKeep};
+                spots.push_back({target, ids[int(action)]});
+            });
+            context->PopLayer();
             return;
         }
         if (item.kind == activity::Kind::Recording) {
@@ -1744,6 +1683,8 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Animate();
         return true;
     case WM_LBUTTONUP: {
+        const int released = pressed;
+        const bool heldLong = longPressed;
         if (held >= 0) {
             bool dragged = heldDragged;
             int was = held;
@@ -1760,7 +1701,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 return true;
             }
         }
-        int id = hit(), was = longPressed ? 0 : pressed;
+        int id = hit(), was = heldLong ? 0 : released;
         CancelHold();
         pressed = 0;
         if (id && id == was) {

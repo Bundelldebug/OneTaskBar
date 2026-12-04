@@ -960,3 +960,8 @@ Beta SHA256 3ED9B3850B0CAAA64B4D6F706DD7DC2A87A94B3F1FAE187043C7E9B758B4B7E0, ap
 ## 2026-12-04 — Owner correction: remove the added volume-slider button
 
 Beta SHA256 2A97A589B6E1CD82DBD12070826768B5FB4B31854C643154A4B4F55B6DFE12DE, applied 12/04/2026 19:06:55, app/guard 13240/38828. Evidence: .qa-data/live-20261204/03a-volume-applied/installed.json; build .qa-data/live-20261204/03a-build.txt. Source base 64bcb3dfc17cb33e3f35a2e318df78c62bc33044 plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. Compiled/applied only. No playback, volume or endpoint setting changed by automation; functional verification remains for pre-publication.
+
+
+## 2026-12-04 — Owner correction: expand live cards in every desktop mode
+
+Beta SHA256 E4211FDE70D26E3AE5E96E22086FB59ABD97414B80FA25254980906B1EAB596A, applied 12/04/2026 19:10:18, app/guard 25484/31164. Evidence: .qa-data/live-20261204/03b-click-applied/installed.json; build .qa-data/live-20261204/03b-build.txt. Source base 9b4fec830b896ff00729dce2f8ffd181d3127f4c plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. The capture-order defect was identified by reading production message flow, not by a new executed fixture. Compilation/application complete; normal tap, touch, drag, long-hold and all-mode card controls still require pre-publication verification per owner's instruction.

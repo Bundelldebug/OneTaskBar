@@ -252,3 +252,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - 2026-12-04: Follow-up3 changes the activity row to start at the available left boundary, preserving drag order and overflow. Beta built/applied; functional checks deferred to pre-publication.
 
 - 2026-12-04: Removed the added in-track app-volume button from Quick Settings at the owner's request. Beta built/applied; functional checks deferred to pre-publication.
+
+- 2026-12-04: Corrected normal-mode folded activity taps and unified custom expanded cards across dock, both Island designs and DeX. Beta built/applied; functional checks deferred to pre-publication.
