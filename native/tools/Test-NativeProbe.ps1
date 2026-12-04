@@ -23,6 +23,15 @@ $settings.UIVersion = $UIVersion
 # Fixtures must not request the PC's location or modify startup/admin/desktop-menu state.
 $settings.WeatherAutoLocation = $false
 $settings.WeatherPlace = $null
+if ($Mode -eq 'nowbar-reference') {
+    # This fixture asserts the default compact width. The owner's saved custom width remains untouched.
+    $settings.NowBarMediaWidth = 164
+}
+if ($Mode -eq 'island-reference') {
+    # The80/200ms reference frames use standard timing, independently of either saved speed control.
+    $settings.FluidMotionSpeed = 100
+    $settings.FluidSpeedPercent = 100
+}
 if ($Mode -eq 'nowbar-order') {
     $settings.ShowNowBar = $true
     $settings.DexDesktop = $false
@@ -46,8 +55,35 @@ try {
         New-Item -ItemType Directory -Force $env:ONETASKBAR_RECORDINGS_FOLDER | Out-Null
     }
     $flag = if ($Mode.EndsWith('-check')) { "--$Mode" } else { "--$Mode-test" }
+    $foregroundTrace = @()
+    if ($Mode -eq 'render-quality' -and -not ('NativeProbeForeground' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class NativeProbeForeground {
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+}
+'@
+    }
     $process = Start-Process -FilePath $build -ArgumentList $flag, '--unpackaged' -WindowStyle Hidden -PassThru
-    $timedOut = -not $process.WaitForExit($Timeout * 1000)
+    if ($Mode -eq 'render-quality') {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $lastForeground = -1L
+        do {
+            $foregroundWindow = [NativeProbeForeground]::GetForegroundWindow()
+            if ($foregroundWindow.ToInt64() -ne $lastForeground) {
+                [uint32]$foregroundProcess = 0
+                $null = [NativeProbeForeground]::GetWindowThreadProcessId($foregroundWindow,[ref]$foregroundProcess)
+                $foregroundTrace += [pscustomobject]@{elapsedMs=[int]$watch.ElapsedMilliseconds; hwnd=$foregroundWindow.ToInt64(); processId=$foregroundProcess; owned=$foregroundProcess -eq $process.Id}
+                $lastForeground = $foregroundWindow.ToInt64()
+            }
+            $ended = $process.WaitForExit(100)
+        } while (-not $ended -and $watch.ElapsedMilliseconds -lt $Timeout * 1000)
+        $timedOut = -not $ended
+    } else {
+        $timedOut = -not $process.WaitForExit($Timeout * 1000)
+    }
     if ($timedOut) {
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit()
@@ -58,6 +94,7 @@ try {
         exitCode = $process.ExitCode; timedOut = $timedOut; finished = (Get-Date).ToString('o')
         screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -ExpandProperty Name)
         scope = 'isolated native fixture; no global input; installed app not stopped'
+        foregroundTrace = $foregroundTrace
     }
     $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $target 'summary.json') -Encoding utf8
     $result | ConvertTo-Json -Depth 4
