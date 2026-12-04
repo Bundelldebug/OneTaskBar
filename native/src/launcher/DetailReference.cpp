@@ -8,7 +8,7 @@
 namespace otb {
 
 bool DetailPanel::ReferenceConnection() const {
-    return Reference95() && style::dexStyle && Wireless();
+    return Reference95() && Wireless();
 }
 
 D2D1_RECT_F DetailPanel::DrawReferenceConnection(ID2D1DeviceContext* context) {

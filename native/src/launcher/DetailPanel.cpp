@@ -167,7 +167,7 @@ D2D1_SIZE_F DetailPanel::Preferred() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
-    float preferred = Reference95() && style::dexStyle ? (page == L"sound" ? 692.f : 696.f) : kHeight;
+    float preferred = Reference95() ? (page == L"sound" ? 692.f : 696.f) : kHeight;
     return D2D1::SizeF(kWidth, std::min(preferred, std::max(320.f, sh - 100)));
 }
 
@@ -762,7 +762,7 @@ void DetailPanel::ShowApps(bool on) {
     volumeRect = D2D1_RECT_F{};
     ResetPresses();
     // Another list in the same panel: the ring makes it, from the button that asked for it.
-    if (Reference95() && style::dexStyle) {
+    if (Reference95()) {
         Replace();
     }
     Recreate(PressedPoint());

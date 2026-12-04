@@ -45,14 +45,17 @@ Com<ID2D1Geometry> FluidUnfold::Cut() const {
     return cut;
 }
 
-void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level) {
+void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level, float density) {
+    const auto monitor = MonitorFromRect(&box, MONITOR_DEFAULTTONEAREST);
+    surface.SetZoom(density);
+    surface.UseMonitorDpi(monitor);
     float s = surface.Scale();
     radius = corner;
     legibility = level;
     fromPart = bud != nullptr;
     fromSheet = bud && bud->sheet;
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromRect(&box, MONITOR_DEFAULTTONEAREST), &info);
+    GetMonitorInfoW(monitor, &info);
     LONG bar = info.rcMonitor.bottom - LONG(std::lround((kBarTop + style::dockLift) * s));
     RECT part = bud ? bud->source : RECT{box.left, bar - 1, box.right, bar};
     RECT around;

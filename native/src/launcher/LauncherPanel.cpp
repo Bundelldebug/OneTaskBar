@@ -249,7 +249,7 @@ void LauncherPanel::BeginUnfold() {
     unfold->waitAt = ringStart;
     unfold->ringTaken = false;
     unfold->ringAmount = 1;
-    unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
+    unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility, Density());
     ShowUnfoldFrame();
 }
 
@@ -272,12 +272,16 @@ void LauncherPanel::ShowUnfoldFrame() {
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
-    if (closing || activitySource) {
+    if (activitySource && !style::Fluid()) {
+        PoseActivityContent();
+    } else if (closing || activitySource) {
         if (auto cut = unfold->Cut()) surface.SetContentClip(cut.Get());
     } else {
         surface.SetContentClip(nullptr);
     }
-    Motion(float(Smooth(.14, .3, bloom)), 1, .5f, .5f, 0);
+    if (!(activitySource && !style::Fluid())) {
+        Motion(float(Smooth(.14, .3, bloom)), 1, .5f, .5f, 0);
+    }
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
 }
 

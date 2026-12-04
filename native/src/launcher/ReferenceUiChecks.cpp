@@ -300,6 +300,20 @@ struct ReferenceUiChecks {
             check(L"Topbar output starts a real source-sheet transition", detail.FromActivity() && detail.budded && player.outputOrigin && player.outputOrigin->Active());
             PumpReferenceUi(90);
             check(L"DeX output opening captured", shot(detail, L"dex-output-opening"));
+            FrameClock::Instance().Stop(&detail);
+            detail.bloom = .28;
+            detail.ShowUnfoldFrame();
+            const auto outline = detail.unfold->Shape();
+            const auto pose = detail.activityContentPose;
+            check(L"Source outline and destination content share DeX density", outline.right - outline.left > detail.width * .95f && outline.bottom - outline.top > detail.height * .85f);
+            BOOL insetInside = FALSE;
+            if (auto cut = detail.unfold->Cut()) {
+                const float scale = (pose.right - pose.left) / detail.width;
+                cut->FillContainsPoint(D2D1::Point2F((pose.left + pose.right) / 2, pose.bottom - 20 * scale), nullptr, &insetInside);
+            }
+            check(L"The complete rounded black card fits inside its intermediate outline", pose.bottom > pose.top && pose.bottom - pose.top < detail.height && insetInside);
+            check(L"DeX output inset-card intermediate frame captured", shot(detail, L"dex-output-middle"));
+            detail.Animate();
             PumpReferenceUi(700);
             RECT destination{};
             GetWindowRect(detail.Handle(), &destination);
@@ -398,6 +412,31 @@ struct ReferenceUiChecks {
             drawer.HideNow();
         }
         settings.Set("DexDesktop", Json::Of(false));
+        settings.Set("Animations", Json::Of(true));
+        for (int edge : {3, 1, 0, 2}) {
+            settings.Set("DockEdge", Json::Of(double(edge)));
+            data::Save(L"settings.json", settings);
+            style::Reload();
+            class OfflineDetail : public DetailPanel { void Load() override {} };
+            OfflineDetail connection;
+            connection.page = edge % 2 ? L"wifi" : L"bluetooth";
+            connection.radio.known = connection.radio.wifiOn = connection.radio.bluetoothOn = true;
+            connection.Open();
+            PumpReferenceUi(650);
+            check(L"Other desktop modes use the same connection controls at their own density", connection.ReferenceConnection() &&
+                  std::abs(connection.surface.Scale() - GetDpiForWindow(connection.Handle()) / 96.f) < .01f);
+            check(L"Other-mode connection captured", shot(connection, (L"normal-connection-" + std::to_wstring(edge)).c_str()));
+            connection.HideNow();
+            OfflineDetail output;
+            output.media = MediaCard::Sample();
+            output.outputs = {{L"fixture-speaker", L"스피커 (Pebble V3)", true}, {L"fixture-airpods", L"AirPods Pro 2", false}};
+            output.volume = 38;
+            output.OpenPage(L"sound");
+            PumpReferenceUi(650);
+            check(L"Other desktop modes use the inset output list and current-device volume", output.ReferenceOutput() && output.volumeRect.right > output.volumeRect.left);
+            check(L"Other-mode output captured", shot(output, (L"normal-output-" + std::to_wstring(edge)).c_str()));
+            output.HideNow();
+        }
         settings.Set("Animations", Json::Of(false));
         for (int version : {85, 90, 100}) {
             settings.Set("UIVersion", Json::Of(double(version)));

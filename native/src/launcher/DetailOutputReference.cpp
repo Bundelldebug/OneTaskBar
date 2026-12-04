@@ -9,7 +9,7 @@
 
 namespace otb {
 bool DetailPanel::ReferenceOutput() const {
-    return Reference95() && style::dexStyle && page == L"sound" && !appsPage;
+    return Reference95() && page == L"sound" && !appsPage;
 }
 
 void DetailPanel::DrawReferenceOutput(ID2D1DeviceContext* context) {

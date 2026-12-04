@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — shared UI95 connections/output and source-card clipping, stage5
+
+Source `1c1113d` plus this stage's commit. UI95 connection/output presentation now applies outside DeX, retaining each desktop's placement and density. The output transition previously mixed the DeX content's.75 density with an unfold surface at1; the unfold now takes the destination density and monitor DPI. Plain source-sheet content scales uniformly inside the current outline with an inverse-mapped clip, preserving the black inset's rounded bottom instead of cropping a final-size card.
+
+Beta SHA256 `AD36FFD951AF3D988574B1764311446A84261CF96E89E23FA00E884F855FB033`; [reference-motion97 cases](.qa-data/reference-20261204/stage5-r1-beta-motion/summary.json) passed. This run was started before the owner's new instruction to defer tests until publication. Existing captures were then read: actual middle output and non-DeX connection/output inspected, including the current150% display scale. [Applied](.qa-data/reference-20261204/stage5-applied/installed.json)13:43:57 KST, app/guard36896/49056. No further per-stage matrix/stable test was started; these changes join the pre-publication integrated checks. Physical output/volume state was not changed.
+
 ## 2026-12-04 — DeX Finder and all-apps reference, stage4
 
 Source `e0a8fcc` plus this stage's source/docs commit. UI95 DeX Finder uses a536x448-DIP sheet aligned to its dock search target, light cards, seven apps per row and a284x38 bottom field. The owner's maximum12 MRU apps remain intact; empty-query topic cards are omitted only here and typed settings/files/web search remains. Unchanged layout is reused during caret/selection painting; hiding cancels pending file work, caret and scrolling. DeX all-apps uses656x604,52-DIP app/folder icons, single-line labels and208x34 search. Other modes keep their metrics/actions.

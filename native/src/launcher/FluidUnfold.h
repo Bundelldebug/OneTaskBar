@@ -29,7 +29,7 @@ public:
 
     FluidUnfold();
     // `panel` in screen pixels; `bud` may be null (the drop). `legibility` as material::GlassPlate's level.
-    void Begin(const RECT& panel, float radius, const Bud* bud, int legibility);
+    void Begin(const RECT& panel, float radius, const Bud* bud, int legibility, float density = 1);
     // Draws one moment of the timeline and returns how far the part has been taken (0..1).
     float Frame(double at);
     void Hide();

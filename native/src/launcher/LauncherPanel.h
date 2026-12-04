@@ -176,6 +176,8 @@ private:
     void ReleaseActivity();
     D2D1_POINT_2F ActivityPosition(const MONITORINFO& info);
     bool activitySource = false;
+    void PoseActivityContent();
+    D2D1_RECT_F activityContentPose{};
     Bud activityBud;
     // The Fluid UI's readability step for the panel at its place; true when it changed.
     bool Read(bool fresh);
