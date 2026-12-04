@@ -57,6 +57,13 @@ bool ActivityChips::CheckClock() {
         pump(550);
         check(L"Tap expansion remains open after clock refresh", view.Expanded() && view.card.h == 108 && view.card.w == 357);
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\tap-expanded.png");
+        check(L"Expanded source keeps its original chip hit area", press(kChip) != -1 && view.folding);
+        pump(100);
+        check(L"Original chip tap starts a visible fold", view.grow > 0 && view.grow < 1);
+        pump(550);
+        check(L"Original chip tap finishes folding", !view.Expanded());
+        check(L"Folded source can open again", press(kChip) != -1 && view.Expanded());
+        pump(550);
         const auto nextTap = press(kChip + 1);
         check(L"Switching activities starts folding instead of replacing instantly", nextTap != -1 && view.folding && !view.pendingOpen.empty());
         pump(100);
@@ -96,6 +103,9 @@ bool ActivityChips::CheckClock() {
         SaveProbeWindow(view.Handle(), DataFolder() + L"\\stopwatch-card.png");
         RECT target{};
         check(L"Visible Clock chip supplies flight origin", view.FlightTarget(monitor, target) && target.right > target.left);
+        check(L"Stopwatch also folds from its original chip", press(kChip + 1) != -1 && view.folding);
+        pump(550);
+        check(L"Stopwatch finishes folding from its original chip", !view.Expanded());
     }
     activity::Probe(false);
     Json report = Json::Object();

@@ -13,6 +13,7 @@ std::map<std::wstring, UINT> iconColours;
 Com<IUnknown> clockDevice;
 Com<ID2D1LinearGradientBrush> clockFilm;
 Com<ID2D1SolidColorBrush> clockTile;
+Com<ID2D1PathGeometry> clockShape;
 void PrepareClock(ID2D1DeviceContext* context) {
     Com<ID2D1Device> device;
     context->GetDevice(device.Put());
@@ -20,6 +21,7 @@ void PrepareClock(ID2D1DeviceContext* context) {
     if (identity.Get() == clockDevice.Get()) return;
     clockFilm.Reset();
     clockTile.Reset();
+    clockShape.Reset();
     clockDevice = std::move(identity);
 }
 }  // namespace
@@ -46,6 +48,7 @@ void ClearAppearance() {
     iconColours.clear();
     clockFilm.Reset();
     clockTile.Reset();
+    clockShape.Reset();
     clockDevice.Reset();
 }
 
@@ -69,10 +72,14 @@ void ClockIcon(ID2D1DeviceContext* context, const activity::Item& item, const D2
     PrepareClock(context);
     if (!clockTile) context->CreateSolidColorBrush(D2D1::ColorF(0x625DE0), clockTile.Put());
     const float edge = std::min(box.right - box.left, box.bottom - box.top);
-    const auto shape = Squircle(box, edge * 15 / 42, 2.6);
-    if (clockTile && shape) {
+    if (!clockShape) clockShape = Squircle(D2D1::RectF(0, 0, 42, 42), 15, 2.6);
+    if (clockTile && clockShape) {
+        D2D1_MATRIX_3X2_F saved;
+        context->GetTransform(&saved);
+        context->SetTransform(D2D1::Matrix3x2F((box.right - box.left) / 42, 0, 0, (box.bottom - box.top) / 42, box.left, box.top) * saved);
         clockTile->SetOpacity(alpha);
-        context->FillGeometry(shape.Get(), clockTile.Get());
+        context->FillGeometry(clockShape.Get(), clockTile.Get());
+        context->SetTransform(saved);
     }
     glyphs::Draw(context, activity::Glyph(item.kind), D2D1::ColorF(1, 1, 1, alpha), D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2), edge * .7f);
 }

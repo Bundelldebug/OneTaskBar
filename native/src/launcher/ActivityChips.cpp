@@ -990,7 +990,12 @@ void ActivityChips::Paint() {
             }
         }};
         for (size_t i = 0; i < chips.size(); ++i) {
-            if (int(i) == open && grow > 0) continue;
+            if (int(i) == open && grow > 0) {
+                const auto home = local(Drawn(i));
+                join(home);
+                if (!folding) spots.push_back(Spot{home, kChip + int(i)});
+                continue;
+            }
             const auto& item = items[i];
             auto found = motions.find(Identity(item));
             float appear = found != motions.end() ? found->second.appear : 1.f;
@@ -1626,7 +1631,10 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         CancelHold();
         pressed = 0;
         if (id && id == was) {
-            if (id >= kChip) Open(id - kChip);
+            if (id >= kChip) {
+                if (id - kChip == open && !folding) Fold();
+                else Open(id - kChip);
+            }
             else if (id == kMore) ShowList();
             else if (open >= 0 && (id == kToggle || id == kReset || id == kLap)) {
                 const auto item = items[open];
