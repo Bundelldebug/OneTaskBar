@@ -536,7 +536,6 @@ std::wstring Title(Kind kind) {
     case Kind::Antigravity: return L"Antigravity";
     case Kind::ChatGPT: return L"ChatGPT";
     case Kind::Gemini: return L"Gemini";
-    case Kind::Bandizip: return L"반디집 압축 해제";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -560,7 +559,6 @@ const char* Glyph(Kind kind) {
     case Kind::Antigravity:
     case Kind::ChatGPT:
     case Kind::Gemini: return "message";
-    case Kind::Bandizip: return "storage-share";
     case Kind::Transfer: return "storage-share";
     case Kind::Privacy: return "microphone";
     case Kind::Focus: return "focus";
@@ -574,7 +572,7 @@ const char* Glyph(Kind kind) {
 UINT Colour(Kind kind) {
     switch (kind) {
     case Kind::Timer: return 0x5B4BD0;
-    case Kind::Stopwatch: return 0xF08A24;
+    case Kind::Stopwatch: return 0x625DE0;
     case Kind::Recording: return 0xC4121F;
     case Kind::External: return 0x536DFE;
     case Kind::Call: return 0x5865F2;
@@ -584,7 +582,6 @@ UINT Colour(Kind kind) {
     case Kind::Antigravity: return 0x25354C;
     case Kind::ChatGPT: return 0x10A37F;
     case Kind::Gemini: return 0x4285F4;
-    case Kind::Bandizip: return 0x3478DF;
     case Kind::Transfer: return 0x2F7FE0;
     case Kind::Privacy: return 0xE0A100;
     case Kind::Focus: return 0x1FA37A;

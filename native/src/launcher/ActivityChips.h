@@ -232,12 +232,6 @@ private:
     bool mediaWas = false;  // the media capsule was in the row at the last layout
     double holdUntil = 0;   // the row keeps its places until then (a gap held)
     std::vector<bool> roundAt;  // each chip's own shape (only the leftmost item stays open when always round)
-    std::map<std::wstring, UINT> accents;  // an icon's main colour (0: none)
-    // where an icon's visible pixels are (fractions of its size), and whether they fill that box.
-    struct Shape { float left = 0, top = 0, right = 1, bottom = 1; bool solid = true; };
-    std::map<std::wstring, Shape> shapes;
-    void DrawRoundIcon(ID2D1DeviceContext* context, ID2D1Bitmap* picture, const activity::Item& item, D2D1_POINT_2F centre, float radius, D2D1_COLOR_F accent);
-    UINT Accent(const activity::Item& item);
 };
 
 }  // namespace otb

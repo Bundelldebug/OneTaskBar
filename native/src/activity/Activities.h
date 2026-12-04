@@ -17,7 +17,7 @@ namespace activity {
 // In the order they are kept when not all of them fit.
 // the live sources after the Clock app's (custom/LiveSources): a Discord call, Claude answering, a file
 // copy or download, the microphone or camera in use, a focus session, the charger just connected, earbuds just connected.
-enum class Kind { Recording, Timer, Stopwatch, External, Call, Phone, Claude, Transfer, Steam, Privacy, Focus, Charging, Buds, Quiet, Antigravity, ChatGPT, Gemini, Bandizip };
+enum class Kind { Recording, Timer, Stopwatch, External, Call, Phone, Claude, Transfer, Steam, Privacy, Focus, Charging, Buds, Quiet, Antigravity, ChatGPT, Gemini };
 
 struct Item {
     Kind kind = Kind::Timer;

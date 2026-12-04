@@ -258,3 +258,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - 2026-12-04: Added Antigravity, ChatGPT, Gemini answering and Bandizip extraction sources with shared all-mode cards; reproduced and fixed tap cancellation and added finite activity-to-activity transitions. Physical non-media tap confirmed by owner; actual new app signals remain unqualified. Beta built/applied; functional checks deferred to pre-publication.
 
 - 2026-12-04: Follow-up5 exposes optional status-capsule input language and blue charging fill, both off by default, with no disabled-language polling. Beta built/applied; functional checks deferred to pre-publication.
+
+- 2026-12-04: Collapsed/expanded Clock colours and squircle icons unified; ChatGPT follows actual app artwork without crop, status volume/battery spacing enlarged; Bandizip extraction activity cancelled and removed. Beta built/applied. New isolated clock-controls and flight runs passed on these exact beta bytes; compact/expanded Timer and Stopwatch captures visually inspected. Full final regression and exact-byte optimization are next.

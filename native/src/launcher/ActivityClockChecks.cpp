@@ -51,6 +51,7 @@ bool ActivityChips::CheckClock() {
             return LPARAM(-1);
         };
         pump(450);
+        SaveProbeWindow(view.Handle(), DataFolder() + L"\\clock-compact.png");
         const auto tapped = press(kChip);
         check(L"Compact chip receives a tap and enters expanded state", tapped != -1 && view.Expanded());
         pump(550);

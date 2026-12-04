@@ -376,105 +376,6 @@ void ActivityChips::SaveOrder() {
     CloseHandle(handle);
 }
 
-// the app icon as a round, like the media cover: an icon that fills its box is cut to the circle from its
-// visible part; a logo on clear ground sits on a disc of its own colour.
-void ActivityChips::DrawRoundIcon(ID2D1DeviceContext* context, ID2D1Bitmap* picture, const activity::Item& item, D2D1_POINT_2F centre, float radius,
-                                  D2D1_COLOR_F accent) {
-    Accent(item);
-    Shape shape;
-    auto known = shapes.find(item.icon);
-    if (known != shapes.end()) shape = known->second;
-    D2D1_SIZE_F size = picture->GetSize();
-    float l = shape.left * size.width, t = shape.top * size.height, r = shape.right * size.width, b = shape.bottom * size.height;
-    float cx = (l + r) / 2, cy = (t + b) / 2;
-    Com<ID2D1Factory> factory;
-    context->GetFactory(factory.Put());
-    Com<ID2D1EllipseGeometry> circle;
-    if (factory) factory->CreateEllipseGeometry(D2D1::Ellipse(centre, radius, radius), circle.Put());
-    if (circle) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), circle.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
-    if (shape.solid) {
-        // Its visible square, a hair inside its rounded corners, over the whole circle.
-        float half = std::max(r - l, b - t) / 2 * .94f;
-        Fill(context, D2D1::RectF(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius), radius, Rgb(0x000000, .35f));
-        context->DrawBitmap(picture, D2D1::RectF(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius), 1,
-                            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1::RectF(cx - half, cy - half, cx + half, cy + half));
-    } else {
-        D2D1_COLOR_F ground = accent;
-        ground.r *= .42f;
-        ground.g *= .42f;
-        ground.b *= .42f;
-        Fill(context, D2D1::RectF(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius), radius, ground);
-        float half = std::max(r - l, b - t) / 2, inner = radius * .68f;
-        context->DrawBitmap(picture, D2D1::RectF(centre.x - inner, centre.y - inner, centre.x + inner, centre.y + inner), 1,
-                            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1::RectF(cx - half, cy - half, cx + half, cy + half));
-    }
-    if (circle) context->PopLayer();
-}
-
-UINT ActivityChips::Accent(const activity::Item& item) {
-    // the icon's main colour — the strongest colours of its pixels, weighted by how vivid they are; a
-    // nearly grey icon has none (the kind's own colour is used).
-    if (item.icon.empty()) return 0;
-    auto known = accents.find(item.icon);
-    if (known != accents.end()) return known->second;
-    UINT colour = 0;
-    Com<IWICBitmap> picture = Icons::Original(item.icon, 32);
-    Com<IWICBitmapLock> lock;
-    WICRect whole{0, 0, 0, 0};
-    UINT w = 0, h = 0;
-    if (picture && SUCCEEDED(picture->GetSize(&w, &h))) {
-        whole.Width = int(w);
-        whole.Height = int(h);
-    }
-    if (picture && SUCCEEDED(picture->Lock(&whole, WICBitmapLockRead, lock.Put()))) {
-        UINT stride = 0, size = 0;
-        BYTE* data = nullptr;
-        lock->GetStride(&stride);
-        lock->GetDataPointer(&size, &data);
-        double r = 0, g = 0, b = 0, weight = 0;
-        int left = int(w), top = int(h), right = -1, bottom = -1, opaque = 0;
-        for (UINT y = 0; data && y < h; ++y)
-            for (UINT x = 0; x < w; ++x) {
-                const BYTE* p = data + y * stride + x * 4;  // BGRA, premultiplied
-                double a = p[3] / 255.0;
-                if (a > .1) {
-                    left = std::min(left, int(x));
-                    right = std::max(right, int(x));
-                    top = std::min(top, int(y));
-                    bottom = std::max(bottom, int(y));
-                }
-                if (a < .5) continue;
-                ++opaque;
-                double pr = p[2] / 255.0 / a, pg = p[1] / 255.0 / a, pb = p[0] / 255.0 / a;
-                double high = std::max({pr, pg, pb}), low = std::min({pr, pg, pb});
-                double vivid = high - low;
-                if (vivid < .25 || high < .2) continue;
-                double k = vivid * vivid * a;
-                r += pr * k;
-                g += pg * k;
-                b += pb * k;
-                weight += k;
-            }
-        if (right >= left && bottom >= top && w && h) {
-            Shape shape;
-            shape.left = float(left) / float(w);
-            shape.top = float(top) / float(h);
-            shape.right = float(right + 1) / float(w);
-            shape.bottom = float(bottom + 1) / float(h);
-            // A square or rounded-square icon fills nearly all of its box; a logo on clear ground does not.
-            shape.solid = opaque >= .78 * double(right - left + 1) * double(bottom - top + 1);
-            shapes[item.icon] = shape;
-        }
-        if (weight > 2) {
-            auto byte = [&](double v) { return UINT(std::clamp(v / weight, 0.0, 1.0) * 255 + .5); };
-            colour = (byte(r) << 16) | (byte(g) << 8) | byte(b);
-            if (!colour) colour = 1;
-        }
-    }
-    accents[item.icon] = colour;
-    return colour;
-}
-
 void ActivityChips::Refresh() {
     surface->SetZoom(style::DockZoom());
     surface->UseMonitorDpi(monitor ? monitor() : style::DockMonitor());
@@ -952,14 +853,13 @@ void ActivityChips::Paint() {
         auto drawChip = [&](const activity::Item& item, D2D1_RECT_F box, float fullRight, float alpha, double since, int slot) {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
             float radius = std::min(kHigh, box.bottom - box.top) / 2;
+            const bool clock = item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch;
             Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
-            D2D1_COLOR_F accent = Rgb(activity::Colour(item.kind));
+            if (clock) live_view::ClockSurface(context, box, radius);
+            D2D1_COLOR_F accent = Rgb(live_view::Accent(item));
             if (item.notice) accent = Rgb(item.accent);
             if (item.kind == activity::Kind::Charging) accent = Rgb(0x38C3F4);
             // the app's own icon and its main colour.
-            UINT own = Accent(item);
-            if (own) accent = Rgb(own);
-            ID2D1Bitmap* picture = item.icon.empty() ? nullptr : Icons::Get(context, item.icon, int(48 * surface->Scale() + .5f), item.icon);
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
             D2D1_POINT_2F centre = D2D1::Point2F(disc.left + 14, disc.top + 14);
             // each chip its own shape (always round keeps the leftmost open).
@@ -970,7 +870,7 @@ void ActivityChips::Paint() {
             float words = std::clamp((drawnWide - kRound - 16) / 50, 0.f, 1.f);
             if (words <= 0) small = true;
             else if (small && words > 0) small = false;
-            Glow(context, box, radius, centre, accent, (item.running ? 1.f : .6f) * (drawnWide < kRound + 8 ? .85f : 1.f));
+            if (!clock) Glow(context, box, radius, centre, accent, (item.running ? 1.f : .6f) * (drawnWide < kRound + 8 ? .85f : 1.f));
             // the Fluid rim, as on the media capsule.
             if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
             if (outlined) {
@@ -982,10 +882,10 @@ void ActivityChips::Paint() {
             if (item.kind == activity::Kind::Timer && item.total > 0) progress = 1 - item.seconds / item.total;
             // with a ring round it the icon is a little smaller (12, not 14), so the two do not crowd.
             const float iconRadius = progress >= 0 ? 12.f : 14.f, glyphSize = progress >= 0 ? 14.f : 16.f;
-            if (item.notice) {
+            if (clock) {
+                live_view::ClockIcon(context, item, D2D1::RectF(centre.x - iconRadius, centre.y - iconRadius, centre.x + iconRadius, centre.y + iconRadius));
+            } else if (item.notice || activity::Live(item.kind)) {
                 live_view::Icon(context, item, disc);
-            } else if (picture) {
-                DrawRoundIcon(context, picture, item, centre, iconRadius, accent);
             } else if (item.kind == activity::Kind::Charging) {
                 Com<ID2D1Brush> charge = ChargeBrush(context, disc);
                 if (charge) context->FillEllipse(D2D1::Ellipse(centre, iconRadius, iconRadius), charge.Get());
@@ -1000,13 +900,13 @@ void ActivityChips::Paint() {
                 context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 // Two lines: the name or main fact on top, the time or detail below in a thinner face.
                 std::wstring top = item.notice ? item.notice->app : activity::Live(item.kind) ? item.title : activity::Title(item.kind);
-                D2D1_COLOR_F ink = item.notice ? live_view::Ink(item, item.running ? 1.f : .55f) : item.running ? light : Rgb(0xFFFFFF, .55f);
+                D2D1_COLOR_F ink = live_view::Ink(item, item.running ? 1.f : .55f);
                 float textRight = fullRight - 14;
                 draw::Label(context, loc::T(top), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(disc.right + 8, box.top + 5, textRight, box.top + 23),
                             ink, false);
                 draw::Label(context, activity::Text(item), 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                             D2D1::RectF(disc.right + 8, box.top + 22, textRight, box.bottom - 4),
-                            item.notice ? live_view::Ink(item, item.running ? .66f : .45f) : Rgb(0xFFFFFF, item.running ? .66f : .45f), false);
+                            live_view::Ink(item, item.running ? .66f : .45f), false);
                 context->PopAxisAlignedClip();
                 context->PopLayer();
                 // The turns: in one bar, or the last place when not all fit.
@@ -1134,9 +1034,9 @@ void ActivityChips::Paint() {
         float radius = std::max(1.f, std::min(box.bottom - box.top, box.right - box.left) / 2);
         radius = std::min(radius, 34.f);
         Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
-        D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(activity::Colour(item.kind));
-        if (UINT own = Accent(item)) accent = Rgb(own);
-        Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(k, 0.f, 1.f));
+        D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(live_view::Accent(item));
+        if (item.kind != activity::Kind::Timer && item.kind != activity::Kind::Stopwatch)
+            Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(k, 0.f, 1.f));
         // the Fluid rim, its colours going round as the card opens or folds (the media player's).
         if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
         if (outlined) {

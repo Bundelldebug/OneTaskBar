@@ -950,11 +950,10 @@ void Work() {
             claudeAnswering = false;
         }
 
-        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") || Wanted(settings, "LiveBandizip")) {
+        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini")) {
             if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
         }
         for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
-        for (auto& item : BandizipItems(automation.Get(), Wanted(settings, "LiveBandizip"))) items.push_back(std::move(item));
 
         // Downloads and copies.
         if (Wanted(settings, "LiveTransfer")) {

@@ -47,6 +47,7 @@ bool TopBar::DrawActivityPart(ID2D1DeviceContext* context, const Part& part, flo
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(live_view::Background(item), brush.Put());
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(rect, 10, 10), brush.Get());
+    if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) live_view::ClockSurface(context, rect, 10);
     live_view::Icon(context, item, D2D1::RectF(rect.left + 6, cy - 7, rect.left + 20, cy + 7));
     draw::Label(context, live_view::Title(item), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(rect.left + 26, rect.top, rect.right - 6, rect.bottom), live_view::Ink(item), false);

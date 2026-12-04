@@ -10,15 +10,34 @@
 
 namespace otb::live_view {
 D2D1_COLOR_F Background(const activity::Item& item) {
-    return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? activity::Colour(item.kind) : 0x000000, .96f);
+    return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? Accent(item) : 0x000000, .96f);
 }
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha) {
-    return D2D1::ColorF(!item.notice || item.lightInk ? 0xFFFFFF : 0x10151C, alpha);
+    bool light = !item.notice || item.lightInk;
+    if (activity::Live(item.kind)) {
+        const auto colour = Background(item);
+        light = .2126f * colour.r + .7152f * colour.g + .0722f * colour.b < .55f;
+    }
+    return D2D1::ColorF(light ? 0xFFFFFF : 0x10151C, alpha);
 }
 void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box) {
+    if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) {
+        ClockIcon(context, item, box);
+        return;
+    }
     if (!item.notice && !item.icon.empty()) {
-        if (auto* image = Icons::Get(context, item.icon, 64, item.icon, false)) {
-            draw::Cover(context, image, box, (box.bottom - box.top) * .23f);
+        D2D1_MATRIX_3X2_F transform;
+        context->GetTransform(&transform);
+        float dpiX = 96, dpiY = 96;
+        context->GetDpi(&dpiX, &dpiY);
+        const float physical = std::max(std::hypot(transform._11, transform._12) * dpiX / 96, std::hypot(transform._21, transform._22) * dpiY / 96);
+        const int pixels = std::max(32, int(std::ceil(std::max(box.right - box.left, box.bottom - box.top) * physical)));
+        if (auto* image = Icons::Get(context, item.icon, pixels, item.icon, false)) {
+            const auto size = image->GetSize();
+            const float margin = std::min(box.right - box.left, box.bottom - box.top) * .06f;
+            const float scale = std::min((box.right - box.left - margin * 2) / size.width, (box.bottom - box.top - margin * 2) / size.height);
+            const float x = (box.left + box.right - size.width * scale) / 2, y = (box.top + box.bottom - size.height * scale) / 2;
+            context->DrawBitmap(image, D2D1::RectF(x, y, x + size.width * scale, y + size.height * scale), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             return;
         }
     }
@@ -90,19 +109,11 @@ void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2
     const auto white = Ink(item, alpha);
     const bool watch = item.kind == activity::Kind::Stopwatch;
     const bool busy = activity::Busy(item);
-    const D2D1_GRADIENT_STOP colors[] = {{0.f, D2D1::ColorF(0x4A365F, alpha * .93f)},
-                                        {.52f, D2D1::ColorF(0x1D2939, alpha * .96f)}, {1.f, D2D1::ColorF(0x210708, alpha * .96f)}};
-    Com<ID2D1GradientStopCollection> stops;
-    Com<ID2D1LinearGradientBrush> film;
-    context->CreateGradientStopCollection(colors, 3, stops.Put());
-    if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), film.Put());
-    if (film) context->FillRoundedRectangle(D2D1::RoundedRect(box, 24, 24), film.Get());
+    ClockSurface(context, box, 24, alpha);
     const auto icon = D2D1::RectF(box.left + 14, box.top + 14, box.left + 56, box.top + 56);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(D2D1::ColorF(0x625DE0, alpha), brush.Put());
-    const auto tile = Squircle(icon, 15, 2.6);
-    if (brush && tile) context->FillGeometry(tile.Get(), brush.Get());
-    Icon(context, item, icon);
+    context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, alpha), brush.Put());
+    ClockIcon(context, item, icon, alpha);
     draw::Label(context, activity::Text(item, watch), 27, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(icon.right + 14, box.top + 8, box.right - 18, box.top + 43), white, false);
     std::wstring label = item.label.empty() ? loc::T(activity::Title(item.kind)) : item.label;

@@ -1,4 +1,5 @@
 #include "shell/Icons.h"
+#include "ui/LiveActivityView.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -316,6 +317,7 @@ ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& p
 }
 
 void Icons::Clear() {
+    live_view::ClearAppearance();
     squircle = -1;
     Cache().clear();
     iconshape::Release();

@@ -319,14 +319,14 @@ void Dock::Layout() {
     stripWidth = desktopStrip ? 12.f : 0.f;
     lead = mediaInside > 0 && appsLeft ? mediaInside + 10 : 0.f;
     statusWidth = (duoStatus ? 172.f : std::min(252.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
-                  kExtraWidth * float(extras.size()) + inputWidth + stripWidth + lead;
+                  kExtraWidth * float(extras.size()) + inputWidth + stripWidth + lead + (duoStatus ? 0.f : 10.f);
     float pinned = pinnedTray.Layout(kQuickX + lead, std::max(24.f, std::min(288.f, screenWidth - statusWidth - 280)), false);
     statusWidth += pinned;
     quickX = kQuickX + lead + pinned;
     clockX = statusWidth - kStatusInset - clockWidth - stripWidth;
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
-    inputX = powerX - inputWidth;
+    inputX = powerX - inputWidth - (duoStatus ? 0.f : 10.f);
     float statusX = screenWidth - statusWidth - edgeGap;
     float statusLimit = displayStatus ? statusX : screenWidth;
     if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2);
