@@ -1,3 +1,6 @@
+#include <vector>
+#include <algorithm>
+#include "core/Json.h"
 #include "system/Brightness.h"
 
 #include <wbemidl.h>
@@ -21,6 +24,8 @@ struct Brightness::Shared {
     int last = -1;
     std::thread worker;
 };
+
+std::wstring LegacyDataFolder();
 
 namespace {
 
@@ -78,6 +83,69 @@ void WriteLevel(IWbemServices* services, int level) {
     VariantClear(&path);
 }
 
+// external monitors through DDC/CI — the backlight their own menu changes. Mode
+// MonitorBrightnessMode: 0 automatic (only when there is no built-in panel), 1 always, 2 never. dxva2 is loaded on use.
+struct PhysicalMonitor {
+    HANDLE handle;
+    wchar_t description[128];
+};
+struct Ddc {
+    using Count = BOOL(WINAPI*)(HMONITOR, DWORD*);
+    using Get = BOOL(WINAPI*)(HMONITOR, DWORD, PhysicalMonitor*);
+    using Destroy = BOOL(WINAPI*)(DWORD, PhysicalMonitor*);
+    using Read = BOOL(WINAPI*)(HANDLE, DWORD*, DWORD*, DWORD*);
+    using Write = BOOL(WINAPI*)(HANDLE, DWORD);
+    Count count = nullptr;
+    Get get = nullptr;
+    Destroy destroy = nullptr;
+    Read read = nullptr;
+    Write write = nullptr;
+    Ddc() {
+        HMODULE module = LoadLibraryExW(L"dxva2.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!module) return;
+        count = reinterpret_cast<Count>(GetProcAddress(module, "GetNumberOfPhysicalMonitorsFromHMONITOR"));
+        get = reinterpret_cast<Get>(GetProcAddress(module, "GetPhysicalMonitorsFromHMONITOR"));
+        destroy = reinterpret_cast<Destroy>(GetProcAddress(module, "DestroyPhysicalMonitors"));
+        read = reinterpret_cast<Read>(GetProcAddress(module, "GetMonitorBrightness"));
+        write = reinterpret_cast<Write>(GetProcAddress(module, "SetMonitorBrightness"));
+    }
+    bool Ready() const { return count && get && destroy && read && write; }
+};
+
+bool MonitorsWanted(bool builtIn) {
+    int mode = std::clamp(int(Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MonitorBrightnessMode"].Number(0)), 0, 2);
+    return mode == 1 || (mode == 0 && !builtIn);
+}
+
+// Applies `level` (0..100) to every DDC/CI monitor, or (level < 0) reads the first one; -1 when none answers.
+int Monitors(int level) {
+    static Ddc ddc;
+    if (!ddc.Ready()) return -1;
+    std::vector<HMONITOR> screens;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) {
+        reinterpret_cast<std::vector<HMONITOR>*>(data)->push_back(monitor);
+        return TRUE;
+    }, LPARAM(&screens));
+    int found = -1;
+    for (HMONITOR screen : screens) {
+        DWORD count = 0;
+        if (!ddc.count(screen, &count) || !count || count > 8) continue;
+        std::vector<PhysicalMonitor> physical(count);
+        if (!ddc.get(screen, count, physical.data())) continue;
+        for (auto& item : physical) {
+            DWORD low = 0, current = 0, high = 0;
+            if (!ddc.read(item.handle, &low, &current, &high) || high <= low) continue;
+            if (level >= 0) {
+                if (ddc.write(item.handle, DWORD(low + (high - low) * level / 100.0 + .5))) found = level;
+            } else if (found < 0) {
+                found = int((current - low) * 100.0 / (high - low) + .5);
+            }
+        }
+        ddc.destroy(count, physical.data());
+    }
+    return found;
+}
+
 void Work(std::shared_ptr<Brightness::Shared> shared) {
     HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     Com<IWbemLocator> locator;
@@ -100,13 +168,17 @@ void Work(std::shared_ptr<Brightness::Shared> shared) {
             shared->wanted = -1;
             shared->refresh = false;
         }
-        if (!services) {
+        bool builtIn = services && ReadLevel(services.Get()) >= 0;
+        bool monitors = MonitorsWanted(builtIn);
+        if (wanted >= 0 && monitors) Monitors(wanted);
+        if (!services && !monitors) {
             PostMessageW(shared->target, Brightness::kBrightnessMessage, WPARAM(-1), 0);
             continue;
         }
-        if (wanted >= 0) WriteLevel(services.Get(), wanted);
+        if (wanted >= 0 && builtIn) WriteLevel(services.Get(), wanted);
         if (refresh || wanted >= 0) {
-            int level = ReadLevel(services.Get());
+            int level = builtIn ? ReadLevel(services.Get()) : -1;
+            if (level < 0 && monitors) level = wanted >= 0 ? wanted : Monitors(-1);
             {
                 std::lock_guard<std::mutex> lock(shared->gate);
                 shared->last = level;

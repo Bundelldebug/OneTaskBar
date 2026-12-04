@@ -32,12 +32,19 @@ void NowBar::RetireReference() {
 
 void NowBar::DrawReference(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, D2D1_COLOR_F ink) {
     DrawReferenceWave(context, shape);
-    const float cy = (shape.top + shape.bottom) / 2, left = shape.left + 8;
+    const bool small = shape.right - shape.left < 84;
+    const float cy = (shape.top + shape.bottom) / 2;
+    const float left = small ? (shape.left + shape.right) / 2 - 16 : shape.left + 8;
     const D2D1_RECT_F cover = D2D1::RectF(left, cy - 16, left + 32, cy + 16);
     if (player.Cover()) {
         draw::Cover(context, player.Cover(), cover, 16);
     } else {
         glyphs::Draw(context, "volume", ink, D2D1::Point2F(left + 16, cy), 16);
+    }
+    if (small) {
+        capsuleTitle.Rest();
+        if (!expanded) spots.push_back({shape, kCapsule});
+        return;
     }
     const float middle = (shape.left + shape.right) / 2 + 6;
     const D2D1_RECT_F titleBox = D2D1::RectF(shape.left + 49, shape.top + 2, shape.right - 12, shape.top + 20);

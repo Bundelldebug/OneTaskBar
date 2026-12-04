@@ -14,6 +14,8 @@ bool Current();
 // caller then exits. Elevated processes and other copies (the build output) keep running unpackaged.
 bool Relaunch(const std::wstring& arguments);
 
+std::wstring HandedArguments();  // words left by an elevated start for the shell-made one
+
 }  // namespace identity
 
 }  // namespace otb

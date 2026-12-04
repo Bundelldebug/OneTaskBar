@@ -40,4 +40,4 @@ string(REPLACE "%{!shared:%:if-exists(default-manifest.o%s)}" "" OTB_GCC_SPECS "
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs "${OTB_GCC_SPECS}")
 target_link_options(OneTaskBarNative PRIVATE "-specs=${CMAKE_CURRENT_BINARY_DIR}/native-manifest.specs")
 target_link_libraries(OneTaskBarNative PRIVATE ole32 oleacc version comctl32 winhttp cfgmgr32 bthprops secur32 bcrypt d3d11 dxgi d2d1 dwrite dcomp windowscodecs dwmapi shcore ole32 oleaut32 uuid user32 gdi32 powrprof comdlg32 winmm
-  runtimeobject coremessaging wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid xmllite taskschd wininet)
+  runtimeobject coremessaging setupapi pdh wlanapi iphlpapi shlwapi propsys crypt32 imm32 wbemuuid xmllite taskschd wininet)

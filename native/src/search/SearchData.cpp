@@ -124,7 +124,8 @@ SearchHistory::SearchHistory() {
 void SearchHistory::Add(const std::wstring& raw) {
     std::wstring query = Trim(raw);
     if (query.empty() || query.size() > 120) return;
-    Remove(query);
+    // saved once (it used to be saved by the removal first, then again).
+    items.erase(std::remove_if(items.begin(), items.end(), [&](const std::wstring& v) { return CompareNames(v, query) == CSTR_EQUAL; }), items.end());
     items.insert(items.begin(), query);
     if (items.size() > 10) items.resize(10);
     Save();

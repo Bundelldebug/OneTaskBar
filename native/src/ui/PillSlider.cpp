@@ -87,7 +87,9 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             if (!DrawOutputBuds(context, output, ink, centre, icon + 3, std::strcmp(glyph, "mute") == 0))
                 glyphs::Draw(context, glyph, ink, centre, icon);
         };
-        mark(glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
+        // wherever the mark sits on the empty track (not only at 0: a low value's fill ends before it) it
+        // is white; the filled part over it is drawn below in the fill's ink, so the colour splits at the fill's edge.
+        mark(!(glass && style::Day()) ? Argb(0xFF, 0xFF, 0xFF, 0xFF) : glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
         if (fillWidth > 0) {
             Com<ID2D1RoundedRectangleGeometry> clip;
             Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());

@@ -24,6 +24,17 @@ struct Word {
 // Reads the Language setting; style::Reload calls it.
 void Reload(const Json& settings);
 bool Korean();
+// 0 Korean, 1 English, 2 Japanese, 3 Chinese — safe to read from any thread (the live sources' worker
+// writes its words in the language as it goes); Say picks one of the four.
+int Which();
+inline const wchar_t* Say(const wchar_t* korean, const wchar_t* english, const wchar_t* japanese, const wchar_t* chinese) {
+    switch (Which()) {
+    case 1: return english;
+    case 2: return japanese;
+    case 3: return chinese;
+    default: return korean;
+    }
+}
 // The wording for the current language; valid until the next call.
 const std::wstring& T(const std::wstring& korean);
 // A date written the way the language writes it; `koreanFormat` is a Windows date picture as the Korean text has it.

@@ -83,6 +83,14 @@ void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
 void SearchPanel::Load() {
     catalog = LoadCatalog();
     recent::Prepare(catalog, ListAppWindows());
+    // every app's icon decoded in the background now, so typing (each letter shows new apps) does not
+    // wait for the shell to draw them on the panel's thread.
+    {
+        std::vector<std::pair<std::wstring, int>> wanted;
+        int size = int(44 * surface.Scale() + .5f);
+        for (const auto& app : catalog) wanted.emplace_back(app.Source(), size);
+        Icons::Prefetch(wanted);
+    }
     field.Clear();
     selected = -1;
     scroll = scrollTarget = 0;
@@ -327,7 +335,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
     }
     // While the field widens out of its upright capsule, its words come out with it.
-    bool growing = style::Fluid() && Arrived() < .5;
+    bool growing = style::FluidMotion() && Arrived() < .5;
     if (growing) context->PushAxisAlignedClip(D2D1::RectF(box.left + 4, box.top, std::max(box.left + 4, fluid_look::Typing(box, Arrived()).right - 12), box.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
     if (!reference) {
         glyphs::Draw(context, "search", ink, D2D1::Point2F(box.left + 14 + 13, fieldTop + fieldHeight / 2), 18);

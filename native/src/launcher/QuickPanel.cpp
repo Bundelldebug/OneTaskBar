@@ -1,6 +1,8 @@
 #include "launcher/QuickPanel.h"
 
 #include "launcher/ActivityChips.h"
+#include "custom/Power.h"
+#include <cmath>
 #include "ui/Loc.h"
 #include "ui/FluidLook.h"
 
@@ -255,8 +257,10 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     std::vector<std::pair<int, const char*>> tools;
     if (reference) tools.emplace_back(kEdit, "edit");
     if (!samsungSettings.empty()) tools.emplace_back(kSamsung, "settings");
-    tools.emplace_back(kPower, "power");
     tools.emplace_back(kHome, "home");
+    // the clipboard panel, between the home key and power (as the C# header).
+    if (openClipboard) tools.emplace_back(kClipboard, "clipboard");
+    tools.emplace_back(kPower, "power");
     // QuickWindow (8.5): 34 keys with a 20 glyph; QuickGridSurface: 32 with 21.
     bool classic = style::Version() < 90;
     float tool = classic ? 34.f : 32.f;
@@ -264,7 +268,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     for (const auto& [id, glyph] : tools) {
         D2D1_RECT_F key = D2D1::RectF(x, headerTop + (kHeader - tool) / 2, x + tool, headerTop + (kHeader + tool) / 2);
         Press(context, id, key, [&] {
-        Bare(context, elementCount + 1 + float(tools.size() - 1 - (id == kHome ? 0 : id == kPower ? 1 : 2)) * .6f, key, [&] {
+        Bare(context, elementCount + 1 + float(tools.size() - 1 - (id == kPower ? 0 : id == kClipboard ? 1 : id == kHome ? 2 : 3)) * .6f, key, [&] {
             D2D1_POINT_2F middle = D2D1::Point2F(key.left + tool / 2, key.top + tool / 2);
             // The Samsung settings key carries the app's own icon at 24 (QuickGridState.SamsungIcon).
             if (id == kSamsung && !classic) {
@@ -285,7 +289,27 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     int level = BatteryLevel(connected);
     if (level >= 0 || desktopWatts > 0) {
         D2D1_RECT_F pill = D2D1::RectF(kLeft + 3, footer + 3, kLeft + 3 + (level < 0 ? 70 : 62), footer + 28);
-        Press(context, kBattery, pill, [&] { Element(context, elementCount + 2.4f, pill, 12.5f, [&] { DrawBatteryPill(context, pill, level, connected); }); });
+        // live watts (QuickPowerMode) and, with a battery, the % / W / ⚡W switch right of the pill.
+        PillOptions options;
+        if (level >= 0) {
+            if (custom::QuickShowsWatts(connected)) {
+                double flow = custom::BatteryFlow();
+                if (!std::isnan(flow)) options.watts = std::fabs(flow);
+            }
+        } else {
+            options.watts = custom::DesktopDraw(desktopWatts);
+        }
+        Press(context, kBattery, pill, [&] { Element(context, elementCount + 2.4f, pill, 12.5f, [&] { DrawBatteryPill(context, pill, level, connected, nullptr, &options); }); });
+        if (level >= 0) {
+            std::wstring mode = custom::QuickLabel();
+            float modeWidth = TextWidth(mode, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 14;
+            D2D1_RECT_F button = D2D1::RectF(pill.right + 4, footer + 3, pill.right + 4 + modeWidth, footer + 28);
+            Press(context, kPowerMode, button, [&] {
+                Element(context, elementCount + 2.6f, button, 12.5f, [&] {
+                    Label(context, mode, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, button, material::Text(), false);
+                });
+            });
+        }
     }
     // Older styles keep their only layout editor here;95+ uses the header pencil.
     if (!reference) {
@@ -588,6 +612,17 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, 
     const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
     const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
     DrawGlassSlider(context, rect, value, glyph, true, vertical[which], isVolume && audio ? audio->DeviceName() : std::wstring());
+    // the "앱별 음량" key inside the sound slider (left of the value number, or in its place).
+    appsKey = D2D1_RECT_F{};
+    if (isVolume && !vertical[which] && showAppVolumes && !editing) {
+        float h = rect.bottom - rect.top, d = std::min(30.f, h - 10);
+        float cx = style::ValueNumbers() ? rect.right - std::max(h * .34f, 18.f) * 2 - 14 : rect.right - std::max(h * .34f, 18.f);
+        appsKey = D2D1::RectF(cx - d / 2, (rect.top + rect.bottom) / 2 - d / 2, cx + d / 2, (rect.top + rect.bottom) / 2 + d / 2);
+        Com<ID2D1SolidColorBrush> face;
+        context->CreateSolidColorBrush(material::Wash(.14f), face.Put());
+        if (face) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, (appsKey.top + appsKey.bottom) / 2), d / 2, d / 2), face.Get());
+        glyphs::Draw(context, "apps", material::Text(), D2D1::Point2F(cx, (appsKey.top + appsKey.bottom) / 2), 15);
+    }
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
@@ -846,6 +881,13 @@ void QuickPanel::Pressed(int id) {
             openSettings();
         }
         break;
+    case kClipboard:
+        if (openClipboard) openClipboard(surface.Handle());
+        break;
+    case kPowerMode:
+        custom::QuickNext();
+        Render();
+        break;
     case kBattery:
         if (showDetail) {
             showDetail(L"power");
@@ -915,6 +957,10 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
             if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && r.right > r.left) {
                 if (i == 0 && light < 0) return true;  // no software brightness on this display
                 // PillSlider.WithOutputAction: the volume bar's icon end (a square of its height) opens the sound page.
+                if (i == 1 && showAppVolumes && appsKey.right > appsKey.left && x >= appsKey.left && x < appsKey.right && y >= appsKey.top && y < appsKey.bottom) {
+                    showAppVolumes();
+                    return true;
+                }
                 if (i == 1 && showDetail && (vertical[i] ? y >= r.bottom - (r.right - r.left) : x < r.left + (r.bottom - r.top))) {
                     showDetail(L"sound");
                     return true;

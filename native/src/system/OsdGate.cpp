@@ -1,3 +1,5 @@
+#include <windows.h>
+#include <shellapi.h>
 #include "system/OsdGate.h"
 
 #include <algorithm>
@@ -187,6 +189,18 @@ void CALLBACK OsdGate::Event(HWINEVENTHOOK, DWORD event, HWND window, LONG objec
         return;
     }
     if (event != EVENT_OBJECT_SHOW || root != window || !Eligible(window, true)) return;
+    // over an exclusive fullscreen game our own bar cannot be drawn, so Windows' indicator is given back there
+    // (a fullscreen video or browser is composited normally and keeps ours).
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if (SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN) {
+        auto at = std::find_if(gate->records.begin(), gate->records.end(), [window](const Record& r) { return r.window == window; });
+        if (at != gate->records.end()) {
+            Restore(*at);
+            gate->records.erase(at);
+            gate->Save();
+        }
+        return;
+    }
     gate->Acquire(window);
     if (gate->replace && gate->replace()) ShowWindowAsync(window, SW_HIDE);
 }

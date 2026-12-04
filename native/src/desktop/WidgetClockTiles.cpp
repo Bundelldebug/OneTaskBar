@@ -6,6 +6,9 @@
 #include <cmath>
 
 #include "core/Json.h"
+#include "custom/Widgets.h"
+#include "custom/Power.h"
+#include "ui/BatteryPill.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
 #include "desktop/WidgetTiles.h"
@@ -94,7 +97,7 @@ Com<ID2D1StrokeStyle> RoundCaps() {
 }
 
 // An arc of the gauge ring from 135 degrees over `percent` of 270.
-void Sweep(ID2D1DeviceContext* context, D2D1_POINT_2F centre, int percent, ID2D1Brush* brush, ID2D1StrokeStyle* caps) {
+void Sweep(ID2D1DeviceContext* context, D2D1_POINT_2F centre, int percent, ID2D1Brush* brush, ID2D1StrokeStyle* caps, float width = 5) {
     if (percent <= 0) return;
     const float radius = 25;
     auto at = [&](double degrees) {
@@ -109,7 +112,7 @@ void Sweep(ID2D1DeviceContext* context, D2D1_POINT_2F centre, int percent, ID2D1
                                   angle - 135 > 180 ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
     sink->EndFigure(D2D1_FIGURE_END_OPEN);
     sink->Close();
-    context->DrawGeometry(path.Get(), brush, 5, caps);
+    context->DrawGeometry(path.Get(), brush, width, caps);
 }
 
 }  // namespace
@@ -170,17 +173,20 @@ void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& schem
     struct Item {
         const char* icon;
         int level;
+        bool charging = false;
         std::wstring name;
     };
     std::vector<Item> items;
-    int pc = pcReader ? pcReader() : PcBattery(), slots = columns * rows;
-    if (pc >= 0) items.push_back({"laptop", pc});
-    for (const auto& device : deviceReader ? deviceReader() : ConnectedLevels())
-        if (int(items.size()) < slots) items.push_back({device.icon, device.level, device.name});
-    if (items.empty()) {
-        Label(context, L"배터리 정보 없음", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 0, w, h), scheme.muted, false);
-        return;
+    // like the phone widget, every slot (up to four) is always drawn; the rest stay empty rings.
+    int pc = pcReader ? pcReader() : PcBattery(), slots = std::min(4, columns * rows);
+    if (pc >= 0) {
+        bool connected = false;
+        BatteryLevel(connected);
+        items.push_back({"laptop", pc, connected, L""});
     }
+    for (const auto& device : deviceReader ? deviceReader() : ConnectedLevels())
+        if (int(items.size()) < slots) items.push_back({device.icon, device.level, false, device.name});
+    while (int(items.size()) < std::max(1, slots)) items.push_back({nullptr, -1, false, L""});
     int across = std::min(int(items.size()), columns), down = int(std::ceil(items.size() / double(across)));
     float cell = w / across, scale = std::max(1.f, std::min((cell - 12) / 60, 112.f / 60)), tall = 60 * scale + 12;
     // A single row tile has no room for the growth.
@@ -199,11 +205,27 @@ void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& schem
         float cx = (int(i) % across + .5f) * cell, cy = top + (int(i) / across + .5f) * tall;
         context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(cx - 30 * scale, cy - 30 * scale) * before);
         D2D1_POINT_2F centre = D2D1::Point2F(30, 28);
-        Sweep(context, centre, 100, track.Get(), caps.Get());
-        Sweep(context, centre, items[i].level, ink.Get(), caps.Get());
+        float ring = float(custom::widgets.ring);
+        Sweep(context, centre, 100, track.Get(), caps.Get(), ring);
+        if (!items[i].icon) continue;
+        // Charging: the taskbar's charging colours (the charge animation's last frame) and a bolt before the number.
+        Com<ID2D1LinearGradientBrush> run;
+        if (items[i].charging) {
+            D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0x9D70FF)}, {.48f, D2D1::ColorF(0x1BDBF1)}, {1.f, D2D1::ColorF(0x1D26F6)}};
+            float blend = (std::sin(custom::kEndPhase * 6.2831853f) + 1) / 2;
+            auto mix = [blend](D2D1_COLOR_F a, D2D1_COLOR_F b) { return D2D1::ColorF(a.r + (b.r - a.r) * blend, a.g + (b.g - a.g) * blend, a.b + (b.b - a.b) * blend); };
+            D2D1_GRADIENT_STOP mixed[] = {{0.f, mix(stops[0].color, stops[1].color)}, {.48f, mix(stops[1].color, stops[2].color)}, {1.f, mix(stops[2].color, stops[0].color)}};
+            Com<ID2D1GradientStopCollection> collection;
+            context->CreateGradientStopCollection(mixed, 3, collection.Put());
+            if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(5, 0), D2D1::Point2F(55, 0)), collection.Get(), run.Put());
+        }
+        // Not charging: the level colour (green, red at 20 % or less), as the C# phone-style rings.
+        Com<ID2D1SolidColorBrush> level;
+        context->CreateSolidColorBrush(scheme.Level(items[i].level), level.Put());
+        Sweep(context, centre, items[i].level, run ? static_cast<ID2D1Brush*>(run.Get()) : static_cast<ID2D1Brush*>(level.Get()), caps.Get(), ring);
         if (!budsSymbol.Output(context, items[i].name, scheme.ink, D2D1::Point2F(30, 25), 20))
             glyphs::Draw(context, items[i].icon, scheme.ink, D2D1::Point2F(30, 25), 20);
-        Label(context, std::to_wstring(items[i].level), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 40, 60, 55), scheme.ink, false, true);
+        Label(context, (items[i].charging ? L"⚡" : L"") + std::to_wstring(items[i].level), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 40, 60, 55), scheme.ink, false, true);
     }
     context->SetTransform(before);
 }

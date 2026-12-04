@@ -1,4 +1,6 @@
 #include "ui/MediaCard.h"
+#include "custom/Widgets.h"
+#include <d2d1effects.h>
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
 #include "desktop/WidgetHost.h"
@@ -121,6 +123,9 @@ void DesktopWidgets::Start(bool probing) {
     int radius = std::clamp(int(settings["WidgetBlur"].Number(0)), 0, 40);
     opacity = percent / 100.f;
     blurRadius = glass ? std::max(26, radius) : radius;
+    custom::ReloadWidgets(settings);
+    int theme = custom::widgets.theme;
+    bool widgetDark = theme == 2 || (theme == 0 && style::Dark());
     for (auto& screen : screens) {
         const auto profile = widgets::ReadDisplayStyle(settings, screen.id, screen.device);
         screen.enabled = profile.enabled;
@@ -132,7 +137,7 @@ void DesktopWidgets::Start(bool probing) {
         }
         screen.wallpaper = Wallpaper::Read(screen.bounds);
         bool tinted = screen.glass || profile.opacity < 60;
-        screen.scheme = tinted ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(style::Dark());
+        screen.scheme = tinted && theme == 0 ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(widgetDark);
     }
     WNDCLASSEXW type{sizeof(type)};
     type.lpfnWndProc = &DesktopWidgets::Procedure;
@@ -151,6 +156,7 @@ void DesktopWidgets::Start(bool probing) {
         auto widget = std::make_unique<Widget>();
         widget->owner = this;
         widget->id = slot["Id"].String();
+        widget->bare = slot["Bare"].Bool(false);
         widget->tile.family = key.substr(0, colon);
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';

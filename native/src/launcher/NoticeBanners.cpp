@@ -420,7 +420,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     if (!banner->surface.Visible()) {
         banner->progress = 0;
         // The small popup slides up; it does not unfold from the bar.
-        if (!banner->compact && style::Fluid() && style::Animations() && bar && bar(banner->source.source)) {
+        if (!banner->compact && style::FluidMotion() && style::Animations() && bar && bar(banner->source.source)) {
             banner->unfold = std::make_unique<FluidUnfold>();
             banner->surface.SetPlateOpacity(0);
             banner->surface.SetBackdropOpacity(0);

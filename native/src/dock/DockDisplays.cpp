@@ -203,6 +203,16 @@ void DockDisplays::Rebuild() {
         entry.media = std::make_unique<NowBar>([dock] { return dock->StartX(); }, [dock] { return dock->Top(); }, &media);
         NowBar* bar = entry.media.get();
         bar->monitor = [dock] { return dock->Monitor(); };
+        bar->insideLeft = [dock] { return dock->StatusLeft(); };
+        bar->insideChanged = [dock](float width) { dock->SetMediaInside(width); };
+        dock->statusMoved = [bar] { bar->Follow(); };
+        dock->mediaLeadPressed = [bar] { bar->Open(); };
+        bar->freeSpan = [dock](float& left, float& right) {
+            if (!dock->AppsLeft() || dock->AppsRight() < 0 || dock->StatusLeft() < 0) return false;
+            left = dock->AppsRight();
+            right = dock->StatusLeft();
+            return true;
+        };
         bar->spaceChanged = [dock](float length) { dock->SetMediaSpace(length); };
         bar->openOutput = media.openOutput;
         bar->openSound = [this] {
@@ -219,7 +229,14 @@ void DockDisplays::Rebuild() {
         dock->fullscreenChanged = [bar](bool full) { bar->Conceal(full); };
         entry.chips = std::make_unique<ActivityChips>([bar] {
             const auto line = bar->DockLine();
-            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+            ActivityChips::Place at{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+            at.origin = line.origin;
+            at.centre = line.centre;
+            at.middle = line.middle;
+            at.roomLeft = line.roomLeft;
+            at.roomRight = line.roomRight;
+            at.mediaWidth = line.mediaWidth;
+            return at;
         }, [dock] { return dock->Monitor(); });
         auto* chips = entry.chips.get();
         bar->reserve = [chips](float gap, bool playing) { return chips->Reserved(gap, playing); };
@@ -229,6 +246,24 @@ void DockDisplays::Rebuild() {
         bar->folded = [chips] { chips->Fold(); };
         bar->starting = [] { activity::OpenClock(); };
         chips->changed = [bar] { bar->Reload(); };
+        chips->mediaPresent = [bar] { return bar->MediaWanted(); };
+        chips->raiseMedia = [bar] { bar->Raise(); };
+        bar->moved = [chips] { chips->Follow(); };
+        bar->slot = [chips] { return chips->MediaSlot(); };
+        bar->round = [chips] { return chips->MediaRound(); };
+        bar->canDrag = [chips] { return chips->CanDragMedia(); };
+        bar->dragging = [chips](float offset) { chips->MediaDrag(offset); };
+        bar->dragged = [chips] { chips->MediaDragEnd(); };
+        chips->mediaMoved = [bar] { bar->Replace(); };
+        chips->mediaOpen = [bar] { return bar->Opened(); };
+        bar->yielded = [chips] { return chips->MediaYields(); };
+        bar->switchTo = [chips](int direction) { chips->Switch(direction); };
+        bar->stackDots = [chips] { return chips->Stacked() ? chips->Dots() : std::pair<int, int>{0, 0}; };
+        bar->dotsAlpha = [chips] { return chips->DotsAlpha(); };
+        dock->laidOut = [bar] {
+            bar->Reload();
+            bar->ReloadSoon();
+        };
         chips->expanding = [this, bar] { bar->Fold(); FoldMedia(bar); };
         bar->SetDisplayAllowed(parts.media);
         bar->Conceal(primary.concealedTray);

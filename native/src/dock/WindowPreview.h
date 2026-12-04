@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ui/FluidArrival.h"
+#include "ui/OutsideClick.h"
 #include "gfx/Surface.h"
 
 namespace otb {
@@ -26,10 +27,20 @@ public:
     void Close();
     bool Visible() const { return surface.Visible(); }
     HWND Handle() const { return surface.Handle(); }
+    // Custom ClickShowsPreview: shows at once for the app under the pointer (its own key, so hovering keeps it).
+    void ShowNow(const std::wstring& appKey, const std::wstring& appName, const std::vector<HWND>& windows, const RECT& button) {
+        if (Visible() && shownKey == appKey) return;
+        key = appKey;
+        name = appName;
+        sources = windows;
+        anchor = button;
+        Open();
+    }
     // --panel-probe: shows at once for these windows.
     void ProbeShow(const std::wstring& name, const std::vector<HWND>& windows, const RECT& button);
 
 private:
+    OutsideClick outside;  // a press elsewhere closes them
     struct Tile {
         HWND source = nullptr;
         HTHUMBNAIL thumbnail = nullptr;

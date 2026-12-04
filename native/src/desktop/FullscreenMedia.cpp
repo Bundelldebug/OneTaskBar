@@ -97,7 +97,7 @@ void FullscreenMedia::Open(HWND over) {
     speed = 0;
     probe = seeking = false;
     depart = -1;
-    since = style::Fluid() && style::Animations() ? 0 : kArrive;
+    since = style::FluidMotion() && style::Animations() ? 0 : kArrive;
     audio = std::make_unique<AudioWatcher>(surface->Handle());
     device = audio->DeviceName();
     player.ringed = true;
@@ -133,7 +133,7 @@ void FullscreenMedia::Rise() {
 
 void FullscreenMedia::Leave() {
     if (!Visible() || depart >= 0) return;
-    if (!style::Fluid() || !style::Animations()) {
+    if (!style::FluidMotion() || !style::Animations()) {
         Close();
         return;
     }

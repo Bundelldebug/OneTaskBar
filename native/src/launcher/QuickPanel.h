@@ -39,6 +39,8 @@ public:
     std::function<void(const std::wstring&)> showDetail;
     // The clock: the calendar beside this panel.
     std::function<void(HWND)> openCalendar;
+    std::function<void(HWND)> openClipboard;  // custom
+    std::function<void()> showAppVolumes;     // the sound page's app volume list
     // "알림 ›" at the bottom (ToggleNotifications): the notification centre takes this panel's place.
     std::function<void()> openNotices;
     // The header's home key (One TaskBar settings).
@@ -83,6 +85,8 @@ private:
         kMediaNext,
         kMediaShuffle,
         kMediaSeek,
+        kPowerMode,  // the % / W / ⚡W switch beside the battery
+        kClipboard,  // the clipboard panel key in the header
         kBrightness = 50,
         kVolume,
         kTiles = 100,    // + slot index: the tile
@@ -213,6 +217,7 @@ private:
     bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
     bool BudsOutput() const;
     friend struct ReferenceUiChecks;
+    D2D1_RECT_F appsKey{};  // the app volume key inside the sound slider
 };
 
 }  // namespace otb

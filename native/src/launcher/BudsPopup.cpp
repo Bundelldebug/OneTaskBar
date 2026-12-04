@@ -29,6 +29,7 @@ namespace {
 
 constexpr float kRadius = 31;
 constexpr UINT_PTR kExpiry = 1;
+constexpr UINT kOutsidePress = WM_APP + 120;
 constexpr UINT32 kIslandId = 0xB0D5;
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
@@ -247,6 +248,7 @@ void BudsPopup::Present(const Info& info) {
         progress = 0;
         Move();
         surface->Show();
+        outside.Arm(surface->Handle(), kOutsidePress);
         arrival.Begin([this] { Paint(); });
     }
     Animate(true);
@@ -342,6 +344,7 @@ void BudsPopup::Animate(bool in) {
 
 void BudsPopup::Hide(bool animate) {
     if (!visible) return;
+    outside.Disarm();
     arrival.Stop();
     KillTimer(surface->Handle(), kExpiry);
     if (animate) {
@@ -392,6 +395,9 @@ bool BudsPopup::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!visible || to == 0) return true;
         if (px >= width - 31 && py < 30) Hide(true);
         else Open();
+        return true;
+    case kOutsidePress:
+        Hide(true);
         return true;
     case WM_TIMER:
         if (w != kExpiry) return false;

@@ -1,4 +1,5 @@
 #include "activity/Activities.h"
+#include "custom/LiveSources.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,7 @@ void ResetNotifications() {
 }
 void OpenItem(const Item& item) {
     if (item.notice) MediaCard::OpenApp(item.notice->appId);
+    else if (Live(item.kind)) custom::OpenLive(item);
     else if (item.kind == Kind::Timer || item.kind == Kind::Stopwatch) clock_app::Open();
 }
 void DismissItem(const Item& item) {

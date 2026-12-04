@@ -317,6 +317,7 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
     }
     state.levels[0].items = items;
     active = &state;
+    ++modalLoops;
     Measure(state.levels[0]);
     // Below and right of the point (the C# template's 10 margin), above or left of it when there is no room.
     MONITORINFO info{sizeof(info)};

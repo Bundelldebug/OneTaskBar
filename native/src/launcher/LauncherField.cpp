@@ -48,7 +48,7 @@ void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, do
         return;
     }
     D2D1_RECT_F shown = box;
-    if (style::Fluid() && arrived < .5) shown = fluid_look::Typing(box, arrived);
+    if (style::FluidMotion() && arrived < .5) shown = fluid_look::Typing(box, arrived);
     bool growing = shown.right < box.right - .5f;
     float round = std::min(22.f, (shown.right - shown.left) / 2);
     if (style::Fluid()) {

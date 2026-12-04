@@ -12,7 +12,14 @@ struct BatteryCharge {
     float morph = 0, phase = 0, reveal = 1;
     float expandedWidth = 164, expandedHeight = 32;
 };
-void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr);
+// `watts` >= 0 shows power instead of the level (and fills a battery-less PC's capsule by it); `bolt` >= 0 is
+// how far the charging bolt is shown (the unplug fade), otherwise it follows `connected`.
+struct PillOptions {
+    double watts = -1;
+    float bolt = -1;
+};
+void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr,
+                     const PillOptions* options = nullptr);
 // The animation `seconds` after the charger was connected; false once it is over (3.85 s).
 bool ChargeAt(double seconds, BatteryCharge& charge);
 

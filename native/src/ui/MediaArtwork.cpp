@@ -1,11 +1,15 @@
 // Artwork resources belong to the player and canonical D2D device, never a borrowed atlas context.
 #include "ui/MediaCard.h"
 #include "ui/ArtworkPalette.h"
+#include "ui/Style.h"
+#include "gfx/FrameClock.h"
 #include <algorithm>
 #include <cmath>
 
 namespace otb {
 void MediaCard::ClearArtwork() {
+    oldBitmap.Reset();
+    rippleAt = -1;
     coverBitmap.Reset();
     coverSource.Reset();
     coverDevice.Reset();
@@ -20,6 +24,8 @@ void MediaCard::PrepareArtwork(ID2D1DeviceContext* context, const MediaSession::
     auto identity = device.As<IUnknown>();
     bool pictureChanged = !coverDevice || coverSource.Get() != media.cover.Get();
     bool deviceChanged = coverDevice.Get() != identity.Get();
+    Com<ID2D1Bitmap> before = coverBitmap;
+    const auto beforeTone = toneColor;
     if (pictureChanged || deviceChanged) {
         coverBitmap.Reset();
         coverTint.Reset();
@@ -35,6 +41,17 @@ void MediaCard::PrepareArtwork(ID2D1DeviceContext* context, const MediaSession::
     }
     if (media.cover && !coverBitmap) {
         if (SUCCEEDED(context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put())))) ++artworkBuilds;
+    }
+    if (pictureChanged || deviceChanged) {
+        const float change = std::fabs(toneColor.r - beforeTone.r) + std::fabs(toneColor.g - beforeTone.g) + std::fabs(toneColor.b - beforeTone.b);
+        if (rippleOn && !deviceChanged && before && coverBitmap && change > .08f && style::Animations()) {
+            oldBitmap = std::move(before);
+            oldTone = beforeTone;
+            rippleAt = FrameClock::Paced();
+        } else {
+            oldBitmap.Reset();
+            rippleAt = -1;
+        }
     }
 }
 
@@ -55,6 +72,11 @@ void MediaCard::DrawSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect
         context->CreateGradientStopCollection(stops, 2, collection.Put());
         if (collection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), coverTint.Put());
     }
+    if (oldBitmap && Rippling()) {
+        DrawRippleSurface(context, rect, corner, opacity);
+        return;
+    }
+    oldBitmap.Reset();
     context->PushLayer(D2D1::LayerParameters1(rect, coverShape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), opacity), nullptr);
     auto size = coverBitmap->GetSize();
     float w = rect.right - rect.left, h = rect.bottom - rect.top;

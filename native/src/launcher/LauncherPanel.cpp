@@ -84,6 +84,8 @@ void LauncherPanel::Place() {
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
     D2D1_POINT_2F at = Position(width, height, sw, sh, work);
     if (mirrored) at.y = sh - at.y - height;
+    if (RECT button{}; leftAnchor && !style::DockVertical() && !topSide && !activitySource && leftAnchor(button))
+        at.x = std::clamp((button.left - info.rcMonitor.left) / s, work.left, std::max(work.left, work.right - width));
     if (style::DockVertical() && Mirrors() && !topSide && !activitySource)
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     // (3: under the top bar, at a place of its own.)
@@ -337,7 +339,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     rimStill.Reset();
     topNext = old.topSide;
     style::Reload();
-    if (style::Fluid() && style::Animations() && old.surface.Visible()) {
+    if (style::FluidMotion() && style::Animations() && old.surface.Visible()) {
         // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
         auto held = old.bud.release;
         old.bud.take = nullptr;
@@ -395,11 +397,12 @@ void LauncherPanel::Open() {
     closing = false;
     leave = -1;
     ULONGLONG began = GetTickCount64();
+    loadedAt = began;
     style::Reload();
     keepOnce = false;
     topSide = topNext;
     topNext = 0;
-    bool unfolds = (style::Fluid() || (activitySource && style::Glass95())) && style::Animations();
+    bool unfolds = (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -409,6 +412,7 @@ void LauncherPanel::Open() {
         rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
         rise = rising && style::Animations() ? 0 : -1;
         Load();
+        loadedAt = GetTickCount64();
         Place();
         ResetPresses();
         EndUnfold(false);
@@ -444,6 +448,7 @@ void LauncherPanel::Open() {
     GetCursorPos(&pointer);
     LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
     litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
+    ULONGLONG stillFrom = GetTickCount64();
     if (!reopening) {
         // The band behind the edge is read while the panel is not on the screen yet.
         D2D1_COLOR_F solid{};
@@ -451,15 +456,29 @@ void LauncherPanel::Open() {
         if (refraction::Enabled() && !PlainTint() && !SolidPlate(solid))
             rimStill = refraction::Still(panelScreen, radius * surface.Scale(), surface.Scale(), !style::Day(), true);
     }
+    ULONGLONG drawFrom = GetTickCount64();
     Render();
     if (unfolds && !reopening) BeginUnfold();
     else StepMotion(0);
+    ULONGLONG showFrom = GetTickCount64();
     surface.Show();
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SetForegroundWindow(surface.Handle());
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
-    Log("panel", "open " + std::to_string(GetTickCount64() - began) + " ms");
+    // which panel, and where a slow opening spent its time.
+    {
+        ULONGLONG total = GetTickCount64() - began;
+        wchar_t title[80] = L"";
+        GetWindowTextW(surface.Handle(), title, 80);
+        std::string name = Narrow(title);
+        if (name.rfind("One TaskBar · ", 0) == 0) name = name.substr(strlen("One TaskBar · "));
+        std::string line = "open " + name + " " + std::to_string(total) + " ms";
+        if (total >= 150)
+            line += " (content " + std::to_string(loadedAt - began) + ", backdrop " + std::to_string(drawFrom - stillFrom) + ", draw " +
+                    std::to_string(showFrom - drawFrom) + ", show " + std::to_string(GetTickCount64() - showFrom) + ")";
+        Log("panel", line);
+    }
     hooked = this;
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &LauncherPanel::OutsideHook, GetModuleHandleW(nullptr), 0);
     Animate();
@@ -671,7 +690,7 @@ void LauncherPanel::Render() {
 
 // The frame follows its element as the list moves, and goes over to another one when the current one changes.
 void LauncherPanel::TrackFocus() {
-    if (!KeepsFocus() || !style::Fluid() || closing) return;
+    if (!KeepsFocus() || !style::FluidMotion() || closing) return;
     if (ringActive && budded) return;
     D2D1_RECT_F box{};
     float corner = 0;
@@ -775,7 +794,7 @@ D2D1_POINT_2F LauncherPanel::PressedPoint() const {
 }
 
 void LauncherPanel::Recreate(D2D1_POINT_2F from) {
-    if (!budded || closing || !surface.Visible() || !style::Fluid() || !style::Animations()) return;
+    if (!budded || closing || !surface.Visible() || !style::FluidMotion() || !style::Animations()) return;
     arriving = 0;
     orbSpun = 0;
     orbMorph = -1;
@@ -788,7 +807,7 @@ void LauncherPanel::Recreate(D2D1_POINT_2F from) {
 }
 
 void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
-    if (!style::Fluid() || closing) return;
+    if (!style::FluidMotion() || closing) return;
     constexpr float ring = 11;
     float turn = .55f + float(orbSpun) * 2.2f;
     auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
@@ -890,7 +909,7 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
         body();
         inElement = outer;
     };
-    if (!style::Fluid()) {
+    if (!style::FluidMotion()) {
         if (reference && !inElement) RevealRow(context, int(order), run);
         else body();
         return;
@@ -982,7 +1001,7 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
 }
 
 void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
-    if (!style::Fluid()) {
+    if (!style::FluidMotion()) {
         body();
         return;
     }
@@ -1010,7 +1029,7 @@ void LauncherPanel::Press(ID2D1DeviceContext* context, int id, const D2D1_RECT_F
     }
     spots.push_back(SpotRect{rect, id});
     auto draw = [&] {
-        if (!style::Fluid() || !AutoElements() || inElement || Arrived() >= 100) {
+        if (!style::FluidMotion() || !AutoElements() || inElement || Arrived() >= 100) {
             body();
             return;
         }
@@ -1151,7 +1170,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             GetCursorPos(&cursor);
             RECT box;
             GetWindowRect(surface.Handle(), &box);
-            if (!PtInRect(&box, cursor) && !(ownedArea && ownedArea(cursor)) && !(barArea && barArea(cursor))) Close();
+            if (!PtInRect(&box, cursor) && !(ownedArea && ownedArea(cursor)) && !(topSide && barArea && barArea(cursor))) Close();
         }
         return false;
     case kCloseMessage:
@@ -1163,12 +1182,13 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 LRESULT CALLBACK LauncherPanel::OutsideHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && hooked && !keepOnDeactivate && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN)) {
+    if (code == HC_ACTION && hooked && !keepOnDeactivate && (w == WM_LBUTTONDOWN || w == WM_RBUTTONDOWN || w == WM_MBUTTONDOWN || w == WM_XBUTTONDOWN)) {
         auto* data = reinterpret_cast<MSLLHOOKSTRUCT*>(l);
         RECT window;
         GetWindowRect(hooked->surface.Handle(), &window);
         bool inside = PtInRect(&window, data->pt);
-        bool owned = (hooked->ownedArea && hooked->ownedArea(data->pt)) || glass_menu::Contains(data->pt) || (barArea && barArea(data->pt));
+        bool owned = (hooked->ownedArea && hooked->ownedArea(data->pt)) || glass_menu::Contains(data->pt) ||
+                     (hooked->topSide && barArea && barArea(data->pt));  // only one opened from the top bar keeps it
         if (!inside && !owned) PostMessageW(hooked->surface.Handle(), kCloseMessage, 0, 0);
     }
     return CallNextHookEx(nullptr, code, w, l);

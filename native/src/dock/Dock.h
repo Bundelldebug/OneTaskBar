@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,7 +32,7 @@ constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
 enum class DockPart { None, Start, Search, Quick, Clock };
-enum StatusPart { kTray, kQuick, kPower, kClock, kExtra };
+enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10 };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
 // A dock app is being launched, or its minimised window restored (`restore` does that): `icon` in screen pixels. True
@@ -112,6 +113,20 @@ public:
     // DockLayout.StartX and .Y in DIPs of the primary monitor: the start piece's left and the pills' top (the Now Bar
     // sits left of the start piece on that line).
     float StartX() const { return startDip; }  // monitor DIPs, the dock size included
+    // Custom MediaBesideTray: the media capsule sits inside the status capsule, left of the tray (`width` in dock DIPs,
+    // 0 for none); StatusLeft is the status capsule's left edge in monitor DIPs, statusMoved fires when it moves.
+    void SetMediaInside(float width);
+    float StatusLeft() const { return statusDip; }
+    // with the apps at the left, the media capsule sits in the free span between the
+    // apps and the status capsule (monitor DIPs).
+    bool AppsLeft() const { return appsLeft; }
+    float AppsRight() const { return appsRightDip; }
+    // the start button on screen while the apps sit at the left (Start opens above it then).
+    bool StartLeftRect(RECT& box) const;
+    // with the apps at the left, the search button (or the start button without it) for the search panel.
+    bool SearchLeftRect(RECT& box) const;
+    std::function<void()> statusMoved;
+    std::function<void()> mediaLeadPressed;  // a press on the media capsule's room inside the status capsule
     float Top() const { return topDip; }
     bool StatusContains(POINT screen) const;
     // What a Fluid panel `holder` unfolds from; false when the dock is put away. The part is given up through the
@@ -290,6 +305,13 @@ private:
     int traffic = -1;
     long long lastSent = -1, lastReceived = -1;
     UINT shellHook = 0;
+    // windows asking for attention (HSHELL_FLASH), until they are brought forward; a program per window.
+    std::set<HWND> flashing;
+    std::map<std::wstring, int> badgeSeen;  // the title count last seen with its window in front
+    std::set<std::wstring> alertSeen;       // taskbar badges seen with the window in front
+    bool badgeLoaded = false;
+    mutable std::map<HWND, std::wstring> programs;
+    std::wstring ProgramOf(const Item& item) const;
     int volume = 0;
     bool muted = false;
     float appsWidth = 0, startDip = 0, topDip = 0;
@@ -318,7 +340,7 @@ private:
     DockPress startPress;
     Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
     int pressed = -1;
-    ButtonPress statusPress[8];  // tray, quick settings, battery, clock, then up to four shortcuts
+    ButtonPress statusPress[10];  // tray, quick settings, battery, clock, up to four shortcuts, then 한/A and the show-desktop strip
     // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
     bool searchButton = true, desktopsButton = true, behindDock = false;
     bool systemStart = false;  // NativeStartButton: the start piece shows Windows' mark and opens Windows Start
@@ -327,6 +349,17 @@ private:
     // DockStatusItems, DockClockMode and the status capsule's columns.
     std::vector<std::wstring> extras;
     int clockMode = 0;
+    // DockSpacing (above/below the bar), DockEdgeGap (screen sides), DockStartGap (start piece to apps),
+    // DockAppsLeft, ShowDesktopButton (thin strip right of the clock) and the 한/A input indicator before the battery.
+    float spacing = 12, edgeGap = 12, startGap = 12, inputWidth = 0, inputX = 0, stripWidth = 0;
+    bool previewsAtPress = false;
+    float lead = 0, mediaInside = 0, statusDip = -1, appsRightDip = -1;  // room for the media capsule before the tray
+    bool appsLeft = false, desktopStrip = false, startLogo = false;
+    // live watts in the battery pill and the unplug bolt fade (ChargeTransitionMs).
+    int lastConnected = -1;
+    ULONGLONG unplugAt = 0;
+    PillOptions PowerOptions(int battery, bool connected);
+    std::wstring inputLabel = L"A";
     float statusWidth = 306, clockWidth = 94, clockX = 205, extrasX = 181, powerX = 123, powerWidth = 58;
     int statusDown = -1;
     bool startDown = false;

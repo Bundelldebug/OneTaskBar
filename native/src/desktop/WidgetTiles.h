@@ -22,6 +22,16 @@ namespace otb {
 struct TileScheme {
     D2D1_COLOR_F ink, muted, track, fill, surface;
     bool navy = false;
+    // plain cards keep level colours, green #5FBF6B and red #E25C5C at 20 %
+    // or less; tiles tinted from the wallpaper stay one colour.
+    bool monochrome = false;
+    D2D1_COLOR_F Level(int percent) const {
+        if (monochrome) return ink;
+        return percent <= 20 ? D2D1::ColorF(0xE25C5C) : D2D1::ColorF(0x5FBF6B);
+    }
+    // InfoTileDevices.StorageFill / MemoryFill.
+    D2D1_COLOR_F Storage() const { return monochrome ? fill : D2D1::ColorF(0x58B6CF); }
+    D2D1_COLOR_F Memory() const { return monochrome ? fill : D2D1::ColorF(0x4F8BF0); }
     // The widget's own colour behind white words.
     bool coloured = false;
     static TileScheme Coloured();

@@ -1,4 +1,5 @@
 #include "ui/MediaCard.h"
+#include "gfx/FrameClock.h"
 #include "ui/TouchInput.h"
 #include "dock/Dock.h"
 #include "ui/Style.h"
@@ -329,7 +330,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
     std::wstring playingNow = media.title + L'\n' + media.artist;
     if (!track.empty() && track != playingNow) arriveAt = now;
     track = playingNow;
-    double since = style::Fluid() && style::Animations() ? (now - arriveAt) * style::Pace() : 100;
+    double since = style::FluidMotion() && style::Animations() ? (now - arriveAt) * style::Pace() : 100;
     bool arriving = since < .9;
     auto stage = [since](double from, double span) {
         double t = std::clamp((since - from) / span, 0.0, 1.0);
@@ -616,6 +617,81 @@ MediaSession::State MediaCard::Sample() {
         cover->AddRef();
     }
     return sample;
+}
+
+}  // namespace otb
+
+namespace otb {
+
+namespace {
+constexpr double kRippleSeconds = .55;
+}
+
+bool MediaCard::Rippling() const { return rippleOn && rippleAt >= 0 && FrameClock::Paced() - rippleAt < kRippleSeconds; }
+
+// The cover filling the shape under its tone (176 -> 196 alpha).
+void MediaCard::DrawArtworkSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, ID2D1Bitmap* bitmap, D2D1_COLOR_F toneSource) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top;
+    D2D1_SIZE_F size = bitmap->GetSize();
+    float scale = std::max(w / size.width, h / size.height);
+    float sw = w / scale, sh = h / scale;
+    D2D1_RECT_F source = D2D1::RectF((size.width - sw) / 2, (size.height - sh) / 2, (size.width + sw) / 2, (size.height + sh) / 2);
+    context->DrawBitmap(bitmap, rect, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &source);
+    D2D1_COLOR_F tone = D2D1::ColorF(std::round(toneSource.r * 255 * .2f) / 255, std::round(toneSource.g * 255 * .2f) / 255, std::round(toneSource.b * 255 * .2f) / 255);
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r, tone.g, tone.b, 176 / 255.f)}, {1.f, D2D1::ColorF(tone.r, tone.g, tone.b, 196 / 255.f)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1LinearGradientBrush> tint;
+    context->CreateGradientStopCollection(stops, 2, collection.Put());
+    if (collection)
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, rect.top), D2D1::Point2F(0, rect.bottom)), collection.Get(), tint.Put());
+    if (tint) context->FillRectangle(rect, tint.Get());
+}
+
+void MediaCard::DrawRippleSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, float opacity) {
+    if (!coverBitmap) return;
+    Com<ID2D1RoundedRectangleGeometry> shape;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, corner, corner), shape.Put());
+    context->PushLayer(D2D1::LayerParameters1(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), opacity), nullptr);
+    double since = rippleAt >= 0 ? FrameClock::Paced() - rippleAt : kRippleSeconds;
+    if (oldBitmap && since < kRippleSeconds) {
+        // The wave: eased out, from the cover to the farthest corner.
+        D2D1_POINT_2F from = rippleOrigin;
+        if (from.x < rect.left - 1 || from.x > rect.right + 1 || from.y < rect.top - 1 || from.y > rect.bottom + 1)
+            from = D2D1::Point2F(rect.left + 24, (rect.top + rect.bottom) / 2);
+        float reach = 0;
+        for (D2D1_POINT_2F corner2 : {D2D1::Point2F(rect.left, rect.top), D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(rect.left, rect.bottom),
+                                      D2D1::Point2F(rect.right, rect.bottom)})
+            reach = std::max(reach, std::hypot(corner2.x - from.x, corner2.y - from.y));
+        float k = float(since / kRippleSeconds), eased = 1 - (1 - k) * (1 - k) * (1 - k);
+        float radius = std::max(1.f, reach * eased);
+        DrawArtworkSurface(context, rect, oldBitmap.Get(), oldTone);
+        Com<ID2D1EllipseGeometry> wave;
+        Graphics::Instance().D2DFactory()->CreateEllipseGeometry(D2D1::Ellipse(from, radius, radius), wave.Put());
+        if (wave) {
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), wave.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
+            DrawArtworkSurface(context, rect, coverBitmap.Get(), toneColor);
+            context->PopLayer();
+        } else {
+            DrawArtworkSurface(context, rect, coverBitmap.Get(), toneColor);
+        }
+        // The wave's edge: a soft light in Fluid, a faint line otherwise; it fades as it reaches the farthest corner.
+        Com<ID2D1SolidColorBrush> edge;
+        bool fluid = style::FluidMotion();
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (fluid ? .55f : .18f) * (1 - k)), edge.Put());
+        if (edge) {
+            if (fluid)
+                for (int i = 3; i >= 1; --i) {
+                    edge->SetOpacity((.10f + .12f * (3 - i)) * (1 - k));
+                    context->DrawEllipse(D2D1::Ellipse(from, radius, radius), edge.Get(), 1.5f * i);
+                }
+            else
+                context->DrawEllipse(D2D1::Ellipse(from, radius, radius), edge.Get(), 1.2f);
+        }
+    } else {
+        if (oldBitmap) oldBitmap.Reset();
+        DrawArtworkSurface(context, rect, coverBitmap.Get(), toneColor);
+    }
+    context->PopLayer();
 }
 
 }  // namespace otb
