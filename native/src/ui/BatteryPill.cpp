@@ -19,6 +19,11 @@ D2D1_COLOR_F Hex(UINT32 argb) {
     return D2D1::ColorF(((argb >> 16) & 255) / 255.f, ((argb >> 8) & 255) / 255.f, (argb & 255) / 255.f, (argb >> 24) / 255.f);
 }
 
+D2D1_COLOR_F Mix(D2D1_COLOR_F from, D2D1_COLOR_F to, float amount) {
+    return D2D1::ColorF(from.r + (to.r - from.r) * amount, from.g + (to.g - from.g) * amount,
+                       from.b + (to.b - from.b) * amount, from.a + (to.a - from.a) * amount);
+}
+
 float Width(const std::wstring& text, IDWriteTextFormat* format) {
     Com<IDWriteTextLayout> layout;
     if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, 1000, 100, layout.Put())))
@@ -49,6 +54,13 @@ bool ChargeAt(double seconds, BatteryCharge& charge) {
     return true;
 }
 
+BatteryCharge ChargeWithin(BatteryCharge charge, const D2D1_RECT_F& at, const D2D1_RECT_F& bounds) {
+    const float middle = (at.top + at.bottom) * .5f;
+    charge.expandedWidth = std::min(charge.expandedWidth, at.right - bounds.left);
+    charge.expandedHeight = std::min(charge.expandedHeight, 2 * std::min(middle - bounds.top, bounds.bottom - middle));
+    return charge;
+}
+
 void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int level, bool connected, const BatteryCharge* charge,
                      const PillOptions* options) {
     D2D1_RECT_F rect = at;
@@ -63,12 +75,16 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     auto capsule = D2D1::RoundedRect(rect, height / 2, height / 2);
     Com<ID2D1SolidColorBrush> brush;
     double watts = options ? options->watts : -1;
+    const bool onDark = style::DockDark();
+    const bool restingColour = !options || options->coloredCharge;
+    const bool coloredCharge = restingColour || charge;
+    const float colourAmount = restingColour ? 1.f : charge ? charge->morph : 0.f;
     // BatteryPill.ChargeBrush: purple, cyan and blue trading places along the capsule (phase 0..1).
     auto chargeBrush = [&](float phase, float left, float right) {
         float blend = (std::sin(phase * 6.2831853f) + 1) / 2;
-        auto mix = [blend](UINT32 a, UINT32 b) {
+        auto mix = [blend, colourAmount](UINT32 a, UINT32 b) {
             D2D1_COLOR_F x = Hex(a), y = Hex(b);
-            return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
+            return Mix(Hex(style::DockDark() ? 0xFFFFFFFF : 0xFF0F1512), Mix(x, y, blend), colourAmount);
         };
         const UINT32 purple = 0xFF9D70FF, cyan = 0xFF1BDBF1, blue = 0xFF1D26F6;
         D2D1_GRADIENT_STOP stops[] = {{0.f, mix(purple, cyan)}, {.48f, mix(cyan, blue)}, {1.f, mix(blue, purple)}};
@@ -123,12 +139,10 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     };
     // The pill is drawn against the dock: a dark capsule on a light dock, a white capsule on a dark dock. The charged
     // part is always the stronger tone and the empty part the softer one; while plugged in the number stays white.
-    bool onDark = style::DockDark();
     const D2D1_COLOR_F white = D2D1::ColorF(1, 1, 1), lightInk = Hex(0xFF14201C);
     UINT32 track = onDark ? 0xFFA7B0AB : 0xFF2A322E;
     D2D1_COLOR_F restInk = onDark ? lightInk : white;
     bool plugged = connected || charge;
-    const bool coloredCharge = !options || options->coloredCharge;
     if (plugged && coloredCharge && onDark) track = 0xFF55605B;
 
     if (level < 0) {
@@ -151,7 +165,7 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
             });
             return;
         }
-        context->CreateSolidColorBrush(Hex(track), brush.Put());
+        context->CreateSolidColorBrush(Mix(Hex(onDark ? 0xFFA7B0AB : 0xFF2A322E), Hex(track), colourAmount), brush.Put());
         context->FillRoundedRectangle(capsule, brush.Get());
         if (watts >= 0) {
             float right = rect.left + width * float(share);
@@ -172,7 +186,7 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
     float reveal = charge ? 1.f : options && options->bolt >= 0 ? options->bolt : connected ? 1.f : 0.f;
     UINT32 rest = low ? (onDark ? 0xFFE0606C : 0xFFB92835) : (onDark ? (plugged && coloredCharge ? 0xFF8A9690 : 0xFFFFFFFF) : 0xFF0F1512);
     clipped([&] {
-        context->CreateSolidColorBrush(Hex(track), brush.Put());
+        context->CreateSolidColorBrush(Mix(Hex(onDark ? 0xFFA7B0AB : 0xFF2A322E), Hex(track), colourAmount), brush.Put());
         context->FillRectangle(rect, brush.Get());
         if (fillWidth > 0) {
             auto filled = D2D1::RectF(rect.left, rect.top, fillRight, rect.bottom);
@@ -186,8 +200,8 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& at, int lev
                 context->FillRectangle(filled, brush.Get());
             }
         }
-        D2D1_COLOR_F fillInk = plugged && coloredCharge ? white : restInk;
-        digits(label, reveal, fillInk, plugged && coloredCharge ? white : restInk, fillRight);
+        D2D1_COLOR_F fillInk = plugged && coloredCharge ? Mix(restInk, white, colourAmount) : restInk;
+        digits(label, reveal, fillInk, fillInk, fillRight);
     });
 }
 

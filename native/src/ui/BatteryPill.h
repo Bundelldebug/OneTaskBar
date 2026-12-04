@@ -23,6 +23,8 @@ void DrawBatteryPill(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int l
                      const PillOptions* options = nullptr);
 // The animation `seconds` after the charger was connected; false once it is over (3.85 s).
 bool ChargeAt(double seconds, BatteryCharge& charge);
+// Keep an expanded, right-anchored celebration inside its owner's drawing area.
+BatteryCharge ChargeWithin(BatteryCharge charge, const D2D1_RECT_F& at, const D2D1_RECT_F& bounds);
 
 // The battery level (-1 without a battery) and whether the charger is connected.
 int BatteryLevel(bool& connected);

@@ -37,8 +37,8 @@ RECT Dock::AppColumn(float along, float length) const {
 void Dock::LayoutSide(const MONITORINFO& info) {
     float s = apps.Scale();
     float length = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
-    SYSTEM_POWER_STATUS power{};
-    bool battery = GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100;
+    bool connected = false;
+    bool battery = ReadBattery(connected) >= 0;
     powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
     float baseStatus = 2 + 22 + 34 + powerWidth + float(extras.size()) * 24 + 50;
     float pinned = pinnedTray.Layout(24, std::max(24.f, std::min(240.f, length - baseStatus - 250)), true);
@@ -146,12 +146,11 @@ void Dock::DrawSideStatus() {
         if (!quickTaken) {
             part(kQuick, 41 + quickOffset, [&] {
             if (duoStatus) {
-                SYSTEM_POWER_STATUS p{};
-                GetSystemPowerStatus(&p);
+                bool connected = false;
                 DuoState state;
-                state.level = p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1;
-                state.powered = p.ACLineStatus == 1;
-                state.low = state.level >= 0 && state.level <= 20 && !state.powered;
+                state.level = ReadBattery(connected);
+                state.powered = connected;
+                state.low = state.level >= 0 && state.level <= 20 && !connected;
                 state.ink = ink();
                 state.network = network.connected ? "wifi" : "wifi-disconnected";
                 state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
@@ -165,11 +164,12 @@ void Dock::DrawSideStatus() {
         }
         if (powerWidth > 0) {
             part(kPower, powerX + 11, [&] {
-            SYSTEM_POWER_STATUS p{};
-            GetSystemPowerStatus(&p);
-            auto options = PowerOptions(p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1, p.ACLineStatus == 1);
-            DrawBatteryPill(c, D2D1::RectF(2, powerX + 2, 42, powerX + 20), p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1,
-                            p.ACLineStatus == 1, charging >= 0 ? &charge : nullptr, &options);
+            bool connected = false;
+            const int battery = ReadBattery(connected);
+            auto options = PowerOptions(battery, connected);
+            const auto at = D2D1::RectF(2, powerX + 2, 42, powerX + 20);
+            const auto fitted = ChargeWithin(charge, at, at);
+            DrawBatteryPill(c, at, battery, connected, charging >= 0 ? &fitted : nullptr, &options);
             });
         }
         if (!clockTaken) {

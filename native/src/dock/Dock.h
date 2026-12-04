@@ -45,10 +45,12 @@ inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std:
 // band itself as an appbar.
 class Dock {
 public:
-    explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true);
+    explicit Dock(bool replace, HMONITOR monitor = nullptr, bool showApps = true, bool showStatus = true,
+                  std::function<int(bool&)> powerReader = {});
     void SetDisplayParts(bool showApps, bool showStatus);
     static bool CheckDex();
     static bool CheckRowMotion();
+    static bool CheckPower();
     ~Dock();
 
     // For probes: the current items and the apps pill's window.
@@ -208,6 +210,8 @@ private:
     void ReleaseTaken(const void* holder);
     DockPart taken = DockPart::None;
     BatteryCharge charge;
+    std::function<int(bool&)> powerReader;
+    int ReadBattery(bool& connected) const { return powerReader ? powerReader(connected) : BatteryLevel(connected); }
     double charging = -1;  // seconds into the charging animation; -1 when none
     bool duoStatus = false;  // DuoStatusIcon: one ring gauge for the battery, Wi-Fi and volume
     float duoPhase = -1;     // its plug-in pulse; negative when none

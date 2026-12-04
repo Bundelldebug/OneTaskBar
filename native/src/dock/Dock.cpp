@@ -103,14 +103,6 @@ std::wstring Lower(std::wstring text) {
 // Glass background shared by the three pieces (capsule corners).
 void Plate(ID2D1DeviceContext* context, const D2D1_RECT_F& box) { material::DockPlate(context, box, kRadius); }
 
-int Battery(bool& connected) {
-    SYSTEM_POWER_STATUS power{};
-    connected = false;
-    if (!GetSystemPowerStatus(&power) || power.BatteryLifePercent > 100) return -1;
-    connected = power.ACLineStatus == 1;
-    return power.BatteryLifePercent;
-}
-
 bool OnBattery() {
     SYSTEM_POWER_STATUS power{};
     return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
@@ -145,11 +137,12 @@ float Dock::SlideOf(const std::wstring& key) const {
     return found == slides.end() ? 0.f : found->second.value;
 }
 
-Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus)
+Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::function<int(bool&)> source)
     : fixedMonitor(monitor), replace(replace), displayApps(showApps), displayStatus(showStatus),
       start(L"One TaskBar · start", false, true),
       apps(L"One TaskBar · apps", false, true),
       status(L"One TaskBar · status", false, true) {
+    powerReader = std::move(source);
     for (Surface* piece : {&start, &apps, &status}) piece->SetDockGlass();
     pins = LoadDockPins();
     apps.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return AppsMessage(m, w, l, r); });
@@ -308,7 +301,7 @@ void Dock::Layout() {
     // PowerDisplay.Slot: 58 for a battery, 78 for a typed-in wattage.
     // a 54 battery slot, a capsule of at most 252, and the clock pulled up to 15 towards
     // the battery (the capsule that much shorter) as far as its widest text still fits.
-    powerWidth = duoStatus ? 0.f : Battery(connected) >= 0 ? 54.f : desktopWatts > 0 ? 78.f : 0.f;
+    powerWidth = duoStatus ? 0.f : ReadBattery(connected) >= 0 ? 54.f : desktopWatts > 0 ? 78.f : 0.f;
     clockWidth = clockMode == 1 ? 82.f : clockMode == 2 ? 76.f : 94.f;
     {
         float widest = std::max(clockMode == 2 ? 0.f : draw::TextWidth(seconds ? L"오후 12:59:59" : L"오후 12:59", 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD),
@@ -447,7 +440,7 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
 void Dock::DrawDuo(ID2D1DeviceContext* context, float centre) {
     DuoState state;
     bool connected = false;
-    state.level = Battery(connected);
+    state.level = ReadBattery(connected);
     state.powered = connected;
     state.low = state.level >= 0 && state.level <= 20 && !connected;
     state.ink = Ink();
@@ -486,6 +479,10 @@ void Dock::PlayCharge() {
     ChargeAt(0, charge);
     FrameClock::Instance().Run(&charge, [this](double seconds) {
         if (charging < 0) return false;
+        if (!status.Visible()) {
+            charging = -1;
+            return false;
+        }
         charging += seconds;
         bool running = ChargeAt(charging, charge);
         if (!running) charging = -1;
@@ -908,7 +905,8 @@ void Dock::DrawStatus() {
         // Each button scales about its centre and fades with Motion.Button while the pointer is on it.
         auto part = [&](int index, float centreX, const std::function<void()>& body) {
             const ButtonPress& press = statusPress[index];
-            if (press.AtRest()) {
+            const float chrome = charging >= 0 && centreX < powerX ? std::clamp(1 - charge.morph, 0.f, 1.f) : 1.f;
+            if ((index == kPower && charging >= 0) || (press.AtRest() && chrome == 1)) {
                 body();
                 return;
             }
@@ -917,7 +915,7 @@ void Dock::DrawStatus() {
             float s = press.scale.value;
             context->SetTransform(D2D1::Matrix3x2F::Scale(s, s, D2D1::Point2F(centreX, kHeight / 2)) * outer);
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                      D2D1::IdentityMatrix(), press.opacity.value),
+                                                      D2D1::IdentityMatrix(), press.opacity.value * chrome),
                                nullptr);
             body();
             context->PopLayer();
@@ -928,7 +926,13 @@ void Dock::DrawStatus() {
         float trayX = (kTrayX + lead) + (quickTaken ? gap : 0);
         part(kTray, trayX + kTrayWidth / 2,
              [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(trayX + kTrayWidth / 2, kHeight / 2), 15); });
+        const bool fadePinned = charging >= 0;
+        if (fadePinned)
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                   D2D1::IdentityMatrix(), std::clamp(1 - charge.morph, 0.f, 1.f)), nullptr);
         pinnedTray.Draw(context, Ink(), quickTaken ? gap : 0);
+        if (fadePinned)
+            context->PopLayer();
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
         float quickWidth = inputX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
         if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
@@ -949,13 +953,14 @@ void Dock::DrawStatus() {
         glyphs::Draw(context, sound, Ink(), D2D1::Point2F(left + 2 + 22 + 10 + 9.5f, kHeight / 2), 19);
         });
         bool connected = false;
-        int battery = Battery(connected);
+        int battery = ReadBattery(connected);
         if (powerWidth > 0 && !duoStatus) {
             float cx = powerX + powerWidth / 2, half = battery < 0 ? 35.f : 26.f;
             part(kPower, cx, [&] {
                 PillOptions options = PowerOptions(battery, connected);
-                DrawBatteryPill(context, D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f), battery, connected,
-                                charging >= 0 ? &charge : nullptr, &options);
+                const auto at = D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f);
+                const auto fitted = ChargeWithin(charge, at, D2D1::RectF(5, 4, statusWidth - 5, kHeight - 4));
+                DrawBatteryPill(context, at, battery, connected, charging >= 0 ? &fitted : nullptr, &options);
             });
         }
         // The shortcuts: Glyph 17 in a 24x24 button each (show desktop among them).
@@ -965,7 +970,7 @@ void Dock::DrawStatus() {
         }
         // 한/A in 13 semibold, centred in its 24 column before the battery. While the charge animation grows the
         // battery over this column, the letter steps aside so it never covers the animation.
-        if (inputWidth > 0 && charging < 0) {
+        if (inputWidth > 0) {
             float cx = inputX + inputWidth / 2;
             part(kInput, cx, [&] {
                 draw::Label(context, inputLabel, inputLabel.size() > 1 ? 10.5f : 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
@@ -1085,6 +1090,16 @@ int Dock::HitStatus(int x) const {
     if (!displayStatus) return -1;
     float dip = float(x) / status.Scale();
     if (style::DockVertical()) return SideStatusHit(dip);
+    if (charging >= 0 && powerWidth > 0 && !duoStatus) {
+        bool connected = false;
+        const float half = ReadBattery(connected) < 0 ? 35.f : 26.f;
+        const float right = powerX + powerWidth / 2 + half;
+        const auto at = D2D1::RectF(right - 2 * half, 10.5f, right, 33.5f);
+        const auto fitted = ChargeWithin(charge, at, D2D1::RectF(5, 4, statusWidth - 5, kHeight - 4));
+        const float left = right - (2 * half + (fitted.expandedWidth - 2 * half) * fitted.morph);
+        if (dip >= left && dip < right)
+            return kPower;
+    }
     if (stripWidth > 0 && dip >= clockX + clockWidth && dip < statusWidth) return kDesktopStrip;
     if (lead > 0 && dip < kTrayX + lead) return kMediaLead;
     if (dip < kTrayX + lead || dip >= clockX + clockWidth) return -1;
@@ -1861,7 +1876,11 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         {
             // The charger came: BatteryAnimation.
             bool connected = false;
-            int level = Battery(connected);
+            int level = ReadBattery(connected);
+            if ((level < 0 || !connected) && charging >= 0) {
+                charging = -1;
+                FrameClock::Instance().Stop(&charge);
+            }
             if (level >= 0 && connectedBefore == 0 && connected) {
                 PlayCharge();
                 sound::PlayChosen("ChargeSoundEnabled", "ChargeSoundFile");
@@ -1892,6 +1911,10 @@ void Dock::ReadSettings() {
     seconds = settings["Seconds"].Bool(true);
     noticeBadge = settings["NotificationBadge"].Bool(true);
     chargeAnimation = settings["ChargeAnimation"].Bool(true);
+    if (!chargeAnimation) {
+        charging = -1;
+        FrameClock::Instance().Stop(&charge);
+    }
     windowDrop = settings["DockWindowDrop"].Bool(true);
     duoStatus = settings["DuoStatusIcon"].Bool(false);
     duoPhase = -1;
@@ -1928,7 +1951,7 @@ void Dock::ReadSettings() {
     style::Reload();
     if (connectedBefore < 0) {
         bool connected = false;
-        if (Battery(connected) >= 0) connectedBefore = connected ? 1 : 0;
+        if (ReadBattery(connected) >= 0) connectedBefore = connected ? 1 : 0;
     }
 }
 
