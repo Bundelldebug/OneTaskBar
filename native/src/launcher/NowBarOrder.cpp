@@ -1,14 +1,16 @@
 #include "launcher/ActivityOrigin.h"
 #include "launcher/NowBar.h"
+#include "core/ThreadLocal.h"
 #include <algorithm>
 #include <vector>
 
 namespace otb {
 namespace {
-thread_local std::vector<NowBar*> watched;
+ThreadLocal<std::vector<NowBar*>> watchers;
 }
 
 void NowBar::WatchOrder(bool watch) {
+    auto& watched = watchers.Get();
     watch = watch && !(outputOrigin && outputOrigin->Active());
     if (!watch) {
         if (orderHook)
@@ -33,7 +35,7 @@ void CALLBACK NowBar::ForegroundEvent(HWINEVENTHOOK hook, DWORD, HWND window, LO
     GetWindowThreadProcessId(window, &process);
     if (process == GetCurrentProcessId())
         return;  // let our settings, menus and other panels take their requested order
-    for (NowBar* bar : watched) {
+    for (NowBar* bar : watchers.Get()) {
         if (bar->orderHook != hook || bar->orderPosted || !bar->shown || !bar->expanded || bar->concealed)
             continue;
         if (MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(bar->Handle(), MONITOR_DEFAULTTONEAREST))

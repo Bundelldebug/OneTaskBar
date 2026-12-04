@@ -1,5 +1,6 @@
 #include "system/OutputDevices.h"
 #include "system/BudsModel.h"
+#include "core/ThreadLocal.h"
 #include <array>
 #include <cwctype>
 #include <initializer_list>
@@ -180,12 +181,16 @@ const char* Identify(const std::wstring& name) {
 
 const OutputProfile& OutputProfileFor(const std::wstring& name) {
     struct Entry { std::wstring name; const OutputProfile* profile = nullptr; };
-    thread_local std::array<Entry, 16> cache;
-    thread_local size_t next = 0;
-    for (const auto& entry : cache)
+    struct Cache {
+        std::array<Entry, 16> entries;
+        size_t next = 0;
+    };
+    static ThreadLocal<Cache> caches;
+    auto& cache = caches.Get();
+    for (const auto& entry : cache.entries)
         if (entry.profile && entry.name == name)
             return *entry.profile;
-    Entry& entry = cache[next++ % cache.size()];
+    Entry& entry = cache.entries[cache.next++ % cache.entries.size()];
     entry.name = name;
     entry.profile = &OutputProfileById(Identify(name));
     return *entry.profile;

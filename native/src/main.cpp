@@ -21,6 +21,7 @@
 #include "ui/IconShape.h"
 #include "dock/TrayPanel.h"
 #include "dock/FullscreenBand.h"
+#include "core/ThreadLocalChecks.h"
 #include "dock/DockDisplays.h"
 #include "desktop/FullscreenMedia.h"
 #include "desktop/MediaFlight.h"
@@ -850,6 +851,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return passed ? 0 : 1;
     }
     // --fullscreen-test: the fullscreen media surface with a sample track (no input).
+    if (arguments.find(L"--thread-lifetime-test") != std::wstring::npos) {
+        return CheckThreadLifetime() ? 0 : 1;
+    }
     if (arguments.find(L"--reference-motion-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();

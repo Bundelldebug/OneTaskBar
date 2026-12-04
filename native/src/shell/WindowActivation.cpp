@@ -1,5 +1,6 @@
 #include "shell/WindowActivation.h"
 #include "core/Log.h"
+#include "core/ThreadLocal.h"
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -167,7 +168,7 @@ private:
     DWORD input = 0, process = 0, thread = 0;
     bool restore = false;
 };
-thread_local std::unique_ptr<Retry> retry;
+ThreadLocal<std::unique_ptr<Retry>> retry;
 }
 
 HWND Root(HWND window) {
@@ -271,18 +272,22 @@ void Request(HWND window) {
     HWND original = GetForegroundWindow();
     DWORD input = 0;
     bool knownInput = detail::Stamp(input), minimized = IsIconic(window) != FALSE;
-    if (detail::retry)
-        detail::retry->Clear();
+    auto& retry = detail::retry.Get();
+    if (retry)
+        retry->Clear();
     bool confirmed = Try(window);
     if (knownInput) {
-        if (!detail::retry)
-            detail::retry = std::make_unique<detail::Retry>();
-        detail::retry->Arm(window, original, input, minimized);
+        if (!retry)
+            retry = std::make_unique<detail::Retry>();
+        retry->Arm(window, original, input, minimized);
     } else if (!confirmed) {
         Log("activation", "foreground not confirmed after explicit switch");
     }
 }
-void Shutdown() { detail::retry.reset(); }
-bool Pending() { return detail::retry && detail::retry->Active(); }
+void Shutdown() { detail::retry.Reset(); }
+bool Pending() {
+    auto* retry = detail::retry.Peek();
+    return retry && *retry && (*retry)->Active();
+}
 unsigned AttachedQueues() { return detail::attached; }
 }

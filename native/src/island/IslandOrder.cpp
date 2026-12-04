@@ -1,13 +1,15 @@
 #include "launcher/ActivityOrigin.h"
 #include "island/Island.h"
+#include "core/ThreadLocal.h"
 #include <algorithm>
 
 namespace otb {
 namespace {
-thread_local std::vector<Island*> watching;
+ThreadLocal<std::vector<Island*>> watchers;
 }
 
 void Island::WatchOrder(bool watch) {
+    auto& watching = watchers.Get();
     watch = watch && !(outputOrigin && outputOrigin->Active());
     if (!watch) {
         if (orderHook) {
@@ -41,7 +43,7 @@ void CALLBACK Island::ForegroundEvent(HWINEVENTHOOK hook, DWORD, HWND window, LO
     if (process == GetCurrentProcessId()) {
         return;
     }
-    for (Island* island : watching) {
+    for (Island* island : watchers.Get()) {
         if (island->orderHook != hook || !island->Expanded() || !IsWindowVisible(island->Handle())) {
             continue;
         }

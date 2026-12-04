@@ -96,6 +96,11 @@ Log: `%LOCALAPPDATA%\OneTaskBar\Native\native.log`.
 
 ## Things learned the hard way
 
+- Nontrivial C++ `thread_local` values are unsafe with this statically linked MinGW emutls teardown: an installed
+  crash and an actual-source reproducer reached `Retry`'s destructor after its storage was freed. Use
+  `core/ThreadLocal.h` (Windows FLS) for owning per-thread containers/strings/smart pointers; keep ordinary trivial
+  TLS pointers/counters. `-Mode thread-lifetime` checks independent values, resets and destruction on1024 workers.
+
 Pinned notification icons: `system/PinnedTray*` reads the current Windows visible-area pins on one UIA worker;
 `dock/PinnedTrayView*` displays them in the root Dock or Dex/TopBar. Existing `TrayIcons` still owns the hidden
 overflow. Both use `TrayPixels` and contrast-aware `ui/TrayArtwork`. A more key exposes excess pins through

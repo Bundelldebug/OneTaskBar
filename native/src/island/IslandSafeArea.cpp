@@ -4,11 +4,12 @@
 #include <cmath>
 #include <cwchar>
 #include <dwmapi.h>
+#include "core/ThreadLocal.h"
 #include "ui/Style.h"
 
 namespace otb {
 namespace {
-thread_local std::vector<Island*> safeWatching;
+ThreadLocal<std::vector<Island*>> safeWatchers;
 }
 
 float Island::SafeAreaHeight() const {
@@ -16,6 +17,7 @@ float Island::SafeAreaHeight() const {
 }
 
 void Island::WatchSafeArea(bool on) {
+    auto& safeWatching = safeWatchers.Get();
     if (!on) {
         for (auto hook : safeHooks) {
             UnhookWinEvent(hook);
@@ -48,7 +50,7 @@ void CALLBACK Island::SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window
     if (!window || (event >= EVENT_OBJECT_CREATE && (object != OBJID_WINDOW || child))) {
         return;
     }
-    for (auto island : safeWatching) {
+    for (auto island : safeWatchers.Get()) {
         if (island->safeQueued || std::find(island->safeHooks.begin(), island->safeHooks.end(), hook) == island->safeHooks.end()) {
             continue;
         }
