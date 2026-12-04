@@ -106,7 +106,8 @@ void Surface::MakeLayer(Layer& layer) {
     Com<wc::C::ICompositionSurfaceBrush> brush;
     Check(comp.Get()->CreateSurfaceBrushWithSurface(surface.Get(), brush.Put()), "CreateSurfaceBrush");
     layer.brush = brush.As<wc::C::ICompositionBrush>();
-    Check(comp.Get()->CreateSpriteVisual(layer.visual.Put()), "CreateSpriteVisual");
+    if (!layer.visual)
+        Check(comp.Get()->CreateSpriteVisual(layer.visual.Put()), "CreateSpriteVisual");
     layer.visual->put_Brush(layer.brush.Get());
 }
 
@@ -141,7 +142,10 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
 }
 
 void Surface::Resize(Layer& layer) {
-    if (!layer.surface) return;
+    if (!layer.visual)
+        return;
+    if (!layer.surface)
+        MakeLayer(layer);
     auto interop = Com<IUnknown>();
     Com<wc::ICompositionDrawingSurfaceInterop> drawing;
     if (SUCCEEDED(layer.surface->QueryInterface(wc::IID_DrawingSurfaceInterop, drawing.PutVoid())))
@@ -238,6 +242,29 @@ void Surface::Hide() {
     ShowWindow(window, SW_HIDE);
     shown = false;
     Graphics::Instance().RestSoon();
+}
+
+bool Surface::ReleaseHiddenDrawing() {
+    if (shown)
+        return false;
+    if (pixelWidth == 0 && pixelHeight == 0)
+        return true;
+    bool released = true;
+    for (auto* layer : {&content, &plate}) {
+        if (!layer->surface)
+            continue;
+        layer->visual->put_Brush(nullptr);
+        layer->brush.Reset();
+        if (auto closable = layer->surface.As<ABI::Windows::Foundation::IClosable>()) {
+            if (FAILED(closable->Close()))
+                released = false;
+        }
+        layer->surface.Reset();
+    }
+    // Keep the window, visuals and geometry. Place recreates backing even at the same screen rectangle.
+    pixelWidth = 0;
+    pixelHeight = 0;
+    return released;
 }
 
 void Surface::Paint(Layer& layer, const DrawFn& draw) {

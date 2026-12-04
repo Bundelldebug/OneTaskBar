@@ -416,6 +416,22 @@ struct ReferenceUiChecks {
         }
         settings.Set("DexDesktop", Json::Of(false));
         settings.Set("Animations", Json::Of(true));
+        data::Save(L"settings.json", settings);
+        style::Reload();
+        {
+            QuickPanel retired;
+            retired.Open();
+            PumpReferenceUi(650);
+            check(L"Quick controls captured before idle retirement", shot(retired, L"quick-before-retirement"));
+            retired.HideNow();
+            PumpReferenceUi(4200);
+            check(L"Idle hidden panel releases both drawing buffers", retired.surface.PixelWidth() == 0 && retired.surface.PixelHeight() == 0);
+            retired.Open();
+            PumpReferenceUi(650);
+            check(L"Same-place reopening recreates the controls and drawing buffers", retired.Visible() && retired.surface.PixelWidth() > 0 && !retired.spots.empty());
+            check(L"Quick controls captured after idle retirement", shot(retired, L"quick-after-retirement"));
+            retired.HideNow();
+        }
         for (int edge : {3, 1, 0, 2}) {
             settings.Set("DockEdge", Json::Of(double(edge)));
             data::Save(L"settings.json", settings);

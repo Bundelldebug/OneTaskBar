@@ -164,6 +164,9 @@ protected:
     static inline bool keepOnDeactivate = false;
 
 private:
+    static constexpr UINT_PTR kDrawingTimer = 0x4F544252;
+    void DeferDrawingRetirement();
+    void RetireDrawing();
     bool directPointer = false;
     struct SpotRect {
         D2D1_RECT_F rect;

@@ -37,6 +37,7 @@ LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : 
 }
 
 LauncherPanel::~LauncherPanel() {
+    KillTimer(surface.Handle(), kDrawingTimer);
     ReleaseActivity();
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(unfold.get());
@@ -391,6 +392,7 @@ void LauncherPanel::FadeAway() {
 }
 
 void LauncherPanel::Open() {
+    KillTimer(surface.Handle(), kDrawingTimer);
     if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) return;
     bool reopening = surface.Visible() && closing;
@@ -559,6 +561,7 @@ void LauncherPanel::HideNow() {
     reference = false;
     referencePhase = Tween{};
     surface.Hide();
+    DeferDrawingRetirement();
     Motion(1, 1, .5f, .5f, 0);
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
@@ -577,6 +580,7 @@ bool LauncherPanel::StepMotion(double seconds) {
         if (fade < 1) return true;
         fade = -1;
         surface.Hide();
+        DeferDrawingRetirement();
         Motion(1, 1, .5f, .5f, 0);
         surface.SetPlateOpacity(1);
         surface.SetBackdropOpacity(1);
@@ -663,6 +667,7 @@ void LauncherPanel::Animate() {
             closing = false;
             leave = -1;
             surface.Hide();
+            DeferDrawingRetirement();
             Motion(1, 1, .5f, .5f, 0);
             surface.SetPlateOpacity(1);
             surface.SetBackdropOpacity(1);
@@ -1095,6 +1100,10 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             ReleaseCapture();
         return true;
     case WM_TIMER:
+        if (w == kDrawingTimer) {
+            RetireDrawing();
+            return true;
+        }
         if (w != kReadTimer) return Extra(message, w, l, result);  // the panel's own timers
         // The backdrop may have changed under an open Fluid panel.
         if (!closing && fade < 0 && appear >= 1 && Read(false)) DrawGlass(D2D1::RectF(0, 0, width, height));

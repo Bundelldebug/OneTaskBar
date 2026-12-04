@@ -117,6 +117,42 @@ bool Surface::CheckQuality() {
             sample.Set("softCoveragePixels", Json::Of(double(soft)));
             samples.Push(std::move(sample));
         }
+        const int width = card.pixelWidth, height = card.pixelHeight;
+        const HWND retained = card.window;
+        const float scale = card.Scale();
+        auto paint = [&] {
+            card.Place(250, 160, width, height);
+            card.SetContentClip(nullptr);
+            card.SetPlateOpacity(1);
+            card.SetContentMotion(1, 1, .5f, .5f, 0);
+            card.DrawPlate([](auto* context) { context->Clear(D2D1::ColorF(0x1953C0)); });
+            card.Draw([](auto* context) {
+                Com<ID2D1SolidColorBrush> brush;
+                context->CreateSolidColorBrush(D2D1::ColorF(0xFFFFFF), brush.Put());
+                if (brush) context->FillRectangle(D2D1::RectF(60, 30, 110, 80), brush.Get());
+            });
+            card.Show();
+            Present();
+        };
+        auto colour = [&](float x, float y) {
+            RECT box{};
+            GetWindowRect(card.window, &box);
+            HDC screen = GetDC(nullptr);
+            const auto pixel = GetPixel(screen, box.left + int(x * scale), box.top + int(y * scale));
+            ReleaseDC(nullptr, screen);
+            return pixel;
+        };
+        paint();
+        const auto plate = colour(25, 55), content = colour(80, 55);
+        record(L"Visible drawings cannot be discarded", !card.ReleaseHiddenDrawing() && card.pixelWidth == width && card.pixelHeight == height);
+        record(L"Before retirement both compositor layers actually present", plate != CLR_INVALID && content != CLR_INVALID && plate != content);
+        record(L"Before-retirement scene captured", SaveProbeWindow(card.window, DataFolder() + L"\\buffers-before.png"));
+        card.Hide();
+        record(L"Hidden transient releases backing buffers while keeping its window", card.ReleaseHiddenDrawing() && card.pixelWidth == 0 && card.pixelHeight == 0 && IsWindow(retained));
+        record(L"Repeated retirement is harmless", card.ReleaseHiddenDrawing());
+        paint();
+        record(L"Same-place reopening restores plate and content pixels", card.window == retained && card.pixelWidth == width && card.pixelHeight == height && colour(25, 55) == plate && colour(80, 55) == content);
+        record(L"Restored scene captured", SaveProbeWindow(card.window, DataFolder() + L"\\buffers-restored.png"));
     }
     ground.Hide();
     record(L"Rendering fixture preserves foreground", foreground == GetForegroundWindow());

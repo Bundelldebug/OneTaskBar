@@ -204,7 +204,10 @@ float FluidUnfold::Frame(double at) {
     return taken;
 }
 
-void FluidUnfold::Hide() { surface.Hide(); }
+void FluidUnfold::Hide() {
+    surface.Hide();
+    surface.ReleaseHiddenDrawing();
+}
 
 void FluidUnfold::Fade(float opacity) {
     surface.SetPlateOpacity(opacity);

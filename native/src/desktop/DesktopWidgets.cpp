@@ -95,6 +95,12 @@ int DesktopWidgets::SavePictures(const std::wstring& folder) const {
         Com<IWICBitmapEncoder> encoder;
         Com<IWICBitmapFrameEncode> frame;
         std::wstring path = folder + L"\\native-widget-" + widget->tile.family + L".png";
+        if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_NO_CAPTURE", nullptr, 0)) {
+            auto name = L"native-widget-" + widget->tile.family + L".png";
+            Log("probe-scene", std::string(name.begin(), name.end()));
+            ++saved;
+            continue;
+        }
         if (SUCCEEDED(wic->CreateBitmapFromMemory(UINT(widget->pw), UINT(widget->ph), GUID_WICPixelFormat32bppPBGRA, UINT(widget->pw * 4), UINT(widget->pw * widget->ph * 4), static_cast<BYTE*>(widget->bits), source.Put())) && SUCCEEDED(wic->CreateStream(stream.Put())) &&
             SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) && SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.Put())) &&
             SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(frame.Put(), nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&

@@ -7,11 +7,13 @@ param(
     [ValidateSet('Owner','Desktop','Dex')][string]$DesktopProfile = 'Owner',
     [ValidateSet('Owner','Primary')][string]$WidgetProfile = 'Owner',
     [ValidateSet('Owner','Hidden')][string]$MediaProfile = 'Owner',
+    [ValidateSet('Screenshots','SceneLedger')][string]$CaptureProfile = 'Screenshots',
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
     [ValidateRange(5,60)][int]$Seconds = 30
 )
 $ErrorActionPreference = 'Stop'
 if (($Mode -eq 'Runtime') -ne ($Scenario -in @('Fresh','Used'))) { throw 'Runtime requires Fresh or Used; other checks require Full, Stress or Folders' }
+if ($CaptureProfile -eq 'SceneLedger' -and ($Mode -ne 'Runtime' -or $Scenario -ne 'Used')) { throw 'SceneLedger is a performance-only Used workload; it does not verify pixels' }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $build = (Resolve-Path -LiteralPath $Executable).Path
 $installed = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\App\Native\OneTaskBarNative.exe'
@@ -60,6 +62,8 @@ using System;
 using System.Runtime.InteropServices;
 public static class NativeSessionState {
  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+ [StructLayout(LayoutKind.Sequential)] public struct AppBar { public uint Size; public IntPtr Window; public uint Callback,Edge; public Rect Bounds; public IntPtr Parameter; }
+ [DllImport("shell32.dll")] public static extern UIntPtr SHAppBarMessage(uint message,ref AppBar data);
  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action,uint count,out Rect rect,uint flags);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
@@ -75,7 +79,15 @@ function Read-DesktopState {
     $tray = [NativeSessionState]::FindWindow('Shell_TrayWnd',[NullString]::Value)
     [uint32]$color = 0; [byte]$alpha = 0; [uint32]$flags = 0
     $layered = [NativeSessionState]::GetLayeredWindowAttributes($tray,[ref]$color,[ref]$alpha,[ref]$flags)
-    [ordered]@{ workArea = @($rect.Left,$rect.Top,$rect.Right,$rect.Bottom); taskbarStyle = [NativeSessionState]::GetWindowLongPtr($tray,-20).ToInt64(); layered = $layered; alpha = [int]$alpha; flags = $flags; color = $color }
+    $bar = [NativeSessionState+AppBar]::new()
+    $bar.Size = [Runtime.InteropServices.Marshal]::SizeOf($bar)
+    $bar.Window = $tray
+    $barState = [NativeSessionState]::SHAppBarMessage(4,[ref]$bar).ToUInt64()
+    [ordered]@{ workArea = @($rect.Left,$rect.Top,$rect.Right,$rect.Bottom); taskbarStyle = [NativeSessionState]::GetWindowLongPtr($tray,-20).ToInt64(); appbarState = $barState; layered = $layered; alpha = [int]$alpha; flags = $flags; color = $color }
+}
+function Owned-DesktopSignature($state) {
+    # Takeover owns the mask and appbar state. Explorer/other apps may independently change the topmost bit.
+    [ordered]@{ workArea=$state.workArea; maskStyle=([long]$state.taskbarStyle -band 0x80020); appbarState=$state.appbarState; layered=$state.layered; alpha=$state.alpha; flags=$state.flags; color=$state.color } | ConvertTo-Json -Compress
 }
 function Close-Fixture($process) {
     if (-not $process -or $process.HasExited) { return }
@@ -85,10 +97,10 @@ function Close-Fixture($process) {
     if ($windowProcess -eq $process.Id) { $null = [NativeSessionState]::PostMessage($control,16,[IntPtr]::Zero,[IntPtr]::Zero) }
     if (-not $process.WaitForExit(8000)) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
 }
-$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE')
+$names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE','ONETASKBAR_PROBE_NO_CAPTURE')
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
-$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; mediaProfile = $MediaProfile; passed = $false; ownerRestored = $false }
+$result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; mediaProfile = $MediaProfile; captureProfile = $CaptureProfile; visualVerification = ($CaptureProfile -eq 'Screenshots' -and ($Mode -eq 'Panels' -or $Scenario -eq 'Used')); passed = $false; ownerRestored = $false }
 # The panel workload takes 45 pictures (the top status bar adds five) and one of every widget kind placed.
 $panelCount = if ($settings.TopStatusBar) { 50 } else { 45 }
 function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }
@@ -123,6 +135,7 @@ try {
     $env:ONETASKBAR_PROBE_STRESS = if ($Scenario -eq 'Stress') { '1' } else { $null }
     $env:ONETASKBAR_GUARD_PROBE = if ($Mode -eq 'Recovery') { '1' } else { $null }
     $env:ONETASKBAR_PROBE_MEASURE = if ($Mode -eq 'Runtime' -and $Scenario -eq 'Used') { '1' } else { $null }
+    $env:ONETASKBAR_PROBE_NO_CAPTURE = if ($CaptureProfile -eq 'SceneLedger') { '1' } else { $null }
     $arguments = if ($Mode -eq 'Recovery' -or ($Mode -eq 'Runtime' -and $Scenario -eq 'Fresh')) { @('--replace','--unpackaged') } elseif ($Mode -eq 'Runtime') { @('--replace','--panel-probe','--unpackaged') } else { @('--panel-probe','--unpackaged') }
     $probe = Start-Process -FilePath $build -ArgumentList $arguments -WindowStyle Hidden -PassThru
     if ($Mode -eq 'Runtime') {
@@ -144,13 +157,16 @@ try {
         if ($Scenario -eq 'Used') {
             $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
             $workloadLog = Get-Content -LiteralPath (Join-Path $target 'native.log') -Raw
-            $result.workloadPassed = (Test-Shots $result.screenshots) -and
+            $result.scenes = @([regex]::Matches($workloadLog, '\[probe-scene\] (native-(?:panel|widget)-[^\r\n]+\.png)') | ForEach-Object { $_.Groups[1].Value })
+            $coverage = if ($CaptureProfile -eq 'SceneLedger') { (Test-Shots $result.scenes) -and $result.screenshots.Count -eq 0 } else { Test-Shots $result.screenshots }
+            $result.workloadPassed = $coverage -and
                 $workloadLog.Contains('shots start drawer search query quick media wifi sound bluetooth power') -and
                 $workloadLog -notmatch '\[data\] write failed|\[app\] failed:|settle timeout'
             $result.passed = $result.passed -and $result.workloadPassed
         }
         $result.runtime = $runtime
         $result.scope = if ($Scenario -eq 'Used') { 'Main and guard after the complete panel workload, sample media, real production message loop, ten seconds settled; administrator helper excluded' } else { 'Fresh main and guard, real media session state, ten seconds settled; administrator helper excluded' }
+        if ($CaptureProfile -eq 'SceneLedger') { $result.scope += '; capture disabled with complete scene ledger: performance only, no visual verification' }
     } elseif ($Mode -eq 'Panels') {
         if (-not $probe.WaitForExit(180000)) { throw 'Panel probe exceeded 180 seconds' }
         $result.exitCode = $probe.ExitCode
@@ -191,16 +207,18 @@ try {
         $null = [NativeSessionState]::PostMessage($fixtureWindow,0x8001,[IntPtr]::Zero,[IntPtr]::Zero)
         $result.mainEnded = $probe.WaitForExit(6000)
         $result.guardEnded = $guard.WaitForExit(6000)
-        $expected = $result.before | ConvertTo-Json -Compress
+        $expected = Owned-DesktopSignature $result.before
         $watch = [Diagnostics.Stopwatch]::StartNew()
         do {
             $result.after = Read-DesktopState
-            $result.exactDesktopRestore = $expected -eq ($result.after | ConvertTo-Json -Compress)
-            if (-not $result.exactDesktopRestore) { Start-Sleep -Milliseconds 100 }
-        } while (-not $result.exactDesktopRestore -and $watch.ElapsedMilliseconds -lt 5000)
+            $result.exactOwnedDesktopRestore = $expected -eq (Owned-DesktopSignature $result.after)
+            $result.exactDesktopRestore = ($result.before | ConvertTo-Json -Compress) -eq ($result.after | ConvertTo-Json -Compress)
+            $result.unownedExStyleChange = ([long]$result.before.taskbarStyle -bxor [long]$result.after.taskbarStyle) -band (-bnot 0x80020L)
+            if (-not $result.exactOwnedDesktopRestore) { Start-Sleep -Milliseconds 100 }
+        } while (-not $result.exactOwnedDesktopRestore -and $watch.ElapsedMilliseconds -lt 5000)
         $result.restoreWaitMs = [int]$watch.ElapsedMilliseconds
-        $result.passed = $result.takeoverActive -and $result.disabledIgnored -and $result.mainEnded -and $result.guardEnded -and $result.exactDesktopRestore
-        $result.scope = 'Own guard window triggers the same emergency queue path; physical shortcut was not pressed'
+        $result.passed = $result.takeoverActive -and $result.disabledIgnored -and $result.mainEnded -and $result.guardEnded -and $result.exactOwnedDesktopRestore
+        $result.scope = 'Own guard window triggers emergency queue; work area, appbar state and owned mask bits restored exactly; full styles and unrelated changes retained; physical shortcut not pressed'
     }
 } catch {
     $result.error = $_.Exception.Message

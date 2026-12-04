@@ -32,6 +32,8 @@ public:
     static inline std::function<void(HWND)> raised;
     void Show();
     void Hide();
+    // A hidden transient outline can release its large buffers. Place and repaint both layers before showing again.
+    bool ReleaseHiddenDrawing();
     // Calls draw with a context already transformed to DIPs and cleared to transparent.
     void Draw(const DrawFn& draw);
     // Glass windows only: the live blur shows inside this rounded rectangle (DIPs; WPF CornerRadius), or a squircle.

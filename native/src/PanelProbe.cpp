@@ -74,6 +74,16 @@ void Settle(LauncherPanel& panel, const char* name, DWORD minimum = 900) {
 
 // The primary screen as a PNG, for looking at the panels afterwards.
 bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
+    // A performance workload exercises the same panels without retaining screen-capture allocations.
+    // Keep its scene ledger separate from real PNGs so it cannot satisfy visual coverage checks.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_NO_CAPTURE", nullptr, 0)) {
+        auto name = path.substr(path.find_last_of(L"\\/") + 1);
+        Log("probe-scene", std::string(name.begin(), name.end()));
+        return true;
+    }
+    PROCESS_MEMORY_COUNTERS_EX before{sizeof(before)};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof(before));
+    const DWORD gdiBefore = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     RECT region = area ? *area : RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
     int width = region.right - region.left, height = region.bottom - region.top;
     if (width <= 0 || height <= 0)
@@ -99,7 +109,19 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
                  SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(frame.Put(), nullptr)) &&
                  SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->WriteSource(source.Get(), nullptr)) && SUCCEEDED(frame->Commit()) &&
                  SUCCEEDED(encoder->Commit());
-    DeleteObject(bitmap);
+    const bool deleted = DeleteObject(bitmap) != FALSE;
+    frame.Reset();
+    encoder.Reset();
+    stream.Reset();
+    source.Reset();
+    const bool retried = !deleted && DeleteObject(bitmap) != FALSE;
+    PROCESS_MEMORY_COUNTERS_EX after{sizeof(after)};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof(after));
+    Log("probe-capture", "bitmap=" + std::to_string(deleted) + " retry=" + std::to_string(retried) +
+        " gdi=" + std::to_string(gdiBefore) + "/" + std::to_string(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)) +
+        " privateMiB=" + std::to_string(before.PrivateUsage / 1048576) + "/" + std::to_string(after.PrivateUsage / 1048576));
+    if (!deleted && !retried)
+        return false;
     return saved;
 }
 
