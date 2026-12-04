@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — pre-publication reference-shell coverage, r2
+
+Basef68d7ae plus fixture/refactor changes. Beta SHA256 `C59E1B344E2922C583C89EC35BF352F5CA10C657CC7888B81B330C6415128845`: new [reference-motion run](.qa-data/release-A1A6-20261204/r2-beta-reference/summary.json)124/124 passed. ReferenceShellChecks covers owned max/fullscreen with retained WS_MAXIMIZE/restore/minimize/destroy,32/48DIP Mac/squircle centring, real black curtain geometry/pointer passthrough/capture, event-hook retirement, real DWM thumbnail/input/reversal/cleanup and actual green-source pixels. Quick380DIP, rounded output intermediate and overview intermediate/settled captures were viewed. Initial fixture compilation failed from a missing core/Log.h declaration of DataFolder; corrected before this functional run. No stable/full/runtime result yet. Installed app still stage9; fixture build was not applied.
+
+PR36 focused static review (head238459e4,108 changed files) is recorded privately in .qa-data/pr36-review/review.json. It identifies background access to the UI watcher vector, missing live-worker joining on the flight-test exit path, and delayed global paste without foreground validation. PR code was not built/run/merged and no review/comment submitted. Source findings are not runtime reproductions or fixes in this release.
+
 ## 2026-12-04 — fullscreen Island black-fill removal, stage9 (tests deferred)
 
 Base96b2eaa plus IslandSafeArea.cpp correction: full-monitor coverage now excludes black fill even when IsZoomed remains true. Only maximized targets fill the band. Beta SHA256 `6A598D7912C6B3D0507FB85A53BF3068E1112B8FCF4AE7694D5C33396D934F71`; build succeeded, [applied](.qa-data/reference-20261204/stage9-applied/installed.json)15:01:03 KST, app/guard25704/27224. No functional tests/session/capture run, at owner's explicit pre-publication-only instruction. Queue maximize/fullscreen/restore and retained WS_MAXIMIZE coverage for final debugging; build/application is not a functional pass.

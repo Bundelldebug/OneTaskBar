@@ -3,6 +3,7 @@
 #include "launcher/QuickPanel.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/SearchPanel.h"
+#include "launcher/ReferenceShellChecks.h"
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
 
@@ -437,6 +438,7 @@ struct ReferenceUiChecks {
             check(L"Other-mode output captured", shot(output, (L"normal-output-" + std::to_wstring(edge)).c_str()));
             output.HideNow();
         }
+        passed = RunReferenceShellChecks(checks) && passed;
         settings.Set("Animations", Json::Of(false));
         for (int version : {85, 90, 100}) {
             settings.Set("UIVersion", Json::Of(double(version)));

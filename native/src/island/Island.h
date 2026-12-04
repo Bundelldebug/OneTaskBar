@@ -68,6 +68,8 @@ public:
     const MediaSession::State& Media() const { return media; }
 
 private:
+    friend struct ReferenceShellChecks;
+    void UpdateSafeArea(HWND foreground);
     void WatchSafeArea(bool on);
     static void CALLBACK SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
     std::vector<HWINEVENTHOOK> safeHooks;

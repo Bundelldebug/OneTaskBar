@@ -57,6 +57,10 @@ void CALLBACK Island::SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window
 }
 
 void Island::RefreshSafeArea() {
+    UpdateSafeArea(GetForegroundWindow());
+}
+
+void Island::UpdateSafeArea(HWND front) {
     if (!holdsBand) {
         return;
     }
@@ -65,7 +69,6 @@ void Island::RefreshSafeArea() {
     if (!GetMonitorInfoW(monitor, &info)) {
         return;
     }
-    HWND front = GetForegroundWindow();
     DWORD process = 0;
     GetWindowThreadProcessId(front, &process);
     if (front && process != GetCurrentProcessId() && MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) == monitor) {

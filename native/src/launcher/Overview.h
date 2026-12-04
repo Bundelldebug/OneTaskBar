@@ -36,6 +36,7 @@ public:
     void ProbeShow();
 
 private:
+    friend struct ReferenceShellChecks;
     struct Desktop {
         GUID id{};
         std::wstring name;
