@@ -174,7 +174,9 @@ void Overview::Open() {
     POINT cursor{};
     GetCursorPos(&cursor);
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &info);
+    const auto display = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    GetMonitorInfoW(display, &info);
+    surface.UseMonitorDpi(display);
     monitor = info.rcMonitor;
     // The current desktop's picture is taken before the sheet covers it.
     if (!surface.Visible()) Capture(CurrentDesktop(), monitor);
@@ -315,7 +317,18 @@ void Overview::Arrange() {
         card.box = D2D1::RectF(left + boxes[n].x, top + 30 + boxes[n].y, left + boxes[n].x + boxes[n].w, top + 30 + boxes[n].y + boxes[n].h);
         card.close = D2D1::RectF(card.box.right - 9 - 24, card.box.top + 9 + 3, card.box.right - 9, card.box.top + 9 + 27);
         card.image = D2D1::RectF(card.box.left + 9, card.box.top + 39, card.box.right - 9, card.box.bottom - 9);
-        if (FAILED(DwmRegisterThumbnail(surface.Handle(), windows[card.window].handle, &card.thumbnail))) card.thumbnail = nullptr;
+        const HWND source = windows[card.window].handle;
+        if (FAILED(DwmRegisterThumbnail(surface.Handle(), source, &card.thumbnail))) {
+            card.thumbnail = nullptr;
+        } else {
+            DwmQueryThumbnailSourceSize(card.thumbnail, &card.sourceSize);
+            RECT client{};
+            POINT point{};
+            if (!IsIconic(source) && GetClientRect(source, &client) && ClientToScreen(source, &point)) {
+                card.origin = RECT{point.x - monitor.left, point.y - monitor.top,
+                                   point.x - monitor.left + client.right, point.y - monitor.top + client.bottom};
+            }
+        }
         cards.push_back(card);
     }
 }
@@ -323,32 +336,20 @@ void Overview::Arrange() {
 // The title row drops in from above and the buttons rise from below while the sheet fades (220 ms; the Fluid UI 300 ms
 // on a soft spring with a longer travel); the thumbnails fade with it.
 void Overview::Apply(double value) {
-    double eased = style::Fluid() && !leaving ? SpringPosition(value, .82) : SpringPosition(value, 1);
+    double eased = style::Version() == 95 ? SwiftPosition(value) : style::Fluid() && !leaving ? SpringPosition(value, .82) : SpringPosition(value, 1);
     progress = std::clamp(leaving ? from * (1 - eased) : from + (1 - from) * eased, 0.0, 1.0);
     surface.SetPlateOpacity(float(progress));
     surface.SetBackdropOpacity(float(progress));
-    surface.SetContentMotion(float(progress), 1, .5f, .5f, 0);
-    float scale = surface.Scale();
+    const float chrome = style::Version() == 95 ? float(std::clamp((progress - .12) / .88, 0.0, 1.0)) : float(progress);
+    surface.SetContentMotion(chrome, 1, .5f, .5f, 0);
     for (auto& card : cards) {
-        if (!card.thumbnail) continue;
-        SIZE size{};
-        if (FAILED(DwmQueryThumbnailSourceSize(card.thumbnail, &size)) || size.cx <= 0 || size.cy <= 0) continue;
-        float w = card.image.right - card.image.left, h = card.image.bottom - card.image.top;
-        float factor = std::min(w / size.cx, h / size.cy), fw = size.cx * factor, fh = size.cy * factor;
-        DWM_THUMBNAIL_PROPERTIES properties{};
-        properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
-        properties.rcDestination = RECT{LONG(std::lround((card.image.left + (w - fw) / 2) * scale)), LONG(std::lround((card.image.top + (h - fh) / 2) * scale)),
-                                        LONG(std::lround((card.image.left + (w + fw) / 2) * scale)), LONG(std::lround((card.image.top + (h + fh) / 2) * scale))};
-        properties.opacity = BYTE(std::lround(progress * 255));
-        properties.fVisible = TRUE;
-        properties.fSourceClientAreaOnly = TRUE;
-        DwmUpdateThumbnailProperties(card.thumbnail, &properties);
+        PlaceThumbnail(card);
     }
 }
 
 void Overview::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
-        double duration = leaving ? .19 : style::Fluid() ? .3 : .22;
+        double duration = style::Version() == 95 ? (leaving ? .3 : .42) : leaving ? .19 : style::Fluid() ? .3 : .22;
         elapsed = style::Animations() ? elapsed + seconds / duration : 1;
         Apply(std::min(1.0, elapsed));
         if (elapsed < 1) {
@@ -582,6 +583,9 @@ void Overview::Execute(int operation, HWND window) {
 }
 
 int Overview::HitTest(float x, float y) const {
+    if (style::Version() == 95 && (leaving || progress < .985)) {
+        return kNone;
+    }
     // Later spots lie over earlier ones (a card's close key over the card).
     for (auto spot = spots.rbegin(); spot != spots.rend(); ++spot)
         if (x >= spot->first.left && x < spot->first.right && y >= spot->first.top && y < spot->first.bottom) return spot->second;

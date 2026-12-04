@@ -144,6 +144,7 @@ void WidgetGallery::Tile(ID2D1DeviceContext* context, int index, const D2D1_RECT
     tile.columns = choice.span[0] - L'0';
     tile.rows = choice.span[2] - L'0';
     tile.preview = true;
+    tile.desktopReference = true;
     tile.squircle = squircle;
     // Viewbox: 66 high, at most 136 wide, 10 under the key's top.
     float fit = std::min(66.f / tile.Height(), std::min(136.f, key.right - key.left - 12) / tile.Width());

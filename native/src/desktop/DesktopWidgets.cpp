@@ -152,6 +152,7 @@ void DesktopWidgets::Start(bool probing) {
         widget->owner = this;
         widget->id = slot["Id"].String();
         widget->tile.family = key.substr(0, colon);
+        widget->tile.desktopReference = true;
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';
         widget->tile.squircle = settings["SquircleIcons"].Bool(false);
@@ -168,6 +169,15 @@ void DesktopWidgets::Start(bool probing) {
         widget->y = float(slot["Y"].Number());
         widget->width = float(slot["Width"].Number(widget->tile.Width()));
         widget->height = float(slot["Height"].Number(widget->tile.Height()));
+        if (widget->tile.ReferenceDesktop()) {
+            // Only old default dimensions follow the reference; explicitly resized cards retain their size.
+            if (std::abs(widget->width - WidgetTile::Span(widget->tile.columns)) < .5f) {
+                widget->width = widget->tile.Width();
+            }
+            if (std::abs(widget->height - WidgetTile::Span(widget->tile.rows)) < .5f) {
+                widget->height = widget->tile.Height();
+            }
+        }
         widget->x = std::clamp(widget->x, 0.f, std::max(0.f, screen.width - widget->width));
         widget->y = std::clamp(widget->y, 0.f, std::max(0.f, screen.height - widget->height));
         Place(*widget);

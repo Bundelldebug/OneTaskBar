@@ -6,6 +6,7 @@
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
+#include "ui/Loc.h"
 
 namespace otb {
 
@@ -50,6 +51,21 @@ void WidgetTile::DrawWeather(ID2D1DeviceContext* context, const TileScheme& sche
     bool known = weather.Current(report);
     float w = Width(), h = Height(), inner = w - 28;
     std::wstring temperature = known ? std::to_wstring(int(std::lround(report.temperature))) + L"°" : L"--°";
+    if (ReferenceDesktop()) {
+        Symbol(context, known ? &report : nullptr, D2D1::RectF(w - 44, 14, w - 14, 44), scheme.ink);
+        Label(context, temperature, 26, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(14, 12, w - 50, 46), scheme.ink, false, true);
+        const auto place = known ? weather.PlaceName() : weather.Configured() ? L"날씨를 불러오는 중입니다" : L"설정에서 위치를 입력하세요";
+        Label(context, place, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(14, 47, w - 14, 76), scheme.muted, true, true);
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t clock[16]{};
+        swprintf(clock, ARRAYSIZE(clock), L"%d:%02d", now.wHour % 12 ? now.wHour % 12 : 12, now.wMinute);
+        Label(context, loc::Date(now, L"M월 d일 dddd"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
+              D2D1::RectF(14, h - 58, w - 14, h - 38), scheme.muted, false, true);
+        Label(context, clock, 26, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+              D2D1::RectF(14, h - 40, w - 14, h - 10), scheme.ink, false, true);
+        return;
+    }
     if (rows == 1) {
         // 1 x 1: the symbol (29) over the temperature (23); 2 x 1: the symbol (34) in a 62 column, then the temperature
         // (27) over the summary.

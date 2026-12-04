@@ -49,6 +49,8 @@ private:
     struct Card {
         HTHUMBNAIL thumbnail = nullptr;
         D2D1_RECT_F box{}, image{}, close{};
+        RECT origin{};
+        SIZE sourceSize{};
         size_t window = 0;
     };
     enum Hot : int { kNone = -1, kBack = 1, kAdd, kPrevious, kNext, kDismiss, kSwitch, kRemove, kDesktop = 100, kCard = 400, kClose = 600 };
@@ -65,6 +67,7 @@ private:
     void Execute(int operation, HWND window = nullptr);
     void Animate();
     void Apply(double progress);
+    void PlaceThumbnail(Card& card);
     int HitTest(float x, float y) const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
 

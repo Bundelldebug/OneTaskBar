@@ -36,6 +36,7 @@ struct TileScheme {
 struct WidgetTile {
     std::wstring family;  // "clock-digital", "calendar", ...
     int columns = 2, rows = 2;
+    bool desktopReference = false;
     int calendarShift = 0;  // CalendarTile: months from this one
     std::map<int, std::wstring> holidays;
     int holidayYear = 0;
@@ -58,8 +59,9 @@ struct WidgetTile {
 
     static constexpr float kCell = 88, kGap = 14;
     static float Span(int cells) { return cells * kCell + (cells - 1) * kGap; }
-    float Width() const { return Span(columns); }
-    float Height() const { return Span(rows); }
+    bool ReferenceDesktop() const;
+    float Width() const;
+    float Height() const;
     // InfoTile.Pill: one-row wide tiles are pills; others keep the card corner.
     bool Pill() const { return rows == 1 && columns > 1; }
     bool Known() const;

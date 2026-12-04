@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — overview motion and DeX desktop widgets, stage7 (tests deferred)
+
+Source `bc63201` plus this stage's commit. UI95 overview thumbnails move from the real client-window rectangles into their overview slots and reverse on dismissal; source size is cached per thumbnail and input waits for settling. Opening uses the selected monitor DPI. DeX desktop briefing is394x148 and weather/digital clock180x148 with reference typography, weather/date/time placement and a vector briefing badge. Only legacy default dimensions follow the new presentation; resized cards, positions, IDs, monitor keys and other spans remain. Fullscreen tiles retain their metrics. Weather's added clock uses an aligned minute refresh.
+
+Beta SHA256 `AE32F419240C7C9FC850CE0A458C210EA2A7D103D28D08AD37408F404D7D7463`; build succeeded and [applied](.qa-data/reference-20261204/stage7-applied/installed.json)14:18:43 KST, app/guard11656/26500. No functional test/session/capture run for these changes at the owner's instruction. Unobscured original video frames000/615 were re-read to confirm the widget dimensions; these are reference inspection, not app verification. Pre-publication checks must include overview intermediate/reversal/minimized/disabled/DPI cases, actual reference widget frames and saved/custom size preservation, layout/drag and timer/cache behaviour.
+
 ## 2026-12-04 — Island black safe area and vertical centring, stage6 (tests deferred)
 
 Source `9dedec8` plus this stage's commit. New IslandSafeArea owns an input-transparent black strip on the Island's monitor, driven by coalesced foreground/geometry events, without an idle polling timer. It follows maximized/fullscreen windows, retains the previous external target while an app-owned popup is active and clears on restore/minimize/desktop. The Island remains available for fullscreen apps without a browser/player whitelist. Shared32-DIP minimum reservation and per-height centring align Mac24 and squircle30 pills; a taller DeX strip remains respected. Combined status-bar reservation and on/off refresh use the same inset.
