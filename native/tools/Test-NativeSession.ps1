@@ -6,7 +6,7 @@ param(
     [ValidateSet(85,90,95,100)][int]$UIVersion = 100,
     [ValidateSet('Owner','Desktop','Dex')][string]$DesktopProfile = 'Owner',
     [ValidateSet('Owner','Primary')][string]$WidgetProfile = 'Owner',
-    [ValidateSet('Owner','Hidden')][string]$MediaProfile = 'Owner',
+    [ValidateSet('Owner','Hidden','Reference')][string]$MediaProfile = 'Owner',
     [ValidateSet('Screenshots','SceneLedger')][string]$CaptureProfile = 'Screenshots',
     [ValidateSet('Full','Stress','Folders','Fresh','Used')][string]$Scenario = 'Full',
     [ValidateRange(5,60)][int]$Seconds = 30
@@ -37,6 +37,13 @@ if ($MediaProfile -eq 'Hidden') {
     $settings.DynamicIsland = $false
     $settings.NowBarDummy = 0
     $settings.NowBarDummyMedia = $false
+}
+if ($MediaProfile -eq 'Reference') {
+    if ($Mode -ne 'Runtime' -or $Scenario -ne 'Used' -or $DesktopProfile -ne 'Desktop') { throw 'Reference media is a copied modern-NowBar Used Desktop workload only' }
+    $settings.ShowNowBar = $true
+    $settings.NowBarStyle = 1
+    $settings.NowBarRound = 0
+    $settings.NowBarMediaWidth = 164
 }
 if ($DesktopProfile -ne 'Owner') {
     $settings.DexDesktop = $DesktopProfile -eq 'Dex'
@@ -73,6 +80,36 @@ public static class NativeSessionState {
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint message,IntPtr w,IntPtr l);
 }
 '@
+if ($Mode -eq 'Runtime' -and -not ('NativeSessionVisual' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public class NativeSurfaceState { public string Title; public int Left,Top,Width,Height; }
+public static class NativeSessionVisual {
+ delegate bool EnumProc(IntPtr hwnd,IntPtr state);
+ [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left,Top,Right,Bottom; }
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback,IntPtr state);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int size);
+ public static NativeSurfaceState[] Snapshot(uint process) {
+  var rows=new List<NativeSurfaceState>();
+  EnumWindows((window,state)=>{
+   uint pid; GetWindowThreadProcessId(window,out pid);
+   if(pid!=process || !IsWindowVisible(window)) return true;
+   Rect rect; if(!GetWindowRect(window,out rect)) return true;
+   var text=new StringBuilder(128); GetWindowText(window,text,128);
+   rows.Add(new NativeSurfaceState {Title=text.ToString(),Left=rect.Left,Top=rect.Top,Width=rect.Right-rect.Left,Height=rect.Bottom-rect.Top});
+   return true;
+  },IntPtr.Zero);
+  return rows.ToArray();
+ }
+}
+'@
+}
 function Read-DesktopState {
     $rect = [NativeSessionState+Rect]::new()
     if (-not [NativeSessionState]::SystemParametersInfo(48,0,[ref]$rect,0)) { throw 'Could not read work area' }
@@ -96,6 +133,23 @@ function Close-Fixture($process) {
     $null = [NativeSessionState]::GetWindowThreadProcessId($control,[ref]$windowProcess)
     if ($windowProcess -eq $process.Id) { $null = [NativeSessionState]::PostMessage($control,16,[IntPtr]::Zero,[IntPtr]::Zero) }
     if (-not $process.WaitForExit(8000)) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
+}
+function Wait-InstalledControl {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $installedIds = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed } | Select-Object -ExpandProperty Id)
+        $window = [IntPtr]::Zero
+        do {
+            $window = [NativeSessionState]::FindWindowEx([IntPtr]::Zero,$window,'OneTaskBar.Native.Control',[NullString]::Value)
+            if ($window -ne [IntPtr]::Zero) {
+                [uint32]$windowProcess = 0
+                $null = [NativeSessionState]::GetWindowThreadProcessId($window,[ref]$windowProcess)
+                if ($installedIds -contains $windowProcess) { return $true }
+            }
+        } while ($window -ne [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 100
+    } while ($watch.ElapsedMilliseconds -lt 10000)
+    return $false
 }
 $names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE_STYLE','ONETASKBAR_PROBE_STRESS','ONETASKBAR_GUARD_PROBE','ONETASKBAR_PROBE_MEASURE','ONETASKBAR_PROBE_NO_CAPTURE')
 $oldEnvironment = @{}
@@ -125,8 +179,15 @@ function Test-StressShots($names) {
 }
 $probe = $null
 try {
-    & $installed --stop
-    foreach ($process in $owner) { $null = $process.WaitForExit(10000) }
+    $result.ownerControlReadyBefore = Wait-InstalledControl
+    if (-not $result.ownerControlReadyBefore) { throw 'Installed control window did not become ready' }
+    for ($stopAttempt = 0; $stopAttempt -lt 2; $stopAttempt++) {
+        $stopping = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+        & $installed --stop
+        foreach ($process in $stopping) { $null = $process.WaitForExit(10000) }
+        if (-not (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })) { break }
+        Start-Sleep -Milliseconds 250
+    }
     if (Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed }) { throw 'Installed app did not stop' }
     $result.before = Read-DesktopState
     $env:ONETASKBAR_DATA_FOLDER = $data
@@ -153,6 +214,7 @@ try {
         $runtimePath = Join-Path $target 'runtime.json'
         & (Join-Path $repo 'tools/Measure-Runtime.ps1') -Native -IsolatedFixture -Executable $build -Seconds $Seconds -Scenario $Scenario -Report $runtimePath
         $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
+        $result.visibleTopLevelWindows = @([NativeSessionVisual]::Snapshot([uint32]$probe.Id))
         $result.passed = $runtime.before.fixture -eq 'native-shell' -and $runtime.before.replacing -and -not $runtime.before.panelOpen -and -not $runtime.before.nowBarExpanded -and -not $runtime.after.panelOpen
         if ($Scenario -eq 'Used') {
             $result.screenshots = @(Get-ChildItem -LiteralPath $target -Filter '*.png' | Select-Object -ExpandProperty Name)
@@ -167,6 +229,11 @@ try {
         $result.runtime = $runtime
         $result.scope = if ($Scenario -eq 'Used') { 'Main and guard after the complete panel workload, sample media, real production message loop, ten seconds settled; administrator helper excluded' } else { 'Fresh main and guard, real media session state, ten seconds settled; administrator helper excluded' }
         if ($CaptureProfile -eq 'SceneLedger') { $result.scope += '; capture disabled with complete scene ledger: performance only, no visual verification' }
+        if ($MediaProfile -eq 'Reference') {
+            $result.scope += '; copied reference NowBar style with playing sample, retaining the owner style in live data'
+            $result.continuousAnimationReached = $runtime.before.mediaPlaying -and $runtime.after.mediaPlaying -and $runtime.animationFramesPerSecond -ge 30
+            $result.passed = $result.passed -and $result.continuousAnimationReached
+        }
     } elseif ($Mode -eq 'Panels') {
         if (-not $probe.WaitForExit(180000)) { throw 'Panel probe exceeded 180 seconds' }
         $result.exitCode = $probe.ExitCode
@@ -235,7 +302,8 @@ try {
     }
     Start-Sleep -Seconds 3
     $running = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
-    $result.ownerRestored = $running.Count -eq 2 -and (Get-FileHash -LiteralPath $installed).Hash -eq $ownerHash
+    $result.ownerControlReadyAfter = Wait-InstalledControl
+    $result.ownerRestored = $running.Count -eq 2 -and (Get-FileHash -LiteralPath $installed).Hash -eq $ownerHash -and $result.ownerControlReadyAfter
     $result.ownerProcesses = @($running.Id)
     $result.ownerSha256 = $ownerHash
     $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $target 'summary.json') -Encoding utf8
