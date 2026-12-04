@@ -46,7 +46,7 @@ private:
     };
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override { return Reference95() ? D2D1::SizeF(656, style::dexStyle ? 604 : 640) : D2D1::SizeF(720, 680); }
+    D2D1_SIZE_F Preferred() override { return Reference95() ? D2D1::SizeF(656, 604) : D2D1::SizeF(720, 680); }
     void Content(ID2D1DeviceContext* context) override;
     void DrawReferenceGrid(ID2D1DeviceContext* context);
     bool SolidPlate(D2D1_COLOR_F& color) const override;

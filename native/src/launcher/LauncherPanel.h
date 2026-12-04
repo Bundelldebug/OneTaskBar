@@ -101,7 +101,6 @@ protected:
 
     void Render();
     bool Reference95() const;
-    float DexDensity() const;
     virtual float Density() const { return 1.f; }
     float AvailableHeight() const { return availableHeight; }
     bool HasLoadingClock() const;

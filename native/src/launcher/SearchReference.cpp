@@ -5,7 +5,7 @@
 
 namespace otb {
 bool SearchPanel::ReferenceSearch() const {
-    return Reference95() && style::dexStyle;
+    return Reference95();
 }
 
 D2D1_SIZE_F SearchPanel::Preferred() {

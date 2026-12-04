@@ -334,7 +334,7 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     float cx = (cell.left + cell.right) / 2;
     float scale = surface.Scale();
     bool reference = Reference95();
-    const bool dexReference = reference && style::dexStyle;
+    const bool dexReference = reference;
     float edge = dexReference ? 52.f : reference ? 44.f : 48.f;
     float iconTop = cell.top + (reference ? 5.f : 11.f);
     D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, iconTop, cx + edge / 2, iconTop + edge);

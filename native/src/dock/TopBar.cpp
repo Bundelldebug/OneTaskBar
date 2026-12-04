@@ -106,8 +106,11 @@ float TopBar::Height() {
 
 float TopBar::PanelTop() {
     float gap = 4;
-    if (style::dexStyle)
-        gap = style::Version() == 95 ? 8.f : 6.f;
+    if (style::Version() == 95) {
+        gap = 8;
+    } else if (style::dexStyle) {
+        gap = 6;
+    }
     return Height() + gap;
 }
 

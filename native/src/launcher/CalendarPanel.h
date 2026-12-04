@@ -22,7 +22,6 @@ private:
 
     void Load() override;
     D2D1_SIZE_F Preferred() override { return D2D1::SizeF(346, 370); }
-    float Density() const override { return DexDensity(); }
     bool Mirrors() const override { return false; }
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;

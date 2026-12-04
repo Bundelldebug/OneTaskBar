@@ -157,7 +157,7 @@ struct ReferenceUiChecks {
             check(L"Arriving icons remain clipped inside the growing plate", outside == RGB(0x93, 0xBD, 0xC5));
             drawer.Animate();
             PumpReferenceUi(650);
-            check(L"Apps use the dense reference size", drawer.width == 656 && drawer.height == 640);
+            check(L"Apps use the dense reference size", drawer.width == 656 && drawer.height == 604);
             std::set<int> firstRow;
             float firstTop = 0;
             for (const auto& spot : drawer.spots) {
@@ -167,7 +167,7 @@ struct ReferenceUiChecks {
             }
             check(L"Wide apps grid fits eight independent columns", firstRow.size() == 8);
             auto search = drawer.searchField.drawn;
-            check(L"Floating search is compact and stays below the grid", search.right - search.left == 240 && search.bottom - search.top == 34 && search.top == drawer.height - 48);
+            check(L"Floating search is compact and stays below the grid", search.right - search.left == 208 && search.bottom - search.top == 34 && search.top == drawer.height - 48);
             check(L"Settled apps captured", shot(drawer, L"apps"));
             RECT bounds{};
             GetWindowRect(drawer.Handle(), &bounds);
@@ -213,8 +213,8 @@ struct ReferenceUiChecks {
             float scale = GetDpiForWindow(quick.Handle()) / 96.f;
             RECT folded{};
             GetWindowRect(quick.Handle(), &folded);
-            check(L"DeX control density produces a285DIP-wide Quick sheet", std::abs(quick.surface.Scale() / scale - .75f) < .01f &&
-                  std::abs((folded.right - folded.left) / scale - 285) < 1);
+            check(L"Reference Quick retains its original380DIP width", std::abs(quick.surface.Scale() / scale - 1.f) < .01f &&
+                  std::abs((folded.right - folded.left) / scale - 380) < 1);
             check(L"DeX Quick aligns beneath the thin band with18DIP right margin", std::abs((folded.top - monitor.rcMonitor.top) / scale - 34) < 1 &&
                   std::abs((monitor.rcMonitor.right - folded.right) / scale - 18) < 1);
             check(L"DeX top band and panel anchor use26 and34DIP", TopBar::Height() == 26 && TopBar::PanelTop() == 34);
@@ -264,7 +264,7 @@ struct ReferenceUiChecks {
                 connected |= spot.id == DetailPanel::kRows;
             }
             check(L"DeX connection has one radio and reachable network/details/done targets", radioCount == 1 && details && done && connected);
-            check(L"DeX connection uses its reference density and height", detail.ReferenceConnection() && std::abs(detail.surface.Scale() - .75f * GetDpiForWindow(detail.Handle()) / 96.f) < .01f && detail.height == 696);
+            check(L"Connection retains original density with the reference contents", detail.ReferenceConnection() && std::abs(detail.surface.Scale() - GetDpiForWindow(detail.Handle()) / 96.f) < .01f && detail.height == 696);
             check(L"DeX connection captured without a real scan", shot(detail, L"dex-wifi"));
             int returned = 0;
             detail.back = [&] { ++returned; };
@@ -317,7 +317,7 @@ struct ReferenceUiChecks {
             PumpReferenceUi(700);
             RECT destination{};
             GetWindowRect(detail.Handle(), &destination);
-            check(L"Output narrows to285DIP while keeping the chip centre and source top", std::abs((destination.right - destination.left) / dpi - 285) < 1 &&
+            check(L"Output retains380DIP while keeping the chip centre and source top", std::abs((destination.right - destination.left) / dpi - 380) < 1 &&
                   std::abs((destination.left + destination.right - source.left - source.right) / 2.f) < 1 && destination.top == source.top);
             check(L"DeX output has the reference glass plate and selected volume row", detail.ReferenceOutput() && detail.volumeRect.right > detail.volumeRect.left && detail.scroll == 0);
             D2D1_RECT_F mediaBefore{};
@@ -423,7 +423,7 @@ struct ReferenceUiChecks {
             connection.radio.known = connection.radio.wifiOn = connection.radio.bluetoothOn = true;
             connection.Open();
             PumpReferenceUi(650);
-            check(L"Other desktop modes use the same connection controls at their own density", connection.ReferenceConnection() &&
+            check(L"All desktop modes use the reference connection controls and density", connection.ReferenceConnection() &&
                   std::abs(connection.surface.Scale() - GetDpiForWindow(connection.Handle()) / 96.f) < .01f);
             check(L"Other-mode connection captured", shot(connection, (L"normal-connection-" + std::to_wstring(edge)).c_str()));
             connection.HideNow();

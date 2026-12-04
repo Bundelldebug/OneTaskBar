@@ -99,7 +99,6 @@ private:
 
     void Load() override;
     D2D1_SIZE_F Preferred() override;
-    float Density() const override { return DexDensity(); }
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
     // The pieces come out of one another, from the first tile.

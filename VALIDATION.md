@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — shared UI95, original Quick size and widget revert, stage8 (tests deferred)
+
+Base11139e7 plus stage8 source/docs. Owner cancelled stage7 widget redesign: restored pre-stage7 widget files and removed WidgetReference.cpp; Overview motion retained. UI95 Finder/all-apps/media presentation now shared across desktop modes. Quick/detail/calendar .75 density was rejected as too small; final density1 restores original Quick/detail380DIP and calendar size. Compact topbar MediaDrop alone remains.75. Reference assertions updated for current expected geometry but not executed.
+
+Final r2 beta SHA256 `6A38B3BCAB60AC981F394D8CFFCCE77B824CA0D8368F208428DD5FBECAC0D7BA`; build succeeded and [applied](.qa-data/reference-20261204/stage8-r2-applied/installed.json)14:43:15 KST, app/guard36124/36780. No functional fixture/session/capture run; all functional testing deferred to the final pre-publication pass as requested. R1 `7EED73D5C5F51ABB25F48E4B090F7B719E8251286A01739670FEB9023CF8B451`, [applied](.qa-data/reference-20261204/stage8-applied/installed.json)14:36:14, still had small panels and is superseded. Source review/build/installed-hash verification are not functional passes.
+
 ## 2026-12-04 — overview motion and DeX desktop widgets, stage7 (tests deferred)
 
 Source `bc63201` plus this stage's commit. UI95 overview thumbnails move from the real client-window rectangles into their overview slots and reverse on dismissal; source size is cached per thumbnail and input waits for settling. Opening uses the selected monitor DPI. DeX desktop briefing is394x148 and weather/digital clock180x148 with reference typography, weather/date/time placement and a vector briefing badge. Only legacy default dimensions follow the new presentation; resized cards, positions, IDs, monitor keys and other spans remain. Fullscreen tiles retain their metrics. Weather's added clock uses an aligned minute refresh.

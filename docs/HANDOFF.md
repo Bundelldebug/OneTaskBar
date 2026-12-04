@@ -1,6 +1,6 @@
 # Shared handoff
 
-Checked: 2026-12-03, Asia/Seoul. Maintained by the active agent.
+Checked: 2026-12-04, Asia/Seoul. Maintained by the active agent.
 
 **Current work (2026-11-30): the native C++ port, handed to Codex.** Start at the last sections ("Handoff to Codex", then what was done after it); rules for `native/` are in [native/AGENTS.md](../native/AGENTS.md). The C# sections above it are history, not a queue.
 
@@ -1190,3 +1190,13 @@ Remaining video presentation implemented: OverviewReference.cpp interpolates liv
 Beta AE32F419240C7C9FC850CE0A458C210EA2A7D103D28D08AD37408F404D7D7463 built/applied14:18:43, main/guard11656/26500, .qa-data/reference-20261204/stage7-applied/installed.json. NO functional fixtures/sessions/captures were run: owner wants tests only before publication, while continuing per-stage PC application. Reference-only scene000/615 images were read to confirm actual unobscured widget geometry. Changed Overview.*,newOverviewReference,DesktopWidgets/WidgetTiles/Gallery/Briefing/Weather,newWidgetReference,LocNative and linked docs. This stage commit closes the reference implementation queue; inherited root dirt excluded.
 
 Next: prepare the final pre-publication debugging pass. Add/adjust meaningful owned-window checks for stage6 Island black/centred32DIP safe area and stage7 overview/widgets; do not relax old assertions without recording the changed expected behaviour. Freeze/build beta+stable, run all modes (widgets timeout240s), full settings-version inventory, actual intermediate/settled frames and normal Desktop/DeX panels/stress/recovery. Resolve failures, run matching Fresh/Used Primary-widget CPU/memory measurements, optimize/re-measure exact ship bytes, package and publish the already-authorized10.0.2 A1A6 Beta and9.5.15 A1A6. No current runtime measurements/packages/push/tags/releases. Previous B8F9 UIAutomationCore/noncanonical-call crash remains unproven; later stage4 owner ran about2h40 before replacement without a newly observed exit, but that is not a causal fix. Read private engine-original.txt if needed, never upload dumps. No active build/UI/session after apply.
+
+### Owner corrections stage8 completed/applied — 2026-12-04,14:43 (base11139e7)
+
+Owner clarified the recording is a reference for all UI95 desktop modes, not a DeX-only feature request. Finder536x448 and drawer656x604/52DIP icons/208x34 search now share UI95 gates; Quick/connection/output/motion were already shared. Shared top-panel spacing/media presentation retains each desktop's dock structure and source anchor. Stable Fluid gate unchanged. Owner explicitly cancelled the widget redesign: restored DesktopWidgets/WidgetTiles/Gallery/Briefing/Weather/LocNative to bc63201 and removed WidgetReference.cpp. Keep stage7 Overview motion; do not resume compact widgets.
+
+Owner then rejected the undersized Quick window. Removed the .75 density override from Quick, Detail and Calendar: original380DIP Quick/detail width, density1 and original calendar size are restored in every mode. Only the separate compact MediaDrop retains .75 UI95 density. Reference fixture expectations updated for the final size, but NOT RUN. R1 shared-.75 build7EED73D5C5F51ABB25F48E4B090F7B719E8251286A01739670FEB9023CF8B451 was applied14:36 and is superseded by r2.
+
+Final r2 beta6A38B3BCAB60AC981F394D8CFFCCE77B824CA0D8368F208428DD5FBECAC0D7BA built/applied14:43:15, app/guard36124/36780, .qa-data/reference-20261204/stage8-r2-applied/installed.json. No functional fixtures/sessions/captures, per owner's pre-publication-only testing instruction. Updated spec/routing/parity/validation and this checkpoint. Inherited AGENTS.md/CLAUDE.md/native/.build-tmp.pl remain excluded.
+
+Latest active correction: fullscreen must NOT fill the Island safe area black; retain black only for maximized windows. Update IslandSafeArea's fullscreen exclusion even if a browser retains WS_MAXIMIZE, build/apply/docs/commit. PR36 (Heerelli, now-bar-extensions, head238459e4) is being reviewed read-only: private .qa-data/pr36-review metadata/diff. No merge/comment/review submission authorized or performed. Then final full debugging/optimization and already-authorized A1A6 publication; previous crash cause still unproven. No active build/UI/session after r2 apply, no new release/push.

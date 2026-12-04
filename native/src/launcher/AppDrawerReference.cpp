@@ -69,7 +69,7 @@ void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
     }
     viewer.End(context);
     ClipSpots(firstSpot, view);
-    float searchWidth = std::min(style::dexStyle ? 208.f : 240.f, width - 64);
+    float searchWidth = std::min(208.f, width - 64);
     D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + 34);
     RevealRow(context, 7, [&] { searchField.Draw(context, field, Arrived(), true); });
     Spot(kSearch, field);

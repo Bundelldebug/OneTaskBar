@@ -26,7 +26,7 @@ private:
     std::unique_ptr<ActivityOrigin> outputOrigin;
     enum Id : int { kOutput = 1, kShuffle, kPrevious, kPlay, kNext, kSeek };
     D2D1_SIZE_F Preferred() override;
-    float Density() const override { return DexDensity(); }
+    float Density() const override { return Reference95() ? .75f : 1.f; }
     D2D1_POINT_2F Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) override;
     void Content(ID2D1DeviceContext* context) override;
     void Pressed(int id) override;

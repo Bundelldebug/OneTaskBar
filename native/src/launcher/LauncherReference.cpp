@@ -10,10 +10,6 @@ bool LauncherPanel::Reference95() const {
     return style::Version() == 95;
 }
 
-float LauncherPanel::DexDensity() const {
-    return Reference95() && style::dexStyle ? .75f : 1.f;
-}
-
 void LauncherPanel::BeginReference(bool reopening) {
     const bool selected = Reference95() && !activitySource && !replacing;
     if (!selected) {

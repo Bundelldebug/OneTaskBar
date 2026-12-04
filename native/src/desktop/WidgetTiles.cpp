@@ -129,9 +129,6 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     // as C# TileDevices); the care bars every 30 s.
     SYSTEM_POWER_STATUS power{};
     bool battery = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
-    if (family == L"weather" && ReferenceDesktop()) {
-        return 60000 - now.wSecond * 1000 - now.wMilliseconds + 5;
-    }
     if (family == L"weather" || family == L"rain") return 60000;
     if (family == L"gauges") return battery ? 30000 : 10000;
     if (family == L"moon") return 3600000;
@@ -163,14 +160,13 @@ void WidgetTile::DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme
     const wchar_t* period = now.wHour < 12 ? L"오전" : L"오후";
     bool wide = columns == 4, tall = rows == 2;
     if (tall && !wide) {
-        const float timeSize = ReferenceDesktop() ? 26.f : 38.f;
         float dateHeight = TextHeight(date, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w - 32, h);
         Label(context, date, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(16, 16, w - 16, 16 + dateHeight), scheme.ink, true, true);
-        float clockHeight = TextHeight(time, timeSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 100), periodHeight = TextHeight(period, 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
+        float clockHeight = TextHeight(time, 38, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 100), periodHeight = TextHeight(period, 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
         float periodWidth = TextWidth(period, 12, DWRITE_FONT_WEIGHT_NORMAL) + 1, foot = h - 14;
         Label(context, period, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(16, foot - 8 - periodHeight, 16 + periodWidth, foot - 8), scheme.muted, false, true);
         float clockLeft = 16 + periodWidth + 4;
-        Label(context, time, timeSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(clockLeft, foot - clockHeight, w - 12, foot), scheme.ink, false, true);
+        Label(context, time, 38, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(clockLeft, foot - clockHeight, w - 12, foot), scheme.ink, false, true);
         return;
     }
     // The other spans: the period over the time, centred (the wide ones keep the time on the centre line).

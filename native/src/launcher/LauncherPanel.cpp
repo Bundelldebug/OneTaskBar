@@ -88,7 +88,7 @@ void LauncherPanel::Place() {
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     // (3: under the top bar, at a place of its own.)
     if (topSide == 1 || topSide == 2) {
-        float margin = Reference95() && style::dexStyle ? 18.f : 8.f;
+        float margin = Reference95() ? 18.f : 8.f;
         float density = Density();
         at = D2D1::Point2F(topSide == 1 ? margin / density : std::max(0.f, sw - width - margin / density), TopBar::PanelTop() / density);
     }

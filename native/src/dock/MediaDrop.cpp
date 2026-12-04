@@ -4,7 +4,7 @@
 #include <algorithm>
 
 namespace otb {
-MediaDrop::MediaDrop() : LauncherPanel(L"One TaskBar 미디어", style::dexStyle ? 32.f : 26.f, Style::Rise) {}
+MediaDrop::MediaDrop() : LauncherPanel(L"One TaskBar 미디어", style::Version() == 95 || style::dexStyle ? 32.f : 26.f, Style::Rise) {}
 
 void MediaDrop::SetOutput(const std::wstring& name) {
     if (device == name) {
@@ -40,7 +40,7 @@ void MediaDrop::Update(const MediaSession::State& media) {
 }
 
 D2D1_SIZE_F MediaDrop::Preferred() {
-    return style::dexStyle ? D2D1::SizeF(464, 154) : D2D1::SizeF(352, 164);
+    return Reference95() || style::dexStyle ? D2D1::SizeF(464, 154) : D2D1::SizeF(352, 164);
 }
 
 D2D1_POINT_2F MediaDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
