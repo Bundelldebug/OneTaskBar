@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — DeX Finder and all-apps reference, stage4
+
+Source `e0a8fcc` plus this stage's source/docs commit. UI95 DeX Finder uses a536x448-DIP sheet aligned to its dock search target, light cards, seven apps per row and a284x38 bottom field. The owner's maximum12 MRU apps remain intact; empty-query topic cards are omitted only here and typed settings/files/web search remains. Unchanged layout is reused during caret/selection painting; hiding cancels pending file work, caret and scrolling. DeX all-apps uses656x604,52-DIP app/folder icons, single-line labels and208x34 search. Other modes keep their metrics/actions.
+
+Final r2 beta SHA256 `1F91CD12BE2D173A3D37B9F9C78D2B3DD330C3FD5FE390928144EB3D6DD9059D`; stable `D6FB0372B17306FC376ED36D1FA5251B1DB96FD8AB267B12C3701E4BEF266F9C`. [20 fresh runs](.qa-data/reference-20261204/stage4-regression-r2.json) pass: reference-motion78 cases, recent-apps, apps, options, touch, loc, display-parts, DeX and power-cadence per channel; beta100 MRU/options. Actual final stable Finder/all-apps and earlier beta query frames inspected. R1 assertions passed but visual review found six columns and a clipped card edge; r2 fixes the pitch/viewport with a seven-column assertion. Retain r1 captures; it was not installed. [Applied final beta](.qa-data/reference-20261204/stage4-applied/installed.json)11:00:48 KST, app/guard36496/37100. No external app/result was launched and no live history was edited. Full reference/release work and exact-byte performance measurements remain pending.
+
 ## 2026-12-04 — DeX reference output chooser, stage3
 
 Source `bb30bcf` plus this stage's source/docs commit. The media player is centred under its real topbar chip. Its output button now unfolds a285x519-DIP glass sheet with a dark inner card, fixed compact player, selected-device volume and scrolling endpoints, matching the owner's7:20/7:25 reference. Existing device-specific/muted icons, audio controls, per-app volume page and NowBar/Island source placement remain available. Weak source leases return the original player and ignore callbacks after retirement; unchanged/taken player refreshes do not restart its timer.

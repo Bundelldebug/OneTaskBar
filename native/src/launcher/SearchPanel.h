@@ -24,6 +24,7 @@ public:
     // Opens with this question already typed (from Start or all apps), or empty.
     void OpenWith(const std::wstring& query, LauncherPanel* from = nullptr);
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
+    std::function<RECT()> sourceBounds;
 
 private:
     enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent };
@@ -37,7 +38,13 @@ private:
     enum Hot : int { kAppScreen = 10, kClose = 11, kField = 12, kClearHistory = 14, kBase = 1000 };
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
+    void Leaving() override;
+    D2D1_SIZE_F Preferred() override;
+    D2D1_POINT_2F Position(float w, float h, float sw, float sh, const D2D1_RECT_F& work) override;
+    bool SolidPlate(D2D1_COLOR_F& color) const override;
+    bool ReferenceSearch() const;
+    float ViewHeight() const;
+    friend struct ReferenceUiChecks;
     void Content(ID2D1DeviceContext* context) override;
     D2D1_RECT_F fieldBox{};
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
@@ -67,6 +74,8 @@ private:
     bool filesReady = false, filesFailed = false;
     std::wstring query;
     std::vector<Item> items;
+    bool layoutDirty = true;
+    float layoutWidth = -1;
     std::vector<int> navigation;  // ids in reading order
     int selected = -1;
     float contentHeight = 0, scroll = 0, scrollTarget = 0;

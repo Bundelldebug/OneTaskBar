@@ -334,7 +334,8 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     float cx = (cell.left + cell.right) / 2;
     float scale = surface.Scale();
     bool reference = Reference95();
-    float edge = reference ? 44.f : 48.f;
+    const bool dexReference = reference && style::dexStyle;
+    float edge = dexReference ? 52.f : reference ? 44.f : 48.f;
     float iconTop = cell.top + (reference ? 5.f : 11.f);
     D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, iconTop, cx + edge / 2, iconTop + edge);
     if (tile.Folder()) {
@@ -343,11 +344,11 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
         if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(edge * scale + .5f), tile.Identity()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
-    float labelTop = icon.bottom + (reference ? 4.f : 7.f);
+    float labelTop = icon.bottom + (dexReference ? 3.f : reference ? 4.f : 7.f);
     D2D1_COLOR_F ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
     Label(context, NameOf(tile), reference ? 10.5f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-          D2D1::RectF(cell.left + (reference ? 2.f : 7.f), labelTop, cell.right - (reference ? 2.f : 7.f), labelTop + (reference ? 28.f : 34.f)),
-          ink, true, true);
+            D2D1::RectF(cell.left + (reference ? 2.f : 7.f), labelTop, cell.right - (reference ? 2.f : 7.f), labelTop + (dexReference ? 18.f : reference ? 28.f : 34.f)),
+            ink, !dexReference, true);
 }
 
 void AppDrawer::ScrollTo(float target) {

@@ -2,6 +2,7 @@
 #include "launcher/AppDrawer.h"
 #include "launcher/QuickPanel.h"
 #include "launcher/DetailPanel.h"
+#include "launcher/SearchPanel.h"
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
 
@@ -347,6 +348,54 @@ struct ReferenceUiChecks {
             player.HideNow();
             detail.HideNow();
             check(L"Retired topbar source cannot be restored by a late destination close", !player.outputOrigin && !player.Visible() && !detail.Visible());
+        }
+        {
+            SearchPanel search;
+            RECT source{monitor.rcMonitor.left + 720, monitor.rcMonitor.bottom - 42, monitor.rcMonitor.left + 840, monitor.rcMonitor.bottom};
+            search.sourceBounds = [source] { return source; };
+            search.OpenWith(L"");
+            PumpReferenceUi(700);
+            const float dpi = GetDpiForWindow(search.Handle()) / 96.f;
+            RECT bounds{};
+            GetWindowRect(search.Handle(), &bounds);
+            check(L"DeX Finder uses the536x448 reference sheet", search.ReferenceSearch() && search.width == 536 && search.height == 448);
+            check(L"Finder follows its own dock source rather than the monitor centre", std::abs((bounds.left + bounds.right - source.left - source.right) / dpi) < 2);
+            check(L"Finder keeps the284x38 bottom field", search.fieldBox.right - search.fieldBox.left == 284 && search.fieldBox.bottom - search.fieldBox.top == 38);
+            size_t appCount = 0;
+            size_t firstRow = 0;
+            float firstRowTop = -1;
+            bool topic = false;
+            for (const auto& item : search.items) {
+                appCount += item.kind == SearchPanel::kApp;
+                if (item.kind == SearchPanel::kApp) {
+                    if (firstRowTop < 0) firstRowTop = item.rect.top;
+                    firstRow += item.rect.top == firstRowTop;
+                }
+                topic |= item.kind == SearchPanel::kSetting;
+            }
+            check(L"Reference Finder retains up to12 recent apps without empty-query topic cards", appCount == search.apps.size() && appCount <= 12 && !topic);
+            check(L"Finder keeps seven recent apps per row when space permits", firstRow == std::min<size_t>(7, appCount));
+            const auto* layout = search.items.data();
+            search.Render();
+            check(L"Unchanged Finder caret/selection redraw reuses its card layout", !search.layoutDirty && search.items.data() == layout);
+            check(L"DeX Finder captured", shot(search, L"dex-finder"));
+            search.Navigate(VK_DOWN);
+            check(L"Finder keyboard navigation still reaches its first result", search.navigation.empty() || search.selected == search.navigation.front());
+            search.field.SetText(L"Wi-Fi");
+            search.filesReady = true;
+            search.layoutDirty = true;
+            search.Render();
+            check(L"Typed reference Finder still exposes matching Windows settings", !search.query.empty() && !search.settings.empty());
+            check(L"DeX Finder results captured", shot(search, L"dex-finder-query"));
+            search.HideNow();
+            check(L"Hiding Finder retires scrolling and pending file work", !FrameClock::Instance().Running(&search.offset) && search.field.Focused() == false &&
+                  (!search.fileCancel || search.fileCancel->load()));
+            AppDrawer drawer;
+            drawer.Open();
+            PumpReferenceUi(650);
+            check(L"DeX drawer uses the compact604-height grid and208 search", drawer.height == 604 && drawer.searchField.drawn.right - drawer.searchField.drawn.left == 208);
+            check(L"DeX drawer captured", shot(drawer, L"dex-apps"));
+            drawer.HideNow();
         }
         settings.Set("DexDesktop", Json::Of(false));
         settings.Set("Animations", Json::Of(false));

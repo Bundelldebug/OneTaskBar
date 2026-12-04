@@ -73,6 +73,7 @@ public:
     // What the search button does (the native search); without it the button opens Windows search.
     void SetSearchAction(std::function<void()> action) { searchAction = std::move(action); }
     bool SearchContains(POINT screen) const;
+    RECT SearchBounds() const;
     // What the status pill's quick settings and battery parts open (the native quick settings).
     void SetQuickAction(std::function<void()> action) { quickAction = std::move(action); }
     // The clock opens the notification centre (DockStatusItems "clock" -> ToggleNotifications).

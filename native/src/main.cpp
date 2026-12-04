@@ -1213,6 +1213,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 drawer->SetOwnedArea([owner](POINT point) { return owner->StartContains(point); });
                 search.reset(new SearchPanel());
                 SearchPanel* finder = search.get();
+                finder->sourceBounds = [owner] { return owner->SearchBounds(); };
                 search->SetOwnedArea([owner](POINT point) { return owner->SearchContains(point) || owner->StartContains(point); });
                 // The Fluid UI: each panel unfolds from its own part of the dock (DockHost.PlanFor).
                 auto budOf = [owner](DockPart part) {

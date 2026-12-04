@@ -354,9 +354,18 @@ void Dock::Layout() {
 }
 
 bool Dock::SearchContains(POINT screen) const {
-    if (Origin() != this) return Origin()->SearchContains(screen);
-    RECT box;
-    if (!(searchButton || style::dexStyle) || !GetWindowRect(apps.Handle(), &box)) return false;
+    const RECT button = SearchBounds();
+    return PtInRect(&button, screen);
+}
+
+RECT Dock::SearchBounds() const {
+    if (Origin() != this) {
+        return Origin()->SearchBounds();
+    }
+    RECT box{};
+    if (!(searchButton || style::dexStyle) || !apps.Visible() || !GetWindowRect(apps.Handle(), &box)) {
+        return {};
+    }
     float s = apps.Scale();
     RECT button = AppColumn(kSearchX, kSearchWidth);
     if (style::dexStyle) {
@@ -364,7 +373,7 @@ bool Dock::SearchContains(POINT screen) const {
         button.left = box.left + LONG(pill.left * s);
         button.right = box.left + LONG(pill.right * s);
     }
-    return PtInRect(&button, screen);
+    return button;
 }
 
 bool Dock::StatusContains(POINT screen) const {
