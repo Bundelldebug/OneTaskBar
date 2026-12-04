@@ -172,10 +172,19 @@ std::wstring StoredText(const std::wstring& appId, UINT32 id) {
     void* statement = nullptr;
     if (sql.open(file.c_str(), &database, 1, nullptr) == 0) {
         sql.busy(database, 30);
-        const char* query =
+        // the sender's own record first; then the notification by its number alone (Phone Link posts each
+        // phone app's notifications under a handler of that app, not under the id Windows reports for it).
+        const char* queries[] = {
             "SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId=h.RecordId "
-            "WHERE n.Id=?1 AND h.PrimaryId=?2 LIMIT 1";
-        if (sql.prepare(database, query, -1, &statement, nullptr) == 0) {
+            "WHERE n.Id=?1 AND h.PrimaryId=?2 LIMIT 1",
+            "SELECT n.Payload FROM Notification n WHERE n.Id=?1 AND ?2 IS NOT NULL LIMIT 1"};
+        for (const char* query : queries) {
+            if (!found.empty()) break;
+            if (statement) {
+                sql.finalize(statement);
+                statement = nullptr;
+            }
+            if (sql.prepare(database, query, -1, &statement, nullptr) != 0) continue;
             sql.bindNumber(statement, 1, static_cast<long long>(id));
             sql.bind(statement, 2, sender.data(), int(sender.size()), Sqlite::Transient());
             if (sql.step(statement) == 100) {

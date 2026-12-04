@@ -6,6 +6,8 @@
 
 #include <windowsx.h>
 
+#include "custom/Power.h"
+#include <cmath>
 #include "core/Json.h"
 #include "core/Log.h"
 #include "search/SearchData.h"
@@ -283,8 +285,18 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
         bool connected = false;
         int level = BatteryLevel(connected);
         if (level >= 0 || desktopWatts > 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
-        text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") : L"배터리가 없는 PC · Windows 전원 관리를 사용합니다", 12, 10, 10);
-        if (level < 0 && desktopWatts > 0) text(L"표시된 W 값은 사용자가 직접 입력한 값이며 실시간 소비전력 측정값이 아닙니다.", 12, 10, 10);
+        // the current charge/discharge power, and the live estimate on a PC without a battery.
+        std::wstring flowText;
+        if (level >= 0) {
+            double flow = custom::BatteryFlow();
+            if (!std::isnan(flow)) flowText = std::wstring(L" · 현재 ") + (connected ? L"충전 " : L"방전 ") + custom::PowerText(flow);
+        }
+        text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") + flowText : std::wstring(L"배터리가 없는 PC · Windows 전원 관리를 사용합니다"), 12, 10, 10);
+        if (level < 0 && desktopWatts > 0) {
+            double draw = custom::DesktopDraw(desktopWatts);
+            text(draw >= 0 ? L"현재 약 " + custom::PowerText(draw) + L" (센서 또는 CPU·그래픽카드 사용률로 추정한 값입니다. 설정의 전력 보정으로 맞출 수 있습니다)"
+                           : std::wstring(L"표시된 W 값은 사용자가 직접 입력한 값이며 실시간 소비전력 측정값이 아닙니다."), 12, 10, 10);
+        }
         if (samsungState.available) {
             text(L"삼성 성능 모드", 12, 10, 10);
             add(Row::Samsung, L"", -1, 13 + 43 + 7 + TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 12, 0, 0);
@@ -374,6 +386,14 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     // Motion.Reveal on the page's DockPanel: the header, the status line, then the list.
     RevealRow(context, 0, [&] {
     Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, cy), 18); });
+    // the page title opens the matching Windows Settings page (the app volume list: its own page).
+    if (!SettingsUri().empty()) {
+        float titleWidth = std::min(right - 30 - (left + 40), draw::TextWidth(Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4);
+        D2D1_RECT_F titleBox = D2D1::RectF(left + 40, headerTop + 6, left + 40 + titleWidth, headerTop + kHeader - 6);
+        Press(context, kTitleSettings, titleBox, [&] {
+            Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
+        });
+    } else
     Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
     D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, cy - 17, right, cy + 17);
     float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
@@ -917,6 +937,12 @@ void DetailPanel::Pressed(int id) {
         return;
     }
     switch (id) {
+    case kTitleSettings: {
+        std::wstring uri = SettingsUri();
+        Close();
+        if (!uri.empty()) shell::Open(uri);
+        break;
+    }
     case kBack:
         if (appsPage) ShowApps(false);
         else if (back) back();

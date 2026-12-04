@@ -68,12 +68,12 @@ void WidgetTile::DrawPowerList(ID2D1DeviceContext* context, const TileScheme& sc
     float top = std::max(12.f, (h - total) / 2);
     bool wide = columns == 4;
     if (pc >= 0) {
-        LevelBar(context, scheme, D2D1::RectF(12, top, w - 12, top + bar), "laptop", wide ? L"노트북" : L"", pc / 100.0, std::to_wstring(pc) + L"%", scheme.fill);
+        LevelBar(context, scheme, D2D1::RectF(12, top, w - 12, top + bar), "laptop", wide ? L"노트북" : L"", pc / 100.0, std::to_wstring(pc) + L"%", scheme.Level(pc));
         top += bar + 8;
     }
     for (const auto& device : devices) {
         LevelBar(context, scheme, D2D1::RectF(12, top, w - 12, top + bar), device.icon, wide ? device.name : L"", device.level / 100.0, std::to_wstring(device.level) + L"%",
-                 scheme.fill, device.name);
+                 scheme.Level(device.level), device.name);
         top += bar + 8;
     }
 }
@@ -117,8 +117,8 @@ void WidgetTile::DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme)
     }
     glyphs::Draw(context, "settings", scheme.ink, D2D1::Point2F((keyBox.left + keyBox.right) / 2, (keyBox.top + keyBox.bottom) / 2), glyph);
     spots.push_back(Spot{keyBox, 10});
-    LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop, barsRight, barsTop + bar), "computer", named ? L"저장공간" : L"", storageShare, storageText, scheme.fill);
-    LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop + bar + 8, barsRight, barsTop + bar * 2 + 8), "apps", named ? L"메모리" : L"", memoryShare, memoryText, scheme.fill);
+    LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop, barsRight, barsTop + bar), "computer", named ? L"저장공간" : L"", storageShare, storageText, scheme.Storage());
+    LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop + bar + 8, barsRight, barsTop + bar * 2 + 8), "apps", named ? L"메모리" : L"", memoryShare, memoryText, scheme.Memory());
 }
 
 }  // namespace otb

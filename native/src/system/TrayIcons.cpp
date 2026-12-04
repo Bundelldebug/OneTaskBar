@@ -200,31 +200,60 @@ int Score(const std::wstring& name, const Saved& saved) {
 
 // TrayWake: KakaoTalk keeps one instance and does not always answer its tray button; if no window came, starting it
 // again brings it up.
-void Wake(const std::wstring& executable) {
-    if (!Has(executable, L"\\KakaoTalk.exe")) return;
-    Sleep(700);
+// KakaoTalk keeps its main window hidden while it sits in the tray, and a press passed on through
+// Explorer's overflow (UI Automation's Invoke) often does not bring it back — the C# build had the same trouble. When
+// no window of it shows after the press, its hidden main window is shown and brought forward, or else the program is
+// started again (it then shows its running copy). The icon is known by its program or, when that could not be read,
+// by its name.
+void Wake(const std::wstring& executable, const std::wstring& name) {
+    bool kakao = Has(executable, L"\\KakaoTalk.exe") || Has(name, L"카카오톡") || Has(name, L"KakaoTalk");
+    if (!kakao) return;
+    Sleep(500);
     struct Search {
-        const std::wstring* executable;
-        bool found = false;
-    } search{&executable};
+        HWND shown = nullptr, hidden = nullptr;
+        std::wstring program;
+    } search;
     EnumWindows(
         [](HWND window, LPARAM value) -> BOOL {
             auto* search = reinterpret_cast<Search*>(value);
-            RECT box;
-            if (!IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, &box) || box.right - box.left < 200 || box.bottom - box.top < 200)
-                return TRUE;
+            if (GetWindow(window, GW_OWNER)) return TRUE;
             DWORD id = 0;
             GetWindowThreadProcessId(window, &id);
             HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
             if (!process) return TRUE;
             wchar_t path[1024];
             DWORD size = 1024;
-            if (QueryFullProcessImageNameW(process, 0, path, &size) && _wcsicmp(path, search->executable->c_str()) == 0) search->found = true;
+            bool kakao = QueryFullProcessImageNameW(process, 0, path, &size) && Has(path, L"\\KakaoTalk.exe");
             CloseHandle(process);
-            return !search->found;
+            if (!kakao) return TRUE;
+            search->program = path;
+            wchar_t kind[128] = L"", title[256] = L"";
+            GetClassNameW(window, kind, 128);
+            GetWindowTextW(window, title, 256);
+            RECT box{};
+            GetWindowRect(window, &box);
+            bool main = wcsncmp(kind, L"EVA_Window", 10) == 0 && title[0];
+            if (IsWindowVisible(window) && !IsIconic(window) && box.right - box.left >= 200 && box.bottom - box.top >= 200) {
+                search->shown = window;
+                return FALSE;
+            }
+            if (main && !search->hidden) search->hidden = window;
+            return TRUE;
         },
         reinterpret_cast<LPARAM>(&search));
-    if (!search.found) ShellExecuteW(nullptr, L"open", executable.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (search.shown) {
+        Log("tray", "KakaoTalk opened by the press");
+        return;
+    }
+    if (search.hidden) {
+        ShowWindow(search.hidden, IsIconic(search.hidden) ? SW_RESTORE : SW_SHOW);
+        SetForegroundWindow(search.hidden);
+        Log("tray", "KakaoTalk's hidden window shown");
+        return;
+    }
+    std::wstring program = !executable.empty() ? executable : search.program;
+    if (!program.empty()) ShellExecuteW(nullptr, L"open", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    Log("tray", program.empty() ? "KakaoTalk: no window and no program found" : "KakaoTalk started again to show it");
 }
 
 // SystemPanels.ContextMenu: Shift+F10 at the focused button.
@@ -394,14 +423,17 @@ void TraySession::Refresh() {
     });
 }
 
-void TraySession::Invoke(size_t index, bool context) {
+void TraySession::Invoke(size_t index, bool context, int times) {
     if (context) AllowSetForegroundWindow(ASFW_ANY);
-    state->Post([shared = state.get(), index, context] {
+    state->Post([shared = state.get(), index, context, times] {
         if (index >= shared->elements.size()) return;
-        std::wstring executable;
+        std::wstring executable, name;
         {
             std::lock_guard<std::mutex> lock(shared->gate);
-            if (index < shared->items.size()) executable = shared->items[index].executable;
+            if (index < shared->items.size()) {
+                executable = shared->items[index].executable;
+                name = shared->items[index].name;
+            }
         }
         IUIAutomationElement* element = shared->elements[index].Get();
         if (context) {
@@ -411,8 +443,9 @@ void TraySession::Invoke(size_t index, bool context) {
             if (SUCCEEDED(element->SetFocus())) tray_detail::ContextMenuKeys();
         } else {
             AllowSetForegroundWindow(ASFW_ANY);
-            if (!tray_detail::Press(element, false)) Log("tray", "icon could not be pressed");
-            tray_detail::Wake(executable);
+            for (int i = 0; i < std::max(1, times); ++i)
+                if (!tray_detail::Press(element, false)) Log("tray", "icon could not be pressed");
+            tray_detail::Wake(executable, name);
         }
     });
 }

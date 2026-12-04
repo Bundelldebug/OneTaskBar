@@ -4,6 +4,11 @@
 
 #include <algorithm>
 #include <map>
+#include <string>
+
+#include "core/Log.h"
+#include "custom/Widgets.h"
+#include "system/DeviceLevels.h"
 
 namespace otb {
 
@@ -37,7 +42,8 @@ void Collect(std::map<ULONGLONG, BluetoothPeer>& found, bool inquiry, UCHAR mult
         peer.address = info.Address.ullLong;
         peer.paired = info.fAuthenticated || info.fRemembered;
         peer.connected = info.fConnected;
-        peer.icon = IconFor(info.ulClassofDevice);
+        // the same rules as the battery widget (names first: buds, earphones, watches...).
+        peer.icon = custom::RefineDeviceIcon(IconFor(info.ulClassofDevice), peer.name);
         auto existing = found.find(peer.address);
         if (existing == found.end() || !existing->second.paired) found[peer.address] = peer;
         info = BLUETOOTH_DEVICE_INFO{sizeof(info)};
@@ -70,7 +76,47 @@ BluetoothSnapshot ScanBluetooth(const std::atomic<bool>& cancel) {
     Collect(found, false, 0);
     // A 3 x 1.28 s inquiry, about as long as the C# watcher's 4.5 s.
     if (!cancel) Collect(found, true, 3);
-    for (auto& entry : found) snapshot.devices.push_back(entry.second);
+    // the Low Energy devices Windows has (mice, keyboards, pens) — the classic search never lists them.
+    for (const auto& device : LowEnergyDevices()) {
+        BluetoothPeer peer;
+        peer.name = device.name;
+        peer.address = device.address ? device.address : (0xFE0000000000ULL | found.size());
+        peer.paired = true;
+        peer.connected = device.connected;
+        peer.icon = device.icon;
+        auto existing = found.find(peer.address);
+        if (existing == found.end()) found[peer.address] = peer;
+        else if (peer.connected) existing->second.connected = true;
+    }
+    // a dual-mode device answers twice (its classic and its "LE" address); one entry, the connected or
+    // registered one, with the name without the LE mark.
+    auto plain = [](std::wstring name) {
+        if (name.size() > 3 && (name.compare(0, 3, L"LE-") == 0 || name.compare(0, 3, L"LE ") == 0)) name = name.substr(3);
+        std::wstring key;
+        for (wchar_t c : name)
+            if (!iswspace(c)) key += wchar_t(towupper(c));
+        return key;
+    };
+    std::map<std::wstring, BluetoothPeer> byName;
+    for (auto& entry : found) {
+        BluetoothPeer peer = entry.second;
+        auto& kept = byName[plain(peer.name)];
+        bool better = kept.name.empty() || (peer.connected && !kept.connected) || (peer.connected == kept.connected && peer.paired && !kept.paired) ||
+                      (peer.connected == kept.connected && peer.paired == kept.paired && peer.name.size() < kept.name.size());
+        if (better) {
+            if (!kept.name.empty() && std::string(peer.icon) == "bluetooth") peer.icon = kept.icon;
+            kept = peer;
+        }
+    }
+    std::string list;
+    for (auto& entry : byName) {
+        snapshot.devices.push_back(entry.second);
+        if (entry.second.paired || entry.second.connected) {
+            std::string name = Narrow(entry.second.name);
+            list += (list.empty() ? "" : ", ") + name + " [" + entry.second.icon + (entry.second.connected ? ", connected]" : "]");
+        }
+    }
+    Log("bluetooth", "registered: " + list);
     std::stable_sort(snapshot.devices.begin(), snapshot.devices.end(), [](const BluetoothPeer& a, const BluetoothPeer& b) {
         if (a.paired != b.paired) return a.paired;
         if (a.connected != b.connected) return a.connected;

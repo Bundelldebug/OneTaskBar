@@ -1,4 +1,6 @@
 #include "ui/MediaCard.h"
+#include "custom/Widgets.h"
+#include <d2d1effects.h>
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
 #include "desktop/WidgetHost.h"
@@ -121,9 +123,13 @@ void DesktopWidgets::Start(bool probing) {
     opacity = percent / 100.f;
     blurRadius = glass ? std::max(26, radius) : radius;
     bool tinted = glass || percent < 60;
+    // WidgetTheme picks the plain light or dark card (the wallpaper tint only when following Windows).
+    custom::ReloadWidgets(settings);
+    int theme = custom::widgets.theme;
+    bool widgetDark = theme == 2 || (theme == 0 && style::Dark());
     for (auto& screen : screens) {
         screen.wallpaper = Wallpaper::Read(screen.bounds);
-        screen.scheme = tinted ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(style::Dark());
+        screen.scheme = tinted && theme == 0 ? TileScheme::Tinted(screen.wallpaper.average) : TileScheme::Plain(widgetDark);
     }
     WNDCLASSEXW type{sizeof(type)};
     type.lpfnWndProc = &DesktopWidgets::Procedure;
@@ -142,6 +148,7 @@ void DesktopWidgets::Start(bool probing) {
         auto widget = std::make_unique<Widget>();
         widget->owner = this;
         widget->id = slot["Id"].String();
+        widget->bare = slot["Bare"].Bool(false);
         widget->tile.family = key.substr(0, colon);
         widget->tile.columns = key[colon + 1] - L'0';
         widget->tile.rows = key[colon + 3] - L'0';

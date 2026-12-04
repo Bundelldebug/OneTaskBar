@@ -71,10 +71,17 @@ D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1
     bool known = anchor.right > anchor.left;
     float left = known ? (anchor.left - info.rcMonitor.left) / s : work.right, right = known ? (anchor.right - info.rcMonitor.left) / s : work.right;
     float top = known ? (anchor.top - info.rcMonitor.top) / s : work.bottom - h;
-    float x = left - w - 12;
-    if (x < work.left) x = right + 12;
+    float x = left - w - 12, y = top;
+    // above the dock, status bar or panel it came from, right edges lined up; beside it when there is no room.
+    float above = top - h - 12;
+    if (known && above >= work.top + 8) {
+        x = right - w;
+        y = above;
+    } else if (x < work.left) {
+        x = right + 12;
+    }
     x = std::max(work.left, std::min(work.right - w, x));
-    float y = std::max(work.top, std::min(work.bottom - h, top));
+    y = std::max(work.top, std::min(work.bottom - h, y));
     return D2D1::Point2F(x, y);
 }
 
@@ -135,15 +142,21 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
         bool current = month == shown.wMonth, isToday = Same(today, year, month, day), chosen = Same(selected, year, month, day);
         int column = i % 7, row = i / 7 + 1;
         D2D1_RECT_F cell = D2D1::RectF(left + column * cellW + 2, gridTop + row * cellH + 2, left + (column + 1) * cellW - 2, gridTop + (row + 1) * cellH - 2);
-        if (isToday) todayCell = cell;
+        if (isToday) {
+            float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2), cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
+            todayCell = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
+        }
         Press(context, kDays + i, cell, [&] {
+            // the today and chosen marks are true circles, not ovals.
             float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2);
+            float cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
+            D2D1_RECT_F round = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
             if (isToday) {
                 Com<ID2D1SolidColorBrush> accent;
                 context->CreateSolidColorBrush(Argb(0xFF, 0x34, 0x78, 0xFD), accent.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(cell, r, r), accent.Get());
+                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), accent.Get());
             } else if (chosen) {
-                material::Card(context, cell, r);
+                material::Card(context, round, r);
             }
             D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : column == 0 ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
             if (!current) color.a *= .35f;

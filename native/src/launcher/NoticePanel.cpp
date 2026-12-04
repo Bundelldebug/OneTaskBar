@@ -18,6 +18,12 @@
 #include "ui/Glyphs.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/Material.h"
+#include "custom/Look.h"
+#include "custom/SeenStore.h"
+#include "custom/LiveSources.h"
+#include <propkey.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 
 namespace otb {
 
@@ -36,6 +42,24 @@ D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g
 // NotificationStyle: pale cards with dark words, or #C92A3331 with light ones in the dark mode.
 D2D1_COLOR_F CardFace() { return style::Fluid() ? fluid_look::Pill() : style::Dark() ? Argb(0xC9, 0x2A, 0x33, 0x31) : Argb(0xBD, 0xF7, 0xFF, 0xF9); }
 D2D1_COLOR_F CardInk() { return style::Fluid() ? fluid_look::Ink() : style::Dark() ? Argb(0xFF, 0xF5, 0xF7, 0xFA) : Argb(0xFF, 0x14, 0x20, 0x1C); }
+// in the dark look the cards are the panels' own card face (QuickPanel's film and rim, its outline when
+// that is on) instead of C#'s green-grey #2A3331, so the notification centre matches the other panels.
+void PaintCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, D2D1_COLOR_F face) {
+    if (!style::Fluid() && style::Dark()) {
+        material::Film(context, card, radius);
+        material::Rim(context, card, radius);
+        if (custom::look.panelOutline) {
+            Com<ID2D1SolidColorBrush> line;
+            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 0x42 / 255.f), line.Put());
+            if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(card, radius - .5f, radius - .5f), line.Get(), 1);
+        }
+        return;
+    }
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(face, brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(card, radius, radius), brush.Get());
+}
+
 D2D1_COLOR_F CardMuted() { return style::Fluid() ? fluid_look::Faded() : style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
 
 std::wstring Time(INT64 created, bool twelveHour = false) {
@@ -51,6 +75,9 @@ std::wstring Time(INT64 created, bool twelveHour = false) {
 
 std::wstring AppKey(const NotificationFeed::Item& item) {
     // NotificationStack.AppKey: the app id, else the app's name, else the item itself.
+    // Phone Link brings many phone apps under one id; each of its notifications stands alone, with the
+    // phone app's own icon (its picture), instead of one Phone Link stack.
+    if (item.appId.find(L"Microsoft.YourPhone") != std::wstring::npos && item.picture) return L"phone:" + std::to_wstring(item.id);
     if (!item.appId.empty()) return L"id:" + item.appId;
     if (!item.app.empty()) return L"name:" + item.app;
     return L"unknown:" + std::to_wstring(item.id);
@@ -60,7 +87,11 @@ std::wstring AppKey(const NotificationFeed::Item& item) {
 
 NoticePanel::NoticePanel() : LauncherPanel(L"One TaskBar · notifications", kRadius, Style::Rise) {}
 
-NoticePanel::~NoticePanel() { FrameClock::Instance().Stop(&reshaping); }
+NoticePanel::~NoticePanel() {
+    FrameClock::Instance().Stop(&reshaping);
+    if (frontHook) UnhookWinEvent(frontHook);
+    if (watching == this) watching = nullptr;
+}
 
 void NoticePanel::Reshape(const std::wstring& key) {
     auto before = shownHeights.find(key);
@@ -88,7 +119,7 @@ float NoticePanel::ShownHeight(const std::wstring& key, float target, float* fad
     if (motion == reshaping.end() || !motion->second.t.Moving()) return target;
     const Tween& t = motion->second.t;
     double progress = t.elapsed / t.duration;
-    double eased = style::Glass95() && !style::Fluid() ? SwiftPosition(progress) : SpringPosition(progress, 1);
+    double eased = style::Glass95() && !style::FluidMotion() ? SwiftPosition(progress) : SpringPosition(progress, 1);
     if (fade) *fade = .65f + .35f * float(SpringPosition(std::min(1.0, t.elapsed / .21), 1));
     return motion->second.from + (target - motion->second.from) * float(eased);
 }
@@ -164,6 +195,79 @@ D2D1_SIZE_F NoticePanel::Preferred() {
     return D2D1::SizeF(kWidth, std::min(kHeight, std::max(320.f, sh - 100)));
 }
 
+int NoticePanel::Unseen() {
+    if (!seenLoaded) {
+        seenLoaded = true;
+        for (const auto& line : custom::LoadLines(L"notice-seen.txt")) seenIds.insert(UINT32(wcstoul(line.c_str(), nullptr, 10)));
+    }
+    if (notices.access != NotificationFeed::Access::Allowed) return 0;
+    // Forget the ones Windows no longer has.
+    std::set<UINT32> present;
+    for (const auto& item : notices.items) present.insert(item.id);
+    size_t before = seenIds.size();
+    for (auto it = seenIds.begin(); it != seenIds.end();) it = present.count(*it) ? std::next(it) : seenIds.erase(it);
+    if (seenIds.size() != before) SaveSeen();
+    int unseen = 0;
+    for (const auto& item : notices.items) unseen += !seenIds.count(item.id);
+    return unseen;
+}
+
+void NoticePanel::SeeAll() {
+    Unseen();
+    size_t before = seenIds.size();
+    for (const auto& item : notices.items) seenIds.insert(item.id);
+    if (seenIds.size() != before) SaveSeen();
+}
+
+void NoticePanel::SeeApp(HWND window) {
+    // The app in front: its app id (the window's own, else its program's file name), matched with the senders'.
+    std::wstring id, program;
+    Com<IPropertyStore> store;
+    if (SUCCEEDED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(store.Put()))) && store) {
+        PROPVARIANT value;
+        PropVariantInit(&value);
+        if (SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR && value.pwszVal) id = value.pwszVal;
+        PropVariantClear(&value);
+    }
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process)) {
+        wchar_t image[MAX_PATH] = L"";
+        DWORD size = MAX_PATH;
+        if (QueryFullProcessImageNameW(handle, 0, image, &size)) {
+            const wchar_t* leaf = wcsrchr(image, L'\\');
+            program = leaf ? leaf + 1 : image;
+        }
+        CloseHandle(handle);
+    }
+    auto lower = [](std::wstring text) {
+        for (auto& c : text) c = wchar_t(towlower(c));
+        return text;
+    };
+    std::wstring idLow = lower(id), programLow = lower(program);
+    if (programLow.size() > 4) programLow.resize(programLow.size() - 4);  // without ".exe"
+    size_t before = seenIds.size();
+    for (const auto& item : notices.items) {
+        std::wstring sender = lower(item.appId);
+        bool same = (!idLow.empty() && sender == idLow) || (!programLow.empty() && programLow.size() >= 3 && sender.find(programLow) != std::wstring::npos);
+        if (same) seenIds.insert(item.id);
+    }
+    if (seenIds.size() == before) return;
+    SaveSeen();
+    lastCount = Unseen();
+    if (countChanged) countChanged(surface.Visible() ? 0 : lastCount);
+}
+
+void NoticePanel::SaveSeen() {
+    std::vector<std::wstring> lines;
+    for (UINT32 id : seenIds) lines.push_back(std::to_wstring(id));
+    custom::SaveLines(L"notice-seen.txt", lines);
+}
+
+void CALLBACK NoticePanel::FrontChanged(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD) {
+    if (watching && window) watching->SeeApp(window);
+}
+
 D2D1_POINT_2F NoticePanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
     // DockGeometry.Popup, as quick settings.
     float x = sw - w - 12, y = sh - h - (style::DockVertical() ? 0.f : style::DockReserved()) - 8;
@@ -219,9 +323,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
         hits.emplace_back(card, kGroups + index);
         Swiped(context, kGroups + index, card, [&] {
             Press(context, kGroups + index, card, [&] {
-                Com<ID2D1SolidColorBrush> brush;
-                context->CreateSolidColorBrush(CardFace(), brush.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
+                PaintCard(context, card, 28, CardFace());
                 DrawEntry(context, item, card, false);
             });
             DrawMore(context, group.items.front(), D2D1::RectF(right - 34, card.bottom - 32, right - 7, card.bottom - 5));
@@ -243,10 +345,8 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     ArriveCard(context, card, std::min(40.f, height / 2), index, [&] {
     Swiped(context, kGroups + index, card, [&] {
     Press(context, kGroups + index, card, [&] {
-        Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(CardFace(), brush.Put());
         float r = std::min(style::Fluid() ? 40.f : 64.f, height / 2);
-        context->FillRoundedRectangle(D2D1::RoundedRect(card, r, r), brush.Get());
+        PaintCard(context, card, r, CardFace());
         float mid = (card.top + card.bottom) / 2, y = mid - content / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 16, mid - 21, left + 16 + 42, mid + 21), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         Label(context, time, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(textRight - timeWidth, y + 1, textRight, y + 1 + titleHeight), CardMuted(), false, true);
@@ -333,9 +433,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
     }
     if (!draw) return 4 + total + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + total);
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(CardFace(), brush.Put());
-    context->FillRoundedRectangle(D2D1::RoundedRect(card, 28, 28), brush.Get());
+    PaintCard(context, card, 28, CardFace());
     std::wstring heading = first.app + L"  ·  " + std::to_wstring(group.items.size()) + (loc::Korean() ? L"개" : L"");
     D2D1_RECT_F header = D2D1::RectF(left + 13, card.top + 8, right - 38, card.top + 36);
     Press(context, kHeaders + index, header, [&] {
@@ -685,10 +783,32 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         if (feed && !probe) notices = feed->Read();
         if (snapshot && !probe) snapshot(notices);
         int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
-        if (count != lastCount) {
-            lastCount = count;
+        // a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
+        {
+            static INT64 newest = 0;
+            INT64 top = newest;
+            for (const auto& item : notices.items)
+                if (item.created > newest) {
+                    if (newest) custom::NoteNotification(item.appId);
+                    top = std::max(top, item.created);
+                }
+            newest = top;
+        }
+        if (count != lastTotal) {
+            lastTotal = count;
             Log("notifications", "count " + std::to_string(count));
-            if (countChanged) countChanged(surface.Visible() ? 0 : count);
+        }
+        // the badge shows the unseen ones only.
+        if (surface.Visible()) SeeAll();
+        int unseen = count ? Unseen() : 0;
+        if (unseen != lastCount) {
+            lastCount = unseen;
+            if (countChanged) countChanged(surface.Visible() ? 0 : unseen);
+        }
+        if (!frontHook) {
+            watching = this;
+            frontHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, &NoticePanel::FrontChanged, 0, 0,
+                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         if (surface.Visible()) {
             ResetPresses();
@@ -697,7 +817,10 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         return true;
     }
     case WM_SHOWWINDOW:
-        // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
+        // DockHost.RefreshNoticeDot: the badge is gone while the centre is open. and what it showed is
+        // seen, so it does not come back when it closes.
+        if (w) SeeAll();
+        lastCount = Unseen();
         if (countChanged) countChanged(w ? 0 : std::max(0, lastCount));
         return false;
     case MediaSession::kMediaMessage:

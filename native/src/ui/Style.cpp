@@ -1,4 +1,7 @@
 #include "ui/Style.h"
+#include "custom/Power.h"
+#include "custom/Widgets.h"
+#include "custom/Look.h"
 #include "ui/Loc.h"
 #include "ui/BatteryPill.h"
 
@@ -97,6 +100,13 @@ void style::Reload() {
     motion_version = version;
     numbers = settings["SliderValueNumbers"].Bool(false);
     desktopWatts = int(std::clamp(settings["DesktopPowerWatts"].Number(0), 0.0, 9999.0));
+    custom::ReloadPower(settings);
+    custom::ReloadWidgets(settings);
+    custom::ReloadLook(settings);
+    fluidMotionMode = std::clamp(int(settings["FluidMotion"].Number(0)), 0, 2);
+    fluidPace = std::clamp(settings["FluidMotionSpeed"].Number(100), 50.0, 200.0) / 100.0;
+    FrameClock::Instance().SetPace(fluidPace);
+    dockSpacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
     int theme = int(settings["UITheme"].Number(0));
     dark = theme == 2 || (theme != 1 && WindowsDark());
     int dockTheme = int(settings["DockTheme"].Number(0));
@@ -116,12 +126,15 @@ bool style::LiquidBackdrop(bool dock, float& blur, float& saturation) {
     // The Fluid UI's field is see-through, so what is behind is always blurred well under it.
     bool fluid = version >= 100;
     if (!liquid && !fluid) return false;
-    blur = fluid ? (dock ? 14.f : 22.f) : dock ? 6.f : 8.f;
+    // the Fluid dock pieces stay on the compositor's own blur (saturation lift only) and the panels take a
+    // lighter extra blur; 14 / 22 under every piece kept the GPU busy whenever anything moved behind.
+    blur = fluid ? (dock ? 0.f : 10.f) : dock ? 6.f : 8.f;
     saturation = fluid ? 1.35f : 1.35f;
     return true;
 }
 bool style::Glass95() { return version >= 95; }
 bool style::Fluid() { return version >= 100; }
+bool style::FluidMotion() { return fluidMotionMode == 1 || (fluidMotionMode == 0 && Fluid()); }
 bool style::Animations() { return animations; }
 double style::Pace() { return pace; }
 bool style::Light() { return light; }

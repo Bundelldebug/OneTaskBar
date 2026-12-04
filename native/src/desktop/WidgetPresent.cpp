@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "custom/Widgets.h"
+#include <d2d1effects.h>
 #include "desktop/DesktopWidgets.h"
 #include "desktop/WidgetCatalog.h"
 #include "desktop/WidgetHost.h"
@@ -146,7 +148,7 @@ void DesktopWidgets::Paint(Widget& widget) {
 
     // The backdrop: the wallpaper behind the widget at half detail (C# WidgetMaterial.Detail), blurred with radius
     // 26 x scale (in monitor pixels; 13 x scale on the half-size picture), laid back under the card.
-    if (wallpaper.valid && blurRadius > 0) {
+    if (wallpaper.valid && blurRadius > 0 && !widget.bare) {
         float blur = blurRadius * scale * .5f;
         if (!widget.source) {
             UINT cw = 0, ch = 0;
@@ -189,8 +191,14 @@ void DesktopWidgets::Paint(Widget& widget) {
     // The card: its colour, else the navy film for the weather, else the wallpaper's tint as a frosted film
     // (WidgetMaterial.Film: lighter and a little more opaque toward the top left).
     const TileScheme& tint = screen.scheme;
-    bool navy = !coloured && glass && !style::Fluid() && tile.family == L"weather";
-    if (coloured) {
+    bool navy = !coloured && glass && !style::Fluid() && tile.family == L"weather" && !widget.bare;
+    if (widget.bare) {
+        // Custom "배경 제거": no card at all; a soft shadow under the tile keeps it readable. The card's place is still
+        // filled at 1/255: a layered window lets clicks through where it is fully clear.
+        Com<ID2D1SolidColorBrush> catcher;
+        context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1 / 255.f), catcher.Put());
+        if (catcher) context->FillRectangle(card, catcher.Get());
+    } else if (coloured) {
         float keep = style::Dark() ? .8f : 1, alpha = glass ? .86f : opacity;
         auto film = Gradient(context.Get(), {{0.f, Shade(top, keep, alpha)}, {1.f, Shade(bottom, keep, alpha)}}, D2D1::Point2F(w * .12f, 0), D2D1::Point2F(w * .88f, h));
         if (film) context->FillRectangle(card, film.Get());
@@ -215,7 +223,15 @@ void DesktopWidgets::Paint(Widget& widget) {
     // GlassOptics.Draw(strong, dark): a shade at the foot, the light-facing rim (.85), the sheen over the upper part; the
     // soft reflection at (.3, .12).
     D2D1_RECT_F box = D2D1::RectF(.65f, .65f, w - .65f, h - .65f);
-    if (glass) {
+    // Custom "위젯 윤곽선": a 1 px rim in a tone that shows on light and dark wallpapers alike.
+    bool widgetDarkCard = custom::widgets.theme == 2 || (custom::widgets.theme == 0 && style::Dark());
+    D2D1_COLOR_F rimTone = custom::widgets.outline ? (widgetDarkCard ? Argb(0x5C, 255, 255, 255) : Argb(0x40, 0, 0, 0)) : Argb(0x46, 255, 255, 255);
+    if (!glass && !widget.bare && custom::widgets.outline) {
+        Com<ID2D1SolidColorBrush> edge;
+        context->CreateSolidColorBrush(rimTone, edge.Put());
+        if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
+    }
+    if (glass && !widget.bare) {
         auto depth = Gradient(context.Get(), {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(27, 8, 16, 27)}}, D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom));
         if (depth) context->FillRectangle(box, depth.Get());
         float sheenHeight = std::min((box.bottom - box.top) * .42f, radius * 1.6f + 10);
@@ -230,7 +246,7 @@ void DesktopWidgets::Paint(Widget& widget) {
         Pool(context.Get(), inner, D2D1::Point2F(inner.left + iw * .3f, inner.top + ih * .12f), iw * .75f, ih * .8f, Argb(10, 255, 255, 255));
         // The 1 px light rim (#46FFFFFF).
         Com<ID2D1SolidColorBrush> edge;
-        context->CreateSolidColorBrush(Argb(0x46, 255, 255, 255), edge.Put());
+        context->CreateSolidColorBrush(rimTone, edge.Put());
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
     }
 
@@ -244,7 +260,33 @@ void DesktopWidgets::Paint(Widget& widget) {
     widget.tileX = tx;
     widget.tileY = ty;
     TileScheme scheme = coloured ? TileScheme::Coloured() : navy ? TileScheme::Navy() : tint;
-    tile.Draw(context.Get(), scheme, now);
+    if (widget.bare) {
+        // the tile into a command list, laid down once as a blurred black shadow and once as itself.
+        Com<ID2D1CommandList> list;
+        Com<ID2D1Image> previous;
+        context->CreateCommandList(list.Put());
+        if (list) {
+            context->GetTarget(previous.Put());
+            context->SetTarget(list.Get());
+            tile.Draw(context.Get(), scheme, now);
+            context->SetTarget(previous.Get());
+            list->Close();
+            Com<ID2D1Effect> shadow;
+            if (SUCCEEDED(context->CreateEffect(CLSID_D2D1Shadow, shadow.Put()))) {
+                shadow->SetInput(0, list.Get());
+                float deviation = 4;
+                D2D1_VECTOR_4F color{0, 0, 0, .45f};
+                shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, deviation);
+                shadow->SetValue(D2D1_SHADOW_PROP_COLOR, color);
+                context->DrawImage(shadow.Get());
+            }
+            context->DrawImage(list.Get());
+        } else {
+            tile.Draw(context.Get(), scheme, now);
+        }
+    } else {
+        tile.Draw(context.Get(), scheme, now);
+    }
     context->SetTransform(before);
     context->PopLayer();
     if (FAILED(context->EndDraw())) {

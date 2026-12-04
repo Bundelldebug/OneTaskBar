@@ -43,6 +43,9 @@ public:
     HWND Handle() const { return surface.Handle(); }
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
+    // a button the panel lines up with (its left edge) instead of the centre — the start button when the apps sit
+    // at the left. False from the function keeps the centre.
+    std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
     void FromTop(int side) { topNext = side; }
     // A second area (the top bar) whose presses do not count as outside.
@@ -229,6 +232,7 @@ private:
     double folding = 0, foldFrom = 0, foldSpan = 0;  // the way back: elapsed, where it began, how long it takes
     std::function<bool(POINT)> ownedArea;
     int topNext = 0, topSide = 0;
+    unsigned long long loadedAt = 0;  // when Load finished, for the opening's log line
     RECT TopPart() const;  // the place on the top bar a panel under it comes out of
 };
 

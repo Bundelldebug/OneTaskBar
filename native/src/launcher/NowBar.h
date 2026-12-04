@@ -1,4 +1,5 @@
 #pragma once
+#include "custom/Rubber.h"
 #include <windows.h>
 
 #include <functional>
@@ -29,6 +30,47 @@ public:
     // The right-click menu's "전체화면 미디어".
     std::function<void()> openFullscreen;
     std::function<void(float)> spaceChanged;
+    // Custom MediaBesideTray: the resting capsule at 76 % inside the dock's status capsule. `insideLeft` gives the
+    // status capsule's left edge (monitor DIPs, <0 for none); `insideChanged` tells the dock the room it needs.
+    std::function<float()> insideLeft;
+    std::function<void(float)> insideChanged;
+    // The dock moved its status capsule: the resting capsule follows.
+    void Follow() {
+        if (!shown || expanded || !(inside || (freeSpan && freeSpan(spanLeft, spanRight)))) return;
+        Retarget(Fit(false));
+        if (inside) Raise();
+    }
+    // the media capsule over the dock's status window (both topmost; the later raised wins).
+    void Raise();
+    // with the apps at the left, the free span between them and the status capsule (monitor DIPs); false otherwise.
+    std::function<bool(float&, float&)> freeSpan;
+    // the media gives its place to another item; a drag or the wheel asks
+    // for the next (1) or previous (-1); the dots under the bar (how many, which).
+    std::function<bool()> yielded;
+    // the capsule moved (each frame of its movement), so the chips after it follow.
+    std::function<void()> moved;
+    // the capsule's place in the row, given by the chips (-1: none); a reorder drag of the capsule and
+    // its end; the capsule goes to its (new) place.
+    std::function<float()> slot;
+    // folded to a round (the cover with its progress ring), as the chips decide (NowBarRound, not leftmost).
+    std::function<bool()> round;
+    std::function<void(float)> dragging;
+    std::function<void()> dragged;
+    std::function<bool()> canDrag;
+    void Replace();
+    // Reload again in 350 ms (one timer: repeated asks keep pushing it back).
+    void ReloadSoon();
+    void Unfade();  // the leaving fade undone
+    bool Opened() const { return expanded; }
+    float CompactWidth() const { return FitAlone(false).w; }
+    bool Stacking() const { return stackDots && stackDots().first > 0; }
+    std::function<void(int)> switchTo;
+    std::function<std::pair<int, int>()> stackDots;
+    std::function<float()> dotsAlpha;  // 1 just after a turn, fading to 0
+    // There is media to show (whether or not it gives its place away).
+    bool MediaWanted() const { return enabled && media.active && !concealed; }
+    // Opens the player (a press on its room in the status capsule).
+    void Open() { SetExpanded(true); }
     std::function<HMONITOR()> monitor;
     std::function<void()> observed, expanding;
     std::function<void()> mediaChanged;  // the media flight looks again
@@ -42,6 +84,12 @@ public:
         bool shown = false;  // live activities may show here
         bool media = false;  // the media capsule is there
         float right = 0, bottom = 0, top = 0, gap = 0;
+        // where chips without the media capsule start, and whether they are centred in `gap` from there
+        // (the free span when the apps sit at the left, or the media is in the status capsule).
+        float origin = -1;
+        bool centre = false;
+        float middle = -1;  // the x everything centres on (the screen's middle, or the room's)
+        float roomLeft = -1, roomRight = -1, mediaWidth = 0;
     };
     Line DockLine() const;
     HWND Handle() const;
@@ -71,7 +119,7 @@ public:
 
 private:
     friend class DockDisplays;
-    enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt };
+    enum Hot : int { kCapsule = 1, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kFold, kArt, kMiniPrevious = 900, kMiniPlay, kMiniNext };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
@@ -79,9 +127,18 @@ private:
     void Refresh();
     void SetExpanded(bool value);
     Box Fit(bool open) const;
-    void Retarget(const Box& box);
+    Box FitAlone(bool open) const;  // Fit without the place the chips give it
+    bool ringTimer = false;          // the round's progress ring is redrawn every second while playing
+    int waveFrames = 0;              // the key of the cover wave's frames
+    MediaSession::State heldMedia;   // the last playing track, kept through a pause between tracks
+    unsigned long long inactiveSince = 0;
+    void Retarget(const Box& box, bool bouncy = false);
+    bool bouncy = false;  // this movement settles with a little bounce (a new place in the row)
     void Place();
     void Paint();
+    // draws once at the end of the frame however many of its springs asked (and places it first if any did).
+    void FrameDraw(bool place);
+    bool framePlace = false;
     void UpdateActivity();
     MONITORINFO Screen() const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -99,11 +156,17 @@ private:
     IWICBitmapSource* paletteOf = nullptr;
     D2D1_COLOR_F tone{};
     bool toneKnown = false;
+    // a new cover's glass colour comes in over the wave's time (from the colour on screen then).
+    D2D1_COLOR_F toneFrom{}, toneTo{};
+    double toneAt = -1;
     std::function<float()> dockStart, dockTop;
     bool shown = false, expanded = false, probe = false, largeCover = false;
     bool concealed = false;
     bool enabled = false;  // ShowNowBar, and a style with room for it
     bool sideCapsule = false;
+    bool inside = false;  // in the status capsule
+    mutable float spanLeft = -1, spanRight = -1;
+    float insideWidth = 0;
     char activity = 0;
     double activityTime = 0;
     // The shape: it springs (critically damped, omega 36) from `from` to `target`; the window holds both outlines.
@@ -121,6 +184,15 @@ private:
     int down = 0;
     struct Spot { D2D1_RECT_F rect; int id; };
     std::vector<Spot> spots;
+    std::vector<Spot> miniKeys;
+    custom::Rubber rubber;       // the held capsule's pull
+    bool reorderDrag = false;    // the held capsule is being moved to another place
+    bool outlined = true;        // NowBarOutline
+    float mediaWidth = 220;      // NowBarMediaWidth
+    // the capsule leaving (it draws in and closes before the window goes).
+    bool leavingMedia = false, leaveDone = false;
+    double leaveTime = 0;
+    Box leaveFrom;  // the capsule's small media keys, in this paint
     bool seeking = false;
     HHOOK outside = nullptr;
 };

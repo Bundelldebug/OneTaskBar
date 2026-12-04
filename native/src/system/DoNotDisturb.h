@@ -14,6 +14,8 @@ public:
 
     struct State {
         bool available = false, enabled = false;
+        // on only by an automatic rule (a full-screen app, a game, a shared screen), not chosen.
+        bool automatic = false;
     };
 
     explicit DoNotDisturb(HWND target);

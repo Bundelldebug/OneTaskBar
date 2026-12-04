@@ -1,14 +1,17 @@
 #include "launcher/LaunchBloom.h"
 
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <cmath>
 
+#include "core/Json.h"
 #include "core/Log.h"
 #include "dock/Dock.h"
 #include "gfx/FrameClock.h"
 #include "shell/Icons.h"
+#include "shell/Pins.h"
 #include "ui/FluidLook.h"
 #include "ui/Style.h"
 
@@ -61,7 +64,7 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     if (bringBack) bringBack();
     bringBack = nullptr;
     Stop();
-    if (!style::Fluid() || !style::Animations()) return false;
+    if (!style::FluidMotion() || !style::Animations()) return false;
     bringBack = std::move(restore);
     pin = app;
     icon = from;
@@ -72,6 +75,7 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     phase = Phase::Rise;
     at = whole = looked = 0;
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
+    unfold->Backdrop(Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["LaunchBloomBlur"].Bool(true));
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float) { Paint(context, box); };
     Bud bud;
     bud.source = icon;
@@ -79,7 +83,11 @@ bool LaunchBloom::Open(const Pin& app, const RECT& from, HWND minimized, std::fu
     unfold->ringTaken = true;
     unfold->ringAmount = 0;
     unfold->ringHome = false;
-    float scale = std::max(1.f, float(GetDpiForSystem()) / 96.f);
+    // the target monitor's own scale (the system's was wrong on a second screen at another zoom).
+    UINT monitorDpi = 96, unusedDpi = 96;
+    HMONITOR screen = MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST);
+    float scale = SUCCEEDED(GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &monitorDpi, &unusedDpi)) ? std::max(1.f, monitorDpi / 96.f)
+                                                                                                    : std::max(1.f, float(GetDpiForSystem()) / 96.f);
     unfold->waitAt = D2D1::Point2F((target.right - target.left) / scale / 2, (target.bottom - target.top) / scale / 2);
     unfold->Fade(1);
     unfold->Begin(target, kCorner, &bud, 0);
@@ -161,14 +169,17 @@ bool LaunchBloom::Step(double seconds) {
 
 void LaunchBloom::Paint(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     float width = box.right - box.left, height = box.bottom - box.top;
-    // The picture grows with the drop, from a speck to 64.
-    float size = std::min(64.f, std::min(width, height) * .42f);
+    float dpi = 96, unused = 96;
+    context->GetDpi(&dpi, &unused);
+    // the picture starts as big as the dock's own icon (it used to start at 42 % of the drop: the icon
+    // shrank at once and then grew, a jump) and grows to 64 as the drop opens.
+    float start = std::max(8.f, float(icon.right - icon.left) * 96.f / dpi);
+    float side = std::min(width, height), open = std::clamp((side - start) / std::max(1.f, 150 - start), 0.f, 1.f);
+    float size = std::min(side, start + (64 - start) * open * open * (3 - 2 * open));
     if (size < 6) return;
     D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     float alpha = phase == Phase::Settle ? float(std::clamp(1 - at / kFadeFrom, 0.0, 1.0)) : 1.f;
     D2D1_RECT_F picture = D2D1::RectF(centre.x - size / 2, centre.y - size / 2, centre.x + size / 2, centre.y + size / 2);
-    float dpi = 96, unused = 96;
-    context->GetDpi(&dpi, &unused);
     if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(64 * dpi / 96 + .5f), pin.Identity()))
         context->DrawBitmap(bitmap, picture, alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     float ring = std::clamp(float((whole - .3) / .2), 0.f, 1.f) * alpha;

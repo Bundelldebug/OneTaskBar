@@ -22,22 +22,41 @@ public:
         return false;
     }
     bool Active() const { return !steps.empty(); }
+    size_t Count() const { return steps.size(); }
     // One frame: advances every step by the real time since the last frame.
     void Tick();
     int Frames() const { return frames; }
+    // runs `work` once at the end of this frame, after every step (one key runs once however often it is
+    // asked); outside a frame it runs now. Several springs of one window then draw it once a frame, not once each.
+    void Later(const void* key, std::function<void()> work);
     // On a faster display, animations step at about 60 per second.
     void LimitTo60(bool value) { limited = value; }
     // True while the next step is not due yet under the limit.
     bool Early() const;
+    // the app-wide animation speed (Settings > 전환과 움직임 > 애니메이션 속도). Every step's elapsed time is
+    // multiplied by it, and Paced() is a clock in the same paced seconds for animations that time themselves.
+    void SetPace(double value);
+    double Pace() const { return pace; }
+    static double Paced();
+    static unsigned long long PacedTicks() { return (unsigned long long)(Paced() * 1000); }
 
 private:
     struct Entry { const void* key; Step step; unsigned serial; };
+    struct Deferred { const void* key; std::function<void()> work; };
+    std::vector<Deferred> later;
+    bool ticking = false;
     unsigned serials = 0;
     std::vector<Entry> steps;
     long long last = 0;
     int frames = 0;
     bool limited = false;
+    double pace = 1;
+    double pacedBase = 0, realBase = -1;
 };
+
+// counted up by every modal loop of its own (the glass menus), which keeps the animations running; the
+// stall log leaves out a message that ran one, as its length is the time the menu stayed open.
+inline unsigned modalLoops = 0;
 
 // The application's message loop. Exits when WM_QUIT arrives.
 int RunMessageLoop();

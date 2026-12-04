@@ -23,11 +23,11 @@ float Smooth(double from, double to, double value) {
 
 void FluidArrival::Begin(std::function<void()> paint) {
     Stop();
-    if (!style::Fluid() || !style::Animations()) return;
+    if (!style::FluidMotion() || !style::Animations()) return;
     repaint = std::move(paint);
     at = 0;
     FrameClock::Instance().Run(this, [this](double seconds) {
-        at = std::min(kTotal, at + std::min(seconds, .05) * style::Pace());
+        at = std::min(kTotal, at + std::min(seconds, .05 * FrameClock::Instance().Pace()) * style::Pace());
         if (repaint) repaint();
         return at < kTotal;
     });

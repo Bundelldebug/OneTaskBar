@@ -46,7 +46,7 @@ public:
     void ShowApps(bool on);
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kTitleSettings, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
     enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice, AppHint, App };
     struct Line {
         Row kind;
@@ -134,6 +134,16 @@ private:
     int volume = 0;
     bool muted = false;
     bool appsPage = false;
+    // the Windows Settings page for this page's title.
+    std::wstring SettingsUri() const {
+        if (appsPage) return L"ms-settings:apps-volume";
+        if (page == L"wifi") return L"ms-settings:network-wifi";
+        if (page == L"bluetooth") return L"ms-settings:bluetooth";
+        if (page == L"sound") return L"ms-settings:sound";
+        if (page == L"power") return L"ms-settings:batterysaver";
+        if (page == L"display" || page == L"brightness") return L"ms-settings:display";
+        return L"";
+    }
     std::vector<AppVolume> appVolumes;
     std::vector<D2D1_RECT_F> appRects;  // each app's slider
     int draggedApp = -1;

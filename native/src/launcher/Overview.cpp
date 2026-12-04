@@ -323,7 +323,7 @@ void Overview::Arrange() {
 // The title row drops in from above and the buttons rise from below while the sheet fades (220 ms; the Fluid UI 300 ms
 // on a soft spring with a longer travel); the thumbnails fade with it.
 void Overview::Apply(double value) {
-    double eased = style::Fluid() && !leaving ? SpringPosition(value, .82) : SpringPosition(value, 1);
+    double eased = style::FluidMotion() && !leaving ? SpringPosition(value, .82) : SpringPosition(value, 1);
     progress = std::clamp(leaving ? from * (1 - eased) : from + (1 - from) * eased, 0.0, 1.0);
     surface.SetPlateOpacity(float(progress));
     surface.SetBackdropOpacity(float(progress));
@@ -348,7 +348,7 @@ void Overview::Apply(double value) {
 
 void Overview::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
-        double duration = leaving ? .19 : style::Fluid() ? .3 : .22;
+        double duration = leaving ? .19 : style::FluidMotion() ? .3 : .22;
         elapsed = style::Animations() ? elapsed + seconds / duration : 1;
         Apply(std::min(1.0, elapsed));
         if (elapsed < 1) {
@@ -390,7 +390,7 @@ void Overview::Render() {
     spots.clear();
     const Desktop& page = desktops[size_t(selected)];
     // The header drops from above, the footer rises from below.
-    float travel = style::Fluid() ? 22.f : 12.f, away = travel * float(1 - progress);
+    float travel = style::FluidMotion() ? 22.f : 12.f, away = travel * float(1 - progress);
     surface.Draw([&](ID2D1DeviceContext* context) {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         Com<ID2D1SolidColorBrush> brush;

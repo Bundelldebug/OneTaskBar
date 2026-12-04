@@ -1,4 +1,5 @@
 #include "activity/Activities.h"
+#include "custom/LiveSources.h"
 
 #include <shlobj.h>
 #include <shellapi.h>
@@ -306,6 +307,8 @@ std::vector<Item> List() {
         items.push_back(Item{Kind::Timer, clock.timerRunning, TimerLeft(), double(clock.duration) / 1e7, L""});
     hidden = model.hiddenWatch[0] == clock.watchStart && model.hiddenWatch[1] == clock.elapsed;
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
+    // the live sources, already in Kind order.
+    for (auto& item : custom::LiveItems()) items.push_back(std::move(item));
     return items;
 }
 
@@ -313,7 +316,14 @@ bool Any() { return !List().empty(); }
 
 void OpenClock() { clock_app::Open(); }
 
+void LiveChanged() { Tell(); }
+
 void Dismiss(Kind kind) {
+    if (Live(kind)) {
+        custom::DismissLive(kind);
+        Tell();
+        return;
+    }
     if (kind == Kind::Timer) {
         model.hiddenTimer[0] = model.clock.timerStart;
         model.hiddenTimer[1] = model.clock.remaining;
@@ -412,6 +422,7 @@ void StopRecording() {
 }
 
 std::wstring Text(const Item& item, bool tenths) {
+    if (Live(item.kind)) return item.detail;
     // A countdown shows the second it is in (4:59.2 reads 5:00).
     double value = item.kind == Kind::Timer ? std::ceil(item.seconds - .001) : item.seconds;
     long long whole = (long long)value;
@@ -423,13 +434,65 @@ std::wstring Text(const Item& item, bool tenths) {
     return text;
 }
 
-std::wstring Title(Kind kind) { return kind == Kind::Timer ? L"타이머" : kind == Kind::Stopwatch ? L"스톱워치" : L"화면 녹화"; }
+std::wstring Title(Kind kind) {
+    switch (kind) {
+    case Kind::Timer: return L"타이머";
+    case Kind::Stopwatch: return L"스톱워치";
+    case Kind::Recording: return L"화면 녹화";
+    case Kind::Call: return L"디스코드 통화 중";
+    case Kind::Phone: return L"전화 통화 중";
+    case Kind::Steam: return L"스팀 다운로드";
+    case Kind::Claude: return L"Claude";
+    case Kind::Transfer: return L"전송 중";
+    case Kind::Privacy: return L"마이크 사용 중";
+    case Kind::Focus: return L"집중 세션";
+    case Kind::Charging: return L"충전 중";
+    case Kind::Buds: return L"블루투스 연결됨";
+    case Kind::Quiet: return L"방해 금지";
+    }
+    return L"";
+}
 
-const char* Glyph(Kind kind) { return kind == Kind::Timer ? "timer" : kind == Kind::Stopwatch ? "stopwatch" : "record"; }
+const char* Glyph(Kind kind) {
+    switch (kind) {
+    case Kind::Timer: return "timer";
+    case Kind::Stopwatch: return "stopwatch";
+    case Kind::Recording: return "record";
+    case Kind::Call: return "call";
+    case Kind::Phone: return "phone";
+    case Kind::Steam: return "gamepad";
+    case Kind::Claude: return "message";
+    case Kind::Transfer: return "storage-share";
+    case Kind::Privacy: return "microphone";
+    case Kind::Focus: return "focus";
+    case Kind::Charging: return "bolt";
+    case Kind::Buds: return "earbuds";
+    case Kind::Quiet: return "dnd";
+    }
+    return "timer";
+}
 
-UINT Colour(Kind kind) { return kind == Kind::Timer ? 0x5B4BD0 : kind == Kind::Stopwatch ? 0xF08A24 : 0xC4121F; }
+UINT Colour(Kind kind) {
+    switch (kind) {
+    case Kind::Timer: return 0x5B4BD0;
+    case Kind::Stopwatch: return 0xF08A24;
+    case Kind::Recording: return 0xC4121F;
+    case Kind::Call: return 0x5865F2;
+    case Kind::Phone: return 0x2EB872;
+    case Kind::Steam: return 0x66C0F4;
+    case Kind::Claude: return 0xD97757;
+    case Kind::Transfer: return 0x2F7FE0;
+    case Kind::Privacy: return 0xE0A100;
+    case Kind::Focus: return 0x1FA37A;
+    case Kind::Charging: return 0x34A853;
+    case Kind::Buds: return 0x3E8EDE;
+    case Kind::Quiet: return 0x7A5AF8;
+    }
+    return 0x5B4BD0;
+}
 
 void Shutdown() {
+    custom::StopLive();
     if (stop) SetEvent(stop);
     if (scanner.joinable()) scanner.join();
     if (stop) CloseHandle(stop);

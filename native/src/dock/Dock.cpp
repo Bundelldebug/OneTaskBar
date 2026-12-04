@@ -25,12 +25,19 @@
 #include "shell/DataStore.h"
 #include "shell/StartData.h"
 #include "ui/GlassMenu.h"
+#include "custom/LiveSources.h"
+#include "custom/SeenStore.h"
+#include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/DockLook.h"
 #include "ui/Material.h"
 #include "ui/Shapes.h"
 #include "ui/Style.h"
 #include "ui/Text.h"
+#include "custom/InputIndicator.h"
+#include "custom/Power.h"
+#include "custom/Look.h"
+#include <cmath>
 
 namespace otb {
 
@@ -48,7 +55,7 @@ constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSea
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kExtraWidth = 24;
 constexpr float kHoverScale = 1.08f;
-constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3;
+constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kInputTimer = 5, kBoltTimer = 6;
 constexpr UINT kInkMessage = WM_APP + 43;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
 constexpr float kTrayX = kStatusInset, kQuickX = kTrayX + kTrayWidth;
@@ -150,6 +157,8 @@ Dock::Dock(bool replace, HMONITOR monitor)
     status.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StatusMessage(m, w, l, r); });
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
+    // the attention glow, badges and progress are looked at again on this clock (fast while one glows).
+    SetTimer(apps.Handle(), 41, 700, nullptr);
     audio.reset(new AudioWatcher(status.Handle()));
     audio->Read(volume, muted);
     wifi.reset(new WifiWatcher(status.Handle()));
@@ -200,7 +209,10 @@ void Dock::Refresh() {
         for (auto& item : next) {
             bool sameId = !item.pin.appId.empty() && !window.appId.empty() && Lower(item.pin.appId) == Lower(window.appId);
             bool sameExe = !item.pin.executable.empty() && Lower(item.pin.executable) == Lower(window.executable);
-            if (sameId || sameExe) {
+            // a pinned File Explorer (from a Start shortcut, a shell: target or explorer.exe by another path) owns
+            // every File Explorer window, as on the Windows taskbar.
+            bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
+            if (sameId || sameExe || explorer) {
                 owner = &item;
                 break;
             }
@@ -293,36 +305,55 @@ void Dock::Layout() {
     // DockLayout.StatusSize and the columns from the right.
     bool connected = false;
     // PowerDisplay.Slot: 58 for a battery, 78 for a typed-in wattage.
-    powerWidth = duoStatus ? 0.f : Battery(connected) >= 0 ? 58.f : desktopWatts > 0 ? 78.f : 0.f;
+    // a 54 battery slot, a capsule of at most 252, and the clock pulled up to 15 towards
+    // the battery (the capsule that much shorter) as far as its widest text still fits.
+    powerWidth = duoStatus ? 0.f : Battery(connected) >= 0 ? 54.f : desktopWatts > 0 ? 78.f : 0.f;
     clockWidth = clockMode == 1 ? 82.f : clockMode == 2 ? 76.f : 94.f;
-    statusWidth = (duoStatus ? 172.f : std::min(282.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
-                  kExtraWidth * float(extras.size());
-    float pinned = pinnedTray.Layout(kQuickX, std::max(24.f, std::min(288.f, screenWidth - statusWidth - 280)), false);
+    {
+        float widest = std::max(clockMode == 2 ? 0.f : draw::TextWidth(seconds ? L"오후 12:59:59" : L"오후 12:59", 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+                                clockMode == 1 ? 0.f : draw::TextWidth(L"2026-12-31", clockMode == 2 ? 12.5f : 10.5f, DWRITE_FONT_WEIGHT_NORMAL));
+        clockWidth -= std::clamp(clockWidth - (widest + 8), 0.f, 15.f);
+    }
+    inputWidth = duoStatus ? 0.f : custom::InputSlot();
+    stripWidth = desktopStrip ? 12.f : 0.f;
+    lead = mediaInside > 0 && appsLeft ? mediaInside + 10 : 0.f;
+    statusWidth = (duoStatus ? 172.f : std::min(252.f, std::max(226.f, screenWidth * .25f)) + powerWidth - 58) - (94 - clockWidth) +
+                  kExtraWidth * float(extras.size()) + inputWidth + stripWidth + lead;
+    float pinned = pinnedTray.Layout(kQuickX + lead, std::max(24.f, std::min(288.f, screenWidth - statusWidth - 280)), false);
     statusWidth += pinned;
-    quickX = kQuickX + pinned;
-    clockX = statusWidth - kStatusInset - clockWidth;
+    quickX = kQuickX + lead + pinned;
+    clockX = statusWidth - kStatusInset - clockWidth - stripWidth;
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
-    float statusX = screenWidth - statusWidth - 12;
+    inputX = powerX - inputWidth;
+    float statusX = screenWidth - statusWidth - edgeGap;
     SplitOverflow(statusX);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
     // DockLayout.Compute: the apps pill is centred on the screen, kept clear of the status pill.
-    float x = std::max(MinimumApps(statusX), std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
+    float x = appsLeft ? MinimumApps(statusX) : std::max(MinimumApps(statusX), std::min((screenWidth - appsWidth) / 2, statusX - appsWidth - 12));
     int height = int(kHeight * scale + .5f);
     const bool atTop = style::DockAtTop();
-    int bottom = replace ? info.rcMonitor.bottom - int(kBottom * scale) : info.rcWork.bottom - int(kBottom * scale);
+    int bottom = replace ? info.rcMonitor.bottom - int(spacing * scale) : info.rcWork.bottom - int(spacing * scale);
     style::dockLift = replace ? 0.f : float(atTop ? info.rcWork.top - info.rcMonitor.top : info.rcMonitor.bottom - info.rcWork.bottom) / (scale / style::DockZoom());
     int top = bottom - height;
     // Under the top bar or the island (their band is `dockInset` unzoomed DIPs).
     int inset = int(style::dockInset * scale / style::DockZoom() + .5f);
-    if (atTop) top = (replace ? info.rcMonitor.top : info.rcWork.top) + inset + int(kBottom * scale);
+    if (atTop) top = (replace ? info.rcMonitor.top : info.rcWork.top) + inset + int(spacing * scale);
     float startBefore = startDip, topBefore = topDip;
-    startDip = (x - kStartGap - kStartSize) * style::DockZoom();
+    startDip = (x - startGap - kStartSize) * style::DockZoom();
+    float statusNow = statusX * style::DockZoom(), appsNow = (x + appsWidth) * style::DockZoom();
+    bool moved = statusNow != statusDip || appsNow != appsRightDip;
+    statusDip = statusNow;
+    appsRightDip = appsNow;
+    // With the media capsule inside, every layout re-places it: the status window may have been put over it.
+    if ((moved || lead > 0) && statusMoved) statusMoved();
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
-    if (laidOut && (startBefore != startDip || topBefore != topDip)) laidOut();
+    // also when the apps pill or the status pill changed size (apps at the left keep the start button where
+    // it is, so an app closing gave the Now Bar more room without telling it).
+    if (laidOut && (startBefore != startDip || topBefore != topDip || moved)) laidOut();
     auto px = [&](float dip) { return info.rcMonitor.left + int(dip * scale + .5f); };
     if (replace) {
-        int band = behindDock || autoHide ? 0 : height + int(kBottom * 2 * scale);
+        int band = behindDock || autoHide ? 0 : height + int(spacing * 2 * scale);
         // The top bar's own appbar already holds its band; the island has none.
         if (band && atTop && inset && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) band += inset;
         // Another edge or monitor: the old band goes first.
@@ -340,7 +371,7 @@ void Dock::Layout() {
         SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, atTop ? info.rcMonitor.top : info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
                      SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
     }
-    start.Place(px(x - kStartGap - kStartSize), top + int(2 * scale + .5f), startSize, startSize);
+    start.Place(px(x - startGap - kStartSize), top + int(2 * scale + .5f), startSize, startSize);
     apps.Place(px(x), top, int(appsWidth * scale + .5f), height);
     status.Place(px(statusX), top, int(statusWidth * scale + .5f), height);
     start.SetGlassShape(D2D1::RectF(0, 0, kStartSize, kStartSize), kStartSize / 2);
@@ -421,7 +452,7 @@ bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     // C# PlanPiece: a part of the status capsule is as tall as the capsule, 4 wider on each side.
     if (part == DockPart::Start) bud.source = box;
     else if (part == DockPart::Search) bud.source = column(kSearchX, kSearchWidth, 0);
-    else if (part == DockPart::Quick) bud.source = column(quickX, powerX - quickX, 4);
+    else if (part == DockPart::Quick) bud.source = column(quickX, inputX - quickX, 4);
     else bud.source = column(clockX, clockWidth, 4);
     planned = holder;
     bud.carried = takenBy && takenBy != holder && taken == part && takenK > .5f;
@@ -452,7 +483,11 @@ void Dock::DrawDuo(ID2D1DeviceContext* context, float centre) {
 }
 
 void Dock::PlayCharge() {
-    if (!chargeAnimation || !motion_enabled || style::dexStyle || !status.Visible())
+    // Custom Motion.ChargeEnabled: the charge animation has its own switch, so it ignores "부드러운 전환" and only follows
+    // Windows' own animation effects.
+    BOOL windowsAnimations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &windowsAnimations, 0);
+    if (!chargeAnimation || !windowsAnimations || style::dexStyle || !status.Visible())
         return;
     if (duoStatus) {
         duoPhase = 0;
@@ -477,6 +512,21 @@ void Dock::PlayCharge() {
     });
 }
 
+bool Dock::StartLeftRect(RECT& box) const {
+    if (Origin() != this) return Origin()->StartLeftRect(box);
+    return appsLeft && !style::dexStyle && start.Visible() && GetWindowRect(start.Handle(), &box);
+}
+
+bool Dock::SearchLeftRect(RECT& box) const {
+    if (Origin() != this) return Origin()->SearchLeftRect(box);
+    if (!appsLeft || style::dexStyle) return false;
+    if (searchButton && apps.Visible()) {
+        box = AppColumn(kSearchX, kSearchWidth);
+        return box.right > box.left;
+    }
+    return StartLeftRect(box);
+}
+
 bool Dock::BarRect(RECT& box) const {
     return !concealedFull && !concealedTray && status.Visible() && GetWindowRect(status.Handle(), &box);
 }
@@ -493,18 +543,11 @@ void Dock::Take(DockPart part, float k, const void* holder) {
     if (!moved) return;
     takenK = k;
     if (part == DockPart::Start) {
-        start.SetBackdropOpacity(0);
-        DrawStart();
+        // the start button stays while Start is open (the panel still unfolds from it).
     } else if (part == DockPart::Search) {
-        DrawApps();
+        // the search button stays too.
     } else {
-        // The capsule gives up the part's width from its own side.
-        float width = part == DockPart::Quick ? powerX - quickX : clockWidth;
-        float gap = std::min(statusWidth * .7f, width) * takenK;
-        float left = part == DockPart::Quick ? gap : 0;
-        status.SetGlassShape(style::DockVertical() ? D2D1::RectF(0, left, kHeight, part == DockPart::Quick ? statusWidth : statusWidth - gap) :
-                            D2D1::RectF(left, 0, part == DockPart::Quick ? statusWidth : statusWidth - gap, kHeight), kRadius);
-        DrawStatus();
+        // the quick settings column and the clock stay where they are while their panel is open.
     }
 }
 
@@ -515,8 +558,7 @@ void Dock::ReleaseTaken(const void* holder) {
     takenBy = nullptr;
     takenK = 0;
     if (was == DockPart::Start) {
-        start.SetBackdropOpacity(1);
-        DrawStart();
+        // it never went (Take).
     } else if (was == DockPart::Search) {
         DrawApps();
     } else {
@@ -540,7 +582,6 @@ bool Dock::StartContains(POINT screen) const {
 
 void Dock::DrawStart() {
     start.Draw([&](ID2D1DeviceContext* context) {
-        if (taken == DockPart::Start) return;
         inkDark = darkInk[0];
         Plate(context, D2D1::RectF(0, 0, kStartSize, kStartSize));
         // The C# start piece: Glyph "apps" (3x3 dots) at 23; the whole button grows to 1.09 under the pointer and the
@@ -549,7 +590,9 @@ void Dock::DrawStart() {
         float size = 23 * grow * startPress.Scale();
         D2D1_COLOR_F ink = Ink(startPress.cell.opacity.value);
         if (systemStart) ink = D2D1::ColorF(0x1975DD, startPress.cell.opacity.value);
-        glyphs::Draw(context, systemStart ? "windows-start" : "apps", ink, D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
+        // Custom StartIconWindows: the Windows logo in the dock's opposite ink (the same start screen opens).
+        else if (startLogo) ink = style::DockDark() ? D2D1::ColorF(1, 1, 1, startPress.cell.opacity.value) : D2D1::ColorF(0x14201C, startPress.cell.opacity.value);
+        glyphs::Draw(context, systemStart || startLogo ? "windows-start" : "apps", ink, D2D1::Point2F(kStartSize / 2, kStartSize / 2 + startPress.lift * grow), size);
     });
 }
 
@@ -623,7 +666,7 @@ void Dock::DrawApps() {
         // Search: Glyph "dock-search" 22 in a 42x42 button at (10, 1).
         const DockPress* search = PressOf(kSearchSlot);
         float searchCell = search ? search->cell.scale.value : 1.f;
-        if (!dex && searchButton && taken != DockPart::Search)
+        if (!dex && searchButton)
             glyphs::Draw(context, "dock-search", Ink(search ? search->cell.opacity.value : 1.f),
                      AppPoint(kSearchX + kSearchWidth / 2, kHeight / 2 + (search ? search->lift : 0) * searchCell),
                      22 * searchCell * (search ? search->Scale() : 1.f));
@@ -662,6 +705,22 @@ void Dock::DrawApps() {
             float cell = motion ? motion->cell.scale.value : 1.f, fade = (motion ? motion->cell.opacity.value : 1.f) * (dragged ? .28f : 1.f);
             float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell;
             D2D1_RECT_F box = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
+            // a window of it asks for attention — a red glow behind it, slowly rising and falling.
+            bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
+            if (attention) {
+                float phase = float(GetTickCount64() % 1800) / 1800.f;
+                float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
+                D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
+                                              {1.f, D2D1::ColorF(0xFF3B30, 0)}};
+                Com<ID2D1GradientStopCollection> collection;
+                Com<ID2D1RadialGradientBrush> glow;
+                context->CreateGradientStopCollection(stops, 3, collection.Put());
+                D2D1_POINT_2F middlePoint = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+                float reach = (box.right - box.left) * (.78f + .12f * pulse);
+                if (collection)
+                    context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(middlePoint, D2D1::Point2F(0, 0), reach, reach), collection.Get(), glow.Put());
+                if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
+            }
             if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
                 context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
@@ -669,7 +728,77 @@ void Dock::DrawApps() {
                 if (auto blank = Squircle(box, 9)) context->FillGeometry(blank.Get(), brush.Get());
                 brush->SetColor(Ink());
             }
-            if (runningDots && !item.windows.empty()) {
+            // a count in its window title ("(3) ...") as a red badge at the icon's corner.
+            {
+                int count = 0;
+                for (HWND window : item.windows) {
+                    wchar_t title[64] = L"";
+                    GetWindowTextW(window, title, 64);
+                    if (title[0] == L'(' || title[0] == L'[') {
+                        int number = _wtoi(title + 1);
+                        const wchar_t* end = title + 1;
+                        while (iswdigit(*end)) ++end;
+                        if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
+                    }
+                }
+                // seen once its window is in front — hidden until the count grows again (or goes and comes
+                // back); the badge Windows' own taskbar button carries (Discord's unread dot) as a red dot with a
+                // white one inside, seen the same way.
+                bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
+                const std::wstring& key = item.pin.key;
+                if (!badgeLoaded) {
+                    badgeLoaded = true;
+                    for (const auto& line : custom::LoadLines(L"badge-seen.txt")) {
+                        size_t tab = line.find(L'\t');
+                        if (tab != std::wstring::npos) badgeSeen[line.substr(tab + 1)] = _wtoi(line.substr(0, tab).c_str());
+                    }
+                }
+                int seenBefore = badgeSeen.count(key) ? badgeSeen[key] : -1;
+                if (count <= 0) badgeSeen.erase(key);
+                else if (front) badgeSeen[key] = count;
+                int seenAfter = badgeSeen.count(key) ? badgeSeen[key] : -1;
+                if (seenBefore != seenAfter) {
+                    std::vector<std::wstring> lines;
+                    for (const auto& entry : badgeSeen) lines.push_back(std::to_wstring(entry.second) + L"\t" + entry.first);
+                    custom::SaveLines(L"badge-seen.txt", lines);
+                }
+                auto seenCount = badgeSeen.find(key);
+                bool fresh = count > 0 && (seenCount == badgeSeen.end() || count > seenCount->second);
+                bool alert = !item.pin.appId.empty() && custom::AppAlert(item.pin.appId);
+                if (!alert) alertSeen.erase(key);
+                else if (front) alertSeen.insert(key);
+                bool dot = alert && !alertSeen.count(key) && !fresh;
+                if (fresh) {
+                    std::wstring text = count > 99 ? L"99+" : std::to_wstring(count);
+                    float wide = text.size() > 1 ? 9.f + 5.f * float(text.size() - 1) : 8.f;
+                    D2D1_RECT_F badge = D2D1::RectF(box.right - wide + 2, box.top - 3, box.right + wide - 6 + 2, box.top + 11);
+                    badge.right = std::max(badge.right, badge.left + 14);
+                    brush->SetColor(D2D1::ColorF(0xFF3B30, fade));
+                    context->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
+                    draw::Label(context, text, 9.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, badge, D2D1::ColorF(1, 1, 1, fade), false);
+                    brush->SetColor(Ink());
+                } else if (dot) {
+                    D2D1_POINT_2F at = D2D1::Point2F(box.right - 1, box.top + 3);
+                    brush->SetColor(D2D1::ColorF(0xFF3B30, fade));
+                    context->FillEllipse(D2D1::Ellipse(at, 6.5f, 6.5f), brush.Get());
+                    brush->SetColor(D2D1::ColorF(1, 1, 1, fade));
+                    context->FillEllipse(D2D1::Ellipse(at, 2.6f, 2.6f), brush.Get());
+                    brush->SetColor(Ink());
+                }
+            }
+            // a download or copy of it in progress (the Now Bar's) as a thin bar under it.
+            double progress = custom::AppProgress(ProgramOf(item));
+            if (progress >= 0) {
+                float dotY = 22 + 17 * cell, half = 1.5f * cell, wide = 26 * cell;
+                D2D1_RECT_F track = AppRect(D2D1::RectF(centre - wide / 2, dotY - half, centre + wide / 2, dotY + half));
+                brush->SetColor(Ink(.25f * fade));
+                context->FillRoundedRectangle(D2D1::RoundedRect(track, half, half), brush.Get());
+                D2D1_RECT_F done = track;
+                done.right = done.left + (track.right - track.left) * float(progress);
+                brush->SetColor(D2D1::ColorF(0x34C759, fade));
+                if (done.right > done.left + .5f) context->FillRoundedRectangle(D2D1::RoundedRect(done, half, half), brush.Get());
+                brush->SetColor(Ink());
+            } else if (runningDots && !item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
                 float width = (front ? 12 : 4) * cell, dotY = 22 + 17 * cell, half = 2 * cell;
                 brush->SetColor(Ink((front ? 1.f : .55f) * fade));
@@ -779,8 +908,8 @@ void Dock::DrawStatus() {
     }
     status.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[2];
-        bool quickTaken = taken == DockPart::Quick, clockTaken = taken == DockPart::Clock;
-        float gap = quickTaken || clockTaken ? std::min(statusWidth * .7f, quickTaken ? powerX - quickX : clockWidth) * takenK : 0;
+        bool quickTaken = false, clockTaken = false;  // nothing gives way
+        float gap = quickTaken || clockTaken ? std::min(statusWidth * .7f, quickTaken ? inputX - quickX : clockWidth) * takenK : 0;
         Plate(context, D2D1::RectF(quickTaken ? gap : 0, 0, statusWidth - (clockTaken ? gap : 0), kHeight));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
@@ -804,12 +933,12 @@ void Dock::DrawStatus() {
         };
         // Tray: Glyph "up" 15, centred in its 32 column.
         // The tray key moves over as the quick settings column goes.
-        float trayX = kTrayX + (quickTaken ? gap : 0);
+        float trayX = (kTrayX + lead) + (quickTaken ? gap : 0);
         part(kTray, trayX + kTrayWidth / 2,
              [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(trayX + kTrayWidth / 2, kHeight / 2), 15); });
         pinnedTray.Draw(context, Ink(), quickTaken ? gap : 0);
         // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
-        float quickWidth = powerX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
+        float quickWidth = inputX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
         if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
         if (duoStatus) {
             DrawDuo(context, quickX + quickWidth / 2);
@@ -832,14 +961,32 @@ void Dock::DrawStatus() {
         if (powerWidth > 0 && !duoStatus) {
             float cx = powerX + powerWidth / 2, half = battery < 0 ? 35.f : 26.f;
             part(kPower, cx, [&] {
-                DrawBattery(context, D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f), battery, connected,
-                            charging >= 0 ? &charge : nullptr);
+                PillOptions options = PowerOptions(battery, connected);
+                DrawBatteryPill(context, D2D1::RectF(cx - half, kHeight / 2 - 11.5f, cx + half, kHeight / 2 + 11.5f), battery, connected,
+                                charging >= 0 ? &charge : nullptr, &options);
             });
         }
         // The shortcuts: Glyph 17 in a 24x24 button each (show desktop among them).
         for (size_t i = 0; i < extras.size(); ++i) {
             float cx = extrasX + kExtraWidth * (float(i) + .5f);
             part(kExtra + int(i), cx, [&] { glyphs::Draw(context, ShortcutGlyph(extras[i]), Ink(), D2D1::Point2F(cx, kHeight / 2), 17); });
+        }
+        // 한/A in 13 semibold, centred in its 24 column before the battery. While the charge animation grows the
+        // battery over this column, the letter steps aside so it never covers the animation.
+        if (inputWidth > 0 && charging < 0) {
+            float cx = inputX + inputWidth / 2;
+            part(kInput, cx, [&] {
+                draw::Label(context, inputLabel, inputLabel.size() > 1 ? 10.5f : 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                            D2D1::RectF(inputX, 0, inputX + inputWidth, kHeight), Ink(), false);
+            });
+        }
+        // the show-desktop strip, a faint 1x20 line at the left of the column right of the clock.
+        if (stripWidth > 0) {
+            float lineX = clockX + clockWidth + 3;
+            Com<ID2D1SolidColorBrush> line;
+            D2D1_COLOR_F ink = Ink(.35f);
+            context->CreateSolidColorBrush(ink, line.Put());
+            part(kDesktopStrip, lineX, [&] { context->FillRectangle(D2D1::RectF(lineX, kHeight / 2 - 10, lineX + 1, kHeight / 2 + 10), line.Get()); });
         }
         // Clock (DockClock, time and date): the time 12.5 semibold over the date 10.5, centred together.
         SYSTEMTIME now;
@@ -875,13 +1022,50 @@ void Dock::DrawStatus() {
     });
 }
 
+void Dock::SetMediaInside(float width) {
+    if (std::abs(width - mediaInside) < .5f) return;
+    mediaInside = width;
+    Layout();
+    DrawStatus();
+}
+
+PillOptions Dock::PowerOptions(int battery, bool connected) {
+    PillOptions options;
+    if (battery >= 0) {
+        if (custom::power.dockWatts) {
+            double flow = custom::BatteryFlow();
+            if (!std::isnan(flow)) options.watts = std::fabs(flow);
+        }
+        // The bolt fades out over ChargeTransitionMs after the charger is pulled (it appears at once when plugged in).
+        int now = connected ? 1 : 0;
+        if (lastConnected == 1 && now == 0) unplugAt = GetTickCount64();
+        lastConnected = now;
+        if (!connected && unplugAt) {
+            double t = double(GetTickCount64() - unplugAt) / custom::power.transitionMs;
+            if (t < 1 && style::Animations()) {
+                options.bolt = float(1 - (1 - std::cos(t * 3.14159265)) / 2);
+                SetTimer(status.Handle(), kBoltTimer, 16, nullptr);
+            } else {
+                unplugAt = 0;
+                options.bolt = 0;
+            }
+        }
+    } else if (desktopWatts > 0) {
+        options.watts = custom::DesktopDraw(desktopWatts);
+    }
+    return options;
+}
+
 void Dock::ScheduleClock() {
     // The clock shows seconds (the owner's setting), so it wakes just after each second; nothing runs between.
     SYSTEMTIME now;
     GetLocalTime(&now);
     // Without them it wakes just after each minute.
     UINT wait = 1000 - now.wMilliseconds + 15 + (seconds ? 0 : (59 - std::min<int>(now.wSecond, 59)) * 1000);
+    // live watts are redrawn every second even without the seconds hand.
+    if (custom::power.dockWatts || (desktopWatts > 0 && custom::power.desktopLive)) wait = std::min<UINT>(wait, 1000 - now.wMilliseconds + 15);
     SetTimer(status.Handle(), kClockTimer, wait, nullptr);
+    SetTimer(status.Handle(), kInputTimer, 300, nullptr);
 }
 
 int Dock::HitItem(int x) const {
@@ -903,10 +1087,13 @@ int Dock::HitItem(int x) const {
 int Dock::HitStatus(int x) const {
     float dip = float(x) / status.Scale();
     if (style::DockVertical()) return SideStatusHit(dip);
-    if (dip < kTrayX || dip >= clockX + clockWidth) return -1;
-    if (dip < kQuickX) return kTray;
+    if (stripWidth > 0 && dip >= clockX + clockWidth && dip < statusWidth) return kDesktopStrip;
+    if (lead > 0 && dip < kTrayX + lead) return kMediaLead;
+    if (dip < kTrayX + lead || dip >= clockX + clockWidth) return -1;
+    if (dip < kQuickX + lead) return kTray;
     if (dip < quickX) return -1;
-    if (dip < powerX) return kQuick;
+    if (dip < inputX) return kQuick;
+    if (dip < powerX) return kInput;
     if (dip < extrasX) return kPower;
     if (dip < clockX) return kExtra + std::min(int((dip - extrasX) / kExtraWidth), int(extras.size()) - 1);
     return kClock;
@@ -947,6 +1134,18 @@ void Dock::ClickStatus(int part) {
     }
     if (part == kClock && noticeAction) {
         noticeAction();
+        return;
+    }
+    if (part == kInput) {
+        custom::OpenInputSwitcher();
+        return;
+    }
+    if (part == kMediaLead) {
+        if (mediaLeadPressed) mediaLeadPressed();
+        return;
+    }
+    if (part == kDesktopStrip) {
+        custom::ToggleDesktop();
         return;
     }
     if (part >= kExtra && part - kExtra < int(extras.size())) {
@@ -1052,17 +1251,51 @@ void Dock::AppMenu(Item item) {
         else if (!item.pin.executable.empty()) ref.name = ProgramName(item.pin.executable);
     }
     bool onStart = data::StartPinned(ref), writable = data::Writable();
-    std::vector<GlassMenuItem> entries = {{1, L"새로 열기", "window"},
+    // File Explorer's pinned and frequent folders, or Whale's new-window tasks, before the usual entries.
+    std::vector<GlassMenuItem> entries;
+    std::vector<std::wstring> places;
+    std::wstring program = item.pin.executable.empty() ? item.pin.target : item.pin.executable;
+    if (custom::IsExplorer(item.pin.appId, program)) {
+        std::vector<custom::Place> pinned, frequent;
+        custom::ExplorerPlaces(pinned, frequent);
+        for (auto* group : {&pinned, &frequent}) {
+            if (group->empty()) continue;
+            entries.push_back({0, group == &pinned ? L"고정됨" : L"자주 방문하는 사이트", nullptr, false});
+            for (const auto& place : *group) {
+                entries.push_back({1000 + int(places.size()), place.name, "folder"});
+                places.push_back(place.path);
+            }
+        }
+        if (!entries.empty()) entries.push_back({});
+    } else if (custom::IsWhale(item.pin.name, program) && GetFileAttributesW(program.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        entries.push_back({0, L"작업", nullptr, false});
+        entries.push_back({900, L"새 창", "window"});
+        entries.push_back({901, L"새 시크릿 창", "window"});
+        entries.push_back({});
+    }
+    std::vector<GlassMenuItem> usual = {{1, L"새로 열기", "window"},
                                           {2, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable},
                                           {3, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
                                           {4, L"작업 관리자 열기", "window"}};
+    entries.insert(entries.end(), usual.begin(), usual.end());
+    // run as administrator, for a program on disk.
+    std::wstring elevated = item.pin.target.empty() ? item.pin.executable : item.pin.target;
+    bool canElevate = !elevated.empty() && elevated.find(L'!') == std::wstring::npos && GetFileAttributesW(elevated.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
     int choice = glass_menu::Run(entries, at);
     menuOpen = false;
-    if (choice == 1) {
+    if (choice >= 1000 && size_t(choice - 1000) < places.size()) {
+        ShellExecuteW(nullptr, L"open", places[size_t(choice - 1000)].c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (choice == 900 || choice == 901) {
+        ShellExecuteW(nullptr, L"open", program.c_str(), choice == 900 ? L"--new-window" : L"--incognito", nullptr, SW_SHOWNORMAL);
+    } else if (choice == 7 && canElevate) {
+        std::thread([elevated] { ShellExecuteW(nullptr, L"runas", elevated.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        Log("dock", "run as administrator " + Narrow(item.pin.name));
+    } else if (choice == 1) {
         Log("dock", "open anew " + Narrow(item.pin.name));
         LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
     } else if (choice == 2) {
@@ -1115,18 +1348,68 @@ void Dock::Click(int index) {
 
 RECT Dock::IconOnScreen(const Item& item) const {
     // Its place in the row; an app kept in the overflow comes out of the "more" key.
-    float x = moreX;
-    for (size_t i = 0; i < items.size(); ++i)
-        if (items[i].pin.key == item.pin.key) x = ItemX(i);
-    D2D1_POINT_2F centre = AppPoint(x + pitch / 2, kHeight / 2);
     RECT box{};
     GetWindowRect(apps.Handle(), &box);
     float s = apps.Scale();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (items[i].pin.key != item.pin.key) continue;
+        // exactly where the icon is drawn (Paint): its centre is 20 down, not 22, and it may be grown by the
+        // pointer or a press — the launch picture starts from that very picture, so it does not jump.
+        const bool dex = style::dexStyle;
+        const float iconSize = dex ? 27.f : kIcon;
+        float x = ItemX(i) + SlideOf(item.pin.key), centre = x + pitch / 2;
+        const DockPress* motion = PressOf(int(i));
+        float cell = motion ? motion->cell.scale.value : 1.f;
+        float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell - (dex ? 1 : 0);
+        D2D1_RECT_F drawn = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
+        RECT result{box.left + LONG(drawn.left * s + .5f), box.top + LONG(drawn.top * s + .5f), box.left + LONG(drawn.right * s + .5f),
+                    box.top + LONG(drawn.bottom * s + .5f)};
+        Log("launch-bloom", "from " + std::to_string(result.left) + "," + std::to_string(result.top) + " " + std::to_string(result.right - result.left) + "x" +
+                                std::to_string(result.bottom - result.top) + " (scale " + std::to_string(s) + (motion ? ", pressed" : "") + ")");
+        return result;
+    }
+    D2D1_POINT_2F centre = AppPoint(moreX + pitch / 2, 20);
     LONG cx = box.left + LONG(centre.x * s), cy = box.top + LONG(centre.y * s), half = LONG(kIcon / 2 * s);
     return RECT{cx - half, cy - half, cx + half, cy + half};
 }
 
+std::wstring Dock::ProgramOf(const Item& item) const {
+    std::wstring path = item.pin.executable;
+    if (custom::IsExplorer(item.pin.appId, item.pin.executable)) return L"explorer.exe";
+    if (path.empty() && !item.windows.empty()) {
+        HWND window = item.windows.front();
+        auto known = programs.find(window);
+        if (known != programs.end()) {
+            path = known->second;
+        } else {
+            DWORD id = 0;
+            GetWindowThreadProcessId(window, &id);
+            if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) {
+                wchar_t image[MAX_PATH] = L"";
+                DWORD size = MAX_PATH;
+                if (QueryFullProcessImageNameW(process, 0, image, &size)) path = image;
+                CloseHandle(process);
+            }
+            programs[window] = path;
+        }
+    }
+    size_t slash = path.find_last_of(L"\\/");
+    std::wstring leaf = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    for (auto& c : leaf) c = wchar_t(towlower(c));
+    return leaf;
+}
+
 void Dock::ClickItem(Item item) {
+    // Ctrl+Shift+click starts it as administrator (as Windows' taskbar).
+    if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
+        std::wstring program = item.pin.target.empty() ? item.pin.executable : item.pin.target;
+        if (!program.empty()) {
+            // On its own thread: the elevation prompt would hold the dock until it is answered.
+            std::thread([program] { ShellExecuteW(nullptr, L"runas", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+            Log("dock", "run as administrator " + Narrow(item.pin.name));
+            return;
+        }
+    }
     if (item.windows.empty()) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.
         ULONGLONG now = GetTickCount64();
@@ -1144,6 +1427,17 @@ void Dock::ClickItem(Item item) {
     auto front = std::find(item.windows.begin(), item.windows.end(), now);
     Log("dock", "click " + Narrow(item.pin.name) + " windows=" + std::to_string(item.windows.size()) +
                     (front != item.windows.end() ? " (in front)" : ""));
+    // Custom ClickShowsPreview: an app with several windows opens its previews at once instead of cycling.
+    if (custom::look.clickPreview && item.windows.size() > 1) {
+        // A second click while they show closes them (the press already did).
+        if (previewsAtPress) return;
+        auto at = std::find_if(items.begin(), items.end(), [&](const Item& shown) { return shown.pin.key == item.pin.key; });
+        if (at != items.end()) {
+            RECT button = AppColumn(ItemX(size_t(at - items.begin())), pitch);
+            previews.ShowNow(item.pin.key, item.pin.name, item.windows, button);
+            return;
+        }
+    }
     if (front != item.windows.end()) {
         if (item.windows.size() == 1) {
             if (!admin::Minimize(*front)) ShowWindowAsync(*front, SW_MINIMIZE);
@@ -1161,6 +1455,18 @@ void Dock::ClickItem(Item item) {
 
 bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == shellHook) {
+        // a window asking for attention glows red on its app until it is brought forward.
+        HWND about = reinterpret_cast<HWND>(l);
+        if (w == 0x8006) {
+            custom::NoteAttention(about);  // Claude's flash ends its answer in the Now Bar
+            if (about != GetForegroundWindow()) {
+                flashing.insert(about);
+                SetTimer(apps.Handle(), 41, 50, nullptr);
+            }
+        } else if (w == HSHELL_WINDOWACTIVATED || w == 0x8004 || w == HSHELL_WINDOWDESTROYED) {
+            flashing.erase(about);
+            programs.erase(about);
+        }
         // Window created, destroyed, activated or retitled: refresh once, after the burst.
         PostMessageW(apps.Handle(), kRefreshMessage, 0, 0);
         return false;
@@ -1179,6 +1485,13 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!dragKey.empty() && reinterpret_cast<HWND>(l) != apps.Handle()) DragEnd(false);
         return false;
     case WM_TIMER:
+        if (w == 41) {
+            HWND front = GetForegroundWindow();
+            for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
+            if (flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
+            if (apps.Visible()) DrawApps();
+            return true;
+        }
         if (w == 7) {
             KillTimer(apps.Handle(), 7);
             Refresh();
@@ -1253,6 +1566,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         HideTip();
         return true;
     case WM_LBUTTONDOWN:
+        previewsAtPress = previews.Visible();
         previews.Close();
         KillTimer(apps.Handle(), kTipTimer);
         HideTip();
@@ -1429,6 +1743,15 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             DrawStatus();
         } else if (w == kInkTimer) {
             SampleInk();
+        } else if (w == kBoltTimer) {
+            if (!unplugAt) KillTimer(status.Handle(), kBoltTimer);
+            DrawStatus();
+        } else if (w == kInputTimer) {
+            std::wstring next = custom::InputLabel();
+            if (next != inputLabel) {
+                inputLabel = next;
+                DrawStatus();
+            }
         }
         return true;
     case WM_MOUSEMOVE: {
@@ -1454,6 +1777,27 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
             AnimateStatus();
         }
         return true;
+    case WM_RBUTTONUP: {
+        // the status capsule's menu — a focus session for the Now Bar.
+        std::vector<GlassMenuItem> entries;
+        if (custom::FocusRunning()) {
+            entries.push_back({3, L"집중 세션 끝내기", "close"});
+        } else {
+            entries.push_back({4, L"집중 세션 15분", "focus"});
+            entries.push_back({1, L"집중 세션 25분", "focus"});
+            entries.push_back({2, L"집중 세션 50분", "focus"});
+        }
+        POINT at;
+        input::PointerPosition(&at);
+        menuOpen = true;
+        int choice = glass_menu::Run(entries, at);
+        menuOpen = false;
+        if (choice == 1) custom::StartFocus(25);
+        else if (choice == 2) custom::StartFocus(50);
+        else if (choice == 4) custom::StartFocus(15);
+        else if (choice == 3) custom::EndFocus();
+        return true;
+    }
     case WM_LBUTTONDOWN:
         statusDown = HitStatus(Along(l));
         if (statusDown >= 0) {
@@ -1543,6 +1887,14 @@ void Dock::ReadSettings() {
     localWindowsOnly = settings["SecondaryDockOpenWindowsOnly"].Bool(false) && GetMonitorInfoW(Monitor(), &display) &&
                        !(display.dwFlags & MONITORINFOF_PRIMARY);
     clockMode = std::clamp(int(settings["DockClockMode"].Number(0)), 0, 2);
+    spacing = float(std::clamp(int(settings["DockSpacing"].Number(12)), 0, 16));
+    edgeGap = float(std::clamp(int(settings["DockEdgeGap"].Number(12)), 0, 40));
+    startGap = float(std::clamp(int(settings["DockStartGap"].Number(12)), 0, 40));
+    appsLeft = settings["DockAppsLeft"].Bool(false);
+    startLogo = settings["StartIconWindows"].Bool(false);
+    desktopStrip = settings["ShowDesktopButton"].Bool(false);
+    inputLabel = custom::InputLabel();
+    if (status.Handle()) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
     // DockStatusItems.Clean: known keys, once each, four at most.
     extras.clear();
     for (const auto& entry : settings["DockStatusItems"].Items()) {
@@ -1581,7 +1933,7 @@ RECT Dock::TrayChevron() const {
         box.top += LONG(2 * scale);
         box.bottom = box.top + LONG(22 * scale);
     } else {
-        box.left += LONG(kTrayX * scale);
+        box.left += LONG((kTrayX + lead) * scale);
         box.right = box.left + LONG(kTrayWidth * scale);
     }
     return box;

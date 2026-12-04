@@ -139,7 +139,18 @@ private:
     std::vector<std::pair<D2D1_RECT_F, int>> hits;  // card areas for the right-click menu
     float scroll = 0, listHeight = 0, viewHeight = 0;
     ScrollView viewer;
-    int lastCount = -1;
+    int lastCount = -1, lastTotal = -1;
+    // notifications already seen (the centre was opened, or their app came to the front): the badge counts
+    // only the others. Kept in Native\notice-seen.txt.
+    std::set<UINT32> seenIds;
+    bool seenLoaded = false;
+    HWINEVENTHOOK frontHook = nullptr;
+    int Unseen();
+    void SeeAll();
+    void SeeApp(HWND window);
+    void SaveSeen();
+    static void CALLBACK FrontChanged(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD);
+    static inline NoticePanel* watching = nullptr;
     bool probe = false;
 };
 

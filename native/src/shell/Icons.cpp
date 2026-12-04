@@ -176,6 +176,33 @@ namespace {
 int squircle = -1;  // the SquircleIcons option, read again after Clear
 }  // namespace
 
+namespace {
+// The full path of a running program with this file name (from its windows), or empty.
+std::wstring RunningProgram(const std::wstring& leaf) {
+    struct Look {
+        const std::wstring* leaf;
+        std::wstring path;
+    } look{&leaf};
+    EnumWindows([](HWND window, LPARAM data) {
+        auto* into = reinterpret_cast<Look*>(data);
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        if (!handle) return TRUE;
+        wchar_t image[MAX_PATH] = L"";
+        DWORD size = MAX_PATH;
+        bool read = QueryFullProcessImageNameW(handle, 0, image, &size);
+        CloseHandle(handle);
+        if (!read) return TRUE;
+        const wchar_t* name = wcsrchr(image, L'\\');
+        if (_wcsicmp(name ? name + 1 : image, into->leaf->c_str()) != 0) return TRUE;
+        into->path = image;
+        return FALSE;
+    }, LPARAM(&look));
+    return look.path;
+}
+}  // namespace
+
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity, bool themed) {
     if (source.empty()) return nullptr;
     std::wstring key = source + L"|" + std::to_wstring(pixels);
@@ -201,16 +228,35 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         }
     }
     if (!raw) raw = LoadWic(source, pixels);
+    // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
+    // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
+    if (!raw) {
+        std::wstring leaf = source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
+        if (leaf.size() > 4 && leaf.find(L'\\') == std::wstring::npos && _wcsicmp(leaf.c_str() + leaf.size() - 4, L".exe") == 0) {
+            std::wstring path = RunningProgram(leaf);
+            if (!path.empty()) raw = LoadWic(path, pixels);
+        }
+    }
     Com<ID2D1Bitmap> bitmap;
     if (raw) {
         // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
         bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
     }
-    if (!bitmap) Log("icons", "no icon for " + Narrow(source));
+    // a source with no icon is asked again after 5 s, then 1 min, then every 10 min, and logged once — the
+    // shell lookup runs on the UI thread, and an app that never has an icon (a bare exe name) used to cost one every 5 s.
+    static std::map<std::wstring, int> misses;
+    ULONGLONG wait = 0;
+    if (!bitmap) {
+        int count = ++misses[source];
+        if (count == 1) Log("icons", "no icon for " + Narrow(source));
+        wait = count <= 1 ? 5000 : count == 2 ? 60000 : 600000;
+    } else {
+        misses.erase(source);
+    }
     auto& entry = cache[std::move(cacheKey)];
     entry.bitmap = std::move(bitmap);
-    entry.retry = entry.bitmap ? 0 : GetTickCount64() + 5000;
+    entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
     return entry.bitmap.Get();
 }
 
