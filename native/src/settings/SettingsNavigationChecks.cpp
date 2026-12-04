@@ -42,11 +42,12 @@ Json SettingsWindow::ProbeNavigation() {
     korean.Set("Language", Json::Of(std::wstring(L"ko")));
     loc::Reload(korean);
     RebuildSearchIndex();
-    record(L"Phone keyword opens the Start controls", find(L"phone", 6));
-    record(L"Korean initials open Start and search", find(L"ㅅㅈㄱㄱㅅ", 6));
-    record(L"Media alias ranks live activities first", find(L"미디어", 8));
-    record(L"Words typed with the English layout find Korean media", find(L"aleldj", 8));
-    record(L"Multiple words find weather controls", find(L"weather location", 8));
+    const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"라이브 액티비티");
+    record(L"Phone keyword opens the Start controls", find(L"phone", launcher));
+    record(L"Korean initials open Start and search", find(L"ㅅㅈㄱㄱㅅ", launcher));
+    record(L"Media alias ranks live activities first", find(L"미디어", media));
+    record(L"Words typed with the English layout find Korean media", find(L"aleldj", media));
+    record(L"Multiple words find weather controls", find(L"weather location", media));
     search.SetText(L"no-result-987654321");
     Search();
     record(L"An empty result has no stale category target", matching.empty() &&
@@ -71,8 +72,8 @@ Json SettingsWindow::ProbeNavigation() {
         translated.Set("Language", Json::Of(std::wstring(language)));
         loc::Reload(translated);
         RebuildSearchIndex();
-        std::wstring title = loc::T(sections[6].name);
-        record((std::wstring(L"Localized category search: ") + language).c_str(), find(title, 6));
+        std::wstring title = loc::T(sections[size_t(launcher)].name);
+        record((std::wstring(L"Localized category search: ") + language).c_str(), find(title, launcher));
     }
     style::Reload();
     RebuildSearchIndex();
@@ -83,7 +84,7 @@ Json SettingsWindow::ProbeNavigation() {
     bool shortcut = focused == &search;
     for (wchar_t letter : std::wstring(L"phone"))
         SendMessageW(Handle(), WM_CHAR, letter, 0);
-    record(L"F3 and actual own-window text input open phone settings", shortcut && page == 6 && query == L"phone");
+    record(L"F3 and actual own-window text input open phone settings", shortcut && page == launcher && query == L"phone");
     Focus(nullptr);
     search.SetText(L"");
     Search();

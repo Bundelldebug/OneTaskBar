@@ -120,6 +120,7 @@ private:
     void Open(int index);
     std::wstring pendingOpen;
     void OpenAny(int index);
+    void OpenKey(const std::wstring& key);
     void ShowList();
     void Layout();
     void ReadItems();

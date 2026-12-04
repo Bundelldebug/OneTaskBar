@@ -80,7 +80,7 @@ bool SettingsWindow::CheckMotion() {
         record(L"Arrival settles and releases its frame-clock subscription",
                window.shownOpacity == 1 && rightTargets() > 0 && !FrameClock::Instance().Running(&window));
         record(L"Fluid availability follows the executable major version", fluid == update::FluidAvailable());
-        window.Choose(6);
+        window.Choose(window.SectionIndex(L"시작과 검색"));
         record(L"A page change has no targets with stale animated coordinates", rightTargets() == 0);
         Advance(300);
         capture(L"settings-page-300");
@@ -131,7 +131,8 @@ bool SettingsWindow::CheckMotion() {
         window.Open();
         Advance(60);
         capture(L"settings-classic-95");
-        record(L"UI 9.5 does not show Fluid settings or animation", !style::Fluid() && !window.SectionShown(1) && window.view.arrival >= 1.1);
+        const int fluidIndex = window.SectionIndex(L"플루이드 UI");
+        record(L"UI 9.5 does not show Fluid settings or animation", !style::Fluid() && fluidIndex >= 0 && !window.SectionShown(fluidIndex) && window.view.arrival >= 1.1);
         window.Hide();
     }
     bool restored = data::Save(L"settings.json", original) && Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize();

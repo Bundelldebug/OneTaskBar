@@ -205,10 +205,14 @@ Json SettingsWindow::ProbeControls() {
         Render();
         return true;
     };
-    auto block = [&](int section, Kind kind, const wchar_t* title) -> Block* {
-        for (auto& item : sections[size_t(section)].blocks)
-            if (item.kind == kind && item.title == title)
+    auto block = [&](Kind kind, const wchar_t* title, float scroll) -> Block* {
+        for (size_t section = 0; section < sections.size(); ++section) {
+            for (auto& item : sections[section].blocks) {
+                if (item.kind != kind || item.title != title) continue;
+                if (!ProbePage(int(section), scroll)) return nullptr;
                 return &item;
+            }
+        }
         return nullptr;
     };
     int savedUi = prefs.Int("UIVersion", 85);
@@ -221,14 +225,13 @@ Json SettingsWindow::ProbeControls() {
     prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
     style::Reload();
 
-    ProbePage(4, 0);
-    Block* animations = block(4, Kind::Toggle, L"부드러운 전환");
+    Block* animations = block(Kind::Toggle, L"부드러운 전환", 0);
     int before = animations && animations->get ? animations->get() : -1;
     bool toggled = animations && click({animations, 0});
     record(L"Toggle click changes the saved setting", toggled && animations->get() == 1 - before);
     if (animations)
         animations->set(before);
-    Block* charge = block(4, Kind::Charge, L"충전 효과 미리 보기");
+    Block* charge = block(Kind::Charge, L"충전 효과 미리 보기", 0);
     record(L"Charge preview starts from its actual button", charge && click({charge, 1}) && ChargePreviewRunning());
 
     const auto displays = ReadWidgetScreens();
@@ -241,8 +244,7 @@ Json SettingsWindow::ProbeControls() {
         const Json disk = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
         return widgets::ReadDisplayStyle(disk, display).opacity;
     };
-    ProbePage(7, 100000);
-    Block* slider = block(7, Kind::Slider, L"위젯 불투명도");
+    Block* slider = block(Kind::Slider, L"위젯 불투명도", 100000);
     record(L"Slider release commits to the selected display", slider && click({slider, 0}) && slider->get() == 55 && savedOpacity() == 55);
 
     auto contact = [&](UINT message, float x, float y, ULONGLONG time) {
@@ -300,7 +302,7 @@ Json SettingsWindow::ProbeControls() {
     Focus(&search);
     for (wchar_t character : std::wstring(L"미디어"))
         SendMessageW(surface.Handle(), WM_CHAR, character, 0);
-    record(L"Search text navigates to the matching section", query == L"미디어" && page == 8);
+    record(L"Search text navigates to the matching section", query == L"미디어" && page == SectionIndex(L"라이브 액티비티"));
     Focus(nullptr);
     search.SetText(L"");
     Search();
@@ -359,6 +361,13 @@ void SettingsWindow::Place() {
 
 bool SettingsWindow::SectionShown(int index) const {
     return index >= 0 && index < int(sections.size()) && (!sections[size_t(index)].visible || sections[size_t(index)].visible());
+}
+
+int SettingsWindow::SectionIndex(const std::wstring& name) const {
+    for (size_t i = 0; i < sections.size(); ++i) {
+        if (sections[i].name == name) return int(i);
+    }
+    return -1;
 }
 
 void SettingsWindow::Choose(int index) {

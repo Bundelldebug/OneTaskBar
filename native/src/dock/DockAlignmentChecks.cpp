@@ -26,7 +26,7 @@ void PumpAlignment(DWORD duration) {
 bool DockDisplays::CheckAlignment() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
-    Json checks = Json::Array();
+    Json checks = Json::Array(), capacityScenes = Json::Array();
     auto check = [&](const wchar_t* name, bool ok) {
         Json row = Json::Object();
         row.Set("name", Json::Of(std::wstring(name)));
@@ -42,6 +42,13 @@ bool DockDisplays::CheckAlignment() {
     fixture.Set("DexDesktop", Json::Of(false));
     fixture.Set("ShowNowBar", Json::Of(true));
     fixture.Set("NowBarStyle", Json::Of(0.0));
+    fixture.Set("NowBarStack", Json::Of(0.0));
+    fixture.Set("NowBarRound", Json::Of(0.0));
+    fixture.Set("NowBarOpen", Json::Of(0.0));
+    fixture.Set("NowBarDummy", Json::Of(0.0));
+    fixture.Set("NowBarDummyMedia", Json::Of(false));
+    for (const auto* key : {"LiveCall", "LivePhone", "LiveSteam", "LiveClaude", "LiveAntigravity", "LiveChatGPT", "LiveGemini", "LiveTransfer", "LivePrivacy", "LiveQuiet", "LiveCharging", "LiveBuds"})
+        fixture.Set(key, Json::Of(false));
     check(L"Copied left-alignment settings saved", data::Save(L"settings.json", fixture));
     style::Reload();
     {
@@ -54,11 +61,21 @@ bool DockDisplays::CheckAlignment() {
         NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
         ActivityChips chips([&] {
             const auto line = bar.DockLine();
-            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap, line.origin, line.centre, line.middle, line.roomLeft, line.roomRight, line.mediaWidth};
         }, [&] { return dock.Monitor(); });
         bar.reserve = [&](float gap, bool media) { return chips.Reserved(gap, media); };
         bar.spaceChanged = [&](float length) { dock.SetMediaSpace(length); };
         bar.placed = [&] { chips.Refresh(); };
+        bar.freeSpan = [&](float& left, float& right) {
+            left = dock.AppsRight();
+            right = dock.StatusLeft();
+            return dock.AppsLeft() && left >= 0 && right >= 0;
+        };
+        chips.mediaPresent = [&] { return bar.MediaWanted(); };
+        bar.slot = [&] { return chips.MediaSlot(); };
+        bar.round = [&] { return chips.MediaRound(); };
+        chips.mediaMoved = [&] { bar.Replace(); };
+        bar.moved = [&] { chips.Follow(); };
         activity::Probe(true);
         bar.ProbeShow(false);
         PumpAlignment(1000);
@@ -77,11 +94,25 @@ bool DockDisplays::CheckAlignment() {
             const auto sample = dock.all.empty() ? Dock::Item{} : dock.all.front();
             dock.all.resize(48, sample);
             dock.Layout();
+            if (verify) bar.Reload();
             PumpAlignment(850);
             RECT filled{};
             GetWindowRect(dock.apps.Handle(), &filled);
             const float right = (filled.right - info.rcMonitor.left) / scale;
-            const float boundary = std::min(left, width - dock.statusWidth - 12);
+            float rowLeft = chips.chips.empty() ? left : chips.chips.front().x;
+            if (bar.shown) rowLeft = chips.chips.empty() ? bar.Fit(false).x : std::min(bar.Fit(false).x, rowLeft);
+            const float boundary = std::min(rowLeft, width - dock.statusWidth - 12);
+            Json geometry = Json::Object();
+            geometry.Set("verified", Json::Of(verify));
+            geometry.Set("mediaShown", Json::Of(bar.shown));
+            geometry.Set("mediaStyle", Json::Of(double(style::Glass95() && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NowBarStyle"].Number(0))));
+            geometry.Set("mediaSpace", Json::Of(double(dock.mediaSpace)));
+            geometry.Set("appsRight", Json::Of(double(right)));
+            geometry.Set("activityLeft", Json::Of(double(rowLeft)));
+            geometry.Set("boundary", Json::Of(double(boundary)));
+            geometry.Set("hiddenApps", Json::Of(double(dock.hidden.size())));
+            geometry.Set("chips", Json::Of(double(chips.chips.size())));
+            capacityScenes.Push(std::move(geometry));
             if (verify) {
                 check(L"Capacity workload retains all48 synthetic entries", dock.all.size() == 48);
                 check(L"Full apps row keeps the real twelve-DIP activity gap", !dock.hidden.empty() && right <= boundary - 11);
@@ -94,15 +125,18 @@ bool DockDisplays::CheckAlignment() {
         };
         const float reserved = chips.Reserved(line.gap, true);
         check(L"Media reserves only its actual group width", std::abs(dock.mediaSpace - folded.w - reserved) < 1);
-        check(L"Media and activity group remain centred", std::abs(folded.x + (folded.w + reserved) / 2 - width / 2) < 1);
+        const float groupLeft = chips.chips.empty() ? folded.x : std::min(folded.x, chips.chips.front().x);
+        const float groupRight = chips.chips.empty() ? folded.x + folded.w : std::max(folded.x + folded.w, chips.chips.back().x + chips.chips.back().w);
+        check(L"Media and activity group start at the free span's left", std::abs(groupLeft - line.roomLeft) < 1 && groupRight <= line.roomRight + 1);
         check(L"Left dock remains clear of central activity zone", (app.right - info.rcMonitor.left) / scale <= (width - dock.mediaSpace) / 2 - 11);
         check(L"Centre media scene captured", SaveProbeWindow(bar.Handle(), DataFolder() + L"\\alignment-media.png"));
         check(L"Left apps scene captured", SaveProbeWindow(dock.apps.Handle(), DataFolder() + L"\\alignment-apps.png"));
         filledCapacity(folded.x, true);
         bar.media.active = false;
+        bar.heldMedia = {};
         bar.Refresh();
         PumpAlignment(800);
-        check(L"Activities without media retain central placement", !chips.chips.empty() && std::abs((chips.chips.front().x + chips.chips.back().x + chips.chips.back().w) / 2 - width / 2) < 1);
+        check(L"Activities without media start at the free span's left", !chips.chips.empty() && std::abs(chips.chips.front().x - bar.DockLine().roomLeft) < 1);
         if (!chips.chips.empty()) {
             const float chipWidth = chips.chips.back().x + chips.chips.back().w - chips.chips.front().x;
             check(L"Activities alone reserve no extra trailing chip gap", std::abs(dock.mediaSpace - chipWidth) < 1);
@@ -124,6 +158,7 @@ bool DockDisplays::CheckAlignment() {
             check(L"Real capsule width releases additional visible app slots", actualCapacity > conservativeCapacity);
         }
         bar.media.active = false;
+        bar.heldMedia = {};
         bar.Refresh();
         check(L"No live activity releases central reserved room", dock.mediaSpace == 0);
         for (int edge : {0, 1, 2}) {
@@ -138,6 +173,11 @@ bool DockDisplays::CheckAlignment() {
         bar.placed = nullptr;
         bar.reserve = nullptr;
         bar.spaceChanged = nullptr;
+        bar.freeSpan = nullptr;
+        bar.slot = nullptr;
+        bar.round = nullptr;
+        bar.moved = nullptr;
+        chips.mediaMoved = nullptr;
     }
     activity::Shutdown();
     settings::Prefs prefs;
@@ -162,6 +202,7 @@ bool DockDisplays::CheckAlignment() {
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
+    report.Set("capacityScenes", std::move(capacityScenes));
     report.Set("scope", Json::Of(std::wstring(L"Actual owned dock/media/activity layout and settings callbacks; synthetic width limits; no appbar or global input")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"dock-alignment.json", std::ios::binary) << report.Serialize();
     return passed;

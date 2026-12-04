@@ -45,6 +45,7 @@ bool TopBar::CheckPower() {
     fixture.Set("ChargeAnimation", Json::Of(true));
     fixture.Set("DexDesktop", Json::Of(true));
     fixture.Set("TopStatusBar", Json::Of(true));
+    fixture.Set("ShowNowBar", Json::Of(false));
     bool passed = data::Save(L"settings.json", fixture);
     style::Reload();
     Json checks = Json::Array(), frames = Json::Array();

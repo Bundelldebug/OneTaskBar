@@ -105,20 +105,20 @@ bool CheckNotifications() {
         MONITORINFO screen{sizeof(screen)};
         GetMonitorInfoW(style::DockMonitor(), &screen);
         const float top = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (GetDpiForWindow(GetDesktopWindow()) / 96.f) - 150;
-        ActivityChips chips([&] { return ActivityChips::Place{true, false, 0, 0, top, 900}; }, [] { return style::DockMonitor(); });
+        ActivityChips chips([&] { return ActivityChips::Place{true, false, 0, 0, top, 180}; }, [] { return style::DockMonitor(); });
         chips.fixedProbe = true;
         PumpNotifications(250);
-        check(L"Visible activities expose an overflow target for the rest", chips.items.size() == 5 && chips.chips.size() == 3);
+        check(L"Visible activities expose an overflow target for the rest", chips.Ordered().size() == 5 && chips.chips.size() == 3 && chips.overflowCount == 3);
         check(L"Brand-coloured compact scene captured", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-notifications-compact.png"));
         chips.OpenAny(4);
         PumpNotifications(1000);
-        check(L"A hidden activity can become the selected first card", chips.open == 0 && chips.items[0].notice->id == 5 && chips.openKey == Key(chips.items[0]));
+        check(L"A hidden activity can be selected and opened", chips.open >= 0 && chips.items[size_t(chips.open)].notice->id == 5 && chips.openKey == Key(chips.items[size_t(chips.open)]));
         check(L"Expanded generic card captured", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-notifications-card.png"));
         const auto selected = chips.openKey;
         chips.Tick();
-        check(L"Clock refresh preserves the selected generic identity", chips.openKey == selected && Key(chips.items[0]) == selected);
+        check(L"Clock refresh preserves the selected generic identity", chips.open >= 0 && chips.openKey == selected && Key(chips.items[size_t(chips.open)]) == selected);
         int opened = 0;
-        chips.probeOpen = [&](const Item& item) { if (chips.open < 0 && item.notice && item.notice->id == 5) ++opened; };
+        chips.probeOpen = [&](const Item& item) { if ((chips.open < 0 || chips.folding) && item.notice && item.notice->id == 5) ++opened; };
         for (const auto& spot : chips.spots) {
             if (spot.id != ActivityChips::kOpen) continue;
             const auto at = MAKELPARAM(int((spot.rect.left + spot.rect.right) / 2 * chips.surface->Scale()), int((spot.rect.top + spot.rect.bottom) / 2 * chips.surface->Scale()));
@@ -126,8 +126,9 @@ bool CheckNotifications() {
             SendMessageW(chips.Handle(), WM_LBUTTONUP, 0, at);
             break;
         }
-        check(L"Generic open button routes its own source after folding", opened == 1 && chips.open < 0);
+        check(L"Generic open button routes its own source while folding", opened == 1 && (chips.open < 0 || chips.folding));
         PumpNotifications(700);
+        check(L"Generic open action completes its animated fold", chips.open < 0);
     }
     state.items.erase(state.items.begin());
     ObserveNotifications(state);

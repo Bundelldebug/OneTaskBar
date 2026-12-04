@@ -57,6 +57,7 @@ private:
     void RefreshMatches();
     void RefreshAppearance();
     bool SectionShown(int index) const;
+    int SectionIndex(const std::wstring& name) const;
     void Choose(int index);
     void Search();
     void Animate();
