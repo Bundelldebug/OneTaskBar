@@ -1,5 +1,9 @@
 # Validation
 
+## 2026-12-04 — follow-up item1 settings consolidation
+
+Base63ba5a6; SettingsPages.cpp moves added PR controls to the existing Live Activities page and removes duplicate Island controls without changing saved keys. Beta SHA256 `7DEFDAFD8578BF686728EE198B82C595FDAF5C443AF8FAB6FF0C48285DD33935` compiled ([log](.qa-data/pr36-review/live-01-build.txt)) and [applied](.qa-data/live-20261204/01-settings-applied/installed.json)18:51:41 KST, app/guard17404/33044. No functional fixtures or stable build for this settings-only stage, per owner's pre-publication test rule. Compilation/application do not establish UI correctness; final testing remains outstanding.
+
 ## 2026-12-04 — PR36 integration and Samsung Phone, built/applied
 
 Integrated PR [36](https://github.com/Bundelldebug/OneTaskBar/pull/36) head238459e4 into release basea6540d5, retaining the newer owner corrections. GitHub confirms MERGED at18:38:38 KST, main merge945067ad3de1f1d226b2392260916ada516d7d12. This remote merge contains the submitted PR; the local release merge additionally contains the newer release work, conflict resolutions and Samsung Phone support.

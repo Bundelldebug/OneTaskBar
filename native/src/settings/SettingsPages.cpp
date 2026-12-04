@@ -563,51 +563,7 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));
-    // the Now Bar settings live here, beside the island.
-    rows.push_back(Heading(L"Now Bar"));
-    rows.push_back(Pref(w, L"Now Bar 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
-    rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
-                        17, 6, 17, 10));
-    rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
-    rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
-    // the live sources beside the media.
-    rows.push_back(Heading(L"Now Bar 표시 방식"));
-    rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
-    rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
-                        L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
-    rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
-    // only for the side-by-side display; "항상 원형" keeps the leftmost item open.
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
-    rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
-    // which one stays open among the rounds (side by side only).
-    rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
-    rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
-    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
-    rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
-    rows.push_back(Pref(w, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
-    // test items, to try the layouts and animations without real activities.
-    rows.push_back(Heading(L"테스트"));
-    // 0 to 10.
-    rows.push_back(PrefSlider(w, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
-    rows.push_back(Pref(w, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
-    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
-                        L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
-    rows.push_back(Heading(L"Now Bar 항목"));
-    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
-    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
-    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
-    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
-    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
-    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
-    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
-    rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
-    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
-    rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
-    return {L"Now Bar와 Dynamic Island", "notification", std::move(rows)};
+    return {L"Dynamic Island와 상단바", "notification", std::move(rows)};
 }
 
 Section Display(const Writer& w) {
@@ -869,6 +825,43 @@ Section Media(const Writer& w) {
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
     rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
+    // the live sources beside the media.
+    rows.push_back(Heading(L"Now Bar 표시 방식"));
+    rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
+    rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
+                        L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
+    rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
+                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
+    // only for the side-by-side display; "항상 원형" keeps the leftmost item open.
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
+    // which one stays open among the rounds (side by side only).
+    rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
+                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
+    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
+    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
+    rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
+    rows.push_back(Pref(w, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
+    // test items, to try the layouts and animations without real activities.
+    rows.push_back(Heading(L"테스트"));
+    // 0 to 10.
+    rows.push_back(PrefSlider(w, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
+    rows.push_back(Pref(w, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
+    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
+                        L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
+    rows.push_back(Heading(L"Now Bar 항목"));
+    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
+    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
+    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
+    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
+    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
+    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
+    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
+    rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
+    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
+    rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
     rows.push_back(Heading(L"전체화면 미디어"));
     Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
     open.stretch = true;
@@ -1199,7 +1192,7 @@ std::vector<Section> BuildSections(const Context& context) {
     };
     add(Desktop(w), L"독 위치와 데스크톱 스타일", L"독 작업표시줄 바탕화면 UI 버전 dock taskbar desktop theme ui version");
     // renamed from 아일랜드와 상단 상태 표시줄; the old words still find it.
-    add(Island(w), L"Now Bar와 Dynamic Island", L"나우바 다이나믹 아일랜드 아일랜드와 상단 상태 표시줄 상단바 라이브 액티비티 미디어 플레이어 디스코드 Claude 다운로드 방해 금지 스팀 now bar island dynamic topbar status bar live activity");
+    add(Island(w), L"Dynamic Island와 상단바", L"나우바 다이나믹 아일랜드 아일랜드와 상단 상태 표시줄 상단바 라이브 액티비티 미디어 플레이어 디스코드 Claude 다운로드 방해 금지 스팀 now bar island dynamic topbar status bar live activity");
     add(Panels(w), L"알림과 빠른 설정 패널", L"알림 빠른 설정 트레이 패널 선택 notification quick settings tray");
     add(Launcher(w), L"시작 화면, 검색과 앱 정리", L"시작 검색 휴대폰 앱 폴더 start search phone link apps folder launcher");
     add(Widgets(w), L"위젯 배치와 재질", L"위젯 위젯배치 바탕화면 위젯 widget layout material");
