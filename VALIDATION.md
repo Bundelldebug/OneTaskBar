@@ -1,5 +1,13 @@
 # Validation
 
+## 2026-12-04 — DeX reference stage2
+
+Source `9590b32` plus this stage's source/docs commit. Quick settings now sizes to its presented rows with a finite anchored resize; UI95 DeX uses .75 control density, a26-DIP top strip and34-DIP popup anchor. Wi-Fi/Bluetooth use the reference connection group and retain their real actions. Other UI modes retain their metrics.
+
+Final r2 beta SHA256 `DAA3B23083FA7B7FD36B9845EA36F9A4AA1B1BC988784B10CD3B261DDC10A8BB`; stable `BD2C0549C1A0B40C7B4C1DBA02869CD68A611D74DFD7F5FD3D036E49F32A579D`. [31 fresh runs](.qa-data/reference-20261204/stage2-regression-r2.json) passed:13 UI95 modes per channel and5 beta UI100 modes. The reference-motion fixture has49 cases including density/placement, growth/reversal, media height, cleanup and an inert offline Wi-Fi page. Actual intermediate beta and final stable Quick/Wi-Fi frames were inspected. The earlier beta r1 also passed49 cases before final formatting; it is superseded.
+
+[Normal DeX session](.qa-data/reference-20261204/stage2-r2-beta-dex-session/summary.json) passed with60 screenshots and ownerRestored=true; actual Quick, media and connection frames inspected. This is functional verification, not a runtime performance sample. [Applied r2 beta](.qa-data/reference-20261204/stage2-applied/installed.json) at10:23:44 KST, exact hash above, app/guard12280/47120. Existing saved settings and radio/audio state were not changed. Physical device switching, mixed-DPI transfer and battery endurance were not newly exercised. The earlier crash investigation and full release checks remain pending; no publication.
+
 ## 2026-12-04 — new desktop video, reference stage1
 
 Source `50a6737` plus the source/docs commit containing this entry. The complete663.711s reference timeline was inspected, with selected250ms and33.3ms transition sequences; measurements and responsibility mapping are in [the reference specification](docs/REFERENCE_95_20261204.md). This stage changes UI9.5 sheet/launcher arrival and reversal, dense responsive all-apps layout, compact search, board-edit chrome and notification-card arrival. Other video work remains active.

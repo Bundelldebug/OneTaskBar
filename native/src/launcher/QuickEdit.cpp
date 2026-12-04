@@ -67,6 +67,7 @@ void QuickPanel::SetEditing(bool value) {
     OpenPicker(false);
     ResetPresses();
     StartEditorMotion();
+    ResizeReference();
 }
 
 void QuickPanel::SetContents(bool value) {
@@ -76,6 +77,7 @@ void QuickPanel::SetContents(bool value) {
     groupScroll = 0;
     ResetPresses();
     StartEditorMotion();
+    ResizeReference();
 }
 
 void QuickPanel::OpenPicker(bool value) {
@@ -324,6 +326,7 @@ void QuickPanel::EndDrag(bool cancelled) {
     if (!done.member) {
         if (cancelled) board.Restore(done.before);
         else if (done.moved) board.Save();
+        ResizeReference();
         return;
     }
     if (cancelled || !done.moved) return;
@@ -359,6 +362,7 @@ void QuickPanel::ExtractMember(const std::wstring& key, const D2D1_POINT_2F* at)
     if (at)
         board.Move(key, int(std::max(0.f, std::floor((at->x - kLeft) / step))), int(std::max(0.f, std::floor((at->y - boardTop + scroll) / rowStep))));
     board.Save();
+    ResizeReference();
 }
 
 void QuickPanel::Regroup(const std::wstring& key) {
@@ -368,6 +372,7 @@ void QuickPanel::Regroup(const std::wstring& key) {
     board.SetHidden(key, true);
     board.SetHidden(L"toggles", false);
     board.Save();
+    ResizeReference();
 }
 
 bool QuickPanel::Back() {
@@ -383,6 +388,8 @@ void QuickPanel::Leaving() {
     if (!drag.key.empty()) EndDrag(true);
     OpenPicker(false);
     FrameClock::Instance().Stop(&editorMotion);
+    FrameClock::Instance().Stop(&heightMotion);
+    heightMotion.duration = heightMotion.elapsed = 0;
     editorMotion = Tween{};
 }
 

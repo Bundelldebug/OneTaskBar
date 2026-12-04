@@ -42,7 +42,7 @@ D2D1_SIZE_F MediaDrop::Preferred() {
 
 D2D1_POINT_2F MediaDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
     float x = anchorRight / surface.Scale() - w;
-    return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop());
+    return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop() / Density());
 }
 
 void MediaDrop::Content(ID2D1DeviceContext* context) {

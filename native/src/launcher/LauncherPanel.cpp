@@ -56,6 +56,7 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
 
 void LauncherPanel::Place() {
     HMONITOR monitor = PlacementMonitor();
+    surface.SetZoom(Density());
     surface.UseMonitorDpi(monitor);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -77,6 +78,7 @@ void LauncherPanel::Place() {
     else bottom = std::min(bottom, sh - style::DockReserved());
     float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
     D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
+    availableHeight = std::max(1.f, work.bottom - work.top);
     D2D1_SIZE_F preferred = Preferred();
     width = std::min(preferred.width, std::max(1.f, work.right - work.left));
     height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
@@ -85,7 +87,11 @@ void LauncherPanel::Place() {
     if (style::DockVertical() && Mirrors() && !topSide && !activitySource)
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
     // (3: under the top bar, at a place of its own.)
-    if (topSide == 1 || topSide == 2) at = D2D1::Point2F(topSide == 1 ? 8.f : std::max(0.f, sw - width - 8), TopBar::PanelTop());
+    if (topSide == 1 || topSide == 2) {
+        float margin = Reference95() && style::dexStyle ? 18.f : 8.f;
+        float density = Density();
+        at = D2D1::Point2F(topSide == 1 ? margin / density : std::max(0.f, sw - width - margin / density), TopBar::PanelTop() / density);
+    }
     if (activitySource) at = ActivityPosition(info);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.

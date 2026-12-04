@@ -25,8 +25,8 @@ namespace otb {
 
 namespace {
 
-float ClockSize() { return style::dexStyle ? 14.f : 11.5f; }
-float DateSize() { return style::dexStyle ? 12.5f : 11.5f; }
+float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11.5f; }
+float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
 enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus };
@@ -98,8 +98,18 @@ std::wstring ClockText(const SYSTEMTIME& now) {
 
 }  // namespace
 
-float TopBar::Height() { return style::dexStyle ? dex::Band : 26.f; }
-float TopBar::PanelTop() { return Height() + (style::dexStyle ? 6.f : 4.f); }
+float TopBar::Height() {
+    if (!style::dexStyle)
+        return 26.f;
+    return style::Version() == 95 ? dex::ReferenceBand : dex::Band;
+}
+
+float TopBar::PanelTop() {
+    float gap = 4;
+    if (style::dexStyle)
+        gap = style::Version() == 95 ? 8.f : 6.f;
+    return Height() + gap;
+}
 
 TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
@@ -212,7 +222,7 @@ void TopBar::DrawLeft() {
         return;
     left->Draw([&](ID2D1DeviceContext* context) {
         float pill = leftParts.front().width - 4;
-        float cy = Height() / 2, half = style::dexStyle ? 12.f : 10.f;
+        float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
         D2D1_RECT_F capsule = D2D1::RectF(2, cy - half, 2 + pill, cy + half);
         // A nearly clear fill so the whole piece takes the pointer.
         Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
@@ -234,7 +244,7 @@ void TopBar::DrawRight() {
         return;
     right->Draw([&](ID2D1DeviceContext* context) {
         PrepareArtwork(context);
-        float cy = Height() / 2, half = style::dexStyle ? 12.f : 10.f;
+        float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
         pinnedTray.Draw(context, Ink(1));

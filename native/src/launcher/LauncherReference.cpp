@@ -10,10 +10,15 @@ bool LauncherPanel::Reference95() const {
     return style::Version() == 95;
 }
 
+float LauncherPanel::DexDensity() const {
+    return Reference95() && style::dexStyle ? .75f : 1.f;
+}
+
 void LauncherPanel::BeginReference(bool reopening) {
     const bool selected = Reference95() && !activitySource && !replacing;
     if (!selected) {
-        if (reference) surface.SetContentClip(nullptr);
+        if (reference)
+            surface.SetContentClip(nullptr);
         reference = false;
         return;
     }
@@ -64,10 +69,12 @@ void LauncherPanel::DrawReferencePose() {
 
 bool LauncherPanel::StepReference(double seconds) {
     bool moving = referencePhase.Moving();
-    if (!moving && seconds > 0) return false;
+    if (!moving && seconds > 0)
+        return false;
     referencePhase.Step(seconds);
     DrawReferencePose();
-    if (moving) Render();
+    if (moving)
+        Render();
     return referencePhase.Moving();
 }
 

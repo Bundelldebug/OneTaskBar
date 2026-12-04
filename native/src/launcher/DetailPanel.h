@@ -48,7 +48,7 @@ public:
     void ShowApps(bool on);
 
 private:
-    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
+    enum Hot : int { kBack = 1, kRescan, kRadio, kHotspot, kPasswordBox, kPasswordConnect, kMediaApp, kMediaPlay, kMute, kVolume, kAppVolumes, kSamsungOpen, kSystemSettings, kRows = 100, kOutputs = 300, kPeers = 500, kSamsungModes = 600, kModes = 700, kPlans = 800, kAppMutes = 900 };
     enum class Row { Action, Text, Network, Hotspot, Password, Media, Output, Peer, Battery, Samsung, Choice, AppHint, App };
     struct Line {
         Row kind;
@@ -60,8 +60,12 @@ private:
 
     void Load() override;
     D2D1_SIZE_F Preferred() override;
+    float Density() const override { return DexDensity(); }
     D2D1_POINT_2F Position(float width, float height, float screenWidth, float screenHeight, const D2D1_RECT_F& work) override;
     void Content(ID2D1DeviceContext* context) override;
+    bool ReferenceConnection() const;
+    D2D1_RECT_F DrawReferenceConnection(ID2D1DeviceContext* context);
+    friend struct ReferenceUiChecks;
     // The ring waits for a scan and becomes the first card of the list.
     D2D1_RECT_F firstCard{};
     D2D1_RECT_F currentBox{};

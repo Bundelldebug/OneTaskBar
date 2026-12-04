@@ -101,6 +101,9 @@ protected:
 
     void Render();
     bool Reference95() const;
+    float DexDensity() const;
+    virtual float Density() const { return 1.f; }
+    float AvailableHeight() const { return availableHeight; }
     bool HasLoadingClock() const;
     // The unfold's wavefront: the content masked behind it and the band of light over it (C# ShowContent, FluidFlare).
     // The lights of a panel that has just opened, over its glass (C# GlassLens).
@@ -192,6 +195,7 @@ private:
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
 
     Style style;
+    float availableHeight = 0;
     RECT morphFrom{};  // while opening in another panel's place: its outline
     std::vector<SpotRect> spots;
     std::map<int, ButtonPress> presses;

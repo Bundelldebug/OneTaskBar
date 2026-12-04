@@ -36,7 +36,9 @@ bool Dock::CheckDex() {
         closeTo(dex::GroupLeft(1920, 4, false) + dex::GridLeft + 17, 947) &&
         closeTo(dex::GroupLeft(1920, 4, false) + dex::AppsStart + dex::Pitch / 2, 987));
     record(L"Running group adds only one 20 DIP gap", closeTo(dex::GroupLeft(1920, 5, true), 767));
-    record(L"Topbar and panel reference geometry", closeTo(TopBar::Height(), 36) && closeTo(TopBar::PanelTop(), 42));
+    float bandHeight = style::Version() == 95 ? 26.f : 36.f;
+    float panelTop = style::Version() == 95 ? 34.f : 42.f;
+    record(L"Topbar and panel reference geometry", closeTo(TopBar::Height(), bandHeight) && closeTo(TopBar::PanelTop(), panelTop));
     HWND active = GetForegroundWindow();
     RECT workBefore{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workBefore, 0);
@@ -71,7 +73,7 @@ bool Dock::CheckDex() {
         top.ProbeMedia();
         RECT band{};
         GetWindowRect(top.LeftWindow(), &band);
-        record(L"Actual topbar uses the reference band height", closeTo(float(band.bottom - band.top) / scale, 36));
+        record(L"Actual topbar uses the selected reference band height", closeTo(float(band.bottom - band.top) / scale, bandHeight));
         // Let the compositor present owned surfaces; send no input to the desktop.
         ULONGLONG end = GetTickCount64() + 180;
         while (GetTickCount64() < end) {

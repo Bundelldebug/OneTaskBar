@@ -1,6 +1,8 @@
 #include "launcher/LauncherPanel.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/QuickPanel.h"
+#include "launcher/DetailPanel.h"
+#include "dock/TopBar.h"
 
 #include <dwmapi.h>
 #include <filesystem>
@@ -191,6 +193,85 @@ struct ReferenceUiChecks {
             check(L"Disabled motion presents exact final geometry immediately", drawer.referencePhase.value == 1 && drawer.referenceShape.top == 0);
             drawer.HideNow();
         }
+        settings.Set("Animations", Json::Of(true));
+        settings.Set("DexDesktop", Json::Of(true));
+        data::Save(L"settings.json", settings);
+        style::Reload();
+        {
+            QuickPanel quick;
+            quick.ProbeMedia();
+            quick.FromTop(2);
+            quick.Open();
+            quick.board.Reset();
+            quick.media.active = false;
+            quick.player.Update(quick.Handle(), true, quick.media);
+            quick.ResizeReference();
+            quick.Render();
+            PumpReferenceUi(700);
+            float scale = GetDpiForWindow(quick.Handle()) / 96.f;
+            RECT folded{};
+            GetWindowRect(quick.Handle(), &folded);
+            check(L"DeX control density produces a285DIP-wide Quick sheet", std::abs(quick.surface.Scale() / scale - .75f) < .01f &&
+                  std::abs((folded.right - folded.left) / scale - 285) < 1);
+            check(L"DeX Quick aligns beneath the thin band with18DIP right margin", std::abs((folded.top - monitor.rcMonitor.top) / scale - 34) < 1 &&
+                  std::abs((monitor.rcMonitor.right - folded.right) / scale - 18) < 1);
+            check(L"DeX top band and panel anchor use26 and34DIP", TopBar::Height() == 26 && TopBar::PanelTop() == 34);
+            check(L"DeX folded Quick captured", shot(quick, L"dex-quick"));
+            float foldedHeight = quick.height;
+            quick.ProbeExpand();
+            float target = quick.heightMotion.to;
+            PumpReferenceUi(65);
+            check(L"Expanding toggles animates rather than snaps the containing sheet", quick.heightMotion.Moving() && quick.height > foldedHeight && quick.height < target);
+            check(L"DeX sheet expansion captured", shot(quick, L"dex-growing"));
+            float beforeReverse = quick.height;
+            quick.ProbeExpand();
+            check(L"Sheet resize reversal begins at its current height", quick.heightMotion.value == beforeReverse);
+            PumpReferenceUi(650);
+            RECT returned{};
+            GetWindowRect(quick.Handle(), &returned);
+            check(L"Reversed sheet settles and retires the resize callback", std::abs(quick.height - foldedHeight) < 1 &&
+                  !FrameClock::Instance().Running(&quick.heightMotion) && returned.top == folded.top && returned.right == folded.right);
+            quick.media = MediaCard::Sample();
+            quick.player.Update(quick.Handle(), true, quick.media);
+            quick.ResizeReference();
+            PumpReferenceUi(450);
+            check(L"Active media grows the sheet by one presented row", std::abs(quick.height - foldedHeight - 70) < 1);
+            check(L"DeX media Quick captured", shot(quick, L"dex-media"));
+            quick.HideNow();
+            check(L"Hiding retires the containing-sheet resize", !FrameClock::Instance().Running(&quick.heightMotion));
+        }
+        {
+            class OfflineDetail : public DetailPanel { void Load() override {} };
+            OfflineDetail detail;
+            detail.page = L"wifi";
+            detail.radio.known = detail.radio.wifiOn = true;
+            WifiNetwork network;
+            network.name = L"Reference Wi-Fi";
+            network.connected = network.secure = true;
+            network.signal = 90;
+            detail.networks.push_back(network);
+            detail.FromTop(2);
+            detail.Open();
+            PumpReferenceUi(650);
+            size_t radioCount = 0;
+            bool details = false, done = false, connected = false;
+            for (const auto& spot : detail.spots) {
+                radioCount += spot.id == DetailPanel::kRadio;
+                details |= spot.id == DetailPanel::kSystemSettings;
+                done |= spot.id == DetailPanel::kBack && spot.rect.top > detail.height - 130;
+                connected |= spot.id == DetailPanel::kRows;
+            }
+            check(L"DeX connection has one radio and reachable network/details/done targets", radioCount == 1 && details && done && connected);
+            check(L"DeX connection uses its reference density and height", detail.ReferenceConnection() && std::abs(detail.surface.Scale() - .75f * GetDpiForWindow(detail.Handle()) / 96.f) < .01f && detail.height == 696);
+            check(L"DeX connection captured without a real scan", shot(detail, L"dex-wifi"));
+            int returned = 0;
+            detail.back = [&] { ++returned; };
+            detail.Pressed(DetailPanel::kBack);
+            check(L"DeX connection Done returns through the existing callback", returned == 1);
+            detail.HideNow();
+        }
+        settings.Set("DexDesktop", Json::Of(false));
+        settings.Set("Animations", Json::Of(false));
         for (int version : {85, 90, 100}) {
             settings.Set("UIVersion", Json::Of(double(version)));
             data::Save(L"settings.json", settings);

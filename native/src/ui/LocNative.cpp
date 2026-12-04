@@ -4,6 +4,12 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"빠른 설정창 설정", L"Quick panel settings", L"クイックパネル設定", L"快捷面板设置"},
+    {L"길게 눌러 이동하거나 모서리로 크기를 조절하세요.", L"Hold to move, or drag a corner to resize.", L"長押しで移動、角をドラッグしてサイズを変更できます。", L"长按移动，拖动角落调整大小。"},
+    {L"기능을 길게 눌러 순서를 변경하세요.", L"Hold a control to change its order.", L"機能を長押しして順序を変更できます。", L"长按功能以更改顺序。"},
+    {L"사용 중", L"On", L"使用中", L"已开启"},
+    {L"사용 안 함", L"Off", L"使用しない", L"已关闭"},
+    {L"상세 설정", L"Details", L"詳細設定", L"详细设置"},
     {L"길게 눌러 시계 열기", L"Hold to open Clock", L"長押しで時計を開く", L"长按打开时钟"},
     {L"처리 중", L"Working", L"処理中", L"正在处理"},
     {L"랩", L"Lap", L"ラップ", L"计次"},

@@ -78,6 +78,7 @@ QuickPanel::~QuickPanel() {
     FrameClock::Instance().Stop(&frames);
     FrameClock::Instance().Stop(&expandFrom);
     FrameClock::Instance().Stop(&editorMotion);
+    FrameClock::Instance().Stop(&heightMotion);
 }
 
 void QuickPanel::LoadLayout() {
@@ -102,6 +103,7 @@ void QuickPanel::ToggleExpanded() {
         if (surface.Visible()) Render();
         return expandMotion.Moving() && surface.Visible();
     });
+    ResizeReference();
 }
 
 std::vector<QuickSlot> QuickPanel::Presented() const {
@@ -151,6 +153,8 @@ D2D1_RECT_F QuickPanel::FrameRect(const std::wstring& key, const D2D1_RECT_F& ta
 }
 
 void QuickPanel::Load() {
+    FrameClock::Instance().Stop(&heightMotion);
+    heightMotion = Tween{};
     LoadLayout();
     LoadClassic();
     toggles::Reload();
@@ -192,6 +196,8 @@ void QuickPanel::ReadBluetooth() {
 }
 
 D2D1_SIZE_F QuickPanel::Preferred() {
+    if (Reference95())
+        return D2D1::SizeF(kWidth, heightMotion.Moving() ? heightMotion.value : ReferenceHeight());
     HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -761,6 +767,7 @@ void QuickPanel::Pressed(int id) {
             board.SetHidden(key, false);
             board.Save();
         }
+        ResizeReference();
         Render();
         return;
     }
@@ -780,6 +787,7 @@ void QuickPanel::Pressed(int id) {
             board.SetHidden(shown[index].key, true);
             board.Save();
         }
+        ResizeReference();
         Render();
         return;
     }
@@ -1089,6 +1097,7 @@ bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (session && !probeMedia) media = session->Read();
         player.Update(surface.Handle(), surface.Visible(), media);
         if (surface.Visible()) {
+            ResizeReference();
             Replace();
         }
         return true;

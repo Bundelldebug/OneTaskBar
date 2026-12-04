@@ -167,7 +167,8 @@ D2D1_SIZE_F DetailPanel::Preferred() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
-    return D2D1::SizeF(kWidth, std::min(kHeight, std::max(320.f, sh - 100)));
+    float preferred = Reference95() && style::dexStyle ? 696.f : kHeight;
+    return D2D1::SizeF(kWidth, std::min(preferred, std::max(320.f, sh - 100)));
 }
 
 D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
@@ -377,8 +378,11 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
     float headerTop = kMargin, cy = headerTop + kHeader / 2;
     D2D1_RECT_F backKey = D2D1::RectF(left, cy - 17, left + 34, cy + 17);
+    bool connection = ReferenceConnection();
+    D2D1_RECT_F connectionView{};
+    if (connection) connectionView = DrawReferenceConnection(context);
     // Motion.Reveal on the page's DockPanel: the header, the status line, then the list.
-    RevealRow(context, 0, [&] {
+    if (!connection) RevealRow(context, 0, [&] {
     Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, cy), 18); });
     Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
     D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, cy - 17, right, cy + 17);
@@ -392,9 +396,25 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
     if (!status.empty()) RevealRow(context, 1, [&] { Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true); });
 
     float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
+    if (connection) {
+        left = connectionView.left;
+        right = connectionView.right;
+        inner = right - left;
+        listTop = connectionView.top;
+        listBottom = connectionView.bottom;
+    }
     peerRects.clear();
     appRects.assign(appVolumes.size(), D2D1_RECT_F{});
     auto lines = Lines(inner);
+    if (connection) {
+        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const Line& line) { return line.kind == Row::Action && line.index < 0; }), lines.end());
+        float top = 0;
+        for (auto& line : lines) {
+            top += line.before;
+            line.top = top;
+            top += line.height + line.after;
+        }
+    }
     listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
     viewHeight = listBottom - listTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
@@ -942,6 +962,10 @@ void DetailPanel::Pressed(int id) {
         break;
     case kRadio:
         ToggleRadio();
+        break;
+    case kSystemSettings:
+        Close();
+        shell::Open(page == L"wifi" ? L"ms-settings:network-wifi" : L"ms-settings:bluetooth");
         break;
     case kHotspot:
         Close();
