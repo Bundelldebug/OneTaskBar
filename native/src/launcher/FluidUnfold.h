@@ -14,6 +14,7 @@ struct Bud {
     Attachment attachment = Attachment::Automatic;
     bool carried = false;   // the part is already taken (a page replacing quick settings)
     bool sheet = false;     // `source` is the panel being replaced: its sheet changes shape into the new one
+    bool keepSourceWidth = true;  // a media output sheet may narrow while retaining the real source for its morph
     std::function<void(float)> take;  // 0..1: how far the dock has given the part up
     std::function<void()> release;    // the dock goes back to its own shape
 };

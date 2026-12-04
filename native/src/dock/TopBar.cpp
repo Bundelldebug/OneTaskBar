@@ -470,13 +470,18 @@ void TopBar::Press(int id) {
         if (!drop) {
             drop = std::make_unique<MediaDrop>();
             drop->openSound = openSound;
+            drop->openOutput = openOutput;
             drop->source = session.get();
             drop->SetOwnedArea([this](POINT at) { return Contains(at); });
         }
         RECT box{};
         GetWindowRect(right->Handle(), &box);
-        for (const Part& part : parts)
-            if (part.id == kChip) drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
+        for (const Part& part : parts) {
+            if (part.id == kChip) {
+                drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
+                drop->anchorCenter = float(box.left) + (part.left + part.width / 2) * right->Scale();
+            }
+        }
         drop->FromTop(3);
         drop->SetOutput(audio->DeviceName());
         drop->Play(media);

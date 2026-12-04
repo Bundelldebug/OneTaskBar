@@ -3,6 +3,7 @@
 #include "launcher/QuickPanel.h"
 #include "launcher/DetailPanel.h"
 #include "dock/TopBar.h"
+#include "dock/MediaDrop.h"
 
 #include <dwmapi.h>
 #include <filesystem>
@@ -269,6 +270,83 @@ struct ReferenceUiChecks {
             detail.Pressed(DetailPanel::kBack);
             check(L"DeX connection Done returns through the existing callback", returned == 1);
             detail.HideNow();
+        }
+        {
+            class OfflineOutput : public DetailPanel { void Load() override {} };
+            OfflineOutput detail;
+            detail.media = MediaCard::Sample();
+            detail.volume = 38;
+            detail.outputs = {{L"fixture-speaker", L"스피커 (Pebble V3)", true},
+                              {L"fixture-airpods", L"AirPods Pro 2", false},
+                              {L"fixture-buds", L"Galaxy Buds3 Pro", false},
+                              {L"fixture-dac", L"USB DAC", false}};
+            for (int i = 0; i < 9; ++i) {
+                detail.outputs.push_back({L"fixture-display-" + std::to_wstring(i), L"디스플레이 " + std::to_wstring(i + 1), false});
+            }
+            MediaDrop player;
+            player.anchorCenter = monitor.rcMonitor.left + (monitor.rcMonitor.right - monitor.rcMonitor.left) * .73f;
+            player.anchorRight = player.anchorCenter + 50;
+            player.FromTop(3);
+            player.Play(MediaCard::Sample());
+            PumpReferenceUi(650);
+            RECT source{};
+            GetWindowRect(player.Handle(), &source);
+            const float dpi = GetDpiForWindow(player.Handle()) / 96.f;
+            check(L"DeX player is centred beneath its actual chip", std::abs((source.left + source.right) / 2.f - player.anchorCenter) < 1 &&
+                  std::abs((source.top - monitor.rcMonitor.top) / dpi - 34) < 1);
+            player.openOutput = [&](const Bud& origin) { detail.OpenOutput(origin); };
+            player.Pressed(MediaDrop::kOutput);
+            check(L"Topbar output starts a real source-sheet transition", detail.FromActivity() && detail.budded && player.outputOrigin && player.outputOrigin->Active());
+            PumpReferenceUi(90);
+            check(L"DeX output opening captured", shot(detail, L"dex-output-opening"));
+            PumpReferenceUi(700);
+            RECT destination{};
+            GetWindowRect(detail.Handle(), &destination);
+            check(L"Output narrows to285DIP while keeping the chip centre and source top", std::abs((destination.right - destination.left) / dpi - 285) < 1 &&
+                  std::abs((destination.left + destination.right - source.left - source.right) / 2.f) < 1 && destination.top == source.top);
+            check(L"DeX output has the reference glass plate and selected volume row", detail.ReferenceOutput() && detail.volumeRect.right > detail.volumeRect.left && detail.scroll == 0);
+            D2D1_RECT_F mediaBefore{};
+            bool settingsKey = false;
+            for (const auto& spot : detail.spots) {
+                if (spot.id == DetailPanel::kMediaApp) mediaBefore = spot.rect;
+                settingsKey |= spot.id == DetailPanel::kAppVolumes;
+            }
+            check(L"DeX output back, settings and fixed player remain reachable", settingsKey && mediaBefore.right > mediaBefore.left);
+            check(L"DeX selected-output frame captured", shot(detail, L"dex-output"));
+            detail.Wheel(-720);
+            bool fixed = false;
+            for (const auto& spot : detail.spots) {
+                if (spot.id == DetailPanel::kMediaApp) fixed = spot.rect.top == mediaBefore.top && spot.rect.bottom == mediaBefore.bottom;
+                if (spot.id >= DetailPanel::kOutputs) fixed = fixed && spot.rect.top >= 146;
+            }
+            check(L"Endpoint scrolling leaves the player fixed and clips row targets", detail.scroll > 0 && fixed && detail.volumeRect.right == 0);
+            check(L"DeX scrolled-output frame captured", shot(detail, L"dex-output-scrolled"));
+            detail.Pressed(DetailPanel::kAppVolumes);
+            PumpReferenceUi(100);
+            check(L"Reference output settings opens the existing per-app volume controls", detail.appsPage && !detail.ReferenceOutput());
+            detail.Pressed(DetailPanel::kBack);
+            check(L"Per-app volume Back returns to the reference output list", !detail.appsPage && detail.ReferenceOutput() && detail.Visible());
+            detail.Pressed(DetailPanel::kBack);
+            PumpReferenceUi(700);
+            check(L"Output Back restores the same player and releases its lease", !detail.Visible() && player.Visible() && !player.outputOrigin->Active());
+            settings.Set("Animations", Json::Of(false));
+            data::Save(L"settings.json", settings);
+            style::Reload();
+            player.Pressed(MediaDrop::kOutput);
+            check(L"Disabled motion presents the reference output at its source immediately", detail.Visible() && detail.FromActivity() && player.outputOrigin->Active() &&
+                  !detail.budded && detail.appear == 1 && detail.rise < 0);
+            PumpReferenceUi(80);
+            check(L"Disabled-motion output retires its initial delivery callback", !FrameClock::Instance().Running(&detail));
+            detail.HideNow();
+            check(L"Disabled-motion destination retirement restores the source", player.Visible() && !player.outputOrigin->Active());
+            settings.Set("Animations", Json::Of(true));
+            data::Save(L"settings.json", settings);
+            style::Reload();
+            player.Pressed(MediaDrop::kOutput);
+            PumpReferenceUi(650);
+            player.HideNow();
+            detail.HideNow();
+            check(L"Retired topbar source cannot be restored by a late destination close", !player.outputOrigin && !player.Visible() && !detail.Visible());
         }
         settings.Set("DexDesktop", Json::Of(false));
         settings.Set("Animations", Json::Of(false));

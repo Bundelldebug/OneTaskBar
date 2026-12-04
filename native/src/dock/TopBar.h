@@ -13,6 +13,7 @@
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "dock/PinnedTrayView.h"
+#include "launcher/FluidUnfold.h"
 
 namespace otb {
 
@@ -32,6 +33,7 @@ public:
     TopBar& operator=(const TopBar&) = delete;
 
     std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound;
+    std::function<void(const Bud&)> openOutput;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
     void SetNotices(const std::vector<NotificationFeed::Item>& items);

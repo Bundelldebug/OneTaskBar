@@ -1,5 +1,15 @@
 # Validation
 
+## 2026-12-04 — DeX reference output chooser, stage3
+
+Source `bb30bcf` plus this stage's source/docs commit. The media player is centred under its real topbar chip. Its output button now unfolds a285x519-DIP glass sheet with a dark inner card, fixed compact player, selected-device volume and scrolling endpoints, matching the owner's7:20/7:25 reference. Existing device-specific/muted icons, audio controls, per-app volume page and NowBar/Island source placement remain available. Weak source leases return the original player and ignore callbacks after retirement; unchanged/taken player refreshes do not restart its timer.
+
+Final r3 beta SHA256 `2A0729B6272BAE2AB7A1687FF88A4F4056B8404B0C33448888705CFAEFA0328C`; stable `2CDCCA06E423814B922AC9E33AA9D9080FEB0DCE17E17EF4BEFD1011C4298AF1`. [18 fresh runs](.qa-data/reference-20261204/stage3-regression-r3.json) pass: reference-motion65 cases, activity-output, topbar-output, options, touch, loading, render-quality and power-cadence per channel, plus beta UI100 output/options. Actual intermediate beta and settled/scrolled stable output frames inspected. The source route is exercised through owned media/output controls; fixtures do not switch a physical endpoint, set volume or control real playback.
+
+Retain [r2 matrix](.qa-data/reference-20261204/stage3-regression-r2.json):16 passes, both reference-motion runs failed only an overstrict disabled-motion assertion that prohibited the common first-delivery callback before its first tick. R3 checks immediate final geometry separately from retirement after delivery; no motion duration was relaxed. Initial r1 reference60 cases passed before settings/disabled-motion cases and the scrollbar/cache refinements. A compile-time private-method access error was corrected by using the existing protected replacement path before r2 builds/tests; no failed binary was installed.
+
+[Normal DeX full session](.qa-data/reference-20261204/stage3-r3-beta-dex-session/summary.json) passed60 screenshots and restored the owner; actual top-media chip centring was inspected. [Applied exact r3 beta](.qa-data/reference-20261204/stage3-applied/installed.json)10:46:04 KST, app/guard49116/50640. No physical endpoint/playback/volume changes were made. No current runtime/performance/endurance claim. Remaining video refinements, crash qualification, full release checks and GitHub publication remain active.
+
 ## 2026-12-04 — DeX reference stage2
 
 Source `9590b32` plus this stage's source/docs commit. Quick settings now sizes to its presented rows with a finite anchored resize; UI95 DeX uses .75 control density, a26-DIP top strip and34-DIP popup anchor. Wi-Fi/Bluetooth use the reference connection group and retain their real actions. Other UI modes retain their metrics.

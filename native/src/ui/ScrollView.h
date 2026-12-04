@@ -13,6 +13,7 @@ public:
     // The bar's width in DIPs: 0 hidden, 17 where C# leaves the system width (the style's 4 is below its minimum),
     // 4 where the window sets it.
     explicit ScrollView(float bar = 0) : bar(bar) {}
+    void Bar(float width) { bar = width; }
 
     // The width the bar takes from the content: C# narrows the viewport only while there is something to scroll.
     float Taken(float viewHeight, float contentHeight) const { return contentHeight - viewHeight > 1 ? bar : 0; }

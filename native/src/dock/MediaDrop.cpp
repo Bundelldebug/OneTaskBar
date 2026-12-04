@@ -11,7 +11,7 @@ void MediaDrop::SetOutput(const std::wstring& name) {
         return;
     }
     device = name;
-    if (Visible()) {
+    if (Visible() && !(outputOrigin && outputOrigin->Active())) {
         Render();
     }
 }
@@ -32,6 +32,9 @@ void MediaDrop::Update(const MediaSession::State& media) {
         Close();
         return;
     }
+    if (outputOrigin && outputOrigin->Active()) {
+        return;
+    }
     player.Update(surface.Handle(), true, state);
     Render();
 }
@@ -41,7 +44,10 @@ D2D1_SIZE_F MediaDrop::Preferred() {
 }
 
 D2D1_POINT_2F MediaDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
-    float x = anchorRight / surface.Scale() - w;
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(PlacementMonitor(), &monitor);
+    const bool centered = Reference95() && style::dexStyle && anchorCenter != 0;
+    float x = ((centered ? anchorCenter : anchorRight) - monitor.rcMonitor.left) / surface.Scale() - w * (centered ? .5f : 1.f);
     return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop() / Density());
 }
 
@@ -54,13 +60,42 @@ void MediaDrop::Content(ID2D1DeviceContext* context) {
 
 void MediaDrop::Pressed(int id) {
     if (id == kOutput) {
-        Close();
-        if (openSound) {
-            openSound();
+        if (Reference95() && style::dexStyle && openOutput) {
+            openOutput(OutputOrigin());
+        } else {
+            Close();
+            if (openSound) {
+                openSound();
+            }
         }
     } else {
         player.Run(id, source);
     }
+}
+
+Bud MediaDrop::OutputOrigin() {
+    RECT bounds{};
+    GetWindowRect(Handle(), &bounds);
+    if (!outputOrigin) {
+        outputOrigin = std::make_unique<ActivityOrigin>([this](float progress) {
+            surface.SetPresentation(progress < 0 ? 1.f : 1.f - progress, progress < 0);
+            if (progress >= 0) {
+                player.Stop(Handle());
+            } else if (Visible()) {
+                player.Update(Handle(), true, state);
+                Render();
+            }
+        });
+    }
+    Bud origin = outputOrigin->From(bounds, Bud::Attachment::Top);
+    origin.keepSourceWidth = false;
+    return origin;
+}
+
+void MediaDrop::Leaving() {
+    outputOrigin.reset();
+    surface.SetPresentation(1, true);
+    player.Stop(Handle());
 }
 
 bool MediaDrop::Enabled(int id) const {

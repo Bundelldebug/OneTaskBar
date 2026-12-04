@@ -83,6 +83,30 @@ bool TopBar::CheckOutput() {
             check(L"Output button keeps its existing sound selector route", opened == 1);
             bar.CloseMedia();
             check(L"Closed card is hidden", !bar.drop->Visible());
+            int sourceOpened = 0;
+            Bud source;
+            bar.drop->openOutput = [&](const Bud& origin) {
+                ++sourceOpened;
+                source = origin;
+                if (source.take) source.take(1);
+            };
+            bar.ProbeMedia();
+            PumpOutput(bar.drop.get(), 700);
+            bar.drop->source = nullptr;
+            GetWindowRect(bar.drop->Handle(), &bounds);
+            SendMessageW(bar.drop->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, at);
+            SendMessageW(bar.drop->Handle(), WM_LBUTTONUP, 0, at);
+            if (style::Version() == 95) {
+                check(L"DeX95 output receives the real player rectangle and permits a narrower sheet", sourceOpened == 1 &&
+                      EqualRect(&source.source, &bounds) && source.attachment == Bud::Attachment::Top && !source.keepSourceWidth);
+                if (source.release) source.release();
+                check(L"Source route keeps the player available for Back", bar.drop->Visible() && opened == 1);
+            } else {
+                check(L"Other UI versions retain their existing sound route", sourceOpened == 0 && opened == 2);
+            }
+            bar.CloseMedia();
+            if (source.release) source.release();
+            check(L"Retiring a source ignores a late release", !bar.drop->Visible());
         }
     }
     LauncherPanel::KeepOnDeactivate(false);

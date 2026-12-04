@@ -1,5 +1,6 @@
 #pragma once
 #include "launcher/LauncherPanel.h"
+#include "launcher/ActivityOrigin.h"
 #include "ui/MediaCard.h"
 
 namespace otb {
@@ -9,7 +10,9 @@ class MediaDrop : public LauncherPanel {
 public:
     MediaDrop();
     std::function<void()> openSound;
+    std::function<void(const Bud&)> openOutput;
     float anchorRight = 0;
+    float anchorCenter = 0;
     MediaSession* source = nullptr;
     void Play(const MediaSession::State& media);
     void Update(const MediaSession::State& media);
@@ -17,6 +20,10 @@ public:
     const std::wstring& Output() const { return device; }
 
 private:
+    friend struct ReferenceUiChecks;
+    Bud OutputOrigin();
+    void Leaving() override;
+    std::unique_ptr<ActivityOrigin> outputOrigin;
     enum Id : int { kOutput = 1, kShuffle, kPrevious, kPlay, kNext, kSeek };
     D2D1_SIZE_F Preferred() override;
     float Density() const override { return DexDensity(); }

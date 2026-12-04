@@ -29,7 +29,8 @@ D2D1_POINT_2F LauncherPanel::ActivityPosition(const MONITORINFO& info) {
     const float screenWidth = (info.rcMonitor.right - info.rcMonitor.left) / scale;
     const float screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / scale;
     const auto& source = activityBud.source;
-    width = std::min(std::max(width, (source.right - source.left) / scale), std::max(1.f, screenWidth - 16));
+    const float minimumWidth = activityBud.keepSourceWidth ? (source.right - source.left) / scale : 0.f;
+    width = std::min(std::max(width, minimumWidth), std::max(1.f, screenWidth - 16));
     height = std::min(height, std::max(1.f, screenHeight - 16));
     const float centerX = ((source.left + source.right) / 2.f - info.rcMonitor.left) / scale;
     const float centerY = ((source.top + source.bottom) / 2.f - info.rcMonitor.top) / scale;

@@ -167,7 +167,7 @@ D2D1_SIZE_F DetailPanel::Preferred() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
-    float preferred = Reference95() && style::dexStyle ? 696.f : kHeight;
+    float preferred = Reference95() && style::dexStyle ? (page == L"sound" ? 692.f : 696.f) : kHeight;
     return D2D1::SizeF(kWidth, std::min(preferred, std::max(320.f, sh - 100)));
 }
 
@@ -371,6 +371,11 @@ void DetailPanel::Current(const D2D1_RECT_F& box, float corner, int key) {
 void DetailPanel::Content(ID2D1DeviceContext* context) {
     currentBox = D2D1_RECT_F{};
     currentKey = 0;
+    if (ReferenceOutput()) {
+        DrawReferenceOutput(context);
+        return;
+    }
+    viewer.Bar(0);
     // The sound page is always dark (AudioOutputView.Ink / Muted).
     D2D1_COLOR_F ink = page == L"sound" ? OutputInk() : material::Text(), soft = page == L"sound" ? OutputMuted() : material::Muted();
     float left = kMargin, right = width - kMargin, inner = right - left;
@@ -757,6 +762,9 @@ void DetailPanel::ShowApps(bool on) {
     volumeRect = D2D1_RECT_F{};
     ResetPresses();
     // Another list in the same panel: the ring makes it, from the button that asked for it.
+    if (Reference95() && style::dexStyle) {
+        Replace();
+    }
     Recreate(PressedPoint());
     Render();
 }
@@ -772,21 +780,27 @@ void DetailPanel::AppVolumeAt(float x) {
 }
 
 bool DetailPanel::SolidPlate(D2D1_COLOR_F& colour) const {
+    if (ReferenceOutput()) {
+        return false;
+    }
     if (page != L"sound") return false;
     bool blurred = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["Blur"].Bool(true);
     colour = D2D1::ColorF(0x0C / 255.f, 0x0D / 255.f, 0x10 / 255.f, blurred ? 0xF2 / 255.f : 1.f);
     return true;
 }
 
-void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
-    // The sound page's top: ArtworkPalette.OutputSurface (the cover blurred, radius 16 on 96 px) at .45, 260 high,
-    // fading from 170/255 to nothing downwards, inside the panel's corners.
+void DetailPanel::UpdateCover(ID2D1DeviceContext* context) {
     if (coverSource.Get() != media.cover.Get() || coverContext != context) {
         coverSource = media.cover;
         coverContext = context;
         coverBitmap.Reset();
         if (media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(coverBitmap.Put()));
     }
+}
+
+void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
+    // The sound page's top: the cover blurred on96px, fading down the first260 units.
+    UpdateCover(context);
     if (!media.active || !coverBitmap) return;
     static const CLSID kGaussianBlur = {0x1FEB6D69, 0x2FE6, 0x4AC9, {0x8C, 0x58, 0x1D, 0x7F, 0x93, 0xE7, 0xA6, 0xA5}};
     Com<ID2D1Effect> blur;

@@ -1456,6 +1456,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         page->FromTop(2);
                         page->OpenPage(L"sound");
                     };
+                    top->openOutput = [page, only](const Bud& source) {
+                        only(page);
+                        page->OpenOutput(source);
+                    };
                     TopBar* bar = top.get();
                     if (trayPanel) {
                         TrayPanel* tray = trayPanel.get();

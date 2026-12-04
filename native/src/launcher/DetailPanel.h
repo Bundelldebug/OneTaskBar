@@ -65,6 +65,11 @@ private:
     void Content(ID2D1DeviceContext* context) override;
     bool ReferenceConnection() const;
     D2D1_RECT_F DrawReferenceConnection(ID2D1DeviceContext* context);
+    bool ReferenceOutput() const;
+    void DrawReferenceOutput(ID2D1DeviceContext* context);
+    void UpdateCover(ID2D1DeviceContext* context);
+    Com<ID2D1SolidColorBrush> outputBrush;
+    ID2D1DeviceContext* outputContext = nullptr;
     friend struct ReferenceUiChecks;
     // The ring waits for a scan and becomes the first card of the list.
     D2D1_RECT_F firstCard{};
