@@ -58,24 +58,48 @@ bool TopBar::PressActivity(int id) {
     size_t selected = size_t(id - kActivity);
     if (id == kMoreActivities) {
         std::vector<GlassMenuItem> entries;
-        for (const auto& item : activities) entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + activity::Text(item)});
+        std::vector<std::wstring> keys;
+        for (const auto& item : activities) {
+            entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + activity::Text(item)});
+            keys.push_back(activity::Key(item));
+        }
         POINT point{};
         input::PointerPosition(&point);
         const int choice = glass_menu::Run(entries, point) - 1;
-        if (choice < 0) return true;
-        selected = size_t(choice);
+        if (choice < 0 || choice >= int(keys.size())) return true;
+        ReadActivities();
+        const auto found = std::find_if(activities.begin(), activities.end(), [&](const auto& item) { return activity::Key(item) == keys[size_t(choice)]; });
+        if (found == activities.end()) return true;
+        selected = size_t(found - activities.begin());
     }
     if (selected >= activities.size()) return true;
-    if (drop) drop->HideNow();
-    if (!activityDrop) {
-        activityDrop = std::make_unique<LiveActivityDrop>();
-        activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+    const auto item = activities[selected];
+    if (drop) drop->Close();
+    if (activityDrop && activityDrop->Visible() && activityDrop->SourceKey() == activity::Key(item)) {
+        activityDrop->Close();
+        return true;
     }
     RECT bounds{};
     GetWindowRect(right->Handle(), &bounds);
     float center = float(bounds.left + bounds.right) / 2;
     for (const auto& part : parts) if (part.id == id) center = float(bounds.left) + (part.left + part.width / 2) * right->Scale();
-    activityDrop->Show(activities[selected], center);
+    if (activityDrop && activityDrop->Visible()) {
+        if (!previousActivityDrop) previousActivityDrop = std::make_unique<LiveActivityDrop>();
+        previousActivityDrop->HideNow();
+        previousActivityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        previousActivityDrop->Show(item, center, activityDrop.get());
+        activityDrop.swap(previousActivityDrop);
+    } else {
+        if (previousActivityDrop) previousActivityDrop->HideNow();
+        if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
+        activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->Show(item, center);
+    }
     return true;
+}
+
+void TopBar::HideActivities() {
+    if (activityDrop) activityDrop->HideNow();
+    if (previousActivityDrop) previousActivityDrop->HideNow();
 }
 }  // namespace otb

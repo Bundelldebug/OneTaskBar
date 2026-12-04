@@ -144,6 +144,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 TopBar::~TopBar() {
     activity::Unwatch(right->Handle());
     activityDrop.reset();
+    previousActivityDrop.reset();
     pinnedTray.Detach();
     StopCharge();
     ClearArtwork();
@@ -432,7 +433,7 @@ void TopBar::Conceal(bool away) {
         StopCharge();
         ClearArtwork();
         if (drop) drop->HideNow();
-        if (activityDrop) activityDrop->HideNow();
+        HideActivities();
         left->Hide();
         right->Hide();
     } else {
@@ -462,7 +463,7 @@ void TopBar::ProbeMedia() {
 
 void TopBar::CloseMedia() {
     if (drop) drop->HideNow();
-    if (activityDrop) activityDrop->HideNow();
+    HideActivities();
     probe = false;
     ReadMedia();
     Layout();
@@ -470,7 +471,7 @@ void TopBar::CloseMedia() {
 
 void TopBar::Press(int id) {
     if (PressActivity(id)) return;
-    if (activityDrop) activityDrop->HideNow();
+    HideActivities();
     if (id != kChip && drop) drop->HideNow();
     switch (id) {
     case kClock:

@@ -47,8 +47,10 @@ learned (read "Things learned the hard way" before touching COM or WinRT code).
   `--fullscreen-test`, `--drop-test`, `--flight-test` (record it with ffmpeg gdigrab), `--nowbar-ink-test`, `--loc-test` (translations and dates as text, no window). `--data-test` covers the data writes on a copy.
 - Screenshots (`native-panel-*.png`) and `native.log` are in `%LOCALAPPDATA%\OneTaskBar\Native`. Look at file times:
   a probe run may skip shots and leave old pictures behind.
-- Settings page numbers for `Shot-Settings.ps1`: Desktop 0, Fluid 1, Island 2, Display 3, Motion 4, Panels 5,
-  Launcher 6, Widgets 7, Media 8, Sound 9, Hardware 10, Recovery 11, 미구현 12, About 13.
+- Settings page numbers for `Shot-Settings.ps1`: Desktop 0, Island 1, Panels 2, Launcher 3, Widgets 4, Media 5,
+  Fluid 6, Motion 7, Display 8, Hardware 9, Sound 10, Recovery 11, About 12. An inserted 미구현 page shifts About;
+  confirm the current `--rows-test` inventory before using an index. Fluid remains hidden below UI 10 and in stable
+  builds. Code fixtures resolve canonical category names through `SettingsWindow::SectionIndex`.
 - Both coding apps are packaged, so a write to `%LOCALAPPDATA%` from your sandbox may land in a private copy that the
   owner's app never sees. After applying, check that the running process is the installed exe with the expected hash;
   if it is not, ask the owner to run `Apply-Native.ps1` from a normal PowerShell.

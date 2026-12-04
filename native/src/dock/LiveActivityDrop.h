@@ -7,7 +7,8 @@ class LiveActivityDrop : public LauncherPanel {
 public:
     LiveActivityDrop();
     ~LiveActivityDrop();
-    void Show(const activity::Item& item, float center);
+    void Show(const activity::Item& item, float center, LiveActivityDrop* previous = nullptr);
+    std::wstring SourceKey() const { return activity::Key(item); }
 private:
     activity::Item item;
     float anchor = 0;

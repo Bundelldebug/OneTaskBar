@@ -10,12 +10,21 @@ namespace { constexpr int kAction = 100, kClock = 200; }
 LiveActivityDrop::LiveActivityDrop() : LauncherPanel(L"One TaskBar · live activity", 24, Style::Rise) {
     activity::Watch(Handle());
 }
-LiveActivityDrop::~LiveActivityDrop() { activity::Unwatch(Handle()); }
-void LiveActivityDrop::Show(const activity::Item& value, float center) {
+LiveActivityDrop::~LiveActivityDrop() {
+    KillTimer(Handle(), 13);
+    activity::Unwatch(Handle());
+}
+void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActivityDrop* previous) {
     item = value;
     anchor = center;
     FromTop(3);
-    Open();
+    if (previous) {
+        previous->Leaving();
+        OpenReplacing(*previous);
+    } else {
+        HideNow();
+        Open();
+    }
     SetTimer(Handle(), 13, 500, nullptr);
 }
 D2D1_SIZE_F LiveActivityDrop::Preferred() { return D2D1::SizeF(380, activity::Live(item.kind) ? 144 : item.notice ? 144 : 124); }

@@ -45,6 +45,8 @@ struct ReferenceUiChecks {
         settings.Set("UIVersion", Json::Of(95.0));
         settings.Set("UITheme", Json::Of(1.0));
         settings.Set("Animations", Json::Of(true));
+        settings.Set("FluidMotion", Json::Of(0.0));
+        settings.Set("FluidMotionSpeed", Json::Of(100.0));
         settings.Set("LightEffects", Json::Of(false));
         settings.Set("DexDesktop", Json::Of(false));
         settings.Set("PanelsUseDockColor", Json::Of(false));

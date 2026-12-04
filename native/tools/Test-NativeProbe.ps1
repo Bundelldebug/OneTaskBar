@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('thread-lifetime','reference-motion','island-reference','activity-output','dock-row-motion','clock-controls','clock-inspect','live-notifications','work-area','rows','power-cadence','nowbar-reference','dock-alignment','display-parts','linked-apps','loading','island-order','topbar-output','recent-apps','widget-displays','media-art','render-quality','media-logo','reference-ui','widgets','dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
+    [ValidateSet('thread-lifetime','reference-motion','island-reference','activity-output','dock-row-motion','clock-controls','clock-inspect','live-notifications','live-cards','work-area','rows','power-cadence','nowbar-reference','dock-alignment','display-parts','linked-apps','loading','island-order','topbar-output','recent-apps','widget-displays','media-art','render-quality','media-logo','reference-ui','widgets','dex','activation','nowbar-order','output-devices','launch','activity','chips','topbar-art','pinned-tray','topbar-power','icons','preferences','start-phone','touch','options','wallpaper','data','apps','loc','band','island','drop','flight','nowbar-ink','hud','buds','fullscreen','dock-edges','startup-check','update-check','notice','services')]
     [Parameter(Mandatory)][string]$Mode,
     [Parameter(Mandatory)][string]$Report,
     [string]$Executable = 'native/out/OneTaskBarNative.exe',
@@ -39,7 +39,7 @@ try {
     $env:ONETASKBAR_DATA_FOLDER = $data
     $env:ONETASKBAR_REPORT_FOLDER = $target
     $env:ONETASKBAR_PROBE_FLUID = if ($UIVersion -ge 100) { '1' } else { $null }
-    if ($Mode -in @('island-reference','clock-controls','activity','chips','display-parts','dock-alignment','live-notifications')) {
+    if ($Mode -in @('island-reference','clock-controls','activity','chips','display-parts','dock-alignment','live-notifications','live-cards')) {
         # A private app hive and recording folder; never read/write the owner's Windows Clock state.
         $env:ONETASKBAR_CLOCK_FILE = Join-Path $target 'clock-fixture.hiv'
         $env:ONETASKBAR_RECORDINGS_FOLDER = Join-Path $target 'recordings'

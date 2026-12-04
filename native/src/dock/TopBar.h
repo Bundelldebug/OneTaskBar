@@ -59,6 +59,7 @@ public:
     static bool CheckPower();
     static bool CheckArtwork();
     static bool CheckOutput();
+    static bool CheckLiveCards();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
@@ -77,6 +78,7 @@ private:
     void AddActivities(float& x, float screenWidth);
     bool DrawActivityPart(ID2D1DeviceContext* context, const Part& part, float cy);
     bool PressActivity(int id);
+    void HideActivities();
     void SampleInk();
     void UseInk(int side, double behind);
     void Reserve(bool on);
@@ -96,6 +98,7 @@ private:
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<MediaDrop> drop;
     std::unique_ptr<LiveActivityDrop> activityDrop;
+    std::unique_ptr<LiveActivityDrop> previousActivityDrop;
     std::vector<activity::Item> activities;
     WifiWatcher::State network;
     MediaSession::State media;
