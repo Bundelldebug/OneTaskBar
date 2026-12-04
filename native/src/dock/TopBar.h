@@ -14,11 +14,13 @@
 #include "ui/BatteryPill.h"
 #include "dock/PinnedTrayView.h"
 #include "launcher/FluidUnfold.h"
+#include "activity/Activities.h"
 
 namespace otb {
 
 class AudioWatcher;
 class MediaDrop;
+class LiveActivityDrop;
 
 // The top status bar (C# TopStatusBar with the row it uses by default): two transparent pieces in a 26 DIP band along
 // the top, so the middle stays free. Left: the time and date (the calendar). Right: the playing media chip, screen
@@ -71,6 +73,10 @@ private:
     void Press(int id);
     bool Message(bool left, UINT message, WPARAM w, LPARAM l, LRESULT& result);
     void ReadMedia();
+    void ReadActivities();
+    void AddActivities(float& x, float screenWidth);
+    bool DrawActivityPart(ID2D1DeviceContext* context, const Part& part, float cy);
+    bool PressActivity(int id);
     void SampleInk();
     void UseInk(int side, double behind);
     void Reserve(bool on);
@@ -89,6 +95,8 @@ private:
     std::unique_ptr<WifiWatcher> wifi;
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<MediaDrop> drop;
+    std::unique_ptr<LiveActivityDrop> activityDrop;
+    std::vector<activity::Item> activities;
     WifiWatcher::State network;
     MediaSession::State media;
     std::vector<Part> parts, leftParts;

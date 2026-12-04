@@ -35,7 +35,7 @@ void Island::DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source s
     if (!cached.layout || cached.source != source || cached.bucket != bucket || cached.notice != notice || cached.width != width || cached.locale != locale ||
         (source == Source::Media && cached.device != deckDevice)) {
         const auto label = source == Source::Media ? deckDevice : item ?
-            (item->notice ? item->notice->app : loc::T(activity::Title(item->kind))) + L"  " + activity::Text(*item) : L"";
+            live_view::Title(*item) + L"  " + activity::Text(*item) : L"";
         cached.source = source;
         cached.bucket = bucket;
         cached.width = width;
@@ -71,6 +71,7 @@ void Island::DrawDeckCaption(ID2D1DeviceContext* context, size_t depth, Source s
 
 float Island::CardHeight(Source source) const {
     if (source == Source::Media) return island::kSquircleCardHeight;
+    if (const auto* item = Activity(source); item && activity::Live(item->kind)) return 144.f;
     return source == Source::External ? 124.f : island::kSquircleActivityHeight;
 }
 size_t Island::DeckHeaders() const {
@@ -135,7 +136,7 @@ void Island::RenderDeck(ID2D1DeviceContext* context) {
     const auto front = MainCardBox(current);
     auto shape = Squircle(front, std::min(24.f, (front.bottom - front.top) / 2), 2.6);
     const auto* item = Activity(selected);
-    Plate(context, front, item && item->notice ? live_view::Background(*item) : D2D1::ColorF(0x000000), std::min(24.f, (front.bottom - front.top) / 2));
+    Plate(context, front, item ? live_view::Background(*item) : D2D1::ColorF(0x000000), std::min(24.f, (front.bottom - front.top) / 2));
     if (!shape) return;
     const bool switching = opening && before.kind == Kind::Card && before.source != selected && style::Animations() && contentAge < .44;
     const float exchanged = switching ? Fade(float(contentAge), .02f, .42f) : 1;

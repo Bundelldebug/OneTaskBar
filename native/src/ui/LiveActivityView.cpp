@@ -10,12 +10,18 @@
 
 namespace otb::live_view {
 D2D1_COLOR_F Background(const activity::Item& item) {
-    return D2D1::ColorF(item.notice ? item.accent : 0x000000, .96f);
+    return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? activity::Colour(item.kind) : 0x000000, .96f);
 }
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha) {
     return D2D1::ColorF(!item.notice || item.lightInk ? 0xFFFFFF : 0x10151C, alpha);
 }
 void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box) {
+    if (!item.notice && !item.icon.empty()) {
+        if (auto* image = Icons::Get(context, item.icon, 64, item.icon, false)) {
+            draw::Cover(context, image, box, (box.bottom - box.top) * .23f);
+            return;
+        }
+    }
     if (item.notice) {
         const auto& image = item.notice->liveLogo ? item.notice->liveLogo : item.notice->logo;
         if (image && item.artwork) {

@@ -1,5 +1,6 @@
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
+#include "dock/LiveActivityDrop.h"
 #include "dock/DexLayout.h"
 #include "ui/Loc.h"
 
@@ -129,6 +130,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     chipTone = D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f, 235 / 255.f);
     if (reserve) Reserve(true);
     ReadMedia();
+    activity::Watch(right->Handle());
     Layout();
     left->Show();
     right->Show();
@@ -140,6 +142,8 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    activity::Unwatch(right->Handle());
+    activityDrop.reset();
     pinnedTray.Detach();
     StopCharge();
     ClearArtwork();
@@ -202,6 +206,7 @@ void TopBar::Layout() {
         std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
         add(kChip, 10 + 3 + 13 + 6 + std::min(96.f, draw::TextWidth(title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 1) + 9);
     }
+    AddActivities(x, wide);
     add(kCapture, 15 + 18);
     add(kLanguage, draw::TextWidth(language, 11, DWRITE_FONT_WEIGHT_NORMAL) + 16);
     float icons = noticeIcons.empty() ? 7 + 12 + 7 : 7 + noticeIcons.size() * 17.f + (moreNotices ? 7.2f : 0) + 4;
@@ -252,6 +257,7 @@ void TopBar::DrawRight() {
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
         pinnedTray.Draw(context, Ink(1));
         for (const Part& part : parts) {
+            if (DrawActivityPart(context, part, cy)) continue;
             float x = part.left;
             bool over = hover == part.id;
             switch (part.id) {
@@ -343,6 +349,7 @@ void TopBar::ReadMedia() {
         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
     }
     if (drop) drop->Update(media);
+    ReadActivities();
 }
 
 void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
@@ -405,7 +412,7 @@ void TopBar::Refresh() {
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
 }
 
-bool TopBar::CardOpen() const { return drop && drop->Visible(); }
+bool TopBar::CardOpen() const { return (drop && drop->Visible()) || (activityDrop && activityDrop->Visible()); }
 
 void TopBar::OnBlack(bool black) {
     if (onBlack == black) return;
@@ -425,6 +432,7 @@ void TopBar::Conceal(bool away) {
         StopCharge();
         ClearArtwork();
         if (drop) drop->HideNow();
+        if (activityDrop) activityDrop->HideNow();
         left->Hide();
         right->Hide();
     } else {
@@ -454,12 +462,15 @@ void TopBar::ProbeMedia() {
 
 void TopBar::CloseMedia() {
     if (drop) drop->HideNow();
+    if (activityDrop) activityDrop->HideNow();
     probe = false;
     ReadMedia();
     Layout();
 }
 
 void TopBar::Press(int id) {
+    if (PressActivity(id)) return;
+    if (activityDrop) activityDrop->HideNow();
     if (id != kChip && drop) drop->HideNow();
     switch (id) {
     case kClock:
@@ -569,7 +580,8 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};
             GetLocalTime(&now);
-            if (!concealed && clock != ClockText(now)) Layout();
+            if (!activities.empty()) ReadActivities();
+            if (!concealed && (!activities.empty() || clock != ClockText(now))) Layout();
         } else if (w == kLanguageTimer) {
             std::wstring next = InputLanguageName();
             if (!concealed && next != language) {
@@ -629,6 +641,10 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         return true;
     case MediaSession::kMediaMessage:
         ReadMedia();
+        if (!concealed) Layout();
+        return true;
+    case activity::kChangedMessage:
+        ReadActivities();
         if (!concealed) Layout();
         return true;
     }

@@ -4,6 +4,7 @@
 #include "ui/GlassMenu.h"
 #include "ui/Loc.h"
 #include "ui/MediaCard.h"
+#include "ui/LiveActivityView.h"
 #include "system/AudioWatcher.h"
 
 namespace otb {
@@ -70,7 +71,7 @@ void Island::SourceList() {
     for (const auto& source : list) {
         const auto* item = Activity(source);
         const auto label = source == Source::Media ? media.title : item ?
-                           (item->notice ? item->notice->app : loc::T(activity::Title(item->kind))) + L" · " + activity::Text(*item) : L"";
+                           live_view::Title(*item) + L" · " + activity::Text(*item) : L"";
         rows.push_back({int(rows.size() + 1), label});
     }
     if (rows.empty()) return;

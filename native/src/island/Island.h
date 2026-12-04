@@ -104,7 +104,7 @@ private:
         bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap, kSourcePick, kSourceList };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap, kSourcePick, kSourceList, kLiveAction = 1000 };
     struct Spot {
         D2D1_RECT_F rect;
         int id;

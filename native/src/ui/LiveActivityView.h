@@ -15,6 +15,11 @@ namespace otb::live_view {
 D2D1_COLOR_F Background(const activity::Item& item);
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha = 1);
 void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box);
+std::wstring Title(const activity::Item& item);
+enum class Action { Open, Close, Mute, Deafen, Leave, Microphone, Camera, Keep };
+void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
+                const std::function<void(const D2D1_RECT_F&, Action)>& key);
+void Invoke(const activity::Item& item, Action action);
 void ExternalCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
                   const std::function<void(const D2D1_RECT_F&, bool open)>& key);
 void ClockCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,

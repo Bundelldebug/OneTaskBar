@@ -1,0 +1,79 @@
+#include "dock/LiveActivityDrop.h"
+
+#include <algorithm>
+#include "dock/TopBar.h"
+#include "ui/Draw.h"
+#include "ui/LiveActivityView.h"
+
+namespace otb {
+namespace { constexpr int kAction = 100, kClock = 200; }
+LiveActivityDrop::LiveActivityDrop() : LauncherPanel(L"One TaskBar · live activity", 24, Style::Rise) {
+    activity::Watch(Handle());
+}
+LiveActivityDrop::~LiveActivityDrop() { activity::Unwatch(Handle()); }
+void LiveActivityDrop::Show(const activity::Item& value, float center) {
+    item = value;
+    anchor = center;
+    FromTop(3);
+    Open();
+    SetTimer(Handle(), 13, 500, nullptr);
+}
+D2D1_SIZE_F LiveActivityDrop::Preferred() { return D2D1::SizeF(380, activity::Live(item.kind) ? 144 : item.notice ? 144 : 124); }
+D2D1_POINT_2F LiveActivityDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(PlacementMonitor(), &info);
+    return D2D1::Point2F(std::clamp((anchor - info.rcMonitor.left) / surface.Scale() - w / 2, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop());
+}
+void LiveActivityDrop::Content(ID2D1DeviceContext* context) {
+    const auto box = D2D1::RectF(0, 0, width, height);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(live_view::Background(item), brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, 24, 24), brush.Get());
+    if (item.notice) {
+        live_view::ExternalCard(context, item, box, 1, [this](const auto& rect, bool open) { Spot(open ? 1 : 2, rect); });
+    } else if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) {
+        live_view::ClockCard(context, item, box, 1, [this](const auto& rect, activity::Control action) { Spot(kClock + int(action), rect); });
+    } else if (activity::Live(item.kind)) {
+        live_view::SourceCard(context, item, box, [this](const auto& rect, live_view::Action action) { Spot(kAction + int(action), rect); });
+    } else {
+        live_view::Icon(context, item, D2D1::RectF(16, 18, 48, 50));
+        draw::Label(context, live_view::Title(item) + L" · " + activity::Text(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                    D2D1::RectF(58, 14, width - 15, 62), live_view::Ink(item), false);
+        draw::Label(context, L"녹화 중지", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(16, 76, width - 16, 114), live_view::Ink(item), false);
+        Spot(3, D2D1::RectF(16, 76, width - 16, 114));
+    }
+}
+void LiveActivityDrop::Pressed(int id) {
+    const auto selected = item;
+    if (id == 1 || id == 2) {
+        Close();
+        if (id == 1) activity::OpenItem(selected);
+        else activity::DismissItem(selected);
+    } else if (id == 3) {
+        Close();
+        activity::StopRecording();
+    } else if (id >= kClock) activity::ControlItem(selected, activity::Control(id - kClock));
+    else if (id >= kAction) {
+        const auto action = live_view::Action(id - kAction);
+        if (action == live_view::Action::Open || action == live_view::Action::Close || action == live_view::Action::Leave) Close();
+        live_view::Invoke(selected, action);
+    }
+    if (Visible()) Refresh();
+}
+void LiveActivityDrop::Refresh() {
+    const auto key = activity::Key(item);
+    for (const auto& current : activity::List()) {
+        if (activity::Key(current) != key) continue;
+        item = current;
+        Render();
+        return;
+    }
+    Close();
+}
+bool LiveActivityDrop::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
+    if (message != activity::kChangedMessage && !(message == WM_TIMER && w == 13)) return false;
+    if (Visible()) Refresh();
+    return true;
+}
+void LiveActivityDrop::Leaving() { KillTimer(Handle(), 13); }
+}  // namespace otb

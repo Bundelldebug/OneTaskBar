@@ -246,3 +246,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 - 2026-12-04 PR36: merged upstream Now Bar multi-item/stack/reorder/live-source cards, clipboard, power/input and related preferences into the current release branch, retaining newer UI95/monitor/Clock/output/lifetime requirements. Both native channels compile; beta applied. Samsung Phone and Phone Link share LivePhone with distinct package-aware icons/keys/reopening. Exact Samsung companion and Electron identities verified from the installed manifest. Functional/actual-call verification and final performance qualification remain for pre-publication; no new release uploaded.
 - 2026-12-04 follow-up1: added NowBar settings consolidated into the existing Live Activities tab; Island/topbar page no longer duplicates them. Saved keys preserved; beta built/applied, functional checks deferred.
+
+- 2026-12-04: Follow-up2 adds all custom live sources and expanded cards to both Island designs and DeX/topbar, including existing Clock/generic/recording cards and overflow selection. Beta built/applied; functional checks deferred to pre-publication.

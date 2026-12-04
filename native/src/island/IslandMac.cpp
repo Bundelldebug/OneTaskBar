@@ -95,7 +95,7 @@ void Island::DrawCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     }
     const activity::Item* item = Activity(content.source);
     if (!item) return;
-    if (item->notice) {
+    if (item->notice || activity::Live(item->kind)) {
         live_view::Icon(context, *item, D2D1::RectF(box.left + 7, box.top + 4, box.left + 23, box.bottom - 4));
         draw::Label(context, activity::Text(*item), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
                     D2D1::RectF(box.left + 30, box.top, box.right - 10, box.bottom), live_view::Ink(*item), false);
@@ -274,6 +274,13 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
 void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
     const activity::Item* item = Activity(content.source);
     if (!item) return;
+    if (activity::Live(item->kind)) {
+        Round(context, shape, 24, live_view::Background(*item));
+        live_view::SourceCard(context, *item, shape, [this](const auto& rect, live_view::Action action) {
+            spots.push_back({rect, kLiveAction + int(action)});
+        });
+        return;
+    }
     if (item->notice) {
         Round(context, shape, 24, live_view::Background(*item));
         live_view::ExternalCard(context, *item, shape, 1, [&](const auto& target, bool open) { spots.push_back({target, open ? kOpen : kClose}); });

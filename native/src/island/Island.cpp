@@ -17,6 +17,7 @@
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
 #include "ui/Style.h"
+#include "ui/LiveActivityView.h"
 #include "ui/MediaCard.h"
 
 namespace otb {
@@ -64,8 +65,6 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     session.reset(new MediaSession(surface.Handle()));
     activity::Watch(surface.Handle());
     activities = activity::List();
-    // the island keeps the Clock app's and the recording; the live sources stay beside the dock.
-    activities.erase(std::remove_if(activities.begin(), activities.end(), [](const activity::Item& item) { return activity::Live(item.kind); }), activities.end());
     power = RegisterPowerSettingNotification(surface.Handle(), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     Render();
     Rearrange();
@@ -152,6 +151,7 @@ D2D1_RECT_F Island::TargetShape(const Content& of) const {
     case Kind::Card:
         width = kCardWidth;
         height = of.source == Source::Media ? kMediaCardHeight : kActivityCardHeight;
+        if (const auto* item = Activity(of.source); item && activity::Live(item->kind)) height = 144;
         break;
     case Kind::Notice:
         width = kNoticeWidth;
@@ -369,8 +369,6 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case activity::kChangedMessage:
         activities = activity::List();
-    // the island keeps the Clock app's and the recording; the live sources stay beside the dock.
-    activities.erase(std::remove_if(activities.begin(), activities.end(), [](const activity::Item& item) { return activity::Live(item.kind); }), activities.end());
         Rearrange();
         return true;
     case WM_POWERBROADCAST:
@@ -600,6 +598,16 @@ void Island::Press(float x, float y) {
     }
     if (fixedProbe && id != kCover && !(id == kOpen && probeOpenMedia) && !(id == kOutput && openOutput) &&
         !(probeClock && (id == kClockToggle || id == kClockReset || id == kClockLap))) {
+        return;
+    }
+    if (id >= kLiveAction) {
+        if (const auto* source = Activity(content.source)) {
+            const auto item = *source;
+            const auto action = live_view::Action(id - kLiveAction);
+            if (action == live_view::Action::Open || action == live_view::Action::Close || action == live_view::Action::Leave) SetExpanded(false);
+            live_view::Invoke(item, action);
+            Render();
+        }
         return;
     }
     if (id == kCover && content.source == Source::Media && MediaCard::CanOpen(media)) {
