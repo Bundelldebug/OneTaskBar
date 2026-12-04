@@ -1,5 +1,9 @@
 # Validation
 
+## 2026-12-04 — fullscreen Island black-fill removal, stage9 (tests deferred)
+
+Base96b2eaa plus IslandSafeArea.cpp correction: full-monitor coverage now excludes black fill even when IsZoomed remains true. Only maximized targets fill the band. Beta SHA256 `6A598D7912C6B3D0507FB85A53BF3068E1112B8FCF4AE7694D5C33396D934F71`; build succeeded, [applied](.qa-data/reference-20261204/stage9-applied/installed.json)15:01:03 KST, app/guard25704/27224. No functional tests/session/capture run, at owner's explicit pre-publication-only instruction. Queue maximize/fullscreen/restore and retained WS_MAXIMIZE coverage for final debugging; build/application is not a functional pass.
+
 ## 2026-12-04 — shared UI95, original Quick size and widget revert, stage8 (tests deferred)
 
 Base11139e7 plus stage8 source/docs. Owner cancelled stage7 widget redesign: restored pre-stage7 widget files and removed WidgetReference.cpp; Overview motion retained. UI95 Finder/all-apps/media presentation now shared across desktop modes. Quick/detail/calendar .75 density was rejected as too small; final density1 restores original Quick/detail380DIP and calendar size. Compact topbar MediaDrop alone remains.75. Reference assertions updated for current expected geometry but not executed.

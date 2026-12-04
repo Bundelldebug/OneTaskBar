@@ -86,7 +86,8 @@ void Island::RefreshSafeArea() {
     }
     const bool full = eligible && frame.left <= info.rcMonitor.left + 1 && frame.top <= info.rcMonitor.top + 1 &&
                       frame.right >= info.rcMonitor.right - 1 && frame.bottom >= info.rcMonitor.bottom - 1;
-    const bool black = eligible && !cloaked && (IsZoomed(safeTarget) || full);
+    // A fullscreen browser can retain WS_MAXIMIZE. Full monitor coverage still leaves the band unfilled.
+    const bool black = eligible && !cloaked && !full && IsZoomed(safeTarget);
     const bool changed = black != safeBlack;
     safeBlack = black;
     if (!black) {
