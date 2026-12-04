@@ -633,8 +633,7 @@ void ActivityChips::LayoutChips() {
             mediaSlotX = -1;
         } else {
             float left = at.roomLeft >= 0 ? at.roomLeft : kMargin, right = at.roomRight > left ? at.roomRight : left + at.gap;
-            float middle = at.middle >= 0 ? at.middle : (left + right) / 2;
-            mediaSlotX = std::clamp(middle - mw / 2, left, std::max(left, right - mw));
+            mediaSlotX = left;
             at.mediaRight = mediaSlotX + mw;
         }
         if (std::fabs(slotBefore - mediaSlotX) > .5f && !mediaDragging) PostMessageW(surface->Handle(), kMediaMoved, 0, 0);
@@ -711,9 +710,8 @@ void ActivityChips::LayoutChips() {
             return kRound;
         };
         auto startOf = [&](int opened) {
-            float sum = std::max(0, int(seq.size()) - 1) * kSpace;
-            for (size_t t = 0; t < seq.size(); ++t) sum += widthAt(t, opened);
-            return std::clamp(middle - sum / 2, left, std::max(left, right - sum));
+            (void)opened;
+            return left;
         };
         int opened = -1;
         if (mode == 1 && !seq.empty()) {
@@ -797,11 +795,8 @@ void ActivityChips::LayoutChips() {
     if (side) {
         x = at.mediaRight;  // the side capsule's own column
         y = at.media ? at.mediaBottom + kSpace : kMargin;
-    } else if (!at.media && at.centre) {
-        float total = items.size() * wide + std::max(0, int(items.size()) - 1) * kSpace;
-        // centred on the same middle as the media capsule, kept within the room.
-        if (at.middle >= 0) x = std::clamp(at.middle - total / 2, x, std::max(x, x + at.gap - total));
-        else x += std::max(0.f, (at.gap - total) / 2);
+    } else if (!at.media && at.roomLeft >= 0) {
+        x = at.roomLeft;
     }
     if (peeking) x = peekOut ? at.mediaRight + kSpace : at.mediaRight - wide;  // out beside the media, or back under it
     for (size_t i = 0; i < items.size() && !rowDone; ++i) {

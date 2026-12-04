@@ -161,7 +161,8 @@ NowBar::Box NowBar::FitAlone(bool open) const {
     }
     float popupX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, popupWidth) : 12.f;
     if (open) return Box{popupX, std::max(12.f, cy - 8 - popupHeight), popupWidth, popupHeight};
-    float compactX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, compact + taken) : kMargin;
+    float compactX = kMargin;
+    if (freeSpan && freeSpan(spanLeft, spanRight)) compactX = std::max(kMargin, spanLeft / zoom + 12);
     return Box{compactX, referenceStyle ? cy + kCompact - foldedHeight : cy, compact, foldedHeight};
 }
 

@@ -408,7 +408,7 @@ Section Desktop(const Writer& w) {
     rows.push_back(Chips(L"작업표시줄 위치", {L"왼쪽", L"위쪽", L"오른쪽", L"아래쪽"}, 4,
                          [w] { return std::clamp(w.prefs().Int("DockEdge", 3), 0, 3); }, [w](int value) { w.Set("DockEdge", value); }));
     rows.back().detail = L"선택한 화면 가장자리에 작업표시줄을 배치합니다. Dex 스타일은 아래쪽에 표시합니다";
-    rows.push_back(Choice(w, L"하단 작업표시줄 정렬", L"왼쪽 끝으로 옮겨도 라이브 액티비티는 하단 중앙에 표시합니다", "DockAlignLeft", false, L"중앙", L"왼쪽 끝"));
+    rows.push_back(Choice(w, L"하단 작업표시줄 정렬", L"라이브 액티비티는 작업표시줄과 상태 알약 사이의 빈 공간에서 왼쪽부터 이어집니다", "DockAlignLeft", false, L"중앙", L"왼쪽 끝"));
     // DockDisplaySetting.
     std::vector<std::wstring> values{L"", L"@primary"}, labels{L"모든 모니터", L"주 모니터만"};
     std::vector<Monitor> monitors;

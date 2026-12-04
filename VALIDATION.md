@@ -950,3 +950,8 @@ BetaE43A769B9A5B4FED4EA1027D1780825F93422E2715C42268A329E25FB9E561CE / stableB0B
 ## 2026-12-04 — Live follow-up item2: Island and DeX source cards
 
 Beta SHA256 19755D029D99A65259D787EE390118576E7094B8021024839870BCCD72CBD0B1, applied 12/04/2026 19:00:44, app/guard 12216/27476. Evidence: .qa-data/live-20261204/02-island-dex-applied/installed.json; build .qa-data/live-20261204/02-build-r3.txt. Source base af605356b8f8ad8e51c2b7803ca3dda22d6daa9d plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. Initial 02-build failed on a missing LiveActivityView include in Island.cpp; retained. R2/r3 compile successfully. No source controls, mic/camera/Discord/call or Clock actions were exercised; actual source visibility, control routing and animation remain for release checks.
+
+
+## 2026-12-04 — Live follow-up item3: start the NowBar row at its left boundary
+
+Beta SHA256 3ED9B3850B0CAAA64B4D6F706DD7DC2A87A94B3F1FAE187043C7E9B758B4B7E0, applied 12/04/2026 19:03:32, app/guard 2516/38672. Evidence: .qa-data/live-20261204/03-left-applied/installed.json; build .qa-data/live-20261204/03-build.txt. Source base 7a510bf6e447302d6a3ba43cc00458e99ce2e2de plus this stage. Compilation/application only; functional tests deferred to pre-publication by the owner. No new release uploaded. No geometry fixtures or screenshots run at this stage. Final regression must cover media alone, no-media chips, stacking, reorder, long left dock and overflow on secondary monitors.
