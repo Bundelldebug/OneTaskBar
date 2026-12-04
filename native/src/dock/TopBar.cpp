@@ -163,7 +163,7 @@ void TopBar::Reserve(bool on) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     data.uEdge = ABE_TOP;
-    int band = int(Height() * right->Scale() + .5f);
+    int band = int(std::max(Height(), style::dockInset) * right->Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;

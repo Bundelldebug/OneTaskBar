@@ -46,6 +46,10 @@ public:
     void ProbeMedia(const MediaSession::State& sample, bool fixed = false);
     // Draws again after the version, colour mode or island style changed.
     void Refresh();
+    void RefreshSafeArea();
+    float SafeAreaHeight() const;
+    bool SafeAreaBlack() const { return safeBlack; }
+    static inline std::function<void(bool)> safeAreaChanged;
     // Set while the app is the taskbar: the island then holds the top band so maximized windows stand below it
     // (not while the top bar, which holds the same band, is on).
     static inline bool holdsBand = false;
@@ -64,6 +68,14 @@ public:
     const MediaSession::State& Media() const { return media; }
 
 private:
+    void WatchSafeArea(bool on);
+    static void CALLBACK SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
+    std::vector<HWINEVENTHOOK> safeHooks;
+    std::unique_ptr<Surface> safeCurtain;
+    HWND safeTarget = nullptr;
+    RECT safeBounds{};
+    bool safeBlack = false, safeQueued = false;
+    static constexpr UINT kSafeAreaMessage = WM_APP + 155;
     friend class DetailPanel;
     Bud OutputOrigin();
     std::unique_ptr<ActivityOrigin> outputOrigin;

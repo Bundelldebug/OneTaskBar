@@ -131,6 +131,9 @@ D2D1_RECT_F Island::SquircleTarget(const Content& of) const {
         height = kNoticeHeight;
         break;
     }
+    if (of.kind == Kind::Idle || of.kind == Kind::Compact) {
+        top = std::max(1.f, (SafeAreaHeight() - height) / 2);
+    }
     float left = (kHostWidth - width) / 2;
     return D2D1::RectF(left, top, left + width, top + height);
 }

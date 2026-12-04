@@ -1477,6 +1477,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->SetNotices(latest);
                 };
                 makeTop();
+                Island::safeAreaChanged = [&top](bool black) {
+                    if (top) {
+                        top->OnBlack(black);
+                        top->Raise();
+                    }
+                };
+                if (island) island->RefreshSafeArea();
                 if (control) control->desktopChanged = [&widgets, &top, &displays, &island] {
                     if (island) island->Refresh();
                     if (displays) displays->Rebuild();
@@ -1542,6 +1549,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         bar->Conceal(full);
                         HWND front = GetForegroundWindow();
                         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+                        if (island) {
+                            band.Hide();
+                            if (top) top->Conceal(full);
+                            island->RefreshSafeArea();
+                            ShowWindow(island->Handle(), SW_SHOWNA);
+                            SetWindowPos(island->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                            return;
+                        }
                         if (full && (top || island) && settings["FullscreenBand"].Bool(true) && FullscreenBand::Friendly(front)) {
                             band.Show(front, TopBar::Height(), !island);
                             return;
@@ -1700,6 +1715,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
+                        if (top) {
+                            top->Refresh();
+                        }
+                        if (island) {
+                            island->Refresh();
+                        }
                     } else if (key == "ShowNowBar" || key == "NowBarStyle" || key == "NowBarLargeCover" || key == "NowBarSideCapsule") {
                         media->Reload();
                     } else {
@@ -1961,6 +1982,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             }
             if (dock) dock->laidOut = nullptr;
             Island::openSound = nullptr;
+            Island::safeAreaChanged = nullptr;
             Island::openOutput = nullptr;
             flight.reset();
             displays.reset();

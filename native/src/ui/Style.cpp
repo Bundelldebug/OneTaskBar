@@ -86,8 +86,8 @@ void style::Reload() {
     dexStyle = version >= 95 && settings["DexDesktop"].Bool(false);
     dockEdge = dexStyle ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
     dockAlignLeft = settings["DockAlignLeft"].Bool(false);
-    // The top bar and the island hold a 26 DIP band at the top.
-    dockInset = settings["TopStatusBar"].Bool(false) || settings["DynamicIsland"].Bool(false) ? 26.f : 0.f;
+    const float topBand = dexStyle ? (version == 95 ? 26.f : 36.f) : settings["TopStatusBar"].Bool(false) ? 26.f : 0.f;
+    dockInset = std::max(topBand, settings["DynamicIsland"].Bool(false) ? 32.f : 0.f);
     dockDisplay = settings["DockMonitor"].String();
     pace = version >= 100 ? std::clamp(settings["FluidSpeedPercent"].Number(100), 50.0, 200.0) / 100 : 1;
     // Motion.Enabled: the app's setting and Windows' own "animation effects".

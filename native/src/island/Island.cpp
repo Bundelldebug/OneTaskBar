@@ -68,6 +68,8 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     Render();
     Rearrange();
     Band(true);
+    WatchSafeArea(true);
+    RefreshSafeArea();
 }
 
 void Island::Band(bool on) {
@@ -85,7 +87,7 @@ void Island::Band(bool on) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     data.uEdge = ABE_TOP;
-    const int band = int((squircled ? kSquirclePillHeight + 2 : kBandHeight) * surface.Scale() + .5f);
+    const int band = int(SafeAreaHeight() * surface.Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
@@ -93,6 +95,8 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    WatchSafeArea(false);
+    safeCurtain.reset();
     outputOrigin.reset();
     CancelHold();
     WatchOrder(false);
@@ -153,12 +157,13 @@ D2D1_RECT_F Island::TargetShape(const Content& of) const {
         break;
     }
     float left = (kHostWidth - width) / 2;
-    return D2D1::RectF(left, kTopInset, left + width, kTopInset + height);
+    const float top = of.kind == Kind::Idle || of.kind == Kind::Compact ? std::max(1.f, (SafeAreaHeight() - height) / 2) : kTopInset;
+    return D2D1::RectF(left, top, left + width, top + height);
 }
 
 D2D1_RECT_F Island::Satellite(const D2D1_RECT_F& pill, size_t index, float grown) const {
     // From inside the pill's end out to its place beside it, growing.
-    float size = kHeight * (.5f + .5f * grown), middle = kTopInset + kHeight / 2;
+    float size = kHeight * (.5f + .5f * grown), middle = (pill.top + pill.bottom) / 2;
     float out = (kHeight + kSatelliteGap) * grown - kHeight / 2;  // from inside the end to beside it
     float x = index == 0 ? pill.right + out : pill.left - out;
     return D2D1::RectF(x - size / 2, middle - size / 2, x + size / 2, middle + size / 2);
@@ -222,9 +227,12 @@ void Island::Refresh() {
         contentAge = neighbourAge = 10;
         surface.SetInputArea(Covered(to));
     }
+    current = from = to = TargetShape(content);
+    surface.SetInputArea(Covered(to));
     UpdateClocks();
     Render();
     Band(true);
+    RefreshSafeArea();
 }
 
 void Island::UpdateClocks() {
@@ -419,10 +427,17 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case kBandMessage:
         if (w == ABN_POSCHANGED) Band(true);
+        RefreshSafeArea();
+        return true;
+    case kSafeAreaMessage:
+        safeQueued = false;
+        RefreshSafeArea();
         return true;
     case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
         PlaceHost();
         Render();
+        RefreshSafeArea();
         return false;
     case WM_CLOSE:
         PostQuitMessage(0);

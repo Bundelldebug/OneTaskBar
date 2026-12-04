@@ -1,5 +1,11 @@
 # Validation
 
+## 2026-12-04 — Island black safe area and vertical centring, stage6 (tests deferred)
+
+Source `9dedec8` plus this stage's commit. New IslandSafeArea owns an input-transparent black strip on the Island's monitor, driven by coalesced foreground/geometry events, without an idle polling timer. It follows maximized/fullscreen windows, retains the previous external target while an app-owned popup is active and clears on restore/minimize/desktop. The Island remains available for fullscreen apps without a browser/player whitelist. Shared32-DIP minimum reservation and per-height centring align Mac24 and squircle30 pills; a taller DeX strip remains respected. Combined status-bar reservation and on/off refresh use the same inset.
+
+Final r2 beta SHA256 `FC58365E17D7CE544A06892A512C10F60552DF519B95B01F7CDD78A4D957F9B9`; build succeeded. [Applied](.qa-data/reference-20261204/stage6-r2-applied/installed.json)14:04:50 KST, app/guard57336/58684. This supersedes r1 `4DE8CE0DCC3537D5F30C4B5E52E26DB6FC4F7BE1AA59ECA68E5BE300D0162005`, applied14:01 before the final toggle/reservation refresh. At the owner's instruction, no functional fixture/session/screenshot test was run for this stage. Before publication check real maximized/fullscreen/restore/minimize/desktop, Mac/squircle centres, combined topbar, display/DPI changes, source popups, retirement and idle callback/CPU behaviour. This entry records build/application, not a test pass or publication.
+
 ## 2026-12-04 — shared UI95 connections/output and source-card clipping, stage5
 
 Source `1c1113d` plus this stage's commit. UI95 connection/output presentation now applies outside DeX, retaining each desktop's placement and density. The output transition previously mixed the DeX content's.75 density with an unfold surface at1; the unfold now takes the destination density and monitor DPI. Plain source-sheet content scales uniformly inside the current outline with an inverse-mapped clip, preserving the black inset's rounded bottom instead of cropping a final-size card.
