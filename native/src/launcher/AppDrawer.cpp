@@ -13,6 +13,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -243,6 +244,10 @@ int AppDrawer::LeafCount() const {
 }
 
 void AppDrawer::Content(ID2D1DeviceContext* context) {
+    if (Reference95()) {
+        DrawReferenceGrid(context);
+        return;
+    }
     float right = width - kLeft;
     // Header: "앱" (22 semibold) and the "닫기" pill (Paint.Action, 13 pt, 32 high).
     float headerTop = kTop;
@@ -328,16 +333,21 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     // Apps and both folder kinds share the same 48-DIP icon slot and label baseline.
     float cx = (cell.left + cell.right) / 2;
     float scale = surface.Scale();
-    D2D1_RECT_F icon = D2D1::RectF(cx - 24, cell.top + 11, cx + 24, cell.top + 59);
+    bool reference = Reference95();
+    float edge = reference ? 44.f : 48.f;
+    float iconTop = cell.top + (reference ? 5.f : 11.f);
+    D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, iconTop, cx + edge / 2, iconTop + edge);
     if (tile.Folder()) {
         DrawFolderIcon(context, tile, icon, scale);
     } else {
-        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(48 * scale + .5f), tile.Identity()))
+        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(edge * scale + .5f), tile.Identity()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
-    float labelTop = icon.bottom + 7;
-    Label(context, NameOf(tile), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cell.left + 7, labelTop, cell.right - 7, labelTop + 34),
-          material::Text(), true, true);
+    float labelTop = icon.bottom + (reference ? 4.f : 7.f);
+    D2D1_COLOR_F ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    Label(context, NameOf(tile), reference ? 10.5f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+          D2D1::RectF(cell.left + (reference ? 2.f : 7.f), labelTop, cell.right - (reference ? 2.f : 7.f), labelTop + (reference ? 28.f : 34.f)),
+          ink, true, true);
 }
 
 void AppDrawer::ScrollTo(float target) {

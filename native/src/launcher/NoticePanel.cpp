@@ -269,6 +269,10 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
 }
 
 void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, int index, const std::function<void()>& body) {
+    if (Reference95()) {
+        RevealRow(context, index + 2, body);
+        return;
+    }
     if (!style::Fluid()) {
         body();
         return;

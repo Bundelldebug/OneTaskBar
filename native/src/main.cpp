@@ -850,6 +850,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return passed ? 0 : 1;
     }
     // --fullscreen-test: the fullscreen media surface with a sample track (no input).
+    if (arguments.find(L"--reference-motion-test") != std::wstring::npos) {
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        bool passed = LauncherPanel::CheckReferenceMotion();
+        Icons::Clear();
+        Graphics::Instance().Release();
+        RoUninitialize();
+        return passed ? 0 : 1;
+    }
     if (arguments.find(L"--reference-ui-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();

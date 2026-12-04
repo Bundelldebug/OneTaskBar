@@ -36,9 +36,12 @@ void FolderName::Commit(HWND window) {
     if (!key.empty() && typed != shownName && rename) rename(key, typed);
 }
 
-void FolderName::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+void FolderName::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, bool darkText) {
     // Padding 6,7 inside the TextBox.
-    field.Draw(context, D2D1::RectF(box.left + 6, box.top, box.right - 6, box.bottom), 18, material::Text(), L"", material::Muted());
+    D2D1_COLOR_F ink = darkText ? D2D1::ColorF(0x20262E) : material::Text();
+    D2D1_COLOR_F soft = darkText ? ink : material::Muted();
+    if (darkText) soft.a *= .58f;
+    field.Draw(context, D2D1::RectF(box.left + 6, box.top, box.right - 6, box.bottom), 18, ink, L"", soft);
 }
 
 bool FolderName::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result) {

@@ -23,7 +23,7 @@ public:
     // Commits a changed name and gives the keyboard back.
     void Commit(HWND window);
     bool Focused() const { return field.Focused(); }
-    void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, bool darkText = false);
     // Keyboard and IME while focused; Enter commits.
     bool Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result);
 

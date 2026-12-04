@@ -134,6 +134,7 @@ bool LauncherPanel::Read(bool fresh) {
 void LauncherPanel::Replace() {
     if (!surface.Visible()) return;
     Place();
+    if (reference) DrawReferencePose();
     Render();
 }
 
@@ -174,7 +175,8 @@ bool LauncherPanel::StepLights(double seconds) {
     bool over = lit >= optics::kPulseSeconds || closing;
     if (over) lit = -1;
     // The unfold and the replace draw the glass each frame themselves.
-    if (!(budded && bloom >= 0) && !(replacing && appear < 1)) DrawGlass(D2D1::RectF(0, 0, width, height));
+    if (!(budded && bloom >= 0) && !(replacing && appear < 1) && !(reference && referencePhase.Moving()))
+        DrawGlass(D2D1::RectF(0, 0, width, height));
     return !over;
 }
 
@@ -413,6 +415,7 @@ void LauncherPanel::Open() {
             appear = rising || !style::Animations() ? 1 : 0;
         }
     }
+    BeginReference(reopening);
     if (budded || (unfolds && !reopening)) {
         // The unfold moves the content itself.
     } else if (style == Style::Launcher) {
@@ -482,6 +485,8 @@ void LauncherPanel::Close() {
         surface.SetBackdropOpacity(0);
         SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         ShowUnfoldFrame();
+    } else if (reference) {
+        referencePhase.Start(0, std::max(.08, .24 * referencePhase.value), 1);
     } else if (style == Style::Launcher) {
         // LauncherMotion.Run(closing): 160 ms to 0 opacity, .99 and 7 DIP lower.
         opacity.Start(0, .16, 1);
@@ -521,6 +526,9 @@ void LauncherPanel::HideNow() {
     leave = -1;
     appear = 1;
     rise = -1;
+    if (reference) surface.SetContentClip(nullptr);
+    reference = false;
+    referencePhase = Tween{};
     surface.Hide();
     Motion(1, 1, .5f, .5f, 0);
     surface.SetPlateOpacity(1);
@@ -561,6 +569,7 @@ bool LauncherPanel::StepMotion(double seconds) {
         if (appear >= 1) DrawGlass(D2D1::RectF(0, 0, width, height));
         return appear < 1;
     }
+    if (reference) return StepReference(seconds);
     if (style == Style::Launcher) {
         opacity.Step(seconds);
         scale.Step(seconds);
@@ -823,6 +832,19 @@ void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
 }
 
 void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std::function<void()>& body) {
+    if (reference && referencePhase.Moving() && !closing) {
+        float delay = .025f * std::clamp(index, 0, 8);
+        float k = float(SwiftPosition((referencePhase.value - .08f - delay) / (.86f - delay)));
+        D2D1_MATRIX_3X2_F outer;
+        context->GetTransform(&outer);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0, (topSide ? -1.f : 1.f) * 8 * (1 - k)) * outer);
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                               D2D1::IdentityMatrix(), k), nullptr);
+        body();
+        context->PopLayer();
+        context->SetTransform(outer);
+        return;
+    }
     if (budded && !closing && arriving != -2) {
         // The Fluid UI: the words that are not made by the ring come up out of nothing, a row after a row.
         float t = arriving < 0 ? 0.f : float(std::clamp((arriving - .03 * std::min(index, 8)) / .32, 0.0, 1.0));
@@ -859,7 +881,8 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
         inElement = outer;
     };
     if (!style::Fluid()) {
-        body();
+        if (reference && !inElement) RevealRow(context, int(order), run);
+        else body();
         return;
     }
     elements[order] = rect;
@@ -1017,6 +1040,11 @@ int LauncherPanel::HitTest(float x, float y) const {
 
 bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float s = surface.Scale();
+    // The sheet's delayed rows are not at their final hit locations until the arrival has nearly settled.
+    if (reference && referencePhase.Moving() && referencePhase.value < .985f &&
+        (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MOUSEMOVE)) {
+        return true;
+    }
     if ((message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && !closing) {
         bool used = Pointer(message, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
         if (message == WM_LBUTTONDOWN)

@@ -78,6 +78,8 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
     int width = region.right - region.left, height = region.bottom - region.top;
     if (width <= 0 || height <= 0)
         return false;
+    // Present the last committed composition before copying it; no message/frame pumping changes an intentional motion sample.
+    DwmFlush();
     HDC screen = GetDC(nullptr);
     HDC memory = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);

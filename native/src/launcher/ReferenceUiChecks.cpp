@@ -1,0 +1,216 @@
+#include "launcher/LauncherPanel.h"
+#include "launcher/AppDrawer.h"
+#include "launcher/QuickPanel.h"
+
+#include <dwmapi.h>
+#include <filesystem>
+#include <fstream>
+#include <set>
+
+#include "PanelProbe.h"
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "shell/DataStore.h"
+#include "ui/Style.h"
+
+namespace otb {
+namespace {
+void PumpReferenceUi(DWORD milliseconds, bool advance = true) {
+    ULONGLONG end = GetTickCount64() + milliseconds;
+    do {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if ((message.message >= WM_MOUSEFIRST && message.message <= WM_MOUSELAST) ||
+                (message.message >= WM_KEYFIRST && message.message <= WM_KEYLAST) ||
+                (message.message >= WM_POINTERUPDATE && message.message <= WM_POINTERLEAVE) || message.message == WM_TOUCH) continue;
+            DispatchMessageW(&message);
+        }
+        if (advance && FrameClock::Instance().Active() && !FrameClock::Instance().Early()) FrameClock::Instance().Tick();
+        Sleep(4);
+    } while (GetTickCount64() < end);
+}
+}
+
+struct ReferenceUiChecks {
+    static bool Run() {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+        Json original;
+        data::Load(L"settings.json", original);
+        Json settings = original;
+        settings.Set("UIVersion", Json::Of(95.0));
+        settings.Set("UITheme", Json::Of(1.0));
+        settings.Set("Animations", Json::Of(true));
+        settings.Set("LightEffects", Json::Of(false));
+        settings.Set("DexDesktop", Json::Of(false));
+        settings.Set("PanelsUseDockColor", Json::Of(false));
+        bool passed = data::Save(L"settings.json", settings);
+        style::Reload();
+        Json checks = Json::Array();
+        auto check = [&](const wchar_t* name, bool ok) {
+            Json row = Json::Object();
+            row.Set("name", Json::Of(std::wstring(name)));
+            row.Set("passed", Json::Of(ok));
+            checks.Push(std::move(row));
+            passed = passed && ok;
+        };
+        auto shot = [&](LauncherPanel& panel, const wchar_t* name) {
+            // Composition commits through its dispatcher. Dispatch without advancing the intentionally frozen pose.
+            PumpReferenceUi(120, false);
+            DwmFlush();
+            return SaveProbeWindow(panel.Handle(), DataFolder() + L"\\reference95-" + name + L".png");
+        };
+        LauncherPanel::KeepOnDeactivate(true);
+        MONITORINFO monitor{sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &monitor);
+        Surface background(L"One TaskBar reference95 owned background", false, false);
+        background.Place(monitor.rcMonitor.left, monitor.rcMonitor.top,
+                         monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top);
+        background.Draw([&](ID2D1DeviceContext* context) {
+            context->Clear(D2D1::ColorF(0x93BDC5));
+        });
+        background.Show();
+        PumpReferenceUi(120, false);
+        auto presented = [&](LauncherPanel& panel) {
+            RECT bounds{};
+            GetWindowRect(panel.Handle(), &bounds);
+            HDC screen = GetDC(nullptr);
+            float scale = panel.surface.Scale();
+            auto shape = panel.referenceShape;
+            COLORREF color = GetPixel(screen, bounds.left + int((shape.left + shape.right) * .5f * scale),
+                                      bounds.top + int((panel.originY + (shape.top + shape.bottom) * .5f) * scale));
+            ReleaseDC(nullptr, screen);
+            return color != CLR_INVALID && color != RGB(0x93, 0xBD, 0xC5);
+        };
+        {
+            QuickPanel quick;
+            quick.ProbeMedia();
+            quick.FromTop(2);
+            quick.Open();
+            FrameClock::Instance().Stop(&quick);
+            quick.StepMotion(.08);
+            auto opening = quick.referenceShape;
+            float beforeRefresh = quick.referencePhase.value;
+            quick.Replace();
+            check(L"Asynchronous layout refresh preserves the in-flight pose", quick.referencePhase.value == beforeRefresh &&
+                  quick.referenceShape.left == opening.left && quick.referenceShape.bottom == opening.bottom);
+            check(L"Quick outline leads contents at a real intermediate frame", quick.reference && quick.referencePhase.value > 0 &&
+                  quick.referencePhase.value < 1 && opening.bottom - opening.top < quick.height && opening.left > 0 && opening.top == 0);
+            check(L"Intermediate Quick frame captured", shot(quick, L"quick-opening"));
+            check(L"Intermediate Quick actually reached composition", presented(quick));
+            RECT quickBounds{};
+            GetWindowRect(quick.Handle(), &quickBounds);
+            HDC quickScreen = GetDC(nullptr);
+            COLORREF quickOutside = GetPixel(quickScreen, quickBounds.left + 2, (quickBounds.top + quickBounds.bottom) / 2);
+            ReleaseDC(nullptr, quickScreen);
+            check(L"Quick layout refresh cannot flash a full-size plate", quickOutside == RGB(0x93, 0xBD, 0xC5));
+            float beforeClose = quick.referencePhase.value;
+            quick.Close();
+            check(L"Closing during arrival preserves the current pose", quick.referencePhase.value == beforeClose);
+            quick.StepMotion(.025);
+            float beforeReopen = quick.referencePhase.value;
+            quick.Open();
+            check(L"Reopening reverses from the drawn pose", quick.reference && quick.referencePhase.value == beforeReopen && quick.referencePhase.to == 1);
+            PumpReferenceUi(700);
+            check(L"Settled Quick has exact bounds and retires its animation", quick.referencePhase.value == 1 &&
+                  quick.referenceShape.left == 0 && quick.referenceShape.bottom == quick.height && !FrameClock::Instance().Running(&quick));
+            check(L"Quick retains its home action", std::any_of(quick.spots.begin(), quick.spots.end(), [](const auto& spot) { return spot.id == QuickPanel::kHome; }));
+            check(L"Settled Quick frame captured", shot(quick, L"quick"));
+            quick.ProbeEdit(1);
+            PumpReferenceUi(400);
+            bool addAtBottom = false, doneAtTop = false;
+            for (const auto& spot : quick.spots) {
+                if (spot.id == QuickPanel::kAddItem) addAtBottom = spot.rect.top > quick.height - 60;
+                if (spot.id == QuickPanel::kEdit) doneAtTop = spot.rect.bottom < quick.boardTop;
+            }
+            check(L"Editor exposes Done above the board and Add below it", addAtBottom && doneAtTop && quick.boardTop == 94);
+            check(L"Editor frame clock retires at rest", !FrameClock::Instance().Running(&quick.editorMotion));
+            check(L"Board editor captured", shot(quick, L"editor"));
+            quick.ProbeEdit(2);
+            PumpReferenceUi(450);
+            check(L"Toggle editing remains inside the board viewport", quick.contents && quick.expanded && quick.memberRects.size() > 0);
+            check(L"Toggle editor captured", shot(quick, L"members"));
+            quick.ProbeEdit(3);
+            PumpReferenceUi(350);
+            check(L"Add picker retains its searchable visible hit target", quick.picking && quick.searchBox.right > quick.searchBox.left && quick.pickBox.bottom <= quick.height);
+            check(L"Add picker captured", shot(quick, L"picker"));
+            quick.HideNow();
+            check(L"Hidden Quick releases editor and sheet motion", !FrameClock::Instance().Running(&quick) && !FrameClock::Instance().Running(&quick.editorMotion));
+        }
+        {
+            AppDrawer drawer;
+            drawer.Open();
+            FrameClock::Instance().Stop(&drawer);
+            drawer.StepMotion(.06);
+            check(L"Apps grow from a smaller bottom-anchored outline", drawer.reference && drawer.referenceShape.top > 0 &&
+                  drawer.referenceShape.bottom == drawer.height && drawer.referenceShape.right - drawer.referenceShape.left < drawer.width);
+            check(L"Apps intermediate captured", shot(drawer, L"apps-opening"));
+            check(L"Intermediate apps actually reached composition", presented(drawer));
+            HDC screen = GetDC(nullptr);
+            RECT initialBounds{};
+            GetWindowRect(drawer.Handle(), &initialBounds);
+            COLORREF outside = GetPixel(screen, (initialBounds.left + initialBounds.right) / 2, initialBounds.top + 20);
+            ReleaseDC(nullptr, screen);
+            check(L"Arriving icons remain clipped inside the growing plate", outside == RGB(0x93, 0xBD, 0xC5));
+            drawer.Animate();
+            PumpReferenceUi(650);
+            check(L"Apps use the dense reference size", drawer.width == 656 && drawer.height == 640);
+            std::set<int> firstRow;
+            float firstTop = 0;
+            for (const auto& spot : drawer.spots) {
+                if (spot.id < AppDrawer::kTiles) continue;
+                if (firstRow.empty()) firstTop = spot.rect.top;
+                if (std::abs(spot.rect.top - firstTop) < 1) firstRow.insert(int(spot.rect.left));
+            }
+            check(L"Wide apps grid fits eight independent columns", firstRow.size() == 8);
+            auto search = drawer.searchField.drawn;
+            check(L"Floating search is compact and stays below the grid", search.right - search.left == 240 && search.bottom - search.top == 34 && search.top == drawer.height - 48);
+            check(L"Settled apps captured", shot(drawer, L"apps"));
+            RECT bounds{};
+            GetWindowRect(drawer.Handle(), &bounds);
+            drawer.width = 304;
+            drawer.height = drawer.frameHeight = 440;
+            float scale = drawer.surface.Scale();
+            drawer.surface.Place(bounds.left, bounds.top, int(304 * scale), int(440 * scale));
+            drawer.DrawReferencePose();
+            drawer.Render();
+            firstRow.clear();
+            for (const auto& spot : drawer.spots) {
+                if (spot.id < AppDrawer::kTiles) continue;
+                if (firstRow.empty()) firstTop = spot.rect.top;
+                if (std::abs(spot.rect.top - firstTop) < 1) firstRow.insert(int(spot.rect.left));
+            }
+            check(L"Constrained apps grid reduces columns without horizontal overflow", firstRow.size() == 3 &&
+                  std::all_of(drawer.spots.begin(), drawer.spots.end(), [&](const auto& spot) { return spot.rect.left >= 0 && spot.rect.right <= drawer.width; }));
+            check(L"Narrow apps captured", shot(drawer, L"apps-narrow"));
+            drawer.Close();
+            PumpReferenceUi(400);
+            check(L"Closed apps hide and retire shared motion", !drawer.surface.Visible() && !FrameClock::Instance().Running(&drawer));
+            settings.Set("Animations", Json::Of(false));
+            data::Save(L"settings.json", settings);
+            drawer.Open();
+            check(L"Disabled motion presents exact final geometry immediately", drawer.referencePhase.value == 1 && drawer.referenceShape.top == 0);
+            drawer.HideNow();
+        }
+        for (int version : {85, 90, 100}) {
+            settings.Set("UIVersion", Json::Of(double(version)));
+            data::Save(L"settings.json", settings);
+            AppDrawer drawer;
+            drawer.Open();
+            check((L"Selected UI " + std::to_wstring(version) + L" respects its effective style gate").c_str(), drawer.reference == (style::Version() == 95));
+            drawer.HideNow();
+        }
+        LauncherPanel::KeepOnDeactivate(false);
+        background.Hide();
+        check(L"Copied settings restored", data::Save(L"settings.json", original));
+        style::Reload();
+        Json report = Json::Object();
+        report.Set("passed", Json::Of(passed));
+        report.Set("checks", std::move(checks));
+        report.Set("scope", Json::Of(std::wstring(L"Owned UI9.5 geometry, real intermediate/settled frames, reversal, editing/search targets, lifecycle and version gates; no global input or live data edits")));
+        std::ofstream(std::filesystem::path(DataFolder()) / L"reference-motion.json", std::ios::binary) << report.Serialize();
+        return passed;
+    }
+};
+
+bool LauncherPanel::CheckReferenceMotion() { return ReferenceUiChecks::Run(); }
+}  // namespace otb

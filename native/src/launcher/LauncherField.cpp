@@ -32,11 +32,21 @@ void LauncherField::Reset(HWND window) {
     SetTimer(window, kBlinkTimer, TextField::BlinkMilliseconds(), nullptr);
 }
 
-void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, double arrived) {
+void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, double arrived, bool compact) {
     float height = box.bottom - box.top;
     drawn = box;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
+    if (compact) {
+        D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x414953);
+        D2D1_COLOR_F muted = ink;
+        muted.a = .58f;
+        brush->SetColor(style::Dark() ? D2D1::ColorF(0x434B56) : D2D1::ColorF(0xFFFFFF, .94f));
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, height / 2, height / 2), brush.Get());
+        glyphs::Draw(context, "search", muted, D2D1::Point2F(box.left + 18, box.top + height / 2), 14);
+        field.Draw(context, D2D1::RectF(box.left + 32, box.top, box.right - 12, box.bottom), 12, ink, L"검색", muted);
+        return;
+    }
     D2D1_RECT_F shown = box;
     if (style::Fluid() && arrived < .5) shown = fluid_look::Typing(box, arrived);
     bool growing = shown.right < box.right - .5f;

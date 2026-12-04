@@ -29,6 +29,7 @@ public:
     LauncherPanel(const wchar_t* title, float radius, Style style = Style::Launcher);
     virtual ~LauncherPanel();
     static bool CheckLoading();
+    static bool CheckReferenceMotion();
 
     void Toggle();
     void Open();
@@ -99,6 +100,7 @@ protected:
     virtual bool Pointer(UINT, float, float) { return false; }
 
     void Render();
+    bool Reference95() const;
     bool HasLoadingClock() const;
     // The unfold's wavefront: the content masked behind it and the band of light over it (C# ShowContent, FluidFlare).
     // The lights of a panel that has just opened, over its glass (C# GlassLens).
@@ -179,6 +181,12 @@ private:
     void FadeAway();
     void Animate();
     bool StepMotion(double seconds);
+    void BeginReference(bool reopening);
+    bool StepReference(double seconds);
+    void DrawReferencePose();
+    bool reference = false;
+    Tween referencePhase;
+    D2D1_RECT_F referenceShape{};
     int HitTest(float x, float y) const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     static LRESULT CALLBACK OutsideHook(int code, WPARAM w, LPARAM l);
@@ -239,6 +247,7 @@ private:
     std::function<bool(POINT)> ownedArea;
     int topNext = 0, topSide = 0;
     RECT TopPart() const;  // the place on the top bar a panel under it comes out of
+    friend struct ReferenceUiChecks;
 };
 
 }  // namespace otb

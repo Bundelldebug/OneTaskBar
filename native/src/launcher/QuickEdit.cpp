@@ -8,6 +8,7 @@
 
 #include "launcher/QuickPanel.h"
 #include "launcher/QuickToggles.h"
+#include "gfx/FrameClock.h"
 #include "ui/Draw.h"
 #include "ui/GlassMenu.h"
 #include "ui/Glyphs.h"
@@ -65,6 +66,7 @@ void QuickPanel::SetEditing(bool value) {
     editing = value;
     OpenPicker(false);
     ResetPresses();
+    StartEditorMotion();
 }
 
 void QuickPanel::SetContents(bool value) {
@@ -73,6 +75,7 @@ void QuickPanel::SetContents(bool value) {
     expanded = contents;
     groupScroll = 0;
     ResetPresses();
+    StartEditorMotion();
 }
 
 void QuickPanel::OpenPicker(bool value) {
@@ -85,6 +88,7 @@ void QuickPanel::OpenPicker(bool value) {
     if (value) SetTimer(window, kBlinkTimer, TextField::BlinkMilliseconds(), nullptr);
     else KillTimer(window, kBlinkTimer);
     ResetPresses();
+    StartEditorMotion();
 }
 
 void QuickPanel::ProbeEdit(int stage) {
@@ -378,6 +382,8 @@ bool QuickPanel::Back() {
 void QuickPanel::Leaving() {
     if (!drag.key.empty()) EndDrag(true);
     OpenPicker(false);
+    FrameClock::Instance().Stop(&editorMotion);
+    editorMotion = Tween{};
 }
 
 }  // namespace otb

@@ -77,6 +77,7 @@ QuickPanel::~QuickPanel() {
     linkedApps.reset();
     FrameClock::Instance().Stop(&frames);
     FrameClock::Instance().Stop(&expandFrom);
+    FrameClock::Instance().Stop(&editorMotion);
 }
 
 void QuickPanel::LoadLayout() {
@@ -218,6 +219,10 @@ bool QuickPanel::On(const std::wstring& key) const {
 }
 
 void QuickPanel::Content(ID2D1DeviceContext* context) {
+    if (Reference95() && editing) {
+        DrawReferenceEditor(context);
+        return;
+    }
     float kHeader = 66, kHeaderGap = style::Glass95() ? 10.f : 12.f;
     float right = width - kRight;
     // Match NoticePanel: H:mm:ss at28 semibold, localized date at12 below, centred in a66-DIP header.

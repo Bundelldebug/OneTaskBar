@@ -41,6 +41,11 @@ bool Dock::CheckRowMotion() {
     auto rect = [](HWND window) { RECT box{}; GetWindowRect(window, &box); return box; };
     {
         Dock dock(false);
+        // The fixture owns its requested row bounds; live shell refresh must not retarget them while it measures motion.
+        DeregisterShellHookWindow(dock.apps.Handle());
+        MSG pending{};
+        while (PeekMessageW(&pending, dock.apps.Handle(), dock.shellHook, dock.shellHook, PM_REMOVE)) {}
+        while (PeekMessageW(&pending, dock.apps.Handle(), WM_APP + 41, WM_APP + 41, PM_REMOVE)) {}
         dock.SetAutoHide(false);
         const auto base = rect(dock.apps.Handle());
         const auto button = rect(dock.start.Handle());

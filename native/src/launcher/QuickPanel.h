@@ -128,6 +128,8 @@ private:
     void DrawEditHint(ID2D1DeviceContext* context, float top);
     void DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect);
     void DrawPicker(ID2D1DeviceContext* context);
+    void DrawReferenceEditor(ID2D1DeviceContext* context);
+    void StartEditorMotion();
     void OpenPicker(bool value);
     bool EditPointer(UINT message, float x, float y);
     void DragTo(float x, float y);
@@ -156,6 +158,7 @@ private:
     bool animateFrames = false;
     // Edit mode: the board, the group's contents, the add picker.
     bool editing = false, contents = false, picking = false, probing = false;
+    Tween editorMotion;
     Drag drag;
     std::vector<std::wstring> pickable;
     std::vector<std::pair<std::wstring, D2D1_RECT_F>> memberRects;
@@ -206,6 +209,7 @@ private:
     // The Buds toggle's glyph from the Galaxy Wearable app when it has one.
     bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
     bool BudsOutput() const;
+    friend struct ReferenceUiChecks;
 };
 
 }  // namespace otb

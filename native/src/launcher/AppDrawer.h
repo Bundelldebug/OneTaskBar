@@ -45,8 +45,10 @@ private:
     };
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override { return D2D1::SizeF(720, 680); }
+    D2D1_SIZE_F Preferred() override { return Reference95() ? D2D1::SizeF(656, 640) : D2D1::SizeF(720, 680); }
     void Content(ID2D1DeviceContext* context) override;
+    void DrawReferenceGrid(ID2D1DeviceContext* context);
+    bool SolidPlate(D2D1_COLOR_F& color) const override;
     bool OrbTarget(D2D1_RECT_F& box, float& corner) const override {
         box = searchField.drawn;
         corner = (box.bottom - box.top) / 2;
@@ -97,6 +99,7 @@ private:
     Tween offset;
     ScrollView viewer;
     float scrollTarget = 0, scrollMax = 0;
+    friend struct ReferenceUiChecks;
 };
 
 }  // namespace otb
