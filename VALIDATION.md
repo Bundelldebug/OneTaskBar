@@ -1034,3 +1034,20 @@ R16 owner settings use classic NowBarStyle0/width160, so continuous wave work is
 | beta / 100 | Used Desktop Reference | 1.8059 | 348.05 / 291.07 | 143.84 |
 
 Exact measured binaries were reused, never rebuilt for packaging. dist/native-A1A6-20261205-beta/verification.json and the stable equivalent pass16-file setup extraction / ZIP payload identity, product version and executable hash checks. Beta setup8DC6785CF65143AF35B15155C3190388BCF22DFD8EF9381BBB40E0DCF945D478, ZIP FAD057BC201A3212D9A29673575AFB94F6EC79DC28A60EE6398AE513FE71AC9C. Stable setup B2F2F23E4BA265AEF41A03AC8D2336D64E1B11DA3CFF17B8AF6621C32AA19CCF, ZIP68131CBB6CEE562577908316964110F0D2D641BD7D7F34C60255522BCBB851AD. Both are unsigned and public notices retain that limitation. Defender custom scans of both exact release folders completed with exit0/no threats, signatures1.463.601.0; .qa-data/release-A1A6-20261204/defender-final.json. No AV setting/exclusion was changed. Actual installation/migration/uninstall flow, every external AI/call signal and complete mixed-DPI/hardware coverage remain unqualified; release notes retain those material limits. Owner physically confirmed the new charging expansion normal on the beta. Installed hash after all checks remains AE41A5...EABAED with app/guard32196/41188. Publication/remote digest verification is the next step, not yet complete at this checkpoint.
+
+
+## 2026-12-05 — A1A6 publication completed
+
+- [v10.0.2-A1A6-beta](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A6-beta) — release469943884, published12/05/2026 02:14:15, prerelease=True.
+- [v9.5.15-A1A6](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A6) — release469943921, published12/05/2026 02:14:16, prerelease=False.
+
+Tag source308ec2e865a6baea38ccf3f1db8659b185fdcf67; production source936f055. All six public assets were downloaded and matched local size/SHA256 and API digest, after prior setup/ZIP payload, runtime and Defender qualification. Stable Latest=v9.5.15-A1A6; beta prerelease=true; both draft=false. Report: .qa-data/release-A1A6-20261204/publication-verified.json. The earlier approval-service quota failure executed no action; the resumed, reviewed push succeeded. Original draft-by-tag404 is retained as an API lookup issue; verification used authenticated IDs, then public tag endpoints succeeded after publication. No binary was rebuilt or asset replaced after measurement.
+
+| Channel | Asset | Bytes | SHA256 |
+| --- | --- | --- | --- |
+| beta | OneTaskBar-Portable-x64.zip | 5642854 | fad057bc201a3212d9a29673575afb94f6ec79dc28a60ee6398ae513fe71ac9c |
+| beta | OneTaskBar-Setup.exe | 5702656 | 8dc6785cf65143af35b15155c3190388bcf22dfd8ef9381bbb40e0dcf945d478 |
+| beta | SHA256SUMS.txt | 183 | 053af4f101d5739969b05ef28fce3c4eca7a9aede2fcca7d798fad282fafb424 |
+| stable | OneTaskBar-Portable-x64.zip | 5642848 | 68131cbb6cee562577908316964110f0d2d641bd7d7f34c60255522bcbb851ad |
+| stable | OneTaskBar-Setup.exe | 5702656 | b2f2f23e4ba265aef41a03ac8d2336d64e1b11da3cff17b8af6621c32aa19ccf |
+| stable | SHA256SUMS.txt | 183 | de080de5fe1cbcf7cdbbdec2d3ac717e40022f33cf2a255fed64bc47851a08ad |
