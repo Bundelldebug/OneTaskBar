@@ -17,6 +17,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/Pins.h"
+#include "ui/BudsSymbol.h"
 
 namespace otb {
 namespace activity {
@@ -265,6 +266,11 @@ void Watching(HWND target) {
 }
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_TIMER && w == 2) {
+        KillTimer(window, 2);
+        ExpireNotifications();
+        return 0;
+    }
     if (message == kLiveMessage) {
         Tell();
         return 0;
@@ -369,13 +375,26 @@ std::vector<Item> List() {
     items.insert(items.end(), external.begin(), external.end());
     // the live sources, already in Kind order.
     if (!model.probing) {
-        for (auto& item : custom::LiveItems()) items.push_back(std::move(item));
+        const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
+        for (auto& item : custom::LiveItems()) {
+            if (budsNotice && item.kind == Kind::Buds && IsBudsName(item.title)) continue;
+            items.push_back(std::move(item));
+        }
     }
     return items;
 }
 
 bool Any() { return !List().empty(); }
 void NotifyChanged() { Tell(); }
+void ArmNotificationExpiry(ULONGLONG deadline) {
+    if (!deadline) {
+        if (host) KillTimer(host, 2);
+        return;
+    }
+    Start();
+    const auto now = GetTickCount64();
+    SetTimer(host, 2, UINT(std::clamp<ULONGLONG>(deadline > now ? deadline - now : 1, 1, 60000)), nullptr);
+}
 std::wstring Key(const Item& item) { return item.key.empty() ? L"native:" + std::to_wstring(int(item.kind)) : item.key; }
 
 void OpenClock() { clock_app::Open(); }

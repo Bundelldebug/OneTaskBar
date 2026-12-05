@@ -2,6 +2,7 @@
 #include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
 #include "shell/DataStore.h"
+#include "activity/Activities.h"
 
 #include <windowsx.h>
 
@@ -198,6 +199,7 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
 
 void NoticeBanners::Show(const NotificationFeed::Item& item) {
     Cue(item);
+    if (activity::OwnsNotification(item)) return;
     bool connect = IsGalaxyConnect(item);
     if (!connect && ((buds && buds(item)) || (island && island(item)))) return;
     for (auto& banner : visible)

@@ -1384,7 +1384,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 popups->buds = [card](const NotificationFeed::Item& item) { return card->Take(item); };
                 if (replace) {
                     buds.reset(new BudsWatcher());
-                    buds->connected = [card](const std::wstring& name, const std::wstring& detail) { card->Connected(name, detail); };
+                    buds->connected = [card](const std::wstring& name, const std::wstring& detail) {
+                        if (!activity::BudsConnected(name, detail)) card->Connected(name, detail);
+                    };
                 }
                 notice->snapshot = [popups, &reading, &toasts, &top, &latest](const NotificationFeed::State& state) {
                     latest = state.items;

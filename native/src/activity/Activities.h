@@ -61,6 +61,11 @@ std::vector<Item> NotificationItems();
 void ResetNotifications();
 void NotifyChanged();
 bool CheckNotifications();
+// UI-thread device events share the same keyed cards in every desktop mode.
+bool BudsConnected(const std::wstring& name, const std::wstring& detail);
+bool OwnsNotification(const NotificationFeed::Item& notice);
+void ArmNotificationExpiry(ULONGLONG deadline);
+void ExpireNotifications();
 
 // The Clock app, where its timer and stopwatch are started, paused and reset.
 void OpenClock();

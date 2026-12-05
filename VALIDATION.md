@@ -1056,3 +1056,9 @@ Tag source308ec2e865a6baea38ccf3f1db8659b185fdcf67; production source936f055. Al
 ## 2026-12-05 — DeX activity facts stage1
 
 Local A1A7 beta SHA25651A618B2103AA4006E864ABF6E235A8D4F879BF4A8FB6B6B16653DE6C4A9041D built/applied from1e9681c plus stage. Build .qa-data/live-20261205/01-build-beta.txt; installed report01-dex-labels-applied/installed.json, app/guard41416/44492. No new functional fixtures run yet; added cases are deferred to the final requested batch. No release published.
+
+### 2026-12-05 A1A7 follow-up2 and recovered freeze report
+
+Buds shared-device event integration built and applied to the PC; SHA25634CB371592D2E8133D1CEC791B25FB4B61C0F7BC02E0FA799011BB7889FEBB3E, source8b51a55 plus stage2. Build .qa-data/live-20261205/02-build-beta.txt; installation02-buds-applied/installed.json, applied12:42:31+09:00, app/guard42132/48696. No new functional check executed at this implementation checkpoint; the final batch and physical device signal remain unverified. This is not publication.
+
+Temporary owner-reported freeze on the previous stage1 hash51A618B2...4A9041D recovered before a blocked stack was captured. GDB attachment/detachment succeeded; main thread was in GetMessage, and the later actual AppControl query answered in5ms. Owner confirmed normal and asked continuation. Read-only own-window captures/stacks/state remain private at .qa-data/live-20261205/freeze-01/. Root cause is unexplained, not closed by later successful build/application. First diagnostic title lookup was corrected from empty string to null; no forced kill, source app input or live settings write was used.

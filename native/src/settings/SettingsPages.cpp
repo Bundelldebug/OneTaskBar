@@ -862,7 +862,7 @@ Section Media(const Writer& w) {
     rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
     rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
     rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
-    rows.push_back(Pref(w, L"블루투스 기기 연결", L"이어폰, 마우스, 키보드 등 블루투스 기기가 연결되면 잠깐 이름과 배터리를 표시합니다", "LiveBuds", true));
+    rows.push_back(Pref(w, L"블루투스 기기 연결", L"블루투스 연결 정보와 Galaxy Buds의 연결·배터리 알림을 라이브 액티비티로 표시합니다", "LiveBuds", true));
     rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
     rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
     rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
