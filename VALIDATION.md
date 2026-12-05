@@ -1051,3 +1051,8 @@ Tag source308ec2e865a6baea38ccf3f1db8659b185fdcf67; production source936f055. Al
 | stable | OneTaskBar-Portable-x64.zip | 5642848 | 68131cbb6cee562577908316964110f0d2d641bd7d7f34c60255522bcbb851ad |
 | stable | OneTaskBar-Setup.exe | 5702656 | b2f2f23e4ba265aef41a03ac8d2336d64e1b11da3cff17b8af6621c32aa19ccf |
 | stable | SHA256SUMS.txt | 183 | de080de5fe1cbcf7cdbbdec2d3ac717e40022f33cf2a255fed64bc47851a08ad |
+
+
+## 2026-12-05 — DeX activity facts stage1
+
+Local A1A7 beta SHA25651A618B2103AA4006E864ABF6E235A8D4F879BF4A8FB6B6B16653DE6C4A9041D built/applied from1e9681c plus stage. Build .qa-data/live-20261205/01-build-beta.txt; installed report01-dex-labels-applied/installed.json, app/guard41416/44492. No new functional fixtures run yet; added cases are deferred to the final requested batch. No release published.

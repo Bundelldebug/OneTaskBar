@@ -20,8 +20,8 @@ void TopBar::AddActivities(float& x, float screenWidth) {
     float used = 0;
     size_t i = 0;
     for (; i < activities.size() && i < 3; ++i) {
-        const auto title = live_view::Title(activities[i]);
-        const float width = std::clamp(draw::TextWidth(title, 11, DWRITE_FONT_WEIGHT_NORMAL) + 42, 72.f, 146.f);
+        const auto text = live_view::CompactText(activities[i]);
+        const float width = std::clamp(draw::TextWidth(text, 11, DWRITE_FONT_WEIGHT_NORMAL) + 42, 72.f, 146.f);
         const float more = i + 1 < activities.size() ? 30.f : 0.f;
         if (i && used + width + more > budget) break;
         const float actual = std::min(width, budget - used - more);
@@ -49,7 +49,7 @@ bool TopBar::DrawActivityPart(ID2D1DeviceContext* context, const Part& part, flo
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(rect, 10, 10), brush.Get());
     if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) live_view::ClockSurface(context, rect, 10);
     live_view::Icon(context, item, D2D1::RectF(rect.left + 6, cy - 7, rect.left + 20, cy + 7));
-    draw::Label(context, live_view::Title(item), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+    draw::Label(context, live_view::CompactText(item), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                 D2D1::RectF(rect.left + 26, rect.top, rect.right - 6, rect.bottom), live_view::Ink(item), false);
     return true;
 }
@@ -60,7 +60,7 @@ bool TopBar::PressActivity(int id) {
         std::vector<GlassMenuItem> entries;
         std::vector<std::wstring> keys;
         for (const auto& item : activities) {
-            entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + activity::Text(item)});
+            entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + live_view::CompactText(item)});
             keys.push_back(activity::Key(item));
         }
         POINT point{};

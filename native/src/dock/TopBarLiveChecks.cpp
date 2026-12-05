@@ -10,6 +10,7 @@
 #include "PanelProbe.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "ui/LiveActivityView.h"
 
 namespace otb {
 namespace {
@@ -45,6 +46,21 @@ bool TopBar::CheckLiveCards() {
         checks.Push(std::move(row));
         passed = passed && ok;
     };
+    activity::Item sample;
+    sample.kind = activity::Kind::Timer;
+    sample.seconds = 125.1;
+    check(L"DeX timer label contains the remaining numeric time", live_view::CompactText(sample) == L"02:06");
+    sample.kind = activity::Kind::Stopwatch;
+    sample.seconds = 125.9;
+    check(L"DeX stopwatch label contains elapsed numeric time", live_view::CompactText(sample) == L"02:05");
+    for (const auto kind : {activity::Kind::Claude, activity::Kind::Antigravity, activity::Kind::ChatGPT, activity::Kind::Gemini}) {
+        sample.kind = kind;
+        sample.title = L"An app title cannot replace its response age";
+        check(L"DeX AI label shows the response wait duration", live_view::CompactText(sample) == L"02:05");
+    }
+    sample.kind = activity::Kind::Transfer;
+    sample.detail = L"56% · 2MB/s";
+    check(L"DeX transfer retains real progress and speed", live_view::CompactText(sample) == sample.detail);
     LauncherPanel::KeepOnDeactivate(true);
     activity::Probe(true);
     {

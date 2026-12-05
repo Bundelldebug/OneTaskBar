@@ -20,6 +20,8 @@ void ClockSurface(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float rad
 void ClockIcon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha = 1);
 void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box);
 std::wstring Title(const activity::Item& item);
+// The live fact in a narrow status chip: clock digits, response age, progress or current status.
+std::wstring CompactText(const activity::Item& item);
 enum class Action { Open, Close, Mute, Deafen, Leave, Microphone, Camera, Keep };
 void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
                 const std::function<void(const D2D1_RECT_F&, Action)>& key);
