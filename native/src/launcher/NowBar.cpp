@@ -146,9 +146,10 @@ NowBar::Box NowBar::FitAlone(bool open) const {
     float startX = dockStart ? dockStart() / zoom : screenWidth / 2, cy = std::max(kMargin, dockTop ? dockTop() / zoom : 0.f);
     float gap = style::DockBottomLeft() ? live_layout::CentreRoom(screenWidth) : std::max(1.f, startX - 24);
     float taken = reserve ? reserve(gap, true) : 0.f;
-    float limit = std::max(1.f, std::min(referenceStyle ? mediaWidth : kStatusWidth, gap - taken));
-    const std::wstring title = referenceStyle ? std::wstring() : media.title.empty() ? L"미디어" : media.title;
-    float compact = referenceStyle ? std::min(mediaWidth, limit) : limit < 84 ? std::min(kCompact, limit) : std::min(limit, std::max(132.f, TextWidth(title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 64));
+    float limit = std::max(1.f, std::min(mediaWidth, gap - taken));
+    // Both styles keep the width chosen in the settings (NowBarMediaWidth): a short title no longer shrinks the capsule,
+    // and a long one scrolls inside it. Only a lack of room makes it smaller.
+    float compact = referenceStyle ? limit : limit < 84 ? std::min(kCompact, limit) : limit;
     const float foldedHeight = kCompact;
     float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
     float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;

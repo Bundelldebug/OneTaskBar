@@ -68,6 +68,19 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
         }
         bitmap = {};
     }
+    // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
+    if (source.rfind(L"window:", 0) == 0) {
+        HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
+        DWORD_PTR result = 0;
+        HICON icon = nullptr;
+        if (IsWindow(window)) {
+            if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+            if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON));
+            if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+        }
+        if (icon) Graphics::Instance().Wic()->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        return bitmap;
+    }
     bool file = source.rfind(L"shell:", 0) != 0;
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;

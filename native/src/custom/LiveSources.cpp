@@ -1361,6 +1361,7 @@ void DismissLive(Kind kind) {
 
 void OpenLive(const activity::Item& item) {
     if (item.key.rfind(L"dummy|", 0) == 0) return;
+    if (OpenPrismOverride(item)) return;
     if (OpenWorkActivity(item)) return;
     if (item.kind == Kind::Phone) {
         const auto client = item.key.rfind(L"phone:samsung|", 0) == 0 ? phone_calls::Client::Samsung : phone_calls::Client::PhoneLink;

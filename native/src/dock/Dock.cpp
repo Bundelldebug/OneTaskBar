@@ -125,6 +125,8 @@ float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
 void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr) {
     DrawBatteryPill(context, rect, level, connected, charge);
 }
+// A Chromium web app window's id (Chrome, Edge, Whale, Brave: "<browser>._crx_<app id>[.<profile>]").
+bool WebAppId(const std::wstring& appId) { return appId.find(L"_crx_") != std::wstring::npos; }
 }  // namespace
 
 std::wstring DockIconSource(const Pin& pin) {
@@ -208,7 +210,10 @@ void Dock::Refresh() {
         Item* owner = nullptr;
         for (auto& item : next) {
             bool sameId = !item.pin.appId.empty() && !window.appId.empty() && Lower(item.pin.appId) == Lower(window.appId);
-            bool sameExe = !item.pin.executable.empty() && Lower(item.pin.executable) == Lower(window.executable);
+            // a web app (Chrome, Edge, Whale... app windows carry "<browser>._crx_<id>" or a pinned site's own id) runs in the
+            // browser's program but is an app of its own: it only joins an item with that same id, never the browser's.
+            bool sameExe = !item.pin.executable.empty() && Lower(item.pin.executable) == Lower(window.executable) &&
+                           !(WebAppId(window.appId) && Lower(item.pin.appId) != Lower(window.appId));
             // a pinned File Explorer (from a Start shortcut, a shell: target or explorer.exe by another path) owns
             // every File Explorer window, as on the Windows taskbar.
             bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
@@ -713,6 +718,12 @@ void Dock::DrawApps() {
             }
             const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
             ID2D1Bitmap* iconBitmap = Icons::Get(context, DockIconSource(item.pin), iconPixels, item.pin.Identity());
+            // a web app the apps folder does not know: the icon its window gives itself.
+            if (!iconBitmap && WebAppId(item.pin.appId) && !item.windows.empty()) {
+                wchar_t handle[32];
+                swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
+                iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
+            }
             // an id the apps folder does not know (Steam, some web apps) leaves no icon: the program's own is used.
             if (!iconBitmap && !item.pin.executable.empty() && DockIconSource(item.pin) != item.pin.executable)
                 iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");

@@ -461,11 +461,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         return inspected ? 0 : 1;
     }
     if (arguments.find(L"--prism-test") != std::wstring::npos) {
-        std::wstring title;
-        bool playing = false;
-        const bool passed = custom::PrismOverrideSelfTest(L"Example.Account", L"sixchars", title, playing) && title == L"Test Song" && playing;
-        Log("prism", std::string("beacon round trip, replay and tamper checks: ") + (passed ? "passed" : "FAILED " + Narrow(title)));
-        return passed ? 0 : 1;
+        return custom::PrismOverrideSelfTest() ? 0 : 1;
     }
     if (arguments.find(L"--live-notifications-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);

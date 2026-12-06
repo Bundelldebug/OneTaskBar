@@ -867,22 +867,7 @@ Section Media(const Writer& w) {
     rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
     rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
     rows.push_back(Pref(w, L"퀵 쉐어", L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다 (갤럭시 커넥트·삼성 인터넷 도우미 알림은 일반 알림으로 처리됩니다)", "LiveQuickShare", true));
-    rows.push_back(Pref(w, L"Prism 오버라이드", L"같은 계정의 다른 Prism 기기(폰 등)가 재생 중이면 기기 이름과 곡을 표시하고, 누르면 이 PC의 Prism을 엽니다. 아래 계정 ID와 패스키가 필요합니다", "LivePrismOverride", false));
-    {
-        Block account{Kind::Input};
-        account.title = L"계정 ID 저장";
-        account.text = [w] { return w.prefs().Text("PrismOverrideAccount"); };
-        account.submit = [w](const std::wstring& value) { w.Set("PrismOverrideAccount", value); };
-        rows.push_back(account);
-        Block passkey{Kind::Input};
-        passkey.title = L"패스키 저장 (6자 이상)";
-        passkey.masked = true;
-        passkey.text = [w] { return w.prefs().Text("PrismOverridePasskey"); };
-        passkey.submit = [w](const std::wstring& value) { w.Set("PrismOverridePasskey", value); };
-        passkey.bottom = 8;
-        rows.push_back(passkey);
-        rows.push_back(Note(L"Prism 앱의 Override 설정과 같은 계정 ID(여러 개는 쉼표로 구분)와 패스키를 입력합니다. 이 PC는 알림만 받으며 아무것도 보내지 않습니다.", 15, 0, 15, 6));
-    }
+    rows.push_back(Pref(w, L"Prism 오버라이드", L"Prism 앱이 찾은 내 다른 기기(폰 등)가 재생 중이면 기기 이름과 곡을 표시합니다. 누르면 Prism이 그 재생을 이 PC로 가져옵니다", "LivePrismOverride", true));
     rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
     rows.push_back(Heading(L"전체화면 미디어"));
     Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
