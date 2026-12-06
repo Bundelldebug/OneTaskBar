@@ -16,6 +16,8 @@ struct LiveActivityArtwork {
 
 namespace otb::live_view {
 bool HasCardImage(const activity::Item& item);
+// Samsung Settings' Buds notice carries its own picture (earbuds and battery levels): the card is taller for it.
+bool BudsHasImage(const activity::Item& item);
 D2D1_COLOR_F Background(const activity::Item& item);
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha = 1);
 UINT Accent(const activity::Item& item);

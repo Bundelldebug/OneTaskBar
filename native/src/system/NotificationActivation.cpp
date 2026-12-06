@@ -1,6 +1,7 @@
 #include "system/NotificationActivation.h"
 
 #include <windows.h>
+#include <shobjidl.h>
 #include <roapi.h>
 #include <shellapi.h>
 #include <shlwapi.h>
@@ -289,7 +290,18 @@ bool Run(const std::wstring& appId, const std::wstring& type, const std::wstring
         return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
     }
     CLSID id{};
-    if (!Activator(appId, id)) return false;
+    if (!Activator(appId, id)) {
+        // No toast activator: Windows itself starts the app with the toast's arguments, as pressing the toast would.
+        Com<IApplicationActivationManager> manager;
+        if (FAILED(CoCreateInstance(CLSID_ApplicationActivationManager, nullptr, CLSCTX_LOCAL_SERVER, IID_IApplicationActivationManager, manager.PutVoid()))) {
+            Log("notification", "no activator and no activation manager");
+            return false;
+        }
+        DWORD process = 0;
+        HRESULT hr = manager->ActivateApplication(appId.c_str(), launch.c_str(), AO_NOERRORUI, &process);
+        Log("notification", "no activator; started the app with its toast arguments, hr=" + std::to_string(long(hr)) + ", " + std::to_string(launch.size()) + " characters");
+        return SUCCEEDED(hr);
+    }
     Com<INotificationActivationCallback> callback;
     HRESULT hr = CoCreateInstance(id, nullptr, CLSCTX_LOCAL_SERVER, IID_Callback, callback.PutVoid());
     if (SUCCEEDED(hr)) hr = callback->Activate(appId.c_str(), launch.c_str(), nullptr, 0);

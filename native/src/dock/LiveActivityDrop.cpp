@@ -28,6 +28,7 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
     SetTimer(Handle(), 13, 500, nullptr);
 }
 D2D1_SIZE_F LiveActivityDrop::Preferred() {
+    if (live_view::BudsHasImage(item)) return D2D1::SizeF(380, 212);
     if (live_view::HasCardImage(item)) return D2D1::SizeF(380, 156);
     return D2D1::SizeF(380, activity::Live(item.kind) ? 144 : item.notice ? 144 : 124);
 }

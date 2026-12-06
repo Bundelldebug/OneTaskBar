@@ -817,7 +817,7 @@ ActivityChips::Box ActivityChips::CardBox(int index) const {
     const bool live = activity::Live(items[size_t(index)].kind);
     const bool hasImage = live_view::HasCardImage(items[size_t(index)]);
     const float wide = clock || live || hasImage ? 357.f : kCardWidth;
-    const float height = clock ? 108.f : hasImage ? 152.f : live ? 144.f : items[size_t(index)].kind == activity::Kind::Recording ? kCardHeight : 124.f;
+    const float height = live_view::BudsHasImage(items[size_t(index)]) ? 212.f : clock ? 108.f : hasImage ? 152.f : live ? 144.f : items[size_t(index)].kind == activity::Kind::Recording ? kCardHeight : 124.f;
     if (style::DockVertical()) {
         float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - wide;
         return Box{x, chip.y, wide, height};

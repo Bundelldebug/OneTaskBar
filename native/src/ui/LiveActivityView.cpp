@@ -130,10 +130,14 @@ std::vector<BudsLevel> BudsLevels(const std::wstring& text) {
 }
 }  // namespace
 
+bool BudsHasImage(const activity::Item& item) {
+    return item.kind == activity::Kind::Buds && item.notice && item.artwork && (item.notice->artwork || item.notice->picture);
+}
 void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
               const std::function<void(const D2D1_RECT_F&, bool)>& key) {
     const auto& notice = *item.notice;
     const float w = box.right - box.left, h = box.bottom - box.top;
+    const bool picture = BudsHasImage(item);
     const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(box, 24, 24);
     // Deep night-blue glass over the accent the caller filled, so the card reads the same on any wallpaper.
     {
@@ -143,6 +147,49 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
         context->CreateGradientStopCollection(list, 2, stops.Put());
         if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), fill.Put());
         if (fill) context->FillRoundedRectangle(shape, fill.Get());
+    }
+    if (picture) {
+        // Samsung Settings' own picture (the earbuds and their battery levels) on a light panel under the name.
+        const auto white = D2D1::ColorF(1, 1, 1, alpha);
+        std::wstring name = notice.title.empty() ? L"Galaxy Buds" : notice.title;
+        draw::Label(context, name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(box.left + 18, box.top + 10, box.right - 100, box.top + 32), white, false);
+        Com<ID2D1SolidColorBrush> dot;
+        context->CreateSolidColorBrush(D2D1::ColorF(0x4CD97B, alpha), dot.Put());
+        if (dot) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(box.right - 76, box.top + 21), 3.5f, 3.5f), dot.Get());
+        draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.right - 68, box.top + 11, box.right - 12, box.top + 31), D2D1::ColorF(1, 1, 1, .8f * alpha), false);
+        const auto panel = D2D1::RectF(box.left + 12, box.top + 38, box.right - 12, box.bottom - 40);
+        Com<ID2D1SolidColorBrush> face;
+        context->CreateSolidColorBrush(D2D1::ColorF(0xF1F4F8, alpha), face.Put());
+        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(panel, 16, 16), face.Get());
+        const auto& hero = notice.artwork ? notice.artwork : notice.picture;
+        auto& art = *item.artwork;
+        Com<ID2D1Device> device;
+        context->GetDevice(device.Put());
+        auto identity = device.As<IUnknown>();
+        if (identity.Get() != art.heroDevice.Get() || hero.Get() != art.heroSource.Get()) {
+            art.heroBitmap.Reset();
+            art.heroDevice = std::move(identity);
+            art.heroSource = hero;
+        }
+        if (!art.heroBitmap) context->CreateBitmapFromWicBitmap(hero.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(art.heroBitmap.Put()));
+        if (art.heroBitmap) {
+            const auto size = art.heroBitmap->GetSize();
+            if (size.width > 0 && size.height > 0) {
+                const float pad = 4.f;
+                const float scale = std::min((panel.right - panel.left - pad * 2) / size.width, (panel.bottom - panel.top - pad * 2) / size.height);
+                const float dw = size.width * scale, dh = size.height * scale;
+                const float x = (panel.left + panel.right - dw) / 2, y = (panel.top + panel.bottom - dh) / 2;
+                context->DrawBitmap(art.heroBitmap.Get(), D2D1::RectF(x, y, x + dw, y + dh), alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            }
+        }
+        const float middle = (box.left + box.right) / 2;
+        const auto open = D2D1::RectF(box.left + 12, box.bottom - 35, middle - 4, box.bottom - 5);
+        const auto close = D2D1::RectF(middle + 4, box.bottom - 35, box.right - 12, box.bottom - 5);
+        draw::Label(context, L"앱 열기", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, open, white, false);
+        draw::Label(context, L"숨기기", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, close, white, false);
+        key(open, true);
+        key(close, false);
+        return;
     }
     // The earbuds on a soft glow.
     const float plate = std::min(h - 52.f, 84.f);
