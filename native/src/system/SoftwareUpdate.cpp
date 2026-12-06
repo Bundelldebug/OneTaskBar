@@ -211,6 +211,8 @@ std::wstring update::FeedbackAddress(int uiVersion) {
 }
 
 std::wstring update::Check(bool betas) {
+    // A beta build is offered the newer betas as well, whatever the setting says: the stable channel is older than it.
+    betas = betas || Beta();
     std::string text = Get(betas ? L"/repos/Bundelldebug/OneTaskBar/releases?per_page=20" : L"/repos/Bundelldebug/OneTaskBar/releases/latest");
     if (text.empty()) return L"업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.";
     Json json = Json::Parse(text);

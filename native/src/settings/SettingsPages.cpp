@@ -1147,13 +1147,9 @@ Section About(const Writer& w) {
         });
     }, 12, 2, 12, 12);
     install.stretch = true;
-    // installing upstream's release would replace this customized build, so the
-    // button stays hidden and a note says a new version exists; the update is merged into the custom build instead.
-    install.visible = [] { return false; };
+    // Shown once a check has found a newer release that has a verified setup program.
+    install.visible = [] { return update::Pending().Ready(); };
     rows.push_back(install);
-    rows.push_back(Note(L"새 원본 버전이 있습니다. 이 빌드는 직접 설치하지 않습니다. 원본을 설치하면 커스텀 기능이 사라지므로, 새 버전을 커스텀 빌드에 합친 올인원으로 업데이트하세요.",
-                        17, 2, 17, 10));
-    rows.back().visible = [] { return update::Pending().Ready(); };
     // Only while an earlier C# installation is still beside this one.
     static bool classic = false;
     classic = maintenance::ClassicPresent();
