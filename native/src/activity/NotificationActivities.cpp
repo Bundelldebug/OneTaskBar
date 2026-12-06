@@ -228,7 +228,7 @@ void ResetNotifications() {
 }
 void OpenItem(const Item& item) {
     if (item.notice) {
-        if (item.notice->id != 0) activation::Open(*item.notice);
+        if (item.notice->id != 0) (item.kind == Kind::InternetHelper ? activation::OpenAction : activation::Open)(*item.notice);
         else MediaCard::OpenApp(item.notice->appId);
     } else if (Live(item.kind)) custom::OpenLive(item);
     else if (item.kind == Kind::Timer || item.kind == Kind::Stopwatch) clock_app::Open();

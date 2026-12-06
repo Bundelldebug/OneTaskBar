@@ -40,9 +40,14 @@ struct Text {
     explicit Text(const wchar_t* text) { WindowsCreateStringReference(text, UINT32(wcslen(text)), &header, &value); }
 };
 
+struct Action {
+    std::wstring content, arguments, type;
+};
+
 struct Payload {
     bool found = false;
     std::wstring launch, type;
+    std::vector<Action> actions;  // the toast's buttons, in order (context-menu ones left out)
 };
 
 std::wstring Bare(const std::wstring& text) {
@@ -86,6 +91,7 @@ Payload Parse(const std::wstring& xml, const std::wstring& words) {
     auto reader = Reader(xml);
     if (!reader) return payload;
     std::wstring launch, type, shown;
+    std::vector<Action> actions;
     bool generic = false, inText = false;
     int texts = 0;
     XmlNodeType node;
@@ -95,6 +101,11 @@ Payload Parse(const std::wstring& xml, const std::wstring& words) {
             if (name == L"toast") {
                 launch = Attribute(reader.Get(), L"launch");
                 type = Attribute(reader.Get(), L"activationType");
+            } else if (name == L"action") {
+                Action action{Attribute(reader.Get(), L"content"), Attribute(reader.Get(), L"arguments"), Attribute(reader.Get(), L"activationType")};
+                if (action.type.empty()) action.type = L"foreground";
+                if (Attribute(reader.Get(), L"placement") != L"contextMenu" && action.type != L"system" && !action.arguments.empty())
+                    actions.push_back(std::move(action));
             } else if (name == L"binding") {
                 generic = Attribute(reader.Get(), L"template") == L"ToastGeneric";
             } else if (name == L"text" && generic && !reader->IsEmptyElement()) {
@@ -113,6 +124,7 @@ Payload Parse(const std::wstring& xml, const std::wstring& words) {
     payload.found = true;
     payload.launch = launch;
     payload.type = type.empty() ? L"foreground" : type;
+    payload.actions = std::move(actions);
     return payload;
 }
 
@@ -267,24 +279,52 @@ bool Activator(const std::wstring& appId, CLSID& id) {
     return false;
 }
 
-bool Invoke(const std::wstring& appId, UINT32 notification, const std::wstring& words) {
-    Payload payload = Stored(appId, notification, words);
-    if (!payload.found) payload = Read(appId, words);
-    if (!payload.found) return false;
+// Runs one launch string the way Windows would: a link with a scheme is opened, anything else goes to the app's toast activator.
+bool Run(const std::wstring& appId, const std::wstring& type, const std::wstring& launch) {
     AllowSetForegroundWindow(ASFW_ANY);
-    if (payload.type == L"protocol") {
+    if (type == L"protocol") {
         // Only a link with a scheme; a bare path in a toast is not run.
-        size_t colon = payload.launch.find(L':');
+        size_t colon = launch.find(L':');
         if (colon == std::wstring::npos || colon < 2) return false;
-        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", payload.launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+        return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", launch.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
     }
     CLSID id{};
     if (!Activator(appId, id)) return false;
     Com<INotificationActivationCallback> callback;
     HRESULT hr = CoCreateInstance(id, nullptr, CLSCTX_LOCAL_SERVER, IID_Callback, callback.PutVoid());
-    if (SUCCEEDED(hr)) hr = callback->Activate(appId.c_str(), payload.launch.c_str(), nullptr, 0);
+    if (SUCCEEDED(hr)) hr = callback->Activate(appId.c_str(), launch.c_str(), nullptr, 0);
     if (FAILED(hr)) Log("notification", "activator hr=" + std::to_string(long(hr)));
     return SUCCEEDED(hr);
+}
+
+Payload Find(const std::wstring& appId, UINT32 notification, const std::wstring& words) {
+    Payload payload = Stored(appId, notification, words);
+    if (!payload.found) payload = Read(appId, words);
+    return payload;
+}
+
+bool Invoke(const std::wstring& appId, UINT32 notification, const std::wstring& words) {
+    Payload payload = Find(appId, notification, words);
+    if (!payload.found) return false;
+    return Run(appId, payload.type, payload.launch);
+}
+
+// The toast's own button (Samsung Internet's "continue the tab"), which the toast body's launch does not do: the first
+// button that runs. False when the toast has none, so the caller opens it as an ordinary notification.
+bool InvokeAction(const std::wstring& appId, UINT32 notification, const std::wstring& words) {
+    Payload payload = Find(appId, notification, words);
+    if (!payload.found) {
+        Log("notification", "action: toast not found");
+        return false;
+    }
+    Log("notification", "action: launch type=" + std::to_string(payload.type.size()) + " buttons=" + std::to_string(payload.actions.size()));
+    for (const auto& action : payload.actions) {
+        if (Run(appId, action.type, action.arguments)) {
+            Log("notification", "ran its button");
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace otb::activation::detail
@@ -299,6 +339,22 @@ void Open(const NotificationFeed::Item& item) {
     std::thread([appId = item.appId, id = item.id, entry] {
         HRESULT ready = RoInitialize(RO_INIT_MULTITHREADED);
         if (detail::Invoke(appId, id, entry.title + entry.body)) {
+            Log("notification", "opened its own action");
+        } else if (!notification_center::Open(entry)) {
+            Log("notification", "opened the app");
+            LaunchApp(appId, L"");
+        }
+        if (SUCCEEDED(ready)) RoUninitialize();
+    }).detach();
+}
+
+void OpenAction(const NotificationFeed::Item& item) {
+    if (item.appId.empty()) return;
+    notification_center::Entry entry{item.app, item.title, item.body, item.created};
+    std::thread([appId = item.appId, id = item.id, entry] {
+        HRESULT ready = RoInitialize(RO_INIT_MULTITHREADED);
+        const std::wstring words = entry.title + entry.body;
+        if (detail::InvokeAction(appId, id, words) || detail::Invoke(appId, id, words)) {
             Log("notification", "opened its own action");
         } else if (!notification_center::Open(entry)) {
             Log("notification", "opened the app");

@@ -13,6 +13,10 @@ namespace otb::activation {
 // app is only started when that cannot be opened. Runs on its own thread.
 void Open(const NotificationFeed::Item& item);
 
+// Like Open, but the toast's own button comes first (a toast whose body only starts the app and whose button does the
+// work, as Samsung Internet's tab hand-over); without a button it behaves as Open.
+void OpenAction(const NotificationFeed::Item& item);
+
 // The toast XML Windows keeps for this notification of that sender (its database, read only); empty when there is none.
 std::wstring StoredXml(const std::wstring& appId, UINT32 id);
 }  // namespace otb::activation

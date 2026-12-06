@@ -22,8 +22,12 @@ try {
     $stopped = $true
     Copy-Item -LiteralPath $build -Destination $installed -Force
     Start-Installed
-    Start-Sleep -Seconds 3
-    $running = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+    # The app and its guard may take a while to both appear on a busy desktop: wait up to 20 s for the pair.
+    $until = (Get-Date).AddSeconds(20)
+    do {
+        Start-Sleep -Seconds 1
+        $running = @(Get-Process -Name OneTaskBarNative -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+    } while ($running.Count -ne 2 -and (Get-Date) -lt $until)
     $actual = (Get-FileHash -LiteralPath $installed).Hash
     if ($running.Count -ne 2 -or $actual -ne $expected) { throw 'Installed path, app/guard count or hash did not match' }
     $stopped = $false

@@ -1475,3 +1475,10 @@ Published GitHub Releases (all 6 downloaded assets verified byte-for-byte agains
   - `SHA256SUMS.txt` SHA256 `24EB55D4427CE9D9BAA457BDBB4C115AE8EB04264787931DFE7C6EA87FE5AD4B`
 
 Protected `AGENTS.md`, `CLAUDE.md`, and `native/.build-tmp.pl` remain excluded.
+
+## A1A9 (local only, Claude Code, 2026-12-06): item 1, Samsung Internet Helper button
+
+Owner request after A1A8 (do not upload without permission): 1 Internet Helper opens only the Samsung Internet app and the browser-tab hand-over does nothing; 2 Buds activity redesign; 3 Finder/app window back to the original outside DeX; 4 heavy optimization; 5 in-app updater broken since A1A7; 6 apply each stage to this PC. Build defaults are now 10.0.3 / A1A9 (stable 9.5.16 in the workflow).
+- Item 1: the native click only used the toast's own `launch` value, and when the stored toast was not found it fell back to pressing the entry in the Windows centre, which starts the app without the button's work. `activation::OpenAction` now parses the toast's `<action>` buttons (context-menu and system ones left out) and runs the first that works (protocol link or the app's toast activator with the button's arguments), then the old routes. Only `Kind::InternetHelper` uses it. Not seen with a real Samsung Internet hand-over (no such toast was in the notification database, which is read only); the log lines `action: ...` / `ran its button` show which route ran.
+- `Apply-VerifiedNative.ps1` waited a fixed 3 s for app and guard and rolled back twice on this busy desktop; it now waits up to 20 s for the pair.
+- Applied: exe SHA256 EA44F7D464CF3949D387A0B98B2922C0EBCCDEB4AE93B324BA1D638BDC231E29 (`.qa-data/a1a9/01-helper-applied-3`). The first two apply attempts rolled back to A1A8 (reports kept). No tests run (owner: tests before publication), no upload.
