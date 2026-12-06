@@ -173,7 +173,7 @@ bool CheckNotifications() {
               activeTransfer.active && activeTransfer.progress == 0.45 && activeTransfer.detail.find(L"45%") != std::wstring::npos && activeConnect.active);
 
         ResetNotifications();
-        check(L"BudsConnected publishes a Buds live activity", BudsConnected(L"Galaxy Buds3 Pro", L"연결됨") && NotificationItems().size() == 1 && NotificationItems().front().kind == Kind::Buds);
+        check(L"BudsConnected publishes a Buds live activity", BudsConnected(L"Galaxy Buds3 Pro", L"왼쪽 90% · 오른쪽 85% · 케이스 60%") && NotificationItems().size() == 1 && NotificationItems().front().kind == Kind::Buds);
         {
             MONITORINFO screen{sizeof(screen)};
             GetMonitorInfoW(style::DockMonitor(), &screen);

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwctype>
+#include <vector>
 #include "shell/Icons.h"
 #include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
@@ -90,9 +92,124 @@ void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RE
     const char* fallback = item.notice && item.kind == activity::Kind::External ? "apps" : activity::Glyph(item.kind);
     glyphs::Draw(context, fallback, Ink(item), center, edge * .7f);
 }
+namespace {
+struct BudsLevel {
+    std::wstring label;
+    int percent = -1;
+};
+// "왼쪽 80% 오른쪽 75% 케이스 60%", "L 80%  R 75%  Case 60%": each percentage with the part named just before or after it.
+std::vector<BudsLevel> BudsLevels(const std::wstring& text) {
+    std::vector<BudsLevel> levels;
+    std::wstring lower;
+    for (wchar_t c : text) lower += wchar_t(towlower(c));
+    auto part = [&](const std::wstring& around) -> std::wstring {
+        auto has = [&](const wchar_t* word) { return around.find(word) != std::wstring::npos; };
+        if (has(L"왼") || has(L"left") || has(L"l ") || has(L"(l")) return L"왼쪽";
+        if (has(L"오른") || has(L"right") || has(L"r ") || has(L"(r")) return L"오른쪽";
+        if (has(L"케이스") || has(L"case")) return L"케이스";
+        return L"";
+    };
+    for (size_t i = 0; i < lower.size(); ++i) {
+        if (lower[i] != L'%') continue;
+        size_t end = i, begin = i;
+        while (begin > 0 && iswdigit(lower[begin - 1])) --begin;
+        if (begin == end) continue;
+        const int value = std::clamp(_wtoi(lower.substr(begin, end - begin).c_str()), 0, 100);
+        const size_t from = begin > 8 ? begin - 8 : 0;
+        std::wstring name = part(lower.substr(from, begin - from));
+        if (name.empty()) name = part(lower.substr(i + 1, 8));
+        levels.push_back({name, value});
+    }
+    // Names that could not be told are taken in Samsung's order: left, right, case.
+    static const wchar_t* order[] = {L"왼쪽", L"오른쪽", L"케이스"};
+    for (size_t i = 0; i < levels.size() && i < 3; ++i)
+        if (levels[i].label.empty()) levels[i].label = order[i];
+    levels.erase(std::remove_if(levels.begin(), levels.end(), [](const BudsLevel& level) { return level.label.empty(); }), levels.end());
+    if (levels.size() > 3) levels.resize(3);
+    return levels;
+}
+}  // namespace
+
+void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
+              const std::function<void(const D2D1_RECT_F&, bool)>& key) {
+    const auto& notice = *item.notice;
+    const float w = box.right - box.left, h = box.bottom - box.top;
+    const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(box, 24, 24);
+    // Deep night-blue glass over the accent the caller filled, so the card reads the same on any wallpaper.
+    {
+        Com<ID2D1GradientStopCollection> stops;
+        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0x233B6E, .98f * alpha)}, {1.f, D2D1::ColorF(0x0B1020, .98f * alpha)}};
+        Com<ID2D1LinearGradientBrush> fill;
+        context->CreateGradientStopCollection(list, 2, stops.Put());
+        if (stops) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), fill.Put());
+        if (fill) context->FillRoundedRectangle(shape, fill.Get());
+    }
+    // The earbuds on a soft glow.
+    const float plate = std::min(h - 52.f, 84.f);
+    const auto centre = D2D1::Point2F(box.left + 18 + plate / 2, box.top + 16 + plate / 2);
+    {
+        Com<ID2D1GradientStopCollection> stops;
+        const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0x5AA2FF, .55f * alpha)}, {.6f, D2D1::ColorF(0x3E6FD8, .16f * alpha)}, {1.f, D2D1::ColorF(0x3E6FD8, 0.f)}};
+        Com<ID2D1RadialGradientBrush> glow;
+        context->CreateGradientStopCollection(list, 3, stops.Put());
+        if (stops) context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(0, 0), plate * .72f, plate * .72f), stops.Get(), glow.Put());
+        if (glow) context->FillEllipse(D2D1::Ellipse(centre, plate * .72f, plate * .72f), glow.Get());
+    }
+    std::wstring deviceName = notice.title;
+    if (BudsModelName(deviceName).empty() && !notice.body.empty()) deviceName += L" " + notice.body;
+    const std::wstring target = IsBudsName(deviceName) ? deviceName : L"Galaxy Buds";
+    const auto white = D2D1::ColorF(1, 1, 1, alpha);
+    if (!DrawOutputBuds(context, target, white, centre, plate * .86f)) glyphs::Draw(context, "earbuds", white, centre, plate * .7f);
+
+    const float left = box.left + 18 + plate + 14, right = box.right - 16;
+    std::wstring name = notice.title.empty() ? L"Galaxy Buds" : notice.title;
+    draw::Label(context, name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, box.top + 14, right, box.top + 36), white, false);
+    // Connected: a green dot and the state; the battery chips carry the numbers.
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(D2D1::ColorF(0x4CD97B, alpha), brush.Put());
+    if (brush) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + 4, box.top + 46), 3.5f, 3.5f), brush.Get());
+    draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 14, box.top + 37, right, box.top + 55), D2D1::ColorF(1, 1, 1, .78f * alpha), false);
+    const auto levels = BudsLevels(notice.body + L" " + notice.title);
+    if (!levels.empty()) {
+        const float gap = 6.f;
+        const float chipW = std::max(36.f, (right - left - gap * float(levels.size() - 1)) / float(levels.size()));
+        for (size_t i = 0; i < levels.size(); ++i) {
+            const float x = left + float(i) * (chipW + gap);
+            const auto chip = D2D1::RectF(x, box.top + 62, x + chipW, box.top + 62 + 38);
+            Com<ID2D1SolidColorBrush> face;
+            context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, .10f * alpha), face.Put());
+            if (face) context->FillRoundedRectangle(D2D1::RoundedRect(chip, 11, 11), face.Get());
+            const float level = std::clamp(levels[i].percent / 100.f, 0.f, 1.f);
+            const auto bar = D2D1::RectF(chip.left + 8, chip.bottom - 8, chip.right - 8, chip.bottom - 5);
+            if (face) {
+                face->SetColor(D2D1::ColorF(1, 1, 1, .18f * alpha));
+                context->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.5f, 1.5f), face.Get());
+                face->SetColor(level < .2f ? D2D1::ColorF(0xFF6B5E, alpha) : D2D1::ColorF(0x4CD97B, alpha));
+                context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left, bar.top, bar.left + (bar.right - bar.left) * level, bar.bottom), 1.5f, 1.5f), face.Get());
+            }
+            draw::Label(context, loc::T(levels[i].label.c_str()) + L" " + std::to_wstring(levels[i].percent) + L"%", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                        D2D1::RectF(chip.left, chip.top + 3, chip.right, chip.top + 24), white, false);
+        }
+    } else {
+        if (notice.body != L"연결됨") draw::Label(context, notice.body, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, box.top + 60, right, box.top + 100), D2D1::ColorF(1, 1, 1, .7f * alpha), true);
+    }
+    const float centerX = (box.left + box.right) / 2;
+    const auto open = D2D1::RectF(box.left + 12, box.bottom - 35, centerX - 4, box.bottom - 5);
+    const auto close = D2D1::RectF(centerX + 4, box.bottom - 35, box.right - 12, box.bottom - 5);
+    draw::Label(context, L"앱 열기", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, open, white, false);
+    draw::Label(context, L"숨기기", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, close, white, false);
+    (void)w;
+    key(open, true);
+    key(close, false);
+}
+
 void ExternalCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
                   const std::function<void(const D2D1_RECT_F&, bool)>& key) {
     if (!item.notice) return;
+    if (item.kind == activity::Kind::Buds) {
+        BudsCard(context, item, box, alpha, key);
+        return;
+    }
     const auto ink = Ink(item, alpha);
     const auto& notice = *item.notice;
     const auto& hero = notice.artwork ? notice.artwork : notice.picture;
