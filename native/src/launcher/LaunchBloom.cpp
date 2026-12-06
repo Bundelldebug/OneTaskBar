@@ -180,7 +180,7 @@ void LaunchBloom::Paint(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
     float alpha = phase == Phase::Settle ? float(std::clamp(1 - at / kFadeFrom, 0.0, 1.0)) : 1.f;
     D2D1_RECT_F picture = D2D1::RectF(centre.x - size / 2, centre.y - size / 2, centre.x + size / 2, centre.y + size / 2);
-    if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(64 * dpi / 96 + .5f), pin.Identity()))
+    if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(64 * dpi / 96 + .5f), DockIconIdentity(pin)))
         context->DrawBitmap(bitmap, picture, alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     float ring = std::clamp(float((whole - .3) / .2), 0.f, 1.f) * alpha;
     if (ring > 0 && height > size + 90) fluid_look::Orb(context, D2D1::Point2F(centre.x, centre.y + size / 2 + 34), 11, float(whole) * 2.6f, ring);

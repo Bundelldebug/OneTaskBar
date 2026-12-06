@@ -141,7 +141,7 @@ void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
     area->Draw([&](ID2D1DeviceContext* context) {
         Panel(context, box, 24, Argb(0x755A6868), Argb(0xDDFFFFFF), 1.5f);
         float cx = box.right / 2, cy = box.bottom / 2;
-        if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(52 * a + .5f), pin.Identity()))
+        if (auto* bitmap = Icons::Get(context, DockIconSource(pin), int(52 * a + .5f), DockIconIdentity(pin)))
             context->DrawBitmap(bitmap, D2D1::RectF(cx - 26, cy - 51, cx + 26, cy + 1), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         float half = std::min(140.f, box.right / 2 - 8);
         draw::Label(context, pin.name, 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - half, cy + 15, cx + half, cy + 37),

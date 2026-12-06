@@ -25,7 +25,7 @@ void Dock::SplitOverflow(float statusX) {
 
 std::vector<DockOverflowPanel::Entry> Dock::OverflowEntries() const {
     std::vector<DockOverflowPanel::Entry> list;
-    for (const auto& item : hidden) list.push_back({item.pin.name, DockIconSource(item.pin), item.pin.Identity(), !item.windows.empty()});
+    for (const auto& item : hidden) list.push_back({item.pin.name, DockIconSource(item.pin), DockIconIdentity(item.pin), !item.windows.empty()});
     return list;
 }
 

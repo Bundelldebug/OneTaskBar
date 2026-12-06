@@ -15,6 +15,8 @@
 #include <functional>
 #include <thread>
 #include <cwctype>
+#include <map>
+#include "core/Json.h"
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -127,9 +129,68 @@ void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level
 }
 // A Chromium web app window's id (Chrome, Edge, Whale, Brave: "<browser>._crx_<app id>[.<profile>]").
 bool WebAppId(const std::wstring& appId) { return appId.find(L"_crx_") != std::wstring::npos; }
+// The installed apps as Start, all apps and search know them (Data\apps.json): ids and names, read again when the file
+// changes (looked at no more than every 2 s).
+struct DockCatalog {
+    std::map<std::wstring, std::wstring> byId, byName;
+    FILETIME written{};
+    ULONGLONG checked = 0;
+};
+const DockCatalog& Catalog() {
+    static DockCatalog catalog;
+    const ULONGLONG now = GetTickCount64();
+    if (catalog.checked && now - catalog.checked < 2000) return catalog;
+    catalog.checked = now;
+    const std::wstring path = LegacyDataFolder() + L"\\apps.json";
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) || CompareFileTime(&info.ftLastWriteTime, &catalog.written) == 0) return catalog;
+    catalog.written = info.ftLastWriteTime;
+    catalog.byId.clear();
+    catalog.byName.clear();
+    for (const auto& row : Json::ReadFile(path).Items()) {
+        std::wstring id = row["AppID"].String(), name = row["Name"].String();
+        if (id.empty()) continue;
+        catalog.byId.emplace(Lower(id), id);
+        while (!name.empty() && iswspace(name.back())) name.pop_back();
+        while (!name.empty() && iswspace(name.front())) name.erase(name.begin());
+        if (!name.empty()) catalog.byName.emplace(Lower(name), id);
+    }
+    return catalog;
+}
+
+// The catalog id of a pin, so the dock shows the very icon Start, all apps and search show (and the icon editor's rule
+// for it): its own id, File Explorer's, or a pinned shortcut's name. Empty when the catalog does not know it.
+std::wstring CatalogId(const Pin& pin) {
+    const auto& catalog = Catalog();
+    if (!pin.appId.empty()) {
+        auto found = catalog.byId.find(Lower(pin.appId));
+        if (found != catalog.byId.end()) return found->second;
+    }
+    if (custom::IsExplorerPin(pin)) {
+        auto found = catalog.byId.find(L"microsoft.windows.explorer");
+        if (found != catalog.byId.end()) return found->second;
+    }
+    // only a pinned shortcut is looked up by name (an open window's title is not an app's name).
+    if (!pin.target.empty()) {
+        std::wstring stem = pin.target.substr(pin.target.find_last_of(L"\\/") + 1);
+        if (auto dot = stem.find_last_of(L'.'); dot != std::wstring::npos) stem.resize(dot);
+        for (const std::wstring& name : {stem, pin.name}) {
+            auto found = catalog.byName.find(Lower(name));
+            if (!name.empty() && found != catalog.byName.end()) return found->second;
+        }
+    }
+    return {};
+}
 }  // namespace
 
+std::wstring DockIconIdentity(const Pin& pin) {
+    std::wstring id = CatalogId(pin);
+    return id.empty() ? pin.Identity() : id;
+}
+
 std::wstring DockIconSource(const Pin& pin) {
+    // The app's catalog entry first, as StartTile::IconSource does: the same picture in the dock and in Start.
+    if (std::wstring id = CatalogId(pin); AppsFolderId(id)) return L"shell:AppsFolder\\" + id;
     // A packaged app (Package!App) is found in the apps folder by its id. Any other id ("Internet", "Chrome._crx_..",
     // "Samsung.OneUI9.Viewer") is often not in that folder at all, and then the pin showed no icon: its shortcut (which
     // carries a web app's own icon) or its executable comes first, the apps-folder id only when nothing else is known.
@@ -717,7 +778,7 @@ void Dock::DrawApps() {
                 if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
             }
             const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
-            ID2D1Bitmap* iconBitmap = Icons::Get(context, DockIconSource(item.pin), iconPixels, item.pin.Identity());
+            ID2D1Bitmap* iconBitmap = Icons::Get(context, DockIconSource(item.pin), iconPixels, DockIconIdentity(item.pin));
             // a web app the apps folder does not know: the icon its window gives itself.
             if (!iconBitmap && WebAppId(item.pin.appId) && !item.windows.empty()) {
                 wchar_t handle[32];

@@ -48,7 +48,7 @@ bool Dock::DragStart(int x, int y) {
     for (const auto& item : items)
         if (SameKey(item.pin.key, dragKey))
             ghost->Draw([&](ID2D1DeviceContext* context) {
-                if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * s * 1.08f + .5f), item.pin.Identity()))
+                if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * s * 1.08f + .5f), DockIconIdentity(item.pin)))
                     context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             });
     ghost->Show();

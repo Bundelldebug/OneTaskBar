@@ -35,6 +35,8 @@ enum class DockPart { None, Start, Search, Quick, Clock };
 enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10 };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
+// The identity the icon cache and the icon editor know the pin by: its catalog id when Start knows it.
+std::wstring DockIconIdentity(const Pin& pin);
 // A dock app is being launched, or its minimised window restored (`restore` does that): `icon` in screen pixels. True
 // when the receiver shows an arrival of its own, and then calls `restore` itself.
 inline std::function<bool(const Pin& pin, const RECT& icon, HWND minimized, std::function<void()> restore)> openingApp;
