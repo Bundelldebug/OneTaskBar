@@ -18,24 +18,26 @@ New-Item -ItemType Directory -Force $data | Out-Null
 $source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\Data'
 Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
 $settingsPath = Join-Path $data 'settings.json'
-$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
-$settings.UIVersion = $UIVersion
+# Windows PowerShell 5.1 has no -AsHashtable: values are set through Add-Member so missing keys are added too.
+$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+function Set-ProbeSetting([string]$Name, $Value) { $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
+Set-ProbeSetting UIVersion ($UIVersion)
 # Fixtures must not request the PC's location or modify startup/admin/desktop-menu state.
-$settings.WeatherAutoLocation = $false
-$settings.WeatherPlace = $null
+Set-ProbeSetting WeatherAutoLocation ($false)
+Set-ProbeSetting WeatherPlace ($null)
 if ($Mode -eq 'nowbar-reference') {
     # This fixture asserts the default compact width. The owner's saved custom width remains untouched.
-    $settings.NowBarMediaWidth = 164
+    Set-ProbeSetting NowBarMediaWidth (164)
 }
 if ($Mode -eq 'island-reference') {
     # The80/200ms reference frames use standard timing, independently of either saved speed control.
-    $settings.FluidMotionSpeed = 100
-    $settings.FluidSpeedPercent = 100
+    Set-ProbeSetting FluidMotionSpeed (100)
+    Set-ProbeSetting FluidSpeedPercent (100)
 }
 if ($Mode -eq 'nowbar-order') {
-    $settings.ShowNowBar = $true
-    $settings.DexDesktop = $false
-    $settings.DockEdge = 3
+    Set-ProbeSetting ShowNowBar ($true)
+    Set-ProbeSetting DexDesktop ($false)
+    Set-ProbeSetting DockEdge (3)
 }
 $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
 $oldData = $env:ONETASKBAR_DATA_FOLDER

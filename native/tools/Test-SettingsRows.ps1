@@ -14,8 +14,10 @@ New-Item -ItemType Directory -Force $data | Out-Null
 $source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\Data'
 Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
 $settingsPath = Join-Path $data 'settings.json'
-$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
-$settings.UIVersion = $UIVersion
+# Windows PowerShell 5.1 has no -AsHashtable: values are set through Add-Member so missing keys are added too.
+$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+function Set-ProbeSetting([string]$Name, $Value) { $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
+Set-ProbeSetting UIVersion ($UIVersion)
 $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
 $before = (Get-FileHash -LiteralPath $settingsPath).Hash
 $oldData = $env:ONETASKBAR_DATA_FOLDER
