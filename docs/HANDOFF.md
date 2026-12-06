@@ -1429,3 +1429,20 @@ Completed:
 - **Run as administrator target resolution** (`AppMenu.h`, `AppMenu.cpp`, `Dock.cpp`): added `ResolveElevationTarget(appId, target, executable)` resolving direct file paths, `{KnownFolderGUID}\...` AppIDs (e.g. Windows PowerShell), `Microsoft.WindowsTerminal` (`wt.exe`), and `shell:AppsFolder\<appId>` `PKEY_Link_TargetParsingPath` targets; wired into both `RunAppMenu` (Start/AppDrawer/Search, launching `runas` on a detached thread) and `Dock` right-click menu.
 - **Verification**: built local unreleased `10.0.2 A1A7` (`native/out/OneTaskBarNative.exe`, SHA256 `6F0A7DB77F3CF93E61B7936574D98E5A527851300CBEFA11A04D60ED87F7EFD0`). Passed on isolated copied data: `--loc-test` (exit 0), `--recent-apps-test` (23/23 passed including PowerShell `(x86)` suppression, Gemini deduplication, and PowerShell `ResolveElevationTarget` check; `.qa-data/live-20261206/recent-apps-checks.json`), `--live-notifications-test` (43/43 passed), and `--live-cards-test` (exit 0).
 - **Interactive apply note**: `Apply-VerifiedNative.ps1` could not stop the running interactive `OneTaskBarNative.exe` (PIDs 16276/17576) from this non-interactive agent desktop (`FindWindowW("OneTaskBar.Native.Control")` returned 0). Owner to run `.\native\tools\Apply-VerifiedNative.ps1 -Report .qa-data/live-20261206/04-search-applied` from a normal PowerShell. Protected `AGENTS.md`, `CLAUDE.md`, and `native/.build-tmp.pl` remain excluded.
+
+
+### Completed: native A1A7 published (Stable 9.5.15 + Beta 10.0.2) and downloaded bytes verified — 2026-12-06
+
+Both authorized A1A7 channels are published from annotated tags pointing to `01d0340c594b33f20651fc0bfb88b25e1ef66eab` (production code `50db793`):
+- **Stable (Latest)**: [v9.5.15-A1A7](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A7) (`draft=False`, `prerelease=False`, `latest=True`)
+  - `OneTaskBarNative.exe` SHA256 `BD6F96AFEEBD5279FB44F191376824FFF3095779F4A1A954CEFC734F0E96AA59`
+  - `OneTaskBar-Setup.exe` SHA256 `010790C74760C41086B721CD0E645BF7396221BC798688A79ED96A299B79D69A`
+  - `OneTaskBar-Portable-x64.zip` SHA256 `D16E74DBB2ACE74E17E5AFDBD2CAF2203254BA122B76B5B5292D6A52A6F6C382`
+  - `SHA256SUMS.txt` SHA256 `A764581E6BF16EFB352AE20D07468C733410B522489ED9778063619176D55702`
+- **Beta (Pre-release)**: [v10.0.2-A1A7-beta](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A7-beta) (`draft=False`, `prerelease=True`, `latest=False`)
+  - `OneTaskBarNative.exe` SHA256 `6F0A7DB77F3CF93E61B7936574D98E5A527851300CBEFA11A04D60ED87F7EFD0`
+  - `OneTaskBar-Setup.exe` SHA256 `99C37CCADC397935080F2774D3DE141B6A243ED9A3217FDD0501C3A3ADD6B3A3`
+  - `OneTaskBar-Portable-x64.zip` SHA256 `5ADF505DDE8F8AE9E06DDAD3AD3BD4DF7DCF04D7AB008BAC1E48A7FE4501700F`
+  - `SHA256SUMS.txt` SHA256 `D8AFA44404098E93698CA2CC3D67C4DA7DA4F08457A9FE8EFEC8A68AA089040F`
+
+Both exact measured/tested binaries were packaged without rebuilding into `dist/native-A1A7-20261206-{stable,beta}` (16 files each, `--verify-payload` passed, `NotSigned`, Windows Defender custom scan passed with no security changes). Both channels passed `--loc-test`, `--recent-apps-test`, `--live-notifications-test`, and `--live-cards-test` on isolated copied data. All 6 public assets were downloaded into `.qa-data/release-A1A7-20261206/downloaded-{stable,beta}` and matched local SHA256 digests byte-for-byte. Note: full interactive runtime/visual matrix and live PC apply were not reachable from this non-interactive agent desktop; owner can apply locally via `.\native\tools\Apply-VerifiedNative.ps1` or install from the published setup. Protected `AGENTS.md`, `CLAUDE.md`, and `native/.build-tmp.pl` remain excluded.

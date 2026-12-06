@@ -1072,3 +1072,12 @@ Built local unreleased `10.0.2 A1A7` beta (`native/out/OneTaskBarNative.exe`, SH
 ### 2026-12-06 A1A7 follow-up4 (Search UI, right-click, dedup, admin elevation)
 
 Built local unreleased `10.0.2 A1A7` beta (`native/out/OneTaskBarNative.exe`, SHA256 `6F0A7DB77F3CF93E61B7936574D98E5A527851300CBEFA11A04D60ED87F7EFD0`, base `c22d5ae`). Passed on isolated copied data: `--loc-test` (exit 0), `--recent-apps-test` (23/23 passed, `.qa-data/live-20261206/recent-apps-checks.json`), `--live-notifications-test` (43/43 passed), `--live-cards-test` (exit 0). Interactive apply blocked by agent desktop isolation (`FindWindowW("OneTaskBar.Native.Control")` = 0); owner to run `Apply-VerifiedNative.ps1` from normal PowerShell. No release published.
+
+
+### 2026-12-06 Published native A1A7 (Stable 9.5.15 + Beta 10.0.2)
+
+- Tags `v9.5.15-A1A7` (Latest, `prerelease=False`) and `v10.0.2-A1A7-beta` (`prerelease=True`) point to `01d0340c594b33f20651fc0bfb88b25e1ef66eab` (production `50db793`).
+- Both exact executables (`BD6F96AF…E96AA59` stable, `6F0A7DB7…7EFD0` beta) passed `--loc-test`, `--recent-apps-test`, `--live-notifications-test`, and `--live-cards-test` on isolated copied data, packaged without rebuilding (16 files each, `--verify-payload` passed, `NotSigned`, Defender custom scan passed), and all 6 downloaded GitHub assets matched local SHA256 digests byte-for-byte.
+- Stable: `https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A7` (Setup `010790C7…79D69A`, Portable `D16E74DB…6F6C382`, SHA256SUMS `A764581E…D55702`).
+- Beta: `https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A7-beta` (Setup `99C37CCA…DD6B3A3`, Portable `5ADF505D…501700F`, SHA256SUMS `D8AFA444…89040F`).
+- Limitations retained in public notes: non-interactive agent desktop could not run full interactive visual/runtime matrix or physical Buds/Samsung/mixed-DPI live checks.
