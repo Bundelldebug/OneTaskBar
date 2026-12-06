@@ -157,6 +157,13 @@ std::map<std::wstring, std::wstring> Aliases(const std::vector<CatalogApp>& cata
     scan(cache["Pins"], 0);
     scan(pins, 0);
     scan(start, 0);
+    // File Explorer opened by its program (the dock's explorer.exe pin, an Explorer window) is the catalog's File
+    // Explorer, not a second app with the program's old icon.
+    if (known.count(L"microsoft.windows.explorer")) {
+        wchar_t windows[MAX_PATH]{};
+        if (GetWindowsDirectoryW(windows, MAX_PATH)) aliases[Lower(std::wstring(windows) + L"\\explorer.exe")] = L"Microsoft.Windows.Explorer";
+        aliases[L"c:\\windows\\explorer.exe"] = L"Microsoft.Windows.Explorer";
+    }
     return aliases;
 }
 }  // namespace
