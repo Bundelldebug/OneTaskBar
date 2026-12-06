@@ -293,8 +293,9 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
         PillOptions options;
         if (level >= 0) {
             if (custom::QuickShowsWatts(connected)) {
-                double flow = custom::BatteryFlow();
-                if (!std::isnan(flow)) options.watts = std::fabs(flow);
+                // the watts the laptop uses now, also on the charger (bypass) where the battery itself reads about 0.
+                double used = custom::LaptopDraw(connected, desktopWatts);
+                if (used >= 0) options.watts = used;
             }
         } else {
             options.watts = custom::DesktopDraw(desktopWatts);

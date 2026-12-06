@@ -19,6 +19,7 @@
 #include "ui/Style.h"
 #include "ui/Text.h"
 #include "shell/Icons.h"
+#include "gfx/Graphics.h"
 
 #include <shlobj.h>
 #include <wincodec.h>
@@ -35,6 +36,7 @@ double Smooth(double t) {
 }
 
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
+constexpr UINT_PTR kDiscTimer = 61;
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
 constexpr float kCardWidth = 304, kCardHeight = 68;
@@ -139,6 +141,45 @@ void Spring(float& value, float& speed, float target, double seconds, bool fluid
     }
 }
 
+// Prism Override (another device playing): a round record with no words, the app's picture on its label turning like a
+// spinning CD, grooves and a spindle hole over it. One turn every 3.2 s.
+void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activity::Item& item, float scale) {
+    const float size = std::min(box.right - box.left, box.bottom - box.top);
+    const D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    const float r = size / 2;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(D2D1::ColorF(0x111216), brush.Put());
+    if (!brush) return;
+    context->FillEllipse(D2D1::Ellipse(centre, r, r), brush.Get());
+    Com<ID2D1EllipseGeometry> label;
+    Graphics::Instance().D2DFactory()->CreateEllipseGeometry(D2D1::Ellipse(centre, r - 3, r - 3), label.Put());
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    const float turn = float(GetTickCount64() % 3200) / 3200.f * 360.f;
+    if (label) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), label.Get()), nullptr);
+    context->SetTransform(D2D1::Matrix3x2F::Rotation(turn, centre) * before);
+    const float art = (r - 3) * 2;
+    if (auto* bitmap = item.icon.empty() ? nullptr : Icons::Get(context, item.icon, int(art * scale + .5f), item.icon)) {
+        context->DrawBitmap(bitmap, D2D1::RectF(centre.x - art / 2, centre.y - art / 2, centre.x + art / 2, centre.y + art / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    } else {
+        brush->SetColor(D2D1::ColorF(0x7B61FF));
+        context->FillEllipse(D2D1::Ellipse(centre, r - 3, r - 3), brush.Get());
+        // a light streak shows the turning even without a picture
+        brush->SetColor(D2D1::ColorF(0xFFFFFF, .35f));
+        context->FillRectangle(D2D1::RectF(centre.x - 1.2f, centre.y - r, centre.x + 1.2f, centre.y - 4), brush.Get());
+    }
+    context->SetTransform(before);
+    if (label) context->PopLayer();
+    // the record's grooves, a fixed sheen and the spindle hole
+    brush->SetColor(D2D1::ColorF(0x000000, .28f));
+    for (float g : {.86f, .7f}) context->DrawEllipse(D2D1::Ellipse(centre, r * g, r * g), brush.Get(), .8f);
+    brush->SetColor(D2D1::ColorF(0xFFFFFF, .18f));
+    context->DrawEllipse(D2D1::Ellipse(centre, r - .6f, r - .6f), brush.Get(), 1.2f);
+    brush->SetColor(D2D1::ColorF(0x111216));
+    context->FillEllipse(D2D1::Ellipse(centre, r * .17f, r * .17f), brush.Get());
+    brush->SetColor(D2D1::ColorF(0xFFFFFF, .5f));
+    context->DrawEllipse(D2D1::Ellipse(centre, r * .17f, r * .17f), brush.Get(), .8f);
+}
 }  // namespace
 
 ActivityChips::Plan ActivityChips::Arrange(float gap, bool media, int waiting) {
@@ -490,6 +531,10 @@ void ActivityChips::Refresh() {
     for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
     if (running) SetTimer(surface->Handle(), kClock, open >= 0 && openKind == activity::Kind::Stopwatch ? 100 : 500, nullptr);
     else KillTimer(surface->Handle(), kClock);
+    // the Prism record turns while it shows (only then: ~30 redraws a second).
+    bool disc = std::any_of(items.begin(), items.end(), [](const activity::Item& item) { return item.kind == activity::Kind::PrismOverride; });
+    if (disc) SetTimer(surface->Handle(), kDiscTimer, 33, nullptr);
+    else KillTimer(surface->Handle(), kDiscTimer);
     PlaceWindow();
     Paint();
     if (!shown) {
@@ -639,6 +684,10 @@ void ActivityChips::LayoutChips() {
         if (overflowAt >= 0) seq.push_back(Identity(items[size_t(overflowAt)]));
         auto widthAt = [&](size_t t, int opened) -> float {
             bool media = seq[t] == L"M";
+            // Prism Override is always the round record
+            if (!media)
+                for (const auto& item : items)
+                    if (item.kind == activity::Kind::PrismOverride && Identity(item) == seq[t]) return kRound;
             if (mode == 0 || int(t) == opened) return media ? mw : kWide;
             return kRound;
         };
@@ -889,6 +938,11 @@ void ActivityChips::Paint() {
         auto drawChip = [&](const activity::Item& item, D2D1_RECT_F box, float fullRight, float alpha, double since, int slot) {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
             float radius = std::min(kHigh, box.bottom - box.top) / 2;
+            if (item.kind == activity::Kind::PrismOverride) {
+                DrawDisc(context, box, item, surface->Scale());
+                context->PopLayer();
+                return;
+            }
             const bool clock = item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch;
             Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
             if (clock) live_view::ClockSurface(context, box, radius);
@@ -1687,7 +1741,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (id && id == was) {
             if (id >= kChip) {
                 const int chipIndex = id - kChip;
-                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && items[size_t(chipIndex)].kind == activity::Kind::InternetHelper) {
+                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && (items[size_t(chipIndex)].kind == activity::Kind::InternetHelper || items[size_t(chipIndex)].kind == activity::Kind::PrismOverride)) {
                     const auto item = items[size_t(chipIndex)];
                     if (probeOpen) probeOpen(item);
                     else activity::OpenItem(item);
@@ -1759,6 +1813,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         if (w == kClock) Tick();
         if (w == 7 && shown) Paint();
+        if (w == kDiscTimer && shown && open < 0) Paint();
         if (w == 3) {
             KillTimer(surface->Handle(), 3);
             if (shown) Paint();

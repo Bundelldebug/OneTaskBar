@@ -25,6 +25,8 @@ void StopPower();
 double BatteryFlow();
 // Watts a battery-less PC draws now (calibrated), or -1 (no maximum entered or live display off).
 double DesktopDraw(int maximum);
+// Watts a laptop uses now: its discharge on battery; on the charger what it runs on (bypass) plus the charge going in.
+double LaptopDraw(bool connected, int maximum);
 // "8.4 W" / "45 W".
 std::wstring PowerText(double watts);
 

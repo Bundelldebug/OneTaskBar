@@ -215,8 +215,10 @@ double BatteryFlow() {
     return flowCached;
 }
 
-double DesktopDraw(int maximum) {
-    if (maximum <= 0 || !power.desktopLive) return -1;
+namespace {
+// What the whole PC draws now: the Energy Meter sensor when there is one, else CPU load and the NVIDIA card's reading scaled
+// by `maximum` (sensors read on a worker every 3 s).
+double SystemDraw(int maximum) {
     double composed;
     {
         std::lock_guard<std::mutex> lock(gate);
@@ -242,7 +244,24 @@ double DesktopDraw(int maximum) {
             composed = cpu + gpu;
         }
     }
-    return std::max(0.0, std::round(composed + power.calibration));
+    return composed;
+}
+}  // namespace
+
+double DesktopDraw(int maximum) {
+    if (maximum <= 0 || !power.desktopLive) return -1;
+    return std::max(0.0, std::round(SystemDraw(maximum) + power.calibration));
+}
+
+double LaptopDraw(bool connected, int maximum) {
+    const double flow = BatteryFlow();
+    // on battery the battery's own discharge is exactly what the laptop uses.
+    if (!connected) return std::isnan(flow) ? -1 : std::fabs(flow);
+    // on the charger: what the laptop runs on (bypass, the battery left alone when full), plus what goes into the battery.
+    // Without the Energy Meter sensor this is an estimate from the load (`maximum`: DesktopPowerWatts, else 65 W).
+    const double system = SystemDraw(maximum > 0 ? maximum : 65);
+    const double charging = std::isnan(flow) ? 0 : std::max(0.0, flow);
+    return std::max(0.0, std::round((system + charging + power.calibration) * 10) / 10);
 }
 
 void StopPower() {
