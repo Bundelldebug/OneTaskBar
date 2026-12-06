@@ -950,7 +950,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         down = hit();
         if (!expanded && down) {
-            rubber.Down(surface->Handle(), s, Stacking());
+            rubber.Down(surface->Handle(), s, Stacking(), Stacking());
             // side by side, the capsule is moved to another place in the row by dragging it.
             reorderDrag = !Stacking() && canDrag && canDrag() && (down == kCapsule || down >= kMiniPrevious);
             if (reorderDrag) rubber.free = true;
@@ -966,7 +966,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return true;
     case WM_MOUSEWHEEL:
-        if (!expanded && switchTo) switchTo(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
+        if (!expanded && switchTo) switchTo(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1, false);
         return true;
     case WM_LBUTTONUP: {
         if (seeking) {
@@ -999,7 +999,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             if (GetCapture() == surface->Handle()) ReleaseCapture();
             if (dragged) {
                 down = 0;
-                if (direction && switchTo) switchTo(direction);
+                if (direction && switchTo) switchTo(direction, rubber.DraggedHorizontal());
                 Paint();
                 return true;
             }

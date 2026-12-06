@@ -8,10 +8,14 @@ struct LiveActivityArtwork {
     Com<IUnknown> device;
     Com<IWICBitmapSource> source;
     Com<ID2D1Bitmap> bitmap;
+    Com<IUnknown> heroDevice;
+    Com<IWICBitmapSource> heroSource;
+    Com<ID2D1Bitmap> heroBitmap;
 };
 }
 
 namespace otb::live_view {
+bool HasCardImage(const activity::Item& item);
 D2D1_COLOR_F Background(const activity::Item& item);
 D2D1_COLOR_F Ink(const activity::Item& item, float alpha = 1);
 UINT Accent(const activity::Item& item);

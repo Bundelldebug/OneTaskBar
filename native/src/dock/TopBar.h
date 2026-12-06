@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,7 @@ private:
     std::unique_ptr<LiveActivityDrop> activityDrop;
     std::unique_ptr<LiveActivityDrop> previousActivityDrop;
     std::vector<activity::Item> activities;
+    std::set<std::wstring> autoExpandedBuds;
     WifiWatcher::State network;
     MediaSession::State media;
     std::vector<Part> parts, leftParts;

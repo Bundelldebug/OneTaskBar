@@ -228,12 +228,15 @@ bool ActivityChips::MediaYields() {
     return selected != 0;
 }
 
-void ActivityChips::Switch(int direction) {
+void ActivityChips::Switch(int direction, bool horizontal) {
+    pullX = pullXSpeed = pullY = pullYSpeed = 0;
+    pullIndex = -1;
     if (!stack) {
         // Side by side: the last place's turns.
         if (overflowCount > 1) {
             overflowIndex = ((overflowIndex + direction) % overflowCount + overflowCount) % overflowCount;
             turned = direction >= 0 ? 1 : -1;
+            turnedHorizontal = horizontal;
             turnedAt = FrameClock::PacedTicks();
             Refresh();
         }
@@ -244,6 +247,7 @@ void ActivityChips::Switch(int direction) {
     if (total < 2) return;
     selected = ((selected + direction) % total + total) % total;
     turned = direction >= 0 ? 1 : -1;
+    turnedHorizontal = horizontal;
     turnedAt = FrameClock::PacedTicks();
     peek.clear();
     KillTimer(surface->Handle(), kPeekTimer);
@@ -400,15 +404,30 @@ void ActivityChips::Refresh() {
         if (present.count(L"M") && std::find(order.begin(), order.end(), L"M") == order.end()) order.push_back(L"M");
     }
     // A newly come item: in one bar it is turned to — or, while the media plays there, it peeks out from under it.
+    std::wstring autoExpandBudsKey;
     {
         std::vector<activity::Item> all = Ordered();
-        std::set<std::wstring> now;
+        std::set<std::wstring> now, allKeys;
         bool media = mediaPresent && mediaPresent();
         for (size_t i = 0; i < all.size(); ++i) {
-            std::wstring id = Identity(all[i]);
+            const std::wstring id = Identity(all[i]);
+            const std::wstring key = activity::Key(all[i]);
             now.insert(id);
+            allKeys.insert(key);
+            if (all[i].kind == activity::Kind::Buds && autoExpandBudsKey.empty() && !autoExpandedBuds.count(key)) {
+                autoExpandBudsKey = key;
+                if (stack) {
+                    selected = int(i) + (media ? 1 : 0);
+                    peek.clear();
+                    KillTimer(surface->Handle(), kPeekTimer);
+                }
+            }
             if (!stack || !seenOnce || seen.count(id)) continue;
-            if (media && selected == 0) {
+            if (all[i].kind == activity::Kind::Buds) {
+                selected = int(i) + (media ? 1 : 0);
+                peek.clear();
+                KillTimer(surface->Handle(), kPeekTimer);
+            } else if (media && selected == 0) {
                 peek = id;
                 peekOut = true;
                 motions.erase(id);
@@ -416,6 +435,10 @@ void ActivityChips::Refresh() {
             } else {
                 selected = int(i) + (media ? 1 : 0);
             }
+        }
+        for (auto it = autoExpandedBuds.begin(); it != autoExpandedBuds.end();) {
+            if (!allKeys.count(*it)) it = autoExpandedBuds.erase(it);
+            else ++it;
         }
         seen = now;
         seenOnce = true;
@@ -472,6 +495,15 @@ void ActivityChips::Refresh() {
     if (!shown) {
         shown = true;
         surface->Show();
+    }
+    if (!autoExpandBudsKey.empty() && open < 0) {
+        for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
+            if (activity::Key(items[i]) == autoExpandBudsKey) {
+                autoExpandedBuds.insert(autoExpandBudsKey);
+                Open(int(i));
+                break;
+            }
+        }
     }
     if (!peek.empty() && raiseMedia) raiseMedia();
     Animate();
@@ -728,7 +760,6 @@ void ActivityChips::LayoutChips() {
 
 ActivityChips::Box ActivityChips::Drawn(size_t index) const {
     Box box = chips[index];
-    if (int(index) == pullIndex) box.y += pullY;
     if (!style::DockVertical()) {
         auto found = motions.find(Identity(items[index]));
         if (found != motions.end()) {
@@ -736,6 +767,10 @@ ActivityChips::Box ActivityChips::Drawn(size_t index) const {
             // its width on its own spring, kept about its middle's movement.
             if (found->second.w > 1) box.w = found->second.w;
         }
+    }
+    if (int(index) == pullIndex) {
+        box.x += pullX;
+        box.y += pullY;
     }
     return box;
 }
@@ -780,8 +815,9 @@ ActivityChips::Box ActivityChips::CardBox(int index) const {
     float width = (info.rcMonitor.right - info.rcMonitor.left) / s;
     const bool clock = items[size_t(index)].kind == activity::Kind::Timer || items[size_t(index)].kind == activity::Kind::Stopwatch;
     const bool live = activity::Live(items[size_t(index)].kind);
-    const float wide = clock || live ? 357.f : kCardWidth;
-    const float height = clock ? 108.f : live ? 144.f : items[size_t(index)].kind == activity::Kind::Recording ? kCardHeight : 124.f;
+    const bool hasImage = live_view::HasCardImage(items[size_t(index)]);
+    const float wide = clock || live || hasImage ? 357.f : kCardWidth;
+    const float height = clock ? 108.f : hasImage ? 152.f : live ? 144.f : items[size_t(index)].kind == activity::Kind::Recording ? kCardHeight : 124.f;
     if (style::DockVertical()) {
         float x = style::dockEdge == 0 ? chip.x + chip.w + kSpace : chip.x - kSpace - wide;
         return Box{x, chip.y, wide, height};
@@ -934,10 +970,14 @@ void ActivityChips::Paint() {
             bool turnedAway = overflowAt >= 0 && overflowAt < int(chips.size()) && std::fabs(gone.box.x - chips[size_t(overflowAt)].x) < 1 &&
                               turnedAt && FrameClock::PacedTicks() - turnedAt < 1200;
             if (stack || turnedAway) {
-                // One bar: it goes up (or down) the way the turn goes.
-                float k = p * p * (3 - 2 * p), shift = -k * 16 * float(turned);
-                box.top += shift;
-                box.bottom += shift;
+                // One bar: slides out along the switch axis (horizontal drag or vertical drag/wheel) with subtle depth.
+                float k = p * p * (3 - 2 * p);
+                float shift = -k * (turnedHorizontal ? 26.f : 18.f) * float(turned);
+                float scale = 1.f - (turnedHorizontal ? .08f : .06f) * k;
+                float cx = (full.left + full.right) / 2 + (turnedHorizontal ? shift : 0.f);
+                float cy = (full.top + full.bottom) / 2 + (turnedHorizontal ? 0.f : shift);
+                float hw = (full.right - full.left) / 2 * scale, hh = (full.bottom - full.top) / 2 * scale;
+                box = D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
                 alpha = 1 - k;
             } else if (fluid) {
                 // Fluid (as the media capsule leaves): it draws in to a round at its symbol, the round swells
@@ -1011,11 +1051,14 @@ void ActivityChips::Paint() {
             }
             bool overflowTurn = int(i) == overflowAt && turnedAt && FrameClock::PacedTicks() - turnedAt < 1200;
             if ((stack && !peeking) || overflowTurn) {
-                // one bar: the next comes up from below (the previous down from above), swinging a
-                // little in Fluid.
-                float shift = (1 - appear) * 16 * float(turned);
-                box.top += shift;
-                box.bottom += shift;
+                // one bar: the next slides in from the opposite side along the drag/turn axis with a subtle spring scale.
+                float clamped = std::clamp(appear, 0.f, 1.f);
+                float shift = (1 - appear) * (turnedHorizontal ? 26.f : 18.f) * float(turned);
+                float scale = (turnedHorizontal ? .92f : .94f) + (turnedHorizontal ? .08f : .06f) * clamped;
+                float cx = (full.left + full.right) / 2 + (turnedHorizontal ? shift : 0.f);
+                float cy = (full.top + full.bottom) / 2 + (turnedHorizontal ? 0.f : shift);
+                float hw = (full.right - full.left) / 2 * scale, hh = (full.bottom - full.top) / 2 * scale;
+                box = D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
                 alpha = std::clamp(appear * 1.5f, 0.f, 1.f);
             } else if (appear < 1) {
                 // as the media capsule arrives (NowBar: from a round at its place into its capsule, on
@@ -1403,13 +1446,15 @@ void ActivityChips::StepMotions(double seconds, bool& moving) {
         if (fluid && now - motion.appearTime < .85) moving = true;
     // the one-bar dots fade on this clock.
     if (stack && DotsAlpha() > 0) moving = true;
-    // the one-bar pull springs back.
-    if (held < 0 && (pullY != 0 || pullYSpeed != 0)) {
+    // the one-bar pull springs back on both axes.
+    if (held < 0 && (pullX != 0 || pullXSpeed != 0 || pullY != 0 || pullYSpeed != 0)) {
+        Spring(pullX, pullXSpeed, 0, seconds, fluid);
         Spring(pullY, pullYSpeed, 0, seconds, fluid);
-        if (std::fabs(pullY) < .3f && std::fabs(pullYSpeed) < 1) {
-            pullY = pullYSpeed = 0;
-            pullIndex = -1;
-        }
+        const bool xDone = std::fabs(pullX) < .3f && std::fabs(pullXSpeed) < 1;
+        const bool yDone = std::fabs(pullY) < .3f && std::fabs(pullYSpeed) < 1;
+        if (xDone) pullX = pullXSpeed = 0;
+        if (yDone) pullY = pullYSpeed = 0;
+        if (xDone && yDone) pullIndex = -1;
         else moving = true;
     }
     // the leaving ones finish; with nothing left the window goes.
@@ -1468,7 +1513,7 @@ void ActivityChips::Tick() {
 void ActivityChips::CancelHold() {
     KillTimer(surface->Handle(), kHold);
     heldIndex = -1;
-    if (GetCapture() == surface->Handle()) ReleaseCapture();
+    if (held < 0 && GetCapture() == surface->Handle()) ReleaseCapture();
 }
 
 void ActivityChips::FlightBump(double progress) {
@@ -1535,15 +1580,24 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         float dx = (at.x - heldStart.x) / heldScale;
         float dy = (at.y - heldStart.y) / heldScale;
         if (stack || held == overflowAt) {
-            // one bar (and, c16, the last place taking turns) turns up and down — the chip gives a
-            // little that way, ever more stiffly.
+            // one bar (and, c16, the last place taking turns) switches by dragging horizontally or vertically.
             pullIndex = held;
-            if (!heldDragged && std::fabs(dy) < 6) return true;
-            heldDragged = true;
-            pressed = 0;
-            heldPull = dy;
-            pullY = (dy < 0 ? -1.f : 1.f) * 18.f * (1.f - std::exp(-std::fabs(dy) / 40.f));
-            pullYSpeed = 0;
+            if (!heldDragged && std::hypot(dx, dy) < 6) return true;
+            if (!heldDragged) {
+                pullHorizontal = std::fabs(dx) > std::fabs(dy);
+                heldDragged = true;
+                pressed = 0;
+            }
+            if (pullHorizontal) {
+                heldPull = dx;
+                pullX = (dx < 0 ? -1.f : 1.f) * 28.f * (1.f - std::exp(-std::fabs(dx) / 48.f));
+                pullY = 0;
+            } else {
+                heldPull = dy;
+                pullY = (dy < 0 ? -1.f : 1.f) * 18.f * (1.f - std::exp(-std::fabs(dy) / 40.f));
+                pullX = 0;
+            }
+            pullXSpeed = pullYSpeed = 0;
             PlaceWindow();
             Paint();
             return true;
@@ -1621,8 +1675,8 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 pressed = 0;
                 if (reordering) SaveOrder();
                 int direction = reordering ? 0 : heldPull > 60 ? 1 : heldPull < -60 ? -1 : 0;
-                if (stack || was == overflowAt) direction = heldPull < -30 ? 1 : heldPull > 30 ? -1 : 0;  // up: the next
-                if (direction && (stack || was == overflowAt)) Switch(direction);
+                if (stack || was == overflowAt) direction = heldPull < -24 ? 1 : heldPull > 24 ? -1 : 0;  // up or left: next
+                if (direction && (stack || was == overflowAt)) Switch(direction, pullHorizontal);
                 Animate();
                 return true;
             }
@@ -1632,8 +1686,17 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         pressed = 0;
         if (id && id == was) {
             if (id >= kChip) {
-                if (id - kChip == open && !folding) Fold();
-                else Open(id - kChip);
+                const int chipIndex = id - kChip;
+                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && items[size_t(chipIndex)].kind == activity::Kind::InternetHelper) {
+                    const auto item = items[size_t(chipIndex)];
+                    if (probeOpen) probeOpen(item);
+                    else activity::OpenItem(item);
+                    activity::DismissItem(item);
+                } else if (chipIndex == open && !folding) {
+                    Fold();
+                } else {
+                    Open(chipIndex);
+                }
             }
             else if (id == kMore) ShowList();
             else if (open >= 0 && (id == kToggle || id == kReset || id == kLap)) {

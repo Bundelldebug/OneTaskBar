@@ -70,7 +70,7 @@ bool BudsPopup::Check() {
     };
     for (const wchar_t* name : {L"Galaxy Buds3 Pro", L"갤럭시 버즈3 프로", L"LE_Galaxy Buds3 Pro"})
         record(name, BudsModelName(name) == L"Buds3Pro");
-    for (const wchar_t* name : {L"Galaxy Buds On", L"BudsAble", L"갤럭시 버즈 온", L"버즈 에이블"})
+    for (const wchar_t* name : {L"Galaxy Buds On", L"BudsAble", L"갤럭시 버즈 온", L"버즈 에이블", L"Headphones (Galaxy Buds On)", L"헤드폰 (갤럭시 버즈 온)", L"Galaxy Buds On (Hands-Free)"})
         record(name, BudsModelName(name) == L"BudsOn");
     record(L"Onyx is not the On model", BudsModelName(L"Galaxy Buds Onyx") != L"BudsOn");
     bool modelAvailable = false;

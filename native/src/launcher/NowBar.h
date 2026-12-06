@@ -68,7 +68,7 @@ public:
     bool Opened() const { return expanded; }
     float CompactWidth() const { return FitAlone(false).w; }
     bool Stacking() const { return stackDots && stackDots().first > 0; }
-    std::function<void(int)> switchTo;
+    std::function<void(int, bool)> switchTo;
     std::function<std::pair<int, int>()> stackDots;
     std::function<float()> dotsAlpha;  // 1 just after a turn, fading to 0
     // There is media to show (whether or not it gives its place away).

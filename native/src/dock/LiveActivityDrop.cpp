@@ -27,7 +27,10 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
     }
     SetTimer(Handle(), 13, 500, nullptr);
 }
-D2D1_SIZE_F LiveActivityDrop::Preferred() { return D2D1::SizeF(380, activity::Live(item.kind) ? 144 : item.notice ? 144 : 124); }
+D2D1_SIZE_F LiveActivityDrop::Preferred() {
+    if (live_view::HasCardImage(item)) return D2D1::SizeF(380, 156);
+    return D2D1::SizeF(380, activity::Live(item.kind) ? 144 : item.notice ? 144 : 124);
+}
 D2D1_POINT_2F LiveActivityDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(PlacementMonitor(), &info);

@@ -14,6 +14,32 @@ std::wstring LegacyDataFolder();
 namespace { constexpr int kActivity = 1000, kMoreActivities = 2000; }
 void TopBar::ReadActivities() {
     activities = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true) ? activity::List() : std::vector<activity::Item>{};
+    std::set<std::wstring> activeKeys;
+    int autoExpandIndex = -1;
+    std::wstring autoExpandKey;
+    for (size_t i = 0; i < activities.size(); ++i) {
+        const auto key = activity::Key(activities[i]);
+        activeKeys.insert(key);
+        if (activities[i].kind == activity::Kind::Buds && autoExpandIndex < 0 && !autoExpandedBuds.count(key)) {
+            autoExpandIndex = int(i);
+            autoExpandKey = key;
+        }
+    }
+    for (auto it = autoExpandedBuds.begin(); it != autoExpandedBuds.end();) {
+        if (!activeKeys.count(*it)) it = autoExpandedBuds.erase(it);
+        else ++it;
+    }
+    if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !concealed && (!drop || !drop->Visible()) &&
+        (!activityDrop || !activityDrop->Visible())) {
+        autoExpandedBuds.insert(autoExpandKey);
+        const auto item = activities[size_t(autoExpandIndex)];
+        RECT bounds{};
+        GetWindowRect(right->Handle(), &bounds);
+        float center = float(bounds.left + bounds.right) / 2;
+        if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
+        activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->Show(item, center);
+    }
 }
 void TopBar::AddActivities(float& x, float screenWidth) {
     const float budget = std::clamp(screenWidth / 2 - 360.f, 72.f, 450.f);
@@ -75,6 +101,12 @@ bool TopBar::PressActivity(int id) {
     if (selected >= activities.size()) return true;
     const auto item = activities[selected];
     if (drop) drop->Close();
+    if (item.kind == activity::Kind::InternetHelper) {
+        if (activityDrop && activityDrop->Visible()) activityDrop->Close();
+        activity::OpenItem(item);
+        activity::DismissItem(item);
+        return true;
+    }
     if (activityDrop && activityDrop->Visible() && activityDrop->SourceKey() == activity::Key(item)) {
         activityDrop->Close();
         return true;

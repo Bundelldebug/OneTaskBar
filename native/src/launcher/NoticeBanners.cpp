@@ -58,7 +58,13 @@ void Cue(const NotificationFeed::Item& item) {
     playedAt = now;
     sound::PlayChosen("NotificationSoundEnabled", "NotificationSoundFile");
 }
-std::wstring AppKey(const NotificationFeed::Item& item) { return !item.appId.empty() ? item.appId : item.app; }
+std::wstring AppKey(const NotificationFeed::Item& item) {
+    std::wstring key = !item.appId.empty() ? item.appId : item.app;
+    while (!key.empty() && iswspace(key.front())) key.erase(key.begin());
+    while (!key.empty() && iswspace(key.back())) key.pop_back();
+    for (auto& c : key) c = wchar_t(towlower(c));
+    return key;
+}
 
 INT64 Now() {
     FILETIME now;

@@ -26,7 +26,7 @@ std::wstring BudsModelName(const std::wstring& name) {
     for (const auto& [key, model] : models)
         if (value.find(key) != std::wstring::npos) {
             if (!std::wcscmp(key, L"BUDSON")) {
-                static const std::wregex on(L"Buds\\s*(?:On|Able)(?:$|\\s|[(_-])|버즈\\s*(?:온|에이블)(?:$|\\s|[(_-])", std::regex::icase);
+                static const std::wregex on(L"Buds\\s*(?:On|Able)(?:$|\\s|[()\\[\\]_,.-])|버즈\\s*(?:온|에이블)(?:$|\\s|[()\\[\\]_,.-])", std::regex::icase);
                 if (!std::regex_search(name, on))
                     continue;
             }

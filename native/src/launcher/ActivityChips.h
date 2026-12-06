@@ -80,7 +80,7 @@ public:
     // The media gives its place to the item chosen in one bar.
     bool MediaYields();
     // The next (1) or previous (-1) item in one bar.
-    void Switch(int direction);
+    void Switch(int direction, bool horizontal = false);
     // How many take turns, and which shows (media first).
     std::pair<int, int> Dots();
     // the one-bar dots show for a moment after a turn: 1 then, fading to 0.
@@ -174,6 +174,7 @@ private:
     bool stack = false, outlined = true;
     int selected = 0;                      // in one bar: 0 the media (when there is media), then the items in order
     std::set<std::wstring> seen;           // the items that were there, to turn to (or peek with) a new one
+    std::set<std::wstring> autoExpandedBuds;
     bool seenOnce = false;
     int overflowAt = -1, overflowCount = 0, overflowIndex = 0;  // the last place's turns when not all fit
     std::map<std::wstring, Motion> motions;
@@ -189,11 +190,14 @@ private:
     // One bar with media: a new item peeks out from under the media capsule, then goes back.
     std::wstring peek;
     bool peekOut = false;
-    // in one bar the items change up and down — the last turn's direction, and the held pull.
+    // in one bar the items change up/down or left/right — the last turn's direction, axis, and held pull.
     int turned = 1;
+    bool turnedHorizontal = false;
     ULONGLONG turnedAt = 0;
+    float pullX = 0, pullXSpeed = 0;
     float pullY = 0, pullYSpeed = 0;
-    int pullIndex = -1;  // the chip pulled up or down
+    bool pullHorizontal = false;
+    int pullIndex = -1;  // the chip pulled to switch
     custom::Rubber rubber;  // pulling the whole window (one chip alone)
     // a chip that went keeps being drawn while it leaves (fades and sinks; Fluid: draws in to a round).
     struct Leaving {

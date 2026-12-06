@@ -1494,7 +1494,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     beside->mediaMoved = [media] { media->Replace(); };
                     beside->mediaOpen = [media] { return media->Opened(); };
                     media->yielded = [beside] { return beside->MediaYields(); };
-                    media->switchTo = [beside](int direction) { beside->Switch(direction); };
+                    media->switchTo = [beside](int direction, bool horizontal) { beside->Switch(direction, horizontal); };
                     media->stackDots = [beside] { return beside->Stacked() ? beside->Dots() : std::pair<int, int>{0, 0}; };
                     media->dotsAlpha = [beside] { return beside->DotsAlpha(); };
                     beside->expanding = [media] { media->Fold(); };

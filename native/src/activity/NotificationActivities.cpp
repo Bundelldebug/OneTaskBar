@@ -10,6 +10,7 @@
 #include "activity/ClockApp.h"
 #include "activity/NotificationActivityPolicy.h"
 #include "shell/DataStore.h"
+#include "system/NotificationActivation.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/BudsSymbol.h"
 #include "ui/MediaCard.h"
@@ -97,7 +98,8 @@ void ObserveNotifications(const NotificationFeed::State& state) {
             const auto old = std::find_if(notices.begin(), notices.end(), [&](const auto& item) { return item.key == key; });
             if (old != notices.end() && old->notice && old->notice->live.revision == notification.live.revision &&
                 old->notice->created == notification.created && old->notice->title == notification.title && old->notice->body == notification.body &&
-                old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get()) {
+                old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get() &&
+                old->notice->artwork.Get() == notification.artwork.Get() && old->notice->picture.Get() == notification.picture.Get()) {
                 next.push_back(*old);
             } else {
                 Item item;
@@ -225,8 +227,10 @@ void ResetNotifications() {
     leases.clear();
 }
 void OpenItem(const Item& item) {
-    if (item.notice) MediaCard::OpenApp(item.notice->appId);
-    else if (Live(item.kind)) custom::OpenLive(item);
+    if (item.notice) {
+        if (item.notice->id != 0) activation::Open(*item.notice);
+        else MediaCard::OpenApp(item.notice->appId);
+    } else if (Live(item.kind)) custom::OpenLive(item);
     else if (item.kind == Kind::Timer || item.kind == Kind::Stopwatch) clock_app::Open();
 }
 void DismissItem(const Item& item) {

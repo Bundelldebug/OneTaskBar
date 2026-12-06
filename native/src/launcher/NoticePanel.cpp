@@ -73,13 +73,19 @@ std::wstring Time(INT64 created, bool twelveHour = false) {
     return text;
 }
 
+std::wstring TrimLower(std::wstring text) {
+    while (!text.empty() && iswspace(text.front())) text.erase(text.begin());
+    while (!text.empty() && iswspace(text.back())) text.pop_back();
+    for (auto& c : text) c = wchar_t(towlower(c));
+    return text;
+}
+
 std::wstring AppKey(const NotificationFeed::Item& item) {
-    // NotificationStack.AppKey: the app id, else the app's name, else the item itself.
-    // Phone Link brings many phone apps under one id; each of its notifications stands alone, with the
-    // phone app's own icon (its picture), instead of one Phone Link stack.
-    if (item.appId.find(L"Microsoft.YourPhone") != std::wstring::npos && item.picture) return L"phone:" + std::to_wstring(item.id);
-    if (!item.appId.empty()) return L"id:" + item.appId;
-    if (!item.app.empty()) return L"name:" + item.app;
+    // NotificationStack.AppKey: normalized app id (case-insensitive, trimmed), else app name, else item id.
+    std::wstring id = TrimLower(item.appId);
+    if (!id.empty()) return L"id:" + id;
+    std::wstring app = TrimLower(item.app);
+    if (!app.empty()) return L"name:" + app;
     return L"unknown:" + std::to_wstring(item.id);
 }
 
@@ -275,7 +281,7 @@ D2D1_POINT_2F NoticePanel::Position(float w, float h, float sw, float sh, const 
 }
 
 std::vector<NoticePanel::Group> NoticePanel::Groups() const {
-    // NotificationStack.Group: by app, each newest first, the groups by their newest item.
+    // NotificationStack.Group: by normalized app key, each group newest first, groups ordered by newest item.
     std::vector<Group> groups;
     std::map<std::wstring, size_t> index;
     for (size_t i = 0; i < notices.items.size(); ++i) {
@@ -288,7 +294,19 @@ std::vector<NoticePanel::Group> NoticePanel::Groups() const {
         }
         groups[found->second].items.push_back(int(i));
     }
-    return groups;  // the feed is newest first, so the groups and their items are already in order
+    for (auto& group : groups) {
+        std::sort(group.items.begin(), group.items.end(), [&](int a, int b) {
+            const auto& ia = notices.items[size_t(a)];
+            const auto& ib = notices.items[size_t(b)];
+            return ia.created != ib.created ? ia.created > ib.created : ia.id > ib.id;
+        });
+    }
+    std::sort(groups.begin(), groups.end(), [&](const Group& a, const Group& b) {
+        const auto& ia = notices.items[size_t(a.items.front())];
+        const auto& ib = notices.items[size_t(b.items.front())];
+        return ia.created != ib.created ? ia.created > ib.created : a.key < b.key;
+    });
+    return groups;
 }
 
 ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool own) {
@@ -339,13 +357,20 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     float bodyHeight = item.body.empty() ? 0 : std::min(38.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, textRight - textLeft), 200));
     float content = titleHeight + (item.body.empty() ? 0 : 3 + bodyHeight);
     float height = std::max(80.f, content + 34);
-    if (!draw) return 4 + height + 7;
+    float stackPeek = grouped ? 5.f : 0.f;
+    if (!draw) return 4 + height + stackPeek + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
     hits.emplace_back(card, kGroups + index);
     ArriveCard(context, card, std::min(40.f, height / 2), index, [&] {
     Swiped(context, kGroups + index, card, [&] {
     Press(context, kGroups + index, card, [&] {
         float r = std::min(style::Fluid() ? 40.f : 64.f, height / 2);
+        if (grouped) {
+            D2D1_RECT_F back = D2D1::RectF(card.left + 14, card.top + 8, card.right - 14, card.bottom + stackPeek);
+            D2D1_COLOR_F backFace = CardFace();
+            backFace.a *= .55f;
+            PaintCard(context, back, std::min(r, (back.bottom - back.top) / 2), backFace);
+        }
         PaintCard(context, card, r, CardFace());
         float mid = (card.top + card.bottom) / 2, y = mid - content / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 16, mid - 21, left + 16 + 42, mid + 21), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -365,7 +390,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     }
     });
     });
-    return 4 + height + 7;
+    return 4 + height + stackPeek + 7;
 }
 
 void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, int index, const std::function<void()>& body) {

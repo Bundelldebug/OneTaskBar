@@ -10,6 +10,9 @@
 #include "ui/Shapes.h"
 
 namespace otb::live_view {
+bool HasCardImage(const activity::Item& item) {
+    return item.notice && (item.notice->artwork || item.notice->picture);
+}
 D2D1_COLOR_F Background(const activity::Item& item) {
     return D2D1::ColorF(item.notice ? item.accent : activity::Live(item.kind) ? Accent(item) : 0x000000, .96f);
 }
@@ -92,20 +95,66 @@ void ExternalCard(ID2D1DeviceContext* context, const activity::Item& item, const
     if (!item.notice) return;
     const auto ink = Ink(item, alpha);
     const auto& notice = *item.notice;
+    const auto& hero = notice.artwork ? notice.artwork : notice.picture;
+    const bool hasHero = hero && item.artwork;
+    const float heroWide = hasHero ? std::min(108.f, std::max(72.f, (box.right - box.left) * .30f)) : 0.f;
+    const float textRight = hasHero ? box.right - heroWide - 22.f : box.right - 14.f;
     Icon(context, item, D2D1::RectF(box.left + 14, box.top + 14, box.left + 42, box.top + 42));
     draw::Label(context, notice.app, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                D2D1::RectF(box.left + 50, box.top + 8, box.right - 16, box.top + 27), ink, false);
+                D2D1::RectF(box.left + 50, box.top + 8, textRight, box.top + 27), ink, false);
     draw::Label(context, notice.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                D2D1::RectF(box.left + 50, box.top + 25, box.right - 14, box.top + 47), ink, false);
+                D2D1::RectF(box.left + 50, box.top + 25, textRight, box.top + 47), ink, false);
     const auto detail = notice.live.status.empty() ? notice.body : notice.live.status;
     draw::Label(context, detail, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                D2D1::RectF(box.left + 16, box.top + 49, box.right - 16, box.top + 72), ink, false);
+                D2D1::RectF(box.left + 16, box.top + 49, textRight, box.top + (hasHero ? 92.f : 72.f)), ink, hasHero);
+    if (hasHero) {
+        auto& art = *item.artwork;
+        Com<ID2D1Device> device;
+        context->GetDevice(device.Put());
+        auto identity = device.As<IUnknown>();
+        if (identity.Get() != art.heroDevice.Get() || hero.Get() != art.heroSource.Get()) {
+            art.heroBitmap.Reset();
+            art.heroDevice = std::move(identity);
+            art.heroSource = hero;
+        }
+        if (!art.heroBitmap) context->CreateBitmapFromWicBitmap(hero.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(art.heroBitmap.Put()));
+        const auto heroBox = D2D1::RectF(box.right - heroWide - 14.f, box.top + 14.f, box.right - 14.f, box.bottom - 42.f);
+        if (art.heroBitmap && heroBox.right > heroBox.left + 8 && heroBox.bottom > heroBox.top + 8) {
+            Com<ID2D1SolidColorBrush> frame;
+            auto tint = ink;
+            tint.a *= .08f;
+            context->CreateSolidColorBrush(tint, frame.Put());
+            if (frame) context->FillRoundedRectangle(D2D1::RoundedRect(heroBox, 14, 14), frame.Get());
+            const auto size = art.heroBitmap->GetSize();
+            if (size.width > 0 && size.height > 0) {
+                const float pad = 6.f;
+                const float availW = std::max(1.f, heroBox.right - heroBox.left - pad * 2);
+                const float availH = std::max(1.f, heroBox.bottom - heroBox.top - pad * 2);
+                const float scale = std::min(availW / size.width, availH / size.height);
+                const float drawW = size.width * scale;
+                const float drawH = size.height * scale;
+                const float x = (heroBox.left + heroBox.right - drawW) / 2;
+                const float y = (heroBox.top + heroBox.bottom - drawH) / 2;
+                Com<ID2D1RoundedRectangleGeometry> clip;
+                Com<ID2D1Factory> factory;
+                context->GetFactory(factory.Put());
+                if (factory) factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(heroBox, 14, 14), clip.Put());
+                if (clip) {
+                    context->PushLayer(D2D1::LayerParameters1(heroBox, clip.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+                    context->DrawBitmap(art.heroBitmap.Get(), D2D1::RectF(x, y, x + drawW, y + drawH), 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                    context->PopLayer();
+                } else {
+                    context->DrawBitmap(art.heroBitmap.Get(), D2D1::RectF(x, y, x + drawW, y + drawH), alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                }
+            }
+        }
+    }
     if (notice.live.kind == LiveNotification::Kind::Progress) {
         Com<ID2D1SolidColorBrush> brush;
         auto muted = ink;
         muted.a *= .23f;
         context->CreateSolidColorBrush(muted, brush.Put());
-        const auto track = D2D1::RectF(box.left + 16, box.top + 77, box.right - 16, box.top + 81);
+        const auto track = D2D1::RectF(box.left + 16, box.top + 77, textRight, box.top + 81);
         if (brush) {
             context->FillRoundedRectangle(D2D1::RoundedRect(track, 2, 2), brush.Get());
             if (notice.live.progress >= 0) {

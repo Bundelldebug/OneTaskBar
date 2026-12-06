@@ -257,7 +257,7 @@ void DockDisplays::Rebuild() {
         chips->mediaMoved = [bar] { bar->Replace(); };
         chips->mediaOpen = [bar] { return bar->Opened(); };
         bar->yielded = [chips] { return chips->MediaYields(); };
-        bar->switchTo = [chips](int direction) { chips->Switch(direction); };
+        bar->switchTo = [chips](int direction, bool horizontal) { chips->Switch(direction, horizontal); };
         bar->stackDots = [chips] { return chips->Stacked() ? chips->Dots() : std::pair<int, int>{0, 0}; };
         bar->dotsAlpha = [chips] { return chips->DotsAlpha(); };
         dock->laidOut = [bar] {
