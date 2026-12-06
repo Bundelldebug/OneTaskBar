@@ -1618,6 +1618,7 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             heldPointer = heldFrom + heldGrab;
             heldPull = 0;
             heldDragged = false;
+            orderAtPress = order;
             reordering = !stack && (items.size() > 1 || mediaSlotX >= 0) && held != overflowAt;
         }
         if (shown) Paint();
@@ -1707,6 +1708,10 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case WM_CANCELMODE:
         CancelHold();
+        if (held >= 0 && heldDragged && reordering && !orderAtPress.empty()) {
+            order = orderAtPress;
+            Layout();
+        }
         held = -1;
         heldDragged = false;
         pressed = 0;
@@ -1790,6 +1795,10 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_CAPTURECHANGED:
         if (reinterpret_cast<HWND>(l) == surface->Handle()) return false;
+        if (held >= 0 && heldDragged && reordering && !orderAtPress.empty()) {
+            order = orderAtPress;
+            Layout();
+        }
         held = -1;
         heldDragged = false;
         CancelHold();

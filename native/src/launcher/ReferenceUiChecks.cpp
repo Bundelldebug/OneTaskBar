@@ -143,6 +143,10 @@ struct ReferenceUiChecks {
             quick.HideNow();
             check(L"Hidden Quick releases editor and sheet motion", !FrameClock::Instance().Running(&quick) && !FrameClock::Instance().Running(&quick.editorMotion));
         }
+        // The dense reference app list is DeX only since A1A9 (other modes keep the original list).
+        settings.Set("DexDesktop", Json::Of(true));
+        data::Save(L"settings.json", settings);
+        style::Reload();
         {
             AppDrawer drawer;
             drawer.Open();
@@ -198,6 +202,9 @@ struct ReferenceUiChecks {
             check(L"Disabled motion presents exact final geometry immediately", drawer.referencePhase.value == 1 && drawer.referenceShape.top == 0);
             drawer.HideNow();
         }
+        settings.Set("DexDesktop", Json::Of(false));
+        data::Save(L"settings.json", settings);
+        style::Reload();
         settings.Set("Animations", Json::Of(true));
         settings.Set("DexDesktop", Json::Of(true));
         data::Save(L"settings.json", settings);

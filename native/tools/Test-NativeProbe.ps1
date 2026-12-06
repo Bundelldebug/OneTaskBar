@@ -19,7 +19,7 @@ $source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local
 Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
 $settingsPath = Join-Path $data 'settings.json'
 # Windows PowerShell 5.1 has no -AsHashtable: values are set through Add-Member so missing keys are added too.
-$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+$settings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
 function Set-ProbeSetting([string]$Name, $Value) { $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
 Set-ProbeSetting UIVersion ($UIVersion)
 # Fixtures must not request the PC's location or modify startup/admin/desktop-menu state.

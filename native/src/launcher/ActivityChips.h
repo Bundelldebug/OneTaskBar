@@ -222,6 +222,8 @@ private:
     void RunReveal(double length);
     // the order of the row by kind ("M" the media capsule), kept on disk; the ones placed by hand.
     std::vector<std::wstring> order;
+    // the order when a chip was pressed: a drag that is cancelled (focus taken, capture lost) puts it back.
+    std::vector<std::wstring> orderAtPress;
     std::set<std::wstring> arranged;
     bool orderLoaded = false;
     void LoadOrder();

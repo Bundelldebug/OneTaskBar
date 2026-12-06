@@ -147,7 +147,8 @@ const DockCatalog& Catalog() {
     catalog.written = info.ftLastWriteTime;
     catalog.byId.clear();
     catalog.byName.clear();
-    for (const auto& row : Json::ReadFile(path).Items()) {
+    const Json apps = Json::ReadFile(path);  // kept alive: Items() refers into it
+    for (const auto& row : apps.Items()) {
         std::wstring id = row["AppID"].String(), name = row["Name"].String();
         if (id.empty()) continue;
         catalog.byId.emplace(Lower(id), id);

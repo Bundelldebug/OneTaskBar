@@ -46,6 +46,8 @@ struct Model {
     // What was taken off the bar: the start and the value it had then.
     long long hiddenTimer[2] = {-1, -1}, hiddenWatch[2] = {-1, -1};
     bool probing = false;
+    // a fixture took over (Probe was called): the PC's own live sources (a Claude answer, a call...) stay out of its scenes.
+    bool fixture = false;
 };
 
 Model model;
@@ -374,7 +376,7 @@ std::vector<Item> List() {
     const auto external = NotificationItems();
     items.insert(items.end(), external.begin(), external.end());
     // the live sources, already in Kind order.
-    if (!model.probing) {
+    if (!model.probing && !model.fixture) {
         const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
         for (auto& item : custom::LiveItems()) {
             if (budsNotice && item.kind == Kind::Buds && IsBudsName(item.title)) continue;
@@ -449,6 +451,7 @@ void Dismiss(Kind kind) {
 void Probe(bool show) {
     Start();
     model.probing = show;
+    model.fixture = true;
     model.clock = clock_app::State();
     model.hiddenTimer[0] = model.hiddenWatch[0] = -1;
     if (show) {

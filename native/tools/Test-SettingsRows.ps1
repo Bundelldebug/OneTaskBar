@@ -15,7 +15,7 @@ $source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local
 Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
 $settingsPath = Join-Path $data 'settings.json'
 # Windows PowerShell 5.1 has no -AsHashtable: values are set through Add-Member so missing keys are added too.
-$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+$settings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
 function Set-ProbeSetting([string]$Name, $Value) { $settings | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force }
 Set-ProbeSetting UIVersion ($UIVersion)
 $settings | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $settingsPath -Encoding utf8
@@ -30,7 +30,7 @@ try {
         Stop-Process -Id $process.Id -Force
         throw 'Settings model probe exceeded 45 seconds'
     }
-    $rows = Get-Content -LiteralPath (Join-Path $target 'settings-rows.json') -Raw | ConvertFrom-Json
+    $rows = Get-Content -LiteralPath (Join-Path $target 'settings-rows.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $major = [Diagnostics.FileVersionInfo]::GetVersionInfo($build).FileMajorPart
     $expectedUi = if ($major -ge 10) { $UIVersion } else { [Math]::Min($UIVersion, 95) }
     $fluidRowsShown = @($rows.rows | Where-Object { $_.section -eq '플루이드 UI' -and $_.sectionVisible }).Count -gt 0
