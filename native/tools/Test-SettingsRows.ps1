@@ -33,7 +33,7 @@ try {
     $rows = Get-Content -LiteralPath (Join-Path $target 'settings-rows.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $major = [Diagnostics.FileVersionInfo]::GetVersionInfo($build).FileMajorPart
     $expectedUi = if ($major -ge 10) { $UIVersion } else { [Math]::Min($UIVersion, 95) }
-    $fluidRowsShown = @($rows.rows | Where-Object { $_.section -eq '플루이드 UI' -and $_.sectionVisible }).Count -gt 0
+    $fluidRowsShown = @($rows.rows | Where-Object { $_.section -eq ((-join [char[]](0xD50C,0xB8E8,0xC774,0xB4DC)) + ' UI') -and $_.sectionVisible }).Count -gt 0
     $gatePassed = ($rows.fluidAvailable -eq ($major -ge 10)) -and ($rows.beta -eq ($major -ge 10)) -and
         ($rows.effectiveUiVersion -eq $expectedUi) -and ($rows.savedUiVersion -eq $UIVersion) -and
         ($fluidRowsShown -eq ($expectedUi -ge 100))
