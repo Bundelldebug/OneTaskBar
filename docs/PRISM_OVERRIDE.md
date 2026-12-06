@@ -2,8 +2,8 @@
 
 One TaskBar shows Prism's Override as a live activity. Prism does all of the work: it finds the owner's other devices,
 keeps the encryption keys and hands playback over. One TaskBar only **reads one state file** that the Prism PC app writes
-and **starts Prism with a command line** when the card is pressed. One TaskBar does not use the network, read the passkey
-or handle account ids.
+and **starts Prism with a command line** when the card is pressed. Its only network use is downloading a cover from
+`peers[].art` when Prism gives no local `artFile`; it never reads the passkey or handles account ids.
 
 Reader: `native/src/custom/PrismOverride.cpp`. Setting: `LivePrismOverride` (Live Activities page, on by default; nothing
 shows while there is no fresh file).
@@ -55,7 +55,9 @@ Override is turned off or Prism exits.
 | `peers[].online` | no | `false` hides the peer (offline peers kept for 30 days must be written with `false`). Default `true`. |
 | `peers[].playing` | yes | Only playing peers are shown. |
 | `peers[].title`, `artist` | no | Shown as "title · artist" under the device name. |
-| `platform`, `formFactor`, `source`, `art`, `positionMs`, `durationMs` | no | Read by later versions (device icon, cover, progress); write them now if available. |
+| `peers[].artFile` | no | Full path of a local copy of the cover (JPEG/PNG/WebP) Prism already has; preferred, no download needed. |
+| `peers[].art` | no | https cover URL on a music image server (`*.scdn.co`, `*.spotifycdn.com`, `*.ytimg.com`, `*.ggpht.com`, `*.googleusercontent.com`, `*.mzstatic.com`); One TaskBar downloads it once when there is no `artFile`. The round chip turns this cover like a record. |
+| `platform`, `formFactor`, `source`, `positionMs`, `durationMs` | no | Read by later versions (device icon, progress); write them now if available. |
 
 At most two playing peers are shown, in file order (put the most recent first).
 

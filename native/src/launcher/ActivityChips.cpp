@@ -159,7 +159,7 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
     if (label) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), label.Get()), nullptr);
     context->SetTransform(D2D1::Matrix3x2F::Rotation(turn, centre) * before);
     const float art = (r - 3) * 2;
-    if (auto* bitmap = item.icon.empty() ? nullptr : Icons::Get(context, item.icon, int(art * scale + .5f), item.icon)) {
+    if (auto* bitmap = item.icon.empty() ? nullptr : Icons::Get(context, item.icon, int(art * scale + .5f), item.icon, false)) {
         context->DrawBitmap(bitmap, D2D1::RectF(centre.x - art / 2, centre.y - art / 2, centre.x + art / 2, centre.y + art / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     } else {
         brush->SetColor(D2D1::ColorF(0x7B61FF));

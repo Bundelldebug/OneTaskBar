@@ -3,8 +3,14 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlwapi.h>
+#include <winhttp.h>
 
 #include <algorithm>
+#include <cwctype>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -49,8 +55,78 @@ std::wstring PrismProgram(const Json& state) {
 }
 
 struct Peer {
-    std::wstring id, name, title, artist;
+    std::wstring id, name, title, artist, art, artFile;
 };
+
+// Remote covers come only from the music services' image servers, over https (as Prism's SanitizeRemoteArtUrl).
+bool ArtHostAllowed(const std::wstring& host) {
+    std::wstring lower = host;
+    for (auto& c : lower) c = wchar_t(towlower(c));
+    for (const wchar_t* suffix : {L".scdn.co", L".spotifycdn.com", L".ytimg.com", L".ggpht.com", L".googleusercontent.com", L".mzstatic.com"}) {
+        const std::wstring end = suffix;
+        if (lower.size() > end.size() && lower.compare(lower.size() - end.size(), end.size(), end) == 0) return true;
+    }
+    return false;
+}
+
+std::vector<unsigned char> Fetch(const std::wstring& url) {
+    std::vector<unsigned char> data;
+    if (url.size() > 512) return data;
+    URL_COMPONENTS parts{sizeof(parts)};
+    wchar_t host[256]{}, path[1024]{};
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = ARRAYSIZE(host);
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = ARRAYSIZE(path);
+    if (!WinHttpCrackUrl(url.c_str(), DWORD(url.size()), 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS || !ArtHostAllowed(host)) return data;
+    HINTERNET session = WinHttpOpen(L"OneTaskBar", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
+    if (!session) return data;
+    WinHttpSetTimeouts(session, 2500, 2500, 2500, 2500);
+    HINTERNET connection = WinHttpConnect(session, host, parts.nPort, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path, nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
+    DWORD status = 0, size = sizeof(status);
+    if (request && WinHttpSendRequest(request, nullptr, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr) &&
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) && status == 200) {
+        unsigned char buffer[16384];
+        DWORD read = 0;
+        while (data.size() <= 4194304 && WinHttpReadData(request, buffer, sizeof(buffer), &read) && read) data.insert(data.end(), buffer, buffer + read);
+        if (data.size() > 4194304) data.clear();
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return data;
+}
+
+// The cover as a local picture: Prism's own copy (artFile) first, else the https cover saved once into the data folder
+// (the newest 8 kept). Runs on the live-sources worker; a cover that failed is not asked for again.
+std::wstring CoverFile(const Peer& peer) {
+    if (!peer.artFile.empty() && PathFileExistsW(peer.artFile.c_str())) return peer.artFile;
+    if (peer.art.empty()) return {};
+    static std::map<std::wstring, std::wstring> saved;
+    static std::set<std::wstring> failed;
+    if (auto found = saved.find(peer.art); found != saved.end() && PathFileExistsW(found->second.c_str())) return found->second;
+    if (failed.count(peer.art)) return {};
+    const auto folder = std::filesystem::path(DataFolder()) / L"prism-covers";
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    const auto file = folder / (std::to_wstring(std::hash<std::wstring>{}(peer.art)) + L".cover");
+    if (!std::filesystem::exists(file, error)) {
+        const auto bytes = Fetch(peer.art);
+        if (bytes.empty()) {
+            failed.insert(peer.art);
+            return {};
+        }
+        std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+        // keep the newest few
+        std::vector<std::filesystem::directory_entry> all;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, error)) all.push_back(entry);
+        std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.last_write_time() > b.last_write_time(); });
+        for (size_t i = 8; i < all.size(); ++i) std::filesystem::remove(all[i].path(), error);
+    }
+    saved[peer.art] = file.wstring();
+    return file.wstring();
+}
 
 // The devices that play now, from the file's text. False for a file that is not Prism's state, of another schema or stale.
 bool ReadState(const Json& state, long long now, std::vector<Peer>& playing) {
@@ -61,7 +137,7 @@ bool ReadState(const Json& state, long long now, std::vector<Peer>& playing) {
     const std::wstring self = state["self"]["id"].String();
     for (const auto& peer : state["peers"].Items()) {
         if (!peer["online"].Bool(true) || !peer["playing"].Bool(false)) continue;
-        Peer found{peer["id"].String(), peer["name"].String(), peer["title"].String(), peer["artist"].String()};
+        Peer found{peer["id"].String(), peer["name"].String(), peer["title"].String(), peer["artist"].String(), peer["art"].String(), peer["artFile"].String()};
         if (found.id.empty() || found.id == self) continue;
         playing.push_back(std::move(found));
     }
@@ -107,7 +183,10 @@ std::vector<activity::Item> PrismOverrideItems(const Json& settings) {
         if (item.detail.empty()) item.detail = loc::Say(L"재생 중", L"Playing", L"再生中", L"正在播放");
         item.label = peer.id;
         item.key = L"prism|" + peer.id + L"|" + peer.title;
-        item.icon = item.launchTarget = program;
+        item.launchTarget = program;
+        // the record shows the album cover; Prism's icon only while there is none.
+        const std::wstring cover = CoverFile(peer);
+        item.icon = cover.empty() ? program : cover;
         items.push_back(std::move(item));
         if (items.size() == 2) break;
     }

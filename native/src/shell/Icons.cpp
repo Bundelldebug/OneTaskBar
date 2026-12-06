@@ -68,6 +68,30 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
         }
         bitmap = {};
     }
+    // a picture file (an album cover): decoded as a picture, its middle square scaled to the size, not the file type's icon.
+    {
+        const auto dot = source.find_last_of(L'.');
+        std::wstring extension = dot == std::wstring::npos ? L"" : source.substr(dot);
+        for (auto& c : extension) c = wchar_t(towlower(c));
+        if (extension == L".jpg" || extension == L".jpeg" || extension == L".png" || extension == L".webp" || extension == L".bmp" || extension == L".cover") {
+            auto* factory = Graphics::Instance().Wic();
+            Com<IWICBitmapDecoder> decoder;
+            Com<IWICBitmapFrameDecode> frame;
+            UINT w = 0, h = 0;
+            if (SUCCEEDED(factory->CreateDecoderFromFilename(source.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+                SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+                const UINT side = std::min(w, h);
+                WICRect middle{INT((w - side) / 2), INT((h - side) / 2), INT(side), INT(side)};
+                Com<IWICBitmapClipper> clipper;
+                Com<IWICBitmapScaler> scaler;
+                const UINT size = UINT(std::clamp(pixels, 16, 512));
+                if (SUCCEEDED(factory->CreateBitmapClipper(clipper.Put())) && SUCCEEDED(clipper->Initialize(frame.Get(), &middle)) &&
+                    SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) && SUCCEEDED(scaler->Initialize(clipper.Get(), size, size, WICBitmapInterpolationModeFant)))
+                    factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put());
+            }
+            return bitmap;
+        }
+    }
     // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
     if (source.rfind(L"window:", 0) == 0) {
         HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
