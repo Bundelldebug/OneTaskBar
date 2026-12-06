@@ -866,6 +866,9 @@ Section Media(const Writer& w) {
     rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
     rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
     rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
+    rows.push_back(Pref(w, L"갤럭시 커넥트", L"갤럭시 커넥트의 연결·전송 상태와 알림을 표시합니다", "LiveGalaxyConnect", true));
+    rows.push_back(Pref(w, L"퀵 쉐어", L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다", "LiveQuickShare", true));
+    rows.push_back(Pref(w, L"Samsung Browser Helper", L"삼성 브라우저 도우미의 로그인·동기화 상태와 알림을 표시합니다", "LiveInternetHelper", true));
     rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
     rows.push_back(Heading(L"전체화면 미디어"));
     Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);

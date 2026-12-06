@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include "shell/Icons.h"
+#include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -25,20 +26,39 @@ void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RE
         ClockIcon(context, item, box);
         return;
     }
-    if (!item.notice && !item.icon.empty()) {
-        D2D1_MATRIX_3X2_F transform;
-        context->GetTransform(&transform);
-        float dpiX = 96, dpiY = 96;
-        context->GetDpi(&dpiX, &dpiY);
-        const float physical = std::max(std::hypot(transform._11, transform._12) * dpiX / 96, std::hypot(transform._21, transform._22) * dpiY / 96);
-        const int pixels = std::max(32, int(std::ceil(std::max(box.right - box.left, box.bottom - box.top) * physical)));
-        if (auto* image = Icons::Get(context, item.icon, pixels, item.icon, false)) {
-            const auto size = image->GetSize();
-            const float margin = std::min(box.right - box.left, box.bottom - box.top) * .06f;
-            const float scale = std::min((box.right - box.left - margin * 2) / size.width, (box.bottom - box.top - margin * 2) / size.height);
-            const float x = (box.left + box.right - size.width * scale) / 2, y = (box.top + box.bottom - size.height * scale) / 2;
-            context->DrawBitmap(image, D2D1::RectF(x, y, x + size.width * scale, y + size.height * scale), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    const auto center = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    const float edge = std::min(box.right - box.left, box.bottom - box.top);
+    if (item.kind == activity::Kind::Buds) {
+        std::wstring deviceName = item.notice ? item.notice->title : item.title;
+        if (item.notice && BudsModelName(deviceName).empty() && !item.notice->body.empty())
+            deviceName += L" " + item.notice->body;
+        if (item.notice || IsBudsName(deviceName)) {
+            const std::wstring target = IsBudsName(deviceName) ? deviceName : L"Galaxy Buds";
+            if (DrawOutputBuds(context, target, Ink(item), center, edge * .78f)) return;
+            glyphs::Draw(context, "earbuds", Ink(item), center, edge * .72f);
             return;
+        }
+        glyphs::Draw(context, item.symbol.empty() ? "bluetooth" : item.symbol.c_str(), Ink(item), center, edge * .7f);
+        return;
+    }
+    auto drawFit = [&](ID2D1Bitmap* image) {
+        const auto size = image->GetSize();
+        if (size.width <= 0 || size.height <= 0) return false;
+        const float margin = edge * .06f;
+        const float scale = std::min((box.right - box.left - margin * 2) / size.width, (box.bottom - box.top - margin * 2) / size.height);
+        const float x = (box.left + box.right - size.width * scale) / 2, y = (box.top + box.bottom - size.height * scale) / 2;
+        context->DrawBitmap(image, D2D1::RectF(x, y, x + size.width * scale, y + size.height * scale), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        return true;
+    };
+    D2D1_MATRIX_3X2_F transform;
+    context->GetTransform(&transform);
+    float dpiX = 96, dpiY = 96;
+    context->GetDpi(&dpiX, &dpiY);
+    const float physical = std::max(std::hypot(transform._11, transform._12) * dpiX / 96, std::hypot(transform._21, transform._22) * dpiY / 96);
+    const int pixels = std::max(32, int(std::ceil(std::max(box.right - box.left, box.bottom - box.top) * physical)));
+    if (!item.notice && !item.icon.empty()) {
+        if (auto* image = Icons::Get(context, item.icon, pixels, item.icon, false)) {
+            if (drawFit(image)) return;
         }
     }
     if (item.notice) {
@@ -55,18 +75,17 @@ void Icon(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RE
             }
             if (!art.bitmap) context->CreateBitmapFromWicBitmap(image.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(art.bitmap.Put()));
             if (art.bitmap) {
-                draw::Cover(context, art.bitmap.Get(), box, (box.bottom - box.top) * .23f);
+                draw::Cover(context, art.bitmap.Get(), box, edge * .23f);
                 return;
             }
         }
         const auto source = L"shell:AppsFolder\\" + item.notice->appId;
-        if (auto* image = Icons::Get(context, source, 64, item.notice->appId, false)) {
-            context->DrawBitmap(image, box, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            return;
+        if (auto* image = Icons::Get(context, source, pixels, item.notice->appId, false)) {
+            if (drawFit(image)) return;
         }
     }
-    const auto center = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-    glyphs::Draw(context, item.notice ? "apps" : activity::Glyph(item.kind), Ink(item), center, (box.bottom - box.top) * .7f);
+    const char* fallback = item.notice && item.kind == activity::Kind::External ? "apps" : activity::Glyph(item.kind);
+    glyphs::Draw(context, fallback, Ink(item), center, edge * .7f);
 }
 void ExternalCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha,
                   const std::function<void(const D2D1_RECT_F&, bool)>& key) {

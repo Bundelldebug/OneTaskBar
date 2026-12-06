@@ -434,6 +434,11 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         stroke(SvgPath("M2.5,8.5 Q2.5,6.5 4.5,6.5 L7.5,6.5 9,4 15,4 16.5,6.5 19.5,6.5 Q21.5,6.5 21.5,8.5 L21.5,18 Q21.5,20 19.5,20 L4.5,20 Q2.5,20 2.5,18 Z"), 1.8f);
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 4.2f, 4.2f), brush.Get(), 1.8f, Round());
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 1.3f, 1.3f), brush.Get(), 1.8f, Round());
+    } else if (kind == "internet") {
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 9.2f, 9.2f), brush.Get(), 1.8f, Round());
+        context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 4.4f, 9.2f), brush.Get(), 1.5f, Round());
+        line(3.2f, 12, 20.8f, 12);
+        stroke(SvgPath("M4.8,7.5 Q12,9.4 19.2,7.5 M4.8,16.5 Q12,14.6 19.2,16.5"), 1.5f);
     } else if (kind.rfind("pref-", 0) == 0) {
         // QuickSettingIcons.
         static const std::pair<const char*, const char*> kPreferenceIcons[] = {

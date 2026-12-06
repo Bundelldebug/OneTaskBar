@@ -1,6 +1,7 @@
 #include "custom/LiveSources.h"
 #include "custom/PhoneCalls.h"
 #include "custom/WorkActivities.h"
+#include "custom/SamsungActivities.h"
 #include "ui/MediaCard.h"
 
 #include "shell/DataStore.h"
@@ -950,10 +951,12 @@ void Work() {
             claudeAnswering = false;
         }
 
-        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini")) {
+        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") ||
+            Wanted(settings, "LiveGalaxyConnect") || Wanted(settings, "LiveQuickShare") || Wanted(settings, "LiveInternetHelper")) {
             if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
         }
         for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
+        for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
 
         // Downloads and copies.
         if (Wanted(settings, "LiveTransfer")) {

@@ -120,7 +120,7 @@ void Island::DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     }
     const activity::Item* item = Activity(source);
     if (!item) return;
-    if (item->notice) {
+    if (item->notice || activity::Live(item->kind)) {
         live_view::Icon(context, *item, D2D1::RectF(box.left + 4, box.top + 4, box.right - 4, box.bottom - 4));
         return;
     }

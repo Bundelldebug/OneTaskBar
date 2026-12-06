@@ -378,6 +378,12 @@ std::vector<Item> List() {
         const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
         for (auto& item : custom::LiveItems()) {
             if (budsNotice && item.kind == Kind::Buds && IsBudsName(item.title)) continue;
+            if (item.kind == Kind::GalaxyConnect || item.kind == Kind::QuickShare || item.kind == Kind::InternetHelper) {
+                const bool notified = std::any_of(external.begin(), external.end(), [&](const auto& notice) {
+                    return notice.kind == item.kind;
+                });
+                if (notified) continue;
+            }
             items.push_back(std::move(item));
         }
     }
@@ -555,6 +561,9 @@ std::wstring Title(Kind kind) {
     case Kind::Antigravity: return L"Antigravity";
     case Kind::ChatGPT: return L"ChatGPT";
     case Kind::Gemini: return L"Gemini";
+    case Kind::GalaxyConnect: return L"갤럭시 커넥트";
+    case Kind::QuickShare: return L"퀵 쉐어";
+    case Kind::InternetHelper: return L"Samsung Browser Helper";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -584,6 +593,9 @@ const char* Glyph(Kind kind) {
     case Kind::Charging: return "bolt";
     case Kind::Buds: return "earbuds";
     case Kind::Quiet: return "dnd";
+    case Kind::GalaxyConnect: return "devices";
+    case Kind::QuickShare: return "quick-share";
+    case Kind::InternetHelper: return "internet";
     }
     return "timer";
 }
@@ -607,6 +619,9 @@ UINT Colour(Kind kind) {
     case Kind::Charging: return 0x34A853;
     case Kind::Buds: return 0x3E8EDE;
     case Kind::Quiet: return 0x7A5AF8;
+    case Kind::GalaxyConnect: return 0x315EFB;
+    case Kind::QuickShare: return 0x2587D7;
+    case Kind::InternetHelper: return 0x6757CB;
     }
     return 0x5B4BD0;
 }

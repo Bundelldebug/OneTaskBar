@@ -503,6 +503,11 @@ extern const Word kNative[] = {
     {L"위젯을 끌면 옮기고, 빈 곳에서 끌면 여러 개를 고릅니다. 우클릭하면 크기·색을 바꿉니다.", L"Drag to move; drag on the desktop to select several. Right-click for size and color.", L"ドラッグで移動、何もない所からドラッグで複数選択。右クリックでサイズと色。", L"拖动可移动；从空白处拖动可多选。右键更改大小和颜色。"},
     {L"앱 열기", L"Open app", L"アプリを開く", L"打开应用"},
     {L"숨기기", L"Hide", L"非表示", L"隐藏"},
+    {L"갤럭시 커넥트", L"Galaxy Connect", L"Galaxy Connect", L"Galaxy Connect"},
+    {L"퀵 쉐어", L"Quick Share", L"Quick Share", L"Quick Share"},
+    {L"갤럭시 커넥트의 연결·전송 상태와 알림을 표시합니다", L"Shows Galaxy Connect connections, transfers and notifications", L"Galaxy Connectの接続・転送状況と通知を表示します", L"显示 Galaxy Connect 的连接、传输状态与通知"},
+    {L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다", L"Shows Quick Share transfers and notifications", L"Quick Shareの送受信状況と通知を表示します", L"显示 Quick Share 的收发进度与通知"},
+    {L"삼성 브라우저 도우미의 로그인·동기화 상태와 알림을 표시합니다", L"Shows Samsung Browser Helper sign-in, sync status and notifications", L"Samsung Browser Helperのログイン・同期状況と通知を表示します", L"显示 Samsung Browser Helper 的登录、同步状态与通知"},
 };
 
 extern const size_t kNativeCount = sizeof(kNative) / sizeof(kNative[0]);

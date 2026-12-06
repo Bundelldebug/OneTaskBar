@@ -280,3 +280,6 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 - 2026-12-05: DeX compact activities use actual Clock digits, AI elapsed time and source progress/status. Local A1A7 beta built/applied (51A618B2...4A9041D); functional batch qualification remains pending. Buds and Samsung source follow-ups remain active; no new release published.
 
 2026-12-05 follow-up2: Buds connection events and actual Samsung Buds notices share the keyed activity model across NowBar/Island/DeX, with transient expiry and duplicate-popup suppression. Local A1A7 beta34CB3715...9FEBB3E is applied; build/application only at this checkpoint, final functional and physical-device qualification pending. See HANDOFF/VALIDATION for the unexplained recovered stage1 freeze and private evidence.
+
+
+- 2026-12-06 follow-up2 icon fix & follow-up3: `LiveActivityView::Icon` draws `DrawOutputBuds` model silhouettes for Buds live activities and aspect-preserving icons + real per-kind glyphs (`devices`, `quick-share`, `internet`) for Galaxy Connect, Quick Share and Samsung Browser Helper. Local `10.0.2 A1A7` beta (`E6A415C0…EDD888`) passed `--loc-test`, `--live-notifications-test` (43/43) and `--live-cards-test`; interactive PC apply and visual inspection pending owner's normal PowerShell (`Apply-VerifiedNative.ps1`).

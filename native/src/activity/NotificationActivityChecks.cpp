@@ -1,4 +1,6 @@
 #include "activity/Activities.h"
+#include "activity/NotificationActivityPolicy.h"
+#include "custom/SamsungActivities.h"
 
 #include <array>
 #include <filesystem>
@@ -136,6 +138,108 @@ bool CheckNotifications() {
     state.access = NotificationFeed::Access::Denied;
     ObserveNotifications(state);
     check(L"Denied access releases every notification activity", NotificationItems().empty());
+
+    // Buds connection + Samsung device notices (Galaxy Connect, Quick Share, Samsung Browser Helper).
+    {
+        FILETIME ftNow{};
+        GetSystemTimeAsFileTime(&ftNow);
+        const INT64 utcNow = (INT64(ftNow.dwHighDateTime) << 32) | ftNow.dwLowDateTime;
+
+        Kind k = Kind::External;
+        const char* setting = nullptr;
+        check(L"SamsungSource recognizes Galaxy Connect package and executable",
+              SamsungSource(L"SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_wyx1vj98g3asy!App", L"", k, setting) && k == Kind::GalaxyConnect &&
+                  std::string(setting) == "LiveGalaxyConnect" &&
+                  SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_4.6.1327.0_x64__wyx1vj98g3asy\\GalaxyConnectedExperience\\GalaxyConnectWinUI.exe", k, setting) &&
+                  k == Kind::GalaxyConnect);
+        check(L"SamsungSource recognizes Quick Share package and executable",
+              SamsungSource(L"SAMSUNGELECTRONICSCoLtd.SamsungQuickShare_wyx1vj98g3asy!App", L"", k, setting) && k == Kind::QuickShare &&
+                  std::string(setting) == "LiveQuickShare" &&
+                  SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCoLtd.SamsungQuickShare_2.4.36.0_x64__wyx1vj98g3asy\\QuickShare.exe", k, setting) &&
+                  k == Kind::QuickShare);
+        check(L"SamsungSource recognizes Samsung Browser Helper package and broker",
+              SamsungSource(L"SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_3c1yjt4zspk6g!App", L"", k, setting) && k == Kind::InternetHelper &&
+                  std::string(setting) == "LiveInternetHelper" &&
+                  SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_1.1.9.0_x64__3c1yjt4zspk6g\\Samsung.Browser.Broker\\Samsung.Browser.Broker.exe", k, setting) &&
+                  k == Kind::InternetHelper);
+        check(L"SamsungSource rejects unrelated apps", !SamsungSource(L"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", L"C:\\Windows\\notepad.exe", k, setting));
+
+        const auto idleOp = custom::SamsungOperation(Kind::QuickShare, {{L"Quick Share", -1}, {L"전송 완료", 1.0}});
+        const auto activeTransfer = custom::SamsungOperation(Kind::QuickShare, {{L"파일 전송 중", -1}, {L"", 0.45}});
+        const auto activeConnect = custom::SamsungOperation(Kind::GalaxyConnect, {{L"Galaxy S26 Ultra에 연결됨", -1}});
+        const auto disconnected = custom::SamsungOperation(Kind::GalaxyConnect, {{L"연결 해제됨", -1}});
+        check(L"SamsungOperation never fabricates idle or completed activities", !idleOp.active && !disconnected.active);
+        check(L"SamsungOperation parses active transfer progress and connection state",
+              activeTransfer.active && activeTransfer.progress == 0.45 && activeTransfer.detail.find(L"45%") != std::wstring::npos && activeConnect.active);
+
+        ResetNotifications();
+        check(L"BudsConnected publishes a Buds live activity", BudsConnected(L"Galaxy Buds3 Pro", L"연결됨") && NotificationItems().size() == 1 && NotificationItems().front().kind == Kind::Buds);
+        {
+            MONITORINFO screen{sizeof(screen)};
+            GetMonitorInfoW(style::DockMonitor(), &screen);
+            const float top = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (GetDpiForWindow(GetDesktopWindow()) / 96.f) - 150;
+            ActivityChips chips([&] { return ActivityChips::Place{true, false, 0, 0, top, 180}; }, [] { return style::DockMonitor(); });
+            chips.fixedProbe = true;
+            PumpNotifications(250);
+            check(L"Buds compact chip captured with real Buds icon", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-buds-compact.png"));
+            chips.OpenAny(0);
+            PumpNotifications(700);
+            check(L"Buds expanded card captured", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-buds-card.png"));
+        }
+
+        NotificationFeed::State samsungState;
+        samsungState.access = NotificationFeed::Access::Allowed;
+        NotificationFeed::Item budsNotice;
+        budsNotice.id = 101;
+        budsNotice.appId = L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings1.5_3c1yjt4zspk6g!App";
+        budsNotice.app = L"Samsung Settings";
+        budsNotice.title = L"Galaxy Buds3 Pro";
+        budsNotice.body = L"왼쪽 90% · 오른쪽 85%";
+        budsNotice.created = utcNow;
+        samsungState.items.push_back(budsNotice);
+
+        NotificationFeed::Item connectNotice;
+        connectNotice.id = 102;
+        connectNotice.appId = L"SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_wyx1vj98g3asy!App";
+        connectNotice.app = L"갤럭시 커넥트";
+        connectNotice.title = L"저장공간 공유";
+        connectNotice.body = L"Galaxy S26 Ultra 연결됨";
+        connectNotice.created = utcNow;
+        samsungState.items.push_back(connectNotice);
+
+        NotificationFeed::Item shareNotice;
+        shareNotice.id = 103;
+        shareNotice.appId = L"SAMSUNGELECTRONICSCoLtd.SamsungQuickShare_wyx1vj98g3asy!App";
+        shareNotice.app = L"퀵 쉐어";
+        shareNotice.title = L"파일 수신 중";
+        shareNotice.body = L"사진 3장 받는 중";
+        shareNotice.created = utcNow;
+        samsungState.items.push_back(shareNotice);
+
+        NotificationFeed::Item helperNotice;
+        helperNotice.id = 104;
+        helperNotice.appId = L"SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_3c1yjt4zspk6g!App";
+        helperNotice.app = L"Samsung Browser Helper";
+        helperNotice.title = L"삼성 인터넷 동기화";
+        helperNotice.body = L"북마크 동기화 중";
+        helperNotice.created = utcNow;
+        samsungState.items.push_back(helperNotice);
+
+        ObserveNotifications(samsungState);
+        const auto routed = NotificationItems();
+        check(L"Buds and all three Samsung notices route into shared live activities and consume duplicate banners",
+              routed.size() == 4 && OwnsNotification(budsNotice) && OwnsNotification(connectNotice) && OwnsNotification(shareNotice) && OwnsNotification(helperNotice));
+        {
+            MONITORINFO screen{sizeof(screen)};
+            GetMonitorInfoW(style::DockMonitor(), &screen);
+            const float top = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (GetDpiForWindow(GetDesktopWindow()) / 96.f) - 150;
+            ActivityChips chips([&] { return ActivityChips::Place{true, false, 0, 0, top, 180}; }, [] { return style::DockMonitor(); });
+            chips.fixedProbe = true;
+            PumpNotifications(250);
+            check(L"Buds and Samsung live activities compact capture saved", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-samsung-compact.png"));
+        }
+        ResetNotifications();
+    }
 
     WNDCLASSW type{};
     type.hInstance = GetModuleHandleW(nullptr);
