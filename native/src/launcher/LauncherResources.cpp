@@ -8,6 +8,18 @@ void LauncherPanel::DeferDrawingRetirement() {
     SetTimer(surface.Handle(), kDrawingTimer, 4000, nullptr);
 }
 
+void LauncherPanel::Preheat() {
+    // The first drawing of a big panel (all its icons, text and brushes) took 0.3-1.7 s; done once while nothing shows,
+    // the real opening then only draws again with those warm. The panel stays hidden and gives its pixels back as usual.
+    if (surface.Visible() || closing || fade >= 0)
+        return;
+    Load();
+    Place();
+    ResetPresses();
+    Render();
+    DeferDrawingRetirement();
+}
+
 void LauncherPanel::RetireDrawing() {
     KillTimer(surface.Handle(), kDrawingTimer);
     if (surface.Visible())

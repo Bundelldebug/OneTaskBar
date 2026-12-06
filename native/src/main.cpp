@@ -1304,6 +1304,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 }
                 start->Warm();
                 drawer->Warm();
+                // A while after start, one at a time and only while no panel shows: the big panels draw once hidden.
+                {
+                    static StartMenu* warmStart;
+                    static AppDrawer* warmApps;
+                    static SearchPanel* warmFinder;
+                    static int warmStep;
+                    warmStart = menu;
+                    warmApps = apps;
+                    warmFinder = finder;
+                    warmStep = 0;
+                    static UINT_PTR warmTimer = 0;
+                    static TIMERPROC warmTick = [](HWND, UINT, UINT_PTR id, DWORD) {
+                        if (warmStart->Visible() || warmApps->Visible() || warmFinder->Visible()) return;
+                        if (warmStep == 0) warmApps->Preheat();
+                        else if (warmStep == 1) warmStart->Preheat();
+                        else if (warmStep == 2) warmFinder->Preheat();
+                        if (++warmStep > 2) {
+                            KillTimer(nullptr, id);
+                            warmTimer = 0;
+                        } else {
+                            warmTimer = SetTimer(nullptr, id, 1500, warmTick);
+                        }
+                    };
+                    warmTimer = SetTimer(nullptr, 0, 5000, warmTick);
+                }
                 // The start piece closes whichever launcher panel is open; the search button toggles the search.
                 dock->SetStartAction([menu, apps, finder, windowsOwn] {
                     if (windowsOwn("NativeStartButton")) {

@@ -144,14 +144,11 @@ void DesktopWidgets::Paint(Widget& widget) {
     }
     widget.coloured = coloured;
 
-    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    context->BeginDraw();
-    context->Clear(D2D1::ColorF(0, 0, 0, 0));
-    Com<ID2D1RoundedRectangleGeometry> shape;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), shape.Put());
-    context->PushLayer(D2D1::LayerParameters1(card, shape.Get()), nullptr);
-
+    const TileScheme& tint = screen.scheme;
+    bool navy = !coloured && glass && !style::Fluid() && tile.family == L"weather" && !widget.bare;
+    // The card's backdrop, film and rim: they do not change between the redraws of a live tile, so they are drawn once
+    // into a picture of their own and laid down again (the wallpaper blur alone was most of a redraw).
+    auto paintBase = [&](const Com<ID2D1DeviceContext>& context) {
     // The backdrop: the wallpaper behind the widget at half detail (C# WidgetMaterial.Detail), blurred with radius
     // 26 x scale (in monitor pixels; 13 x scale on the half-size picture), laid back under the card.
     if (wallpaper.valid && blurRadius > 0 && !widget.bare) {
@@ -196,8 +193,6 @@ void DesktopWidgets::Paint(Widget& widget) {
 
     // The card: its colour, else the navy film for the weather, else the wallpaper's tint as a frosted film
     // (WidgetMaterial.Film: lighter and a little more opaque toward the top left).
-    const TileScheme& tint = screen.scheme;
-    bool navy = !coloured && glass && !style::Fluid() && tile.family == L"weather" && !widget.bare;
     if (widget.bare) {
         // Custom "배경 제거": no card at all; a soft shadow under the tile keeps it readable. The card's place is still
         // filled at 1/255: a layered window lets clicks through where it is fully clear.
@@ -254,6 +249,53 @@ void DesktopWidgets::Paint(Widget& widget) {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f, .5f, w - .5f, h - .5f), radius - .5f, radius - .5f), edge.Get(), 1);
         }
     }
+
+    };
+    auto signature = [&] {
+        wchar_t text[512];
+        const D2D1_COLOR_F& c = tint.surface;
+        _snwprintf(text, ARRAYSIZE(text), L"%d,%d|%g,%g|%g|%u,%u,%u|%d,%g,%d|%p|%d,%d|%d,%d|%d,%d,%d|%g,%g,%g,%g|%d,%d|%d,%d,%d", widget.pw, widget.ph, w, h, scale, top, bottom, coloured ? 1 : 0, glass ? 1 : 0, opacity,
+                   blurRadius, static_cast<const void*>(wallpaper.valid ? wallpaper.picture.Get() : nullptr), widget.px, widget.py, screen.bounds.left, screen.bounds.top,
+                   navy ? 1 : 0, style::Dark() ? 1 : 0, style::Fluid() ? 1 : 0, c.r, c.g, c.b, c.a, custom::widgets.outline ? 1 : 0, custom::widgets.theme,
+                   tile.Pill() ? 1 : 0, 0, 0);
+        return std::wstring(text);
+    };
+
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    // A cached backdrop is made first, on its own target, so the drawing below only lays it down.
+    if (!widget.bare) {
+        const std::wstring now_ = signature();
+        if (!widget.base || widget.baseSignature != now_) {
+            widget.base.Reset();
+            Com<ID2D1BitmapRenderTarget> baseTarget;
+            D2D1_SIZE_F size = D2D1::SizeF(w, h);
+            D2D1_SIZE_U pixels = D2D1::SizeU(UINT32(widget.pw), UINT32(widget.ph));
+            Com<ID2D1DeviceContext> baseContext;
+            if (SUCCEEDED(widget.target->CreateCompatibleRenderTarget(&size, &pixels, nullptr, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, baseTarget.Put())) && baseTarget &&
+                SUCCEEDED(baseTarget->QueryInterface(__uuidof(ID2D1DeviceContext), baseContext.PutVoid())) && baseContext) {
+                baseTarget->SetDpi(96 * scale, 96 * scale);
+                baseContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                baseContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                baseContext->BeginDraw();
+                baseContext->Clear(D2D1::ColorF(0, 0, 0, 0));
+                Com<ID2D1RoundedRectangleGeometry> baseShape;
+                Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), baseShape.Put());
+                baseContext->PushLayer(D2D1::LayerParameters1(card, baseShape.Get()), nullptr);
+                paintBase(baseContext);
+                baseContext->PopLayer();
+                if (SUCCEEDED(baseContext->EndDraw()) && SUCCEEDED(baseTarget->GetBitmap(widget.base.Put()))) widget.baseSignature = now_;
+                else widget.base.Reset();
+            }
+        }
+    }
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0, 0, 0, 0));
+    Com<ID2D1RoundedRectangleGeometry> shape;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, radius, radius), shape.Put());
+    context->PushLayer(D2D1::LayerParameters1(card, shape.Get()), nullptr);
+    if (widget.base && !widget.bare) context->DrawBitmap(widget.base.Get(), card, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    else paintBase(context);
 
     // The tile, scaled uniformly into the card inside its 1 px border (a Viewbox).
     float inside = std::min((w - 2) / tile.Width(), (h - 2) / tile.Height());

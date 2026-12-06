@@ -33,6 +33,9 @@ struct DesktopWidgets::Widget {
     std::wstring color, open;
     // The card as last drawn; Present composes it with the motion and the selection mark.
     Com<ID2D1BitmapRenderTarget> face;
+    // The card's backdrop, film and rim drawn once (WidgetPresent), and what it was drawn for.
+    Com<ID2D1Bitmap> base;
+    std::wstring baseSignature;
     bool coloured = false;
     bool selected = false;
     // Motion (Fluid): waiting to arrive, arriving 0..1, the press spring, the light sweeping over new content.
@@ -48,6 +51,8 @@ struct DesktopWidgets::Widget {
     // Drops the drawing (the end, or a move to a monitor of another scale).
     void ReleaseDrawing() {
         face.Reset();
+        base.Reset();
+        baseSignature.clear();
         target.Reset();
         source.Reset();
         tile.DropDrawing();

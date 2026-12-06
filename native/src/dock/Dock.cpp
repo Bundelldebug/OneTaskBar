@@ -1068,7 +1068,7 @@ void Dock::ScheduleClock() {
     // live watts are redrawn every second even without the seconds hand.
     if (custom::power.dockWatts || (desktopWatts > 0 && custom::power.desktopLive)) wait = std::min<UINT>(wait, 1000 - now.wMilliseconds + 15);
     SetTimer(status.Handle(), kClockTimer, wait, nullptr);
-    SetTimer(status.Handle(), kInputTimer, 300, nullptr);
+    if (showInputLanguage) SetTimer(status.Handle(), kInputTimer, 300, nullptr);
 }
 
 int Dock::HitItem(int x) const {

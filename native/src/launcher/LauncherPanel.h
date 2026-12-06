@@ -27,6 +27,8 @@ public:
     //   in 9.5 its rows follow one after another (Motion.Reveal). Out is Appear's way out.
     enum class Style { Launcher, Appear, Rise };
     LauncherPanel(const wchar_t* title, float radius, Style style = Style::Launcher);
+    // Draws the panel once while hidden so its first real opening is quick (startup, when nothing else shows).
+    void Preheat();
     virtual ~LauncherPanel();
     static bool CheckLoading();
     static bool CheckReferenceMotion();

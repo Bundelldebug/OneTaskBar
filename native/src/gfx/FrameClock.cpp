@@ -162,11 +162,51 @@ namespace {
 // Anything that holds the UI thread long enough to be felt is written down with what it was.
 constexpr ULONGLONG kStall = 200;
 
+// ONETASKBAR_LOOP_PROFILE (any value): where the UI thread's time goes while the app is at rest. Only window class names,
+// message numbers and timer ids are kept; the 20 busiest are written to the log every 30 s.
+struct LoopCost {
+    double microseconds = 0;
+    unsigned count = 0;
+};
+bool LoopProfile() {
+    // The installed app starts packaged and does not inherit the environment, so a flag file in the data folder does too.
+    static const bool on = GetEnvironmentVariableW(L"ONETASKBAR_LOOP_PROFILE", nullptr, 0) > 0 ||
+                           GetFileAttributesW((DataFolder() + L"\\loop-profile.flag").c_str()) != INVALID_FILE_ATTRIBUTES;
+    return on;
+}
+void Account(const MSG& message, double microseconds) {
+    static std::map<std::string, LoopCost> costs;
+    static ULONGLONG reported = GetTickCount64();
+    char window[64] = "", key[160];
+    if (message.hwnd) GetClassNameA(message.hwnd, window, ARRAYSIZE(window));
+    std::snprintf(key, sizeof(key), "%s 0x%04x%s%llu", message.hwnd ? window : "thread", message.message,
+                  message.message == WM_TIMER ? " timer " : " ", message.message == WM_TIMER ? static_cast<unsigned long long>(message.wParam) : 0ull);
+    auto& cost = costs[key];
+    cost.microseconds += microseconds;
+    ++cost.count;
+    const ULONGLONG now = GetTickCount64();
+    if (now - reported < 30000) return;
+    reported = now;
+    std::vector<std::pair<std::string, LoopCost>> rows(costs.begin(), costs.end());
+    costs.clear();
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.microseconds > b.second.microseconds; });
+    for (size_t i = 0; i < rows.size() && i < 20; ++i)
+        Log("loop", rows[i].first + ": " + std::to_string(rows[i].second.count) + " x, " + std::to_string(int(rows[i].second.microseconds / 1000)) + " ms");
+}
+
 void Dispatch(const MSG& message) {
     const ULONGLONG began = GetTickCount64();
     const unsigned modal = modalLoops;
+    LARGE_INTEGER from{}, to{}, frequency{};
+    const bool profile = LoopProfile();
+    if (profile) QueryPerformanceCounter(&from);
     TranslateMessage(&message);
     DispatchMessageW(&message);
+    if (profile) {
+        QueryPerformanceCounter(&to);
+        QueryPerformanceFrequency(&frequency);
+        Account(message, double(to.QuadPart - from.QuadPart) * 1e6 / double(frequency.QuadPart));
+    }
     const ULONGLONG took = GetTickCount64() - began;
     if (took < kStall || modal != modalLoops) return;
     char window[96] = "", text[200];
