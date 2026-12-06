@@ -283,3 +283,5 @@ Multi-selection and group move; per-widget colours with Fluid arrival and press 
 
 
 - 2026-12-06 follow-up2 icon fix & follow-up3: `LiveActivityView::Icon` draws `DrawOutputBuds` model silhouettes for Buds live activities and aspect-preserving icons + real per-kind glyphs (`devices`, `quick-share`, `internet`) for Galaxy Connect, Quick Share and Samsung Browser Helper. Local `10.0.2 A1A7` beta (`E6A415C0…EDD888`) passed `--loc-test`, `--live-notifications-test` (43/43) and `--live-cards-test`; interactive PC apply and visual inspection pending owner's normal PowerShell (`Apply-VerifiedNative.ps1`).
+
+- 2026-12-06 follow-up4: fixed search selection/hover contrast in light reference mode, wired `SearchPanel::Context` right-click app menu, deduplicated identical app names and `(x86)` twins (PowerShell/Gemini/Google), and resolved KnownFolder GUID / `AppsFolder` link / `wt.exe` elevation targets in `AppMenu` and `Dock`. Local `10.0.2 A1A7` (`6F0A7DB7…7EFD0`) passed `--loc-test`, `--recent-apps-test` (23/23), `--live-notifications-test` (43/43), and `--live-cards-test`; owner normal-PowerShell apply pending.

@@ -7,6 +7,9 @@
 #include <mutex>
 #include <set>
 
+#include <objbase.h>
+#include <shlobj.h>
+
 #include "shell/DataStore.h"
 #include "search/SearchText.h"
 
@@ -88,14 +91,42 @@ bool Executable(const std::wstring& path) {
     return Lower(std::filesystem::path(path).extension().wstring()) == L".exe" && std::filesystem::is_regular_file(path, error);
 }
 
+std::wstring ResolveKnownPath(const std::wstring& id) {
+    if (id.size() < 40 || id[0] != L'{') return {};
+    const size_t close = id.find(L'}');
+    if (close == std::wstring::npos || close + 1 >= id.size() || id[close + 1] != L'\\') return {};
+    GUID folderId{};
+    if (FAILED(CLSIDFromString(id.substr(0, close + 1).c_str(), &folderId))) return {};
+    PWSTR base = nullptr;
+    if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &base)) || !base) return {};
+    std::wstring resolved = std::wstring(base) + id.substr(close + 1);
+    CoTaskMemFree(base);
+    return Lower(resolved);
+}
+
 void Include(std::vector<CatalogApp>& catalog, const std::wstring& key, const std::wstring& executable) {
-    if (key.empty() || std::any_of(catalog.begin(), catalog.end(), [&](const CatalogApp& app) { return Lower(app.appId) == Lower(key); })) {
-        return;
+    if (key.empty()) return;
+    const std::wstring lowerKey = Lower(key);
+    const std::wstring lowerExe = Lower(executable);
+    const std::wstring stem = executable.empty() ? key : std::filesystem::path(executable).stem().wstring();
+    const std::wstring lowerStem = Lower(stem);
+    for (auto& existing : catalog) {
+        const std::wstring existingId = Lower(existing.appId);
+        if (existingId == lowerKey) return;
+        if (!lowerExe.empty() && !existing.launchTarget.empty() && Lower(existing.launchTarget) == lowerExe) return;
+        if (!lowerExe.empty() && ResolveKnownPath(existing.appId) == lowerExe) {
+            if (existing.launchTarget.empty() && Executable(executable)) existing.launchTarget = executable;
+            return;
+        }
+        if (!lowerStem.empty() && Lower(existing.name) == lowerStem) {
+            if (existing.launchTarget.empty() && Executable(executable)) existing.launchTarget = executable;
+            return;
+        }
     }
     CatalogApp app;
     app.appId = key;
-    app.launchTarget = Lower(key) == Lower(executable) ? executable : L"";
-    app.name = executable.empty() ? key : std::filesystem::path(executable).stem().wstring();
+    app.launchTarget = lowerKey == lowerExe ? executable : L"";
+    app.name = stem;
     app.search = app.name + searchtext::Aliases(app.name, key);
     catalog.push_back(std::move(app));
 }
@@ -208,7 +239,7 @@ std::vector<const CatalogApp*> Recommend(const std::vector<CatalogApp>& catalog,
     data::Load(L"recent-apps.json", document);
     const Json ordered = Sorted(ReadRows(document));
     std::vector<const CatalogApp*> result;
-    std::set<std::wstring> seen;
+    std::set<std::wstring> seen, seenNames;
     limit = std::min(limit, kRecommendationLimit);
     if (!limit) {
         return result;
@@ -216,7 +247,7 @@ std::vector<const CatalogApp*> Recommend(const std::vector<CatalogApp>& catalog,
     for (const auto& row : ordered.Items()) {
         auto key = Lower(row["Key"].String());
         for (const auto& app : catalog) {
-            if (Lower(app.appId) == key && seen.insert(key).second) {
+            if (Lower(app.appId) == key && seen.insert(key).second && seenNames.insert(Lower(app.name)).second) {
                 result.push_back(&app);
                 break;
             }

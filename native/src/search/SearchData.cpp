@@ -70,15 +70,28 @@ std::wstring Escape(const std::wstring& text) {
 
 }  // namespace
 
+std::wstring Strip32Suffix(const std::wstring& lowerName) {
+    for (const wchar_t* suffix : {L" (x86)", L"(x86)", L" (32비트)", L"(32비트)", L" (32-bit)", L"(32-bit)"}) {
+        const size_t len = wcslen(suffix);
+        if (lowerName.size() > len && lowerName.compare(lowerName.size() - len, len, suffix) == 0)
+            return Trim(lowerName.substr(0, lowerName.size() - len));
+    }
+    return {};
+}
+
 std::vector<CatalogApp> LoadCatalog() {
     std::vector<CatalogApp> apps;
     Json document = Json::ReadFile(LegacyDataFolder() + L"\\apps.json");
-    std::set<std::wstring> seen;
+    std::set<std::wstring> seenId, seenName;
     for (const auto& row : document.Items()) {
         CatalogApp app;
-        app.name = row["Name"].String();
+        app.name = Trim(row["Name"].String());
         app.appId = row["AppID"].String();
-        if (app.name.empty() || app.appId.empty() || !seen.insert(Lower(app.appId)).second) continue;
+        const std::wstring lowerId = Lower(app.appId);
+        const std::wstring lowerName = Lower(app.name);
+        if (app.name.empty() || app.appId.empty() || !seenId.insert(lowerId).second) continue;
+        // Deduplicate identical display names (e.g. duplicate Google / Samsung Music shortcuts in apps.json).
+        if (!seenName.insert(lowerName).second) continue;
         // LauncherSearch.Aliases: the name, plus Korean spellings of English names found in the name, the AppID or the
         // executable's name.
         app.search = app.name + searchtext::Aliases(app.name, app.appId + L" " + FileStem(app.appId));
@@ -89,8 +102,24 @@ std::vector<CatalogApp> LoadCatalog() {
 
 std::vector<const CatalogApp*> MatchApps(const std::vector<CatalogApp>& apps, const std::wstring& query) {
     std::vector<const CatalogApp*> found;
-    for (const auto& app : apps)
-        if (searchtext::Matches(app.search, query)) found.push_back(&app);
+    std::set<std::wstring> names;
+    for (const auto& app : apps) {
+        if (!searchtext::Matches(app.search, query)) continue;
+        const std::wstring lowerName = Lower(Trim(app.name));
+        if (names.insert(lowerName).second) found.push_back(&app);
+    }
+    // Hide redundant SysWOW64 (x86)/(32비트) duplicates when their 64-bit twin is also matched,
+    // unless the user explicitly queried for x86 / 32.
+    const std::wstring lowerQuery = Lower(query);
+    const bool wants32 = lowerQuery.find(L"x86") != std::wstring::npos || lowerQuery.find(L"32") != std::wstring::npos;
+    if (!wants32) {
+        found.erase(std::remove_if(found.begin(), found.end(), [&](const CatalogApp* app) {
+            const std::wstring base = Strip32Suffix(Lower(Trim(app->name)));
+            if (base.empty()) return false;
+            return names.count(base) > 0 || names.count(base + L" (64비트)") > 0 || names.count(base + L"(64비트)") > 0 ||
+                   names.count(base + L" (64-bit)") > 0 || names.count(base + L"(64-bit)") > 0;
+        }), found.end());
+    }
     std::wstring folded = searchtext::Fold(query);
     auto rank = [&](const CatalogApp* app) {
         std::wstring name = searchtext::Fold(app->name);

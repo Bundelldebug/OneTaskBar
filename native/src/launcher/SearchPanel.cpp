@@ -11,6 +11,7 @@
 
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
+#include "launcher/AppMenu.h"
 #include "search/SearchText.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
@@ -368,13 +369,22 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         D2D1_RECT_F r = D2D1::RectF(left + item.rect.left, top + item.rect.top - scroll, left + item.rect.right, top + item.rect.bottom - scroll);
         if (r.bottom < top - 4 || r.top > bottom + 4) continue;
         bool chosen = item.id && item.id == selected;
+        bool over = item.id && item.id == Hovered();
+        const bool lightRef = reference && !style::Dark();
         auto highlight = [&](float radius) {
-            if (!chosen) return;
+            if (!chosen && !over) return;
             Com<ID2D1SolidColorBrush> mark;
-            context->CreateSolidColorBrush(material::Wash(0x35 / 255.f), mark.Put());
-            context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
-            mark->SetColor(material::Wash(0xA0 / 255.f));
-            context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(r, .5f, .5f), radius, radius), mark.Get(), 1);
+            if (chosen) {
+                context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x2F7FE0, .18f) : D2D1::ColorF(0x6FA8FF, .24f), mark.Put());
+                if (mark) {
+                    context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
+                    mark->SetColor(lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f));
+                    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(r, 1.f, 1.f), std::max(1.f, radius - 1.f), std::max(1.f, radius - 1.f)), mark.Get(), 2.f);
+                }
+            } else {
+                context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x10151C, .08f) : D2D1::ColorF(0xFFFFFF, .11f), mark.Put());
+                if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
+            }
         };
         switch (item.kind) {
         case kCard:
@@ -477,10 +487,12 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                     context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), blank.Put());
                     context->FillRoundedRectangle(D2D1::RoundedRect(thumb, 15, 15), blank.Get());
                 }
-                if (chosen) {
+                if (chosen || over) {
                     Com<ID2D1SolidColorBrush> mark;
-                    context->CreateSolidColorBrush(material::Wash(0xA0 / 255.f), mark.Put());
-                    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, .5f, .5f), 15, 15), mark.Get(), 1);
+                    context->CreateSolidColorBrush(chosen ? (lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f))
+                                                          : (lightRef ? D2D1::ColorF(0x10151C, .30f) : D2D1::ColorF(0xFFFFFF, .45f)),
+                                                   mark.Put());
+                    if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, 1.f, 1.f), 14, 14), mark.Get(), chosen ? 2.f : 1.2f);
                 }
                 Label(context, item.text, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left, thumb.bottom + 5, r.left + 126, thumb.bottom + 21),
                       ink, false);
@@ -552,6 +564,25 @@ void SearchPanel::Pressed(int id) {
     default:
         OpenResult(id);
     }
+}
+
+void SearchPanel::Context(int id) {
+    if (id < kAppIds || id >= kSettingIds) return;
+    const size_t index = size_t(id - kAppIds);
+    if (index >= apps.size()) return;
+    const CatalogApp* app = apps[index];
+    StartTile tile;
+    tile.key = !app->appId.empty() ? app->appId : app->launchTarget;
+    tile.name = app->name;
+    tile.appId = app->appId;
+    tile.target = app->launchTarget;
+    tile.executable = app->launchTarget;
+    selected = id;
+    Render();
+    const bool prior = keepOnDeactivate;
+    keepOnDeactivate = true;
+    RunAppMenu(tile, {});
+    keepOnDeactivate = prior;
 }
 
 void SearchPanel::Navigate(WPARAM key) {

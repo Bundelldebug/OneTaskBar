@@ -1,6 +1,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
+#include "launcher/AppMenu.h"
 #include "dock/DexLayout.h"
 #include "shell/AdminSupport.h"
 #include "dock/DockDisplays.h"
@@ -1292,9 +1293,9 @@ void Dock::AppMenu(Item item) {
                                           {3, item.pinned ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
                                           {4, L"작업 관리자 열기", "window"}};
     entries.insert(entries.end(), usual.begin(), usual.end());
-    // run as administrator, for a program on disk.
-    std::wstring elevated = item.pin.target.empty() ? item.pin.executable : item.pin.target;
-    bool canElevate = !elevated.empty() && elevated.find(L'!') == std::wstring::npos && GetFileAttributesW(elevated.c_str()) != INVALID_FILE_ATTRIBUTES;
+    // run as administrator, resolving KnownFolder GUIDs, direct paths and AppsFolder link targets.
+    std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable);
+    bool canElevate = !elevated.empty();
     if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
     POINT at;

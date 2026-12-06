@@ -341,3 +341,6 @@ Native Buds activities: activity/NotificationActivityPolicy accepts exact Galaxy
 
 
 Buds & Samsung live activity icons (`LiveActivityView.cpp`, `Glyphs.cpp`, `Activities.cpp`, `NotificationActivityPolicy.cpp`, `SamsungActivities.cpp`): `Kind::Buds` uses `DrawOutputBuds` (real installed Galaxy Buds model silhouette in contrast ink, `"earbuds"` fallback, `item.symbol` for non-Buds BT) rather than generic `AppsFolder` tiles or `"apps"`. `Kind::GalaxyConnect` (`"devices"`), `Kind::QuickShare` (`"quick-share"`), and `Kind::InternetHelper` (`"internet"` globe glyph) deduplicate UIA window sessions against active notices of the same kind and suppress duplicate banners via `OwnsNotification`.
+
+
+Search highlight/right-click/dedup & admin launch (`SearchPanel.cpp`, `SearchData.cpp`, `RecentApps.cpp`, `AppMenu.cpp`, `Dock.cpp`): light reference search uses accent fill + `2px` border for `selected` and subtle wash for `Hovered()`; `SearchPanel::Context` opens `RunAppMenu` with `keepOnDeactivate`. `LoadCatalog`/`MatchApps`/`recent::Include` deduplicate by normalized name and resolved `{KnownFolderGUID}` path, hiding `(x86)`/`(32비트)` twins unless queried. `ResolveElevationTarget` resolves `{KnownFolderGUID}` AppIDs (PowerShell), direct paths, `wt.exe`, and `AppsFolder` `PKEY_Link_TargetParsingPath` for `runas`.

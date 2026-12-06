@@ -12,6 +12,9 @@ namespace otb {
 // and 창 닫기 while the app has windows; then `extra` after a separator. Runs the glass menu at the pointer, does what
 // it offers itself, and returns the id of a chosen `extra` entry (ids from 100), else 0. `changed` is set when a pin
 // changed.
+// Resolves a concrete filesystem target (.exe/.lnk/etc.) suitable for ShellExecuteW("runas"), including
+// KnownFolder GUID AppIDs (e.g. Windows PowerShell), direct paths, AppsFolder link targets and Windows Terminal.
+std::wstring ResolveElevationTarget(const std::wstring& appId, const std::wstring& target, const std::wstring& executable);
 int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed = nullptr);
 // Called after a dock pin changed from these menus (main.cpp reloads the dock).
 extern std::function<void()> dockPinsChanged;

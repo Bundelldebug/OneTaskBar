@@ -53,6 +53,7 @@ private:
         return true;
     }
     void Pressed(int id) override;
+    void Context(int id) override;
     bool Plain(int id) const override { return id == kField; }
     void Wheel(int delta) override;
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;

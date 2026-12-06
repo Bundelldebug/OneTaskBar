@@ -158,6 +158,7 @@ protected:
 
     Surface surface;
     float width = 0, height = 0, radius;
+    int Hovered() const { return hover; }
     // The panel's top inside its window: above it is room for a taller outline the panel took over (OpenReplacing).
     float originY = 0;
     float frameHeight = 0;  // the window's height in DIPs (the panel plus the room above it)

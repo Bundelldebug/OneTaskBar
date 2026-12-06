@@ -1067,3 +1067,8 @@ Temporary owner-reported freeze on the previous stage1 hash51A618B2...4A9041D re
 ### 2026-12-06 A1A7 follow-up2 icon fix & follow-up3 (Samsung live activities)
 
 Built local unreleased `10.0.2 A1A7` beta (`native/out/OneTaskBarNative.exe`, SHA256 `E6A415C07273EBDF3E2841263CE285BCE2DE3EE4F31D583547BD96FE88EDD888`, base `ebe0af9`). Isolated copied-data checks passed: `--loc-test` (exit 0), `--live-notifications-test` (43/43 passed, `.qa-data/live-20261206/live-notifications.json`), `--live-cards-test` (exit 0). Interactive visual PNG inspection and PC installation could not complete from the non-interactive agent desktop (`FindWindowW("OneTaskBar.Native.Control")` returned 0; running installed app left untouched at `34CB3715…`); owner to apply via normal PowerShell (`Apply-VerifiedNative.ps1`). No release published.
+
+
+### 2026-12-06 A1A7 follow-up4 (Search UI, right-click, dedup, admin elevation)
+
+Built local unreleased `10.0.2 A1A7` beta (`native/out/OneTaskBarNative.exe`, SHA256 `6F0A7DB77F3CF93E61B7936574D98E5A527851300CBEFA11A04D60ED87F7EFD0`, base `c22d5ae`). Passed on isolated copied data: `--loc-test` (exit 0), `--recent-apps-test` (23/23 passed, `.qa-data/live-20261206/recent-apps-checks.json`), `--live-notifications-test` (43/43 passed), `--live-cards-test` (exit 0). Interactive apply blocked by agent desktop isolation (`FindWindowW("OneTaskBar.Native.Control")` = 0); owner to run `Apply-VerifiedNative.ps1` from normal PowerShell. No release published.

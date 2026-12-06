@@ -3,8 +3,15 @@
 #include "shell/AdminSupport.h"
 
 #include <windows.h>
+#include <objbase.h>
+#include <propkey.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 
+#include <thread>
+
+#include "core/Com.h"
 #include "core/Log.h"
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
@@ -18,7 +25,58 @@ namespace {
 
 bool Same(const std::wstring& a, const std::wstring& b) { return !a.empty() && _wcsicmp(a.c_str(), b.c_str()) == 0; }
 
+bool FileExists(const std::wstring& path) {
+    if (path.empty() || path.find(L'!') != std::wstring::npos) return false;
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::wstring ResolveKnownFolderId(const std::wstring& id) {
+    if (id.size() < 40 || id[0] != L'{') return {};
+    size_t close = id.find(L'}');
+    if (close == std::wstring::npos || close + 1 >= id.size() || id[close + 1] != L'\\') return {};
+    GUID folderId{};
+    if (FAILED(CLSIDFromString(id.substr(0, close + 1).c_str(), &folderId))) return {};
+    PWSTR base = nullptr;
+    if (FAILED(SHGetKnownFolderPath(folderId, 0, nullptr, &base)) || !base) return {};
+    std::wstring resolved = std::wstring(base) + id.substr(close + 1);
+    CoTaskMemFree(base);
+    return FileExists(resolved) ? resolved : L"";
+}
+
+std::wstring ResolveAppsFolderTarget(const std::wstring& appId) {
+    if (appId.empty() || appId.find(L'!') != std::wstring::npos) return {};
+    Com<IShellItem2> item;
+    const std::wstring parsing = L"shell:AppsFolder\\" + appId;
+    if (FAILED(SHCreateItemFromParsingName(parsing.c_str(), nullptr, __uuidof(IShellItem2), item.PutVoid())) || !item) return {};
+    PWSTR target = nullptr;
+    std::wstring resolved;
+    if (SUCCEEDED(item->GetString(PKEY_Link_TargetParsingPath, &target)) && target) {
+        resolved = target;
+        CoTaskMemFree(target);
+    }
+    return FileExists(resolved) ? resolved : L"";
+}
+
 }  // namespace
+
+std::wstring ResolveElevationTarget(const std::wstring& appId, const std::wstring& target, const std::wstring& executable) {
+    if (FileExists(target)) return target;
+    if (FileExists(executable)) return executable;
+    if (FileExists(appId)) return appId;
+    if (auto known = ResolveKnownFolderId(appId); !known.empty()) return known;
+    if (Same(appId, L"Microsoft.WindowsTerminal_8wekyb3d8bbwe!App") ||
+        Same(appId, L"Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App")) {
+        PWSTR localApp = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localApp)) && localApp) {
+            std::wstring wt = std::wstring(localApp) + L"\\Microsoft\\WindowsApps\\wt.exe";
+            CoTaskMemFree(localApp);
+            if (FileExists(wt)) return wt;
+        }
+    }
+    if (auto linked = ResolveAppsFolderTarget(appId); !linked.empty()) return linked;
+    return {};
+}
 
 int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
     data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
@@ -28,9 +86,9 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
     std::vector<HWND> windows;
     for (const auto& window : ListAppWindows())
         if (Same(window.appId, tile.appId) || Same(window.executable, tile.executable)) windows.push_back(window.handle);
-    // AdminLaunch.Prepare: a program or shortcut; packaged apps (an AppUserModelID with "!") cannot be elevated.
     std::wstring program = !tile.target.empty() ? tile.target : tile.executable;
-    bool elevatable = !program.empty() && tile.appId.find(L'!') == std::wstring::npos;
+    std::wstring elevated = ResolveElevationTarget(tile.appId, tile.target, tile.executable);
+    bool elevatable = !elevated.empty();
     std::vector<GlassMenuItem> entries = {{1, L"새로 열기", "window"},
                                           {2, L"관리자 권한으로 실행", "shield", elevatable},
                                           {3, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable},
@@ -49,7 +107,9 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
         LaunchApp(AppsFolderId(tile.appId) ? tile.appId : L"", program);
         return 0;
     case 2:
-        ShellExecuteW(nullptr, L"runas", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (elevatable) {
+            std::thread([elevated] { ShellExecuteW(nullptr, L"runas", elevated.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        }
         return 0;
     case 3:
         if (data::SetStartPinned(ref, !onStart) && changed) *changed = true;

@@ -1,4 +1,5 @@
 #include "search/RecentApps.h"
+#include "launcher/AppMenu.h"
 #include "shell/DataStore.h"
 #include "core/Log.h"
 #include "launcher/SearchPanel.h"
@@ -113,6 +114,25 @@ bool Check() {
     data::Save(L"recent-apps.json", wrong);
     check(L"Unexpected schema is not overwritten", !Record(L"refuse", base) && Json::ReadFile(LegacyDataFolder() + L"\\recent-apps.json").Serialize() == wrong.Serialize());
     data::Save(L"recent-apps.json", original);
+    // Search deduplication (exact same names + x86 twin suppression) and PowerShell KnownFolder elevation target resolution.
+    {
+        std::vector<CatalogApp> dedupCatalog{
+            {L"Windows PowerShell", L"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe", L"Windows PowerShell powershell"},
+            {L"Windows PowerShell (x86)", L"{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\WindowsPowerShell\\v1.0\\powershell.exe", L"Windows PowerShell (x86) powershell"},
+            {L"Gemini", L"com.google.gemini.windows", L"Gemini"},
+            {L"Gemini", L"C:\\Program Files\\Gemini\\Gemini.exe", L"Gemini"},
+        };
+        const auto ps = MatchApps(dedupCatalog, L"powershell");
+        const auto ps32 = MatchApps(dedupCatalog, L"powershell x86");
+        const auto gem = MatchApps(dedupCatalog, L"gemini");
+        check(L"Search hides redundant PowerShell (x86) twin unless x86 is requested", ps.size() == 1 && ps.front()->name == L"Windows PowerShell" && ps32.size() == 1 && ps32.front()->name == L"Windows PowerShell (x86)");
+        check(L"Search deduplicates identical app display names such as Gemini", gem.size() == 1 && gem.front()->name == L"Gemini");
+
+        const std::wstring psAdmin = ResolveElevationTarget(L"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe", L"", L"");
+        const std::wstring uwpAdmin = ResolveElevationTarget(L"Microsoft.WindowsStore_8wekyb3d8bbwe!App", L"", L"");
+        check(L"ResolveElevationTarget resolves PowerShell KnownFolder AppID to an existing exe",
+              !psAdmin.empty() && GetFileAttributesW(psAdmin.c_str()) != INVALID_FILE_ATTRIBUTES && uwpAdmin.empty());
+    }
     check(L"Real search scene contains exactly the current top12", SearchPanel::CheckRecentUI());
     check(L"Original copied history restored", data::Save(L"recent-apps.json", original));
     Json report = Json::Object();
