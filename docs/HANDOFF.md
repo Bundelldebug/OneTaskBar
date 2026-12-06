@@ -1446,3 +1446,32 @@ Both authorized A1A7 channels are published from annotated tags pointing to `01d
   - `SHA256SUMS.txt` SHA256 `D8AFA44404098E93698CA2CC3D67C4DA7DA4F08457A9FE8EFEC8A68AA089040F`
 
 Both exact measured/tested binaries were packaged without rebuilding into `dist/native-A1A7-20261206-{stable,beta}` (16 files each, `--verify-payload` passed, `NotSigned`, Windows Defender custom scan passed with no security changes). Both channels passed `--loc-test`, `--recent-apps-test`, `--live-notifications-test`, and `--live-cards-test` on isolated copied data. All 6 public assets were downloaded into `.qa-data/release-A1A7-20261206/downloaded-{stable,beta}` and matched local SHA256 digests byte-for-byte. Note: full interactive runtime/visual matrix and live PC apply were not reachable from this non-interactive agent desktop; owner can apply locally via `.\native\tools\Apply-VerifiedNative.ps1` or install from the published setup. Protected `AGENTS.md`, `CLAUDE.md`, and `native/.build-tmp.pl` remain excluded.
+
+
+### Completed: native A1A8 published (Stable 9.5.16 + Beta 10.0.3) and downloaded bytes verified — 2026-12-06
+
+Source commit: `7b79203` on `codex/release-9-5-0`.
+Changes included:
+1. **Galaxy Buds auto-expand + notification image** (`ActivityChips.h/.cpp`, `TopBar.h`, `TopBarActivities.cpp`, `LiveActivityView.h/.cpp`, `LiveActivityDrop.cpp`, `NotificationActivities.cpp`): newly arrived `Kind::Buds` live activities auto-expand once per key in both NowBar and DeX TopBar (selecting the Buds slot even when media is active in stacked mode); expanded notification cards render cached GPU `notice.artwork` / `notice.picture` cleanly on the right without re-decoding per frame.
+2. **Samsung Internet Helper direct notification click** (`NotificationActivities.cpp`, `ActivityChips.cpp`, `TopBarActivities.cpp`): clicking `Kind::InternetHelper` in NowBar or DeX TopBar invokes `activation::Open(*item.notice)` (direct Windows notification action) and dismisses the transient activity instead of expanding a card.
+3. **NowBar single-slot mouse drag switching + animation** (`Rubber.h`, `NowBar.h/.cpp`, `DockDisplays.cpp`, `main.cpp`, `ActivityChips.h/.cpp`): fixed `ActivityChips::CancelHold()` releasing mouse capture after 8px of drag; enabled both horizontal and vertical mouse drag switching in stacked mode (both `NowBar` media capsule and `ActivityChips` slots) with axis-locked rubber-band follow and directional slide + depth scale spring transitions.
+4. **Galaxy Buds On volume-bar icon** (`BudsModel.cpp`, `BudsPopupChecks.cpp`): fixed `BudsOn` regex boundary to accept closing parenthesis `)` in Windows CoreAudio endpoint names (e.g. `Headphones (Galaxy Buds On)`, `헤드폰 (갤럭시 버즈 온)`).
+5. **Same-app notification stacking** (`NoticePanel.cpp`, `NoticeBanners.cpp`): removed per-item Phone Link ungrouping, normalized `AppKey` (trimmed + case-insensitive), sorted groups and items newest-first, and added a subtle stacked back-card peek beneath grouped capsules.
+
+Verification (Beta `10.0.3 A1A8`, SHA256 `618917666A8BFCEEC4F1C97E0FB82265042D518190945D69DC1412B1BBCB34E9`):
+- Passed on isolated copied data (`.qa-data/a1a8-verify`): `--loc-test` (exit 0), `--recent-apps-test` (exit 0), `--live-notifications-test` (exit 0), `--live-cards-test` (exit 0), `--output-devices-test` (exit 0), `--buds-popup-test` (exit 0, including new `Headphones (Galaxy Buds On)` / `헤드폰 (갤럭시 버즈 온)` cases), and `ActivityChips::SelfTest` (`threeWithMedia ok; threeWithout ok; mediaAlone ok`).
+- Known environment limits: `activity::SelfTest` clock file check fails in isolated agent LocalAppData without Windows Clock UWP folder; visual PNG captures and live PC apply require the owner's interactive desktop session.
+
+Published GitHub Releases (all 6 downloaded assets verified byte-for-byte against local SHA256s):
+- **Stable (Latest)**: [v9.5.16-A1A8](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.16-A1A8)
+  - `OneTaskBarNative.exe` SHA256 `BB9512506721F1052272A6941BBA5DB1C3C21DBC69E9FBDDCEFC74CA05D3A09B`
+  - `OneTaskBar-Setup.exe` SHA256 `59FAB831224DDA9DAA63B3F2A03B61A304B791CF367311F2103E9BE9C6162747`
+  - `OneTaskBar-Portable-x64.zip` SHA256 `A579F59E96A3EDE567BE61A426503F24F9D7B3FAF7DDDC0C753EA5DA5B2CE207`
+  - `SHA256SUMS.txt` SHA256 `35DBAD304200FD3402A698514B106D563DEED8BC59C8608E7A6B5114052BCBF4`
+- **Beta (Pre-release)**: [v10.0.3-A1A8-beta](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.3-A1A8-beta)
+  - `OneTaskBarNative.exe` SHA256 `618917666A8BFCEEC4F1C97E0FB82265042D518190945D69DC1412B1BBCB34E9`
+  - `OneTaskBar-Setup.exe` SHA256 `E7594BA985B586E24A91CECFE61EE6C4C85F70E81D6B75FAB3F8BC0981736A36`
+  - `OneTaskBar-Portable-x64.zip` SHA256 `6F97DD8FA5AEFE1289FBE77B9F194657A917CCFC38350DFB5BAD08B622EF041C`
+  - `SHA256SUMS.txt` SHA256 `24EB55D4427CE9D9BAA457BDBB4C115AE8EB04264787931DFE7C6EA87FE5AD4B`
+
+Protected `AGENTS.md`, `CLAUDE.md`, and `native/.build-tmp.pl` remain excluded.

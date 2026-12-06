@@ -1,5 +1,12 @@
 # Validation
 
+## 2026-12-06 — native A1A8 (9.5.16 Stable + 10.0.3 Beta)
+
+Source commit `7b79203` on `codex/release-9-5-0`.
+- Beta `10.0.3 A1A8` (`native/out/OneTaskBarNative.exe` SHA256 `618917666A8BFCEEC4F1C97E0FB82265042D518190945D69DC1412B1BBCB34E9`) passed on isolated copied data (`.qa-data/a1a8-verify`): `--loc-test`, `--recent-apps-test`, `--live-notifications-test`, `--live-cards-test`, `--output-devices-test`, `--buds-popup-test` (including parenthesized `Headphones (Galaxy Buds On)` / `헤드폰 (갤럭시 버즈 온)` checks), and `ActivityChips::SelfTest` (`threeWithMedia ok; threeWithout ok; mediaAlone ok`). `activity::SelfTest` clock file check failed only due to absent Windows Clock UWP folder in isolated agent LocalAppData.
+- Packaging via `native/packaging/Build-Package.ps1` passed (`passed=true`, 16 files each, `NotSigned`) for both Stable `9.5.16 A1A8` (EXE `BB9512506721F1052272A6941BBA5DB1C3C21DBC69E9FBDDCEFC74CA05D3A09B`) and Beta `10.0.3 A1A8 Beta` (EXE `618917666A8BFCEEC4F1C97E0FB82265042D518190945D69DC1412B1BBCB34E9`).
+- Published [v9.5.16-A1A8](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.16-A1A8) (Latest) and [v10.0.3-A1A8-beta](https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.3-A1A8-beta) (Pre-release); all 6 downloaded assets matched local SHA256 hashes byte-for-byte. Interactive visual captures and live PC apply remain for the owner's interactive desktop session.
+
 ## 2026-12-04 — follow-up item1 settings consolidation
 
 Base63ba5a6; SettingsPages.cpp moves added PR controls to the existing Live Activities page and removes duplicate Island controls without changing saved keys. Beta SHA256 `7DEFDAFD8578BF686728EE198B82C595FDAF5C443AF8FAB6FF0C48285DD33935` compiled ([log](.qa-data/pr36-review/live-01-build.txt)) and [applied](.qa-data/live-20261204/01-settings-applied/installed.json)18:51:41 KST, app/guard17404/33044. No functional fixtures or stable build for this settings-only stage, per owner's pre-publication test rule. Compilation/application do not establish UI correctness; final testing remains outstanding.
