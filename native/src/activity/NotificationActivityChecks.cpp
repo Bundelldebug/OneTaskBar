@@ -147,21 +147,17 @@ bool CheckNotifications() {
 
         Kind k = Kind::External;
         const char* setting = nullptr;
-        check(L"SamsungSource recognizes Galaxy Connect package and executable",
-              SamsungSource(L"SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_wyx1vj98g3asy!App", L"", k, setting) && k == Kind::GalaxyConnect &&
-                  std::string(setting) == "LiveGalaxyConnect" &&
-                  SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_4.6.1327.0_x64__wyx1vj98g3asy\\GalaxyConnectedExperience\\GalaxyConnectWinUI.exe", k, setting) &&
-                  k == Kind::GalaxyConnect);
+        check(L"Galaxy Connect stays an ordinary notification (no live activity source)",
+              !SamsungSource(L"SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_wyx1vj98g3asy!App", L"", k, setting) &&
+                  !SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCoLtd.SamsungContinuityService_4.6.1327.0_x64__wyx1vj98g3asy\\GalaxyConnectedExperience\\GalaxyConnectWinUI.exe", k, setting));
         check(L"SamsungSource recognizes Quick Share package and executable",
               SamsungSource(L"SAMSUNGELECTRONICSCoLtd.SamsungQuickShare_wyx1vj98g3asy!App", L"", k, setting) && k == Kind::QuickShare &&
                   std::string(setting) == "LiveQuickShare" &&
                   SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCoLtd.SamsungQuickShare_2.4.36.0_x64__wyx1vj98g3asy\\QuickShare.exe", k, setting) &&
                   k == Kind::QuickShare);
-        check(L"SamsungSource recognizes Samsung Browser Helper package and broker",
-              SamsungSource(L"SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_3c1yjt4zspk6g!App", L"", k, setting) && k == Kind::InternetHelper &&
-                  std::string(setting) == "LiveInternetHelper" &&
-                  SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_1.1.9.0_x64__3c1yjt4zspk6g\\Samsung.Browser.Broker\\Samsung.Browser.Broker.exe", k, setting) &&
-                  k == Kind::InternetHelper);
+        check(L"Samsung Browser Helper stays an ordinary notification (no live activity source)",
+              !SamsungSource(L"SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_3c1yjt4zspk6g!App", L"", k, setting) &&
+                  !SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_1.1.9.0_x64__3c1yjt4zspk6g\\Samsung.Browser.Broker\\Samsung.Browser.Broker.exe", k, setting));
         check(L"SamsungSource rejects unrelated apps", !SamsungSource(L"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", L"C:\\Windows\\notepad.exe", k, setting));
 
         const auto idleOp = custom::SamsungOperation(Kind::QuickShare, {{L"Quick Share", -1}, {L"전송 완료", 1.0}});
@@ -227,8 +223,8 @@ bool CheckNotifications() {
 
         ObserveNotifications(samsungState);
         const auto routed = NotificationItems();
-        check(L"Buds and all three Samsung notices route into shared live activities and consume duplicate banners",
-              routed.size() == 4 && OwnsNotification(budsNotice) && OwnsNotification(connectNotice) && OwnsNotification(shareNotice) && OwnsNotification(helperNotice));
+        check(L"Buds and Quick Share route into live activities; Galaxy Connect and the browser helper remain ordinary notifications",
+              routed.size() == 2 && OwnsNotification(budsNotice) && !OwnsNotification(connectNotice) && OwnsNotification(shareNotice) && !OwnsNotification(helperNotice));
         {
             MONITORINFO screen{sizeof(screen)};
             GetMonitorInfoW(style::DockMonitor(), &screen);

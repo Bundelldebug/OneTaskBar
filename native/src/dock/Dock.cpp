@@ -128,8 +128,13 @@ void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level
 }  // namespace
 
 std::wstring DockIconSource(const Pin& pin) {
-    if (!pin.appId.empty() && pin.appId.find(L'\\') == std::wstring::npos) return L"shell:AppsFolder\\" + pin.appId;
+    // A packaged app (Package!App) is found in the apps folder by its id. Any other id ("Internet", "Chrome._crx_..",
+    // "Samsung.OneUI9.Viewer") is often not in that folder at all, and then the pin showed no icon: its shortcut (which
+    // carries a web app's own icon) or its executable comes first, the apps-folder id only when nothing else is known.
+    if (!pin.appId.empty() && pin.appId.find(L'\\') == std::wstring::npos && pin.appId.find(L'!') != std::wstring::npos) return L"shell:AppsFolder\\" + pin.appId;
     if (!pin.target.empty()) return pin.target;
+    // an open app that is not pinned (a web app's window carries its own id): the apps folder gives that web app's icon.
+    if (!pin.appId.empty() && pin.appId.find(L'\\') == std::wstring::npos) return L"shell:AppsFolder\\" + pin.appId;
     return pin.executable;
 }
 
@@ -706,8 +711,13 @@ void Dock::DrawApps() {
                     context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(middlePoint, D2D1::Point2F(0, 0), reach, reach), collection.Get(), glow.Put());
                 if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
             }
-            if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(kIcon * kHoverScale * scale + .5f), item.pin.Identity())) {
-                context->DrawBitmap(bitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
+            ID2D1Bitmap* iconBitmap = Icons::Get(context, DockIconSource(item.pin), iconPixels, item.pin.Identity());
+            // an id the apps folder does not know (Steam, some web apps) leaves no icon: the program's own is used.
+            if (!iconBitmap && !item.pin.executable.empty() && DockIconSource(item.pin) != item.pin.executable)
+                iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
+            if (iconBitmap) {
+                context->DrawBitmap(iconBitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
                 brush->SetColor(Ink(.3f * fade));
                 if (auto blank = Squircle(box, 9)) context->FillGeometry(blank.Get(), brush.Get());

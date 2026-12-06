@@ -221,11 +221,9 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
         item.live = entry.live;
         if (item.live.Ongoing() && !entry.liveLogo) entry.liveLogo = Icons::Original(L"shell:AppsFolder\\" + item.appId, 64).As<IWICBitmapSource>();
         item.liveLogo = entry.liveLogo;
-        bool buds = (item.appId.find(L"SamsungSettings") != std::wstring::npos || item.appId.find(L"GalaxyBuds") != std::wstring::npos) &&
-                    IsBudsName(item.title + L" " + item.body);
-        bool rich = buds && richCount < 6;
-        if (buds)
-            ++richCount;
+        // The newest six notifications keep their uncropped picture (hero or inline) for the unfolded view; Buds cards use it too.
+        bool rich = richCount < 6;
+        ++richCount;
         if (!rich)
             entry.artwork.Reset();
         if ((!entry.icon || (rich && !entry.artwork)) && entry.attempts < 2 && !item.appId.empty()) {

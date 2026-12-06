@@ -2,6 +2,7 @@
 #include "custom/PhoneCalls.h"
 #include "custom/WorkActivities.h"
 #include "custom/SamsungActivities.h"
+#include "custom/PrismOverride.h"
 #include "ui/MediaCard.h"
 
 #include "shell/DataStore.h"
@@ -957,6 +958,7 @@ void Work() {
         }
         for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
         for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
+        for (auto& item : PrismOverrideItems(settings)) items.push_back(std::move(item));
 
         // Downloads and copies.
         if (Wanted(settings, "LiveTransfer")) {
@@ -1671,6 +1673,7 @@ bool FocusRunning() {
 }
 
 void StopLive() {
+    StopPrismOverride();
     std::vector<std::thread> pending;
     {
         std::lock_guard<std::mutex> lock(gate);

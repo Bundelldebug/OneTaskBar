@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include "ui/Loc.h"
+#include "custom/PrismOverride.h"
 #include "custom/Look.h"
 #include "custom/ClipboardPanel.h"
 #include "custom/LiveSources.h"
@@ -458,6 +459,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         const bool inspected = clock_controls::InspectReal();
         if (SUCCEEDED(ready)) CoUninitialize();
         return inspected ? 0 : 1;
+    }
+    if (arguments.find(L"--prism-test") != std::wstring::npos) {
+        std::wstring title;
+        bool playing = false;
+        const bool passed = custom::PrismOverrideSelfTest(L"Example.Account", L"sixchars", title, playing) && title == L"Test Song" && playing;
+        Log("prism", std::string("beacon round trip, replay and tamper checks: ") + (passed ? "passed" : "FAILED " + Narrow(title)));
+        return passed ? 0 : 1;
     }
     if (arguments.find(L"--live-notifications-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);

@@ -173,7 +173,7 @@ void NoteAssistantNotification(const std::wstring& appId) {
 }
 bool OpenWorkActivity(const activity::Item& item) {
     if (item.kind != activity::Kind::Antigravity && item.kind != activity::Kind::ChatGPT && item.kind != activity::Kind::Gemini &&
-        item.kind != activity::Kind::GalaxyConnect && item.kind != activity::Kind::QuickShare && item.kind != activity::Kind::InternetHelper) return false;
+        item.kind != activity::Kind::GalaxyConnect && item.kind != activity::Kind::QuickShare && item.kind != activity::Kind::InternetHelper && item.kind != activity::Kind::PrismOverride) return false;
     if (item.sourceWindow && IsWindow(item.sourceWindow)) {
         DWORD process = 0;
         GetWindowThreadProcessId(item.sourceWindow, &process);

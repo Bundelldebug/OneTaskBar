@@ -93,6 +93,9 @@ private:
     void DrawMore(ID2D1DeviceContext* context, int item, const D2D1_RECT_F& box);
     std::set<UINT32> full;
     ID2D1Bitmap* Logo(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool own);
+    // The notification's own uncropped picture, drawn in its unfolded view; its height for a row `width` wide (0: none).
+    ID2D1Bitmap* Hero(ID2D1DeviceContext* context, const NotificationFeed::Item& item);
+    float HeroHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, float width);
     void OpenItem(const NotificationFeed::Item& item);
     void Menu(int id);
     // The notifications a card stands for (a folded group: all of the app's).

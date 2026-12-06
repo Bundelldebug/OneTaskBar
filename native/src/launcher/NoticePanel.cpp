@@ -327,6 +327,29 @@ ID2D1Bitmap* NoticePanel::Logo(ID2D1DeviceContext* context, const NotificationFe
     return raw;
 }
 
+ID2D1Bitmap* NoticePanel::Hero(ID2D1DeviceContext* context, const NotificationFeed::Item& item) {
+    if (!item.artwork) return nullptr;
+    if (logoContext != context) {
+        logos.clear();
+        logoContext = context;
+    }
+    auto found = logos.find(item.artwork.Get());
+    if (found != logos.end()) return found->second.Get();
+    Com<ID2D1Bitmap> bitmap;
+    context->CreateBitmapFromWicBitmap(item.artwork.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(bitmap.Put()));
+    ID2D1Bitmap* raw = bitmap.Get();
+    logos[item.artwork.Get()] = bitmap;
+    return raw;
+}
+
+float NoticePanel::HeroHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, float width) {
+    ID2D1Bitmap* image = Hero(context, item);
+    if (!image) return 0;
+    const auto size = image->GetSize();
+    if (size.width <= 0 || size.height <= 0) return 0;
+    return std::min(220.f, std::max(40.f, width * size.height / size.width));
+}
+
 float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw) {
     // NotificationStackView.Capsule (non-Dex): padding 16 17 (17 or 39) 17, at least 80 high; the icon (42) in a 53
     // column, the title (14 semibold) with the time (10) at its right, two lines of body (12), the group's count (18)
@@ -384,7 +407,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     });
     float room = std::max(1.f, textRight - textLeft);
     if (!grouped && (TextWidth(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD) > room - timeWidth - 8 ||
-                     (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, room, 2000) > 38))) {
+                     (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, room, 2000) > 38) || item.artwork)) {
         float mid = (card.top + card.bottom) / 2;
         DrawMore(context, group.items.front(), D2D1::RectF(right - 33, mid - 13.5f, right - 6, mid + 13.5f));
     }
@@ -411,8 +434,9 @@ float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFe
     bool whole = full.count(item.id) > 0;
     float title = TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000);
     float body = item.body.empty() ? 0 : TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
+    const float picture = whole ? HeroHeight(context, item, width - kLeft - kRight - 26) : 0.f;
     return (grouped ? 8.f : 13.f) + TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40) + 7 + (whole ? title : std::min(44.f, title)) + 4 +
-           (whole ? body : std::min(90.f, body)) + 31;
+           (whole ? body : std::min(90.f, body)) + (picture > 0 ? picture + 8 : 0.f) + 31;
 }
 
 void NoticePanel::DrawEntry(ID2D1DeviceContext* context, const NotificationFeed::Item& item, const D2D1_RECT_F& row, bool grouped) {
@@ -430,10 +454,23 @@ void NoticePanel::DrawEntry(ID2D1DeviceContext* context, const NotificationFeed:
     if (!whole) titleHeight = std::min(44.f, titleHeight);
     Label(context, item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + titleHeight), CardInk(), true, true);
     cy += titleHeight + 4;
-    if (item.body.empty()) return;
-    float bodyHeight = TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
+    float bodyHeight = item.body.empty() ? 0.f : TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
     if (!whole) bodyHeight = std::min(90.f, bodyHeight);
-    Label(context, item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + bodyHeight), CardInk(), true, true);
+    if (!item.body.empty())
+        Label(context, item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + bodyHeight), CardInk(), true, true);
+    if (whole) {
+        const float pictureWidth = right - left - 26, pictureHeight = HeroHeight(context, item, pictureWidth);
+        if (pictureHeight > 0) {
+            const auto box = D2D1::RectF(left + 13, cy + bodyHeight + 8, left + 13 + pictureWidth, cy + bodyHeight + 8 + pictureHeight);
+            Com<ID2D1RoundedRectangleGeometry> clip;
+            Com<ID2D1Factory> factory;
+            context->GetFactory(factory.Put());
+            if (factory) factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, 14, 14), clip.Put());
+            if (clip) context->PushLayer(D2D1::LayerParameters1(box, clip.Get()), nullptr);
+            context->DrawBitmap(Hero(context, item), box, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            if (clip) context->PopLayer();
+        }
+    }
 }
 
 void NoticePanel::DrawMore(ID2D1DeviceContext* context, int item, const D2D1_RECT_F& box) {
@@ -484,7 +521,7 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
         Swiped(context, id, row, [&] { Press(context, id, row, [&] { DrawEntry(context, item, row, true); }); });
         float w = std::max(1.f, right - 38 - (left + 13 + (Logo(context, item, true) ? 40.f : 0.f)));
         if (full.count(item.id) || TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000) > 44 ||
-            (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000) > 90))
+            (!item.body.empty() && TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000) > 90) || item.artwork)
             DrawMore(context, group.items[i], D2D1::RectF(right - 34, row.bottom - 32, right - 7, row.bottom - 5));
         y += heights[i];
     }

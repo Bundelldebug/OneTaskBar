@@ -106,6 +106,8 @@ void NowBar::Unfade() {
 void NowBar::ReloadSoon() { SetTimer(surface->Handle(), 6, 350, nullptr); }
 
 void NowBar::Replace() {
+    // a drag flag left over without a held press (capture lost) is dropped, so the width follows the title again.
+    if (reorderDrag && !rubber.held) reorderDrag = false;
     if (shown && !expanded && !reorderDrag && !leavingMedia) Retarget(Fit(false), true);
 }
 
@@ -935,6 +937,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_CANCELMODE:
         rubber.Cancel();
+        reorderDrag = false;
         down = 0;
         seeking = false;
         player.CancelSeek();
@@ -1004,6 +1007,8 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 return true;
             }
         }
+        // a press that ended any other way must not leave the capsule "being moved": Replace would never size it again.
+        reorderDrag = false;
         int id = hit();
         if (id && id == down) {
             if (id == kMiniPrevious || id == kMiniPlay || id == kMiniNext) {

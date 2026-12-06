@@ -20,7 +20,9 @@ namespace activity {
 enum class Kind {
     Recording, Timer, Stopwatch, External, Call, Phone, Claude, Transfer, Steam, Privacy, Focus, Charging, Buds, Quiet, Antigravity, ChatGPT, Gemini,
     //17 belonged to the cancelled extraction source. Never reuse a persisted kind ID.
-    GalaxyConnect = 18, QuickShare, InternetHelper
+    GalaxyConnect = 18, QuickShare, InternetHelper,
+    // another of the owner's Prism devices playing (custom/PrismOverride)
+    PrismOverride
 };
 
 struct Item {

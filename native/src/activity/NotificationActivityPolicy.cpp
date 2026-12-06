@@ -18,9 +18,8 @@ struct Source {
     const char* setting;
 };
 constexpr Source sources[] = {
-    {Kind::GalaxyConnect, L"samsungelectronicscoltd.samsungcontinuityservice_wyx1vj98g3asy", L"\\windowsapps\\samsungelectronicscoltd.samsungcontinuityservice_", L"galaxyconnectwinui.exe", "LiveGalaxyConnect"},
-    {Kind::QuickShare, L"samsungelectronicscoltd.samsungquickshare_wyx1vj98g3asy", L"\\windowsapps\\samsungelectronicscoltd.samsungquickshare_", L"quickshare.exe", "LiveQuickShare"},
-    {Kind::InternetHelper, L"samsungelectronicsco.ltd.samsungaccountpluginforsa_3c1yjt4zspk6g", L"\\windowsapps\\samsungelectronicsco.ltd.samsungaccountpluginforsa_", L"samsunginternetuwpcomponent.exe", "LiveInternetHelper"}
+    // Galaxy Connect and the Samsung Internet helper are ordinary notifications again (owner request), not live activities.
+    {Kind::QuickShare, L"samsungelectronicscoltd.samsungquickshare_wyx1vj98g3asy", L"\\windowsapps\\samsungelectronicscoltd.samsungquickshare_", L"quickshare.exe", "LiveQuickShare"}
 };
 bool ContainsInsensitive(const std::wstring& text, const wchar_t* part) {
     return FindStringOrdinal(FIND_FROMSTART, text.c_str(), -1, part, -1, TRUE) >= 0;
@@ -33,7 +32,7 @@ bool SamsungSource(const std::wstring& appId, const std::wstring& executable, Ki
     const auto leaf = path.substr(path.find_last_of(L"\\/") + 1);
     for (const auto& source : sources) {
         const bool packagedExecutable = path.find(source.package) != std::wstring::npos &&
-                                        (leaf == source.executable || (source.kind == Kind::InternetHelper && leaf == L"samsung.browser.broker.exe"));
+                                        leaf == source.executable;
         if (family != source.family && !packagedExecutable) continue;
         kind = source.kind;
         setting = source.setting;
@@ -52,20 +51,6 @@ bool DeviceNotice(const NotificationFeed::Item& notice, Kind& kind, const char*&
         kind = Kind::Buds;
         setting = "LiveBuds";
         return true;
-    }
-    if (ContainsInsensitive(notice.appId, L"SamsungBrowserHelper") || ContainsInsensitive(notice.app, L"Browser Helper")) {
-        kind = Kind::InternetHelper;
-        setting = "LiveInternetHelper";
-        return true;
-    }
-    if (settings || ContainsInsensitive(notice.appId, L"SAMSUNGELECTRONICS")) {
-        for (const wchar_t* part : {L"저장공간", L"카메라 공유", L"카메라를 공유", L"Storage sharing", L"Camera sharing", L"Share storage", L"Share camera"}) {
-            if (ContainsInsensitive(combined, part)) {
-                kind = Kind::GalaxyConnect;
-                setting = "LiveGalaxyConnect";
-                return true;
-            }
-        }
     }
     return false;
 }

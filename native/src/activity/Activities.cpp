@@ -564,6 +564,7 @@ std::wstring Title(Kind kind) {
     case Kind::GalaxyConnect: return L"갤럭시 커넥트";
     case Kind::QuickShare: return L"퀵 쉐어";
     case Kind::InternetHelper: return L"Samsung Browser Helper";
+    case Kind::PrismOverride: return L"Prism";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -596,6 +597,7 @@ const char* Glyph(Kind kind) {
     case Kind::GalaxyConnect: return "devices";
     case Kind::QuickShare: return "quick-share";
     case Kind::InternetHelper: return "internet";
+    case Kind::PrismOverride: return "cast";
     }
     return "timer";
 }
@@ -622,6 +624,7 @@ UINT Colour(Kind kind) {
     case Kind::GalaxyConnect: return 0x315EFB;
     case Kind::QuickShare: return 0x2587D7;
     case Kind::InternetHelper: return 0x6757CB;
+    case Kind::PrismOverride: return 0x7B61FF;
     }
     return 0x5B4BD0;
 }
