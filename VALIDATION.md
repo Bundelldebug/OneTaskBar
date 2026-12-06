@@ -1088,3 +1088,7 @@ Built local unreleased `10.0.2 A1A7` beta (`native/out/OneTaskBarNative.exe`, SH
 - Stable: `https://github.com/Bundelldebug/OneTaskBar/releases/tag/v9.5.15-A1A7` (Setup `010790C7…79D69A`, Portable `D16E74DB…6F6C382`, SHA256SUMS `A764581E…D55702`).
 - Beta: `https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.2-A1A7-beta` (Setup `99C37CCA…DD6B3A3`, Portable `5ADF505D…501700F`, SHA256SUMS `D8AFA444…89040F`).
 - Limitations retained in public notes: non-interactive agent desktop could not run full interactive visual/runtime matrix or physical Buds/Samsung/mixed-DPI live checks.
+
+## A1A9 local build (2026-12-06, not published)
+
+Source 480f2e9 (items 1-5 in docs/HANDOFF.md). Installed exe SHA256 907B0C44C8156DAFAF06636823488FCE801ACA76E9B18276165EFFF5581554C2. Run on copied data: `--live-notifications-test` (Buds card picture), `--widgets-test` 1111111111, `--update-check`, `--download-test`, two full `Test-NativeSession -Mode Panels` runs (58 pictures, owner restored). Not run: the full pre-release matrix, settings inventories, Fresh/Used runtime comparison, a real Samsung Internet hand-over, a real Buds connection, a real update install. `ReferenceUiChecks` still expects the reference Finder size outside DeX and must be updated before publication. Idle CPU before/after is in HANDOFF (no measurable whole-process drop). Nothing uploaded.
