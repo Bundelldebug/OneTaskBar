@@ -141,6 +141,15 @@ bool identity::Relaunch(const std::wstring& arguments) {
         }
     }
     CoUninitialize();
+    // Issue 35: on some PCs the activation manager refuses the package start although the registration is fine; the
+    // shell's own start (as for elevated starts) is tried then, before staying without the identity.
+    if (!started) started = HandToShell(arguments);
+    if (!started && arguments.find(L"--notify-access") != std::wstring::npos) {
+        MessageBoxW(nullptr,
+                    L"Windows 알림 연결은 등록되었지만 Windows가 One TaskBar를 알림을 읽을 수 있는 상태로 시작하지 않았습니다.\n\n"
+                    L"PC를 다시 시작한 뒤 One TaskBar를 실행해 보세요. 그래도 같다면 %LOCALAPPDATA%\\OneTaskBar\\Native\\native.log 파일을 첨부해 알려 주세요.",
+                    L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    }
     return started;
 }
 

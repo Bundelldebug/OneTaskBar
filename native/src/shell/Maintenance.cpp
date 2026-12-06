@@ -123,7 +123,7 @@ bool BeginLinkNotifications(HWND target, UINT message) {
 
 outside::Result RunLinkNotifications() {
     if (!CanLinkNotifications()) return outside::Result::kFailed;
-    return Script(ScriptLine(L"Register-Identity.ps1") + L" -OwnerSid \"" + logon::CurrentSid() + L"\"", true);
+    return Script(ScriptLine(L"Register-Identity.ps1") + L" -Now -OwnerSid \"" + logon::CurrentSid() + L"\"", true);
 }
 
 outside::Result RunRemoveClassic() {

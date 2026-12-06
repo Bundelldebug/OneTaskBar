@@ -273,8 +273,9 @@ void Dock::Refresh() {
             bool sameId = !item.pin.appId.empty() && !window.appId.empty() && Lower(item.pin.appId) == Lower(window.appId);
             // a web app (Chrome, Edge, Whale... app windows carry "<browser>._crx_<id>" or a pinned site's own id) runs in the
             // browser's program but is an app of its own: it only joins an item with that same id, never the browser's.
+            // The other way too (issue 37): a pinned web app does not take the browser's windows or another web app's.
             bool sameExe = !item.pin.executable.empty() && Lower(item.pin.executable) == Lower(window.executable) &&
-                           !(WebAppId(window.appId) && Lower(item.pin.appId) != Lower(window.appId));
+                           !((WebAppId(window.appId) || WebAppId(item.pin.appId)) && Lower(item.pin.appId) != Lower(window.appId));
             // a pinned File Explorer (from a Start shortcut, a shell: target or explorer.exe by another path) owns
             // every File Explorer window, as on the Windows taskbar.
             bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);

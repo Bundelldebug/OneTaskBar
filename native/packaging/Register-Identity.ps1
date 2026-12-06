@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OwnerSid)
+param([Parameter(Mandatory)][string]$OwnerSid, [switch]$Now)
 # Gives the installed native app One TaskBar's Windows identity (OneTaskBar.Desktop) so it can read Windows
 # notifications. Run elevated, as the same Windows account that installed the app; the installer asks for it only when
 # the user ticks the notification option. An existing registration keeps its data and notification consent.
@@ -33,7 +33,18 @@ try {
     [IO.File]::WriteAllText($file, $manifest.OuterXml, (New-Object Text.UTF8Encoding $false))
     . (Join-Path $PSScriptRoot 'IdentityPackage.ps1')
     $package = [NativeIdentityPackage]::Build($file, (Join-Path $PSScriptRoot 'assets'), $work)
-    Add-AppxPackage -Path $package -ExternalLocation ($app + [IO.Path]::DirectorySeparatorChar) -AllowUnsigned -DeferRegistrationWhenPackagesAreInUse
+    $location = $app + [IO.Path]::DirectorySeparatorChar
+    if ($Now) {
+        # From the app's own button (issue 35): the app restarts right after this and must find the new registration, so it
+        # is applied now instead of waiting until nothing uses the old one.
+        Add-AppxPackage -Path $package -ExternalLocation $location -AllowUnsigned -ForceApplicationShutdown
+    } else {
+        Add-AppxPackage -Path $package -ExternalLocation $location -AllowUnsigned -DeferRegistrationWhenPackagesAreInUse
+    }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($Now) {
+    $active = Get-AppxPackage -Name 'OneTaskBar.Desktop' -ErrorAction SilentlyContinue | Sort-Object { [Version]$_.Version } -Descending | Select-Object -First 1
+    if (-not $active -or [Version]$active.Version -lt $version) { exit 3 }
 }
