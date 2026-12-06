@@ -99,14 +99,14 @@ std::vector<unsigned char> Fetch(const std::wstring& url) {
 }
 
 // The cover as a local picture: Prism's own copy (artFile) first, else the https cover saved once into the data folder
-// (the newest 8 kept). Runs on the live-sources worker; a cover that failed is not asked for again.
+// (the newest 8 kept). Runs on the live-sources worker; a cover that failed is tried again a minute later.
 std::wstring CoverFile(const Peer& peer) {
     if (!peer.artFile.empty() && PathFileExistsW(peer.artFile.c_str())) return peer.artFile;
     if (peer.art.empty()) return {};
     static std::map<std::wstring, std::wstring> saved;
-    static std::set<std::wstring> failed;
+    static std::map<std::wstring, ULONGLONG> failed;  // a cover that did not load is asked for again after a minute
     if (auto found = saved.find(peer.art); found != saved.end() && PathFileExistsW(found->second.c_str())) return found->second;
-    if (failed.count(peer.art)) return {};
+    if (auto miss = failed.find(peer.art); miss != failed.end() && GetTickCount64() - miss->second < 60000) return {};
     const auto folder = std::filesystem::path(DataFolder()) / L"prism-covers";
     std::error_code error;
     std::filesystem::create_directories(folder, error);
@@ -114,7 +114,7 @@ std::wstring CoverFile(const Peer& peer) {
     if (!std::filesystem::exists(file, error)) {
         const auto bytes = Fetch(peer.art);
         if (bytes.empty()) {
-            failed.insert(peer.art);
+            failed[peer.art] = GetTickCount64();
             return {};
         }
         std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));

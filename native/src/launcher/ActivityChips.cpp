@@ -142,7 +142,7 @@ void Spring(float& value, float& speed, float target, double seconds, bool fluid
 }
 
 // Prism Override (another device playing): a round record with no words, the app's picture on its label turning like a
-// spinning CD, grooves and a spindle hole over it. One turn every 3.2 s.
+// spinning CD, with faint grooves and no hole in the cover. One turn every 3.2 s.
 void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activity::Item& item, float scale) {
     const float size = std::min(box.right - box.left, box.bottom - box.top);
     const D2D1_POINT_2F centre = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
@@ -170,15 +170,11 @@ void DrawDisc(ID2D1DeviceContext* context, const D2D1_RECT_F& box, const activit
     }
     context->SetTransform(before);
     if (label) context->PopLayer();
-    // the record's grooves, a fixed sheen and the spindle hole
+    // the record's grooves and a fixed sheen (no spindle hole: the cover stays whole)
     brush->SetColor(D2D1::ColorF(0x000000, .28f));
     for (float g : {.86f, .7f}) context->DrawEllipse(D2D1::Ellipse(centre, r * g, r * g), brush.Get(), .8f);
     brush->SetColor(D2D1::ColorF(0xFFFFFF, .18f));
     context->DrawEllipse(D2D1::Ellipse(centre, r - .6f, r - .6f), brush.Get(), 1.2f);
-    brush->SetColor(D2D1::ColorF(0x111216));
-    context->FillEllipse(D2D1::Ellipse(centre, r * .17f, r * .17f), brush.Get());
-    brush->SetColor(D2D1::ColorF(0xFFFFFF, .5f));
-    context->DrawEllipse(D2D1::Ellipse(centre, r * .17f, r * .17f), brush.Get(), .8f);
 }
 }  // namespace
 
@@ -1745,7 +1741,9 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                     const auto item = items[size_t(chipIndex)];
                     if (probeOpen) probeOpen(item);
                     else activity::OpenItem(item);
-                    activity::DismissItem(item);
+                    // the helper's notice is used up; a Prism record stays: it goes by itself when that device stops
+                    // playing, and hiding it would also hide the next time the same song plays there.
+                    if (item.kind != activity::Kind::PrismOverride) activity::DismissItem(item);
                 } else if (chipIndex == open && !folding) {
                     Fold();
                 } else {
