@@ -244,7 +244,7 @@ int AppDrawer::LeafCount() const {
 }
 
 void AppDrawer::Content(ID2D1DeviceContext* context) {
-    if (Reference95()) {
+    if (DexReference()) {
         DrawReferenceGrid(context);
         return;
     }
@@ -333,7 +333,7 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     // Apps and both folder kinds share the same 48-DIP icon slot and label baseline.
     float cx = (cell.left + cell.right) / 2;
     float scale = surface.Scale();
-    bool reference = Reference95();
+    bool reference = DexReference();
     const bool dexReference = reference;
     float edge = dexReference ? 52.f : reference ? 44.f : 48.f;
     float iconTop = cell.top + (reference ? 5.f : 11.f);

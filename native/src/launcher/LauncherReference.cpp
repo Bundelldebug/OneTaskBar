@@ -6,6 +6,10 @@
 
 namespace otb {
 
+bool LauncherPanel::DexReference() const {
+    return Reference95() && style::dexStyle;
+}
+
 bool LauncherPanel::Reference95() const {
     return style::Version() == 95;
 }

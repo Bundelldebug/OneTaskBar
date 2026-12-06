@@ -12,7 +12,7 @@
 namespace otb {
 
 bool AppDrawer::SolidPlate(D2D1_COLOR_F& color) const {
-    if (!Reference95()) return false;
+    if (!DexReference()) return false;
     color = style::Dark() ? D2D1::ColorF(0x20252D, .9f) : D2D1::ColorF(0xF3F7FA, .83f);
     return true;
 }

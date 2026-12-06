@@ -104,6 +104,8 @@ protected:
 
     void Render();
     bool Reference95() const;
+    // The Finder and the app list keep their original look outside the Dex desktop style; the reference sheets are Dex only.
+    bool DexReference() const;
     virtual float Density() const { return 1.f; }
     float AvailableHeight() const { return availableHeight; }
     bool HasLoadingClock() const;
