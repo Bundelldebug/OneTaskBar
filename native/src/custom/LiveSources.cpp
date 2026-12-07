@@ -2,6 +2,7 @@
 #include "custom/PhoneCalls.h"
 #include "custom/WorkActivities.h"
 #include "custom/SamsungActivities.h"
+#include "custom/BixbyActivities.h"
 #include "custom/PrismOverride.h"
 #include "ui/MediaCard.h"
 
@@ -755,11 +756,9 @@ void Work() {
     std::map<std::wstring, std::pair<long long, ULONGLONG>> lastSize;  // download path → bytes, tick
     std::map<std::wstring, double> speeds;
     bool wasAc = true, acKnown = false;
-    ULONGLONG chargeShown = 0, budsShown = 0, claudeSince = 0, lastBuds = 0, lastClaude = 0, lastDownloads = 0;
-    std::set<std::wstring> knownBuds;
-    bool budsKnown = false, claudeAnswering = false;
-    std::wstring budsName, budsDetail, claudeTitle;
-    std::string budsSymbol = "earbuds";
+    ULONGLONG chargeShown = 0, claudeSince = 0, lastClaude = 0, lastDownloads = 0;
+    bool claudeAnswering = false;
+    std::wstring claudeTitle;
     std::vector<Download> downloads;
     std::wstring signature;
     for (;;) {
@@ -959,6 +958,11 @@ void Work() {
         for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
         for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
         for (auto& item : PrismOverrideItems(settings)) items.push_back(std::move(item));
+        {
+            bool bixbyListening = false;
+            for (const auto& use : mic) bixbyListening = bixbyListening || IsBixbyWindow(L"", use.app);
+            for (auto& item : BixbyItems(settings, bixbyListening)) items.push_back(std::move(item));
+        }
 
         // Downloads and copies.
         if (Wanted(settings, "LiveTransfer")) {
@@ -1163,46 +1167,6 @@ void Work() {
                 item.key = L"charge|" + std::to_wstring(chargeShown);
                 items.push_back(item);
             }
-        }
-
-        // any Bluetooth device (earbuds, a mouse, a keyboard...), for 3.5 s after it connects (read every 2 s),
-        // with its own symbol.
-        if (Wanted(settings, "LiveBuds") && now - lastBuds >= 2000) {
-            lastBuds = now;
-            std::set<std::wstring> names;
-            for (const auto& device : ConnectedDevices()) {
-                names.insert(device.name);
-                // a kept device's battery keeps moving.
-                if (keepBuds && device.name == budsName && budsShown)
-                    budsDetail = device.level > 0 ? Count(device.level, L"연결됨 · 배터리 %d%", L"Connected · Battery %d%", L"接続済み・バッテリー %d%", L"已连接 · 电量 %d%")
-                                                  : loc::Say(L"연결됨", L"Connected", L"接続済み", L"已连接");
-                if (budsKnown && !knownBuds.count(device.name)) {
-                    budsShown = now;
-                    keepBuds = false;
-                    budsName = device.name;
-                    budsSymbol = device.icon ? device.icon : "bluetooth";
-                    budsDetail = device.level > 0 ? Count(device.level, L"연결됨 · 배터리 %d%", L"Connected · Battery %d%", L"接続済み・バッテリー %d%", L"已连接 · 电量 %d%")
-                                                  : loc::Say(L"연결됨", L"Connected", L"接続済み", L"已连接");
-                }
-            }
-            // a kept device that went away goes with it.
-            if (budsShown && !names.count(budsName)) {
-                keepBuds = false;
-                budsShown = 0;
-            }
-            knownBuds = names;
-            budsKnown = true;
-        }
-        if (ULONGLONG let = letBudsGo.exchange(0); let && budsShown) budsShown = let;
-        // as long as a new item peeks out beside a stacked Now Bar (3.5 s).
-        if (budsShown && (keepBuds || now - budsShown < 3500)) {
-            Item item;
-            item.kind = Kind::Buds;
-            item.title = budsName;
-            item.detail = budsDetail;
-            item.symbol = budsSymbol;
-            item.key = L"buds|" + std::to_wstring(budsShown);
-            items.push_back(item);
         }
 
         // test items (settings: 테스트용 더미 Now Bar), each of a kind nothing real shows now, with moving

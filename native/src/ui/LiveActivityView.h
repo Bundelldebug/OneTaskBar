@@ -11,6 +11,7 @@ struct LiveActivityArtwork {
     Com<IUnknown> heroDevice;
     Com<IWICBitmapSource> heroSource;
     Com<ID2D1Bitmap> heroBitmap;
+    bool heroTransparent = false;  // the Buds picture has a transparent background (its words were made light)
 };
 }
 

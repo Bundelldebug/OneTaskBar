@@ -37,6 +37,7 @@ const Spec kSpecs[] = {
     {L"manager", "task-manager", L"작업 관리자", nullptr, false},
     {L"ai-select", "smart-select", L"AI 셀렉트", nullptr, false},
     {L"quick-share", "quick-share", L"퀵 쉐어", nullptr, false},
+    {L"bixby", "microphone", L"빅스비", nullptr, false},
     {L"second-screen", "second-screen", L"세컨드 스크린", nullptr, false},
     {L"storage-share", "storage-share", L"저장공간 공유", nullptr, false},
     {L"camera-share", "camera-share", L"카메라 공유", nullptr, false},
@@ -97,6 +98,7 @@ void FindApps() {
                                      {L"buds", L"SAMSUNGELECTRONICSCO.LTD.GalaxyBuds_", L"Galaxy Buds", L"갤럭시 버즈"},
                                      {L"ai-select", L"SmartSelect_", nullptr, nullptr},
                                      {L"quick-share", L"SamsungQuickShare", nullptr, nullptr},
+                                     {L"bixby", L"SAMSUNGELECTRONICSCO.LTD.Bixby_", L"빅스비", L"Bixby"},
                                      {L"second-screen", L"SecondScreen", nullptr, nullptr},
                                      {L"storage-share", L"4438638898209", nullptr, nullptr},
                                      {L"camera-share", L"16297BCCB59BC", nullptr, nullptr}};
@@ -181,7 +183,7 @@ bool toggles::On(const std::wstring& key) {
 }
 
 bool toggles::Available(const std::wstring& key) {
-    for (const wchar_t* app : {L"devices", L"buds", L"ai-select", L"quick-share", L"second-screen", L"storage-share", L"camera-share"})
+    for (const wchar_t* app : {L"devices", L"buds", L"ai-select", L"quick-share", L"bixby", L"second-screen", L"storage-share", L"camera-share"})
         if (key == app) return installed.count(key) != 0;
     return true;
 }

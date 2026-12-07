@@ -568,6 +568,7 @@ std::wstring Title(Kind kind) {
     case Kind::QuickShare: return L"퀵 쉐어";
     case Kind::InternetHelper: return L"Samsung Browser Helper";
     case Kind::PrismOverride: return L"Prism";
+    case Kind::Bixby: return L"빅스비";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -601,6 +602,7 @@ const char* Glyph(Kind kind) {
     case Kind::QuickShare: return "quick-share";
     case Kind::InternetHelper: return "internet";
     case Kind::PrismOverride: return "cast";
+    case Kind::Bixby: return "microphone";
     }
     return "timer";
 }
@@ -628,6 +630,7 @@ UINT Colour(Kind kind) {
     case Kind::QuickShare: return 0x2587D7;
     case Kind::InternetHelper: return 0x6757CB;
     case Kind::PrismOverride: return 0x7B61FF;
+    case Kind::Bixby: return 0x4A6CF7;
     }
     return 0x5B4BD0;
 }

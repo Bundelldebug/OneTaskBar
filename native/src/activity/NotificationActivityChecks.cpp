@@ -1,5 +1,6 @@
 #include "activity/Activities.h"
 #include "activity/NotificationActivityPolicy.h"
+#include "custom/BixbyActivities.h"
 #include "custom/SamsungActivities.h"
 
 #include <array>
@@ -158,6 +159,10 @@ bool CheckNotifications() {
         check(L"Samsung Browser Helper stays an ordinary notification (no live activity source)",
               !SamsungSource(L"SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_3c1yjt4zspk6g!App", L"", k, setting) &&
                   !SamsungSource(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCO.LTD.SamsungAccountPluginforSa_1.1.9.0_x64__3c1yjt4zspk6g\\Samsung.Browser.Broker\\Samsung.Browser.Broker.exe", k, setting));
+        check(L"Bixby is recognised by its package or executable only",
+              custom::IsBixbyWindow(L"SAMSUNGELECTRONICSCO.LTD.Bixby_3c1yjt4zspk6g!UWPBixbyClient.App", L"") &&
+                  custom::IsBixbyWindow(L"", L"C:\\Program Files\\WindowsApps\\SAMSUNGELECTRONICSCO.LTD.Bixby_6.20.21.0_x64__3c1yjt4zspk6g\\UWPBixbyClient.exe") &&
+                  !custom::IsBixbyWindow(L"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", L"C:\\Windows\\notepad.exe"));
         check(L"SamsungSource rejects unrelated apps", !SamsungSource(L"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", L"C:\\Windows\\notepad.exe", k, setting));
 
         const auto idleOp = custom::SamsungOperation(Kind::QuickShare, {{L"Quick Share", -1}, {L"전송 완료", 1.0}});
@@ -233,6 +238,42 @@ bool CheckNotifications() {
             chips.fixedProbe = true;
             PumpNotifications(250);
             check(L"Buds and Samsung live activities compact capture saved", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-samsung-compact.png"));
+        }
+        // Samsung Settings' own battery picture (a transparent PNG with dark words) must sit on the card without a light panel.
+        {
+            ResetNotifications();
+            Com<IWICBitmapSource> picture;
+            wchar_t common[MAX_PATH]{};
+            if (GetEnvironmentVariableW(L"ProgramData", common, MAX_PATH)) {
+                std::error_code error;
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(std::filesystem::path(common) / L"Samsung" / L"SamsungSettings", error)) {
+                    if (entry.path().filename().wstring().find(L"_BudsBattery.png") == std::wstring::npos) continue;
+                    Com<IWICBitmapDecoder> decoder;
+                    Com<IWICBitmapFrameDecode> frame;
+                    if (SUCCEEDED(Graphics::Instance().Wic()->CreateDecoderFromFilename(entry.path().c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.Put())) &&
+                        SUCCEEDED(decoder->GetFrame(0, frame.Put()))) {
+                        picture = frame.As<IWICBitmapSource>();
+                        break;
+                    }
+                }
+            }
+            if (picture) {
+                NotificationFeed::State pictureState;
+                pictureState.access = NotificationFeed::Access::Allowed;
+                auto withPicture = budsNotice;
+                withPicture.picture = picture;
+                pictureState.items.push_back(std::move(withPicture));
+                ObserveNotifications(pictureState);
+                MONITORINFO screen{sizeof(screen)};
+                GetMonitorInfoW(style::DockMonitor(), &screen);
+                const float top = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (GetDpiForWindow(GetDesktopWindow()) / 96.f) - 260;
+                ActivityChips chips([&] { return ActivityChips::Place{true, false, 0, 0, top, 180}; }, [] { return style::DockMonitor(); });
+                chips.fixedProbe = true;
+                PumpNotifications(250);
+                chips.OpenAny(0);
+                PumpNotifications(900);
+                check(L"Buds picture card captured without a light panel", SaveProbeWindow(chips.Handle(), DataFolder() + L"\\live-buds-picture-card.png"));
+            }
         }
         ResetNotifications();
     }

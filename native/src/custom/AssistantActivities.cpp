@@ -90,6 +90,37 @@ std::wstring Elapsed(double seconds) {
     text.replace(text.find(L"%d"), 2, std::to_wstring((long long)(minutes ? seconds / 60 : seconds)));
     return text;
 }
+// Antigravity's chat is a web view whose stop button has no stable name for UI Automation, but the agent writes every
+// step into its conversation database (%USERPROFILE%\.gemini\antigravity\conversations\*.db / *.db-wal) while it works.
+// A change of the newest write time there, kept for 8 s after the last one (long tool steps write nothing), says it is
+// answering. The first look only takes the baseline, so files from an earlier session do not count.
+ULONGLONG antigravityNewest = 0, antigravityChanged = 0;
+bool antigravityKnown = false;  // false while no Antigravity window exists: the next look is a baseline again
+bool AntigravityWriting(ULONGLONG now) {
+    auto& newest = antigravityNewest;
+    auto& changed = antigravityChanged;
+    auto& known = antigravityKnown;
+    const wchar_t* profile = _wgetenv(L"USERPROFILE");
+    if (!profile || !*profile) return false;
+    const std::wstring folder = std::wstring(profile) + L"\\.gemini\\antigravity\\conversations\\";
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileExW((folder + L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    ULONGLONG latest = 0;
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const ULONGLONG time = (ULONGLONG(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
+            latest = std::max(latest, time);
+        } while (FindNextFileW(find, &data));
+        FindClose(find);
+    }
+    if (latest > newest) {
+        if (known) changed = now;
+        newest = latest;
+    }
+    known = true;
+    return changed && now - changed < 8000;
+}
 struct Session { bool answering = false, stale = false; ULONGLONG since = 0; AppWindow window; };
 }  // namespace
 
@@ -113,15 +144,26 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
                 session = {};
                 continue;
             }
-            AppWindow selected;
+            AppWindow selected, first;
             bool answering = false;
             for (const auto& window : windows) {
                 if (Identify(window.executable, window.appId) != i) continue;
+                if (!first.handle) first = window;
                 if (Answering(automation, window.handle, i == 0)) {
                     selected = window;
                     answering = true;
                     break;
                 }
+            }
+            if (i == 0 && first.handle) {
+                const bool writing = AntigravityWriting(now);
+                if (!answering && writing) {
+                    selected = first;
+                    answering = true;
+                }
+            } else if (i == 0) {
+                antigravityKnown = false;
+                antigravityChanged = 0;
             }
             if (session.answering && signals[size_t(i)].load() > session.since) {
                 session.stale = true;
@@ -173,7 +215,8 @@ void NoteAssistantNotification(const std::wstring& appId) {
 }
 bool OpenWorkActivity(const activity::Item& item) {
     if (item.kind != activity::Kind::Antigravity && item.kind != activity::Kind::ChatGPT && item.kind != activity::Kind::Gemini &&
-        item.kind != activity::Kind::GalaxyConnect && item.kind != activity::Kind::QuickShare && item.kind != activity::Kind::InternetHelper) return false;
+        item.kind != activity::Kind::GalaxyConnect && item.kind != activity::Kind::QuickShare && item.kind != activity::Kind::InternetHelper &&
+        item.kind != activity::Kind::Bixby) return false;
     if (item.sourceWindow && IsWindow(item.sourceWindow)) {
         DWORD process = 0;
         GetWindowThreadProcessId(item.sourceWindow, &process);

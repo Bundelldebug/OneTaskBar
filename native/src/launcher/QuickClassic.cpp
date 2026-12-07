@@ -168,7 +168,7 @@ void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float 
                 Press(context, action(circles[i], true), D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), [&] {
                     bool on = On(circles[i]);
                     disc(cx, cy, 21.5f, on ? White() : Inactive());
-                    std::string glyph = circles[i] == L"mute" && muted ? "mute" : item->icon;
+                    std::string glyph = circles[i] == L"mute" && (muted || volume <= 0) ? "mute" : item->icon;
                     glyphs::Draw(context, glyph, on ? OnLight() : Ink(), D2D1::Point2F(cx, cy), 20);
                 });
                 if (expanded)

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cwctype>
 #include <vector>
+#include "gfx/Graphics.h"
 #include "shell/Icons.h"
 #include "ui/BudsSymbol.h"
 #include "ui/Draw.h"
@@ -128,6 +129,41 @@ std::vector<BudsLevel> BudsLevels(const std::wstring& text) {
     if (levels.size() > 3) levels.resize(3);
     return levels;
 }
+// Samsung Settings' battery picture is a transparent PNG with dark pods and dark words. On the dark card the words would
+// vanish and a white panel under it was ugly, so the words (the lower part, dark pixels) become light and the
+// pods get a soft glow behind them instead. A picture with an opaque background is drawn as it is.
+Com<ID2D1Bitmap> BudsPicture(ID2D1DeviceContext* context, IWICBitmapSource* source, bool& transparent) {
+    Com<ID2D1Bitmap> result;
+    transparent = false;
+    auto* wic = Graphics::Instance().Wic();
+    Com<IWICFormatConverter> converter;
+    UINT width = 0, height = 0;
+    if (!wic || !source || FAILED(source->GetSize(&width, &height)) || !width || !height || width > 2048 || height > 2048 ||
+        FAILED(wic->CreateFormatConverter(converter.Put())) ||
+        FAILED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)))
+        return result;
+    std::vector<BYTE> pixels(size_t(width) * height * 4);
+    if (FAILED(converter->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data()))) return result;
+    transparent = pixels[3] < 8 && pixels[size_t(width - 1) * 4 + 3] < 8;
+    if (transparent) {
+        for (UINT y = UINT(height * .55f); y < height; ++y) {
+            for (UINT x = 0; x < width; ++x) {
+                BYTE* p = &pixels[(size_t(y) * width + x) * 4];
+                const int a = p[3];
+                if (a < 16) continue;
+                const int b = p[0] * 255 / a, g = p[1] * 255 / a, r = p[2] * 255 / a;
+                if (std::max({r, g, b}) >= 150) continue;
+                // keep the alpha of the antialiased edge: premultiplied light ink.
+                p[0] = BYTE(0xF8 * a / 255);
+                p[1] = BYTE(0xF4 * a / 255);
+                p[2] = BYTE(0xF1 * a / 255);
+            }
+        }
+    }
+    context->CreateBitmap(D2D1::SizeU(width, height), pixels.data(), width * 4,
+                          D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), result.Put());
+    return result;
+}
 }  // namespace
 
 bool BudsHasImage(const activity::Item& item) {
@@ -149,7 +185,7 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
         if (fill) context->FillRoundedRectangle(shape, fill.Get());
     }
     if (picture) {
-        // Samsung Settings' own picture (the earbuds and their battery levels) on a light panel under the name.
+        // Samsung Settings' own picture (the earbuds and their battery levels) straight on the card under the name.
         const auto white = D2D1::ColorF(1, 1, 1, alpha);
         std::wstring name = notice.title.empty() ? L"Galaxy Buds" : notice.title;
         draw::Label(context, name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(box.left + 18, box.top + 10, box.right - 100, box.top + 32), white, false);
@@ -158,9 +194,6 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
         if (dot) context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(box.right - 76, box.top + 21), 3.5f, 3.5f), dot.Get());
         draw::Label(context, loc::T(L"연결됨"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.right - 68, box.top + 11, box.right - 12, box.top + 31), D2D1::ColorF(1, 1, 1, .8f * alpha), false);
         const auto panel = D2D1::RectF(box.left + 12, box.top + 38, box.right - 12, box.bottom - 40);
-        Com<ID2D1SolidColorBrush> face;
-        context->CreateSolidColorBrush(D2D1::ColorF(0xF1F4F8, alpha), face.Put());
-        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(panel, 16, 16), face.Get());
         const auto& hero = notice.artwork ? notice.artwork : notice.picture;
         auto& art = *item.artwork;
         Com<ID2D1Device> device;
@@ -171,6 +204,11 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
             art.heroDevice = std::move(identity);
             art.heroSource = hero;
         }
+        bool transparent = false;
+        if (!art.heroBitmap) {
+            art.heroBitmap = BudsPicture(context, hero.Get(), transparent);
+            art.heroTransparent = transparent;
+        }
         if (!art.heroBitmap) context->CreateBitmapFromWicBitmap(hero.Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(art.heroBitmap.Put()));
         if (art.heroBitmap) {
             const auto size = art.heroBitmap->GetSize();
@@ -179,6 +217,17 @@ void BudsCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D
                 const float scale = std::min((panel.right - panel.left - pad * 2) / size.width, (panel.bottom - panel.top - pad * 2) / size.height);
                 const float dw = size.width * scale, dh = size.height * scale;
                 const float x = (panel.left + panel.right - dw) / 2, y = (panel.top + panel.bottom - dh) / 2;
+                if (art.heroTransparent) {
+                    // a soft light behind the dark pods, not a hard panel.
+                    Com<ID2D1GradientStopCollection> stops;
+                    const D2D1_GRADIENT_STOP list[] = {{0.f, D2D1::ColorF(0xB9CCF0, .34f * alpha)}, {1.f, D2D1::ColorF(0xB9CCF0, 0.f)}};
+                    Com<ID2D1RadialGradientBrush> glow;
+                    context->CreateGradientStopCollection(list, 2, stops.Put());
+                    const auto centre = D2D1::Point2F(x + dw / 2, y + dh * .3f);
+                    if (stops)
+                        context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(centre, D2D1::Point2F(), dw * .5f, dh * .42f), stops.Get(), glow.Put());
+                    if (glow) context->FillEllipse(D2D1::Ellipse(centre, dw * .5f, dh * .42f), glow.Get());
+                }
                 context->DrawBitmap(art.heroBitmap.Get(), D2D1::RectF(x, y, x + dw, y + dh), alpha, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             }
         }

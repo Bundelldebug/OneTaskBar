@@ -218,7 +218,8 @@ bool QuickPanel::On(const std::wstring& key) const {
     if (key == L"buds") return !budsNames.empty() || BudsOutput();
     if (key == L"second-screen" || key == L"storage-share" || key == L"camera-share") return !linkedState.Name(key).empty();
     if (toggles::Handles(key)) return toggles::On(key);
-    if (key == L"mute") return muted;
+    // a level of 0 is silence too: the mute toggle shows on then, as Windows' own speaker icon does.
+    if (key == L"mute") return muted || volume <= 0;
     if (key == L"efficiency") return powermode::Efficient();
     if (key == L"wifi") return radio.known ? radio.wifiOn : network.connected;
     if (key == L"bluetooth") return radio.known && radio.bluetoothOn;
@@ -466,7 +467,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
         material::GlassEdge(context, circle, size / 2);
         if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
-        if (slot.key == L"mute") glyph = muted ? "mute" : "volume";
+        if (slot.key == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
         WifiMark mark;
         mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
         if (!DrawBuds(context, slot.key, on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), solo ? 25.f : 22.f))
@@ -554,7 +555,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
             context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
         material::GlassEdge(context, circle, size / 2);
             std::string glyph = spec->icon;
-            if (members[i] == L"mute") glyph = muted ? "mute" : "volume";
+            if (members[i] == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
             if (!DrawBuds(context, members[i], on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
                 glyphs::Draw(context, glyph, on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f);
         };
@@ -675,7 +676,15 @@ void QuickPanel::Toggle(const std::wstring& key) {
         return;
     }
     if (key == L"mute") {
-        if (audio) audio->SetMuted(!muted);
+        if (audio) {
+            // at level 0 the toggle is on though nothing is muted: pressing it brings the sound back.
+            if (volume <= 0) {
+                audio->SetMuted(false);
+                audio->SetVolume(30);
+            } else {
+                audio->SetMuted(!muted);
+            }
+        }
     } else if (key == L"efficiency") {
         if (!powermode::SetEfficient(!powermode::Efficient())) Log("quick", "power mode did not change");
         Render();
