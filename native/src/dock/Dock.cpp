@@ -2,6 +2,9 @@
 #include "ui/Loc.h"
 #include "dock/Dock.h"
 #include "launcher/AppMenu.h"
+#include "launcher/AppUninstall.h"
+#include "search/SettingsCatalog.h"
+#include "shell/Takeover.h"
 #include "dock/DexLayout.h"
 #include "shell/AdminSupport.h"
 #include "dock/DockDisplays.h"
@@ -1382,6 +1385,7 @@ void Dock::AppMenu(Item item) {
     bool canElevate = !elevated.empty();
     if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
+    entries.push_back({8, L"앱 삭제", "close", CanUninstall(item.pin.appId, item.pin.target, item.pin.executable)});
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
@@ -1406,6 +1410,8 @@ void Dock::AppMenu(Item item) {
     } else if (choice == 5) {
         for (HWND window : item.windows)
             if (IsWindow(window)) admin::Close(window);
+    } else if (choice == 8) {
+        UninstallApp(ref.name, item.pin.appId, item.pin.target, item.pin.executable);
     }
 }
 
@@ -1775,6 +1781,29 @@ bool Dock::StartMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {
         startPress.Down();
         AnimateStart();
         return true;
+    case WM_RBUTTONUP: {
+        // The Start button's own menu: the app's settings, and (as the taskbar) a way back to Windows' taskbar.
+        std::vector<GlassMenuItem> entries = {{1, L"One TaskBar 설정", "home"}};
+        if (replace) entries.push_back({2, L"윈도우 작업표시줄 복구", "window"});
+        POINT at;
+        input::PointerPosition(&at);
+        menuOpen = true;
+        int choice = glass_menu::Run(entries, at);
+        menuOpen = false;
+        if (choice == 1) {
+            if (openAppSettings) openAppSettings();
+        } else if (choice == 2) {
+            const int answer = MessageBoxW(nullptr,
+                                           loc::Say(L"Windows 작업표시줄을 되돌리고 One TaskBar를 종료할까요?", L"Bring back the Windows taskbar and quit One TaskBar?",
+                                                    L"Windows のタスクバーを元に戻して One TaskBar を終了しますか?", L"要恢复 Windows 任务栏并退出 One TaskBar 吗?"),
+                                           L"One TaskBar", MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND);
+            if (answer == IDYES) {
+                takeover::Restore();
+                PostQuitMessage(0);
+            }
+        }
+        return true;
+    }
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
         if (startDown) {

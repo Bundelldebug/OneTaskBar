@@ -56,8 +56,10 @@ std::vector<activity::Item> BixbyItems(const Json& settings, bool listening) {
                             : loc::Say(L"실행 중", L"Active", L"実行中", L"运行中");
     item.key = L"bixby|" + std::to_wstring(since);
     item.appId = BixbyAppId();
+    // The packaged app's own logo (the client .exe inside the package only has a generic icon), whether or not a window exists.
+    item.icon = std::wstring(L"shell:AppsFolder\\") + BixbyAppId();
     if (visible) {
-        item.icon = item.launchTarget = window.executable;
+        item.launchTarget = window.executable;
         item.sourceWindow = window.handle;
     }
     return {std::move(item)};

@@ -1,4 +1,5 @@
 #include "launcher/AppMenu.h"
+#include "launcher/AppUninstall.h"
 #include "ui/TouchInput.h"
 #include "shell/AdminSupport.h"
 
@@ -95,6 +96,7 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
                                           {4, onDock ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
                                           {5, L"작업 관리자 열기", "window"}};
     if (!windows.empty()) entries.push_back({6, L"창 닫기", "close"});
+    entries.push_back({7, L"앱 삭제", "close", CanUninstall(tile.appId, tile.target, tile.executable)});
     if (!extra.empty()) {
         entries.push_back({});
         entries.insert(entries.end(), extra.begin(), extra.end());
@@ -126,6 +128,9 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
     case 6:
         for (HWND window : windows)
             if (IsWindow(window)) admin::Close(window);
+        return 0;
+    case 7:
+        UninstallApp(tile.name, tile.appId, tile.target, tile.executable);
         return 0;
     default:
         return choice >= 100 ? choice : 0;
