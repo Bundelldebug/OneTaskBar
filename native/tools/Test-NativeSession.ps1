@@ -29,7 +29,13 @@ New-Item -ItemType Directory -Force $data | Out-Null
 $source = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local\OneTaskBar\Data'
 Get-ChildItem -LiteralPath $source -Filter '*.json' -File | Copy-Item -Destination $data -Force
 $settingsPath = Join-Path $data 'settings.json'
-$settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
+# Windows PowerShell 5.1 has no ConvertFrom-Json -AsHashtable: the same dictionaries come from the .NET serializer.
+function Read-JsonHash([string]$path) {
+    Add-Type -AssemblyName System.Web.Extensions
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    $serializer.DeserializeObject([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8))
+}$settings = Read-JsonHash $settingsPath
 $settings.UIVersion = $UIVersion
 if ($MediaProfile -eq 'Hidden') {
     if ($Mode -ne 'Runtime' -or $Scenario -ne 'Fresh') { throw 'Hidden media is a quiet fresh runtime workload only' }
@@ -53,7 +59,7 @@ if ($DesktopProfile -ne 'Owner') {
 # Remap only the isolated copy when an explicit primary-display workload is requested.
 if ($WidgetProfile -eq 'Primary') {
     $widgetPath = Join-Path $data 'desktop-widgets.json'
-    $slots = @(Get-Content -LiteralPath $widgetPath -Raw | ConvertFrom-Json -AsHashtable)
+    $slots = @(Read-JsonHash $widgetPath)
     if ($slots.Count -eq 0) { throw 'The primary widget workload needs existing copied widgets' }
     foreach ($slot in $slots) { $slot.Monitor = '' }
     ConvertTo-Json -InputObject $slots -Depth 50 | Set-Content -LiteralPath $widgetPath -Encoding utf8
