@@ -1,0 +1,635 @@
+#include "dock/BarWidgets.h"
+
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "activity/OrielActivities.h"
+#include "core/Json.h"
+#include "core/Log.h"
+#include "gfx/FrameClock.h"
+#include "PanelProbe.h"
+#include "shell/Pins.h"
+#include "system/Weather.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Loc.h"
+#include "ui/PillLook.h"
+#include "ui/Style.h"
+
+namespace otb {
+
+namespace {
+
+constexpr UINT_PTR kRead = 1, kOutside = 2;
+constexpr UINT kWeatherMessage = WM_APP + 41;
+constexpr float kGap = 6, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
+
+D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
+D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+
+void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(colour, brush.Put());
+    if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
+}
+
+ULONGLONG Ticks(const FILETIME& t) { return (ULONGLONG(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+
+std::vector<std::string> SplitKinds(const std::wstring& text) {
+    std::vector<std::string> out;
+    std::string word;
+    auto flush = [&] {
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus") &&
+            std::find(out.begin(), out.end(), word) == out.end())
+            out.push_back(word);
+        word.clear();
+    };
+    for (wchar_t c : text) {
+        if (c == L',' || c == L' ' || c == L';') flush();
+        else if (c < 128) word += char(towlower(c));
+    }
+    flush();
+    return out;
+}
+
+// The local name of a Windows zone id, as the dual clock widget names them.
+std::wstring ZoneLabel(const std::wstring& id) {
+    static const wchar_t* const zones[][2] = {{L"GMT Standard Time", L"런던"}, {L"Eastern Standard Time", L"뉴욕"}, {L"Pacific Standard Time", L"LA"},
+                                              {L"Romance Standard Time", L"파리"}, {L"Tokyo Standard Time", L"도쿄"}, {L"China Standard Time", L"베이징"},
+                                              {L"AUS Eastern Standard Time", L"시드니"}, {L"UTC", L"UTC"}, {L"Korea Standard Time", L"서울"}};
+    for (const auto& zone : zones)
+        if (id == zone[0]) return loc::T(zone[1]);
+    return id.size() > 10 ? id.substr(0, 10) : id;
+}
+
+// The time now in a Windows zone (looked up once; the registry walk takes some 35 ms).
+bool TimeIn(const std::wstring& id, SYSTEMTIME& there, double& hours) {
+    static DYNAMIC_TIME_ZONE_INFORMATION found{};
+    static std::wstring last;
+    if (last != id) {
+        last.clear();
+        DYNAMIC_TIME_ZONE_INFORMATION zone{};
+        for (DWORD i = 0; EnumDynamicTimeZoneInformation(i, &zone) == ERROR_SUCCESS; ++i)
+            if (id == zone.TimeZoneKeyName) {
+                found = zone;
+                last = id;
+                break;
+            }
+        if (last.empty()) return false;
+    }
+    SYSTEMTIME utc, local;
+    GetSystemTime(&utc);
+    GetLocalTime(&local);
+    TIME_ZONE_INFORMATION year{};
+    DYNAMIC_TIME_ZONE_INFORMATION zone = found;
+    if (!GetTimeZoneInformationForYear(utc.wYear, &zone, &year) || !SystemTimeToTzSpecificLocalTime(&year, &utc, &there)) return false;
+    FILETIME a, b;
+    SystemTimeToFileTime(&there, &a);
+    SystemTimeToFileTime(&local, &b);
+    hours = std::round((double(LONGLONG(Ticks(a) - Ticks(b)))) / 36000000000.0 * 10) / 10;
+    return true;
+}
+
+std::wstring Clock(const SYSTEMTIME& t) {
+    wchar_t text[16];
+    swprintf(text, 16, L"%d:%02d", t.wHour, t.wMinute);
+    return text;
+}
+
+// The focus countdown when one runs.
+bool Focus(activity::Item& found) {
+    for (auto& item : activity::oriel::Items())
+        if (item.kind == activity::Kind::Countdown) {
+            found = item;
+            return true;
+        }
+    return false;
+}
+
+std::wstring Minutes(double seconds) {
+    int s = std::max(0, int(seconds + .5));
+    wchar_t text[16];
+    swprintf(text, 16, L"%d:%02d", s / 60, s % 60);
+    return text;
+}
+
+// A sun, a cloud or rain for a weather code (WMO), drawn small.
+void WeatherMark(ID2D1DeviceContext* context, int code, bool day, D2D1_POINT_2F c, float size) {
+    Com<ID2D1SolidColorBrush> brush;
+    const bool clear = code <= 1, rain = code >= 51;
+    if (clear) {
+        context->CreateSolidColorBrush(day ? Rgb(0xFFC233) : Rgb(0xD8DEF0), brush.Put());
+        if (!brush) return;
+        context->FillEllipse(D2D1::Ellipse(c, size * .3f, size * .3f), brush.Get());
+        if (day)
+            for (int i = 0; i < 8; ++i) {
+                float a = float(i * 3.14159265 / 4);
+                context->DrawLine(D2D1::Point2F(c.x + std::cos(a) * size * .4f, c.y + std::sin(a) * size * .4f),
+                                  D2D1::Point2F(c.x + std::cos(a) * size * .5f, c.y + std::sin(a) * size * .5f), brush.Get(), size * .07f);
+            }
+        return;
+    }
+    context->CreateSolidColorBrush(White(.92f), brush.Put());
+    if (!brush) return;
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(c.x - size * .16f, c.y + size * .02f), size * .2f, size * .18f), brush.Get());
+    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(c.x + size * .08f, c.y - size * .08f), size * .26f, size * .24f), brush.Get());
+    context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(c.x - size * .36f, c.y, c.x + size * .36f, c.y + size * .2f), size * .1f, size * .1f), brush.Get());
+    if (rain) {
+        Com<ID2D1SolidColorBrush> drop;
+        context->CreateSolidColorBrush(Rgb(0x6FB6FF), drop.Put());
+        if (drop)
+            for (int i = -1; i <= 1; ++i)
+                context->DrawLine(D2D1::Point2F(c.x + i * size * .2f, c.y + size * .3f), D2D1::Point2F(c.x + i * size * .2f - size * .06f, c.y + size * .44f), drop.Get(),
+                                  size * .07f);
+    }
+}
+
+UINT Accent(const std::string& kind) {
+    if (kind == "system") return 0x4F8CFF;
+    if (kind == "weather") return 0x3AA0F0;
+    if (kind == "battery") return 0x2FC26B;
+    if (kind == "world") return 0xB37CFF;
+    return 0x1FA37A;  // focus
+}
+
+}  // namespace
+
+BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf)
+    : top(topBar), lane(std::move(laneOf)), strip(L"One TaskBar · 바 위젯", false, false), card(L"One TaskBar · 바 위젯 카드", false, false) {
+    strip.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
+    card.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return CardMessage(message, w, l, result); });
+    Reload();
+}
+
+BarWidgets::~BarWidgets() {
+    FrameClock::Instance().Stop(this);
+    if (strip.Handle()) {
+        KillTimer(strip.Handle(), kRead);
+        KillTimer(strip.Handle(), kOutside);
+    }
+}
+
+void BarWidgets::Reload() {
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    const wchar_t* fallback = top ? L"system,weather,world" : L"system,weather,focus";
+    kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback));
+    zone = settings["BarWidgetZone"].String(L"UTC");
+    zoneLabel = ZoneLabel(zone);
+    // Weather is shown only when it is set up; nothing is asked of the internet otherwise.
+    if (!Weather::Instance().Configured() && !probe) kinds.erase(std::remove(kinds.begin(), kinds.end(), "weather"), kinds.end());
+    SYSTEM_POWER_STATUS power{};
+    if (!probe && GetSystemPowerStatus(&power) && (power.BatteryFlag & 128))
+        kinds.erase(std::remove(kinds.begin(), kinds.end(), "battery"), kinds.end());
+    Fold();
+    Place();
+}
+
+void BarWidgets::Hide() {
+    Fold();
+    if (strip.Visible()) strip.Hide();
+    // While hidden the timer only asks whether the bar is back (no readings); with nothing to show it stops.
+    if (kinds.empty()) KillTimer(strip.Handle(), kRead);
+    else SetTimer(strip.Handle(), kRead, 2000, nullptr);
+}
+
+void BarWidgets::Read() {
+    FILETIME idle, kernel, user;
+    if (GetSystemTimes(&idle, &kernel, &user)) {
+        ULONGLONG i = Ticks(idle), k = Ticks(kernel), u = Ticks(user);
+        if (lastKernel) {
+            ULONGLONG busy = (k - lastKernel) + (u - lastUser), quiet = i - lastIdle;
+            if (busy > 0) cpu = std::clamp(100.0 * double(busy - std::min(busy, quiet)) / double(busy), 0.0, 100.0);
+        }
+        lastIdle = i;
+        lastKernel = k;
+        lastUser = u;
+        cpuHistory.push_back(cpu);
+        while (cpuHistory.size() > 40) cpuHistory.pop_front();
+    }
+    MEMORYSTATUSEX state{sizeof(state)};
+    if (GlobalMemoryStatusEx(&state) && state.ullTotalPhys) {
+        memory = state.dwMemoryLoad;
+        memoryTotalGb = state.ullTotalPhys / 1073741824.0;
+        memoryUsedGb = (state.ullTotalPhys - state.ullAvailPhys) / 1073741824.0;
+    }
+    SYSTEM_POWER_STATUS power{};
+    if (GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100) {
+        battery = power.BatteryLifePercent;
+        charging = power.ACLineStatus == 1;
+        batteryMinutes = power.BatteryLifeTime == DWORD(-1) ? -1 : int(power.BatteryLifeTime / 60);
+    }
+    if (std::find(kinds.begin(), kinds.end(), "weather") != kinds.end()) Weather::Instance().Request(strip.Handle(), kWeatherMessage);
+}
+
+std::wstring BarWidgets::PillText(const std::string& kind) const {
+    wchar_t text[64];
+    if (kind == "system") {
+        swprintf(text, 64, L"%d%%  ·  %d%%", int(cpu + .5), int(memory + .5));
+        return text;
+    }
+    if (kind == "weather") {
+        WeatherReport report;
+        if (!Weather::Instance().Current(report)) return L"—";
+        swprintf(text, 64, L"%d°", int(std::lround(report.temperature)));
+        return text;
+    }
+    if (kind == "battery") {
+        if (battery < 0) return L"—";
+        swprintf(text, 64, L"%d%%", battery);
+        return text;
+    }
+    if (kind == "world") {
+        SYSTEMTIME there;
+        double hours = 0;
+        return zoneLabel + L" " + (TimeIn(zone, there, hours) ? Clock(there) : std::wstring(L"—"));
+    }
+    activity::Item item;
+    return Focus(item) ? Minutes(item.seconds) : loc::T(L"집중");
+}
+
+const char* BarWidgets::PillGlyph(const std::string& kind) const {
+    if (kind == "system") return "task-manager";
+    if (kind == "battery") return charging ? "bolt" : "battery-plain";
+    if (kind == "world") return "internet";
+    if (kind == "focus") return "focus";
+    return nullptr;  // weather draws its own mark
+}
+
+void BarWidgets::Measure() {
+    pills.clear();
+    total = 0;
+    for (const auto& kind : kinds) {
+        float width = draw::TextWidth(PillText(kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 14;
+        pills.push_back(Pill{kind, total, width});
+        total += width + kGap;
+    }
+    if (!pills.empty()) total -= kGap;
+}
+
+void BarWidgets::Place() {
+    RECT free{};
+    if (kinds.empty() || !lane || !lane(free)) {
+        Hide();
+        return;
+    }
+    const HMONITOR monitor = MonitorFromRect(&free, MONITOR_DEFAULTTONEAREST);
+    strip.UseMonitorDpi(monitor);
+    const float scale = strip.Scale();
+    height = std::clamp((free.bottom - free.top) / scale - 10, 20.f, 32.f);
+    Measure();
+    // Drop pills from the far end until they fit the free part.
+    const float room = (free.right - free.left) / scale;
+    while (!pills.empty() && total > room) {
+        total -= pills.back().width + (pills.size() > 1 ? kGap : 0);
+        pills.pop_back();
+    }
+    if (pills.empty()) {
+        Hide();
+        return;
+    }
+    const int w = int(std::ceil(total * scale)), h = int(std::ceil(height * scale));
+    const int x = top ? free.left : free.right - w;
+    const int y = (free.top + free.bottom - h) / 2;
+    if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
+        strip.Place(x, y, w, h);
+        placed = RECT{x, y, x + w, y + h};
+    }
+    Render();
+    if (!strip.Visible()) strip.Show();
+    SetTimer(strip.Handle(), kRead, probe ? 60000 : 2000, nullptr);
+}
+
+void BarWidgets::Render() {
+    strip.Draw([&](ID2D1DeviceContext* context) {
+        for (size_t i = 0; i < pills.size(); ++i) {
+            const auto& pill = pills[i];
+            const D2D1_RECT_F box = D2D1::RectF(pill.left + .5f, .5f, pill.left + pill.width - .5f, height - .5f);
+            const float radius = height / 2;
+            Round(context, box, radius, Rgb(0x111214, int(i) == hovered || int(i) == opened ? .96f : .88f));
+            pill_look::Halo(context, box, radius, Rgb(Accent(pill.kind)), int(i) == opened ? 1.f : .45f);
+            activity::Item focus;
+            if (pill.kind == "focus" && Focus(focus) && focus.total > 0)
+                pill_look::EdgeProgress(context, box, radius, 1 - focus.seconds / focus.total, Rgb(Accent(pill.kind)));
+            const D2D1_POINT_2F mark = D2D1::Point2F(box.left + height / 2 + 2, height / 2);
+            if (const char* glyph = PillGlyph(pill.kind)) glyphs::Draw(context, glyph, Rgb(Accent(pill.kind)), mark, height * .52f);
+            else {
+                WeatherReport report;
+                bool known = Weather::Instance().Current(report);
+                WeatherMark(context, known ? report.code : 1, known ? report.day : true, mark, height * .62f);
+            }
+            draw::Label(context, PillText(pill.kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                        D2D1::RectF(box.left + height + 2, 0, box.right - 8, height), White(.95f), false);
+        }
+    });
+}
+
+bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    switch (message) {
+    case WM_TIMER:
+        if (w == kRead) {
+            if (!strip.Visible()) {
+                Place();
+                return true;
+            }
+            Read();
+            float before = total;
+            Measure();
+            if (std::fabs(before - total) > .5f) Place();
+            else Render();
+            if (opened >= 0) RenderCard();
+            return true;
+        }
+        if (w == kOutside) {
+            // A press anywhere but on the strip or the card folds the card.
+            const bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+            if (GetAsyncKeyState(VK_ESCAPE) < 0) Fold();
+            else if (down) {
+                POINT at;
+                GetCursorPos(&at);
+                HWND under = WindowFromPoint(at);
+                if (under != strip.Handle() && under != card.Handle()) Fold();
+            }
+            return true;
+        }
+        return false;
+    case kWeatherMessage:
+        Measure();
+        Place();
+        return true;
+    case WM_MOUSEMOVE: {
+        const float x = GET_X_LPARAM(l) / strip.Scale();
+        int now = -1;
+        for (size_t i = 0; i < pills.size(); ++i)
+            if (x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
+        if (now != hovered) {
+            hovered = now;
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, strip.Handle(), 0};
+            TrackMouseEvent(&track);
+            Render();
+        }
+        return true;
+    }
+    case WM_MOUSELEAVE:
+        hovered = -1;
+        Render();
+        return true;
+    case WM_LBUTTONUP: {
+        const float x = GET_X_LPARAM(l) / strip.Scale();
+        for (size_t i = 0; i < pills.size(); ++i)
+            if (x >= pills[i].left && x < pills[i].left + pills[i].width) {
+                if (int(i) == opened) Fold();
+                else Open(i);
+                return true;
+            }
+        return true;
+    }
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+        Place();
+        return true;
+    default:
+        return false;
+    }
+}
+
+void BarWidgets::Open(size_t index) {
+    if (index >= pills.size()) return;
+    opened = int(index);
+    folding = false;
+    const float scale = strip.Scale();
+    const int w = int(std::ceil(kCardWidth * scale)), h = int(std::ceil(kCardHeight * scale));
+    const int pillCentre = placed.left + int((pills[index].left + pills[index].width / 2) * scale);
+    HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    int x = std::clamp(pillCentre - w / 2, int(info.rcMonitor.left) + 8, int(info.rcMonitor.right) - w - 8);
+    int y = top ? placed.bottom + int(8 * scale) : placed.top - h - int(8 * scale);
+    card.UseMonitorDpi(monitor);
+    card.Place(x, y, w, h);
+    unfold.value = 0;
+    unfold.Start(1, .32, .82);
+    RenderCard();
+    card.Show();
+    SetTimer(strip.Handle(), kOutside, 80, nullptr);
+    Render();
+    FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+}
+
+void BarWidgets::Fold() {
+    KillTimer(strip.Handle(), kOutside);
+    if (opened < 0 && !folding) return;
+    if (!card.Visible() || !style::Animations()) {
+        opened = -1;
+        folding = false;
+        if (card.Visible()) card.Hide();
+        Render();
+        return;
+    }
+    folding = true;
+    unfold.Start(0, .2, 1);
+    FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+}
+
+bool BarWidgets::Step(double seconds) {
+    unfold.Step(seconds);
+    const float v = std::clamp(unfold.value, 0.f, 1.f);
+    // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
+    card.SetContentMotion(v, .86f + .14f * v, .5f, top ? 0.f : 1.f, (1 - v) * (top ? -10.f : 10.f));
+    if (unfold.Moving()) return true;
+    if (folding) {
+        folding = false;
+        opened = -1;
+        card.Hide();
+        Render();
+    }
+    return false;
+}
+
+void BarWidgets::RenderCard() {
+    if (opened < 0 || opened >= int(pills.size())) return;
+    const std::string kind = pills[opened].kind;
+    const UINT accent = Accent(kind);
+    card.Draw([&](ID2D1DeviceContext* context) {
+        const D2D1_RECT_F box = D2D1::RectF(.5f, .5f, kCardWidth - .5f, kCardHeight - .5f);
+        Round(context, box, kCardRadius, Rgb(0x0E0F11, .96f));
+        pill_look::Halo(context, box, kCardRadius, Rgb(accent), .6f);
+        const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
+        const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
+        const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
+        const D2D1_RECT_F foot = D2D1::RectF(18, kCardHeight - 30, kCardWidth - 18, kCardHeight - 12);
+        wchar_t text[96];
+        auto label = [&](const std::wstring& value, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& at, D2D1_COLOR_F colour) {
+            draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
+        };
+        if (kind == "system") {
+            label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            swprintf(text, 96, L"CPU %d%%", int(cpu + .5));
+            label(text, 28, DWRITE_FONT_WEIGHT_BOLD, big, White());
+            swprintf(text, 96, L"%ls %.1f / %.1f GB (%d%%)", loc::T(L"메모리").c_str(), memoryUsedGb, memoryTotalGb, int(memory + .5));
+            label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            // The last 80 s of CPU use.
+            if (cpuHistory.size() > 1) {
+                Com<ID2D1SolidColorBrush> brush;
+                context->CreateSolidColorBrush(Rgb(accent, .9f), brush.Put());
+                const float left = 150, right = kCardWidth - 18, bottom = 70, span = 30;
+                for (size_t i = 1; brush && i < cpuHistory.size(); ++i) {
+                    float x0 = left + (right - left) * float(i - 1) / 39, x1 = left + (right - left) * float(i) / 39;
+                    context->DrawLine(D2D1::Point2F(x0, bottom - span * float(cpuHistory[i - 1] / 100)), D2D1::Point2F(x1, bottom - span * float(cpuHistory[i] / 100)),
+                                      brush.Get(), 1.6f);
+                }
+            }
+            label(loc::T(L"작업 관리자 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        } else if (kind == "weather") {
+            WeatherReport report;
+            const bool known = Weather::Instance().Current(report);
+            std::wstring place = Weather::Instance().PlaceName();
+            label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            if (known) {
+                swprintf(text, 96, L"%d°", int(std::lround(report.temperature)));
+                label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+                WeatherMark(context, report.code, report.day, D2D1::Point2F(kCardWidth - 50, 54), 46);
+                swprintf(text, 96, L"%ls · %ls %d%%", report.summary.c_str(), loc::T(L"비").c_str(), report.rainPercent);
+                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            } else {
+                std::wstring problem = Weather::Instance().Problem();
+                label(problem.empty() ? loc::T(L"날씨를 읽는 중") : problem, 13, DWRITE_FONT_WEIGHT_NORMAL, big, White(.7f));
+            }
+            label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        } else if (kind == "battery") {
+            label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            swprintf(text, 96, L"%d%%", std::max(battery, 0));
+            label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, White());
+            // The level as a bar.
+            const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
+            Round(context, track, 6, White(.14f));
+            Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
+                  battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : Rgb(accent));
+            if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            else if (batteryMinutes > 0) {
+                swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
+                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            }
+            label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        } else if (kind == "world") {
+            SYSTEMTIME there{};
+            double hours = 0;
+            const bool known = TimeIn(zone, there, hours);
+            label(zoneLabel, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(known ? Clock(there) : L"—", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+            if (known) {
+                swprintf(text, 96, L"%d. %d. %d · %ls%+.1f%ls", there.wYear, there.wMonth, there.wDay, loc::T(L"여기와 ").c_str(), hours, loc::T(L"시간").c_str());
+                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            }
+            label(loc::T(L"달력 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        } else {
+            activity::Item item;
+            const bool running = Focus(item);
+            label(loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+            if (running && item.total > 0) {
+                const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
+                Round(context, track, 3, White(.14f));
+                Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * float(1 - item.seconds / item.total), track.bottom), 3,
+                      Rgb(accent));
+            } else {
+                label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            }
+            label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        }
+    });
+}
+
+bool BarWidgets::CardMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
+    if (message == WM_LBUTTONUP) {
+        PressCard();
+        return true;
+    }
+    return false;
+}
+
+void BarWidgets::PressCard() {
+    if (opened < 0 || opened >= int(pills.size()) || probe) return;
+    const std::string kind = pills[opened].kind;
+    Fold();
+    if (kind == "system") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
+    else if (kind == "battery") shell::Open(L"ms-settings:batterysaver");
+    else if (kind == "world") {
+        if (openCalendar) openCalendar();
+    } else {
+        activity::Item item;
+        if (Focus(item)) activity::oriel::StopCountdown();
+        else activity::oriel::StartCountdown(25 * 60, true);
+        Measure();
+        Place();
+    }
+}
+
+bool BarWidgets::Check(std::string& report) {
+    std::string out;
+    bool ok = true;
+    auto expect = [&](bool value, const char* what) {
+        out += std::string(value ? "PASS " : "FAIL ") + what + "\n";
+        ok = ok && value;
+    };
+    auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
+    expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
+    expect(SplitKinds(L"").empty(), "an empty list shows nothing");
+    SYSTEMTIME there;
+    double hours = 0;
+    expect(TimeIn(L"UTC", there, hours), "UTC is found");
+    expect(!TimeIn(L"No Such Zone", there, hours), "an unknown zone is refused");
+    // Pictures: a strip of every kind in a lane of its own, then each card.
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT laneRect{work.left + 200, work.bottom - 120, work.right - 200, work.bottom - 76};
+    BarWidgets bar(false, [&](RECT& lane) {
+        lane = laneRect;
+        return true;
+    });
+    bar.probe = true;
+    bar.kinds = {"system", "weather", "battery", "world", "focus"};
+    bar.Read();
+    bar.Read();
+    bar.Place();
+    expect(bar.strip.Visible() && bar.pills.size() == 5, "all five pills fit a wide lane");
+    expect(bar.placed.right == laneRect.right, "the dock's pills end at the lane's right");
+    auto pump = [](DWORD ms) {
+        ULONGLONG until = GetTickCount64() + ms;
+        MSG msg;
+        while (GetTickCount64() < until) {
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+            Sleep(10);
+        }
+    };
+    pump(400);
+    SaveProbeWindow(bar.strip.Handle(), DataFolder() + L"\\native-bar-strip.png");
+    // A narrow lane drops pills from the far end.
+    laneRect.left = laneRect.right - 160;
+    bar.Place();
+    expect(bar.pills.size() >= 1 && bar.pills.size() < 5 && bar.pills[0].kind == "system", "a narrow lane keeps the first pills");
+    laneRect.left = work.left + 200;
+    bar.Place();
+    for (size_t i = 0; i < bar.pills.size(); ++i) {
+        bar.Open(i);
+        pump(500);
+        expect(bar.card.Visible() && bar.opened == int(i), ("card opens: " + bar.pills[i].kind).c_str());
+        SaveProbeWindow(bar.card.Handle(), DataFolder() + L"\\native-bar-card-" + std::wstring(bar.pills[i].kind.begin(), bar.pills[i].kind.end()) + L".png");
+    }
+    bar.Fold();
+    pump(900);
+    expect(!bar.card.Visible() && bar.opened < 0, "the card folds");
+    bar.Hide();
+    expect(!bar.strip.Visible(), "hiding hides the strip");
+    report = out;
+    return ok;
+}
+
+}  // namespace otb
