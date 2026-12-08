@@ -95,6 +95,7 @@
 #include "launcher/StashPanel.h"
 #include "activity/OrielActivities.h"
 #include "dock/BarWidgets.h"
+#include "search/SearchCommand.h"
 #include "ui/PillLook.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
@@ -1033,7 +1034,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     if (arguments.find(L"--oriel-test") != std::wstring::npos) {
         if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
         std::string report;
-        const bool passed = activity::oriel::SelfTest(report);
+        bool passed = activity::oriel::SelfTest(report);
+        // Oriel's search answers: sums, timers and focus sessions.
+        passed = search::CheckCommands(report) && passed;
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-oriel-test.txt"), std::ios::binary) << report;
         return passed ? 0 : 1;
     }

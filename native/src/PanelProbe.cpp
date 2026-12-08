@@ -980,6 +980,13 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     search.OpenWith(L"qmfkdnwj");
     Settle(search, "query", 1800);  // includes the delayed file search
     bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
+    // Oriel's answers in the search: a sum and a timer.
+    search.OpenWith(L"18% of 240");
+    Settle(search, "sum", 900);
+    SaveScreen(folder + L"\\native-panel-search-sum.png");
+    search.OpenWith(L"타이머 10분");
+    Settle(search, "timer", 900);
+    SaveScreen(folder + L"\\native-panel-search-timer.png");
     search.HideNow();
     quick.Open();
     Settle(quick, "quick");

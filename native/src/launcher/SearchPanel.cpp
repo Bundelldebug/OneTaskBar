@@ -9,6 +9,7 @@
 #include <cmath>
 #include <thread>
 
+#include "activity/OrielActivities.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "launcher/AppMenu.h"
@@ -34,6 +35,7 @@ constexpr float kLeft = 24, kTop = 20, kBottom = 16, kHeader = 36, kHeaderGap = 
 constexpr float kCardRadius = 28, kCardPadding = 16, kCardGap = 12, kTitleSize = 17, kTitleGap = 16;
 constexpr UINT_PTR kBlinkTimer = 77, kFileTimer = 78;
 constexpr UINT kFilesMessage = WM_APP + 61, kThumbMessage = WM_APP + 62;
+constexpr int kAnswerId = 9500;
 constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000;
 
 D2D1_COLOR_F Inactive() { return D2D1::ColorF(0, 0, 0, 0x2A / 255.f); }
@@ -109,6 +111,7 @@ void SearchPanel::Rebuild() {
     std::wstring trimmed = first == std::wstring::npos ? L"" : now.substr(first, last - first + 1);
     bool changed = trimmed != query;
     query = trimmed;
+    command = search::ParseCommand(query);
     selected = -1;
     settings.clear();
     if (query.empty()) {
@@ -172,6 +175,14 @@ void SearchPanel::LayoutCards(float width) {
         items.insert(items.begin(), Item{kCard, 0, D2D1::RectF(0, top, width, bottom)});
         y = bottom + kCardGap;
     };
+    // Oriel's answers: a sum, a timer or a focus session, first (Enter takes it).
+    if (command.type != search::Command::None)
+        card(command.type == search::Command::Sum ? L"계산" : command.type == search::Command::Timer ? L"타이머" : L"집중", [&](float top) {
+            items.push_back(Item{kAnswer, kAnswerId, D2D1::RectF(padding, top, width - padding, top + 56), command.answer,
+                                 command.type == search::Command::Sum ? L"Enter: 결과 복사" : L"Enter: 시작"});
+            navigation.push_back(kAnswerId);
+            return top + 56;
+        });
     // Apps: 88 x 96 cells in 3 padding and 2 margin, a 44 icon and the name at 12 pt.
     if (!apps.empty())
         card(query.empty() ? L"추천 앱" : L"검색된 앱", [&](float top) {
@@ -452,6 +463,18 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 glyphs::Draw(context, "close", ink, D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2), 11);
             });
             break;
+        case kAnswer:
+            Press(context, item.id, r, [&] {
+                Com<ID2D1SolidColorBrush> chip;
+                context->CreateSolidColorBrush(Inactive(), chip.Put());
+                context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
+                highlight(18);
+                const char* glyph = command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+                glyphs::Draw(context, glyph, ink, D2D1::Point2F(r.left + 16 + 10, (r.top + r.bottom) / 2), 20);
+                Label(context, item.text, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(r.left + 16 + 20 + 12, r.top, r.right - 130, r.bottom), ink, false);
+                Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(r.right - 140, r.top, r.right - 16, r.bottom), soft, false);
+            }, 18);
+            break;
         case kWeb:
             Press(context, item.id, r, [&] {
                 Com<ID2D1SolidColorBrush> chip;
@@ -504,6 +527,24 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     ClipSpots(scrolled, scrolledView);
 }
 
+namespace {
+void CopyText(const std::wstring& text) {
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+        if (void* data = GlobalLock(memory)) {
+            memcpy(data, text.c_str(), bytes);
+            GlobalUnlock(memory);
+            if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+        } else {
+            GlobalFree(memory);
+        }
+    }
+    CloseClipboard();
+}
+}  // namespace
+
 void SearchPanel::Launch(const std::function<void()>& action, const std::wstring& fallback) {
     history.Add(!query.empty() ? query : fallback);
     Close();
@@ -525,6 +566,15 @@ void SearchPanel::OpenResult(int id) {
         history.Remove(history.Items()[id - kRecentRemoveIds]);
         ResetPresses();
         Render();
+    } else if (id == kAnswerId) {
+        const search::Command chosen = command;
+        if (chosen.type == search::Command::Sum) {
+            std::wstring text = search::FormatNumber(chosen.value);
+            text.erase(std::remove(text.begin(), text.end(), L','), text.end());
+            Launch([text] { CopyText(text); }, query);
+        } else if (chosen.type != search::Command::None) {
+            Launch([chosen] { activity::oriel::StartCountdown(chosen.seconds, chosen.type == search::Command::Focus); }, query);
+        }
     } else if (id == kWebId) {
         std::wstring address = WebAddress(query);
         Launch([address] { shell::Open(address); }, query);

@@ -1,4 +1,5 @@
 #pragma once
+#include "search/SearchCommand.h"
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -27,7 +28,7 @@ public:
     std::function<RECT()> sourceBounds;
 
 private:
-    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent };
+    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent, kAnswer };
     struct Item {
         Kind kind;
         int id;  // hit-test id; 0 for decoration
@@ -74,6 +75,7 @@ private:
     std::vector<FoundFile> files;
     bool filesReady = false, filesFailed = false;
     std::wstring query;
+    search::Command command;  // a sum, timer or focus session the question asks for
     std::vector<Item> items;
     bool layoutDirty = true;
     float layoutWidth = -1;
