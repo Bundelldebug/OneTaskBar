@@ -369,6 +369,7 @@ extern const Word kNative[] = {
     {L"배터리 위젯의 원형 링 두께입니다. 충전 중인 PC는 작업표시줄 충전 아이콘과 같은 색으로 표시됩니다", L"The thickness of the battery widget's ring. A charging PC shows in the same colour as the taskbar charging icon", L"バッテリーウィジェットの円形リングの太さです。充電中のPCはタスクバーの充電アイコンと同じ色で表示されます", L"电池小组件圆环的粗细。充电中的电脑以与任务栏充电图标相同的颜色显示"},
     {L"배터리 표시", L"Battery display", L"バッテリー表示", L"电池显示"},
     {L"복사", L"Copy", L"コピー", L"复制"},
+    {L"복사됨", L"Copied", L"コピーしました", L"已复制"},
     {L"복사한 항목이 여기에 표시됩니다", L"Copied items appear here", L"コピーした項目がここに表示されます", L"复制的项目将显示在这里"},
     {L"분 생각 중", L" min thinking", L"分考え中", L"分钟思考中"},
     {L"분 전", L" min ago", L"分前", L"分钟前"},

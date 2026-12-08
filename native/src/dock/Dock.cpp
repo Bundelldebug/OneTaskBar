@@ -911,7 +911,7 @@ void Dock::ReadWifi() {
 }
 
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
-static double SampleLuminance(RECT area) {
+double SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
     HDC screen = GetDC(nullptr);

@@ -368,6 +368,12 @@ void Probe(bool show) {
     NotifyChanged();
 }
 
+void ProbeCopied() {
+    for (auto& code : codes) code.copiedAt = GetTickCount64();
+    Pace();
+    NotifyChanged();
+}
+
 bool SelfTest(std::string& report) {
     struct Case {
         const wchar_t* title;

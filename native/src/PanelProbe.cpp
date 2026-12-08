@@ -613,6 +613,24 @@ void RunChipsTest() {
     SaveScreen(DataFolder() + L"\\native-panel-chips-card.png");
     chips.Fold();
     Pump(500);
+    activity::oriel::Probe(true);
+    Pump(600);
+    // Oriel's code card: the digits in boxes, then green one after another once copied (no clipboard use).
+    if (int code = chips.ProbeFind(activity::Kind::LoginCode); code >= 0) {
+        chips.ProbeOpenWith([](const activity::Item&) { activity::oriel::ProbeCopied(); });
+        chips.ProbeOpen(code);
+        Pump(900);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code.png");
+        chips.ProbeCopy();
+        Pump(140);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code-copying.png");
+        Pump(600);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code-copied.png");
+        Pump(900);
+        chips.ProbeOpenWith(nullptr);
+        activity::oriel::Probe(true);
+        Pump(400);
+    }
     // A file held open for writing in the test recordings folder is a screen recording.
     HANDLE recording = INVALID_HANDLE_VALUE;
     std::wstring file;

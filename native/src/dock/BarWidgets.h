@@ -55,6 +55,12 @@ private:
     void RenderCard();
     void PressCard();
     bool Step(double seconds);
+    // The ink and the small motions (arrival, hover): stepped by one frame clock entry while any moves.
+    void Animate();
+    bool Glide(double seconds);
+    void SampleInk();
+    void UseInk(double luminance);
+    D2D1_COLOR_F Ink(float alpha) const;
 
     bool top;
     std::function<bool(RECT&)> lane;
@@ -74,6 +80,10 @@ private:
     RECT placed{};
     Tween unfold;
     bool folding = false;
+    // DockAdaptiveInk as on the dock's own pieces: dark words over a light backdrop, white over a dark one, eased.
+    Tween inkDark, arrive;
+    std::vector<Tween> hover;
+    bool darkInk = false, inkKnown = false, inkBusy = false;
 };
 
 }  // namespace otb

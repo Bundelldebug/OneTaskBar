@@ -375,4 +375,8 @@ private:
     bool inkBusy = false;
 };
 
+// LiquidReadability.Sample: the mean luminance (0..1) of a screen area, -1 when it cannot be read. Slow (a screen
+// read); call it off the interface thread.
+double SampleLuminance(RECT area);
+
 }  // namespace otb

@@ -40,6 +40,8 @@ void StopCountdown();
 std::wstring FindCode(const std::wstring& title, const std::wstring& body);
 // --island-test: a made-up sign-in code (true) or none (false), and a countdown.
 void Probe(bool show);
+// --chips-test: the made-up code counts as copied (nothing is put on the clipboard).
+void ProbeCopied();
 // --oriel-test
 bool SelfTest(std::string& report);
 

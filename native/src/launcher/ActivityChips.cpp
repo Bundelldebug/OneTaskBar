@@ -39,7 +39,7 @@ double Smooth(double t) {
 }
 
 // wider chips for two lines (the name on top, the time or detail below, thinner), as the Galaxy Now Bar.
-constexpr UINT_PTR kDiscTimer = 61;
+constexpr UINT_PTR kDiscTimer = 61, kCopyFold = 62;
 constexpr float kHigh = 44, kWide = 150, kRound = 44, kSpace = 8, kMargin = 12;
 constexpr float kMediaFull = 132, kMediaSmall = 84;
 constexpr float kCardWidth = 304, kCardHeight = 68;
@@ -234,6 +234,7 @@ ActivityChips::~ActivityChips() {
     CancelHold();
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&growTime);
+    FrameClock::Instance().Stop(&copyAt);
     FrameClock::Instance().Stop(&revealFrames);
     activity::Unwatch(surface->Handle());
     if (outside) UnhookWindowsHookEx(outside);
@@ -1269,6 +1270,47 @@ void ActivityChips::Paint() {
             if (radius > .5f) fluid_look::Orb(context, at, radius, float(atNow) * 3);
         };
         D2D1_COLOR_F orange = Rgb(0xFF9F0A);
+        if (item.kind == activity::Kind::LoginCode) {
+            // Oriel's code card: the name and where it came from, a copy key, and the code in one box per digit.
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+            const bool copied = !item.running;
+            const D2D1_COLOR_F blue = Rgb(0x3D7BFF), green = Rgb(0x2FC26B);
+            const D2D1_RECT_F mark = D2D1::RectF(box.left + 16, box.top + 14, box.left + 44, box.top + 42);
+            Fill(context, mark, 14, copied ? green : blue);
+            Symbol(context, copied ? L"\xE73E" : L"\xE72E", 13, mark, light);
+            draw::Label(context, loc::T(L"로그인 코드"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(mark.right + 10, box.top + 12, box.right - 110, box.top + 30),
+                        Rgb(0xFFFFFF), false);
+            draw::Label(context, item.detail, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(mark.right + 10, box.top + 28, box.right - 110, box.top + 44),
+                        Rgb(0xFFFFFF, .6f), false);
+            const std::wstring button = copied ? loc::T(L"복사됨") : loc::T(L"복사");
+            const float buttonWidth = draw::TextWidth(button, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD) + (copied ? 40 : 28);
+            const D2D1_RECT_F copyKey = D2D1::RectF(box.right - 16 - buttonWidth, box.top + 14, box.right - 16, box.top + 42);
+            Fill(context, copyKey, 14, copied ? green : D2D1::ColorF(blue.r, blue.g, blue.b, pressed == kCopy ? .7f : 1.f));
+            if (copied) Symbol(context, L"\xE73E", 11, D2D1::RectF(copyKey.left + 8, copyKey.top, copyKey.left + 26, copyKey.bottom), light);
+            draw::Label(context, button, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, copied ? Align::Leading : Align::Center,
+                        copied ? D2D1::RectF(copyKey.left + 26, copyKey.top, copyKey.right - 6, copyKey.bottom) : copyKey, light, false);
+            spots.push_back(Spot{copyKey, kCopy});
+            const std::wstring digits = item.label;
+            const size_t count = std::max<size_t>(1, digits.size());
+            const float gap = 6, row = box.right - box.left - 32;
+            const float cell = std::min(38.f, (row - gap * float(count - 1)) / float(count));
+            float left = box.left + 16 + (row - (cell * float(count) + gap * float(count - 1))) / 2;
+            const D2D1_RECT_F digitsArea = D2D1::RectF(box.left + 16, box.top + 56, box.right - 16, box.top + 104);
+            const double since = copyAt ? double(FrameClock::PacedTicks() - copyAt) : 1e9;
+            for (size_t i = 0; i < digits.size(); ++i) {
+                const D2D1_RECT_F cellBox = D2D1::RectF(left, box.top + 58, left + cell, box.top + 102);
+                // after the copy each box goes green, one after another (about 55 ms apart).
+                float turn = copied ? std::clamp(float((since - double(i) * 55) / 120), 0.f, 1.f) : 0.f;
+                D2D1_COLOR_F face = Rgb(0xFFFFFF, .1f);
+                face = D2D1::ColorF(face.r + (green.r - face.r) * turn, face.g + (green.g - face.g) * turn, face.b + (green.b - face.b) * turn, .1f + .75f * turn);
+                Fill(context, cellBox, 9, face);
+                draw::Label(context, std::wstring(1, digits[i]), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, cellBox, light, false);
+                left += cell + gap;
+            }
+            spots.push_back(Spot{digitsArea, kCopy});
+            context->PopLayer();
+            return;
+        }
         if (activity::Live(item.kind)) {
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
             live_view::SourceCard(context, item, box, [&](const auto& target, live_view::Action action) {
@@ -1580,6 +1622,21 @@ void ActivityChips::Tick() {
     if (shown && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime)) Paint();
 }
 
+void ActivityChips::CopyCode() {
+    if (open < 0 || size_t(open) >= items.size()) return;
+    const auto item = items[size_t(open)];
+    if (!item.running) return;
+    if (probeOpen) probeOpen(item);
+    else activity::OpenItem(item);
+    copyAt = FrameClock::PacedTicks();
+    FrameClock::Instance().Run(&copyAt, [this](double) {
+        if (shown) FrameDraw(false);
+        return FrameClock::PacedTicks() - copyAt < 700;
+    });
+    // as in the video: the card stays a moment in green, then folds.
+    SetTimer(surface->Handle(), kCopyFold, 1100, nullptr);
+}
+
 void ActivityChips::CancelHold() {
     KillTimer(surface->Handle(), kHold);
     heldIndex = -1;
@@ -1762,7 +1819,9 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (id && id == was) {
             if (id >= kChip) {
                 const int chipIndex = id - kChip;
-                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && activity::DirectPress(items[size_t(chipIndex)].kind)) {
+                // a sign-in code opens into its card (Oriel's: the digits in boxes and a copy key) instead of copying at once.
+                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && activity::DirectPress(items[size_t(chipIndex)].kind) &&
+                    items[size_t(chipIndex)].kind != activity::Kind::LoginCode) {
                     const auto item = items[size_t(chipIndex)];
                     if (probeOpen) probeOpen(item);
                     else activity::OpenItem(item);
@@ -1800,6 +1859,8 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                                                                                    : custom::LiveAction::Camera);
                 if (id == kLeave) Fold();
                 else SetTimer(surface->Handle(), 3, 400, nullptr);  // the key's state is read again shortly
+            } else if (id == kCopy) {
+                CopyCode();
             } else if (open >= 0 && id == kKeep) {
                 bool dummy = size_t(open) < items.size() && items[size_t(open)].key.rfind(L"dummy|", 0) == 0;
                 if (!dummy) custom::KeepLive(openKind, !custom::LiveKept(openKind));
@@ -1830,6 +1891,11 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_TIMER:
+        if (w == kCopyFold) {
+            KillTimer(surface->Handle(), kCopyFold);
+            if (open >= 0) Fold();
+            return true;
+        }
         if (w == kHold && heldIndex >= 0 && heldIndex < int(items.size())) {
             const auto item = items[heldIndex];
             longPressed = true;

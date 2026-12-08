@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <thread>
 
 #include "activity/OrielActivities.h"
 #include "core/Json.h"
@@ -16,6 +17,8 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
+#include "dock/Dock.h"
+#include "ui/DockLook.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
 
@@ -23,16 +26,12 @@ namespace otb {
 
 namespace {
 
-constexpr UINT_PTR kRead = 1, kOutside = 2;
-constexpr UINT kWeatherMessage = WM_APP + 41;
+constexpr UINT_PTR kRead = 1, kOutside = 2, kInk = 3;
+constexpr UINT kWeatherMessage = WM_APP + 41, kInkMessage = WM_APP + 42;
 constexpr float kGap = 0, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
-// The dock's own ink: white on the dark dock glass, dark on the pale light-mode glass (as the status capsule).
-D2D1_COLOR_F Ink(float alpha = 1) {
-    return (style::Fluid() ? !style::Day() : style::DockDark()) ? D2D1::ColorF(0xFFFFFF, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
-}
 
 void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
     Com<ID2D1SolidColorBrush> brush;
@@ -163,6 +162,7 @@ BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf)
 
 BarWidgets::~BarWidgets() {
     FrameClock::Instance().Stop(this);
+    FrameClock::Instance().Stop(&inkDark);
     if (strip.Handle()) {
         KillTimer(strip.Handle(), kRead);
         KillTimer(strip.Handle(), kOutside);
@@ -184,7 +184,66 @@ void BarWidgets::Reload() {
     Place();
 }
 
+D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
+    // white (0) to the dock's dark ink (1).
+    const float k = std::clamp(inkDark.value, 0.f, 1.f);
+    return D2D1::ColorF(1 + (25 / 255.f - 1) * k, 1 + (34 / 255.f - 1) * k, 1 + (30 / 255.f - 1) * k, alpha);
+}
+
+void BarWidgets::Animate() {
+    if (!FrameClock::Instance().Running(&inkDark)) FrameClock::Instance().Run(&inkDark, [this](double seconds) { return Glide(seconds); });
+}
+
+bool BarWidgets::Glide(double seconds) {
+    if (!strip.Visible()) return false;
+    inkDark.Step(seconds);
+    arrive.Step(seconds);
+    bool moving = inkDark.Moving() || arrive.Moving();
+    for (auto& tween : hover) {
+        tween.Step(seconds);
+        moving = moving || tween.Moving();
+    }
+    // Comes in from the bar: fades up and grows a little from its edge.
+    const float v = std::clamp(arrive.value, 0.f, 1.f);
+    strip.SetContentMotion(v, .92f + .08f * v, .5f, top ? 0.f : 1.f, 0);
+    strip.SetPlateOpacity(v);
+    strip.SetBackdropOpacity(v);
+    Render();
+    return moving;
+}
+
+void BarWidgets::SampleInk() {
+    SetTimer(strip.Handle(), kInk, 1000, nullptr);
+    if (inkBusy || !strip.Visible() || probe) return;
+    if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
+    RECT area = placed;
+    inkBusy = true;
+    HWND target = strip.Handle();
+    std::thread([area, target] {
+        auto* value = new double(SampleLuminance(area));
+        if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(value))) delete value;
+    }).detach();
+}
+
+void BarWidgets::UseInk(double sampled) {
+    inkBusy = false;
+    if (sampled < 0) return;
+    // As Dock::UseInk: take the glass tint back out, and two thresholds so the words do not flicker.
+    double coverage = dock_look::Mode() == dock_look::IconsOnly ? 0 : .3, own = style::DockDark() ? .1 : .9;
+    double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
+    bool wasLight = !darkInk;
+    bool light = inkKnown ? (wasLight ? behind < .60 : behind < .50) : behind < .55;
+    const bool first = !inkKnown;
+    inkKnown = true;
+    if (light == wasLight && !first) return;
+    darkInk = !light;
+    if (first) inkDark.value = darkInk ? 1.f : 0.f;
+    inkDark.Start(darkInk ? 1.f : 0.f, .28, 1);
+    Animate();
+}
+
 void BarWidgets::Hide() {
+    KillTimer(strip.Handle(), kInk);
     Fold();
     if (strip.Visible()) strip.Hide();
     // While hidden the timer only asks whether the bar is back (no readings); with nothing to show it stops.
@@ -299,8 +358,24 @@ void BarWidgets::Place() {
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     strip.SetGlassShape(shape, height / 2);
     strip.DrawPlate([&](ID2D1DeviceContext* context) { material::DockPlate(context, shape, height / 2); });
-    Render();
-    if (!strip.Visible()) strip.Show();
+    Tween off;
+    off.from = off.to = off.value = 0;
+    hover.resize(pills.size(), off);
+    if (!strip.Visible()) {
+        // the pale or dark glass's own ink until the backdrop is read.
+        if (!inkKnown) inkDark.value = (style::Fluid() ? style::Day() : !style::DockDark()) && dock_look::Mode() != dock_look::IconsOnly ? 1.f : 0.f;
+        arrive.value = 0;
+        arrive.Start(1, .34, .86);
+        strip.SetContentMotion(0, .92f, .5f, top ? 0.f : 1.f, 0);
+        strip.SetPlateOpacity(0);
+        strip.SetBackdropOpacity(0);
+        Render();
+        strip.Show();
+        Animate();
+        SampleInk();
+    } else {
+        Render();
+    }
     SetTimer(strip.Handle(), kRead, probe ? 60000 : 2000, nullptr);
 }
 
@@ -310,7 +385,8 @@ void BarWidgets::Render() {
             const auto& pill = pills[i];
             const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
             const float radius = (height - 6) / 2;
-            if (int(i) == hovered || int(i) == opened) Round(context, box, radius, Ink(int(i) == opened ? .16f : .1f));
+            const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
+            if (lit > .01f) Round(context, box, radius, Ink((int(i) == opened ? .16f : .1f) * lit));
             if (i > 0) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, Ink(.18f));
             activity::Item focus;
             if (pill.kind == "focus" && Focus(focus) && focus.total > 0) {
@@ -349,6 +425,10 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             if (opened >= 0) RenderCard();
             return true;
         }
+        if (w == kInk) {
+            SampleInk();
+            return true;
+        }
         if (w == kOutside) {
             // A press anywhere but on the strip or the card folds the card.
             const bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
@@ -362,6 +442,12 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         return false;
+    case kInkMessage: {
+        auto* value = reinterpret_cast<double*>(l);
+        UseInk(value ? *value : -1);
+        delete value;
+        return true;
+    }
     case kWeatherMessage:
         Measure();
         Place();
@@ -372,6 +458,9 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         for (size_t i = 0; i < pills.size(); ++i)
             if (x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
         if (now != hovered) {
+            if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
+            if (now >= 0 && size_t(now) < hover.size()) hover[size_t(now)].Start(1, .16, 1);
+            Animate();
             hovered = now;
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, strip.Handle(), 0};
             TrackMouseEvent(&track);
@@ -380,6 +469,8 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_MOUSELEAVE:
+        if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
+        Animate();
         hovered = -1;
         Render();
         return true;
