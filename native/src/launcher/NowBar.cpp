@@ -1,5 +1,8 @@
 #include "custom/Look.h"
 #include "launcher/NowBar.h"
+#include "ui/PillLook.h"
+#include "ui/FileDrop.h"
+#include "activity/OrielActivities.h"
 #include "launcher/ActivityOrigin.h"
 #include "launcher/LiveActivityLayout.h"
 #include "ui/TouchInput.h"
@@ -52,6 +55,8 @@ NowBar::NowBar(std::function<float()> start, std::function<float()> top, NowBar*
     session = shared ? shared->session : std::make_shared<MediaSession>(window);
     audio.reset(new AudioWatcher(window));
     player.EnableRipple(true);  // a new cover comes in as a wave
+    // Oriel: files dropped on the bar are kept in the stash.
+    file_drop::Accept(window, [](const std::vector<std::wstring>& paths) { activity::oriel::StashAdd(paths); });
 }
 
 HWND NowBar::Handle() const { return surface->Handle(); }
@@ -62,6 +67,7 @@ MONITORINFO NowBar::Screen() const {
 }
 
 NowBar::~NowBar() {
+    file_drop::Forget(surface->Handle());
     outputOrigin.reset();
     WatchOrder(false);
     FrameClock::Instance().Stop(this);
@@ -643,8 +649,18 @@ void NowBar::Place() {
             if (carved) context->FillGeometry(carved.Get(), glass.Get());
             else context->FillRoundedRectangle(D2D1::RoundedRect(shape, std::min(kRadius, current.h / 2), std::min(kRadius, current.h / 2)), glass.Get());
         }
+        // Oriel's pill: the cover's colour glows round the edge (a dark cover's lifted towards white).
+        if (pill_look::On() && !carved) {
+            D2D1_COLOR_F glow = media.cover ? waveTone : D2D1::ColorF(1, 1, 1, .6f);
+            const float light = glow.r * .3f + glow.g * .59f + glow.b * .11f;
+            if (light < .35f) {
+                const float k = (.35f - light) / .35f * .6f;
+                glow = D2D1::ColorF(glow.r + (1 - glow.r) * k, glow.g + (1 - glow.g) * k, glow.b + (1 - glow.b) * k, 1);
+            }
+            pill_look::Halo(context, shape, std::min(kRadius, current.h / 2), glow, media.playing ? .9f : .5f);
+        }
         // The Fluid rim, its colours going round as the bar opens or folds.
-        if (style::Fluid() && !carved) fluid_look::Rim(context, shape, std::min(kRadius, current.h / 2), 1.2f, current.h * .004f, .75f);
+        else if (style::Fluid() && !carved) fluid_look::Rim(context, shape, std::min(kRadius, current.h / 2), 1.2f, current.h * .004f, .75f);
         // the same 1 px rim as the dock pieces — with DockOutline on its own,
         // and always when it sits beside the tray (the C# embedded bar always had it).
         if (outlined) {

@@ -92,6 +92,9 @@
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
 #include "island/Island.h"
+#include "launcher/StashPanel.h"
+#include "activity/OrielActivities.h"
+#include "ui/PillLook.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
 #include "ui/Style.h"
@@ -1012,6 +1015,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-activity-test.txt"), std::ios::binary) << report;
         return passed ? 0 : 1;
     }
+    // --oriel-test: sign-in codes found in notification words (no data written).
+    if (arguments.find(L"--oriel-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
+        std::string report;
+        const bool passed = activity::oriel::SelfTest(report);
+        std::ofstream((std::filesystem::path(DataFolder()) / L"native-oriel-test.txt"), std::ios::binary) << report;
+        return passed ? 0 : 1;
+    }
     // --chips-test: the live activity chips beside a preview dock (no input).
     if (arguments.find(L"--chips-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1229,6 +1240,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<ClipboardPanel> clipboardPanel;  // custom
+            std::unique_ptr<StashPanel> stashPanel;  // Oriel's stash of dropped files
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<ActivityChips> chips;
             std::unique_ptr<DesktopWidgets> widgets;
@@ -1431,9 +1443,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 if (replace) toasts.reset(new ToastGate([&reading] { return reading && !NoticeBanners::muted; }));
                 // The clocks of the notification centre and quick settings open the calendar beside them.
                 calendar.reset(new CalendarPanel());
+                stashPanel.reset(new StashPanel());
+                {
+                    StashPanel* stashView = stashPanel.get();
+                    activity::oriel::openStash = [stashView] { stashView->Toggle(); };
+                }
                 CalendarPanel* days = calendar.get();
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
+                // The island pill's day: its notification and week tiles open these, and it sums up the notifications.
+                Island::openNotices = [centre] { centre->Open(); };
+                Island::openCalendar = [days] { days->ToggleTop(); };
+                Island::recentNotices = [&latest] { return latest; };
                 // the clipboard panel from the quick settings header.
                 if (replace) {
                     clipboard_history::Start();
@@ -1862,7 +1883,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
-                    } else if (key == "SquircleIsland") {
+                    } else if (key == "SquircleIsland" || key == "IslandPill") {
                         if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
                         if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
@@ -1875,6 +1896,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                     } else if (key == "ShowNowBar" || key == "NowBarStyle" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" || key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" || key == "NowBarDummy" || key == "NowBarDummyMedia" ||
                                key.rfind("Live", 0) == 0) {
+                        if (key == "LivePill") {
+                            pill_look::Reload();
+                            if (island) island->Refresh();
+                        }
                         media->Reload();
                     } else {
                         owner->ApplySettings();
@@ -2151,6 +2176,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             chips.reset();
             nowBar.reset();
             clipboardPanel.reset();
+            activity::oriel::openStash = nullptr;
+            stashPanel.reset();
             custom::EndFirstRun();
             activity::Shutdown();
             calendar.reset();

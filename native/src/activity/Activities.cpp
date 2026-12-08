@@ -1,4 +1,5 @@
 #include "activity/Activities.h"
+#include "activity/OrielActivities.h"
 #include "custom/LiveSources.h"
 
 #include <shlobj.h>
@@ -375,6 +376,11 @@ std::vector<Item> List() {
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
     const auto external = NotificationItems();
     items.insert(items.end(), external.begin(), external.end());
+    // this app's own (a sign-in code, the stash, a countdown): empty unless something put them there.
+    {
+        auto own = oriel::Items();
+        items.insert(items.end(), own.begin(), own.end());
+    }
     // the live sources, already in Kind order.
     if (!model.probing && !model.fixture) {
         const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
@@ -569,6 +575,9 @@ std::wstring Title(Kind kind) {
     case Kind::InternetHelper: return L"Samsung Browser Helper";
     case Kind::PrismOverride: return L"Prism";
     case Kind::Bixby: return L"빅스비";
+    case Kind::LoginCode: return L"로그인 코드";
+    case Kind::Stash: return L"보관함";
+    case Kind::Countdown: return L"타이머";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -603,6 +612,9 @@ const char* Glyph(Kind kind) {
     case Kind::InternetHelper: return "internet";
     case Kind::PrismOverride: return "cast";
     case Kind::Bixby: return "microphone";
+    case Kind::LoginCode: return "lock";
+    case Kind::Stash: return "folder";
+    case Kind::Countdown: return "timer";
     }
     return "timer";
 }
@@ -631,6 +643,9 @@ UINT Colour(Kind kind) {
     case Kind::InternetHelper: return 0x6757CB;
     case Kind::PrismOverride: return 0x7B61FF;
     case Kind::Bixby: return 0x4A6CF7;
+    case Kind::LoginCode: return 0x3D7BFF;
+    case Kind::Stash: return 0x2F7FE0;
+    case Kind::Countdown: return 0xFF9F0A;
     }
     return 0x5B4BD0;
 }

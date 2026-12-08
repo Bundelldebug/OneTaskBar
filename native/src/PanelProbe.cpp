@@ -12,6 +12,7 @@
 #include "dock/TopBar.h"
 #include "desktop/FullscreenMedia.h"
 #include "island/Island.h"
+#include "activity/OrielActivities.h"
 #include "ui/MediaCard.h"
 
 #include <windows.h>
@@ -463,7 +464,14 @@ void PumpLongTitle(const wchar_t* name) {
 
 void RunIslandTest() {
     Island island;
-    Pump(700);
+    Pump(900);
+    // Oriel's pill at rest: the date and the time.
+    SaveScreen(DataFolder() + L"\\native-panel-island-idle.png");
+    island.ProbeDashboard(true);
+    Pump(1100);
+    SaveScreen(DataFolder() + L"\\native-panel-island-dashboard.png");
+    island.ProbeDashboard(false);
+    Pump(800);
     island.ProbeMedia(MediaCard::Sample());
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-media.png");
@@ -493,6 +501,7 @@ void RunIslandTest() {
     // Activities of its own only on a test data folder (it closes them again).
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
     activity::Probe(true);
+    activity::oriel::Probe(true);
     Pump(1200);
     SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
     island.SetExpanded(true);
@@ -504,7 +513,11 @@ void RunIslandTest() {
     island.ProbeSwitch(1);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
+    island.ProbeSwitch(1);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-switched2.png");
     activity::Probe(false);
+    activity::oriel::Probe(false);
     Pump(600);
     activity::Shutdown();
 }

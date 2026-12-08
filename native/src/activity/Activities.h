@@ -24,7 +24,10 @@ enum class Kind {
     // another of the owner's Prism devices playing (custom/PrismOverride)
     PrismOverride,
     // Samsung's Bixby for Windows, open or listening (custom/BixbyActivities)
-    Bixby
+    Bixby,
+    // Oriel's pill (activity/OrielActivities): a sign-in code from a notification, the stash of dropped files, and a
+    // countdown or focus session started from search.
+    LoginCode, Stash, Countdown
 };
 
 struct Item {
@@ -51,6 +54,10 @@ struct Item {
 };
 // true for the kinds custom/LiveSources gives.
 inline bool Live(Kind kind) { return kind >= Kind::Call; }
+// A press acts at once instead of opening a card: the helper's tab, Prism's record, a sign-in code (copied), the stash.
+inline bool DirectPress(Kind kind) {
+    return kind == Kind::InternetHelper || kind == Kind::PrismOverride || kind == Kind::LoginCode || kind == Kind::Stash;
+}
 
 // Message sent (posted) to every watcher when an item appears, goes, pauses or runs on; the numbers themselves move by
 // the clock, so a view that shows them redraws on its own timer.

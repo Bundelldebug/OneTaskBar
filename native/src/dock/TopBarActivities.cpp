@@ -101,10 +101,10 @@ bool TopBar::PressActivity(int id) {
     if (selected >= activities.size()) return true;
     const auto item = activities[selected];
     if (drop) drop->Close();
-    if (item.kind == activity::Kind::InternetHelper) {
+    if (activity::DirectPress(item.kind)) {
         if (activityDrop && activityDrop->Visible()) activityDrop->Close();
         activity::OpenItem(item);
-        activity::DismissItem(item);
+        if (item.kind == activity::Kind::InternetHelper) activity::DismissItem(item);
         return true;
     }
     if (activityDrop && activityDrop->Visible() && activityDrop->SourceKey() == activity::Key(item)) {

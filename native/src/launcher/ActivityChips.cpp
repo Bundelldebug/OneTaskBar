@@ -11,6 +11,9 @@
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
 #include "ui/Draw.h"
+#include "ui/PillLook.h"
+#include "ui/FileDrop.h"
+#include "activity/OrielActivities.h"
 #include "ui/FluidLook.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -222,10 +225,12 @@ ActivityChips::ActivityChips(std::function<Place()> where, std::function<HMONITO
     surface.reset(new Surface(L"One TaskBar · live activities", false, false));
     surface->OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     activity::Watch(surface->Handle());
+    file_drop::Accept(surface->Handle(), [](const std::vector<std::wstring>& paths) { activity::oriel::StashAdd(paths); });
     Refresh();
 }
 
 ActivityChips::~ActivityChips() {
+    file_drop::Forget(surface->Handle());
     CancelHold();
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&growTime);
@@ -940,11 +945,14 @@ void ActivityChips::Paint() {
                 return;
             }
             const bool clock = item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch;
-            Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
-            if (clock) live_view::ClockSurface(context, box, radius);
+            // Oriel's pill: every chip a dark capsule, its colour in the glow round its edge.
+            const bool pill = pill_look::On();
+            Fill(context, box, radius, pill ? Rgb(0x0B0C10, .96f) : item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
+            if (clock && !pill) live_view::ClockSurface(context, box, radius);
             D2D1_COLOR_F accent = Rgb(live_view::Accent(item));
             if (item.notice) accent = Rgb(item.accent);
             if (item.kind == activity::Kind::Charging) accent = Rgb(0x38C3F4);
+            if (pill && accent.r + accent.g + accent.b < .35f) accent = Rgb(0x9AA4B8);
             // the app's own icon and its main colour.
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
             D2D1_POINT_2F centre = D2D1::Point2F(disc.left + 14, disc.top + 14);
@@ -956,9 +964,10 @@ void ActivityChips::Paint() {
             float words = std::clamp((drawnWide - kRound - 16) / 50, 0.f, 1.f);
             if (words <= 0) small = true;
             else if (small && words > 0) small = false;
-            if (!clock) Glow(context, box, radius, centre, accent, (item.running ? 1.f : .6f) * (drawnWide < kRound + 8 ? .85f : 1.f));
+            if (pill) pill_look::Halo(context, box, radius, accent, item.running ? 1.f : .55f);
+            else if (!clock) Glow(context, box, radius, centre, accent, (item.running ? 1.f : .6f) * (drawnWide < kRound + 8 ? .85f : 1.f));
             // the Fluid rim, as on the media capsule.
-            if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
+            if (style::Fluid() && !pill) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
             if (outlined) {
                 Com<ID2D1SolidColorBrush> rim;
                 context->CreateSolidColorBrush(Rgb(0xFFFFFF, 0x66 / 255.f), rim.Put());
@@ -967,7 +976,8 @@ void ActivityChips::Paint() {
             double progress = item.progress;
             if (item.kind == activity::Kind::Timer && item.total > 0) progress = 1 - item.seconds / item.total;
             // with a ring round it the icon is a little smaller (12, not 14), so the two do not crowd.
-            const float iconRadius = progress >= 0 ? 12.f : 14.f, glyphSize = progress >= 0 ? 14.f : 16.f;
+            // the pill runs the countdown along its edge, so the icon keeps its size.
+            const float iconRadius = progress >= 0 && !pill ? 12.f : 14.f, glyphSize = progress >= 0 && !pill ? 14.f : 16.f;
             if (clock) {
                 live_view::ClockIcon(context, item, D2D1::RectF(centre.x - iconRadius, centre.y - iconRadius, centre.x + iconRadius, centre.y + iconRadius));
             } else if (item.notice || activity::Live(item.kind)) {
@@ -980,19 +990,21 @@ void ActivityChips::Paint() {
                 Fill(context, D2D1::RectF(centre.x - iconRadius, centre.y - iconRadius, centre.x + iconRadius, centre.y + iconRadius), iconRadius, accent);
                 glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
             }
-            if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
+            if (progress >= 0 && pill && item.kind == activity::Kind::LoginCode) pill_look::Countdown(context, centre, 15.5f, 1 - progress, accent);
+            else if (progress >= 0 && pill) pill_look::EdgeProgress(context, box, radius, progress, accent, 2.2f);
+            else if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
             if (!small) {
                 context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), words), nullptr);
                 context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 // Two lines: the name or main fact on top, the time or detail below in a thinner face.
                 std::wstring top = item.notice ? item.notice->app : activity::Live(item.kind) ? item.title : activity::Title(item.kind);
-                D2D1_COLOR_F ink = live_view::Ink(item, item.running ? 1.f : .55f);
+                D2D1_COLOR_F ink = pill ? Rgb(0xFFFFFF, item.running ? 1.f : .6f) : live_view::Ink(item, item.running ? 1.f : .55f);
                 float textRight = fullRight - 14;
                 draw::Label(context, loc::T(top), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(disc.right + 8, box.top + 5, textRight, box.top + 23),
                             ink, false);
                 draw::Label(context, activity::Text(item), 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                             D2D1::RectF(disc.right + 8, box.top + 22, textRight, box.bottom - 4),
-                            live_view::Ink(item, item.running ? .66f : .45f), false);
+                            pill ? Rgb(0xFFFFFF, item.running ? .66f : .45f) : live_view::Ink(item, item.running ? .66f : .45f), false);
                 context->PopAxisAlignedClip();
                 context->PopLayer();
                 // The turns: in one bar, or the last place when not all fit.
@@ -1133,8 +1145,12 @@ void ActivityChips::Paint() {
         radius = std::min(radius, 34.f);
         Fill(context, box, radius, item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
         D2D1_COLOR_F accent = item.kind == activity::Kind::Charging ? Rgb(0x38C3F4) : Rgb(live_view::Accent(item));
-        if (item.kind != activity::Kind::Timer && item.kind != activity::Kind::Stopwatch)
+        if (pill_look::On()) {
+            if (accent.r + accent.g + accent.b < .35f) accent = Rgb(0x9AA4B8);
+            pill_look::Halo(context, box, radius, accent, std::clamp(k, 0.f, 1.f));
+        } else if (item.kind != activity::Kind::Timer && item.kind != activity::Kind::Stopwatch) {
             Glow(context, box, radius, D2D1::Point2F(box.left + 34, (box.top + box.bottom) / 2), accent, std::clamp(k, 0.f, 1.f));
+        }
         // the Fluid rim, its colours going round as the card opens or folds (the media player's).
         if (style::Fluid()) fluid_look::Rim(context, box, radius, 1.2f, (box.bottom - box.top) * .004f, .75f);
         if (outlined) {
@@ -1742,13 +1758,13 @@ bool ActivityChips::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (id && id == was) {
             if (id >= kChip) {
                 const int chipIndex = id - kChip;
-                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && (items[size_t(chipIndex)].kind == activity::Kind::InternetHelper || items[size_t(chipIndex)].kind == activity::Kind::PrismOverride)) {
+                if (chipIndex >= 0 && size_t(chipIndex) < items.size() && activity::DirectPress(items[size_t(chipIndex)].kind)) {
                     const auto item = items[size_t(chipIndex)];
                     if (probeOpen) probeOpen(item);
                     else activity::OpenItem(item);
                     // the helper's notice is used up; a Prism record stays: it goes by itself when that device stops
                     // playing, and hiding it would also hide the next time the same song plays there.
-                    if (item.kind != activity::Kind::PrismOverride) activity::DismissItem(item);
+                    if (item.kind == activity::Kind::InternetHelper) activity::DismissItem(item);
                 } else if (chipIndex == open && !folding) {
                     Fold();
                 } else {
