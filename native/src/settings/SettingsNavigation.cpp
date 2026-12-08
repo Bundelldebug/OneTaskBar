@@ -43,10 +43,36 @@ void SettingsWindow::RebuildSearchIndex() {
         searchIndex.push_back({searchtext::Fold(loc::T(section.name)), searchtext::Fold(section.name),
                                searchtext::Fold(section.keywords), searchtext::Fold(words), searchtext::Initials(words)});
     }
+    settingIndex.clear();
+    for (int index = 0; index < int(sections.size()); ++index) {
+        const auto& section = sections[size_t(index)];
+        std::wstring group;
+        auto add = [&](const Block& block, const Block* expander, const std::wstring& title) {
+            if (title.empty()) return;
+            std::wstring shown = loc::T(title);
+            std::wstring place = loc::T(section.name) + (group.empty() || group == title ? L"" : L"  ›  " + loc::T(group));
+            std::wstring words = title + L" " + shown;
+            settingIndex.push_back({index, &block, expander, shown, place, searchtext::Fold(words),
+                                    searchtext::Fold(place + L" " + section.name + L" " + group + L" " + block.detail + L" " + loc::T(block.detail)),
+                                    searchtext::Initials(words)});
+        };
+        for (const auto& block : section.blocks) {
+            if (block.kind == Kind::Heading) {
+                group = block.title;
+                add(block, nullptr, block.title);
+                continue;
+            }
+            if (block.kind == Kind::Note || block.kind == Kind::Info) continue;
+            add(block, nullptr, block.title);
+            for (const auto& child : block.children)
+                if (child.kind != Kind::Note && child.kind != Kind::Heading) add(child, &block, child.title);
+        }
+    }
 }
 
 void SettingsWindow::RefreshMatches() {
     matching.clear();
+    settingMatches.clear();
     if (query.empty()) {
         for (int index = 0; index < int(sections.size()); ++index)
             if (SectionShown(index))
@@ -90,6 +116,44 @@ void SettingsWindow::RefreshMatches() {
     std::stable_sort(ranked.begin(), ranked.end());
     for (const auto& [rank, index] : ranked)
         matching.push_back(index);
+    // Single settings: every word in the title (best), the title with its page and group, or the title's initials.
+    std::vector<std::pair<int, int>> hits;
+    for (int index = 0; index < int(settingIndex.size()); ++index) {
+        const auto& hit = settingIndex[size_t(index)];
+        if (!SectionShown(hit.section)) continue;
+        if (hit.block->visible && !hit.block->visible()) continue;
+        if (hit.expander && hit.expander->visible && !hit.expander->visible()) continue;
+        int best = 100;
+        for (const auto& terms : variants) {
+            int rank = 0;
+            for (const auto& term : terms) {
+                int found = hit.folded == term ? 0 : hit.folded.find(term) != std::wstring::npos ? 1 :
+                            hit.foldedPlace.find(term) != std::wstring::npos ? 3 :
+                            term.size() > 1 && hit.initials.find(term) != std::wstring::npos ? 4 : 100;
+                rank = std::max(rank, found);
+            }
+            best = std::min(best, rank);
+        }
+        if (best < 100) hits.emplace_back(best, index);
+    }
+    std::stable_sort(hits.begin(), hits.end());
+    for (const auto& [rank, index] : hits) {
+        if (settingMatches.size() >= 40) break;
+        settingMatches.push_back(index);
+    }
+}
+
+void SettingsWindow::Jump(const SettingHit& hit) {
+    if (hit.expander) view.expanded.insert(hit.expander);
+    const Block* target = hit.expander && !hit.block->title.empty() ? hit.block : hit.block;
+    Choose(hit.section);
+    view.locate = target;
+    view.locatedTop = view.locatedBottom = -1;
+    view.flash = target;
+    view.flashTime = 0;
+    locating = true;
+    locateTries = 0;
+    Animate();
 }
 
 const std::vector<int>& SettingsWindow::Matches() const {
@@ -115,11 +179,17 @@ void SettingsWindow::Search() {
 }
 
 void SettingsWindow::Left(ID2D1DeviceContext* context) {
-    D2D1_RECT_F area = D2D1::RectF(kLeft, kBody, kListRight + 2, kListBottom);
-    float right = listExtent > kListBottom - kBody ? 319.f : 323.f;
+    D2D1_RECT_F area = D2D1::RectF(kLeft, kListTop, kListRight + 2, kListBottom);
+    float right = listExtent > kListBottom - kListTop ? 319.f : 323.f;
     context->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     BlockPainter painter(context, palette, view, spots, area);
-    float y = kBody - listScroll.value;
+    float y = kListTop - listScroll.value;
+    // While searching the list is the results: the pages first (few, and the place to browse), then single settings.
+    if (!query.empty() && !matching.empty()) {
+        Words(context, L"카테고리", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
+        y += 24;
+    }
+    if (query.empty()) {
     Words(context, L"UI 버전", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
     y += 26;
     int version = update::EffectiveUi(prefs.Int("UIVersion", 85));
@@ -155,6 +225,7 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
         Paragraph(context, kVersionNotes[chosen], 12, 195, y + 92, right - 195, palette.text);
     }
     y += tall + 12;
+    }
 
     auto entry = [&](int index, float top) {
         const Section& section = sections[size_t(index)];
@@ -181,10 +252,31 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
             y += kEntry;
         }
         y += 12;
-    } else {
+    } else if (settingMatches.empty()) {
         Words(context, L"검색 결과가 없습니다", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
               D2D1::RectF(kLeft, y + 16, right, y + 48), palette.muted);
         y += 64;
+    }
+    if (!query.empty() && !settingMatches.empty()) {
+        Words(context, L"설정 항목", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
+        y += 24;
+        Fill(context, D2D1::RectF(kLeft, y, right, y + settingMatches.size() * kEntry + 8), 24, palette.card);
+        y += 4;
+        for (int slot = 0; slot < int(settingMatches.size()); ++slot) {
+            const SettingHit& hit = settingIndex[size_t(settingMatches[size_t(slot)])];
+            const float top = y;
+            Key key{&kEntryKey, 1000 + slot};
+            D2D1_RECT_F shade = D2D1::RectF(kLeft + 8, top + 2, right - 6, top + kEntry - 2);
+            painter.Button(D2D1::RectF(kLeft + 4, top, right - 4, top + kEntry), key, [&] {
+                if (hover == key || slot == 0) Fill(context, shade, 17, palette.accentLight);
+                Words(context, hit.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                      D2D1::RectF(shade.left + 14, top + 5, right - 12, top + 24), palette.text);
+                Words(context, hit.place, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(shade.left + 14, top + 25, right - 12, top + 39), palette.muted);
+            }, [this, hit] { Jump(hit); });
+            y += kEntry;
+        }
+        y += 16;
     }
     if (query.empty()) {
         D2D1_RECT_F exit = D2D1::RectF(kLeft, y + 8, right, y + 64);
@@ -198,22 +290,25 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
         }, [] { PostQuitMessage(0); });
         y += 64;
     }
-    listExtent = y + listScroll.value - kBody;
+    listExtent = y + listScroll.value - kListTop;
     context->PopAxisAlignedClip();
-    Edges(context, D2D1::RectF(kLeft, kBody, right, kListBottom), listScroll.value, listExtent);
+    Edges(context, D2D1::RectF(kLeft, kListTop, right, kListBottom), listScroll.value, listExtent);
 
-    D2D1_RECT_F pill = D2D1::RectF(kLeft, 674, 323, kBodyBottom);
+    // The search at the top of the column, where it is looked for first.
+    D2D1_RECT_F pill = D2D1::RectF(kLeft, kBody, 323, kSearchBottom);
+    const float mid = (pill.top + pill.bottom) / 2;
     Fill(context, pill, 23, palette.card);
-    Stroke(context, pill, 23, palette.stroke, .7f);
-    glyphs::Draw(context, "search", palette.muted, D2D1::Point2F(pill.left + 30, 697), 18);
-    search.Draw(context, D2D1::RectF(77, 687, query.empty() ? 310.f : 284.f, 708), 15, palette.text, L"설정 검색", palette.muted);
+    Stroke(context, pill, 23, focused == &search ? palette.accent : palette.stroke, focused == &search ? 1.4f : .7f);
+    glyphs::Draw(context, "search", palette.muted, D2D1::Point2F(pill.left + 30, mid), 18);
+    search.Draw(context, D2D1::RectF(77, mid - 10, query.empty() ? 310.f : 284.f, mid + 11), 15, palette.text,
+                L"설정 검색 (Ctrl+F)", palette.muted);
     BlockPainter foot(context, palette, view, spots, D2D1::RectF(0, 0, kWidth, kHeight));
     Spot spot{pill, {&kSearchKey, 1}, nullptr};
     spot.field = &search;
     foot.AddSpot(spot);
     if (!query.empty()) {
-        foot.Button(D2D1::RectF(287, 683, 315, 711), {&kSearchKey, 2}, [&] {
-            glyphs::Draw(context, "close", palette.muted, D2D1::Point2F(301, 697), 15);
+        foot.Button(D2D1::RectF(287, mid - 14, 315, mid + 14), {&kSearchKey, 2}, [&] {
+            glyphs::Draw(context, "close", palette.muted, D2D1::Point2F(301, mid), 15);
         }, [this] {
             search.SetText(L"");
             Search();

@@ -42,12 +42,25 @@ Json SettingsWindow::ProbeNavigation() {
     korean.Set("Language", Json::Of(std::wstring(L"ko")));
     loc::Reload(korean);
     RebuildSearchIndex();
-    const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"라이브 액티비티");
+    const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"미디어와 전체화면"),
+              widgets = SectionIndex(L"바탕화면 위젯");
     record(L"Phone keyword opens the Start controls", find(L"phone", launcher));
     record(L"Korean initials open Start and search", find(L"ㅅㅈㄱㄱㅅ", launcher));
-    record(L"Media alias ranks live activities first", find(L"미디어", media));
+    record(L"Media alias ranks the media page first", find(L"미디어", media));
     record(L"Words typed with the English layout find Korean media", find(L"aleldj", media));
-    record(L"Multiple words find weather controls", find(L"weather location", media));
+    record(L"Multiple words find weather controls", find(L"weather location", widgets));
+    {
+        // A single setting: found by its own words, listed under its page, and a press shows it lit.
+        search.SetText(L"시계 초 표시");
+        Search();
+        const int taskbar = SectionIndex(L"작업표시줄");
+        bool listed = !settingMatches.empty() && settingIndex[size_t(settingMatches.front())].section == taskbar;
+        const Block* wanted = listed ? settingIndex[size_t(settingMatches.front())].block : nullptr;
+        bool shown = listed && click({&kEntryKey, 1000}) && page == taskbar && view.flash == wanted && view.locate == wanted;
+        Render();
+        bool placed = shown && view.locatedTop > 0;
+        record(L"A single setting is listed and opens on its page, lit", shown && placed);
+    }
     search.SetText(L"no-result-987654321");
     Search();
     record(L"An empty result has no stale category target", matching.empty() &&

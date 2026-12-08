@@ -4,7 +4,7 @@
 
 namespace otb::settings::layout {
 inline constexpr float kWidth = 1000, kHeight = 740, kLeft = 28, kRight = 28, kListRight = 328, kPageLeft = 350,
-                       kBody = 104, kBodyBottom = 720, kListBottom = 664, kEntry = 44, kCard = 30;
+                       kBody = 104, kBodyBottom = 720, kSearchBottom = 150, kListTop = 162, kListBottom = 720, kEntry = 44, kCard = 30;
 inline constexpr UINT_PTR kBlink = 1;
 inline constexpr char kCloseKey = 0, kExitKey = 0, kEntryKey = 0, kVersionKey = 0, kSearchKey = 0, kDropKey = 0,
                       kPreviewKey = 0;

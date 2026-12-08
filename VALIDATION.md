@@ -1101,3 +1101,6 @@ Follow-up the same day (owner: keep the existing UI, read the videos frame by fr
 
 ### Search height, plain popup arrival, Buds card fit (Claude Code, 2026-12-08)
 - Exe EEEB7C6D2C52197F6C1AEE053B40DF4B92A91DBA7278858C977B9909B49E0679, applied (`.qa-data/oriel-1208/12-applied`). Probes live-notifications, chips, oriel, bar-widgets, recent-apps, reference-ui: exit 0 (`.qa-data/oriel-1208/12-*`). Not seen: the Buds On picture with the new word detection (file not readable here), the card with a hidden bar on screen, the search height motion on screen.
+
+### Settings window reorganisation (Claude Code, 2026-12-08)
+- Exe BDFE6AD845092E3F998CE7753D67A496AA935D329F3754E2CC8EC03A473CC031, applied (`.qa-data/settings-1208/04-applied`). `options` first run (`01-options`) failed the navigation checks that named old pages and the category-click check (categories were listed under 40 setting results, out of the clip); after moving categories first and updating names, `02-options`, `02-preferences`, `03-preferences` exit 0.

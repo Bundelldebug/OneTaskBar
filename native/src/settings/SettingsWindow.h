@@ -87,6 +87,18 @@ private:
     };
     std::vector<SearchEntry> searchIndex;
     std::vector<int> matching;
+    // Single settings for the search list: the block to show (an expander's child shows its expander opened).
+    struct SettingHit {
+        int section;
+        const settings::Block* block;
+        const settings::Block* expander;
+        std::wstring title, place, folded, foldedPlace, initials;
+    };
+    std::vector<SettingHit> settingIndex;
+    std::vector<int> settingMatches;
+    bool locating = false;
+    int locateTries = 0;
+    void Jump(const SettingHit& hit);
     bool versionPreview = false;
 
     int page = 0, previous = -1;

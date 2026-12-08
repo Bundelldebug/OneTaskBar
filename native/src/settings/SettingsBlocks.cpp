@@ -136,7 +136,20 @@ float BlockPainter::ColumnRange(const std::vector<Block>& blocks, size_t begin, 
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                       D2D1::IdentityMatrix(), .45f),
                                nullptr);
+        const float top = y;
         y = One(block, left, right, y, first);
+        if (&block == state.locate) {
+            state.locatedTop = top;
+            state.locatedBottom = y;
+        }
+        if (context && &block == state.flash && state.flashTime < ViewState::kFlashSeconds) {
+            // rises quickly, holds, then fades.
+            const double t = state.flashTime;
+            float k = t < .18 ? float(t / .18) : t < .9 ? 1.f : float(1 - (t - .9) / (ViewState::kFlashSeconds - .9));
+            auto wash = palette.accent;
+            wash.a = .16f * std::clamp(k, 0.f, 1.f);
+            Fill(context, D2D1::RectF(left + 6, top + 2, right - 6, y - 2), 16, wash);
+        }
         if (dim) {
             context->PopLayer();
             spots.resize(before);  // a disabled control takes no pointer

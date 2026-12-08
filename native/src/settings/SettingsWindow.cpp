@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cwctype>
 #include <memory>
 
@@ -302,7 +303,7 @@ Json SettingsWindow::ProbeControls() {
     Focus(&search);
     for (wchar_t character : std::wstring(L"미디어"))
         SendMessageW(surface.Handle(), WM_CHAR, character, 0);
-    record(L"Search text navigates to the matching section", query == L"미디어" && page == SectionIndex(L"라이브 액티비티"));
+    record(L"Search text navigates to the matching section", query == L"미디어" && page == SectionIndex(L"미디어와 전체화면"));
     Focus(nullptr);
     search.SetText(L"");
     Search();
@@ -424,6 +425,11 @@ void SettingsWindow::Animate() {
             press.Step(seconds);
             moving = moving || press.Moving();
         }
+        if (view.flash) {
+            view.flashTime += seconds;
+            if (view.flashTime >= ViewState::kFlashSeconds) view.flash = nullptr;
+            else moving = true;
+        }
         pageScroll.Step(seconds);
         listScroll.Step(seconds);
         moving = moving || pageScroll.Moving() || listScroll.Moving();
@@ -433,6 +439,19 @@ void SettingsWindow::Animate() {
             else moving = true;
         }
         Render();
+        if (locating && view.locatedTop >= 0) {
+            // The shown setting is found once drawn: scroll it under the page title, with some room above.
+            locating = false;
+            float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
+            float target = std::clamp(view.locatedTop + pageScroll.value - kBody - 64, 0.f, limit);
+            view.locate = nullptr;
+            if (std::abs(target - pageScroll.to) > 1) pageScroll.Start(target, .42, .92);
+            moving = true;
+        } else if (locating) {
+            // a hidden block is never drawn: stop looking after a while.
+            locating = ++locateTries < 30;
+            moving = true;
+        }
         // Drawing may have started a switch moving.
         for (auto& [block, tween] : view.toggles) moving = moving || tween.Moving();
         moving = moving || ChargePreviewRunning();
@@ -623,8 +642,12 @@ bool SettingsWindow::FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& res
     if (message == WM_KEYDOWN && (w == VK_RETURN || w == VK_ESCAPE || w == VK_TAB) && !focused->Composing()) {
         if (focused == &search) {
             if (w == VK_RETURN) {
-                auto matches = Matches();
-                if (!matches.empty()) Choose(matches.front());
+                if (!settingMatches.empty()) {
+                    Jump(settingIndex[size_t(settingMatches.front())]);
+                } else {
+                    auto matches = Matches();
+                    if (!matches.empty()) Choose(matches.front());
+                }
             } else if (w == VK_ESCAPE) {
                 if (search.Committed().empty()) {
                     Focus(nullptr);
@@ -751,7 +774,7 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         }
         bool list = px < kPageLeft - 10;
         Tween& scroll = list ? listScroll : pageScroll;
-        float limit = std::max(0.f, (list ? listExtent - (kListBottom - kBody) : pageExtent - (kBodyBottom - kBody)));
+        float limit = std::max(0.f, (list ? listExtent - (kListBottom - kListTop) : pageExtent - (kBodyBottom - kBody)));
         float next = std::clamp(scroll.to + step, 0.f, limit);
         if (next != scroll.to) {
             scroll.Start(next, .135, 1);
