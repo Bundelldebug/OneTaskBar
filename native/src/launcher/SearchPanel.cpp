@@ -51,6 +51,7 @@ SearchPanel::SearchPanel() : LauncherPanel(L"One TaskBar · search", 32), field(
     field.changed = [this] {
         Rebuild();
         Render();
+        ResizeToResults();
     };
     field.redraw = [this] {
         if (surface.Visible()) Render();
@@ -59,6 +60,7 @@ SearchPanel::SearchPanel() : LauncherPanel(L"One TaskBar · search", 32), field(
 
 SearchPanel::~SearchPanel() {
     FrameClock::Instance().Stop(&offset);
+    FrameClock::Instance().Stop(&heightMotion);
     if (fileCancel) *fileCancel = true;
 }
 
@@ -95,6 +97,8 @@ void SearchPanel::Load() {
         Icons::Prefetch(wanted);
     }
     field.Clear();
+    FrameClock::Instance().Stop(&heightMotion);
+    shownHeight = 0;
     selected = -1;
     scroll = scrollTarget = 0;
     offset = Tween{};
@@ -734,6 +738,7 @@ bool SearchPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         filesReady = true;
         layoutDirty = true;
         Render();
+        ResizeToResults();
         return true;
     }
     case kThumbMessage:

@@ -83,6 +83,11 @@ private:
     int selected = -1;
     float contentHeight = 0, scroll = 0, scrollTarget = 0;
     Tween offset;
+    // Oriel's search (its video): the panel takes the height of what it found, easing to it as the results change.
+    Tween heightMotion;
+    float shownHeight = 0;  // 0: the full height
+    float FitHeight();
+    void ResizeToResults();
     ScrollView viewer{17};  // the C# viewer's bar keeps the system width
     bool Pointer(UINT message, float x, float y) override;
     std::function<void()> appScreen;

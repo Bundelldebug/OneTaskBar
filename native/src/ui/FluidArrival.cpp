@@ -23,27 +23,41 @@ float Smooth(double from, double to, double value) {
 
 void FluidArrival::Begin(std::function<void()> paint) {
     Stop();
-    if (!style::FluidMotion() || !style::Animations()) return;
+    if (!style::Animations()) return;
+    plain = !style::FluidMotion();
     repaint = std::move(paint);
     at = 0;
     FrameClock::Instance().Run(this, [this](double seconds) {
-        at = std::min(kTotal, at + std::min(seconds, .05 * FrameClock::Instance().Pace()) * style::Pace());
+        at = std::min(Total(), at + std::min(seconds, .05 * FrameClock::Instance().Pace()) * style::Pace());
         if (repaint) repaint();
-        return at < kTotal;
+        return at < Total();
     });
 }
 
 void FluidArrival::Stop() {
     FrameClock::Instance().Stop(this);
-    at = kTotal;
+    at = Total();
+    if (faded) {
+        faded->SetPlateOpacity(1);
+        faded->SetBackdropOpacity(1);
+        faded = nullptr;
+    }
 }
 
-bool FluidArrival::Running() const { return at < kTotal; }
+bool FluidArrival::Running() const { return at < Total(); }
 
-float FluidArrival::Head() const { return Smooth(.1, .34, at); }
+float FluidArrival::Head() const { return plain ? Smooth(0, .2, at) : Smooth(.1, .34, at); }
 
 D2D1_RECT_F FluidArrival::Shape(const D2D1_RECT_F& box) const {
     if (!Running()) return box;
+    if (plain) {
+        // from 94 %, a soft spring to its size about the middle.
+        float k = float(SpringPosition(std::clamp(at / .24, 0.0, 1.0), .86));
+        float scale = .94f + .06f * k;
+        float cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2;
+        float hw = (box.right - box.left) / 2 * scale, hh = (box.bottom - box.top) / 2 * scale;
+        return D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+    }
     float w = box.right - box.left, h = box.bottom - box.top, bead = std::min({kBead, w, h});
     // Wide first, then tall: the bead stretches into a bar and the bar opens.
     float across = float(SpringPosition(std::clamp(at / .36, 0.0, 1.0), .82));
@@ -70,10 +84,20 @@ fluid_look::Sheet FluidArrival::Outline(const D2D1_RECT_F& box, float radius) co
 }
 
 void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius, int legibility) const {
-    if (!Running()) {
-        float round = std::min({radius, (box.right - box.left) / 2, (box.bottom - box.top) / 2});
-        surface.SetGlassShape(box, round);
-        surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, box, round, true, legibility); });
+    if (!Running() || plain) {
+        const D2D1_RECT_F shape = Shape(box);
+        float round = std::min({radius, (shape.right - shape.left) / 2, (shape.bottom - shape.top) / 2});
+        surface.SetGlassShape(shape, round);
+        surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, round, true, legibility); });
+        if (Running()) {
+            surface.SetPlateOpacity(Head());
+            surface.SetBackdropOpacity(Head());
+            faded = &surface;
+        } else if (faded == &surface) {
+            surface.SetPlateOpacity(1);
+            surface.SetBackdropOpacity(1);
+            faded = nullptr;
+        }
         return;
     }
     fluid_look::Sheet sheet = Outline(box, radius);
@@ -95,6 +119,24 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
 void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, const std::function<void()>& body) const {
     if (!Running()) {
         body();
+        return;
+    }
+    if (plain) {
+        const D2D1_RECT_F shape = Shape(box);
+        float round = std::min({radius, (shape.right - shape.left) / 2, (shape.bottom - shape.top) / 2});
+        float scale = (shape.right - shape.left) / std::max(1.f, box.right - box.left);
+        context->Clear(D2D1::ColorF(0, 0.f));
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Com<ID2D1Factory> factory;
+        context->GetFactory(factory.Put());
+        if (factory) factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(shape, round, round), clip.Put());
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), Head()), nullptr);
+        D2D1_MATRIX_3X2_F outer;
+        context->GetTransform(&outer);
+        context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2)) * outer);
+        body();
+        context->SetTransform(outer);
+        context->PopLayer();
         return;
     }
     fluid_look::Sheet sheet = Outline(box, radius);

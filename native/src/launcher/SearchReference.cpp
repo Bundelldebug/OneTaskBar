@@ -1,7 +1,10 @@
 #include "launcher/SearchPanel.h"
 
 #include <algorithm>
+#include "gfx/FrameClock.h"
 #include "ui/Style.h"
+
+#include <cmath>
 
 namespace otb {
 bool SearchPanel::ReferenceSearch() const {
@@ -9,7 +12,43 @@ bool SearchPanel::ReferenceSearch() const {
 }
 
 D2D1_SIZE_F SearchPanel::Preferred() {
-    return ReferenceSearch() ? D2D1::SizeF(536, 448) : D2D1::SizeF(720, 680);
+    const D2D1_SIZE_F full = ReferenceSearch() ? D2D1::SizeF(536, 448) : D2D1::SizeF(720, 680);
+    return shownHeight > 0 ? D2D1::SizeF(full.width, std::min(full.height, shownHeight)) : full;
+}
+
+float SearchPanel::FitHeight() {
+    const bool reference = ReferenceSearch();
+    const float full = reference ? 448.f : 680.f;
+    // the suggestions before anything is typed keep the whole panel.
+    if (query.empty()) return full;
+    const float panelWidth = reference ? 536.f : 720.f;
+    LayoutCards(reference ? panelWidth - 24 : std::max(240.f, std::min(1000.f, panelWidth - 84)));
+    // header and field around the cards (as in Content).
+    const float around = reference ? 12.f + 14.f + 8.f + 38.f : 20.f + 36.f + 12.f + 10.f + 16.f + 44.f;
+    return std::clamp(around + contentHeight + 10, reference ? 200.f : 260.f, full);
+}
+
+void SearchPanel::ResizeToResults() {
+    if (!Visible()) return;
+    const float target = FitHeight();
+    const float now = shownHeight > 0 ? shownHeight : height;
+    if (heightMotion.Moving() && std::abs(heightMotion.to - target) < .5f) return;
+    if (std::abs(now - target) < .5f) return;
+    if (!style::Animations()) {
+        FrameClock::Instance().Stop(&heightMotion);
+        shownHeight = target;
+        Replace();
+        return;
+    }
+    heightMotion.value = now;
+    heightMotion.Start(target, .3, 1);
+    FrameClock::Instance().Run(&heightMotion, [this](double seconds) {
+        if (!Visible()) return false;
+        heightMotion.Step(seconds);
+        shownHeight = heightMotion.value;
+        Replace();
+        return heightMotion.Moving();
+    });
 }
 
 bool SearchPanel::SolidPlate(D2D1_COLOR_F& color) const {

@@ -875,6 +875,9 @@ ActivityChips::Box ActivityChips::CardBox(int index) const {
     }
     float x = std::clamp(chip.x, kMargin, std::max(kMargin, width - kMargin - wide));
     float y = style::DockAtTop() ? chip.y + chip.h + kSpace : chip.y - kSpace - height;
+    // A hidden or slid-away bar leaves the chips past the screen edge: the card stays on the screen.
+    const float tall = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
+    y = std::clamp(y, kMargin, std::max(kMargin, tall - kMargin - height));
     return Box{x, y, wide, height};
 }
 
