@@ -843,6 +843,7 @@ Section Media(const Writer& w) {
     rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
                         17, 6, 17, 10));
     rows.push_back(DisplayChoice(w, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
+    rows.push_back(Pref(w, L"머물면 펼치기", L"미디어 위에 포인터를 잠시 올려 두면 플레이어가 펼쳐지고, 벗어나면 다시 접힙니다", "NowBarHoverOpen", true));
     rows.push_back(Pref(w, L"로그인 코드", L"새 알림에 인증 코드가 있으면 남은 시간과 함께 표시합니다. 누르면 코드가 복사됩니다", "LiveLoginCodes", true));
     rows.push_back(Note(L"검색에 \"타이머 10분\", \"집중 25\", \"18% of 240\"처럼 입력하면 바로 시작하거나 계산합니다. 파일을 라이브 액티비티나 아일랜드에 끌어다 놓으면 보관함에 담깁니다.",
                         17, 6, 17, 10));

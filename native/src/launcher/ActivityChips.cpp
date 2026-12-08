@@ -953,6 +953,9 @@ void ActivityChips::Paint() {
             if (item.notice) accent = Rgb(item.accent);
             if (item.kind == activity::Kind::Charging) accent = Rgb(0x38C3F4);
             if (pill && accent.r + accent.g + accent.b < .35f) accent = Rgb(0x9AA4B8);
+            // Oriel's login code: once copied it turns green with a tick until it goes.
+            const bool copied = item.kind == activity::Kind::LoginCode && !item.running;
+            if (copied) accent = Rgb(0x2FC26B);
             // the app's own icon and its main colour.
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
             D2D1_POINT_2F centre = D2D1::Point2F(disc.left + 14, disc.top + 14);
@@ -974,6 +977,7 @@ void ActivityChips::Paint() {
                 if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), radius - .5f, radius - .5f), rim.Get(), 1);
             }
             double progress = item.progress;
+            if (copied) progress = -1;
             if (item.kind == activity::Kind::Timer && item.total > 0) progress = 1 - item.seconds / item.total;
             // with a ring round it the icon is a little smaller (12, not 14), so the two do not crowd.
             // the pill runs the countdown along its edge, so the icon keeps its size.
@@ -988,7 +992,7 @@ void ActivityChips::Paint() {
                 glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
             } else {
                 Fill(context, D2D1::RectF(centre.x - iconRadius, centre.y - iconRadius, centre.x + iconRadius, centre.y + iconRadius), iconRadius, accent);
-                glyphs::Draw(context, item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
+                glyphs::Draw(context, copied ? "check" : item.symbol.empty() ? activity::Glyph(item.kind) : item.symbol.c_str(), light, centre, glyphSize);
             }
             if (progress >= 0 && pill && item.kind == activity::Kind::LoginCode) pill_look::Countdown(context, centre, 15.5f, 1 - progress, accent);
             else if (progress >= 0 && pill) pill_look::EdgeProgress(context, box, radius, progress, accent, 2.2f);
@@ -998,7 +1002,7 @@ void ActivityChips::Paint() {
                 context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 // Two lines: the name or main fact on top, the time or detail below in a thinner face.
                 std::wstring top = item.notice ? item.notice->app : activity::Live(item.kind) ? item.title : activity::Title(item.kind);
-                D2D1_COLOR_F ink = pill ? Rgb(0xFFFFFF, item.running ? 1.f : .6f) : live_view::Ink(item, item.running ? 1.f : .55f);
+                D2D1_COLOR_F ink = pill ? Rgb(0xFFFFFF, item.running ? 1.f : .6f) : live_view::Ink(item, item.running || copied ? 1.f : .55f);
                 float textRight = fullRight - 14;
                 draw::Label(context, loc::T(top), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(disc.right + 8, box.top + 5, textRight, box.top + 23),
                             ink, false);

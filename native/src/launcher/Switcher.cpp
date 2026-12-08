@@ -1,5 +1,7 @@
 #include "launcher/Switcher.h"
 
+#include "PanelProbe.h"
+
 #include <windowsx.h>
 
 #include <algorithm>
@@ -13,6 +15,8 @@
 #include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
+#include "ui/Style.h"
+#include "gfx/FrameClock.h"
 
 namespace otb {
 
@@ -149,11 +153,33 @@ void WindowSwitcher::Arrange() {
     previewHeight = std::max(20.f, std::min(128.f, std::min((cardWidth - 16) * .70f, tall - top * 2 - 100)));
     height = std::max(1.f, std::min(tall - top * 2, previewHeight + 100 + kHeader));
     int x = int(std::lround(info.rcWork.left + (room - width) / 2 * scale)), y = int(std::lround(info.rcWork.top + top * scale));
-    surface.Place(x, y, int(std::lround(width * scale)), int(std::lround(height * scale)));
-    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
-    int legibility = readability::At(surface.Handle(), surface.Scale());
+    (void)x;
+    workLeft = LONG(info.rcWork.left + room * scale / 2);  // the strip's middle
+    stripY = y;
+    // After typing the strip changes width in a fifth of a second, from the middle, as in Oriel's video.
+    const bool glide = surface.Visible() && style::Animations() && drawnWidth > 0 && std::fabs(drawnWidth - width) > .5f;
+    if (glide) {
+        widthFrom = drawnWidth;
+        widthAt = FrameClock::PacedTicks();
+        FrameClock::Instance().Run(&widthAt, [this](double) {
+            if (!Active()) return false;
+            float t = std::min(1.f, float(FrameClock::PacedTicks() - widthAt) * float(style::Pace()) / 220.f);
+            float k = 1 - (1 - t) * (1 - t) * (1 - t);
+            drawnWidth = widthFrom + (width - widthFrom) * k;
+            PlaceStrip();
+            MoveThumbs();
+            Render();
+            return t < 1;
+        });
+    } else {
+        FrameClock::Instance().Stop(&widthAt);
+        drawnWidth = width;
+    }
+    if (!surface.Visible()) legibility = readability::At(surface.Handle(), surface.Scale());
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, drawnWidth, height);
+    surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), y, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
     if (!surface.Visible()) {
-        arrival.Begin([this, shape, legibility] {
+        arrival.Begin([this, shape] {
             arrival.Glass(surface, shape, kRadius, legibility);
             // The thumbnails are DWM's, so they are faded in with the rest.
             DWM_THUMBNAIL_PROPERTIES properties{};
@@ -172,6 +198,38 @@ void WindowSwitcher::Arrange() {
     first = -1;
     Page();
     Render();
+}
+
+void WindowSwitcher::PlaceStrip() {
+    const float scale = surface.Scale();
+    surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), stripY, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
+    arrival.Glass(surface, D2D1::RectF(0, 0, drawnWidth, height), kRadius, legibility);
+}
+
+// The thumbnails follow the cards while the strip changes width (they are DWM's, placed in the window's pixels).
+void WindowSwitcher::MoveThumbs() {
+    const float scale = surface.Scale(), dx = Shift();
+    for (auto& tile : tiles) {
+        if (!tile.thumbnail) continue;
+        SIZE size{};
+        if (FAILED(DwmQueryThumbnailSourceSize(tile.thumbnail, &size)) || size.cx <= 0 || size.cy <= 0) continue;
+        float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
+        float factor = std::min(w / size.cx, h / size.cy), fw = size.cx * factor, fh = size.cy * factor;
+        float left = tile.image.left + dx;
+        DWM_THUMBNAIL_PROPERTIES properties{};
+        properties.dwFlags = DWM_TNP_RECTDESTINATION;
+        properties.rcDestination = RECT{LONG(std::lround((left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
+                                        LONG(std::lround((left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
+        DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
+    }
+}
+
+D2D1_RECT_F WindowSwitcher::Frame() const {
+    if (!frameAt) return frameTo;
+    float t = std::min(1.f, float(FrameClock::PacedTicks() - frameAt) * float(style::Pace()) / 150.f);
+    float k = 1 - (1 - t) * (1 - t) * (1 - t);
+    return D2D1::RectF(frameFrom.left + (frameTo.left - frameFrom.left) * k, frameFrom.top + (frameTo.top - frameFrom.top) * k,
+                       frameFrom.right + (frameTo.right - frameFrom.right) * k, frameFrom.bottom + (frameTo.bottom - frameFrom.bottom) * k);
 }
 
 void WindowSwitcher::Release() {
@@ -215,10 +273,11 @@ void WindowSwitcher::Page() {
         } else if (SUCCEEDED(DwmQueryThumbnailSourceSize(tile.thumbnail, &size)) && size.cx > 0 && size.cy > 0) {
             float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
             float factor = std::min(w / size.cx, h / size.cy), fw = size.cx * factor, fh = size.cy * factor;
+            float left = tile.image.left + Shift();
             DWM_THUMBNAIL_PROPERTIES properties{};
             properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
-            properties.rcDestination = RECT{LONG(std::lround((tile.image.left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
-                                            LONG(std::lround((tile.image.left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
+            properties.rcDestination = RECT{LONG(std::lround((left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
+                                            LONG(std::lround((left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
             properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
             properties.fVisible = TRUE;
             properties.fSourceClientAreaOnly = TRUE;
@@ -230,8 +289,18 @@ void WindowSwitcher::Page() {
 
 void WindowSwitcher::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
-        arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
+        arrival.Content(context, D2D1::RectF(0, 0, drawnWidth, height), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
+        // laid out for the final width, moved to the middle of the width on screen.
+        D2D1_MATRIX_3X2_F base;
+        context->GetTransform(&base);
+        D2D1_MATRIX_3X2_F shifted = base;
+        shifted._31 += Shift() * base._11;
+        shifted._32 += Shift() * base._12;
+        context->SetTransform(shifted);
+        frameTo = D2D1::RectF(0, 0, 0, 0);
+        for (const auto& tile : tiles)
+            if (tile.index == selected) frameTo = tile.card;
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
         if (!brush) return;
@@ -253,8 +322,9 @@ void WindowSwitcher::Render() {
             const AppWindow& item = items[size_t(tile.index)];
             bool chosen = tile.index == selected;
             if (chosen) {
+                // the chosen card's face, sliding over from the card chosen before.
                 brush->SetColor(D2D1::ColorF(0x59 / 255.f, 0x62 / 255.f, 0x5F / 255.f, 0x8A / 255.f));
-                context->FillRoundedRectangle(D2D1::RoundedRect(tile.card, kCardRadius, kCardRadius), brush.Get());
+                context->FillRoundedRectangle(D2D1::RoundedRect(Frame(), kCardRadius, kCardRadius), brush.Get());
             }
             brush->SetColor(D2D1::ColorF(0x47 / 255.f, 0x4F / 255.f, 0x4F / 255.f, 0x32 / 255.f));
             context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, 9, 9), brush.Get());
@@ -284,8 +354,24 @@ void WindowSwitcher::Render() {
 
 void WindowSwitcher::Choose(int index) {
     if (index < 0 || index >= int(items.size()) || index == selected) return;
+    const D2D1_RECT_F was = Frame();
+    const int page = first;
     selected = index;
     Page();
+    if (page == first && was.right > was.left && style::Animations()) {
+        frameFrom = was;
+        frameAt = FrameClock::PacedTicks();
+        FrameClock::Instance().Run(&frameAt, [this](double) {
+            if (!Active()) return false;
+            Render();
+            bool going = float(FrameClock::PacedTicks() - frameAt) * float(style::Pace()) < 150.f;
+            if (!going) frameAt = 0;
+            return going;
+        });
+    } else {
+        FrameClock::Instance().Stop(&frameAt);
+        frameAt = 0;
+    }
     Render();
 }
 
@@ -293,6 +379,10 @@ void WindowSwitcher::Finish(bool commit) {
     if (!Active()) return;
     HWND chosen = commit && selected >= 0 && selected < int(items.size()) ? items[size_t(selected)].handle : nullptr;
     HWND source = origin;
+    FrameClock::Instance().Stop(&widthAt);
+    FrameClock::Instance().Stop(&frameAt);
+    frameAt = 0;
+    drawnWidth = 0;
     KillTimer(surface.Handle(), kPulse);
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
@@ -312,7 +402,7 @@ void WindowSwitcher::Finish(bool commit) {
 
 int WindowSwitcher::HitTile(float x, float y) const {
     for (const auto& tile : tiles)
-        if (x >= tile.card.left && x < tile.card.right && y >= tile.card.top && y < tile.card.bottom) return tile.index;
+        if (x - Shift() >= tile.card.left && x - Shift() < tile.card.right && y >= tile.card.top && y < tile.card.bottom) return tile.index;
     return -1;
 }
 
@@ -383,6 +473,56 @@ LRESULT CALLBACK WindowSwitcher::OutsideHook(int code, WPARAM w, LPARAM l) {
         }
     }
     return CallNextHookEx(nullptr, code, w, l);
+}
+
+
+bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder) {
+    bool passed = true;
+    auto expect = [&](bool ok, const char* name) {
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = ok && passed;
+    };
+    auto pump = [](int ms) {
+        auto until = GetTickCount64() + ULONGLONG(ms);
+        MSG message;
+        while (GetTickCount64() < until) {
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+            Sleep(4);
+        }
+    };
+    WindowSwitcher strip;
+    strip.probing = true;
+    strip.all = {AppWindow{nullptr, L"Notes"}, AppWindow{nullptr, L"Mail"}, AppWindow{nullptr, L"Spotify"}, AppWindow{nullptr, L"Paint"}};
+    strip.items = strip.all;
+    strip.selected = 0;
+    strip.Arrange();
+    pump(700);
+    const D2D1_RECT_F before = strip.Frame();
+    strip.Navigate(VK_RIGHT);
+    pump(60);
+    const D2D1_RECT_F middle = strip.Frame();
+    SaveProbeWindow(strip.Handle(), folder + L"\\native-switcher-slide.png");
+    expect(strip.selected == 1, "the arrow chooses the next card");
+    expect(middle.left > before.left + 1 && middle.left < strip.frameTo.left - 1, "the frame is between the two cards a moment later");
+    pump(250);
+    expect(std::fabs(strip.Frame().left - strip.frameTo.left) < .5f, "the frame settles on the chosen card");
+    const float wide = strip.drawnWidth;
+    for (wchar_t c : std::wstring(L"spot")) strip.Type(c);
+    pump(70);
+    const float during = strip.drawnWidth;
+    SaveProbeWindow(strip.Handle(), folder + L"\\native-switcher-narrowing.png");
+    expect(strip.items.size() == 1, "typing narrows the cards to the match");
+    expect(during < wide - 1 && during > strip.width + 1, "the strip is still narrowing a moment later");
+    pump(300);
+    expect(std::fabs(strip.drawnWidth - strip.width) < .5f, "the strip settles at the width of the match");
+    SaveProbeWindow(strip.Handle(), folder + L"\\native-switcher-narrowed.png");
+    strip.Finish(false);
+    pump(100);
+    return passed;
 }
 
 }  // namespace otb

@@ -26,6 +26,7 @@
 #include "ui/ArtworkPalette.h"
 #include "ui/Loc.h"
 #include "ui/Draw.h"
+#include "ui/BlurIn.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 
@@ -38,6 +39,7 @@ namespace {
 
 constexpr float kCompact = 44, kMargin = 12, kRadius = 22, kStatusWidth = 306;
 constexpr double kOmega = 36;
+constexpr UINT_PTR kRestTimer = 7, kAwayTimer = 8;  // the rest that opens the player, and the pause after leaving it
 NowBar* hooked = nullptr;
 
 double Smooth(double t) {
@@ -72,6 +74,7 @@ NowBar::~NowBar() {
     WatchOrder(false);
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&sweep);
+    FrameClock::Instance().Stop(&swap);
     FrameClock::Instance().Stop(&leaveTime);
     FrameClock::Instance().Stop(&waveFrames);
     FrameClock::Instance().Stop(&mediaWidth);
@@ -189,6 +192,7 @@ void NowBar::Refresh() {
     else if (!probe && session) media = session->Read();
     if (outputOrigin && outputOrigin->Active()) return;
     outlined = settings["NowBarOutline"].Bool(true);
+    hoverOpen = settings["NowBarHoverOpen"].Bool(true);
     mediaWidth = float(std::clamp(settings["NowBarMediaWidth"].Number(164), 160.0, 360.0));
     // a test media capsule (settings: 더미 미디어 플레이어) while nothing really plays.
     if (!media.active && settings["NowBarDummyMedia"].Bool(false)) {
@@ -301,6 +305,8 @@ void NowBar::Refresh() {
             FrameClock::Instance().Stop(this);
             moving = false;
             FrameClock::Instance().Stop(&sweep);
+            FrameClock::Instance().Stop(&swap);
+            swap = 1;
             RetireReference();
         }
         if (observed) observed();
@@ -543,6 +549,11 @@ void NowBar::SetExpanded(bool value) {
     // the opened player is over the chips beside it.
     if (value) Raise();
     if (!shown || expanded == value) return;
+    if (!value) {
+        hoverOpened = false;
+        KillTimer(surface->Handle(), kRestTimer);
+        KillTimer(surface->Handle(), kAwayTimer);
+    }
     if (value && expanding) expanding();
     if (value && unfolding) unfolding();
     expanded = value;
@@ -714,6 +725,23 @@ void NowBar::Paint() {
             return sweep < 1;
         });
     }
+    if (shown && !expanded && media.title != swapped) {
+        const bool first = swapped.empty();
+        swapped = media.title;
+        if (!first && style::Animations()) {
+            swapFrom = FrameClock::PacedTicks();
+            swap = 0;
+            FrameClock::Instance().Run(&swap, [this](double) {
+                swap = std::min(1.f, float(FrameClock::PacedTicks() - swapFrom) * float(style::Pace()) / 220.f);
+                if (shown) FrameDraw(false);
+                return swap < 1;
+            });
+        }
+    }
+    // How blurred the folded words and the open player are while they come and go.
+    const float swapEase = 1 - (1 - swap) * (1 - swap);
+    const float compactBlur = (1 - compactFade) * 5 + (1 - swapEase) * 6;
+    const float playerBlur = (1 - playerFade) * 7;
     float s = surface->Scale();
     D2D1_RECT_F shape = D2D1::RectF(current.x - host.x, current.y - host.y, current.x - host.x + current.w, current.y - host.y + current.h);
     std::wstring device = playerFade > 0 && audio ? audio->DeviceName() : L"";
@@ -732,7 +760,8 @@ void NowBar::Paint() {
             // The capsule: its glow (the player surface at .2), the cover (28, radius 8; a card with the volume glyph
             // without one) in a 36 column 10 in, the title (12 semibold) centred in the rest.
             player.DrawSurface(context, shape, corner, media, .2f * .94f);
-            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade), nullptr);
+            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), compactFade * (.35f + .65f * swapEase)), nullptr);
+            blur_in::Draw(context, shape, compactBlur, [&](ID2D1DeviceContext* context) {
             if (referenceStyle && !inside) {
                 const float x = (shape.left + shape.right - referenceWidth) / 2;
                 const float y = style::DockAtTop() ? shape.top : shape.bottom - 44;
@@ -890,6 +919,7 @@ void NowBar::Paint() {
             if (!expanded) spots.push_back(Spot{style::DockVertical() ? shape : style::DockAtTop() ? D2D1::RectF(shape.left, shape.top, shape.right, shape.top + kCompact) : D2D1::RectF(shape.left, shape.bottom - kCompact, shape.right, shape.bottom), kCapsule});
             if (!expanded) spots.insert(spots.end(), miniKeys.begin(), miniKeys.end());
             }
+            });
             context->PopLayer();
         }
         if (playerFade > 0) {
@@ -906,7 +936,7 @@ void NowBar::Paint() {
                 if (expanded) spots.push_back(Spot{rect, id});
             };
             player.SetRippleOrigin(D2D1::Point2F(-1, -1));  // the card's wave from its left middle
-            player.Draw(context, card, kRadius, media, device, s, hooks);
+            blur_in::Draw(context, card, playerBlur, [&](ID2D1DeviceContext* context) { player.Draw(context, card, kRadius, media, device, s, hooks); });
             context->PopLayer();
         }
         context->PopLayer();
@@ -969,6 +999,9 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         down = hit();
+        KillTimer(surface->Handle(), kRestTimer);
+        // a press on the player keeps it open even after the pointer leaves.
+        hoverOpened = false;
         if (!expanded && down) {
             rubber.Down(surface->Handle(), s, Stacking(), Stacking());
             // side by side, the capsule is moved to another place in the row by dragging it.
@@ -978,12 +1011,26 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return true;
     case WM_MOUSEMOVE:
+        if (!tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface->Handle(), 0};
+            tracking = TrackMouseEvent(&track) != FALSE;
+        }
+        // The video's "rest on it": a still pointer over the folded capsule opens it; back over the open player, the
+        // fold that leaving started is called off.
+        KillTimer(surface->Handle(), kAwayTimer);
+        if (hoverOpen && !expanded && !rubber.held && !seeking && !probe && hit() != 0) SetTimer(surface->Handle(), kRestTimer, 380, nullptr);
+        else KillTimer(surface->Handle(), kRestTimer);
         if (seeking) {
             player.Move(x);
             Paint();
         } else if (rubber.held) {
             if (rubber.Move() && reorderDrag && dragging) dragging(rubber.offset);
         }
+        return true;
+    case WM_MOUSELEAVE:
+        tracking = false;
+        KillTimer(surface->Handle(), kRestTimer);
+        if (expanded && hoverOpened && !seeking) SetTimer(surface->Handle(), kAwayTimer, 320, nullptr);
         return true;
     case WM_MOUSEWHEEL:
         if (!expanded && switchTo) switchTo(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1, false);
@@ -1068,6 +1115,22 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         if (w == 3) {
             if (shown && !moving) Paint();
+            return true;
+        }
+        if (w == kRestTimer) {
+            KillTimer(surface->Handle(), kRestTimer);
+            POINT at;
+            if (shown && !expanded && !rubber.held && input::PointerPosition(&at) && WindowFromPoint(at) == surface->Handle()) {
+                SetExpanded(true);
+                hoverOpened = expanded;
+            }
+            return true;
+        }
+        if (w == kAwayTimer) {
+            KillTimer(surface->Handle(), kAwayTimer);
+            POINT at;
+            bool back = input::PointerPosition(&at) && WindowFromPoint(at) == surface->Handle();
+            if (expanded && hoverOpened && !back && !seeking && !(outputOrigin && outputOrigin->Active())) SetExpanded(false);
             return true;
         }
         if (w == 6) {  // a late look at the dock's room

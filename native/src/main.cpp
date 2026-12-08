@@ -1037,6 +1037,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         bool passed = activity::oriel::SelfTest(report);
         // Oriel's search answers: sums, timers and focus sessions.
         passed = search::CheckCommands(report) && passed;
+        {
+            RoInitialize(RO_INIT_SINGLETHREADED);
+            Graphics::Instance().Create();
+            wc::Compositor::Instance().Create();
+            passed = WindowSwitcher::CheckMotion(report, DataFolder()) && passed;
+            Icons::Clear();
+            wc::Compositor::Instance().Release();
+            Graphics::Instance().Release();
+            RoUninitialize();
+        }
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-oriel-test.txt"), std::ios::binary) << report;
         return passed ? 0 : 1;
     }
