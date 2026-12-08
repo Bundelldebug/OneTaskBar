@@ -1760,6 +1760,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     control->switchKey = [strip](int command, int value) {
                         if (command == StartKey::kSwitchCycle) strip->Cycle(value != 0);
                         else if (command == StartKey::kSwitchFinish) strip->Finish(value != 0);
+                        else if (command == StartKey::kSwitchType) strip->Type(wchar_t(value));
+                        else if (command == StartKey::kSwitchErase) strip->Erase();
                         else strip->Navigate(value);
                     };
                     StartKey::SetSwitcher(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeAltTab"].Bool(false));

@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <cmath>
 
+#include "search/SearchText.h"
 #include "shell/Icons.h"
 #include "shell/WindowActivation.h"
 #include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Loc.h"
 #include "ui/Material.h"
 #include "ui/Readability.h"
 
@@ -17,6 +20,8 @@ namespace {
 
 constexpr UINT_PTR kPulse = 1;
 constexpr float kRadius = 28, kCardRadius = 21;
+// The search line above the cards.
+constexpr float kHeader = 38;
 WindowSwitcher* hooked = nullptr;
 
 int Wrap(int index, int count) { return count <= 0 ? 0 : (index % count + count) % count; }
@@ -39,7 +44,54 @@ void WindowSwitcher::Cycle(bool reverse) {
         Open(step, GetForegroundWindow());
         return;
     }
+    if (items.empty()) return;
     Choose(Wrap(selected + step, int(items.size())));
+}
+
+bool WindowSwitcher::Fits(const AppWindow& window) const {
+    if (query.empty()) return true;
+    std::wstring file = window.executable;
+    size_t slash = file.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) file = file.substr(slash + 1);
+    std::wstring name = NameOf(window);
+    return searchtext::Matches(name + L" " + window.title + L" " + file + L" " + searchtext::Aliases(name, window.appId), query);
+}
+
+// The cards that match what was typed, in the same order (most recently used first), those whose app name begins with
+// it ahead of the rest; the first is chosen, so letting go of Alt brings it forward.
+void WindowSwitcher::Filter() {
+    HWND keep = selected >= 0 && selected < int(items.size()) ? items[size_t(selected)].handle : nullptr;
+    items.clear();
+    for (const auto& window : all)
+        if (Fits(window)) items.push_back(window);
+    if (!query.empty()) {
+        std::wstring folded = searchtext::Fold(query);
+        std::stable_partition(items.begin(), items.end(), [&](const AppWindow& window) {
+            std::wstring name = searchtext::Fold(NameOf(window));
+            return name.compare(0, folded.size(), folded) == 0;
+        });
+        selected = 0;
+    } else {
+        selected = 0;
+        for (size_t i = 0; i < items.size(); ++i)
+            if (items[i].handle == keep) selected = int(i);
+    }
+    Release();
+    first = -1;
+    Arrange();
+}
+
+void WindowSwitcher::Type(wchar_t character) {
+    if (!Active() || query.size() >= 40) return;
+    if (character == L' ' && (query.empty() || query.back() == L' ')) return;
+    query += character;
+    Filter();
+}
+
+void WindowSwitcher::Erase() {
+    if (!Active() || query.empty()) return;
+    query.pop_back();
+    Filter();
 }
 
 void WindowSwitcher::Navigate(int key) {
@@ -56,8 +108,10 @@ void WindowSwitcher::ProbeShow() {
 }
 
 void WindowSwitcher::Open(int step, HWND foreground) {
-    items = ListAppWindows();
-    if (items.size() > 256) items.resize(256);
+    query.clear();
+    all = ListAppWindows();
+    if (all.size() > 256) all.resize(256);
+    items = all;
     if (items.empty()) {
         if (ended) ended();
         return;
@@ -93,7 +147,7 @@ void WindowSwitcher::Arrange() {
     width = std::min(span, std::min(1000.f, std::max(visible * 160.f + 32, std::min(room * .68f, visible * 250.f + 32))));
     cardWidth = std::max(1.f, (width - 32 - std::max(0, visible - 1) * 10) / visible);
     previewHeight = std::max(20.f, std::min(128.f, std::min((cardWidth - 16) * .70f, tall - top * 2 - 100)));
-    height = std::max(1.f, std::min(tall - top * 2, previewHeight + 100));
+    height = std::max(1.f, std::min(tall - top * 2, previewHeight + 100 + kHeader));
     int x = int(std::lround(info.rcWork.left + (room - width) / 2 * scale)), y = int(std::lround(info.rcWork.top + top * scale));
     surface.Place(x, y, int(std::lround(width * scale)), int(std::lround(height * scale)));
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
@@ -137,6 +191,11 @@ std::wstring WindowSwitcher::NameOf(const AppWindow& window) const {
 void WindowSwitcher::Page() {
     int count = int(items.size());
     int start = std::max(0, std::min(selected - visible / 2, count - visible));
+    if (count == 0) {
+        Release();
+        first = -1;
+        return;
+    }
     if (start == first && !tiles.empty()) return;
     Release();
     first = start;
@@ -145,8 +204,11 @@ void WindowSwitcher::Page() {
         Tile tile;
         tile.index = i;
         float x = 16 + (i - start) * (cardWidth + 10);
-        tile.card = D2D1::RectF(x, 12, x + cardWidth, 12 + previewHeight + 76);
-        tile.image = D2D1::RectF(x + 8, 12 + 8 + 28, x + cardWidth - 8, 12 + 8 + 28 + previewHeight);
+        float y = kHeader + 4;
+        // fewer cards than places after typing: they stand in the middle.
+        x += std::max(0, visible - (std::min(count, start + visible) - start)) * (cardWidth + 10) / 2;
+        tile.card = D2D1::RectF(x, y, x + cardWidth, y + previewHeight + 76);
+        tile.image = D2D1::RectF(x + 8, y + 8 + 28, x + cardWidth - 8, y + 8 + 28 + previewHeight);
         SIZE size{};
         if (FAILED(DwmRegisterThumbnail(surface.Handle(), items[size_t(i)].handle, &tile.thumbnail))) {
             tile.thumbnail = nullptr;
@@ -174,6 +236,19 @@ void WindowSwitcher::Render() {
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), brush.Put());
         if (!brush) return;
         float scale = surface.Scale();
+        // The search line: what was typed, or how to search.
+        {
+            float field = std::min(width - 48, 360.f);
+            D2D1_RECT_F line = D2D1::RectF((width - field) / 2, 10, (width + field) / 2, kHeader);
+            brush->SetColor(D2D1::ColorF(1, 1, 1, query.empty() ? .07f : .13f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(line, 14, 14), brush.Get());
+            glyphs::Draw(context, "dock-search", D2D1::ColorF(1, 1, 1, query.empty() ? .55f : .9f), D2D1::Point2F(line.left + 18, (line.top + line.bottom) / 2), 14);
+            std::wstring words;
+            if (query.empty()) words = loc::T(L"이름을 입력해서 창 찾기");
+            else words = query + L"   " + (items.empty() ? loc::T(L"일치하는 창 없음") : std::to_wstring(items.size()) + L"/" + std::to_wstring(all.size()));
+            draw::Label(context, words, 12, query.empty() ? DWRITE_FONT_WEIGHT_NORMAL : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                        D2D1::RectF(line.left + 32, line.top, line.right - 12, line.bottom), D2D1::ColorF(1, 1, 1, query.empty() ? .55f : .95f), false);
+        }
         for (const auto& tile : tiles) {
             const AppWindow& item = items[size_t(tile.index)];
             bool chosen = tile.index == selected;
@@ -216,7 +291,7 @@ void WindowSwitcher::Choose(int index) {
 
 void WindowSwitcher::Finish(bool commit) {
     if (!Active()) return;
-    HWND chosen = commit && selected < int(items.size()) ? items[size_t(selected)].handle : nullptr;
+    HWND chosen = commit && selected >= 0 && selected < int(items.size()) ? items[size_t(selected)].handle : nullptr;
     HWND source = origin;
     KillTimer(surface.Handle(), kPulse);
     if (outside) UnhookWindowsHookEx(outside);
@@ -224,6 +299,8 @@ void WindowSwitcher::Finish(bool commit) {
     hooked = nullptr;
     Release();
     items.clear();
+    all.clear();
+    query.clear();
     first = -1;
     probing = false;
     if (surface.Visible()) surface.Hide();
@@ -252,22 +329,17 @@ bool WindowSwitcher::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             Finish(true);
             return true;
         }
-        bool gone = std::any_of(items.begin(), items.end(), [](const AppWindow& item) { return !IsWindow(item.handle); });
+        bool gone = std::any_of(all.begin(), all.end(), [](const AppWindow& item) { return !IsWindow(item.handle); });
         if (!gone) return true;
-        HWND chosen = items[size_t(selected)].handle;
         std::vector<AppWindow> left;
-        for (const auto& item : items)
+        for (const auto& item : all)
             if (IsWindow(item.handle)) left.push_back(item);
         if (left.empty()) {
             Finish(false);
             return true;
         }
-        items = left;
-        int found = -1;
-        for (size_t i = 0; i < items.size(); ++i)
-            if (items[i].handle == chosen) found = int(i);
-        selected = found >= 0 ? found : std::clamp(selected, 0, int(items.size()) - 1);
-        Arrange();
+        all = left;
+        Filter();
         return true;
     }
     case WM_MOUSEMOVE: {

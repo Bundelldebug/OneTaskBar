@@ -58,6 +58,17 @@ bool Switch(DWORD key, bool down) {
         Post(StartKey::kSwitchNavigate, LPARAM(key));
         return true;
     }
+    // Typing while Alt is held narrows the cards by name (Oriel's Alt+Tab): the key is ours, not the window's menu.
+    if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') || key == VK_SPACE) {
+        consumed[key] = true;
+        Post(StartKey::kSwitchType, LPARAM(key >= 'A' && key <= 'Z' ? key - 'A' + 'a' : key == VK_SPACE ? ' ' : key));
+        return true;
+    }
+    if (key == VK_BACK) {
+        consumed[key] = true;
+        Post(StartKey::kSwitchErase);
+        return true;
+    }
     if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && !altKey) {
         switching = false;
         Post(StartKey::kSwitchFinish, 0);

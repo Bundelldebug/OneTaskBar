@@ -27,7 +27,10 @@ public:
     void Cycle(bool reverse);
     void Navigate(int key);  // arrows, Home, End
     void Finish(bool commit);
-    bool Active() const { return !items.empty(); }
+    // Typing while Alt is held (Oriel's Alt+Tab): the cards narrow to the windows whose app name or title match.
+    void Type(wchar_t character);
+    void Erase();
+    bool Active() const { return !all.empty(); }
     // Closes panels and popups before the strip appears (ShellController.PrepareWindowSwitcher).
     std::function<void()> prepare;
     // The strip closed (the keyboard hook stops taking keys).
@@ -44,6 +47,8 @@ private:
         int index = 0;
     };
     void Open(int step, HWND foreground);
+    void Filter();
+    bool Fits(const AppWindow& window) const;
     void Arrange();
     void Page();
     void Render();
@@ -56,7 +61,8 @@ private:
 
     Surface surface;
     FluidArrival arrival;  // the Fluid UI's entrance
-    std::vector<AppWindow> items;
+    std::vector<AppWindow> all, items;  // every window, and those matching `query`
+    std::wstring query;
     std::vector<Tile> tiles;
     std::vector<CatalogApp> catalog;
     HWND origin = nullptr;
