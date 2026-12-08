@@ -11,7 +11,7 @@
 #include "ui/FileDrop.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
-#include "ui/PillLook.h"
+#include "ui/Material.h"
 
 namespace otb {
 
@@ -28,7 +28,7 @@ std::wstring Leaf(const std::wstring& path) {
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
 }  // namespace
 
-StashPanel::StashPanel() : surface(L"One TaskBar · 보관함", false, false) {
+StashPanel::StashPanel() : surface(L"One TaskBar · 보관함", false, true) {
     surface.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
 }
 
@@ -69,6 +69,10 @@ void StashPanel::Place() {
     int y = low ? at.y - h - int(18 * scale) : at.y + int(18 * scale);
     y = std::clamp(y, int(info.rcWork.top + 8), int(info.rcWork.bottom - h - 8));
     surface.Place(x, y, w, h);
+    // The launcher panels' glass; a file held over it lightens the face.
+    const D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
+    surface.SetGlassShape(shape, kRadius);
+    surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, kRadius); });
 }
 
 void StashPanel::Toggle() {
@@ -108,11 +112,10 @@ void StashPanel::Render() {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
         const D2D1_RECT_F body = D2D1::RectF(2, 2, width - 2, height - 2);
         Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(D2D1::ColorF(0x0B0C10, .97f), brush.Put());
+        context->CreateSolidColorBrush(material::Wash(dropping ? .14f : 0.f), brush.Put());
         if (!brush) return;
-        context->FillRoundedRectangle(D2D1::RoundedRect(body, kRadius, kRadius), brush.Get());
-        pill_look::Halo(context, body, kRadius, D2D1::ColorF(dropping ? 0x6FB1FF : 0x2F7FE0), dropping ? 1.f : .7f);
-        glyphs::Draw(context, "folder", D2D1::ColorF(0x5AA2FF), D2D1::Point2F(kPad + 10, kHeader / 2 + 2), 15);
+        if (dropping) context->FillRoundedRectangle(D2D1::RoundedRect(body, kRadius, kRadius), brush.Get());
+        glyphs::Draw(context, "folder", material::Text(), D2D1::Point2F(kPad + 10, kHeader / 2 + 2), 15);
         draw::Label(context, loc::T(L"보관함"), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kPad + 26, 4, width - 120, kHeader), White(), false);
         if (!rows.empty())
             draw::Label(context, loc::T(L"모두 지우기"), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, clear, White(hover == -2 ? .95f : .6f), false);

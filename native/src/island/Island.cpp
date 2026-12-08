@@ -59,7 +59,7 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     spring.Reset(1);
     {
         const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-        pilled = settings["IslandPill"].Bool(true);
+        pilled = settings["IslandPill"].Bool(false);
         squircled = !pilled && settings["SquircleIsland"].Bool(false);
     }
     PlaceHost();
@@ -232,7 +232,7 @@ bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
 
 void Island::Refresh() {
     const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    const bool pill = settings["IslandPill"].Bool(true);
+    const bool pill = settings["IslandPill"].Bool(false);
     bool wanted = !pill && settings["SquircleIsland"].Bool(false);
     if (wanted != squircled || pill != pilled) {
         if (content.kind == Kind::Dashboard) ShowDashboard(false);

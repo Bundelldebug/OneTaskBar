@@ -16,7 +16,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
-#include "ui/PillLook.h"
+#include "ui/Material.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -25,10 +25,14 @@ namespace {
 
 constexpr UINT_PTR kRead = 1, kOutside = 2;
 constexpr UINT kWeatherMessage = WM_APP + 41;
-constexpr float kGap = 6, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
+constexpr float kGap = 0, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
 
 D2D1_COLOR_F Rgb(UINT rgb, float alpha = 1) { return D2D1::ColorF(rgb, alpha); }
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(1, 1, 1, alpha); }
+// The dock's own ink: white on the dark dock glass, dark on the pale light-mode glass (as the status capsule).
+D2D1_COLOR_F Ink(float alpha = 1) {
+    return (style::Fluid() ? !style::Day() : style::DockDark()) ? D2D1::ColorF(0xFFFFFF, alpha) : D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha);
+}
 
 void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour) {
     Com<ID2D1SolidColorBrush> brush;
@@ -147,18 +151,11 @@ void WeatherMark(ID2D1DeviceContext* context, int code, bool day, D2D1_POINT_2F 
     }
 }
 
-UINT Accent(const std::string& kind) {
-    if (kind == "system") return 0x4F8CFF;
-    if (kind == "weather") return 0x3AA0F0;
-    if (kind == "battery") return 0x2FC26B;
-    if (kind == "world") return 0xB37CFF;
-    return 0x1FA37A;  // focus
-}
-
 }  // namespace
 
 BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf)
-    : top(topBar), lane(std::move(laneOf)), strip(L"One TaskBar · 바 위젯", false, false), card(L"One TaskBar · 바 위젯 카드", false, false) {
+    : top(topBar), lane(std::move(laneOf)), strip(L"One TaskBar · 바 위젯", false, true), card(L"One TaskBar · 바 위젯 카드", false, true) {
+    strip.SetDockGlass();
     strip.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     card.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return CardMessage(message, w, l, result); });
     Reload();
@@ -262,7 +259,7 @@ void BarWidgets::Measure() {
     pills.clear();
     total = 0;
     for (const auto& kind : kinds) {
-        float width = draw::TextWidth(PillText(kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 14;
+        float width = draw::TextWidth(PillText(kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 10;
         pills.push_back(Pill{kind, total, width});
         total += width + kGap;
     }
@@ -278,7 +275,8 @@ void BarWidgets::Place() {
     const HMONITOR monitor = MonitorFromRect(&free, MONITOR_DEFAULTTONEAREST);
     strip.UseMonitorDpi(monitor);
     const float scale = strip.Scale();
-    height = std::clamp((free.bottom - free.top) / scale - 10, 20.f, 32.f);
+    // As tall as the dock piece beside it (the status capsule), a little less in the thin top bar.
+    height = std::clamp((free.bottom - free.top) / scale - (top ? 4.f : 0.f), 20.f, 48.f);
     Measure();
     // Drop pills from the far end until they fit the free part.
     const float room = (free.right - free.left) / scale;
@@ -297,6 +295,10 @@ void BarWidgets::Place() {
         strip.Place(x, y, w, h);
         placed = RECT{x, y, x + w, y + h};
     }
+    // One glass capsule like the dock's status capsule, the widgets side by side inside it.
+    const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
+    strip.SetGlassShape(shape, height / 2);
+    strip.DrawPlate([&](ID2D1DeviceContext* context) { material::DockPlate(context, shape, height / 2); });
     Render();
     if (!strip.Visible()) strip.Show();
     SetTimer(strip.Handle(), kRead, probe ? 60000 : 2000, nullptr);
@@ -306,22 +308,27 @@ void BarWidgets::Render() {
     strip.Draw([&](ID2D1DeviceContext* context) {
         for (size_t i = 0; i < pills.size(); ++i) {
             const auto& pill = pills[i];
-            const D2D1_RECT_F box = D2D1::RectF(pill.left + .5f, .5f, pill.left + pill.width - .5f, height - .5f);
-            const float radius = height / 2;
-            Round(context, box, radius, Rgb(0x111214, int(i) == hovered || int(i) == opened ? .96f : .88f));
-            pill_look::Halo(context, box, radius, Rgb(Accent(pill.kind)), int(i) == opened ? 1.f : .45f);
+            const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
+            const float radius = (height - 6) / 2;
+            if (int(i) == hovered || int(i) == opened) Round(context, box, radius, Ink(int(i) == opened ? .16f : .1f));
+            if (i > 0) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, Ink(.18f));
             activity::Item focus;
-            if (pill.kind == "focus" && Focus(focus) && focus.total > 0)
-                pill_look::EdgeProgress(context, box, radius, 1 - focus.seconds / focus.total, Rgb(Accent(pill.kind)));
-            const D2D1_POINT_2F mark = D2D1::Point2F(box.left + height / 2 + 2, height / 2);
-            if (const char* glyph = PillGlyph(pill.kind)) glyphs::Draw(context, glyph, Rgb(Accent(pill.kind)), mark, height * .52f);
+            if (pill.kind == "focus" && Focus(focus) && focus.total > 0) {
+                // What has passed of the session, a thin line under the words.
+                const float from = box.left + height * .5f, to = box.right - height * .3f;
+                const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
+                Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, Ink(.18f));
+                Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, Ink(.85f));
+            }
+            const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
+            if (const char* glyph = PillGlyph(pill.kind)) glyphs::Draw(context, glyph, Ink(.92f), mark, std::min(height * .48f, 18.f));
             else {
                 WeatherReport report;
                 bool known = Weather::Instance().Current(report);
-                WeatherMark(context, known ? report.code : 1, known ? report.day : true, mark, height * .62f);
+                WeatherMark(context, known ? report.code : 1, known ? report.day : true, mark, std::min(height * .58f, 22.f));
             }
             draw::Label(context, PillText(pill.kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                        D2D1::RectF(box.left + height + 2, 0, box.right - 8, height), White(.95f), false);
+                        D2D1::RectF(pill.left + height + 1, 0, pill.left + pill.width - 6, height), Ink(.95f), false);
         }
     });
 }
@@ -409,6 +416,10 @@ void BarWidgets::Open(size_t index) {
     int y = top ? placed.bottom + int(8 * scale) : placed.top - h - int(8 * scale);
     card.UseMonitorDpi(monitor);
     card.Place(x, y, w, h);
+    // The launcher panels' glass (material::GlassPlate), not a look of its own.
+    const D2D1_RECT_F cardShape = D2D1::RectF(0, 0, kCardWidth, kCardHeight);
+    card.SetGlassShape(cardShape, kCardRadius);
+    card.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, cardShape, kCardRadius); });
     unfold.value = 0;
     unfold.Start(1, .32, .82);
     RenderCard();
@@ -451,11 +462,7 @@ bool BarWidgets::Step(double seconds) {
 void BarWidgets::RenderCard() {
     if (opened < 0 || opened >= int(pills.size())) return;
     const std::string kind = pills[opened].kind;
-    const UINT accent = Accent(kind);
     card.Draw([&](ID2D1DeviceContext* context) {
-        const D2D1_RECT_F box = D2D1::RectF(.5f, .5f, kCardWidth - .5f, kCardHeight - .5f);
-        Round(context, box, kCardRadius, Rgb(0x0E0F11, .96f));
-        pill_look::Halo(context, box, kCardRadius, Rgb(accent), .6f);
         const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
         const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
         const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
@@ -465,7 +472,7 @@ void BarWidgets::RenderCard() {
             draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
         };
         if (kind == "system") {
-            label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             swprintf(text, 96, L"CPU %d%%", int(cpu + .5));
             label(text, 28, DWRITE_FONT_WEIGHT_BOLD, big, White());
             swprintf(text, 96, L"%ls %.1f / %.1f GB (%d%%)", loc::T(L"메모리").c_str(), memoryUsedGb, memoryTotalGb, int(memory + .5));
@@ -473,7 +480,7 @@ void BarWidgets::RenderCard() {
             // The last 80 s of CPU use.
             if (cpuHistory.size() > 1) {
                 Com<ID2D1SolidColorBrush> brush;
-                context->CreateSolidColorBrush(Rgb(accent, .9f), brush.Put());
+                context->CreateSolidColorBrush(White(.8f), brush.Put());
                 const float left = 150, right = kCardWidth - 18, bottom = 70, span = 30;
                 for (size_t i = 1; brush && i < cpuHistory.size(); ++i) {
                     float x0 = left + (right - left) * float(i - 1) / 39, x1 = left + (right - left) * float(i) / 39;
@@ -486,7 +493,7 @@ void BarWidgets::RenderCard() {
             WeatherReport report;
             const bool known = Weather::Instance().Current(report);
             std::wstring place = Weather::Instance().PlaceName();
-            label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             if (known) {
                 swprintf(text, 96, L"%d°", int(std::lround(report.temperature)));
                 label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
@@ -499,14 +506,14 @@ void BarWidgets::RenderCard() {
             }
             label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
         } else if (kind == "battery") {
-            label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             swprintf(text, 96, L"%d%%", std::max(battery, 0));
             label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, White());
             // The level as a bar.
             const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
             Round(context, track, 6, White(.14f));
             Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
-                  battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : Rgb(accent));
+                  battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : White(.9f));
             if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
             else if (batteryMinutes > 0) {
                 swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
@@ -517,7 +524,7 @@ void BarWidgets::RenderCard() {
             SYSTEMTIME there{};
             double hours = 0;
             const bool known = TimeIn(zone, there, hours);
-            label(zoneLabel, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(zoneLabel, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             label(known ? Clock(there) : L"—", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
             if (known) {
                 swprintf(text, 96, L"%d. %d. %d · %ls%+.1f%ls", there.wYear, there.wMonth, there.wDay, loc::T(L"여기와 ").c_str(), hours, loc::T(L"시간").c_str());
@@ -527,13 +534,13 @@ void BarWidgets::RenderCard() {
         } else {
             activity::Item item;
             const bool running = Focus(item);
-            label(loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, Rgb(accent));
+            label(loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
             if (running && item.total > 0) {
                 const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
                 Round(context, track, 3, White(.14f));
                 Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * float(1 - item.seconds / item.total), track.bottom), 3,
-                      Rgb(accent));
+                      White(.9f));
             } else {
                 label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
             }

@@ -47,7 +47,7 @@ bool On() {
     return state == 1;
 }
 
-void Reload() { state = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["LivePill"].Bool(true) ? 1 : 0; }
+void Reload() { state = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["LivePill"].Bool(false) ? 1 : 0; }
 
 void Halo(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2D1_COLOR_F colour, float strength) {
     if (strength <= 0 || box.right - box.left < 2) return;

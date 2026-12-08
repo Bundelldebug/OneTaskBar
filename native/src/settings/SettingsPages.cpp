@@ -596,10 +596,6 @@ Section Island(const Writer& w) {
     Block squircle = Pref(w, L"스퀘어클 아일랜드", L"아일랜드를 스퀘어클 모양과 움직임으로 바꿉니다. 다른 활동은 양옆의 괄호를 누르거나 휠을 돌려 넘깁니다", "SquircleIsland", false);
     squircle.visible = [w] { return w.prefs().Flag("DynamicIsland", false); };
     rows.push_back(squircle);
-    Block pill = Pref(w, L"알약 아일랜드", L"쉴 때는 날짜와 시각만 보이고, 포인터를 올리면 오늘 하루(일정·타이머·보관함·할 일·알림)가 펼쳐집니다. 파일을 끌어다 놓으면 보관함에 담깁니다",
-                      "IslandPill", true);
-    pill.visible = [w] { return w.prefs().Flag("DynamicIsland", false); };
-    rows.push_back(pill);
     rows.push_back(Heading(L"상단 상태 표시줄"));
     rows.push_back(Pref(w, L"상단 상태 표시줄",
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
@@ -847,7 +843,6 @@ Section Media(const Writer& w) {
     rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
                         17, 6, 17, 10));
     rows.push_back(DisplayChoice(w, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
-    rows.push_back(Pref(w, L"어두운 알약 모양", L"라이브 액티비티를 앱 색으로 빛나는 검은 알약으로 표시하고, 진행률은 테두리를 따라 채웁니다", "LivePill", true));
     rows.push_back(Pref(w, L"로그인 코드", L"새 알림에 인증 코드가 있으면 남은 시간과 함께 표시합니다. 누르면 코드가 복사됩니다", "LiveLoginCodes", true));
     rows.push_back(Note(L"검색에 \"타이머 10분\", \"집중 25\", \"18% of 240\"처럼 입력하면 바로 시작하거나 계산합니다. 파일을 라이브 액티비티나 아일랜드에 끌어다 놓으면 보관함에 담깁니다.",
                         17, 6, 17, 10));
