@@ -1,4 +1,5 @@
 #include "dock/BarWidgets.h"
+#include "dock/ReferenceLocalWidgets.h"
 #include "activity/OrielActivities.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -12,6 +13,9 @@ namespace otb {
 namespace {
 constexpr double pi = 3.141592653589793;
 constexpr int presets[] = {15,25,50};
+int pomodoroMode=0; // 0 focus, 1 short break, 2 long break; no background collection.
+int pomoSeconds(int work){return 60*(pomodoroMode==1?5:pomodoroMode==2?15:work);}
+template<class T> int reportedCode(const T& r){if constexpr(requires{r.code;})return r.code;return -1;}
 std::wstring percent(double value){return std::to_wstring(int(std::lround(value)))+L"%";}
 std::wstring degree(double value){return std::to_wstring(int(std::lround(value)))+L"°";}
 std::wstring gib(double n){wchar_t t[48]{};swprintf(t,48,L"%.1f GiB",n);return t;}
@@ -65,18 +69,28 @@ bool BarWidgets::StudioPress(float x,float y){
     if(!studioCard || opened<0 || size_t(opened)>=pills.size())return false;
     if(studioSpring.Ink()<.36) return true;
     const auto& kind=pills[opened].kind;
+    if(reference_local::Handles(kind)){
+        if(y<35 && x>studioWidth-40){Fold();return true;}
+        if(!probe){preview=false;reference_local::Press(kind,x,y,studioWidth,card.Handle());RenderCard();Render();}
+        return true;
+    }
     if(y<35){
         if(x>studioWidth-44 && kind!="focus" && kind!="media")PressCard();else Fold();
         return true;
     }
     if(kind=="focus"){
         activity::Item f;const bool exists=activity::oriel::CurrentCountdown(f);
+        if(y>=180 && y<=222 && studioHeight>=222 && !exists){pomodoroMode=std::clamp(int((x-15)/((studioWidth-30)/3)),0,2);RenderCard();return true;}
+        if(exists && y>=225 && y<=255 && !probe){activity::oriel::StopCountdown();RenderCard();Render();return true;}
         if(!exists && y>=98 && y<133){
-            if(x>=18 && x<177)focusMinutes=presets[std::clamp(int((x-18)/53),0,2)];
+            if(x>=18 && x<177){pomodoroMode=0;focusMinutes=presets[std::clamp(int((x-18)/53),0,2)];}
             RenderCard();return true;
         }
-        if(y>=135 && x>=15 && x<=studioWidth-15){
-            if(!probe){if(exists)activity::oriel::Open(f);else activity::oriel::StartCountdown(focusMinutes*60,true);}
+        if(y>=135 && y<178 && x>=15 && x<=studioWidth-15){
+            if(!probe){
+                if(exists && f.seconds>0)activity::oriel::Open(f);
+                else{if(exists){activity::oriel::StopCountdown();pomodoroMode=pomodoroMode?0:1;}activity::oriel::StartCountdown(pomoSeconds(focusMinutes),pomodoroMode==0);}
+            }
             preview=false;RenderCard();Render();
         }
         return true;
@@ -86,6 +100,7 @@ bool BarWidgets::StudioPress(float x,float y){
     return true;
 }
 void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
+    if(reference_local::Handles(kind)){reference_local::Draw(ctx,kind,studioWidth,studioHeight);return;}
     Canvas v(ctx,studioWidth);if(!v.b)return;
     const auto w=studioWidth,h=studioHeight;
     (void)h;
@@ -93,7 +108,10 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
     auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};
     auto row=[&](std::wstring a,std::wstring b,float y){v.text(a,19,y,w*.50f,y+23,12.5f,v.muted);v.text(b,w*.42f,y,w-19,y+23,13,v.ink,true,Align::Trailing);};
     if(kind!="media" && kind!="focus")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
-    if(kind=="system" || kind=="memory"){
+    if(kind=="memory"){
+        v.head("task-manager",L"메모리");hero(memoryTotalGb?percent(memory):L"—");v.text(L"사용 중",19,78,w-19,97,12,v.muted);
+        if(memoryTotalGb){v.meter(19,107,w-38,memory/100,v.accent);row(L"사용 중",gib(memoryUsedGb),121);row(L"사용 가능",gib(std::max(0.,memoryTotalGb-memoryUsedGb)),146);row(L"전체 물리 메모리",gib(memoryTotalGb),169);}
+    }else if(kind=="system"){
         v.head("task-manager",tr(L"시스템")); hero(cpuHistory.empty()?L"—":percent(cpu));
         v.text(L"CPU",19,76,125,95,12,v.muted);
         if(cpuHistory.size()>1){
@@ -121,7 +139,13 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
             v.rule(111);double low=r.days.front().low,high=r.days.front().high;
             for(const auto& day:r.days){low=std::min(low,day.low);high=std::max(high,day.high);}
             float y=120;for(const auto& day:r.days){
-                v.text(date(day.date,L"ddd"),19,y,68,y+23,12,v.ink,true);
+                int code=reportedCode(day);
+                v.text(date(day.date,L"ddd"),19,y,54,y+23,12,v.ink,true);
+                if(code>=0){
+                    const float cx=61,cy=y+12;auto col=code<=1?D2D1::ColorF(0xEAC575):code>=51?D2D1::ColorF(0x7BB4F4):v.muted;
+                    if(code<=1){v.b->SetColor(col);ctx->FillEllipse(D2D1::Ellipse({cx,cy},3.2f,3.2f),v.b.Get());for(int j=0;j<8;++j){double a=j*pi/4;v.line(cx+5*float(cos(a)),cy+5*float(sin(a)),cx+6.5f*float(cos(a)),cy+6.5f*float(sin(a)),col);}}
+                    else {v.b->SetColor(col);ctx->FillEllipse(D2D1::Ellipse({cx-1,cy},4,3),v.b.Get());ctx->FillEllipse(D2D1::Ellipse({cx+2,cy-2},3.4f,3.4f),v.b.Get());if(code>=51)v.line(cx,cy+4,cx-2,cy+7,col);}
+                }
                 v.text(day.rain>=0?percent(day.rain):L"—",59,y,107,y+23,11.5f,v.muted,false,Align::Trailing);
                 v.text(degree(day.low),113,y,151,y+23,12,v.muted,false,Align::Trailing);
                 const double span=std::max(1.,high-low);float x=159+float((day.low-low)/span)*69,xx=159+float((day.high-low)/span)*69;
@@ -144,8 +168,8 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         v.b->SetColor(D2D1::ColorF(0x55ABC8));ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),4,4),v.b.Get());
     }else if(kind=="focus"){
         activity::Item f;bool active=activity::oriel::CurrentCountdown(f);
-        v.head("focus",active?loc::T(f.title):tr(L"집중"));
-        hero(duration(active?f.seconds:focusMinutes*60),39);
+        v.head("focus",active&&f.seconds<=0?L"세션 완료":pomodoroMode==1?L"짧은 휴식":pomodoroMode==2?L"긴 휴식":L"포모도로");
+        hero(duration(active?f.seconds:pomoSeconds(focusMinutes)),39);
         double fraction=active&&f.total>0?std::clamp(1.-f.seconds/f.total,0.,1.):0.;
         if(active){
             v.ring(w-46,64,23,float(fraction),v.accent);
@@ -157,7 +181,12 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
             if(selected)v.rect(x+11,125,25,2,1,v.accent);
         }}else v.text(f.running?tr(L"진행 중"):tr(L"일시정지"),19,99,w-19,126,13,v.muted);
         v.rule(135);glyphs::Draw(ctx,active&&f.running?"pause":"play",v.ink,D2D1::Point2F(28,155),13);
-        v.text(active?(f.running?tr(L"일시정지"):tr(L"재개")):tr(L"시작"),46,139,w-19,171,14,v.ink,true);
+        v.text(active?(f.seconds<=0?(pomodoroMode?L"집중 시작":L"휴식 시작"):(f.running?tr(L"일시정지"):tr(L"재개"))):tr(L"시작"),46,139,w-19,171,14,v.ink,true);
+        if(h>=222){
+            v.rule(177);const wchar_t* names[]={L"집중",L"짧은 휴식",L"긴 휴식"};for(int i=0;i<3;++i){
+                float l=15+i*(w-30)/3;v.text(names[i],l,182,l+(w-30)/3,217,12,pomodoroMode==i?v.accent:v.muted,pomodoroMode==i,Align::Center);}
+            if(active)v.text(L"세션 종료",19,224,w-19,252,12,v.muted,false,Align::Trailing);
+        }
     }else if(kind=="media"){
         const auto& m=Media(); v.head("play",tr(L"미디어"));if(!m.active){v.text(tr(L"재생 중인 미디어 없음"),19,48,w-19,91,16,v.muted);return;}
         float x=19;Com<ID2D1Bitmap> art;if(m.cover)ctx->CreateBitmapFromWicBitmap(m.cover.Get(),nullptr,art.Put());
