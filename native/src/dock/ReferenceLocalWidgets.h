@@ -1,8 +1,10 @@
 #pragma once
 #include "gfx/Graphics.h"
 #include <string>
+#include <functional>
 #include <vector>
 namespace otb::reference_local {
+inline std::function<void()> onWorldCityChanged;
 bool Handles(const std::string& kind);
 std::wstring Compact(const std::string& kind);
 const char* Glyph(const std::string& kind);

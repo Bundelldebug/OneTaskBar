@@ -5,6 +5,8 @@
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
+#include "ui/GlassMenu.h"
+#include "shell/DataStore.h"
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -69,6 +71,27 @@ bool BarWidgets::StudioPress(float x,float y){
     if(!studioCard || opened<0 || size_t(opened)>=pills.size())return false;
     if(studioSpring.Ink()<.36) return true;
     const auto& kind=pills[opened].kind;
+    if(kind=="world"){
+        if(probe)return true;
+        static const wchar_t* const cities[][2]={{L"UTC",L"UTC"},{L"Korea Standard Time",L"서울"},{L"Tokyo Standard Time",L"도쿄"},
+            {L"China Standard Time",L"베이징"},{L"AUS Eastern Standard Time",L"시드니"},{L"GMT Standard Time",L"런던"},
+            {L"Romance Standard Time",L"파리"},{L"Eastern Standard Time",L"뉴욕"},{L"Pacific Standard Time",L"LA"}};
+        preview=false;awaySince=0;std::vector<GlassMenuItem> entries;
+        for(int i=0;i<int(std::size(cities));++i){
+            auto text=WorldCapsule(cities[i][0]);if(text.empty())text=loc::T(cities[i][1]);
+            if(zone==cities[i][0])text=L"✓  "+text;
+            entries.push_back({i+1,text,nullptr,true});
+        }
+        POINT where{};GetCursorPos(&where);int index=glass_menu::Run(entries,where)-1;
+        if(index>=0&&index<int(std::size(cities))){
+            std::wstring selectedZone=cities[index][0];if(data::EditPreferences([&](Json& json){json.Set("BarWidgetZone",Json::Of(selectedZone));})){
+                zone=selectedZone;zoneLabel=loc::T(cities[index][1]);
+                if(reference_local::onWorldCityChanged)reference_local::onWorldCityChanged();
+                RenderCard();Render();
+            }
+        }
+        return true;
+    }
     if(reference_local::Handles(kind)){
         if(y<35 && x>studioWidth-40){Fold();return true;}
         if(!probe){preview=false;reference_local::Press(kind,x,y,studioWidth,card.Handle());RenderCard();Render();}
@@ -107,7 +130,7 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
     const auto tr=[](const wchar_t* k){return loc::T(k);};
     auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};
     auto row=[&](std::wstring a,std::wstring b,float y){v.text(a,19,y,w*.50f,y+23,12.5f,v.muted);v.text(b,w*.42f,y,w-19,y+23,13,v.ink,true,Align::Trailing);};
-    if(kind!="media" && kind!="focus")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
+    if(kind!="media" && kind!="focus" && kind!="world")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
     if(kind=="memory"){
         v.head("task-manager",L"메모리");hero(memoryTotalGb?percent(memory):L"—");v.text(L"사용 중",19,78,w-19,97,12,v.muted);
         if(memoryTotalGb){v.meter(19,107,w-38,memory/100,v.accent);row(L"사용 중",gib(memoryUsedGb),121);row(L"사용 가능",gib(std::max(0.,memoryTotalGb-memoryUsedGb)),146);row(L"전체 물리 메모리",gib(memoryTotalGb),169);}
@@ -154,7 +177,7 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
             }
         }
     }else if(kind=="world"){
-        SYSTEMTIME st{};double diff=0;auto known=ReadWorld(st,diff);v.head("internet",zoneLabel);if(!known){hero(L"—");return;}
+        SYSTEMTIME st{};double diff=0;auto known=ReadWorld(st,diff);v.head("internet",zoneLabel);v.text(L"도시 변경 ›",w-94,9,w-18,35,11.5f,v.muted,false,Align::Trailing);if(!known){hero(L"—");return;}
         wchar_t time[24]{},off[48]{};swprintf(time,24,L"%d:%02d",st.wHour,st.wMinute);
         const int mins=int(std::round(std::abs(diff)*60));swprintf(off,48,L"%lc%02d:%02d",diff<0?L'−':L'+',mins/60,mins%60);
         v.text(time,19,198,w-19,228,21,v.ink,true,Align::Center);
