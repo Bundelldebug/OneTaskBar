@@ -69,6 +69,8 @@ private:
     D2D1_COLOR_F Ink(float alpha) const;
 
     bool top;
+    size_t pageOffset = 0, shownOnPage = 0, overflow = 0;
+    void ChangePage(int direction);
     std::function<bool(RECT&)> lane;
     Surface strip, card;
     std::vector<std::string> kinds;
@@ -80,6 +82,7 @@ private:
     std::deque<double> cpuHistory;
     ULONGLONG lastIdle = 0, lastKernel = 0, lastUser = 0;
     int battery = -1, batteryMinutes = -1;
+    ULONGLONG diskChecked = 0, diskFree = 0, diskTotal = 0;
     bool charging = false;
     std::wstring zone, zoneLabel;
     bool probe = false;

@@ -16,6 +16,7 @@
 #include "dock/PinnedTrayView.h"
 #include "launcher/FluidUnfold.h"
 #include "activity/Activities.h"
+#include "ui/CompanionFeed.h"
 
 namespace otb {
 
@@ -35,7 +36,7 @@ public:
     TopBar(const TopBar&) = delete;
     TopBar& operator=(const TopBar&) = delete;
 
-    std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound;
+    std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound, openFullscreen, openApps;
     std::function<void(const Bud&)> openOutput;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
@@ -53,12 +54,14 @@ public:
     void ProbeMedia();
     void CloseMedia();
     HWND LeftWindow() const;
+    bool CompanionWidgetLane(RECT& lane) const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     static float Height();
     static float PanelTop();
     static bool CheckPower();
     static bool CheckArtwork();
+    static bool CheckCompanion(std::string& report);
     static bool CheckOutput();
     static bool CheckLiveCards();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
@@ -71,6 +74,13 @@ private:
     };
     void Layout();
     void DrawLeft();
+    void LayoutGlance(const RECT& monitor);
+    void DrawGlance();
+    bool GlanceMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    std::wstring ForegroundName();
+    void PickGlance(int step);
+    void AnimateGlance();
+    void OpenGlance();
     void DrawRight();
     void Press(int id);
     bool Message(bool left, UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -92,7 +102,14 @@ private:
     D2D1_COLOR_F Ink(int side, float alpha = 1) const;
     bool Light(int side) const { return onBlack || lightText[side]; }
 
-    std::unique_ptr<Surface> left, right;
+    std::unique_ptr<Surface> left, right, glance;
+    DWORD foregroundPid = 0;
+    std::wstring foregroundName, glanceKey, companionOutput;
+    std::vector<companion::Row> glanceRows;
+    bool glanceHover = false;
+    float glanceAmount = 1;
+    ULONGLONG glanceStart = 0, glanceReturnAt = 0;
+    std::wstring glanceReturnTo;
     PinnedTrayView pinnedTray;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<WifiWatcher> wifi;

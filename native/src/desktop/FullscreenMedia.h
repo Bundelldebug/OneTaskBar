@@ -12,6 +12,7 @@
 #include "gfx/Graphics.h"
 #include "ui/FluidLook.h"
 #include "ui/MediaCard.h"
+#include "ui/CompanionFeed.h"
 #include "system/AudioWatcher.h"
 #include "system/MediaSession.h"
 
@@ -35,6 +36,7 @@ public:
     // --panel-probe: the C# sample track instead of the playing one; `folded` shows the pill.
     void Probe(bool folded, bool covered = true);
     void ProbeViewport(float width, float height);
+    static bool CheckActivityHub(std::string& report);
     // --fullscreen-test filming: folds or opens with its motion.
     void ProbeAim(bool folded) { Aim(folded); }
     void ProbeEditing();
@@ -56,6 +58,15 @@ private:
     void Read();
     void Paint();
     void PrepareBackdrop(ID2D1DeviceContext* context);
+    void RefreshHub();
+    void HubMotion();
+    void DrawHub(ID2D1DeviceContext* context,const D2D1_RECT_F& bounds,bool wide,float alpha);
+    bool HubPress(int id);
+    std::vector<companion::Row> hubRows;
+    bool hubEnabled = true, hubWatching = false;
+    size_t hubOffset = 0, hubPageSize = 1;
+    std::wstring hubSelected;
+    ULONGLONG hubSince = 0, hubRefreshed = 0;
     void Aim(bool folded);
     // The player's wave and marquee run only while it is open.
     void Pace();

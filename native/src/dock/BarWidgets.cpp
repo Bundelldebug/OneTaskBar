@@ -46,7 +46,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text) {
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media") &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime") &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -168,6 +168,7 @@ BarWidgets::~BarWidgets() {
 void BarWidgets::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     const wchar_t* fallback = top ? L"system,weather,world" : L"system,weather,focus";
+    pageOffset = overflow = 0;
     kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback));
     zone = settings["BarWidgetZone"].String(L"UTC");
     zoneLabel = ZoneLabel(zone);
@@ -248,6 +249,17 @@ void BarWidgets::Hide() {
 }
 
 void BarWidgets::Read() {
+    const auto now = GetTickCount64();
+    // System drive only. Never inspect directories or poll removable/network volumes.
+    if (std::find(kinds.begin(), kinds.end(), "storage") != kinds.end() && (!diskChecked || now - diskChecked > 60000)) {
+        diskChecked = now; WCHAR dir[MAX_PATH]{}; ULARGE_INTEGER available{},total{};
+        if (GetSystemWindowsDirectoryW(dir,MAX_PATH) && dir[1] == L':') {
+            dir[3]=0;
+            if(GetDriveTypeW(dir)==DRIVE_FIXED && GetDiskFreeSpaceExW(dir,&available,&total,nullptr)){
+                diskFree=available.QuadPart;diskTotal=total.QuadPart;
+            }
+        }
+    }
     FILETIME idle, kernel, user;
     if (GetSystemTimes(&idle, &kernel, &user)) {
         ULONGLONG i = Ticks(idle), k = Ticks(kernel), u = Ticks(user);
@@ -288,6 +300,12 @@ void BarWidgets::MediaChanged() {
 }
 
 std::wstring BarWidgets::PillText(const std::string& kind) const {
+    if (kind == "more") return L"+" + std::to_wstring(overflow);
+    if (kind == "uptime") {
+        const auto minutes=GetTickCount64()/60000;
+        return std::to_wstring(minutes/60)+L":"+(minutes%60<10?L"0":L"")+std::to_wstring(minutes%60);
+    }
+    if (kind == "storage") return diskTotal ? std::to_wstring((diskTotal-diskFree)*100/diskTotal) + L"%" : L"—";
     if (kind == "media") {
         const auto& media = Media();
         return media.active && !media.title.empty() ? media.title : loc::T(L"미디어");
@@ -318,6 +336,9 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
 }
 
 const char* BarWidgets::PillGlyph(const std::string& kind) const {
+    if (kind == "more") return "chevron";
+    if (kind == "storage") return "folder";
+    if (kind == "uptime") return "timer";
     if (kind == "media") return Media().playing ? "pause" : "play";
     if (kind == "system") return "task-manager";
     if (kind == "battery") return charging ? "bolt" : "battery-plain";
@@ -352,7 +373,23 @@ void BarWidgets::Place() {
     Measure();
     // Drop pills from the far end until they fit the free part.
     const float room = (free.right - free.left) / scale;
-    while (!pills.empty() && total > room) {
+    overflow=0;shownOnPage=0;
+    if(top && style::companionBar && total>room && room>=48 && !pills.empty()){
+        if(pageOffset>=pills.size())pageOffset=0;
+        const auto all=pills; const float moreW=std::min(52.f,std::max(33.f,room*.24f));
+        pills.clear();total=0;
+        for(size_t k=0;k<all.size();++k){
+            auto p=all[(pageOffset+k)%all.size()];
+            float remaining=room-moreW-total;
+            if(remaining<18 || (k && p.width>remaining))break;
+            p.width=std::min(p.width,remaining);p.left=total;pills.push_back(p);total+=p.width;
+        }
+        if(!pills.empty()){
+            shownOnPage=pills.size();overflow=all.size()-shownOnPage;
+            pills.push_back({"more",total,moreW});total+=moreW;
+        }else{pills=all;total=0;for(auto& p:pills)total+=p.width;}
+    } else pageOffset=0;
+    while (!pills.empty() && total > room+.01f) {
         total -= pills.back().width + (pills.size() > 1 ? kGap : 0);
         pills.pop_back();
     }
@@ -486,6 +523,8 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         hovered = -1;
         Render();
         return true;
+    case WM_MOUSEWHEEL:
+        if(overflow){ChangePage(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;}return false;
     case WM_LBUTTONUP: {
         const float x = GET_X_LPARAM(l) / strip.Scale();
         for (size_t i = 0; i < pills.size(); ++i)
@@ -505,8 +544,17 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
 }
 
+void BarWidgets::ChangePage(int direction) {
+    if(!top || !style::companionBar || !overflow || !shownOnPage || kinds.empty())return;
+    const auto step=std::max<size_t>(1,shownOnPage);
+    pageOffset=(pageOffset+(direction>0?step:kinds.size()-step))%kinds.size();
+    if(opened>=0){card.Hide();opened=-1;folding=false;FrameClock::Instance().Stop(this);KillTimer(strip.Handle(),kOutside);}
+    Place();
+    if(style::Animations()){arrive.value=.67f;arrive.Start(1,.2,.86);Animate();}
+}
 void BarWidgets::Open(size_t index) {
     if (index >= pills.size()) return;
+    if(pills[index].kind=="more"){ChangePage(1);return;}
     opened = int(index);
     folding = false;
     const float scale = strip.Scale();
@@ -580,7 +628,16 @@ void BarWidgets::RenderCard() {
         auto label = [&](const std::wstring& value, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& at, D2D1_COLOR_F colour) {
             draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
         };
-        if (kind == "media") {
+        if (kind == "storage" || kind == "uptime") {
+            const bool disk=kind=="storage";
+            label(loc::T(disk?L"시스템 드라이브":L"시스템 가동 시간"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,head,material::Muted());
+            label(PillText(kind),29,DWRITE_FONT_WEIGHT_BOLD,big,material::Text());
+            if(disk && diskTotal){
+                swprintf(text,96,L"%.1f / %.1f GiB",double(diskTotal-diskFree)/1073741824.,double(diskTotal)/1073741824.);
+                label(text,13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
+            }else if(!disk) label(loc::T(L"부팅 후 경과 시간"),13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
+            label(loc::T(disk?L"저장 공간 설정":L"작업 관리자 열기"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,foot,material::Text());
+        } else if (kind == "media") {
             const auto& media = Media();
             label(loc::T(L"미디어"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             Com<ID2D1Bitmap> cover;
@@ -688,7 +745,8 @@ void BarWidgets::PressCard() {
         return;
     }
     Fold();
-    if (kind == "system") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    if (kind == "storage") shell::Open(L"ms-settings:storagesense");
+    else if (kind == "system" || kind == "uptime") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
     else if (kind == "battery") shell::Open(L"ms-settings:batterysaver");
     else if (kind == "world") {
@@ -711,6 +769,7 @@ bool BarWidgets::Check(std::string& report) {
     };
     auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
     expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
+    expect(SplitKinds(L"uptime,storage,storage").size()==2, "uptime and system storage can be pinned independently");
     expect(SplitKinds(L"media,media;MEDIA").size() == 1, "opt-in media is recognized and deduplicated");
     expect(SplitKinds(L"").empty(), "an empty list shows nothing");
     SYSTEMTIME there;
@@ -801,6 +860,12 @@ bool BarWidgets::Check(std::string& report) {
     expect(topBar.cardBelow && upperCard.top >= upper.bottom && upperCard.bottom <= work.bottom, "top bar unfolds down within the work area");
     SaveProbeWindow(topBar.card.Handle(), DataFolder() + L"\\native-bar-top-media.png");
     topBar.Hide();
+    const bool wasCompanion=style::companionBar;style::companionBar=true;
+    topBar.kinds={"system","storage","media","focus","world","uptime"};upper.right=upper.left+180;
+    topBar.Place();const auto firstPage=topBar.pills.front().kind;
+    expect(topBar.overflow>0 && topBar.pills.back().kind=="more","narrow companion lane exposes hidden widgets through +N");
+    topBar.ChangePage(1);expect(topBar.pills.front().kind!=firstPage,"paging reaches another configured widget without enlarging the bar");
+    style::companionBar=wasCompanion;topBar.Hide();
     laneRect = upper;
     bar.kinds = {"media"};
     bar.Place();

@@ -5,6 +5,7 @@
 #include "dock/LiveActivityDrop.h"
 #include "dock/MediaDrop.h"
 #include "ui/Draw.h"
+#include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/LiveActivityView.h"
 #include "ui/TouchInput.h"
@@ -13,7 +14,7 @@ namespace otb {
 std::wstring LegacyDataFolder();
 namespace { constexpr int kActivity = 1000, kMoreActivities = 2000; }
 void TopBar::ReadActivities() {
-    activities = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true) ? activity::List() : std::vector<activity::Item>{};
+    activities = (style::companionBar || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) ? activity::List() : std::vector<activity::Item>{};
     std::set<std::wstring> activeKeys;
     int autoExpandIndex = -1;
     std::wstring autoExpandKey;
@@ -115,6 +116,7 @@ bool TopBar::PressActivity(int id) {
     GetWindowRect(right->Handle(), &bounds);
     float center = float(bounds.left + bounds.right) / 2;
     for (const auto& part : parts) if (part.id == id) center = float(bounds.left) + (part.left + part.width / 2) * right->Scale();
+    if (style::companionBar && glance->Visible()) { GetWindowRect(glance->Handle(), &bounds); center = float(bounds.left + bounds.right) / 2; }
     if (activityDrop && activityDrop->Visible()) {
         if (!previousActivityDrop) previousActivityDrop = std::make_unique<LiveActivityDrop>();
         previousActivityDrop->HideNow();

@@ -188,7 +188,7 @@ Block TextCombo(const Writer& w, const std::wstring& title, const char* key, con
 
 // One kind in a comma list of bar widgets (BarWidgets / TopBarWidgets), kept in the order the strip shows them.
 Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const std::wstring& kind, const std::wstring& title, const std::wstring& detail) {
-    static const wchar_t* const order[] = {L"system", L"weather", L"battery", L"world", L"focus", L"media"};
+    static const wchar_t* const order[] = {L"system", L"weather", L"battery", L"world", L"focus", L"media", L"storage", L"uptime"};
     auto read = [w, key, fallback] {
         std::vector<std::wstring> kinds;
         std::wstring text = w.prefs().Text(key, fallback) + L",", word;
@@ -221,6 +221,8 @@ void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, c
     rows.push_back(BarWidget(w, key, fallback, L"weather", L"날씨", L"날씨 위젯에 위치가 설정되어 있을 때만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"battery", L"배터리", L"배터리가 있는 PC에서만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"world", L"세계 시각", L"아래에서 고른 도시의 시각을 표시합니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"storage", L"시스템 드라이브", L"Windows 드라이브의 사용률과 여유 공간을 봅니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"uptime", L"시스템 가동 시간", L"부팅 후 경과 시간을 확인합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"media", L"미디어", L"재생 중인 곡을 보고 재생하거나 일시정지합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"focus", L"집중", L"누르면 25분 집중 세션을 시작하거나 끝냅니다"));
 }
@@ -601,6 +603,8 @@ Section Island(const Writer& w) {
     rows.push_back(Pref(w, L"상단 상태 표시줄",
                         L"Dex 스타일로 화면 위쪽에 시계·달력(왼쪽), 미디어·캡처·입력 언어·알림·빠른 설정(오른쪽)을 배치합니다. 다이나믹 아일랜드와 같은 두께의 위쪽 공간을 씁니다",
                         "TopStatusBar", false));
+    rows.push_back(Pref(w, L"하단 독 + 보조 상단바", L"하단은 앱 전환에, 상단은 현재 앱·라이브 활동·위젯에 사용합니다", "CompanionTopBar", false));
+    rows.push_back(Pref(w, L"전체화면 활동 보드", L"전체화면 플레이어 옆에서 진행 중인 활동과 전원 상태를 봅니다", "FullscreenActivityHub", true));
     rows.push_back(Pref(w, L"전체화면 검은 띠",
                         L"브라우저·동영상 플레이어가 전체화면일 때 위쪽 안전 영역을 검게 채우고, 포인터를 올리면 상태 표시줄을 보여 줍니다. 게임에는 적용하지 않습니다",
                         "FullscreenBand", true));

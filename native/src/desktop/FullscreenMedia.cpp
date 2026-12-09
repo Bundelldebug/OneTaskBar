@@ -83,6 +83,9 @@ void FullscreenMedia::Open(HWND over) {
     height = (area.bottom - area.top) / s;
     surface->SetInputArea(D2D1::RectF(0, 0, width, height));
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    hubEnabled=settings["FullscreenActivityHub"].Bool(true);
+    if(hubWatching){activity::Unwatch(surface->Handle());hubWatching=false;}
+    if(hubEnabled){activity::Watch(surface->Handle());hubWatching=true;RefreshHub();}
     blurWallpaper = settings["Blur"].Bool(true) && !style::Light();
     clockScale = float(std::clamp(settings["FullscreenClockPercent"].Number(100), 50.0, 200.0) / 100.0);
     tiles.Load(surface->Handle());
@@ -175,6 +178,9 @@ void FullscreenMedia::Close() {
     depart = -1;
     since = kArrive;
     KillTimer(surface->Handle(), kClockTimer);
+    KillTimer(surface->Handle(), 91);
+    if(hubWatching){activity::Unwatch(surface->Handle());hubWatching=false;}
+    hubRows.clear();hubOffset=0;hubSelected.clear();
     if (GetCapture() == surface->Handle()) ReleaseCapture();
     player.Stop(surface->Handle());
     seeking = false;
@@ -197,6 +203,7 @@ void FullscreenMedia::Close() {
 void FullscreenMedia::Probe(bool folded, bool covered) {
     probe = true;
     media = MediaCard::Sample();
+    if(hubEnabled) hubRows={{L"fixture:timer",L"타이머",L"03:42","timer",.62},{L"fixture:transfer",L"파일 전송",L"48%","folder",.48},{L"fixture:focus",L"집중",L"16:30","focus",.33},{L"fixture:power",L"에너지 절약 모드",L"전력 사용량을 줄이는 중","bolt"},{L"fixture:call",L"통화",L"02:15","phone"}};
     if (!covered) media.cover.Reset();
     open = target = folded ? 0 : 1;
     speed = 0;
@@ -356,9 +363,13 @@ void FullscreenMedia::Paint() {
         float top = reference ? line + size * 1.3f + height * .08f : std::max(82.f, 18 + 32 * clockScale * 1.15f + 32);
         bool poster = media.cover.Get() != nullptr;
         float tall = poster ? kPlayerCover + kPlayerExtra : kPlayerPlain;
-        float zoom = std::max(.5f, std::min({kPlayerZoom, (width - 48) / kPlayerWidth, (height - top - 24) / tall}));
-        float bigTop = top + std::max(0.f, (height - 24 - top - tall * zoom) / 2);
-        D2D1_RECT_F big = D2D1::RectF((width - kPlayerWidth * zoom) / 2, bigTop, (width + kPlayerWidth * zoom) / 2, bigTop + tall * zoom);
+        const bool hub=hubEnabled && width>=280 && height>=345;
+        const bool side=hub && width>=860 && height>=460;
+        const float rail=side?std::clamp(width*.27f,240.f,336.f):0.f, footer=hub&&!side?92.f:0.f;
+        const float playerWidth=width-rail, bottomSpace=height-24-float(footer*p);
+        float zoom = std::max(.30f, std::min({kPlayerZoom, (playerWidth - 48) / kPlayerWidth, (bottomSpace - top) / tall}));
+        float bigTop = top + std::max(0.f, (bottomSpace - top - tall * zoom) / 2);
+        D2D1_RECT_F big = D2D1::RectF((playerWidth - kPlayerWidth * zoom) / 2, bigTop, (playerWidth + kPlayerWidth * zoom) / 2, bigTop + tall * zoom);
         playerAt = D2D1::Point2F(big.left, big.top);
         playerZoom = zoom;
         float pillWide = std::min(kPillWidth, width - 48);
@@ -496,6 +507,12 @@ void FullscreenMedia::Paint() {
                 });
             }
         }
+        if(hub && p>.70f) ride(.3,[&]{
+            const float a=Smooth(.70,1,p);
+            const auto area=side ? D2D1::RectF(width-rail, std::max(90.f,(height-310.f)*.50f), width-22, std::min(height-24,std::max(90.f,(height-310.f)*.50f)+310.f))
+                                 : D2D1::RectF(16,height-96,width-16,height-10);
+            DrawHub(context,area,side,a);
+        });
         D2D1_POINT_2F close = D2D1::Point2F(width - 33, 37), lock = D2D1::Point2F(width - 83, 37);
         if (fluid) {
             // The lock key beads off the close key.
@@ -536,6 +553,7 @@ int FullscreenMedia::Hit(float x, float y) const {
 }
 
 void FullscreenMedia::Press(int id) {
+    if(HubPress(id)) return;
     switch (id) {
     case kClose:
         Leave();
@@ -576,6 +594,10 @@ void FullscreenMedia::Press(int id) {
 
 bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (!surface) return false;
+    if(message==activity::kChangedMessage || (message==WM_POWERBROADCAST && w==PBT_APMPOWERSTATUSCHANGE)){
+        if(Visible() && hubEnabled && !probe){RefreshHub();Paint();} return true;
+    }
+    if(message==WM_TIMER && w==91){if(!Visible() || GetTickCount64()-hubSince>=180)KillTimer(surface->Handle(),91);if(Visible())Paint();return true;}
     if (depart >= 0 && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || message == WM_KEYDOWN)) return true;
     if (message == WM_KEYDOWN && w == VK_ESCAPE) {
         if (!corners.Escape() && !tiles.Escape()) Leave();
@@ -664,7 +686,9 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
     case AudioWatcher::kDeviceMessage:
         if (audio) {
             audio->Rebind();
-            device = audio->DeviceName();
+            auto next=audio->DeviceName();
+            if (hubEnabled && companion::OutputChanged(device,next,GetTickCount64()))RefreshHub();
+            device=std::move(next);
             if (Visible()) Paint();
         }
         return true;
@@ -676,6 +700,7 @@ bool FullscreenMedia::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result)
             return true;
         }
         if (w != kClockTimer) return false;
+        if (hubEnabled && !probe && !hubRows.empty() && Visible() && GetTickCount64()-hubRefreshed>=1000) RefreshHub();
         if (Visible() && !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&since)) Paint();
         return true;
     case MediaSession::kMediaMessage:

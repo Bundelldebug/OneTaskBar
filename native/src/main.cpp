@@ -635,6 +635,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--companion-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
+        std::string report; bool ok=TopBar::CheckCompanion(report);
+        ok=FullscreenMedia::CheckActivityHub(report)&&ok;
+        std::ofstream(std::filesystem::path(DataFolder())/L"companion-check.txt")<<report;
+        Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
+    }
     if (arguments.find(L"--topbar-art-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
         Graphics::Instance().Create();
@@ -1198,7 +1206,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         // The island only when the setting asks for it (the probe tests it either way).
         std::unique_ptr<Island> island;
         Island::holdsBand = replace;
-        if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+        if (probe || (!style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false))) island = std::make_unique<Island>();
         // Started by the sign-in task, this can come before Explorer's taskbar exists: how the taskbar was is only
         // read, and the screen edge only taken, once it is there.
         for (int waited = 0; replace && !FindWindowW(L"Shell_TrayWnd", nullptr) && waited < 60000; waited += 200) Sleep(200);
@@ -1605,6 +1613,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 dockWidgets->openCalendar = [days, owner] { days->ToggleBeside(owner->StatusWindow()); };
                 topWidgets = std::make_unique<BarWidgets>(true, [&top](RECT& lane) {
                     if (!top || !IsWindowVisible(top->LeftWindow())) return false;
+                    if (style::companionBar) return top->CompanionWidgetLane(lane);
                     RECT left{};
                     GetWindowRect(top->LeftWindow(), &left);
                     MONITORINFO info{sizeof(info)};
@@ -1624,8 +1633,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (topWidgets) topWidgets->MediaChanged();
                 };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, windowsOwn] {
-                    if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
+                    if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
                         owner->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
@@ -1635,8 +1644,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     owner->SetPinnedTray({});
-                    if (top) return;
+                    if (top) { top->Refresh(); return; }
                     top = std::make_unique<TopBar>(replace);
+                    top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
+                    top->openApps = showApps;
                     top->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
@@ -1883,14 +1894,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         Icons::Clear();
                     if (displays) displays->ApplySettings();
                     if (installed && (key == "GroupAppsByStartMenu" || key == "AutoFolderApps")) installed->ApplySetting(key.c_str());
-                    if (key == "DexDesktop" || key == "DesktopStyle") {
+                    if (key == "DexDesktop" || key == "DesktopStyle" || key == "CompanionTopBar") {
                         style::Reload();
                         owner->ApplySettings();
                         media->Reload();
                         makeTop();
                         // A style also turns the island on or off.
                         if (island) island->Refresh();
-                        bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
+                        bool wanted = !style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
                         if (wanted && !island) island = std::make_unique<Island>();
                         else if (!wanted) island.reset();
                         return;
@@ -1958,7 +1969,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     } else if (key == "SquircleIsland" || key == "IslandPill") {
                         if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
-                        if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+                        if (!style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
                         if (top) {
                             top->Refresh();
