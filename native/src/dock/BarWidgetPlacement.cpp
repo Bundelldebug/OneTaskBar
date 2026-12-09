@@ -71,6 +71,11 @@ bool BarWidgets::LayoutStudioStrip() {
     if (!IsRectEmpty(&obstacle)) {
         const float center = (obstacle.left + obstacle.right) * .5f;
         const float gap = 8.f * scale;
+        // An overflow page may deliberately pack without the normal eight-DIP gaps.
+        // Carry its actual spacing through the handoff so the first frame does not jump.
+        const auto spacing = [&](size_t left, size_t right) {
+            return std::clamp((pills[right].restLeft-pills[left].restLeft-pills[left].width)*scale, 0.f, gap);
+        };
         const auto leftSide = [&](size_t i) {
             return own ? i < size_t(opened) : positions[i] + pills[i].width * scale * .5f < center;
         };
@@ -80,18 +85,24 @@ bool BarWidgets::LayoutStudioStrip() {
         // Walk out from the panel, retaining the original positions until contacted.
         // At the monitor or fixed-control edge, clip the displaced overflow, never
         // move a pill onto the panel or change the user's saved order.
-        float edge = float(obstacle.left) - gap;
+        float edge = float(obstacle.left);
+        size_t next = own ? size_t(opened) : pills.size();
         for (size_t i = pills.size(); i-- > 0;) {
             if (!leftSide(i)) continue;
             const float width = pills[i].width * scale;
-            positions[i] = std::min(positions[i], edge - width);
-            edge = positions[i] - gap;
+            const float pad = next == pills.size() ? gap : spacing(i, next);
+            positions[i] = std::min(positions[i], edge - pad - width);
+            edge = positions[i];
+            next = i;
         }
-        edge = float(obstacle.right) + gap;
+        edge = float(obstacle.right);
+        next = own ? size_t(opened) : pills.size();
         for (size_t i = 0; i < pills.size(); ++i) {
             if (!rightSide(i)) continue;
-            positions[i] = std::max(positions[i], edge);
-            edge = positions[i] + pills[i].width * scale + gap;
+            const float pad = next == pills.size() ? gap : spacing(next, i);
+            positions[i] = std::max(positions[i], edge + pad);
+            edge = positions[i] + pills[i].width * scale;
+            next = i;
         }
     }
     bool displaced = false;
