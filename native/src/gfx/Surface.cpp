@@ -247,6 +247,16 @@ void Surface::Show() {
 void Surface::Hide() {
     if (!shown) return;
     touch.Cancel();
+    if (elasticActive) {
+        // Win32 window placement and the composition transform reach DWM separately.
+        // Empty the native viewport before hiding, so the compositor cannot show a
+        // stale glass backing (or its padded HWND) between those updates.
+        if (HRGN empty = CreateRectRgn(0, 0, 0, 0)) {
+            if (!SetWindowRgn(window, empty, FALSE)) DeleteObject(empty);
+        }
+        // Reapply the region on the next pose, even if its geometry has not changed.
+        input = RECT{};
+    }
     ShowWindow(window, SW_HIDE);
     shown = false;
     Graphics::Instance().RestSoon();
@@ -392,7 +402,7 @@ void Surface::SetInputArea(const D2D1_RECT_F& area,float corner) {
 void Surface::ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner) {
     if(designW<=0 || designH<=0 || w<=0 || h<=0)return;
     float sx=w/designW,sy=h/designH;
-    if(elasticActive && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
+    if(elasticActive && !IsRectEmpty(&input) && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
     elasticActive=true;elasticX=x;elasticY=y;elasticSX=sx;elasticSY=sy;
     if(auto visual=AsVisual(root)){
         visual->put_CenterPoint(wc::N::Vector3{0,0,0});

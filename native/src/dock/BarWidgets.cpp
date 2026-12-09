@@ -846,9 +846,18 @@ bool BarWidgets::Step(double seconds) {
     unfold.Step(seconds);
     const float v = std::clamp(unfold.value, 0.f, 1.f);
     // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
-    if(studioCard){studioSpring.Step(seconds*style::Pace());StudioMotion(float(studioSpring.value));}
-    else card.SetContentMotion(v, .86f + .14f * v, .5f, cardBelow ? 0.f : 1.f, (1 - v) * (cardBelow ? -10.f : 10.f));
-    if (studioCard?studioSpring.moving:unfold.Moving()) return true;
+    if (studioCard) {
+        studioSpring.Step(seconds * style::Pace());
+        // At the seam, hand the face back to the original capsule. Painting spring
+        // undershoot on a second HWND would show its glass over the capsule or crop it.
+        const bool handOff = folding && studioSpring.value <= 0 && studioSpring.Ink() <= .01;
+        if (!handOff) StudioMotion(float(studioSpring.value));
+        if (studioSpring.moving && !handOff) return true;
+        if (folding) studioSpring.Rest(0);
+    } else {
+        card.SetContentMotion(v, .86f + .14f * v, .5f, cardBelow ? 0.f : 1.f, (1 - v) * (cardBelow ? -10.f : 10.f));
+        if (unfold.Moving()) return true;
+    }
     if (folding) {
         folding = false;
         opened = -1;
@@ -1277,6 +1286,27 @@ bool BarWidgets::Check(std::string& report) {
             topBar.Fold();FrameClock::Instance().Stop(&topBar);topBar.Step(.065/rate);
             double v=topBar.studioSpring.value;topBar.awayRetraction=true;SendMessageW(topBar.card.Handle(),WM_MOUSEMOVE,0,MAKELPARAM(30,14));
             expect(!topBar.folding && topBar.studioSpring.goal==1 && std::abs(v-topBar.studioSpring.value)<.001,"pointer reentry reverses an in-flight dismissal without jumping");
+            FrameClock::Instance().Stop(&topBar);
+            topBar.Step(.40/rate);
+            topBar.Fold();
+            FrameClock::Instance().Stop(&topBar);
+            int retractFrames = 0;
+            while (topBar.card.Visible() && retractFrames < 28) {
+                topBar.Step(.01/rate);
+                ++retractFrames;
+            }
+            HRGN closingRegion = CreateRectRgn(0,0,0,0);
+            expect(retractFrames>4 && retractFrames<26 && !topBar.card.Visible() && topBar.strip.Visible() &&
+                   topBar.opened<0 && !topBar.folding, "closing hands off to the capsule before drawing a spring undershoot");
+            expect(closingRegion && GetWindowRgn(topBar.card.Handle(), closingRegion)==NULLREGION,
+                   "the departing window has no drawable Win32 viewport to leave a black rectangle");
+            if (closingRegion) DeleteObject(closingRegion);
+            expect(phaseImage(L"closed"), "capture the last frame with the compact-only handoff");
+            topBar.Open(size_t(it-topBar.pills.begin()));
+            FrameClock::Instance().Stop(&topBar);
+            RECT reopened{};
+            expect(topBar.card.VisibleFootprint(reopened) && !IsRectEmpty(&reopened),
+                   "reopening always reconstructs the rounded viewport after retirement");
         }
     }
     topBar.probeWeather=nullptr;
