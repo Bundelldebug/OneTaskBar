@@ -57,6 +57,7 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
               "ordinary search keeps the standard field and text focus");
         panel.HideNow();
         origin = source;
+        panel.openWithoutFocus = true;
         panel.OpenWith(L"");
         RECT seed{};
         const bool seeded = panel.VisibleFootprint(seed);
