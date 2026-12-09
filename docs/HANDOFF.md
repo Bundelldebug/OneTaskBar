@@ -1685,3 +1685,10 @@ Requested changes 1–8 are integrated. Item 9 in the request had no text. Sourc
 - Companion toasts share Home's center, the former lower activity space houses compact dock widgets, and the active Home applies the original activity palette rules.
 
 Final 10.0.4 A1A1 beta source aac0b22f49a010dde917ca980d9aff8150d8de1d; SHA256 F4023FCFD4B7CE22AF35948BC30A1DA94B0527CF3DFF1FFA49EFE5883F3CFB99, installed on NT960UJG at 2026-12-10T15:45:33.8202815+09:00. Prior binary 58530EF66DB76E7BE4C5BF4CD66103B2D4536824C6EE8C5ADEFDF7F28FD8084A backed up; app and guard running, package identity and 14 preference files verified. No install on GalaxySFF, no public publication. Seven final owned checks passed (Options, Calendar Origin, Companion including real synthetic toast windows, Drag Placement, Bar Widgets, Reference Motion and Work Area). Earlier fixture failures were recorded under native/out/beta-10.0.4-A1A1; settings selectors were updated to the actual System row and settled navigation, and calendar reads now verify the composited pixel. Visual/input fixtures ran on GalaxySFF; NT960UJG was not operated interactively.
+
+
+## Home uses notification-center cards, 2026-12-10
+
+The collapsed Home notices now share app-key grouping, time/icon typography, card material and bottom-only stack renderer with Notification Center; the old preview chips are gone. Group disclosure stays in Home. Height responds to visible groups through a 260 ms retargetable tween with a pinned top seam and stable native backing per transition. Same-height updates repaint without restarting motion, and tall feeds scroll at the monitor/620 DIP cap.
+
+GalaxySFF companion, notice and calendar-origin probes passed, including real intermediate growth/shrink and stable backing. Built on GalaxySFF and verified at 2026-12-10T15:54:45.9520903+09:00 on NT960UJG, 10.0.4 A1A1 beta, source d51973d96bcc8365228922f5cb208190b1075075, SHA256 6742CF81A012E873C9958554C88CFF43ABC23C58D21793CAB60DDD4E9DFE46FC. App and guard responded, package identity and 14 preferences unchanged, and prior version was backed up. No public release or host app replacement.
