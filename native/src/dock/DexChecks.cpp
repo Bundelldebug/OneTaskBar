@@ -149,9 +149,21 @@ bool Dock::CheckDex() {
             dock.StartLeftRect(anchor)&&anchor.left>=widget.left&&dock.HitDex(dock.dexLeft+dock.dexRow.start+16)==kDexStartSlot);
         dock.forcedCapacity=3;dock.Layout();
         const auto more=dock.MoreKey();
+        RECT dexScreen{};
+        GetWindowRect(dock.apps.Handle(),&dexScreen);
+        const int moreHit=dock.HitItem(int((more.left+more.right)/2-dexScreen.left));
+        const LONG navStart=dexScreen.left+LONG(std::floor(dock.dexRow.navLeft*dock.apps.Scale()));
         record(L"Three slots show two apps and a real More button, all remaining apps accessible",
-            dock.items.size()==2&&dock.hidden.size()==2&&dock.HitItem(int((dock.moreX+dock.pitch/2)*scale))==kMoreSlot&&
-            more.right<=bounds.left+LONG(dock.dexRow.navLeft*scale));
+            dock.items.size()==2&&dock.hidden.size()==2&&moreHit==kMoreSlot&&more.right<=navStart);
+        Json overflowGeometry=Json::Object();
+        overflowGeometry.Set("visibleApps",Json::Of(double(dock.items.size())));
+        overflowGeometry.Set("hiddenApps",Json::Of(double(dock.hidden.size())));
+        overflowGeometry.Set("moreHit",Json::Of(double(moreHit)));
+        overflowGeometry.Set("expectedHit",Json::Of(double(kMoreSlot)));
+        overflowGeometry.Set("moreRightPx",Json::Of(double(more.right)));
+        overflowGeometry.Set("navigationBeginsPx",Json::Of(double(navStart)));
+        overflowGeometry.Set("actualScale",Json::Of(double(dock.apps.Scale())));
+        std::ofstream(std::filesystem::path(DataFolder())/L"dex-overflow-geometry.json",std::ios::binary)<<overflowGeometry.Serialize();
         dock.ToggleOverflow();record(L"Actual More key opens the native overflow flyout",dock.overflow&&dock.overflow->Visible());
         if(dock.overflow)dock.overflow->Close();
         auto pos=dock.AppColumn(dock.ItemX(1),dock.pitch);
