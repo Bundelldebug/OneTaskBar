@@ -208,6 +208,16 @@ const Descriptor* Find(const std::string& id) {
     const auto hit=std::find_if(all.begin(),all.end(),[&](const auto& d){return id==d.id;});
     return hit==all.end()?nullptr:&*hit;
 }
+bool Configure(const std::string& id,HWND parent) {
+    if(const auto* d=Find(id))return sync::Configure(d->source,parent);
+    return false;
+}
+
+bool ConnectionEnabled(const std::string& id) {
+    if(const auto* d=Find(id))return sync::Enabled(d->source);
+    return false;
+}
+
 void Cache::Refresh(const std::vector<std::string>& visible) {
     std::vector<const Descriptor*> active;
     for(const auto& id:visible)if(auto d=Find(id)) {
