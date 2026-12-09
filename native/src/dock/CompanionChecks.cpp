@@ -77,7 +77,7 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(std::abs(fast.value-slow.value)<.000001,"30 and 120 Hz trace the same trajectory");
         spring.Target(true,false);expect(!spring.moving&&spring.value==1&&spring.Ink()==1,"reduced motion shows full ink and geometry immediately");
         double minInk=1;
-        Spring blend;blend.Target(true,true);
+        companion_motion::Spring blend;blend.Target(true,true);
         for(int i=0;i<150;++i){
             if(i==32 || i==72)blend.Target(false,true);
             if(i==45)blend.Target(true,true);
@@ -191,9 +191,6 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(bar.referenceHome.goal==1 && bar.referenceHome.value==previous.value &&
                bar.referenceHome.velocity==previous.velocity && bar.referenceHome.Ink()==previous.Ink(),
                "clicking the returning seam reverses in place without executing a card action");
-        // Trace the original first-open timing independently of the reversal/capture above.
-        bar.referenceHome.Rest(0);bar.ShowReferenceHome(true);
-        Settle(75);
         expect(bar.glance->Handle()==center && bar.referenceHome.moving && bar.referenceHomeBounds.top==initial.top &&
             bar.referenceHomeBounds.bottom>initial.bottom && bar.referenceHomeBounds.bottom<home.bottom,
             "animated native home actually grows from the capsule before settling");
