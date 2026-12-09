@@ -7,13 +7,13 @@ int main(){
     for(float w:{124.f,183.f,240.f,304.f,305.f,396.f})
     for(bool media:{false,true})for(bool stash:{false,true})for(bool brightness:{false,true}){
         Layout l(w,media,stash,-1,brightness);
-        if(l.Area(Id::Bluetooth).bottom>l.Area(Id::Level).top || l.Area(Id::Level).bottom>l.mediaTop || l.Area(Id::Notices).top<l.actions)return 13;
+        if(l.Area(Id::Bluetooth).bottom>l.Area(Id::Level).top || l.Area(Id::Level).bottom>l.actions || l.Area(Id::Notices).top<l.actions)return 13;
         for(auto gone:{Id::Display,Id::Quick,Id::Focus,Id::Timer,Id::Sound})if(l.Area(gone).right)return 14;
         if(w>=248 && l.Area(Id::Wifi).right+otb::quick_look::kGap!=l.Area(Id::Bluetooth).left)return 9;
         if(w<248 && l.Area(Id::Wifi).bottom+otb::quick_look::kGap!=l.Area(Id::Bluetooth).top)return 10;
-        for(Id id:{Id::Close,Id::Wifi,Id::Bluetooth,Id::Mute,Id::Level,Id::Stash,Id::Brightness}){
+        for(Id id:{Id::Close,Id::Wifi,Id::Bluetooth,Id::Mute,Id::Level,Id::Stash,Id::Brightness,Id::Theme}){
             if(!stash&&id==Id::Stash)continue;
-            if(!brightness&&id==Id::Brightness)continue;
+            if(!brightness&&(id==Id::Brightness||id==Id::Theme))continue;
             const Box b=l.Area(id);
             if(!(b.left>=0&&b.top>=0&&b.right<=w&&b.bottom<=l.height&&b.right>b.left&&
                 l.Hit(Mid(b.left,b.right),Mid(b.top,b.bottom))==id))return 1;
@@ -21,10 +21,13 @@ int main(){
         }
         if(l.SliderBox().bottom-l.SliderBox().top!=l.Row() || (w>=310 && l.Row()!=60))return 16;
         if(l.Hit(l.pad,l.noticeTop+3)==Id::Notices)return 17; // native inline inbox handles its own rows
+        auto circle=l.Area(Id::Mute);
+        if(circle.right-circle.left!=circle.bottom-circle.top||l.SliderBox().right+otb::quick_look::kGap!=circle.left)return 20;
         if(brightness){
+            if(l.Area(Id::Theme).left!=circle.left||l.Area(Id::Brightness).right+otb::quick_look::kGap!=circle.left)return 21;
             if(l.Area(Id::Brightness).bottom+otb::quick_look::kGap!=l.Area(Id::Level).top)return 18;
             const auto k=Id::Brightness;
-            if(l.Area(Id::Bluetooth).bottom>l.Area(k).top || l.Area(k).bottom>l.mediaTop ||
+            if(l.Area(Id::Bluetooth).bottom>l.Area(k).top || l.Area(k).bottom>l.actions ||
                l.LevelAt(l.RailStart(k)-5,k)!=0 || l.LevelAt(l.RailEnd(k)+5,k)!=100 ||
                l.LevelAt(Mid(l.RailStart(k),l.RailEnd(k)),k)!=50)return 11;
         }else if(l.Area(Id::Brightness).right!=0)return 12;
