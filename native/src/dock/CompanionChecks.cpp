@@ -150,6 +150,17 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(bar.glance->Handle()==center && bar.HomeInMotion(),"home and compact are the same native surface");
         expect(std::none_of(bar.parts.begin(),bar.parts.end(),[](const auto& part){return part.id==6;}),
             "the secondary bar does not duplicate the dock tray or launcher");
+        // Provide a local, deterministic endpoint for shareable screenshots; never use a private device name.
+        bar.companionOutput=L"Desktop audio";bar.volume=54;bar.muted=false;bar.DrawReferenceHome();
+        const auto captureHome=[&](const wchar_t* name){
+            const auto savedMedia=bar.media;
+            bar.media.title=L"샘플 트랙";bar.media.artist=L"One TaskBar";bar.media.cover.Reset();
+            bar.DrawReferenceHome();Settle(45);
+            RECT crop=bar.referenceHomeBounds;
+            MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
+            const bool captured=companion_capture::Save(center,crop,DataFolder()+L"\\"+name);
+            bar.media=savedMedia;bar.DrawReferenceHome();return captured;
+        };
         RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
         RECT shiftedWidget{},shiftedClock{};
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
@@ -161,14 +172,15 @@ bool TopBar::CheckCompanion(std::string& report){
         const auto quickButton=quickLayout.Area(companion_home::Id::Quick);
         const auto quickScale=bar.glance->Scale();
         // Sample the intersection of the '+' strokes in the pref-native-quick glyph, not its text label.
-        POINT quickPixel{LONG(std::lround((14+companion_home::Mid(quickButton.left,quickButton.right)+4.25f)*quickScale)),
-                         LONG(std::lround((quickButton.top+13+4.25f)*quickScale))};
+        POINT quickPixel{LONG(std::lround((14+quickButton.left+16+4.25f)*quickScale)),
+                         LONG(std::lround((companion_home::Mid(quickButton.top,quickButton.bottom)+4.25f)*quickScale))};
         ClientToScreen(center,&quickPixel);
         COLORREF quickInk=CLR_INVALID;
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",
                      &openColor,sample,&quickInk,quickPixel),
              "capture the entire open board with the neighboring capsules");
         expect(quickInk!=CLR_INVALID && GetGValue(quickInk)<145,"the Quick Settings button paints its own visible glyph");
+        expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face, live HWND over neutral matte");
         auto ribbonMatch=[](COLORREF a,COLORREF b){return a!=CLR_INVALID && b!=CLR_INVALID &&
             std::max({std::abs(int(GetRValue(a))-GetRValue(b)),std::abs(int(GetGValue(a))-GetGValue(b)),
                 std::abs(int(GetBValue(a))-GetBValue(b))})<=16;};
@@ -187,6 +199,16 @@ bool TopBar::CheckCompanion(std::string& report){
             int quicks=0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
             bar.openQuick=[&]{++quicks;};
+            const auto centerOf=[&](Id target){
+                const auto b=face.Area(target);const auto scale=bar.glance->Scale();
+                return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
+            };
+            LRESULT ignored{};
+            bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,centerOf(Id::Wifi),ignored);
+            bar.ReferenceHomeMessage(WM_MOUSELEAVE,0,0,ignored);
+            bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Quick),ignored);
+            expect(opened.empty()&&!quicks&&bar.HomeInMotion()&&GetCapture()!=center,
+                "press, leave and release on a different row invokes neither destination");
             for(Id target:{Id::Wifi,Id::Bluetooth,Id::Display,Id::Sound,Id::Quick}){
                 if(!bar.HomeInMotion())bar.ReturnToCompanionHome();
                 const auto b=face.Area(target);
@@ -194,6 +216,7 @@ bool TopBar::CheckCompanion(std::string& report){
                 const auto point=MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
                 LRESULT result{};
                 opened.clear();
+                bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point,result);
                 bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,result);  // direct call on the fixture; never real input
                 expect(!bar.HomeInMotion() && (target==Id::Quick?quicks==1:opened==Page(target)),
                     "home shortcut handles its drawn location and closes before navigating");
@@ -243,12 +266,14 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(!bar.HomeInMotion()&&!bar.glance->Visible(),"switching off companion mode mid-flight clears the timer and spring");
         fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockTheme",Json::Of(2.));
         fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
+        referenceWidgets.Reload();rightWidgets.Reload();
         expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
         bar.glance->VisibleFootprint(initial);
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png",&closedColor,sample),"capture dark compact face");
         bar.ShowReferenceHome(true);
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png",&openColor,sample) &&
                ribbonMatch(closedColor,openColor)&&GetGValue(openColor)<130,"dark dock retains its own matching surface when expanded");
+        expect(captureHome(L"one-ui-home-dark.png"),"isolated dark Home face, live HWND over neutral matte");
         bar.ShowReferenceHome(false);
     }
     LauncherPanel::KeepOnDeactivate(false);

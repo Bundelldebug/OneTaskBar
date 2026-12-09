@@ -7,6 +7,12 @@ int main(){
     for(float w:{124.f,183.f,240.f,304.f,305.f,396.f})
     for(bool media:{false,true})for(bool stash:{false,true}){
         Layout l(w,media,stash);
+        if(!(l.Area(Id::Level).bottom<=l.Area(Id::Sound).top &&
+             l.Area(Id::Sound).bottom<=l.Area(Id::Wifi).top &&
+             l.Area(Id::Display).bottom<=l.Area(Id::Timer).top &&
+             l.Area(Id::Focus).bottom<l.Area(Id::Quick).top))return 8;
+        if(w>=248 && l.Area(Id::Wifi).right!=l.Area(Id::Bluetooth).left)return 9;
+        if(w<248 && l.Area(Id::Wifi).bottom!=l.Area(Id::Bluetooth).top)return 10;
         for(int n=int(Id::Close);n<=int(Id::Stash);++n){
             Id id=Id(n);
             if(!media&&id>=Id::Previous&&id<=Id::Next)continue;

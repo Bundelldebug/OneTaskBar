@@ -141,7 +141,7 @@ private:
     bool referenceCompactHovered=false;
     RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
     RECT referenceLeftBase{},referenceRightBase{};
-    int referenceShift=0;
+    int referenceShift=0,referenceHoveredId=0,referenceDownId=0;
     companion_motion::Spring referenceHome;
     std::wstring referenceDay,referenceTime,referenceWeather,referenceWorld,referenceZone;
     DWORD foregroundPid = 0;

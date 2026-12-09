@@ -129,7 +129,9 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         if(w<1 || a<=0)return;
         const auto ink=companion_look::StripInk(a);
         const bool home=row.key==L"@day";
-        const float glyphX=home?std::max(19.f,(w-draw::TextWidth(caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)-22)*.5f+7):19;
+        const float glyphX=19;
+        // One recognizable badge remains at the leading edge of every glance.
+        companion_look::Solid(c,{7,5,31,29},12,companion_look::StripInk(.10f*a));
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
             if(glanceArt){
@@ -140,11 +142,17 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             }
         } else {
             const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
-            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:16.f);
+            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:15.5f);
         }
-        const D2D1_RECT_F title={home?glyphX+14:36,1,home?w-10:(glanceRows.size()>1?w-27:w-10),h-1};
+        const D2D1_RECT_F title={36,1,(home||glanceRows.size()>1)?w-26:w-10,h-1};
         draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
-        if(glanceRows.size()>1 && !home)
+        if(home){
+            // Down disclosure, intentionally not a paging chevron.
+            D2D1_MATRIX_3X2_F restore{};c->GetTransform(&restore);
+            c->SetTransform(D2D1::Matrix3x2F::Rotation(90,{w-14,mid})*restore);
+            glyphs::Draw(c,"chevron",companion_look::StripInk(.68f*a),{w-14,mid},10);
+            c->SetTransform(restore);
+        }else if(glanceRows.size()>1)
             glyphs::Draw(c,"chevron",companion_look::StripInk(.62f*a),{w-14,mid},10);
         if(row.progress>=0 && row.key!=L"@media"){
             const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);

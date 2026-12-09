@@ -12,6 +12,10 @@ inline bool DarkStrip() { return style::Fluid() ? !style::Day() : style::DockDar
 inline D2D1_COLOR_F StripInk(float alpha=1) {
     return DarkStrip() ? D2D1::ColorF(0xF5F7FA,alpha) : D2D1::ColorF(0x19221E,alpha);
 }
+// Accent marks an actual value or primary action, never an inferred toggle state.
+inline D2D1_COLOR_F Accent(float a=1){
+    return StripInk(a);
+}
 inline void Solid(ID2D1DeviceContext* c, D2D1_RECT_F box, float radius, D2D1_COLOR_F color) {
     if(box.right<=box.left || box.bottom<=box.top) return;
     Com<ID2D1SolidColorBrush> b;

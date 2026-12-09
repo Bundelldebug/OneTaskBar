@@ -130,6 +130,7 @@ void TopBar::DrawReferenceRight() {
             const float x=hover==5?2.f:36.f;
             Round(c,{x,2,x+34,kHeight-2},15,companion_look::StripInk(.1f));
         }
+        Round(c,{35.5f,9,36.5f,kHeight-9},.5f,companion_look::StripInk(.16f));
         Mark(c,"notification",18,mid,17,companion_look::StripInk(hover==5?1.f:.85f));
         if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,companion_look::StripInk());
         Mark(c,muted?"mute":"volume",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
@@ -158,11 +159,12 @@ bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.m
 
 void TopBar::ShowReferenceHome(bool open) {
     if(!style::companionBar || concealed) return;
-    if(!open && referenceVolumePreview>=0){
+    if(!open && (referenceVolumePreview>=0||referenceDownId)){
         referenceVolumePreview=-1;
         if(GetCapture()==glance->Handle()) ReleaseCapture();
     }
     if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
+    referenceHoveredId=referenceDownId=0;
     if(open){
         if(!referenceHome.moving) referenceCompactHovered=glanceHover;
         if(drop && drop->Visible())drop->HideNow();
@@ -247,11 +249,19 @@ void TopBar::DrawReferenceHome() {
         SYSTEMTIME now{};GetLocalTime(&now);
         state.date=loc::Date(now,face.narrow?L"M월 d일":L"M월 d일 dddd");
         state.time=Time(now);
+        if(!glanceRows.empty()){
+            const auto& live=glanceRows[companion::Find(glanceRows,glanceKey)];
+            state.identity=live.key==L"@media"?loc::T(media.playing?L"지금 재생 중":L"일시정지"):GlanceCaption(live);
+            state.identityGlyph=live.key==L"@day"?"home":live.glyph.c_str();
+        }
+        state.endpoint=companionOutput;
         state.audio=!companionOutput.empty();
         state.muted=muted;
         state.volume=referenceVolumePreview>=0?referenceVolumePreview:volume;
         state.wifiConnected=network.present&&network.connected;
         state.stash=referenceStash;
+        state.hovered=companion_home::Id(referenceHoveredId);
+        state.down=companion_home::Id(referenceDownId);
         if(referenceHasMedia){
             state.title=media.title;
             state.artist=media.artist;
@@ -285,6 +295,8 @@ void TopBar::ResetReferenceInteraction(){
     glancePreview=glanceHover=referencePressed=false;
     referenceHome.Rest(0);glanceAmount=1;glanceAccent.Kick(false);
     referenceShift=0;glanceAway=0;glanceReturnAt=0;
+    referenceDownId=referenceHoveredId=0;referenceVolumePreview=-1;
+    if(GetCapture()==glance->Handle())ReleaseCapture();
 }
 void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
     if(referenceHome.goal>0 && (escape || (clicked && !glance->ElasticContains(pointer))))
@@ -321,18 +333,32 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
     case WM_MOUSEMOVE:
+        if(!referenceHome.moving && referenceVolumePreview<0 && referenceHoveredId!=int(hit)){
+            referenceHoveredId=int(hit);
+            TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&track);
+            DrawReferenceHome(); // Repaint on crossing a hit region, not on every mouse move.
+        }
         if(referenceVolumePreview>=0 && GetCapture()==glance->Handle()){
             const int level=layout.LevelAt(x);
             if(level!=referenceVolumePreview){referenceVolumePreview=level;DrawReferenceHome();}
         }
         return true;
     case WM_CAPTURECHANGED:
-        if(referenceVolumePreview>=0){referenceVolumePreview=-1;DrawReferenceHome();}
+        if(referenceVolumePreview>=0||referenceDownId){
+            referenceDownId=0;referenceVolumePreview=-1;DrawReferenceHome();
+        }
         return true;
-    case WM_MOUSELEAVE:return true;
+    case WM_MOUSELEAVE:
+        if(referenceHoveredId){referenceHoveredId=0;DrawReferenceHome();}
+        return true;
     case WM_KEYDOWN:if(w==VK_ESCAPE&&!referenceIgnoreEscape){ShowReferenceHome(false);return true;}return false;
     case WM_RBUTTONUP:ShowReferenceHome(referenceHome.goal==0);return true;
     case WM_LBUTTONDOWN:
+        if(!referenceHome.moving && referenceHome.goal>0 && hit!=Id::None){
+            referenceDownId=int(hit);referenceHoveredId=int(hit);
+            SetCapture(glance->Handle());
+            DrawReferenceHome();
+        }
         if(!referenceHome.moving && referenceHome.goal>0 && hit==Id::Level && !companionOutput.empty()){
             referenceVolumePreview=layout.LevelAt(x);
             SetCapture(glance->Handle());
@@ -340,6 +366,9 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }
         return true;
     case WM_LBUTTONUP:{
+        const int down=referenceDownId;
+        referenceDownId=0;
+        if(down||referenceHoveredId)DrawReferenceHome();
         if(referenceVolumePreview>=0){
             const int level=layout.LevelAt(x);
             referenceVolumePreview=-1;
@@ -348,7 +377,8 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             DrawReferenceHome();
             return true;
         }
-        if(referenceHome.moving || referenceHome.goal<=0)return true;
+        if(GetCapture()==glance->Handle())ReleaseCapture();
+        if(referenceHome.moving || referenceHome.goal<=0 || !down || down!=int(hit))return true;
         if(const auto* page=companion_home::Page(hit)){
             ShowReferenceHome(false);
             if(openHomeDetail)openHomeDetail(page);

@@ -221,10 +221,7 @@ std::wstring BarWidgets::WorldCapsule(const std::wstring& key) {
 }
 
 D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
-    if (Studio()) {
-        const bool pale = style::Fluid() ? style::Day() : !style::DockDark();
-        return D2D1::ColorF(pale ? 0x19221E : 0xF5F7FA, alpha);
-    }
+    if (Studio()) return companion_look::StripInk(alpha);
     // white (0) to the dock's dark ink (1).
     const float k = std::clamp(inkDark.value, 0.f, 1.f);
     return D2D1::ColorF(1 + (25 / 255.f - 1) * k, 1 + (34 / 255.f - 1) * k, 1 + (30 / 255.f - 1) * k, alpha);
@@ -492,7 +489,7 @@ void BarWidgets::Place() {
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
     // Each upper capsule has its own One UI-style outline and readable underlay.
-    strip.SetBackdropHidden(false);
+    strip.SetBackdropHidden(Studio()); // Upper lanes use the same single plate as the central ribbon.
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     if (Studio()) ShapeCompactGlass();
@@ -549,9 +546,9 @@ void BarWidgets::Render() {
             }
             const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
             if (const char* glyph = PillGlyph(pill.kind)){
-                const auto color=Studio()&&pill.kind=="system"?D2D1::ColorF(0x75B6FF):
-                    Studio()&&pill.kind=="memory"?D2D1::ColorF(0xB7A2F5):
-                    Studio()&&pill.kind=="world"?D2D1::ColorF(0x40A4FF):Ink(.92f);
+                const auto color=Studio()&&pill.kind=="system"?companion_look::Accent():
+                    Studio()&&pill.kind=="memory"?D2D1::ColorF(companion_look::DarkStrip()?0xC5B7EB:0x66518F):
+                    Studio()&&pill.kind=="world"?companion_look::Accent():Ink(.92f);
                 glyphs::Draw(context,glyph,color,mark,std::min(height*.48f,18.f));
             }
             else {
