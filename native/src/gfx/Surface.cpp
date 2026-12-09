@@ -38,6 +38,12 @@ void AddChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
     Com<wc::C::IVisualCollection> children;
     if (SUCCEEDED(parent->get_Children(children.Put()))) children->InsertAtTop(child);
 }
+
+void RemoveChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
+    Com<wc::C::IVisualCollection> children;
+    Check(parent->get_Children(children.Put()), "get_Children");
+    Check(children->Remove(child), "remove composition child");
+}
 }  // namespace
 
 Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
@@ -95,6 +101,7 @@ Surface::~Surface() {
     content = Layer{};
     plate = Layer{};
     backdrop.Reset();
+    inkViewport.Reset();
     root.Reset();
     target.Reset();
     if (window) DestroyWindow(window);
@@ -365,19 +372,34 @@ void Surface::SetSmoothViewport(bool enabled) {
     multiInputOutline.Reset();
     glassRadius = -1;
     input = {};
-    // One compositor mask cuts the upper face, so blur does not create an
-    // independent edge behind the tint and foreground.
-    if (auto visual = AsVisual(root)) visual->put_Clip(nullptr);
-    if (auto visual = AsVisual(backdrop)) visual->put_Clip(nullptr);
+    if (!glass) return;
+    // The host backdrop sprite must keep a direct clip: putting a geometric clip
+    // on its parent can turn real background sampling into a flat material.
+    // Reuse the same contour on a separate tint/foreground container instead.
+    const auto tint = AsVisual(plate.visual), foreground = AsVisual(content.visual);
+    if (enabled) {
+        Check(wc::Compositor::Instance().Get()->CreateContainerVisual(inkViewport.Put()), "create upper ink viewport");
+        RemoveChild(root.Get(), tint.Get());
+        RemoveChild(root.Get(), foreground.Get());
+        AddChild(inkViewport.Get(), tint.Get());
+        AddChild(inkViewport.Get(), foreground.Get());
+        AddChild(root.Get(), AsVisual(inkViewport).Get());
+    } else if (inkViewport) {
+        RemoveChild(inkViewport.Get(), tint.Get());
+        RemoveChild(inkViewport.Get(), foreground.Get());
+        RemoveChild(root.Get(), AsVisual(inkViewport).Get());
+        inkViewport.Reset();
+        AddChild(root.Get(), tint.Get());
+        AddChild(root.Get(), foreground.Get());
+    }
 }
 
 void Surface::ApplyGlassClip(ID2D1Geometry* pixels) {
     if (!pixels) return;
     auto clip = wc::Compositor::Instance().GeometryClip(pixels);
     if (!clip) return;
-    if (smoothViewport) {
-        if (auto visual = AsVisual(root)) visual->put_Clip(clip.Get());
-    } else if (auto visual = AsVisual(backdrop)) visual->put_Clip(clip.Get());
+    if (auto visual = AsVisual(backdrop)) visual->put_Clip(clip.Get());
+    if (auto visual = AsVisual(inkViewport)) visual->put_Clip(clip.Get());
 }
 
 void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle) {

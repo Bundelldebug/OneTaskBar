@@ -116,7 +116,7 @@ private:
     Com<ID2D1Geometry> multiInputOutline;
     float presentationOpacity = 1;
     Com<wc::C::ICompositionTarget> target;
-    Com<wc::C::IContainerVisual> root;
+    Com<wc::C::IContainerVisual> root, inkViewport;
     Layer content, plate;
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};

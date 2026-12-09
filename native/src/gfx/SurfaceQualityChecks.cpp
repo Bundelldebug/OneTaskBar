@@ -186,10 +186,13 @@ bool Surface::CheckQuality() {
                softCoverage >= oldCoverage);
         auto rootVisual = pane.root.As<wc::C::IVisual>();
         auto backdropVisual = pane.backdrop.As<wc::C::IVisual>();
-        Com<wc::C::ICompositionClip> rootClip, backdropClip;
+        auto inkVisual = pane.inkViewport.As<wc::C::IVisual>();
+        Com<wc::C::ICompositionClip> rootClip, backdropClip, inkClip;
         rootVisual->get_Clip(rootClip.Put());
         backdropVisual->get_Clip(backdropClip.Put());
-        record(L"Backdrop, tint, and foreground share a single visual viewport", rootClip && !backdropClip);
+        if (inkVisual) inkVisual->get_Clip(inkClip.Put());
+        record(L"Live backdrop and ink use the same contour without clipping the backdrop's parent",
+               !rootClip && backdropClip && backdropClip.Get() == inkClip.Get());
         HRGN native = CreateRectRgn(0, 0, 0, 0);
         bool fringePasses = false;
         if (native && GetWindowRgn(pane.window, native) != ERROR) {
