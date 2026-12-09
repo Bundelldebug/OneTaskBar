@@ -37,7 +37,6 @@
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
-#include "dock/ReferenceAiWidgets.h"
 #include <string_view>
 #include "ui/MediaLogo.h"
 #include "ui/MediaCard.h"
@@ -268,7 +267,16 @@ void RunDockProbe(Dock& dock) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
-    if(commandLine && std::wstring_view(commandLine)==L"--claude-statusline")return reference_ai::ClaudeStatusLine();
+    // An existing external status-line command must not accidentally launch or replace the desktop shell.
+    // Retired hook: no stdin, output, credentials, settings, files, network or account calls.
+    if (commandLine) {
+        std::wstring_view args(commandLine);
+        const auto first = args.find_first_not_of(L" \t");
+        if (first != args.npos) {
+            args.remove_prefix(first);
+            if (args.substr(0, args.find_first_of(L" \t")) == L"--claude-statusline") return 0;
+        }
+    }
     struct LiveShutdown {
         ~LiveShutdown() {
             clipboard_history::Stop();

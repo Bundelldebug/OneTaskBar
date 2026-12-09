@@ -8,8 +8,6 @@
 #include <vector>
 
 #include "gfx/Surface.h"
-#include "dock/ReferenceServiceWidgets.h"
-#include "dock/ReferenceAiWidgets.h"
 #include "ui/Motion.h"
 #include "ui/CompanionMotion.h"
 #include "system/MediaSession.h"
@@ -83,16 +81,14 @@ private:
     bool StudioPress(float x, float y);
     bool ReadForecast(WeatherReport&) const;
     void SnapshotForecast();
-    reference_service::Cache serviceWidgets;
-    reference_ai::Data aiWidgets;
-    reference_service::View serviceView;
     WeatherReport studioForecast{};
     std::wstring studioPlace,studioIssue;
     bool studioHasForecast=false;
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
     RECT studioAnchor{}, studioBox{};
-    float studioWidth=292, studioHeight=200;
+    static constexpr float studioWidth = 292.f;
+    float studioHeight = 200.f;
     int focusMinutes=25;
     bool preview=false, studioCard=false, awayRetraction=false;
     companion_motion::Spring studioSpring;
