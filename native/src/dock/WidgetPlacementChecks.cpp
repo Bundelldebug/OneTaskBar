@@ -170,7 +170,9 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                    display.rcMonitor.right-12,top+51};
         BarWidgets world(true,[&](RECT& lane){lane=tight;return true;},Slot::Right);
         world.probe=true;
-        world.strip.SetZoom(1.5f*96.f/GetDpiForWindow(world.Handle()));
+        const float zoom=1.5f*96.f/GetDpiForWindow(world.Handle());
+        world.strip.SetZoom(zoom);
+        world.card.SetZoom(zoom);
         world.kinds={"world","uptime","storage","focus"};
         world.Place();
         check(world.pills.size()==4 && world.pills.front().kind=="world",
