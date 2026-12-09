@@ -155,7 +155,7 @@ void MediaFlight::Refresh() {
         HWND owner = nullptr;
         if (held && hooks.targetForWindow &&
             !FindTarget(held, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), rect, owner)) Let();
-        Observe(GetForegroundWindow());
+        Observe(probeForeground ? probeForeground : GetForegroundWindow());
     }
 }
 

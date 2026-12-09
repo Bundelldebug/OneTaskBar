@@ -336,8 +336,9 @@ bool RunFlightTest() {
         if (flightChips) flightChips->FlightBump(progress);
         else bar.FlightBump(progress, from);
     };
-    MediaFlight flight(std::move(hooks));
     bool passed = true;
+    auto previousFlight = std::make_unique<MediaFlight>(std::move(hooks));
+    auto& flight = *previousFlight;
     for (int round = 0; round < 3; ++round) {
         if (round == 1) {
             flightIsland = std::make_unique<Island>();
@@ -399,6 +400,7 @@ bool RunFlightTest() {
     ShowWindow(own, SW_RESTORE);
     Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
     passed = disabled && passed;
+    previousFlight.reset(); // WinEvent hooks must never overlap the next probe.
     flightChips.reset();
     activity::Probe(false);
     // All windows and the synthetic activity belong to this isolated probe. No real app is minimized, restored or launched.
@@ -464,7 +466,7 @@ bool RunFlightTest() {
             });
         };
         activity::openSourceWindow = clicked;
-        SetForegroundWindow(own);
+        keyedFlight.probeForeground = own;
         keyedFlight.Refresh();
         // Deliver an activity-change event while already foreground, without switching apps.
         available = false;
@@ -472,12 +474,15 @@ bool RunFlightTest() {
         checkpoint("source removal disarms", !keyedFlight.Holds(own));
         available = true;
         SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
+        Log("flight-test", "owned preconditions actual foreground=" + std::to_string(GetForegroundWindow() == own) +
+            " held=" + std::to_string(keyedFlight.Holds(own)) + " iconic=" + std::to_string(IsIconic(own) != FALSE));
         checkpoint("activity arrival only arms, never moves window", keyedFlight.Holds(own) && !IsIconic(own) && !keyedFlight.Flying());
         ShowWindow(own, SW_MINIMIZE);
         Pump(65);
         checkpoint("owned source folds", keyedFlight.Flying() && IsIconic(own));
         if (keyedFlight.plane) SaveProbeWindow(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-fold.png");
         Pump(1200);
+        checkpoint("source survives periodic card refresh", keyedFlight.Holds(own) && keyed(item.key, mon, origin, recipient));
         activity::OpenItem(item);
         checkpoint("explicit card activation unfolds", keyedFlight.Flying() && IsIconic(own));
         Pump(65);

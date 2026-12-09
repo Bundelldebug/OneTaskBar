@@ -418,7 +418,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         if (w == kBars || w == kClock || w == kScroll) {
-            if (w == kClock) {
+            if (w == kClock && (!fixedProbe || probeActivities)) {
                 activities = activity::List();
                 if ((content.kind == Kind::Compact || content.kind == Kind::Card) && !Present(content.source)) {
                     Rearrange();

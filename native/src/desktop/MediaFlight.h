@@ -98,6 +98,7 @@ private:
 
     Hooks hooks;
     HWND messages = nullptr;
+    HWND probeForeground = nullptr; // only RunFlightTest; an isolated probe must not steal the user's focus
     HWINEVENTHOOK foreground = nullptr, minimizing = nullptr;
     HWND armed = nullptr, held = nullptr;
     DWORD armedPid = 0;
