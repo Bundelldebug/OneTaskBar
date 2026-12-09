@@ -364,8 +364,8 @@ void Dock::Layout() {
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;
     appFirst = kSearchX + (searchButton ? kSearchWidth : 0) + (desktopsButton ? kSearchWidth : 0);
-    pitch = style::dexStyle ? dex::Pitch : kItem;
-    groupGap = style::dexStyle ? dex::GroupGap : kGroupGap;
+    pitch = style::DexLowerBar() ? dex::Pitch : kItem;
+    groupGap = style::DexLowerBar() ? dex::GroupGap : kGroupGap;
     if (style::dexStyle) {
         LayoutDex(info);
         return;
@@ -400,6 +400,11 @@ void Dock::Layout() {
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
     inputX = powerX - inputWidth - (duoStatus ? 0.f : 10.f);
+    if(style::companionBar){
+        LayoutCompanionTopStatus(info);
+        LayoutDex(info);
+        return;
+    }
     float statusX = screenWidth - statusWidth - edgeGap;
     float statusLimit = displayStatus ? statusX : screenWidth;
     if (displayStatus && lowerWidgetDips > 0 && (!style::companionBar || appsLeft || style::DockAtTop())) {
@@ -489,12 +494,12 @@ RECT Dock::SearchBounds() const {
         return Origin()->SearchBounds();
     }
     RECT box{};
-    if (!(searchButton || style::dexStyle) || !apps.Visible() || !GetWindowRect(apps.Handle(), &box)) {
+    if (!(searchButton || style::DexLowerBar()) || !apps.Visible() || !GetWindowRect(apps.Handle(), &box)) {
         return {};
     }
     float s = apps.Scale();
     RECT button = AppColumn(kSearchX, kSearchWidth);
-    if (style::dexStyle) {
+    if (style::DexLowerBar()) {
         D2D1_RECT_F pill = DexSlot(kSearchSlot);
         button.left = box.left + LONG(pill.left * s);
         button.right = box.left + LONG(pill.right * s);
@@ -510,7 +515,7 @@ bool Dock::StatusContains(POINT screen) const {
 
 bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     if (Origin() != this) return Origin()->PlanBud(part, holder, bud);
-    if (style::dexStyle) return false;
+    if (style::dexStyle || (style::companionBar && (part==DockPart::Start || part==DockPart::Search))) return false;
     if (concealedFull || concealedTray || part == DockPart::None || (part == DockPart::Search && !searchButton)) return false;
     Surface& piece = part == DockPart::Start ? start : part == DockPart::Search ? apps : status;
     if (!piece.Visible()) return false;
@@ -591,12 +596,14 @@ void Dock::PlayCharge() {
 
 bool Dock::StartLeftRect(RECT& box) const {
     if (Origin() != this) return Origin()->StartLeftRect(box);
-    return appsLeft && !style::dexStyle && start.Visible() && GetWindowRect(start.Handle(), &box);
+    if(style::DexLowerBar() && (appsLeft||style::dockAlignLeft) && apps.Visible()) {box=AppColumn(dexLeft+dexRow.start,std::min(34.f,dexRow.grid-dexRow.start));return true;}
+    return appsLeft && !style::DexLowerBar() && start.Visible() && GetWindowRect(start.Handle(), &box);
 }
 
 bool Dock::SearchLeftRect(RECT& box) const {
     if (Origin() != this) return Origin()->SearchLeftRect(box);
-    if (!appsLeft || style::dexStyle) return false;
+    if(style::DexLowerBar()){if(!(appsLeft||style::dockAlignLeft))return false;box=SearchBounds();return !IsRectEmpty(&box);}
+    if (!appsLeft) return false;
     if (searchButton && apps.Visible()) {
         box = AppColumn(kSearchX, kSearchWidth);
         return box.right > box.left;
@@ -647,11 +654,11 @@ void Dock::ReleaseTaken(const void* holder) {
 bool Dock::StartContains(POINT screen) const {
     if (Origin() != this) return Origin()->StartContains(screen);
     RECT box;
-    if (style::dexStyle) {
+    if (style::DexLowerBar()) {
         // The start and app list keys are the bar's own toggles, not presses outside their panels.
         if (!GetWindowRect(apps.Handle(), &box)) return false;
         float s = apps.Scale();
-        RECT keys{box.left + LONG(DexSlot(kDexAppsSlot).left * s), box.top, box.left + LONG(DexSlot(kDexAppsSlot).right * s), box.bottom};
+        RECT keys{box.left + LONG(DexSlot(kDexStartSlot).left * s), box.top, box.left + LONG(DexSlot(kDexAppsSlot).right * s), box.bottom};
         return PtInRect(&keys, screen);
     }
     return GetWindowRect(start.Handle(), &box) && PtInRect(&box, screen);
@@ -768,7 +775,7 @@ void Dock::DrawApps() {
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[1];
-        const bool dex = style::dexStyle;
+        const bool dex = style::DexLowerBar();
         if (dex) DrawDexBar(context);
         else Plate(context, AppRect(D2D1::RectF(0, 0, rowExtent > 0 ? rowExtent : appsWidth, kHeight)));
         Com<ID2D1SolidColorBrush> brush;
@@ -936,12 +943,12 @@ void Dock::DrawApps() {
         }
         context->SetTransform(unshifted);
         // The "more" key: three dots (Glyph "more" 23), grown and faded as the app buttons.
-        if (!dex && !hidden.empty()) {
+        if (!hidden.empty()) {
             const DockPress* more = PressOf(kMoreSlot);
             float size = 23 / 24.f * (more ? more->cell.scale.value * more->Scale() : 1.f);
             brush->SetColor(Ink(more ? more->cell.opacity.value : 1.f));
             for (int dot = -1; dot <= 1; ++dot)
-                context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
+                context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + pitch / 2 + dot * 7 * size, (dex?dex::Bar:kHeight) / 2), 1.5f * size, 1.5f * size), brush.Get());
         }
     });
     animateLoading &= apps.Visible() && !concealedFull && !concealedTray && presence > 0.f;
@@ -1244,17 +1251,17 @@ void Dock::ScheduleClock() {
 
 int Dock::HitItem(int x) const {
     float dip = float(x) / apps.Scale();
-    if (style::dexStyle) {
+    if (style::DexLowerBar()) {
         int slot = HitDex(dip);
         if (slot != -1) return slot;
     }
-    if (!style::dexStyle && searchButton && dip >= kSearchX && dip < kSearchX + kSearchWidth) return kSearchSlot;
-    if (!style::dexStyle && desktopsButton && dip >= desktopsX && dip < desktopsX + kSearchWidth) return kDesktopsSlot;
+    if (!style::DexLowerBar() && searchButton && dip >= kSearchX && dip < kSearchX + kSearchWidth) return kSearchSlot;
+    if (!style::DexLowerBar() && desktopsButton && dip >= desktopsX && dip < desktopsX + kSearchWidth) return kDesktopsSlot;
     for (size_t i = 0; i < items.size(); ++i) {
         float left = ItemX(i);
         if (dip >= left && dip < left + pitch) return int(i);
     }
-    if (!style::dexStyle && !hidden.empty() && dip >= moreX && dip < moreX + kItem) return kMoreSlot;
+    if (!hidden.empty() && dip >= moreX && dip < moreX + pitch) return kMoreSlot;
     return -1;
 }
 
@@ -1552,12 +1559,12 @@ RECT Dock::IconOnScreen(const Item& item) const {
         if (items[i].pin.key != item.pin.key) continue;
         // exactly where the icon is drawn (Paint): its centre is 20 down, not 22, and it may be grown by the
         // pointer or a press — the launch picture starts from that very picture, so it does not jump.
-        const bool dex = style::dexStyle;
-        const float iconSize = dex ? 27.f : kIcon;
+        const bool dex = style::DexLowerBar();
+        const float iconSize = dex ? 28.f : kIcon;
         float x = ItemX(i) + SlideOf(item.pin.key), centre = x + pitch / 2;
         const DockPress* motion = PressOf(int(i));
         float cell = motion ? motion->cell.scale.value : 1.f;
-        float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = 22 + (20 + (motion ? motion->lift : 0) - 22) * cell - (dex ? 1 : 0);
+        float icon = iconSize * cell * (motion ? motion->Scale() : 1.f), middle = dex?20+(motion?motion->lift:0)*cell:22+(20+(motion?motion->lift:0)-22)*cell;
         D2D1_RECT_F drawn = AppRect(D2D1::RectF(centre - icon / 2, middle - icon / 2, centre + icon / 2, middle + icon / 2));
         RECT result{box.left + LONG(drawn.left * s + .5f), box.top + LONG(drawn.top * s + .5f), box.left + LONG(drawn.right * s + .5f),
                     box.top + LONG(drawn.bottom * s + .5f)};

@@ -15,6 +15,12 @@ void Dock::ReserveLowerWidgets(float dips) {
 }
 
 bool Dock::LowerWidgetLane(RECT& lane) const {
+    if(style::companionBar){
+        RECT box{};if(away||concealedFull||concealedTray||!displayApps||!apps.VisibleFootprint(box))return false;
+        const auto gap=LONG(std::lround(8*apps.Scale()));
+        lane={box.left+gap,box.top+2,box.left+LONG(std::lround(dexLeft*apps.Scale()))-gap,box.bottom-2};
+        return !IsRectEmpty(&lane);
+    }
     if (style::dexStyle || style::DockVertical() || away || concealedFull || concealedTray ||
         !displayStatus || !displayApps || !apps.Visible() || !status.Visible()) return false;
     RECT appBox{}, statusBox{};

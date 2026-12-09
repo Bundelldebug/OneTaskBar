@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dock/DockOverflow.h"
+#include "dock/DexLayout.h"
 #include "dock/PinnedTrayView.h"
 #include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
@@ -203,6 +204,7 @@ private:
     void LayoutCompanionTopStatus(const MONITORINFO&);
     RECT companionStatusLane{};
     void ShowSides();  // the start and status pieces, which the Dex bar does without
+    dex::Row dexRow{};
     float dexLeft = 0, pitch = kAppPitch, groupGap = kAppGroupGap;
     static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
     bool InUse();
