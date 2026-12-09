@@ -2,7 +2,7 @@
 
 | 대상 | 기준 소스 | 그대로 가져올 것 |
 |---|---|---|
-| 접힌 바와 펼친 홈 | `native/src/dock/CompanionAppearance.h`: DarkStrip, StripInk, Strip | 동일한 바탕과 전경을 계속 사용한다. Strip은 암색 #121720/81% 또는 명색 #DEE7ED/88% 위에 material::DockPlate를 합성한다. 따라서 이 값을 최종 표시 색상으로 하드코딩하지 않는다. 열리는 첫 프레임에 별도 검정 창을 깔지 않는다. |
+| 접힌 바와 펼친 홈 | `native/src/dock/CompanionAppearance.h`: `RibbonGlass`, `StripInk`; `native/src/dock/TopBarReference.cpp`: `PaintReferenceGlass` | 중심 캡슐과 홈은 Quick과 같은 `Surface` 호스트 배경을 하나만 쓴다. 이동하는 둥근 외곽에 맞춰 블러를 자르고 기존 `GlassEdge`와 `Film`으로 마감한다. 별도의 독 테마를 존중하고, 블러를 끄거나 합성기가 지원하지 않으면 읽을 수 있는 불투명 표면을 쓴다. 바깥쪽 위젯 레일의 `Strip`과 하단 독은 이 배경을 중복 생성하지 않는다. |
 | 홈 레이아웃 | `native/src/dock/CompanionHomeContent.h`: Layout, Area, Hit, Readout, Reveal, Paint | 좁은 폭과 넓은 폭에서 pod 줄바꿈을 보존한다. 기존 305 DIP 분기 전후에서 긴 한국어와 퍼센트 값을 검사한다. 그린 사각형과 클릭 가능한 사각형을 따로 계산하지 않는다. |
 | 빠른 설정 | `native/src/launcher/QuickPanel.cpp`: Content, DrawTile, DrawSlider | 기본 시트 380×713 DIP, 외곽 반경 30, 좌우 여백 18, 격자 간격 10은 Quick 기준이지 홈의 강제 치수가 아니다. 시간 28·날짜 12의 대비, 42 DIP 상태 원과 wide 타일 22 DIP glyph, 13/10.5 제목·부제 조합을 해당 문맥에서 재사용한다. |
 | 상태·볼륨 | QuickPanel, `native/src/ui/PillSlider.h` | 실제 활성은 material::OnFace/OnInk, 비활성은 기존 비활성 face, 아이콘은 glyphs::Draw. 볼륨은 DrawGlassSlider 또는 현재 모드의 DrawClassicSlider를 따른다. 임의의 가는 선 슬라이더로 바꾸지 않는다. |

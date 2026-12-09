@@ -63,6 +63,8 @@ bool Dark();
 bool DockDark();
 // Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
 bool Light();
+// Whether this UI can opt into a live panel backdrop without overriding the user's blur/light-effects switches.
+bool PanelBackdrop();
 
 }  // namespace style
 

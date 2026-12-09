@@ -121,7 +121,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
     right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
-    glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false);
+    glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false, true);
     glance->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return GlanceMessage(m, w, l, r); });
     ReloadReferenceOptions();
     right->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(false, m, w, l, r); });

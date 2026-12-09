@@ -97,6 +97,7 @@ bool TopBar::CheckCompanion(std::string& report){
     Json original; if(!data::Load(L"settings.json",original)) return false;
     Json fixture=original;fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.));fixture.Set("DexDesktop",Json::Of(true));
     fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));
+    fixture.Set("Blur",Json::Of(true));fixture.Set("LightEffects",Json::Of(false));
     // Reproduce the original failure: light dock face, intentionally dark panel preference.
     fixture.Set("UITheme",Json::Of(2.));fixture.Set("SeparateDockTheme",Json::Of(true));fixture.Set("DockTheme",Json::Of(1.));data::Save(L"settings.json",fixture);style::Reload();
     expect(style::companionBar && !style::dexStyle && style::dockEdge==3,"companion forces only the effective bottom edge, not the saved edge");
@@ -158,7 +159,7 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.DrawReferenceHome();Settle(45);
             RECT crop=bar.referenceHomeBounds;
             MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
-            const bool captured=companion_capture::Save(center,crop,DataFolder()+L"\\"+name);
+            const bool captured=companion_capture::Save(center,crop,DataFolder()+L"\\"+name,0x15181D,nullptr,true);
             bar.media=savedMedia;bar.DrawReferenceHome();return captured;
         };
         RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
@@ -180,7 +181,7 @@ bool TopBar::CheckCompanion(std::string& report){
                      &openColor,sample,&quickInk,quickPixel),
              "capture the entire open board with the neighboring capsules");
         expect(quickInk!=CLR_INVALID && GetGValue(quickInk)<145,"the Quick Settings button paints its own visible glyph");
-        expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face, live HWND over neutral matte");
+        expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
         auto ribbonMatch=[](COLORREF a,COLORREF b){return a!=CLR_INVALID && b!=CLR_INVALID &&
             std::max({std::abs(int(GetRValue(a))-GetRValue(b)),std::abs(int(GetGValue(a))-GetGValue(b)),
                 std::abs(int(GetBValue(a))-GetBValue(b))})<=16;};
@@ -269,11 +270,40 @@ bool TopBar::CheckCompanion(std::string& report){
         referenceWidgets.Reload();rightWidgets.Reload();
         expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
         bar.glance->VisibleFootprint(initial);
-        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png",&closedColor,sample),"capture dark compact face");
+        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png"),"capture dark compact face");
+        auto samplePlate=[&](RECT crop,COLORREF& color){
+            MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
+            return companion_capture::Save(center,crop,L"",0x494E51,&color,false,5);
+        };
+        const bool darkClosed=samplePlate(initial,closedColor);
         bar.ShowReferenceHome(true);
-        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png",&openColor,sample) &&
-               ribbonMatch(closedColor,openColor)&&GetGValue(openColor)<130,"dark dock retains its own matching surface when expanded");
-        expect(captureHome(L"one-ui-home-dark.png"),"isolated dark Home face, live HWND over neutral matte");
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png"),
+               "capture dark expanded board");
+        expect(darkClosed && samplePlate(bar.referenceHomeBounds,openColor) &&
+               closedColor!=CLR_INVALID && openColor!=CLR_INVALID &&
+               GetGValue(closedColor)<120 && GetGValue(openColor)<120,
+               "compact and expanded faces retain dark dock contrast over the same isolated matte");
+        expect(captureHome(L"one-ui-home-dark.png"),"isolated dark Home face over an owned synthetic colored matte");
+        COLORREF span[2]{CLR_INVALID,CLR_INVALID};
+        const auto getMatteSpan=[&](const wchar_t* name) {
+            RECT crop=bar.referenceHomeBounds;
+            MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
+            const bool saved=companion_capture::Save(center,crop,DataFolder()+L"\\"+name,0x15181D,nullptr,false,68,span);
+            report+="MATTE red channels: "+std::to_string(GetRValue(span[0]))+" / "+std::to_string(GetRValue(span[1]))+"\n";
+            return saved && span[0]!=CLR_INVALID && span[1]!=CLR_INVALID;
+        };
+        const bool hasLive=bar.glance->HasBackdrop() && style::PanelBackdrop();
+        if (hasLive) {
+            expect(getMatteSpan(L"one-ui-backdrop-response.png") && GetRValue(span[1])-GetRValue(span[0])>10,
+                   "live Home displays the difference between the two sides of one owned backdrop");
+        } else {
+            report+="SKIP live backdrop compositor not available for this fixture\n";
+        }
+        fixture.Set("Blur",Json::Of(false));
+        data::Save(L"settings.json",fixture);style::Reload();bar.DrawReferenceHome();
+        expect(!style::PanelBackdrop() && getMatteSpan(L"one-ui-backdrop-off.png") &&
+               std::abs(int(GetRValue(span[1]))-int(GetRValue(span[0])))<=1,
+               "blur disabled uses a readable solid fallback independent of the background");
         bar.ShowReferenceHome(false);
     }
     LauncherPanel::KeepOnDeactivate(false);

@@ -50,10 +50,11 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
     SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Surface::Procedure));
     touch.Bind(window);
     scale = GetDpiForWindow(window) / 96.f;
+    HRESULT backdropResult = E_NOTIMPL;
     if (glass) {
         // The host backdrop brush only has something to blur on a window that asks DWM for it.
         BOOL use = TRUE;
-        DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
+        backdropResult = DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
     }
     auto& comp = wc::Compositor::Instance();
     Com<wc::ICompositorDesktopInterop> interop;
@@ -69,6 +70,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
         // The live blur sits on the visual itself (inside a mask brush it does not blur); its shape is a geometric clip.
         auto blur = comp.HostBackdrop();
         Check(comp.Get()->CreateSpriteVisual(backdrop.Put()), "backdrop visual");
+        backdropAvailable = SUCCEEDED(backdropResult) && bool(blur);
         if (blur) backdrop->put_Brush(blur.Get());
         else Log("surface", "host backdrop unavailable; glass shows the tint only");
         AddChild(root.Get(), AsVisual(backdrop).Get());

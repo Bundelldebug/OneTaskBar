@@ -28,6 +28,7 @@ bool numbers = false;
 bool light = false;
 bool dark = false;
 bool dockDark = false;
+bool panelBackdrop = true;
 
 bool WindowsDark() {
     DWORD value = 1, size = sizeof(value);
@@ -118,7 +119,8 @@ void style::Reload() {
     light = settings["LightEffects"].Bool(false) || Weak();
     // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
     FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));
-    liquid = !light && version >= 95 && settings["Blur"].Bool(true) && (version >= 100 || settings["LiquidGlass"].Bool(false));
+    panelBackdrop = !light && settings["Blur"].Bool(true);
+    liquid = panelBackdrop && version >= 95 && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
 }
@@ -140,6 +142,7 @@ bool style::FluidMotion() { return update::FluidAvailable() && (fluidMotionMode 
 bool style::Animations() { return animations; }
 double style::Pace() { return pace; }
 bool style::Light() { return light; }
+bool style::PanelBackdrop() { return panelBackdrop; }
 bool style::Dark() { return dark; }
 bool style::Day() { return Fluid() && !dark; }
 bool style::DockDark() { return dockDark; }

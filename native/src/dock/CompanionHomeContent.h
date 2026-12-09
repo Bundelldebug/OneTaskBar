@@ -24,7 +24,7 @@ struct Layout {
     float pad,gridTop,gridHeight,audioTop,mediaTop,actions,stashTop,quickTop,height;
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1):w(width),media(hasMedia),stash(hasStash),narrow(w<305),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
-        audioTop=67;
+        audioTop=75;
         gridTop=audioTop+111;
         gridHeight=(columns==1?3:2)*36;
         mediaTop=gridTop+gridHeight+8;
@@ -35,7 +35,7 @@ struct Layout {
     }
     Box Area(Id k)const{
         switch(k){
-        case Id::Close:return {w-pad-30,10,w-pad+2,42};
+        case Id::Close:return {w-pad-30,18,w-pad+2,50};
         case Id::Wifi:case Id::Bluetooth:case Id::Display:{
             int i=int(k)-int(Id::Wifi);
             const float cell=(w-2*pad)/columns;
@@ -91,6 +91,10 @@ inline const wchar_t* Tr(const wchar_t* ko,const wchar_t* en,const wchar_t* ja,c
 inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float offset,float ink){
     const auto fg=[](float a){return companion_look::StripInk(a);};
     const auto fill=[&](Box b,float r,float a){companion_look::Solid(c,b,r,fg(a));};
+    const auto film=[&](Box b,float r,float a){
+        if (style::Light()) fill(b,r,.08f*a);
+        else material::Film(c,b,r,a);
+    };
     const auto text=[&](const std::wstring& s,float size,Box b,float a,bool bold=false,Align align=Align::Leading){
         if(!s.empty()&&b.right>b.left)draw::Label(c,s,size,bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,align,b,fg(a),false);
     };
@@ -113,20 +117,21 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     };
     section(0,[&](float a){
         const auto close=l.Area(Id::Close);
-        text(d.time,w<220?22:28,{p,4,close.left-2,38},a,true);
-        text(d.date,12,{p,36,w-p,59},.73f*a);
+        text(d.time,w<220?22:28,{p,12,close.left-2,46},a,true);
+        text(d.date,12,{p,44,w-p,67},.73f*a);
         if(w>=305){
-            glyph(d.identityGlyph,close.left-101,24,14,a*.8f);
-            text(d.identity,12,{close.left-90,9,close.left-5,38},.76f*a,true);
+            glyph(d.identityGlyph,close.left-101,32,14,a*.8f);
+            text(d.identity,12,{close.left-90,17,close.left-5,46},.76f*a,true);
         }
         fill({close.left+3,close.top+3,close.right-3,close.bottom-3},13,.08f*a);
         hover(Id::Close,a);glyph("close",Mid(close.left,close.right),Mid(close.top,close.bottom),12,.85f*a);
     });
     section(1,[&](float a){
         const float y=l.audioTop;
-
+        film({p,y,w-p,y+103},20,a);
+        const int level = d.muted ? 0 : d.volume;
         text(loc::T(L"음량"),14,{p+4,y+2,w-p-45,y+30},a,true);
-        text(d.audio?std::to_wstring(d.volume)+L"%":L"—",14,{w-p-48,y+2,w-p-10,y+30},.88f*a,true,Align::Trailing);
+        text(d.audio?std::to_wstring(level)+L"%":L"—",14,{w-p-48,y+2,w-p-10,y+30},.88f*a,true,Align::Trailing);
         const Box m=l.Area(Id::Mute);
         const float cy=Mid(m.top,m.bottom);
         const auto inverse=companion_look::DarkStrip()?D2D1::ColorF(0x19221E):D2D1::ColorF(0xFFFFFF);
@@ -134,11 +139,11 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         const Box rail{l.RailStart(),cy-16,l.RailEnd(),cy+16};
         auto layer=D2D1::LayerParameters1();layer.opacity=a*(d.audio?1.f:.42f);
         c->PushLayer(layer,nullptr);
-        DrawGlassSlider(c,rail,d.audio?d.volume:0,nullptr,false,false,{},&tone);
+        DrawGlassSlider(c,rail,d.audio?level:0,nullptr,!style::Light(),false,{},&tone);
         c->PopLayer();
         fill({m.left+1,cy-16,m.right-3,cy+16},16,.125f*a);
         if(d.audio){hover(Id::Mute,a);hover(Id::Level,a);}
-        glyph(d.muted?"mute":d.volume<34?"volume-low":"volume",Mid(m.left,m.right)-1,cy,17,a*(d.audio?1:.42f));
+        glyph(d.muted||level==0?"mute":level<34?"volume-low":"volume",Mid(m.left,m.right)-1,cy,17,a*(d.audio?1:.42f));
         const auto o=l.Area(Id::Sound);hover(Id::Sound,a);
 
         glyph("headphones",p+17,Mid(o.top,o.bottom),15,.77f*a);
@@ -153,7 +158,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         for(int i=0;i<3;++i){
             const auto b=l.Area(Id(int(Id::Wifi)+i));
             const float cy=Mid(b.top,b.bottom);
-            fill({b.left+1,b.top+2,b.right-1,b.bottom-2},16,.065f*a);
+            film({b.left+1,b.top+1,b.right-1,b.bottom-1},17,a);
             const float x=b.left+19;
             if(i==0&&d.wifiConnected){
                 companion_look::Solid(c,{x-12,cy-12,x+12,cy+12},12,fg(a));
@@ -170,6 +175,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         a*=l.mediaReveal;
         c->PushAxisAlignedClip({p,l.mediaTop,w-p,l.actions-1},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const float y=l.mediaTop,art=40;
+        film({p,y-3,w-p,l.actions-4},17,a);
         Box cover{p,y,p+art,y+art};
         if(d.art){
             if(a<.99f){auto layer=D2D1::LayerParameters1(cover);layer.opacity=a;c->PushLayer(layer,nullptr);}

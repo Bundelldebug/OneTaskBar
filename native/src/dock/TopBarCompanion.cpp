@@ -92,8 +92,8 @@ void TopBar::LayoutGlance(const RECT& monitor) {
     RECT current{};GetWindowRect(glance->Handle(),&current);
     const RECT slot={referenceCenter-width/2,referenceY,referenceCenter-width/2+width,referenceY+h};
     if(!EqualRect(&slot,&current))glance->Place(slot.left,slot.top,width,h);
-    if(!glance->Visible())glance->Show();
     DrawGlance();
+    if(!glance->Visible())glance->Show();
 }
 void TopBar::DrawGlance() {
     if(!glance || concealed || !style::companionBar || glanceRows.empty() || HomeInMotion())return;
@@ -113,8 +113,9 @@ void TopBar::DrawGlance() {
     const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
+    PaintReferenceGlass({0, 0, w, h}, mid);
     glance->Draw([&](ID2D1DeviceContext* c){
-        companion_look::Strip(c,{0,0,w,h},mid,glanceHover);
+        if (glanceHover) companion_look::Solid(c, {0, 0, w, h}, mid, companion_look::StripInk(.065f));
         PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount);
     });
 }

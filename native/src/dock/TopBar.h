@@ -97,6 +97,7 @@ private:
     void ShowReferenceHome(bool open);
     void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
     void DrawReferenceHome();
+    void PaintReferenceGlass(const D2D1_RECT_F& shape, float corner);
     void ShiftReferenceLanes(float delta);
     void LayoutGlance(const RECT& monitor);
     void DrawGlance();

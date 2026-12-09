@@ -192,6 +192,16 @@ void TopBar::ShowReferenceHome(bool open) {
     DrawReferenceHome();
 }
 
+void TopBar::PaintReferenceGlass(const D2D1_RECT_F& shape, float corner) {
+    const bool live = style::PanelBackdrop() && glance->HasBackdrop();
+    // Use the default Quick/LauncherPanel backdrop, clipped to the same moving rounded outline as input.
+    glance->SetGlassShape(shape, corner);
+    glance->SetBackdropHidden(!live);
+    glance->DrawPlate([&](ID2D1DeviceContext* c) {
+        companion_look::RibbonGlass(c, shape, corner, live);
+    });
+}
+
 void TopBar::DrawReferenceHome() {
     const float s=glance->Scale();
     const float w=referenceLimit;
@@ -229,10 +239,12 @@ void TopBar::DrawReferenceHome() {
     const float corner=std::min(29.f,height*.5f);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
+    PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
     glance->Draw([&](ID2D1DeviceContext* c){
         const float compactInk=companion_motion::CompactInk(float(referenceHome.value),ink);
-        companion_look::Strip(c,shape,corner,referenceCompactHovered?compactInk:0.f);
+        if (referenceCompactHovered && compactInk > 0)
+            companion_look::Solid(c, shape, corner, companion_look::StripInk(.065f * compactInk));
         if(compactInk>.001f && !glanceRows.empty()){
             // Carry the actual outgoing glyph, title and cover through the seam on the same HWND.
             const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
