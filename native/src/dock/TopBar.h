@@ -54,7 +54,8 @@ public:
     std::function<void(const Bud&)> openOutput;
     enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
     static constexpr int kCompanionClipboard = 9;
-    std::function<void(const RECT&)> openHomeNotices, openCompanionClipboard, openCompanionOutput;
+    std::function<void(const RECT&)> openCompanionClipboard, openCompanionOutput;
+    bool CompanionOpeningFromHover() const { return companionOpeningFromHover; }
     std::function<void(CompanionPanel)> beforeCompanionOpen;
     std::function<bool(CompanionPanel)> companionPanelOpen;
     std::function<void(const RECT&)> companionExternalFootprint;
@@ -124,6 +125,7 @@ private:
     static constexpr UINT_PTR kCompanionHoverTimer = 95;
     HWND companionHoverHost = nullptr;
     int companionHoverId = 0;
+    bool companionOpeningFromHover = false;
     RECT studioFootprint{}, studioSource{}, externalFootprint{}, externalSource{};
     void ShowReferenceHome(bool open,bool immediate=false);
     void RetireHomeIntoDetail();

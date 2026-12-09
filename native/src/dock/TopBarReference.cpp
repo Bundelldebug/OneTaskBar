@@ -223,14 +223,14 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
     referenceHome.Target(open,style::Animations()&&!immediate);
     if(!referenceHome.moving){
         if(open)DrawReferenceHome();
-        else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
+        else {KillTimer(glance->Handle(),kHomeLeave);if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint({});Layout();}
         return;
     }
     FrameClock::Instance().Run(&referenceHome,[this](double dt){
         if(concealed || !style::companionBar)return false;
         const bool moving=referenceHome.Step(dt*style::Pace());
         if(HomeInMotion())DrawReferenceHome();
-        else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
+        else {KillTimer(glance->Handle(),kHomeLeave);if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint({});Layout();}
         return moving;
     });
     DrawReferenceHome();
@@ -269,7 +269,7 @@ void TopBar::DrawReferenceHome() {
     MONITORINFO mi{sizeof(mi)};
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
-    const float h=std::min(face.height,available);
+    const float h=std::min({face.height,available,620.f});
     referenceOverflow=face.height-h;referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;
     const float hostW=w+28,hostH=h+58;
@@ -290,6 +290,7 @@ void TopBar::DrawReferenceHome() {
     const float corner=quick_look::PanelCorner(width,height);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
+    if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint(referenceHomeBounds);
     if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=style::Fluid()?readability::Level(readability::Around(referenceHomeBounds,s)):0;
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();

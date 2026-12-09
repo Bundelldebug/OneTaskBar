@@ -62,11 +62,13 @@ bool TopBar::InvokeCompanionHover(HWND host) {
         RECT source{};if(left)left->VisibleFootprint(source);return source;
     }():CompanionButtonBounds(id);
     if(!PtInRect(&rect,pointer))return true;
+    companionOpeningFromHover=true;
     if(target==Panel::Home)ShowReferenceHome(true);
     else if(target==Panel::Output&&openCompanionOutput) {
         if(beforeCompanionOpen)beforeCompanionOpen(target);
         openCompanionOutput(rect);
     } else Press(id);
+    companionOpeningFromHover=false;
     return true;
 }
 void TopBar::YieldCompanionPanels(CompanionPanel keep) {

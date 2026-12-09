@@ -1692,11 +1692,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                     days->clockOwner = [&top] { return top.get(); };
                     top->retireCalendarFace = [days] { days->RetireClock(); };
-                    top->openCalendarFromCapsule = [days, only](const RECT& capsule) {
-                        if (!days->Visible()) only(nullptr);
+                    top->openCalendarFromCapsule = [days,bar=top.get()](const RECT& capsule) {
+                        days->openWithoutFocus=bar->CompanionOpeningFromHover();
                         days->ToggleFromTopCapsule(capsule);
                     };
                     TopBar* statusBar=top.get();
+                    statusBar->calendarFootprintChanged=[statusBar](const RECT& source,const RECT& visible) {
+                        statusBar->ReflowFromCalendar(source,visible);
+                    };
                     using TopTarget=TopBar::CompanionPanel;
                     auto dismissTop=[statusBar,days,centre,panel,page,clips=clipboardPanel.get()](TopTarget keep){
                         if(!style::companionBar)return;
@@ -1741,11 +1744,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         default:return false;
                         }
                     };
-                    if(clipboardPanel)top->openCompanionClipboard=[clips=clipboardPanel.get()](const RECT& source){
+                    if(clipboardPanel)top->openCompanionClipboard=[clips=clipboardPanel.get(),statusBar](const RECT& source){
+                        clips->openWithoutFocus=statusBar->CompanionOpeningFromHover();
                         clips->ToggleFromTopCapsule(source);
                     };
-                    top->openCompanionOutput=[page](const RECT& source){
+                    top->openCompanionOutput=[page,statusBar](const RECT& source){
                         if(IsRectEmpty(&source))return;
+                        page->openWithoutFocus=statusBar->CompanionOpeningFromHover();
                         page->FromStatusCapsule(source);
                         page->OpenPage(L"sound");
                     };
@@ -1769,10 +1774,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                         centre->Open();
                     };
-                    top->openNotices = [statusBar, openTopNotices] {
+                    top->openNotices = [statusBar, centre, openTopNotices] {
+                        centre->openWithoutFocus=statusBar->CompanionOpeningFromHover();
                         openTopNotices(statusBar->CompanionControlBounds(true));
                     };
-                    top->openHomeNotices = openTopNotices;
                     top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
                         if (windowsOwn("NativeQuickSettings")) {
                             only(nullptr);
@@ -1802,8 +1807,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             shell::Open(uri);
                             return;
                         }
-                        only(page);
-                        page->OpenHomePage(key,statusBar->ExpandedHomeBounds(),[&top,statusBar] {
+                        const RECT source=statusBar->ExpandedHomeBounds();
+                        if(statusBar->beforeCompanionOpen)statusBar->beforeCompanionOpen(TopTarget::Detail);
+                        page->OpenHomePage(key,source,[&top,statusBar] {
                             if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome(true);
                         });
                     };
