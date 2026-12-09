@@ -115,13 +115,16 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.Layout();
         BarWidgets referenceWidgets(true,[&bar](RECT& free){return bar.CompanionWidgetLane(free);},BarWidgets::Slot::Left);
         referenceWidgets.readMedia=[&bar]()->const MediaSession::State&{return bar.media;};
+        BarWidgets rightWidgets(true,[&bar](RECT& free){return bar.CompanionWorldLane(free);},BarWidgets::Slot::Right);
+        referenceWidgets.PairWith(rightWidgets);
         referenceWidgets.Reload();
-        bar.slideCompanionWidgets=[&](int dx){referenceWidgets.SlideTopBy(dx);};
+        rightWidgets.Reload();
         Settle(2250);
         bar.glanceKey=L"@media";
         bar.glanceReturnAt=0;
         bar.DrawGlance();
-        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),bar.glance->Handle()};
+        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),rightWidgets.Handle(),bar.glance->Handle()};
+        expect(IsWindowVisible(rightWidgets.Handle()),"the default world widget actually renders in the right lane");
         RECT initial{};bar.glance->VisibleFootprint(initial);
         auto center=bar.glance->Handle();
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png"),"capture the entire collapsed band and its groups");
