@@ -740,9 +740,15 @@ bool TopBar::CheckCompanion(std::string& report){
             quickPlate.Show();
             bar.glance->SetBackdropHidden(true);
             bar.glance->Draw([](ID2D1DeviceContext*){});
-            auto comparison=pieces;comparison.push_back(quickPlate.Handle());
+            // Use the same verified matte on each HWND in isolation. Compositing
+            // both at once with a moved top tray can leave a stale neutral sample.
             COLORREF h=CLR_INVALID,q=CLR_INVALID;
-            bool ok=Scene(comparison,center,dy+48,L"",&h,{(hr.left+hr.right)/2,hr.top+dy/2},&q,{hr.right+8+dx/2,hr.top+dy/2});
+            RECT crop=hr;
+            MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
+            constexpr UINT32 neutral=0x494E51;
+            const bool homePainted=companion_capture::Save(center,crop,L"",neutral,&h,false,37);
+            const bool quickPainted=companion_capture::Save(quickPlate.Handle(),{0,0,dx,dy},L"",neutral,&q,false,37);
+            const bool ok=homePainted&&quickPainted&&h!=RGB(0x49,0x4E,0x51)&&q!=RGB(0x49,0x4E,0x51);
             int diff=std::max({std::abs(int(GetRValue(h))-int(GetRValue(q))),std::abs(int(GetGValue(h))-int(GetGValue(q))),std::abs(int(GetBValue(h))-int(GetBValue(q)))});
             report+="Home/Quick matched matte RGB max delta: "+std::to_string(diff)+"\n";
             expect(ok && h!=CLR_INVALID && q!=CLR_INVALID && diff<=10,"expanded Home and Quick have the same material over the same wallpaper");
