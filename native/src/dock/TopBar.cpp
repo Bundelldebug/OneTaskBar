@@ -35,7 +35,7 @@ float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11
 float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
-enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock };
+enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock, kClipboard };
 
 bool OnBattery() {
     SYSTEM_POWER_STATUS power{};
@@ -555,6 +555,13 @@ void TopBar::CloseMedia() {
 }
 
 void TopBar::Press(int id) {
+    if (style::companionBar && beforeCompanionOpen) {
+        if(id==kClock)beforeCompanionOpen(CompanionPanel::Calendar);
+        else if(id==kNotices)beforeCompanionOpen(CompanionPanel::Notifications);
+        else if(id==kStatus)beforeCompanionOpen(CompanionPanel::Quick);
+        else if(id==kClipboard)beforeCompanionOpen(CompanionPanel::Clipboard);
+        else if(id==kChip)beforeCompanionOpen(CompanionPanel::Media);
+    }
     if (PressActivity(id)) return;
     HideActivities();
     if (id != kChip && drop) drop->HideNow();
@@ -616,6 +623,9 @@ void TopBar::Press(int id) {
     case kWorldClock:
         activity::OpenClock();
         break;
+    case kClipboard:
+        if(style::companionBar&&openCompanionClipboard)openCompanionClipboard(CompanionButtonBounds(kClipboard));
+        break;
     case kStatus:
         if (openQuick) openQuick();
         break;
@@ -658,6 +668,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             tracking = TrackMouseEvent(&track) != FALSE;
         }
         int id = at();
+        if(id!=companionHoverId || companionHoverHost!=piece.Handle())ArmCompanionHover(piece.Handle(),id);
         if (id != hover) {
             hover = id;
             repaint();
@@ -665,11 +676,13 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         return true;
     }
     case WM_MOUSELEAVE:
+        CancelCompanionHover(piece.Handle());
         tracking = false;
         hover = 0;
         repaint();
         return true;
     case WM_LBUTTONDOWN:
+        CancelCompanionHover(piece.Handle());
         down = at();
         return true;
     case WM_LBUTTONUP: {
@@ -679,6 +692,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         return true;
     }
     case WM_TIMER:
+        if(w==kCompanionHoverTimer)return InvokeCompanionHover(piece.Handle());
         if (w == kClockTimer) {
             RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};

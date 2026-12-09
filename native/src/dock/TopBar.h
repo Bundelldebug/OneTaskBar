@@ -46,7 +46,16 @@ public:
     // The painted companion clock/battery can move while Home opens. Send its current physical rectangle, not its configured lane.
     std::function<void(const RECT&)> openCalendarFromCapsule;
     std::function<void(const Bud&)> openOutput;
-    std::function<void(const RECT&)> openHomeNotices;
+    enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
+    static constexpr int kCompanionClipboard = 9;
+    std::function<void(const RECT&)> openHomeNotices, openCompanionClipboard, openCompanionOutput;
+    std::function<void(CompanionPanel)> beforeCompanionOpen;
+    std::function<bool(CompanionPanel)> companionPanelOpen;
+    std::function<void(const RECT&)> companionExternalFootprint;
+    void YieldCompanionPanels(CompanionPanel keep);
+    void ReflowFromCalendar(const RECT& source,const RECT& visible);
+    void ReflowFromStudio(const RECT& source,const RECT& visible);
+    RECT CompanionButtonBounds(int id) const;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
     void SetNotices(const std::vector<NotificationFeed::Item>& items);
@@ -100,6 +109,15 @@ private:
     void ReloadReferenceOptions();
     bool ReferenceHomeMessage(UINT message,WPARAM w,LPARAM l,LRESULT& result);
     bool HomeInMotion() const;
+    bool HoverEnabled(CompanionPanel target) const;
+    void ArmCompanionHover(HWND owner,int id);
+    void CancelCompanionHover(HWND owner);
+    bool InvokeCompanionHover(HWND owner);
+    void UpdateCompanionOffsets();
+    static constexpr UINT_PTR kCompanionHoverTimer = 95;
+    HWND companionHoverHost = nullptr;
+    int companionHoverId = 0;
+    RECT studioFootprint{}, studioSource{}, externalFootprint{}, externalSource{};
     void ShowReferenceHome(bool open);
     void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
     void DrawReferenceHome();

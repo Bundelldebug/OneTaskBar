@@ -77,8 +77,10 @@ inline Lanes Arrange(float available,float statusWidth) {
     const float seam=compact*.5f;
     const float reach=std::max(0.f,(home+std::max(0.f,home-42.f)*.034f-compact)*.5f);
     const float outboard=half-gutter-seam-16-reach;
-    const float status=std::min(statusWidth,std::max(64.f,outboard-40));
-    const float quick=half>=seam+80?72.f:0.f;
+    const float symmetric=std::max(96.f,statusWidth);
+    const float status=std::min(symmetric,std::max(64.f,outboard-40));
+    // Match the complete clockwise control group to the time capsule; keep both anchored symmetrically.
+    const float quick=half>=seam+80?status:0.f;
     const float clockX=std::max(0.f,half-seam-8-status);
     const float quickX=half+seam+8;
     // Reserve the maximum elastic extension of HOME once. The two outer strips never

@@ -43,12 +43,15 @@ bool TopBar::CompanionWidgetLane(RECT& lane) const {
     return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
 }
 RECT TopBar::CompanionControlBounds(bool notifications) const {
+    return CompanionButtonBounds(notifications?5:7);
+}
+RECT TopBar::CompanionButtonBounds(int id) const {
     if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
     RECT visible{};
     if(!right->VisibleFootprint(visible) || IsRectEmpty(&visible) || parts.empty()) return {};
     const float design=parts.back().left+parts.back().width;
     if(design<=0) return {};
-    const int wanted=notifications?5:7;
+    const int wanted=id;
     const auto edge=[&](float dip){return visible.left+LONG(std::lround((visible.right-visible.left)*dip/design));};
     for(const auto& p:parts) if(p.id==wanted) return {edge(p.left),visible.top,edge(p.left+p.width),visible.bottom};
     return {};
@@ -109,11 +112,11 @@ void TopBar::DrawGlance() {
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
         glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const float target=row.key==L"@day"?std::min(125.f,referenceCompact):std::clamp(glanceNatural,118.f,referenceCompact);
+    const float target=row.key==L"@day"?h:std::clamp(glanceNatural,118.f,referenceCompact);
     float progress=float(SpringPosition(glanceAccent.phase,.67));
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
     glanceDrawWidth=w;
-    const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
+    const float drawn=std::clamp(w*glanceAccent.x,h,slot);
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
     const D2D1_RECT_F shape{0, 0, w, h};
@@ -139,6 +142,10 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         };
         const auto ink=tone(a);
         referenceCompactKeys.clear();
+        if(row.key==L"@day") {
+            glyphs::Draw(c,"home",ink,{w*.5f,mid},16.f);
+            return;
+        }
         if(row.key==L"@media" && media.active){
             if(media.cover.Get()!=glanceArtSource.Get()){
                 glanceArt.Reset();glanceArtSource=media.cover;
@@ -241,10 +248,11 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(ReferenceHomeMessage(m,w,l,r))return true;
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
-    case WM_MOUSEMOVE:if(!glanceHover){glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
+    case WM_MOUSEMOVE:if(!glanceHover){ArmCompanionHover(glance->Handle(),-1);glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
         SetTimer(glance->Handle(),kRest,300,nullptr);DrawGlance();}return true;
-    case WM_MOUSELEAVE:glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
+    case WM_MOUSELEAVE:CancelCompanionHover(glance->Handle());glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
     case WM_TIMER:
+        if(w==kCompanionHoverTimer)return InvokeCompanionHover(glance->Handle());
         if(w==kRest){
             KillTimer(glance->Handle(),kRest);
             if(glanceHover && !CardOpen() && !glanceRows.empty()){
@@ -283,6 +291,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true);return true;
     case WM_LBUTTONDOWN:
+        CancelCompanionHover(glance->Handle());
         compactDownKey=CompactMediaKey(GET_X_LPARAM(l)/glance->Scale(),GET_Y_LPARAM(l)/glance->Scale());
         if(compactDownKey){SetCapture(glance->Handle());return true;}return false;
     case WM_CAPTURECHANGED:compactDownKey=0;return false;

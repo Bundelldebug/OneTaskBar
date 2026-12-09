@@ -88,7 +88,10 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     left->SetInputArea({0,0,slots.status,kHeight},kHeight/2);
     referenceShowQuick=slots.quickWidth>0;
     parts.clear();
-    if(referenceShowQuick) parts={{5,0,36},{7,36,36}};
+    if(referenceShowQuick) {
+        const float unit=slots.quickWidth/3;
+        parts={{5,0,unit},{7,unit,unit},{kCompanionClipboard,2*unit,unit}};
+    }
     place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
     right->SetInputArea({0,0,slots.quickWidth,kHeight},kHeight/2);
     compactMaterial = true;
@@ -107,6 +110,7 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     DrawReferenceStatus();
     LayoutGlance(monitor);
     DrawReferenceRight();
+    UpdateCompanionOffsets();
 }
 
 void TopBar::DrawReferenceStatus() {
@@ -139,14 +143,15 @@ void TopBar::DrawReferenceRight() {
     if(concealed || !referenceShowQuick) return;
     right->Draw([&](ID2D1DeviceContext* c){
         constexpr float mid=kHeight/2;
-        if(hover==5 || hover==7) {
-            const float x=hover==5?2.f:36.f;
-            Round(c,{x,2,x+34,kHeight-2},15,CompactDockInk(1, .1f));
+        for(const auto& part:parts) {
+            const float x=part.left, end=x+part.width, center=(x+end)/2;
+            const bool hot=hover==part.id;
+            if(hot)Round(c,{x+2,2,end-2,kHeight-2},15,CompactDockInk(1,.10f));
+            if(x>0)Round(c,{x-.5f,9,x+.5f,kHeight-9},.5f,CompactDockInk(1,.16f));
+            const char* icon=part.id==5?"notification":part.id==kCompanionClipboard?"clipboard":muted?"mute":"volume";
+            Mark(c,icon,center,mid,17,CompactDockInk(1,hot?1.f:.85f));
+            if(part.id==5&&!noticeIcons.empty())Round(c,{center+6,8,center+11,13},2.5f,CompactDockInk(1));
         }
-        Round(c,{35.5f,9,36.5f,kHeight-9},.5f,CompactDockInk(1, .16f));
-        Mark(c,"notification",18,mid,17,CompactDockInk(1, hover==5?1.f:.85f));
-        if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,CompactDockInk(1));
-        Mark(c,muted?"mute":"volume",54,mid,17,CompactDockInk(1, hover==7?1.f:.85f));
     });
 }
 
@@ -158,14 +163,8 @@ bool TopBar::CompanionWorldLane(RECT& lane) const {
 
 void TopBar::ShiftReferenceLanes(float delta) {
     const int shift=int(std::lround(std::max(0.f,delta)*glance->Scale()));
-    const auto shiftWindow=[](Surface& s,const RECT& base,int amount){
-        RECT current{};GetWindowRect(s.Handle(),&current);
-        const int x=base.left+amount;
-        if(current.left!=x)SetWindowPos(s.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-    };
-    shiftWindow(*left,referenceLeftBase,-shift);
-    shiftWindow(*right,referenceRightBase,shift);
     referenceShift=shift;
+    UpdateCompanionOffsets();
 }
 
 bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.moving;}
@@ -178,6 +177,7 @@ void TopBar::ShowReferenceHome(bool open) {
         if(GetCapture()==glance->Handle()) ReleaseCapture();
     }
     if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
+    if(open&&beforeCompanionOpen)beforeCompanionOpen(CompanionPanel::Home);
     referenceHoveredId=referenceDownId=0;
     if(!open){referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();}
     if(open){
@@ -260,7 +260,7 @@ void TopBar::DrawReferenceHome() {
     const float compact=referenceChipWidth>0?referenceChipWidth:referenceCompact;
     const auto pose=companion_motion::Panel(float(referenceHome.value),0,compact,kHeight,w,h);
     const float cx=hostW/2;
-    const float width=std::min(hostW,std::max(72.f,pose.w)),height=std::min(hostH,std::max(27.f,pose.h));
+    const float width=std::min(hostW,std::max(kHeight,pose.w)),height=std::min(hostH,std::max(27.f,pose.h));
     const D2D1_RECT_F shape{cx-width/2,0,cx+width/2,height};
     ShiftReferenceLanes((width-referenceCompact)*.50f);
     const float ink=float(referenceHome.Ink());

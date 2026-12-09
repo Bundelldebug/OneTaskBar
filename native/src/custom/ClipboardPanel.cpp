@@ -256,6 +256,14 @@ void ClipboardPanel::ToggleBeside(HWND window) {
     Open();
 }
 
+void ClipboardPanel::ToggleFromTopCapsule(const RECT& source) {
+    if (Visible()) { Close(); return; }
+    if (IsRectEmpty(&source)) return;
+    anchor = {};
+    FromStatusCapsule(source);
+    Open();
+}
+
 void ClipboardPanel::Load() {
     shown = clipboard_history::Snapshot();
     scroll = 0;

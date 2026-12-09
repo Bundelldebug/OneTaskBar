@@ -1651,7 +1651,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (topWorldWidgets) topWorldWidgets->MediaChanged();
                 };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &clipboardPanel, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
                     if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
@@ -1694,6 +1694,35 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         days->ToggleFromTopCapsule(capsule);
                     };
                     TopBar* statusBar=top.get();
+                    using TopTarget=TopBar::CompanionPanel;
+                    auto dismissTop=[statusBar,days,centre,panel,page,clips=clipboardPanel.get()](TopTarget keep){
+                        if(!style::companionBar)return;
+                        statusBar->YieldCompanionPanels(keep);
+                        if(keep!=TopTarget::Calendar&&days->Visible())days->Close();
+                        if(keep!=TopTarget::Notifications&&centre->Visible())centre->Close();
+                        if(keep!=TopTarget::Quick&&panel->Visible())panel->Close();
+                        if(keep!=TopTarget::Output&&keep!=TopTarget::Detail&&page->Visible())page->Close();
+                        if(keep!=TopTarget::Clipboard&&clips&&clips->Visible())clips->Close();
+                    };
+                    top->beforeCompanionOpen=dismissTop;
+                    top->companionPanelOpen=[days,centre,panel,page,clips=clipboardPanel.get()](TopTarget target){
+                        switch(target) {
+                        case TopTarget::Calendar:return days->Visible();
+                        case TopTarget::Notifications:return centre->Visible();
+                        case TopTarget::Quick:return panel->Visible();
+                        case TopTarget::Output:case TopTarget::Detail:return page->Visible();
+                        case TopTarget::Clipboard:return clips&&clips->Visible();
+                        default:return false;
+                        }
+                    };
+                    if(clipboardPanel)top->openCompanionClipboard=[clips=clipboardPanel.get()](const RECT& source){
+                        clips->ToggleFromTopCapsule(source);
+                    };
+                    top->openCompanionOutput=[page](const RECT& source){
+                        if(IsRectEmpty(&source))return;
+                        page->FromStatusCapsule(source);
+                        page->OpenPage(L"sound");
+                    };
                     const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder](const RECT& source) {
                         if (windowsOwn("NativeNotifications")) {
                             only(nullptr);
