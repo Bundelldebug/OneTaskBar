@@ -65,8 +65,7 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
         std::to_wstring(int(std::lround(weather.temperature)))+L"°" : L"";
     const float status=24+draw::TextWidth(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)+
         draw::TextWidth(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL)+8+
-        (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL))+
-        (batteryLevel<0?0:44);
+        (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL));
     const auto slots=companion_look::Arrange(available,status);
     referenceLimit=slots.home;
     referenceCompact=slots.compact;
@@ -141,8 +140,6 @@ void TopBar::PaintCalendarSource(ID2D1DeviceContext* c,float width) const {
         text(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,1);
         text(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
         if(!referenceWeather.empty()) text(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
-        if(batteryLevel>=0 && x+34<=width-6)
-            DrawBatteryPill(c,{x,mid-7.5f,x+34,mid+7.5f},batteryLevel,batteryConnected);
 }
 
 void TopBar::ReloadReferenceOptions() {

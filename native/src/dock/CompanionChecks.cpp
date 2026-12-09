@@ -256,6 +256,20 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.Layout();
         expect(bar.glance->Visible()&&bar.glanceRows.size()>=2,"center surface contains media and an independent activity");
         {
+            const auto widths=[&]{return bar.referenceLeftBase.right-bar.referenceLeftBase.left;};
+            const auto originalBattery=bar.batteryLevel;
+            SYSTEMTIME now{};GetLocalTime(&now);
+            MONITORINFO monitor{sizeof(monitor)};
+            const bool known=GetMonitorInfoW(MonitorFromWindow(bar.left->Handle(),MONITOR_DEFAULTTONEAREST),&monitor);
+            if(known){
+                bar.batteryLevel=-1;bar.LayoutReference(monitor.rcMonitor,now);
+                const auto ac=widths();
+                bar.batteryLevel=17;bar.LayoutReference(monitor.rcMonitor,now);
+                expect(ac==widths() && ac>0 && bar.leftParts.size()==1,"companion calendar never reserves duplicate battery space");
+                bar.batteryLevel=originalBattery;bar.LayoutReference(monitor.rcMonitor,now);
+            } else expect(false,"fixture locates the companion calendar's screen");
+        }
+        {
             RECT l{},r{};
             bar.left->VisibleFootprint(l);bar.right->VisibleFootprint(r);
             const RECT board=bar.CompanionButtonBounds(kCompanionClipboard);
