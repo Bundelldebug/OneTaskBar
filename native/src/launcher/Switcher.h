@@ -56,6 +56,8 @@ private:
     void Page();
     void Render();
     void Release();
+    void RetireStrip();
+    void LeaveStrip();
     void Choose(int index);
     std::wstring NameOf(const AppWindow& window) const;
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -80,6 +82,9 @@ private:
     int selected = 0, first = -1, visible = 1;
     float width = 0, height = 0, cardWidth = 0, previewHeight = 0;
     bool probing = false;
+    // Once Alt is released, targeting ends immediately; only the outgoing image lives for this interval.
+    double exitElapsed = -1;
+    float exitHead = 1;
     float drawnWidth = 0, widthFrom = 0;  // the strip's width on screen while it changes, and where it started
     unsigned long long widthAt = 0, frameAt = 0;
     D2D1_RECT_F frameFrom{}, frameTo{};

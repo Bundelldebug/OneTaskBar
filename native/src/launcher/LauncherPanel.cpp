@@ -146,7 +146,8 @@ bool LauncherPanel::Read(bool fresh) {
 void LauncherPanel::Replace() {
     if (!surface.Visible()) return;
     Place();
-    if (reference) DrawReferencePose();
+    if (seamActive) StepMotion(0);  // reapply the current spring and its matching input footprint after a content refit
+    else if (reference) DrawReferencePose();
     Render();
 }
 

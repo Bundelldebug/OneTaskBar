@@ -1049,6 +1049,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             RoInitialize(RO_INIT_SINGLETHREADED);
             Graphics::Instance().Create();
             wc::Compositor::Instance().Create();
+            passed = SearchPanel::CheckCompanionPalette(report, DataFolder()) && passed;
             passed = WindowSwitcher::CheckMotion(report, DataFolder()) && passed;
             Icons::Clear();
             wc::Compositor::Instance().Release();

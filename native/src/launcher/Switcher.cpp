@@ -40,6 +40,7 @@ WindowSwitcher::~WindowSwitcher() {
     prepare = nullptr;
     ended = nullptr;
     Finish(false);
+    RetireStrip();
 }
 
 void WindowSwitcher::Cycle(bool reverse) {
@@ -112,6 +113,7 @@ void WindowSwitcher::ProbeShow() {
 }
 
 void WindowSwitcher::Open(int step, HWND foreground) {
+    if (exitElapsed >= 0) RetireStrip();
     query.clear();
     all = ListAppWindows();
     if (all.size() > 256) all.resize(256);
@@ -143,6 +145,7 @@ void WindowSwitcher::Arrange() {
     HMONITOR monitor = MonitorFromWindow(origin, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
+    surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
     float room = std::max(1.f, (info.rcWork.right - info.rcWork.left) / scale), tall = std::max(1.f, (info.rcWork.bottom - info.rcWork.top) / scale);
     float edge = std::min(16.f, room / 8), top = std::min(28.f, tall / 12), span = std::max(1.f, room - edge * 2);
@@ -178,6 +181,7 @@ void WindowSwitcher::Arrange() {
     if (!surface.Visible()) legibility = readability::At(surface.Handle(), surface.Scale());
     D2D1_RECT_F shape = D2D1::RectF(0, 0, drawnWidth, height);
     surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), y, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
+    surface.SetInputArea(shape);
     if (!surface.Visible()) {
         arrival.Begin([this, shape] {
             arrival.Glass(surface, shape, kRadius, legibility);
@@ -203,7 +207,9 @@ void WindowSwitcher::Arrange() {
 void WindowSwitcher::PlaceStrip() {
     const float scale = surface.Scale();
     surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), stripY, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
-    arrival.Glass(surface, D2D1::RectF(0, 0, drawnWidth, height), kRadius, legibility);
+    const auto bounds = D2D1::RectF(0, 0, drawnWidth, height);
+    surface.SetInputArea(bounds);
+    arrival.Glass(surface, bounds, kRadius, legibility);
 }
 
 // The thumbnails follow the cards while the strip changes width (they are DWM's, placed in the window's pixels).
@@ -341,12 +347,17 @@ void WindowSwitcher::Render() {
                     context->DrawBitmap(big, D2D1::RectF(middle - 19, cy - 19, middle + 19, cy + 19), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 }
             }
-            if (!chosen) continue;
+            if (!chosen && !style::companionBar) continue;
             float top = tile.image.bottom + 5;
             draw::Label(context, NameOf(item), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
                         D2D1::RectF(tile.card.left + 10, top, tile.card.right - 10, top + 16), material::Text(), false);
             draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
                         D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
+        }
+        if (style::companionBar && !tiles.empty()) {
+            // The light focus frame follows arrows/hover even when the next card has a live DWM preview.
+            brush->SetColor(D2D1::ColorF(0xEBF2FF, .83f));
+            context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(Frame(), 1, 1), kCardRadius, kCardRadius), brush.Get(), 1.5f);
         }
         });
     });
@@ -382,22 +393,59 @@ void WindowSwitcher::Finish(bool commit) {
     FrameClock::Instance().Stop(&widthAt);
     FrameClock::Instance().Stop(&frameAt);
     frameAt = 0;
-    drawnWidth = 0;
     KillTimer(surface.Handle(), kPulse);
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
     hooked = nullptr;
-    Release();
-    items.clear();
-    all.clear();
-    query.clear();
-    first = -1;
+    all.clear();  // keyboard routing is no longer active; the selected app receives input immediately
     probing = false;
-    if (surface.Visible()) surface.Hide();
+    if (surface.Visible() && style::companionBar && style::Animations()) LeaveStrip();
+    else RetireStrip();
     // WindowActivation.CancelMenu: an Alt release can leave the window that was in front with its menu bar held.
     activation::CancelMenu(source);
     if (chosen && IsWindow(chosen)) ActivateWindow(chosen);
     if (ended) ended();
+}
+
+void WindowSwitcher::RetireStrip() {
+    FrameClock::Instance().Stop(&exitElapsed);
+    exitElapsed = -1;
+    arrival.Stop();
+    surface.Hide();
+    Release();
+    items.clear();
+    query.clear();
+    first = -1;
+    drawnWidth = 0;
+    surface.SetPresentation(1.f, true);
+}
+
+void WindowSwitcher::LeaveStrip() {
+    exitHead = arrival.Running() ? arrival.Head() : 1.f;
+    arrival.Stop();
+    exitElapsed = 0;
+    surface.SetPresentation(exitHead, false);
+    FrameClock::Instance().Run(&exitElapsed, [this](double dt) {
+        exitElapsed += dt * style::Pace();
+        const float t = std::clamp(float(exitElapsed / .15), 0.f, 1.f);
+        const float eased = t * t * (3.f - 2.f * t);
+        const float alpha = exitHead * (1.f - eased);
+        // DWM previews are not children of the composition root; fade them alongside the card ink.
+        DWM_THUMBNAIL_PROPERTIES pose{};
+        pose.dwFlags = DWM_TNP_OPACITY;
+        pose.opacity = BYTE(std::lround(255 * alpha));
+        for (auto& tile : tiles) if (tile.thumbnail) DwmUpdateThumbnailProperties(tile.thumbnail, &pose);
+        surface.SetPresentation(alpha, false);
+        RECT window{};
+        if (GetWindowRect(surface.Handle(), &window)) {
+            const int y = stripY - int(std::lround(6.f * surface.Scale() * eased));
+            if (window.top != y)
+                SetWindowPos(surface.Handle(), nullptr, window.left, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        if (t < 1) return true;
+        RetireStrip();
+        return false;
+    });
 }
 
 int WindowSwitcher::HitTile(float x, float y) const {
@@ -494,6 +542,8 @@ bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder
             Sleep(4);
         }
     };
+    const bool previousMode = style::companionBar;
+    style::companionBar = true;
     WindowSwitcher strip;
     strip.probing = true;
     strip.all = {AppWindow{nullptr, L"Notes"}, AppWindow{nullptr, L"Mail"}, AppWindow{nullptr, L"Spotify"}, AppWindow{nullptr, L"Paint"}};
@@ -521,7 +571,15 @@ bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder
     expect(std::fabs(strip.drawnWidth - strip.width) < .5f, "the strip settles at the width of the match");
     SaveProbeWindow(strip.Handle(), folder + L"\\native-switcher-narrowed.png");
     strip.Finish(false);
-    pump(100);
+    expect(!strip.Active(), "cancelling immediately releases keyboard routing");
+    if (style::Animations()) {
+        expect(strip.surface.Visible() && strip.exitElapsed >= 0, "the outgoing strip lingers for its reference fade");
+        SaveProbeWindow(strip.Handle(), folder + L"\\native-switcher-leaving.png");
+    }
+    pump(800);
+    expect(!strip.surface.Visible() && strip.tiles.empty() && !FrameClock::Instance().Running(&strip.exitElapsed),
+           "dismissal retires the input, DWM thumbnails and frame subscription");
+    style::companionBar = previousMode;
     return passed;
 }
 

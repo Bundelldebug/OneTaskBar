@@ -26,6 +26,9 @@ public:
     void OpenWith(const std::wstring& query, LauncherPanel* from = nullptr);
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
     std::function<RECT()> sourceBounds;
+    // Actual compact slot in screen pixels. Empty when the optional companion band is hidden.
+    std::function<RECT()> companionBounds;
+    static bool CheckCompanionPalette(std::string& report, const std::wstring& folder);
 
 private:
     enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent, kAnswer };
@@ -43,7 +46,11 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float w, float h, float sw, float sh, const D2D1_RECT_F& work) override;
     bool SolidPlate(D2D1_COLOR_F& color) const override;
+    bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const override;
     bool ReferenceSearch() const;
+    bool CompanionSearch() const;
+    float CompanionAnchorWidth() const override;
+    RECT companionSlot{};
     float ViewHeight() const;
     friend struct ReferenceUiChecks;
     void Content(ID2D1DeviceContext* context) override;
