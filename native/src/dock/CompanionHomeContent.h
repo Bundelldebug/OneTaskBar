@@ -51,9 +51,10 @@ struct Layout {
             const float y=gridTop+(i/columns)*(Row()+gap),x=pad+(i%columns)*(cell+gap);
             return {x,y,x+cell,y+Row()};
         }
-        case Id::Mute:return {pad,audioTop,pad+Row()*.72f,audioTop+Row()};
-        case Id::Level:return {Area(Id::Mute).right,audioTop,w-pad,audioTop+Row()};
-        case Id::Brightness:return brightness?Box{pad,brightTop,w-pad,brightTop+Row()}:Box{};
+        case Id::Mute:return {w-pad-Row(),audioTop,w-pad,audioTop+Row()};
+        case Id::Theme:return brightness?Box{w-pad-Row(),brightTop,w-pad,brightTop+Row()}:Box{};
+        case Id::Level:return {pad,audioTop,Area(Id::Mute).left-quick_look::kGap,audioTop+Row()};
+        case Id::Brightness:return brightness?Box{pad,brightTop,Area(Id::Theme).left-quick_look::kGap,brightTop+Row()}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
         case Id::Notices:return {pad,noticeTop,w-pad,stashTop};
         case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
@@ -61,8 +62,7 @@ struct Layout {
         }
     }
     Box SliderBox(Id id=Id::Level)const{
-        if(id==Id::Brightness)return Area(id);
-        return {pad,audioTop,w-pad,audioTop+Row()};
+        return Area(id);
     }
     float RailStart(Id id=Id::Level)const{return SliderBox(id).left;}
     float RailEnd(Id id=Id::Level)const{return SliderBox(id).right;}
@@ -70,6 +70,7 @@ struct Layout {
         return int(std::lround(100*std::clamp((x-RailStart(id))/std::max(1.f,RailEnd(id)-RailStart(id)),0.f,1.f)));
     }
     Id Hit(float x,float y)const{
+        if(Inside(Area(Id::Theme),x,y))return Id::Theme;
         for(int i=int(Id::Close);i<int(Id::Notices);++i){
             Id id=Id(i);
             if(id>=Id::Previous&&id<=Id::Next&&mediaReveal<.96f)continue;
@@ -145,8 +146,21 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             quick_look::Level(c,l.SliderBox(id),volume,value,volume&&d.muted,false,volume?d.endpoint:std::wstring{},false);
             c->PopLayer();
         };
-        if(l.brightness)slider(Id::Brightness,d.brightness,d.brightness>=0);
+        auto button=[&](Id id,const char* glyph,bool on,bool available){
+            const auto b=l.Area(id);const auto t=quick_look::Tile(b,true,false);const float r=t.size*.5f;
+            auto layer=D2D1::LayerParameters1();layer.opacity=a*(available?1.f:.45f);c->PushLayer(layer,nullptr);
+            companion_look::Solid(c,b,l.Row()*.5f,quick_look::FlatCard());
+            quick_look::Medallion(c,{t.cx-r,t.cy-r,t.cx+r,t.cy+r},on?material::OnFace():quick_look::FlatInactive());
+            glyphs::Draw(c,glyph,on?material::OnInk():material::Text(),{t.cx,t.cy},25);
+            if(available && d.hovered==id)fill(b,l.Row()*.5f,d.down==id?.14f:.075f);
+            c->PopLayer();
+        };
+        if(l.brightness){
+            slider(Id::Brightness,d.brightness,d.brightness>=0);
+            button(Id::Theme,"moon",style::Dark(),true);
+        }
         slider(Id::Level,d.volume,d.audio);
+        button(Id::Mute,d.muted||d.volume<=0?"mute":"volume",d.muted||d.volume<=0,d.audio);
     });
     section(2,[&](float a){
         for(int i=0;i<2;++i){

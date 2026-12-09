@@ -93,6 +93,8 @@ public:
     void CloseMedia();
     HWND LeftWindow() const;
     std::function<void(const std::wstring&)> openHomeDetail;
+    std::function<void(const std::wstring&)> invokeHomeQuickAction;
+    void HoldCompactForDetail(bool owned){homeDetailOwnsSource=owned;if(!HomeInMotion() && !concealed)Layout();}
     RECT ExpandedHomeBounds()const{return HomeInMotion()?referenceHomeBounds:RECT{};}
     void ReturnToCompanionHome(bool fromDetail=false){
         referenceIgnoreEscape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
@@ -154,6 +156,7 @@ private:
     RECT studioFootprint{}, studioSource{}, externalFootprint{}, externalSource{};
     void ShowReferenceHome(bool open,bool immediate=false);
     void RetireHomeIntoDetail();
+    bool homeDetailOwnsSource=false;
     double homeDetailFade=0;
     void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
     void DrawReferenceHome();

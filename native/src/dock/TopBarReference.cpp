@@ -473,7 +473,6 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             DrawReferenceHome(); // Repaint on crossing a hit region, not on every mouse move.
         }
         if (GetCapture()==glance->Handle()) {
-            if(referenceDownId==int(Id::Mute) && hit==Id::Level && !companionOutput.empty()){referenceDownId=int(Id::Level);referenceVolumePreview=layout.LevelAt(x);liveLevel(Id::Level,referenceVolumePreview,true);DrawReferenceHome();}
             if (referenceVolumePreview>=0) {
                 const int level=layout.LevelAt(x);
                 if(level!=referenceVolumePreview){referenceVolumePreview=level;liveLevel(Id::Level,level,false);DrawReferenceHome();}
@@ -579,10 +578,11 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             }
             break;
         case Id::Close:ShowReferenceHome(false);break;
+        case Id::Theme:
         case Id::Mute:
-            if(!companionOutput.empty() && audio && !probe){
-                if(!volume&&!muted)commitVolume(30);
-                else{audio->SetMuted(!muted);audio->Read(volume,muted);}
+            if(invokeHomeQuickAction && (hit==Id::Theme||!companionOutput.empty())){
+                invokeHomeQuickAction(hit==Id::Theme?L"theme":L"mute");
+                if(hit==Id::Mute&&audio&&!probe)audio->Read(volume,muted);
                 DrawReferenceHome();
             }
             break;

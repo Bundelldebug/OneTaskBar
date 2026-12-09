@@ -374,7 +374,13 @@ bool TopBar::CheckCompanion(std::string& report){
         }
         RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
         RECT shiftedWidget{},shiftedClock{};
-        expect(DetailPanel::CheckHomeGeometry(home,L"wifi",report),"reduced-motion Wi-Fi takes full Home width, center and top; Back returns once");
+        bool suppressed=false,restored=false;
+        const auto ownDetail=[&](bool own){
+            bar.HoldCompactForDetail(own);
+            if(own){bar.ShowReferenceHome(false,true);bar.Layout();suppressed=!IsWindowVisible(center);}
+            else{bar.Layout();restored=IsWindowVisible(center);bar.ReturnToCompanionHome(true);}
+        };
+        expect(DetailPanel::CheckHomeGeometry(home,L"wifi",report,ownDetail)&&suppressed&&restored,"reduced-motion Wi-Fi takes full Home width, center and top; Back returns once");
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
         expect(shiftedWidget.right<=shiftedClock.left,"metric capsules move with the date group without overlapping");
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
@@ -516,6 +522,16 @@ bool TopBar::CheckCompanion(std::string& report){
                 return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
             };
             LRESULT ignored{};
+            std::vector<std::wstring> invoked;
+            bar.invokeHomeQuickAction=[&](const std::wstring& key){invoked.push_back(key);};
+            for(const auto id:{Id::Theme,Id::Mute}){
+                auto point=centerOf(id);
+                bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point,ignored);
+                bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,ignored);
+            }
+            expect(invoked==std::vector<std::wstring>{L"theme",L"mute"} && bar.referenceVolumePreview<0 &&
+                   bar.referenceBrightnessPreview<0,"separate dark-mode and mute Quick actions invoke once and never enter slider drag");
+            bar.invokeHomeQuickAction={};
             const auto brightPoint=centerOf(Id::Brightness);
             bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,brightPoint,ignored);
             expect(bar.referenceBrightnessPreview>=49 && bar.referenceBrightnessPreview<=51 &&

@@ -112,10 +112,11 @@ void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::
     Open();
 }
 
-bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report){
+bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report,std::function<void(bool)> ownership){
     // Use the real popup path but no radio requests, scans, input, activation, or live contents.
     struct OwnPage final:DetailPanel{void Load() override{} void Content(ID2D1DeviceContext*) override{}};
-    OwnPage page;page.openWithoutFocus=true;int backs=0;
+    OwnPage page;page.openWithoutFocus=true;int backs=0,takes=0,gives=0;
+    page.homeSourceOwnership=[&](bool owned){if(owned)++takes;else ++gives;if(ownership)ownership(owned);};
     page.OpenHomePage(name,source,[&]{++backs;});
     const auto aligned=[&](RECT r){
         return std::abs(r.left-source.left)<=1 && std::abs(r.right-source.right)<=1 && std::abs(r.top-source.top)<=1;
@@ -143,7 +144,7 @@ bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,
             Sleep(8);
         }
     }
-    ok&=!IsWindowVisible(page.Handle())&&!page.Back();
+    ok&=!IsWindowVisible(page.Handle())&&!page.Back()&&takes==1&&gives==1;
     return ok;
 }
 bool DetailPanel::CheckHomeReturn() {
@@ -1134,6 +1135,8 @@ void DetailPanel::Wheel(int delta) {
 bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     switch (message) {
     case WM_SHOWWINDOW:
+        if(w && expandedHomeRoute && !holdingHomeSource){holdingHomeSource=true;if(homeSourceOwnership)homeSourceOwnership(true);}
+        if(!w && holdingHomeSource){holdingHomeSource=false;if(homeSourceOwnership)homeSourceOwnership(false);}
         if (!w && scan) {
             // DetailWindow: hiding the page stops its scan.
             scan->cancel = true;

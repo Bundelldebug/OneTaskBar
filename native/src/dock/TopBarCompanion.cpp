@@ -78,6 +78,7 @@ RECT TopBar::CompanionSlotBounds() const {
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
     if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
+    if(homeDetailOwnsSource && !HomeInMotion()){if(glance->Visible())glance->Hide();return;}
     const auto previous=std::move(glanceRows);
     glanceRows=companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",

@@ -40,11 +40,12 @@ public:
         Render();
     }
     void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
+    std::function<void(bool)> homeSourceOwnership;
     void OpenHomePage(const std::wstring& name,const RECT& anchor,std::function<void()> returnHome);
     void OpenOutput(const Bud& source);
     static bool CheckActivityOutput();
     static bool CheckHomeReturn();
-    static bool CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report);
+    static bool CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report,std::function<void(bool)> ownership={});
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
     // The sound page's per-app volume list; back returns to the outputs.
@@ -115,7 +116,7 @@ private:
 
     std::function<void()> homeReturn;
     bool ReturnHome();
-    bool expandedHomeRoute=false;
+    bool expandedHomeRoute=false,holdingHomeSource=false;
     bool FromExpandedHome()const override{return expandedHomeRoute;}
     std::wstring page;
     std::wstring status;

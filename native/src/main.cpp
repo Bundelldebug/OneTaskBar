@@ -1822,6 +1822,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                         panel->Open();
                     };
+                    page->homeSourceOwnership=[&top,statusBar](bool owned){if(top.get()==statusBar)statusBar->HoldCompactForDetail(owned);};
+                    top->invokeHomeQuickAction=[panel](const std::wstring& key){panel->InvokeAction(key);};
                     top->openHomeDetail = [&top,statusBar,page,only,windowsOwn](const std::wstring& key) {
                         const auto* uri=companion_home::SystemPage(key);
                         if(!uri)return;
