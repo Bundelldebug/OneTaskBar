@@ -366,7 +366,17 @@ bool TopBar::CheckCompanion(std::string& report){
         };
         const bool hasLive=bar.glance->HasBackdrop() && style::PanelBackdrop();
         if (hasLive) {
-            expect(getMatteSpan(L"one-ui-backdrop-response.png") && GetRValue(span[1])-GetRValue(span[0])>10,
+            // At this coordinate a card can cover the backdrop. Sample the real glass on its own,
+            // and allow DWM to refresh the background after moving the window between matte scenes.
+            bar.glance->Draw([](ID2D1DeviceContext*){});
+            bool responds=false;
+            for(int attempt=0;attempt<3&&!responds;++attempt){
+                const auto name=DataFolder()+L"\\one-ui-backdrop-response.png";
+                if(attempt)DeleteFileW(name.c_str());
+                responds=getMatteSpan(L"one-ui-backdrop-response.png")&&GetRValue(span[1])-GetRValue(span[0])>10;
+            }
+            bar.DrawReferenceHome();
+            expect(responds,
                    "live Home displays the difference between the two sides of one owned backdrop");
         } else {
             report+="SKIP live backdrop compositor not available for this fixture\n";
