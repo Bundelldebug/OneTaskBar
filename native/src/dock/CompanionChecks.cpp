@@ -465,6 +465,8 @@ bool TopBar::CheckCompanion(std::string& report){
         DeleteObject(region);
         {
             using namespace companion_home;
+            // Keep this scenario independent of the preceding detail/capture focus handoff.
+            if(bar.referenceHome.goal==0)bar.ReturnToCompanionHome(true);
             // Exercise notice height below an uncapped single-player Home. The
             // previous fixture already covered two simultaneous activity cards.
             bar.activities.clear();
@@ -491,13 +493,17 @@ bool TopBar::CheckCompanion(std::string& report){
             const float groupedHeight=bar.referenceHeight;
             newer.title=L"Same-count change";
             bar.SetNotices({newer,notice});
-            expect(bar.homeNotices[bar.homeNoticeRows[0].item].title==newer.title && bar.referenceHeight==groupedHeight,
+            expect(!bar.homeNoticeRows.empty() && bar.homeNotices[bar.homeNoticeRows[0].item].title==newer.title && bar.referenceHeight==groupedHeight,
                    "same-size content revisions repaint without resizing Home");
             const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value,bar.homeStack.Space());
             const auto inlineBox=noticesFace.Area(Id::Notices);
             expect(inlineBox.top>=noticesFace.mediaTop+139 && !bar.homeNoticeSpots.empty(),
                    "shared cards appear and register their inline targets under the player");
             {
+                if(bar.homeNoticeSpots.empty()){
+                    expect(false,"rendered app group is available as a native hit before issuing gestures");
+                    return false;
+                }
                 const auto box=bar.homeNoticeSpots[0].box;
                 const float s=bar.glance->Scale();
                 const LPARAM p=MAKELPARAM(int(std::lround((14+Mid(box.left,box.right))*s)),int(std::lround(Mid(box.top,box.bottom)*s)));

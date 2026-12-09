@@ -1439,15 +1439,32 @@ bool BarWidgets::Check(std::string& report) {
     RECT stripBounds{};
     GetClientRect(topBar.strip.Handle(), &stripBounds);
     COLORREF compactColor=CLR_INVALID, expandedColor=CLR_INVALID;
+    const auto pngColor=[](const std::wstring& path,int y) {
+        Com<IWICBitmapDecoder> decoder;Com<IWICBitmapFrameDecode> frame;Com<IWICFormatConverter> rgb;
+        auto* wic=Graphics::Instance().Wic();
+        UINT w=0,h=0;BYTE color[4]{};
+        if(!wic || FAILED(wic->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,decoder.Put())) ||
+           FAILED(decoder->GetFrame(0,frame.Put())) || FAILED(frame->GetSize(&w,&h)) || !w || y<0 || UINT(y)>=h ||
+           FAILED(wic->CreateFormatConverter(rgb.Put())) || FAILED(rgb->Initialize(frame.Get(),GUID_WICPixelFormat32bppBGRA,
+               WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeMedianCut)))return CLR_INVALID;
+        const WICRect at{int(w/2),y,1,1};
+        if(FAILED(rgb->CopyPixels(&at,4,4,color)))return CLR_INVALID;
+        return RGB(color[2],color[1],color[0]);
+    };
+    const auto compactPng=DataFolder()+L"\\studio-dock-palette-compact.png";
+    const auto expandedPng=DataFolder()+L"\\studio-dock-palette-expanded.png";
     const bool compactShot = companion_capture::Save(topBar.strip.Handle(), stripBounds,
-        DataFolder()+L"\\studio-dock-palette-compact.png", 0x15181D, &compactColor, false, 4);
+        compactPng, 0x15181D);
     RECT cardBounds{};
     bool expandedShot = false;
     if (choose("world") && topBar.card.VisibleFootprint(cardBounds)) {
         MapWindowPoints(nullptr, topBar.card.Handle(), reinterpret_cast<POINT*>(&cardBounds), 2);
         expandedShot = companion_capture::Save(topBar.card.Handle(), cardBounds,
-            DataFolder()+L"\\studio-dock-palette-expanded.png", 0x15181D, &expandedColor, false, topBar.studioHeight-8);
+            expandedPng, 0x15181D);
     }
+    // Compare the actual saved surfaces rather than two racy desktop GetPixel reads.
+    if(compactShot)compactColor=pngColor(compactPng,int(std::lround(4*topBar.strip.Scale())));
+    if(expandedShot)expandedColor=pngColor(expandedPng,int(std::lround((topBar.studioHeight-8)*topBar.card.Scale())));
     expect(compactShot && expandedShot && compactColor==RGB(0xB4,0xC7,0xD9) &&
            expandedColor==compactColor, "compact and expanded widget pixels share the configured dock color");
     topBar.Fold();
