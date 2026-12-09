@@ -1,6 +1,6 @@
 ﻿# Opens the native settings window on a copy of the data folder, shows one page and saves a picture of that window.
 # Only messages to our own window are posted. The installed app is started again afterwards.
-param([Parameter(Mandatory)][string]$Data, [Parameter(Mandatory)][string]$Out, [int]$Page = 12, [int]$Scroll = 0)
+param([Parameter(Mandatory)][string]$Data, [Parameter(Mandatory)][string]$Out, [int]$Page = 0, [int]$Scroll = 0)
 $build = Join-Path $PSScriptRoot '..\out\OneTaskBarNative.exe'
 $installed = "$env:LOCALAPPDATA\OneTaskBar\App\Native\OneTaskBarNative.exe"
 $folder = (Resolve-Path $Data).Path

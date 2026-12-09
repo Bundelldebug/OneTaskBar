@@ -48,6 +48,7 @@ struct Block {
     const char* symbol = "desktops";
     float left = 15, top = 8, right = 15, bottom = 8;  // Buttons, Note: the C# Margin
     bool stretch = false, masked = false, bold = false;
+    bool compact = false;  // Combo: a short selection trailing the label and supporting text
     bool chip = false;                       // Expander: a chip (detail is its open label) rather than a header row
     std::vector<std::wstring> extra;         // Chips: action chips under the choices
     std::function<void(int)> extraSet;

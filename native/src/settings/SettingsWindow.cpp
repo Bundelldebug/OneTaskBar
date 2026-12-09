@@ -229,6 +229,13 @@ Json SettingsWindow::ProbeControls() {
     prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
     style::Reload();
 
+    Block* position = block(Kind::Combo, L"CPU 사용량", 0);
+    const bool positionOpened = position && position->compact && click({position, 0}) &&
+                                view.combo == position && view.comboOptions.size() == 3 &&
+                                view.comboBox.left > kPageLeft + 350;
+    record(L"Compact widget placement opens and selects a side",
+           positionOpened && click({&kDropKey, 12}) && position->get() == 2);
+
     Block* animations = block(Kind::Toggle, L"부드러운 전환", 0);
     int before = animations && animations->get ? animations->get() : -1;
     bool toggled = animations && click({animations, 0});

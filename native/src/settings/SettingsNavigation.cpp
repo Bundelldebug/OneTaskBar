@@ -123,8 +123,13 @@ void SettingsWindow::RefreshMatches() {
         }
         if (entry.title == whole || entry.canonicalTitle == whole)
             best = 0;
-        if (best < 100)
-            ranked.emplace_back(best, index);
+        if (best < 100) {
+            // Equally good title prefixes prefer a category over a more specialised leaf.
+            int depth = 0;
+            for (int ancestor = sections[size_t(index)].parent; ancestor >= 0; ancestor = sections[size_t(ancestor)].parent)
+                ++depth;
+            ranked.emplace_back(best * 16 + depth, index);
+        }
     }
     std::stable_sort(ranked.begin(), ranked.end());
     for (const auto& [rank, index] : ranked)
@@ -219,7 +224,7 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
         }, [this, index] { Navigate(index); });
     };
     if (!matching.empty()) {
-        const size_t count = std::min(matching.size(), query.empty() ? size_t(8) : size_t(3));
+        const size_t count = query.empty() ? matching.size() : std::min(matching.size(), size_t(3));
         Fill(context, D2D1::RectF(kLeft, y, right, y + count * kEntry + 8), 22, palette.card);
         y += 4;
         for (size_t slot = 0; slot < count; ++slot) {
