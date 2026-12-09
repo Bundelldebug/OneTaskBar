@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "dock/LowerWidgetLane.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +7,26 @@
 #include "ui/Style.h"
 
 namespace otb {
+void Dock::ReserveLowerWidgets(float dips) {
+    if (lowerWidgetDips == dips) return;
+    lowerWidgetDips = dips;
+    Layout();
+    DrawApps();
+}
+
+bool Dock::LowerWidgetLane(RECT& lane) const {
+    if (style::dexStyle || style::DockVertical() || away || concealedFull || concealedTray ||
+        !displayStatus || !displayApps || !apps.Visible() || !status.Visible()) return false;
+    RECT appBox{}, statusBox{};
+    MONITORINFO info{sizeof(info)};
+    // StatusWindow() tracks the most recently selected dock for popups. Widgets belong
+    // to THIS dock: mixing a secondary monitor's status with our apps can cover the tray.
+    if (!GetMonitorInfoW(Monitor(), &info) || !GetWindowRect(apps.Handle(), &appBox) ||
+        !GetWindowRect(status.Handle(), &statusBox)) return false;
+    return lower_widgets::Resolve(info.rcMonitor, appBox, statusBox, rowMotion.apps, lowerTarget,
+        lowerStartRow, lowerMoving, style::DockAtTop(), GetDpiForWindow(status.Handle()), lane);
+}
+
 void Dock::MoveRow(const RECT& row, const RECT& button, bool vertical) {
     auto& motion = rowMotion;
     const float scale = apps.Scale();
@@ -37,6 +58,10 @@ void Dock::MoveRow(const RECT& row, const RECT& button, bool vertical) {
         motion.length.Step(std::min(seconds, .05));
         const bool done = motion.along.AtRest() && motion.length.AtRest();
         PlaceRow();
+        if (done && lowerMoving) {
+            lowerMoving = false;
+            if (lowerLaneChanged) lowerLaneChanged();
+        }
         DrawStart();
         DrawApps();
         return !done;

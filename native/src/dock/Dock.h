@@ -88,6 +88,9 @@ public:
     std::function<void(const std::wstring& key)> shortcut;
     HWND StatusWindow() const { return Origin()->status.Handle(); }
     HMONITOR Monitor() const;
+    bool LowerWidgetLane(RECT& lane) const;
+    void ReserveLowerWidgets(float dips);
+    std::function<void()> lowerLaneChanged;
     // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
@@ -185,6 +188,9 @@ private:
     RECT AppColumn(float along, float length) const;
     int sideLeft = 0, sideStatusTop = 0;
     float mediaSpace = 0;
+    float lowerWidgetDips = 0;
+    RECT lowerTarget{}, lowerStartRow{};
+    bool lowerMoving = false;
     float MinimumApps(float statusAt) const;
     // DockDex.cpp: the Dex bar.
     void LayoutDex(const MONITORINFO& info);

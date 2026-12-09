@@ -1600,16 +1600,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
                 // Oriel's bar widgets: pills left of the dock's status capsule and right of the top bar's clock.
                 dockWidgets = std::make_unique<BarWidgets>(false, [owner](RECT& lane) {
-                    if (style::dexStyle || !IsWindowVisible(owner->StatusWindow()) || !IsWindowVisible(owner->AppsWindow())) return false;
-                    RECT status{}, apps{};
-                    GetWindowRect(owner->StatusWindow(), &status);
-                    GetWindowRect(owner->AppsWindow(), &apps);
-                    // Only a dock along the bottom or top edge has room beside its status capsule.
-                    if (status.right - status.left < status.bottom - status.top || status.left <= apps.right) return false;
-                    const int gap = MulDiv(12, GetDpiForWindow(owner->StatusWindow()), 96);
-                    lane = RECT{apps.right + gap, status.top, status.left - gap, status.bottom};
-                    return lane.right - lane.left > gap;
+                    return owner->LowerWidgetLane(lane);
                 });
+                owner->lowerLaneChanged = [strip = dockWidgets.get()] { strip->LowerLaneChanged(); };
+                owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
                 dockWidgets->openCalendar = [days, owner] { days->ToggleBeside(owner->StatusWindow()); };
                 topWidgets = std::make_unique<BarWidgets>(true, [&top](RECT& lane) {
                     if (!top || !IsWindowVisible(top->LeftWindow())) return false;
@@ -1911,7 +1905,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     if (key == "BarWidgets" || key == "TopBarWidgets" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
-                        if (dockWidgets) dockWidgets->Reload();
+                        if (dockWidgets) {
+                            dockWidgets->Reload();
+                            owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
+                        }
                         if (topWidgets) topWidgets->Reload();
                         return;
                     }
@@ -2237,6 +2234,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             widgets.reset();
             LauncherPanel::barArea = nullptr;
             trayPanel.reset();
+            if (dock) dock->lowerLaneChanged = nullptr;
             dockWidgets.reset();
             topWidgets.reset();
             top.reset();

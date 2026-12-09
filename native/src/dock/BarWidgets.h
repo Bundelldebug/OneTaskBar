@@ -35,6 +35,8 @@ public:
     // Settings changed: reads the list again and places the strip.
     void Reload();
     void MediaChanged();
+    float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
+    void LowerLaneChanged();
     // The bar moved, hid or came back.
     void Place();
     void Hide();
@@ -59,6 +61,9 @@ private:
     void RenderCard();
     void PressCard();
     const MediaSession::State& Media() const;
+    static bool CheckLower(std::string& report);
+    void PlaceCard(size_t index);
+    RECT lastLowerLane{};
     bool cardBelow = false;
     bool Step(double seconds);
     // The ink and the small motions (arrival, hover): stepped by one frame clock entry while any moves.

@@ -403,6 +403,13 @@ void Dock::Layout() {
     inputX = powerX - inputWidth - (duoStatus ? 0.f : 10.f);
     float statusX = screenWidth - statusWidth - edgeGap;
     float statusLimit = displayStatus ? statusX : screenWidth;
+    if (displayStatus && lowerWidgetDips > 0) {
+        // Both app overflow and centring use this limit. Give configured widgets a usable
+        // first slot plus the paging key, without borrowing the minimum app/overflow row.
+        const float minimum = MinimumApps(statusLimit) + appFirst + kItem + kTrailing + 12;
+        const float reservation = (lowerWidgetDips + 24.f) / style::DockZoom();
+        statusLimit -= std::clamp(statusLimit - minimum, 0.f, reservation);
+    }
     if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2);
     SplitOverflow(statusLimit);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
@@ -451,8 +458,19 @@ void Dock::Layout() {
     }
     const RECT row{px(x), top, px(x) + int(appsWidth * scale + .5f), top + height};
     const RECT button{px(x - startGap - kStartSize), top + int(2 * scale + .5f), px(x - startGap - kStartSize) + startSize, top + int(2 * scale + .5f) + startSize};
+    RECT targetStatus{px(statusX), top, px(statusX) + int(statusWidth * scale + .5f), top + height};
+    const bool laneChanged = !EqualRect(&targetStatus, &lowerTarget) || !EqualRect(&row, &rowMotion.apps);
+    if (laneChanged) {
+        GetWindowRect(apps.Handle(), &lowerStartRow);
+        lowerTarget = targetStatus;
+        lowerMoving = true;
+    }
     MoveRow(row, button, false);
-    status.Place(px(statusX), top, int(statusWidth * scale + .5f), height);
+    // Move the strip BEFORE a newly widened status surface can cover its old physical pixels.
+    if (laneChanged && lowerLaneChanged) lowerLaneChanged();
+    status.Place(targetStatus.left, top, targetStatus.right - targetStatus.left, height);
+    if (laneChanged && !FrameClock::Instance().Running(&rowKey)) lowerMoving = false;
+    if (laneChanged && lowerLaneChanged) lowerLaneChanged();
     start.SetGlassShape(D2D1::RectF(0, 0, kStartSize, kStartSize), kStartSize / 2);
     status.SetGlassShape(D2D1::RectF(0, 0, statusWidth, kHeight), kRadius);
     start.SetInputArea(D2D1::RectF(0, 0, kStartSize, kStartSize));

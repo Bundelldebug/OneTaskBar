@@ -359,12 +359,22 @@ void BarWidgets::Measure() {
     if (!pills.empty()) total -= kGap;
 }
 
+void BarWidgets::LowerLaneChanged() {
+    RECT available{};
+    if (top || !lane || !lane(available)) {
+        if (!top) Hide();
+        return;
+    }
+    if (!strip.Visible() || !EqualRect(&available, &lastLowerLane)) Place();
+}
+
 void BarWidgets::Place() {
     RECT free{};
     if (kinds.empty() || !lane || !lane(free)) {
         Hide();
         return;
     }
+    if (!top) lastLowerLane = free;
     const HMONITOR monitor = MonitorFromRect(&free, MONITOR_DEFAULTTONEAREST);
     strip.UseMonitorDpi(monitor);
     const float scale = strip.Scale();
@@ -374,7 +384,7 @@ void BarWidgets::Place() {
     // Drop pills from the far end until they fit the free part.
     const float room = (free.right - free.left) / scale;
     overflow=0;shownOnPage=0;
-    if(top && style::companionBar && total>room && room>=48 && !pills.empty()){
+    if((!top || style::companionBar) && total>room && room>=48 && !pills.empty()){
         if(pageOffset>=pills.size())pageOffset=0;
         const auto all=pills; const float moreW=std::min(52.f,std::max(33.f,room*.24f));
         pills.clear();total=0;
@@ -398,13 +408,14 @@ void BarWidgets::Place() {
         return;
     }
     if (opened >= int(pills.size())) Fold();
-    const int w = int(std::ceil(total * scale)), h = int(std::ceil(height * scale));
+    const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
     const int x = top ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
     if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
         strip.Place(x, y, w, h);
         placed = RECT{x, y, x + w, y + h};
     }
+    if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     strip.SetGlassShape(shape, height / 2);
@@ -545,7 +556,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 void BarWidgets::ChangePage(int direction) {
-    if(!top || !style::companionBar || !overflow || !shownOnPage || kinds.empty())return;
+    if((top && !style::companionBar) || !overflow || !shownOnPage || kinds.empty())return;
     const auto step=std::max<size_t>(1,shownOnPage);
     pageOffset=(pageOffset+(direction>0?step:kinds.size()-step))%kinds.size();
     if(opened>=0){card.Hide();opened=-1;folding=false;FrameClock::Instance().Stop(this);KillTimer(strip.Handle(),kOutside);}
@@ -573,6 +584,7 @@ void BarWidgets::Open(size_t index) {
     const int y = std::clamp(int(cardBelow ? placed.bottom + gap : placed.top - h - gap), int(bounds.top), std::max(int(bounds.top), int(bounds.bottom) - h));
     card.UseMonitorDpi(monitor);
     card.Place(x, y, w, h);
+    if (!top) PlaceCard(index);
     // The launcher panels' glass (material::GlassPlate), not a look of its own.
     const D2D1_RECT_F cardShape = D2D1::RectF(0, 0, kCardWidth, kCardHeight);
     card.SetGlassShape(cardShape, kCardRadius);
@@ -584,6 +596,23 @@ void BarWidgets::Open(size_t index) {
     SetTimer(strip.Handle(), kOutside, 80, nullptr);
     Render();
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+}
+
+void BarWidgets::PlaceCard(size_t index) {
+    // Use actual HWND dimensions. A lower widget card may extend over the app row above,
+    // never toward the status/tray controls, including when the status width changes.
+    RECT current{};
+    if (top || index >= pills.size() || !GetWindowRect(card.Handle(), &current)) return;
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST), &info)) return;
+    const LONG w = current.right - current.left, h = current.bottom - current.top;
+    const LONG centre = placed.left + LONG(std::lround((pills[index].left + pills[index].width / 2) * strip.Scale()));
+    const LONG maxRight = std::min(info.rcWork.right, placed.right);
+    const LONG x = std::clamp(centre - w / 2, info.rcWork.left, std::max(info.rcWork.left, maxRight - w));
+    const LONG gap = LONG(std::ceil(8 * strip.Scale()));
+    const LONG y = std::clamp(cardBelow ? placed.bottom + gap : placed.top - h - gap,
+                              info.rcWork.top, std::max(info.rcWork.top, info.rcWork.bottom - h));
+    if (current.left != x || current.top != y) card.Place(x, y, w, h);
 }
 
 void BarWidgets::Fold() {
@@ -872,6 +901,7 @@ bool BarWidgets::Check(std::string& report) {
     bar.Open(0);
     expect(bar.cardBelow, "a dock moved to the upper edge unfolds down too");
     bar.Hide();
+    if (!CheckLower(out)) ok = false;
     report = out;
     return ok;
 }
