@@ -2,6 +2,7 @@
 #include "PanelProbe.h"
 
 #include "activity/Activities.h"
+#include "activity/ClockFlight.h"
 #include "launcher/ActivityChips.h"
 #include "launcher/LaunchBloom.h"
 #include <shellscalingapi.h>
@@ -12,6 +13,7 @@
 #include "dock/TopBar.h"
 #include "desktop/FullscreenMedia.h"
 #include "island/Island.h"
+#include "activity/OrielActivities.h"
 #include "ui/MediaCard.h"
 
 #include <windows.h>
@@ -72,8 +74,45 @@ void Settle(LauncherPanel& panel, const char* name, DWORD minimum = 900) {
     Pump(100);  // let the final composition reach the screen
 }
 
+// A flight plane is transparent around the sheet. Do not persist the user's desktop through those holes.
+// Preserve only complete rows of the six *ordered* fixture colors, recreated on a neutral field.
+bool KeepFixtureBands(HDC dc, HBITMAP bitmap, int w, int h) {
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+    std::vector<DWORD> pixels(size_t(w) * h);
+    if (GetDIBits(dc, bitmap, 0, h, pixels.data(), &info, DIB_RGB_COLORS) != h) return false;
+    constexpr DWORD colors[] = {0xEB5757, 0xF2994A, 0xF2C94C, 0x219653, 0x2F80ED, 0x9B51E0};
+    for (int y = 0; y < h; ++y) {
+        auto* row = pixels.data() + size_t(y) * w;
+        int stage = -1, gap = 0;
+        int left[6]{}, right[6]{};
+        for (int x = 0; x < w; ++x) {
+            const auto p = row[x] & 0xFFFFFF;
+            auto closeColor = [p](DWORD c) {
+                return std::abs(int(p >> 16) - int(c >> 16)) <= 12 &&
+                       std::abs(int((p >> 8) & 255) - int((c >> 8) & 255)) <= 12 &&
+                       std::abs(int(p & 255) - int(c & 255)) <= 12;
+            };
+            if (stage >= 0 && closeColor(colors[stage])) {
+                right[stage] = x + 1;
+                gap = 0;
+            } else if (stage < 5 && closeColor(colors[stage + 1])) {
+                ++stage;
+                left[stage] = x;
+                right[stage] = x + 1;
+                gap = 0;
+            } else if (++gap > 8) {
+                if (stage == 5) break;
+                stage = -1;
+            }
+        }
+        std::fill(row, row + w, 0x171A21);
+        if (stage == 5) for (int i = 0; i < 6; ++i) std::fill(row + left[i], row + right[i], colors[i]);
+    }
+    return SetDIBits(dc, bitmap, 0, h, pixels.data(), &info, DIB_RGB_COLORS) == h;
+}
 // The primary screen as a PNG, for looking at the panels afterwards.
-bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
+bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtureBands = false) {
     // A performance workload exercises the same panels without retaining screen-capture allocations.
     // Keep its scene ledger separate from real PNGs so it cannot satisfy visual coverage checks.
     if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_NO_CAPTURE", nullptr, 0)) {
@@ -96,8 +135,13 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
     HGDIOBJ old = SelectObject(memory, bitmap);
     BitBlt(memory, 0, 0, width, height, screen, region.left, region.top, SRCCOPY | CAPTUREBLT);
     SelectObject(memory, old);
+    const bool prepared = !fixtureBands || KeepFixtureBands(memory, bitmap, width, height);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
+    if (!prepared) {
+        DeleteObject(bitmap);
+        return false;
+    }
     auto* wic = Graphics::Instance().Wic();
     Com<IWICBitmap> source;
     Com<IWICStream> stream;
@@ -267,6 +311,11 @@ void RunDropTest() {
     DestroyWindow(own);
 }
 
+static bool SaveFlightBands(HWND plane, const std::wstring& path) {
+    RECT box{};
+    return GetWindowRect(plane, &box) && SaveScreen(path, &box, true);
+}
+
 bool RunFlightTest() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -291,6 +340,7 @@ bool RunFlightTest() {
     kind.hInstance = GetModuleHandleW(nullptr);
     kind.lpszClassName = L"OneTaskBarFlightTest";
     RegisterClassW(&kind);
+    activity::Probe(false); // Isolate live sources before a view can start their worker.
     style::Reload();
     NowBar bar([] { return 700.f; }, [] {
         MONITORINFO info{sizeof(info)};
@@ -334,8 +384,9 @@ bool RunFlightTest() {
         if (flightChips) flightChips->FlightBump(progress);
         else bar.FlightBump(progress, from);
     };
-    MediaFlight flight(std::move(hooks));
     bool passed = true;
+    auto previousFlight = std::make_unique<MediaFlight>(std::move(hooks));
+    auto& flight = *previousFlight;
     for (int round = 0; round < 3; ++round) {
         if (round == 1) {
             flightIsland = std::make_unique<Island>();
@@ -356,7 +407,7 @@ bool RunFlightTest() {
         Pump(60);
         bool left = flight.Flying();
         if (flight.plane)
-            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-fold.png") && passed;
+            passed = SaveFlightBands(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-fold.png") && passed;
         Pump(1500);
         bool landed = !flight.Flying();
         // As a press on the cover does it: the open player starts folding and the window is asked back at once.
@@ -376,11 +427,11 @@ bool RunFlightTest() {
         Log("flight-test", "restore preconditions held=" + std::to_string(flight.Holds(own)) +
             " iconic=" + std::to_string(IsIconic(own) != FALSE) + " target=" + std::to_string(targetReady));
         if (flightIsland)
-            passed = SaveProbeWindow(flightIsland->Handle(), DataFolder() + L"\\flight-island-target.png") && passed;
+            passed = targetReady && SaveScreen(DataFolder() + L"\\flight-island-target.png", &target) && passed;
         bool back = flight.PrepareRestore(own) && flight.Flying() && IsIconic(own);
         Pump(60);
         if (back && flight.plane)
-            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-restore.png") && passed;
+            passed = SaveFlightBands(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-restore.png") && passed;
         Pump(1740);
         bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
@@ -397,8 +448,107 @@ bool RunFlightTest() {
     ShowWindow(own, SW_RESTORE);
     Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
     passed = disabled && passed;
+    previousFlight.reset(); // WinEvent hooks must never overlap the next probe.
     flightChips.reset();
     activity::Probe(false);
+    // All windows and the synthetic activity belong to this isolated probe. No real app is minimized, restored or launched.
+    const auto identity = WindowIdentity(own);
+    activity::Item item;
+    item.kind = activity::Kind::OpenCode;
+    item.key = L"fixture:owning-window";
+    item.title = L"OpenCode";
+    item.sourceWindow = own;
+    item.launchTarget = identity.executable;
+    item.sourceStarted = identity.started;
+    HWND sibling = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"Unrelated sibling", WS_OVERLAPPEDWINDOW,
+                                   0, 0, 200, 200, nullptr, nullptr, kind.hInstance, nullptr);
+    flightIsland = std::make_unique<Island>();
+    flightIsland->ProbeMedia(MediaCard::Sample(), true);
+    flightIsland->activities = {item};
+    flightIsland->preferred = Island::ItemSource(item);
+    flightIsland->Present(flightIsland->Resting(), 0);
+    flightIsland->Rearrange();
+    Pump(450);
+    bool available = true, motion = true;
+    auto none = [] { return std::vector<ActivityChips*>{}; };
+    auto selected = [&] { return flightIsland.get(); };
+    auto keyed = clock_flight::Targets(none, selected, {});
+    MediaFlight::Hooks routes;
+    routes.enabled = [&] { return motion; };
+    routes.media = [](HWND) { return false; };
+    routes.target = [](HMONITOR, RECT&, HWND&) { return false; };
+    clock_flight::Extend(routes, none, selected, keyed, [] { return false; }, [&] {
+        return available ? std::vector<activity::Item>{item} : std::vector<activity::Item>{};
+    });
+    auto checkpoint = [&](const char* name, bool value) {
+        passed = passed && value;
+        Log("flight-test", std::string(name) + (value ? " PASS" : " FAIL"));
+    };
+    routes.activityChanged();
+    const auto mon = MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST);
+    RECT origin{};
+    HWND recipient = nullptr;
+    checkpoint("keyed identity", identity.handle == own && routes.media(own) && !routes.media(sibling));
+    checkpoint("source keyed island, not wrong key", routes.targetForWindow(own, mon, origin, recipient) &&
+               recipient == flightIsland->Handle() && !keyed(L"fixture:other-card", mon, origin, recipient));
+    ++item.sourceStarted;
+    routes.activityChanged();
+    checkpoint("stale birth rejected", !routes.media(own) && !routes.targetForWindow(own, mon, origin, recipient));
+    --item.sourceStarted;
+    const auto path = item.launchTarget;
+    item.launchTarget = L"wrong.exe";
+    routes.activityChanged();
+    checkpoint("wrong process path rejected", !routes.media(own));
+    item.launchTarget = path;
+    const auto stamp = item.sourceStarted;
+    item.sourceStarted = 0;
+    routes.activityChanged();
+    checkpoint("aggregate evidence rejected", !routes.media(own));
+    item.sourceStarted = stamp;
+    {
+        MediaFlight keyedFlight(std::move(routes));
+        restoringWindow = [&](HWND window) { return keyedFlight.PrepareRestore(window); };
+        auto clicked = [&](const activity::Item& row) {
+            return clock_flight::OpenBound(row, keyed, motion, [&](HWND w, const RECT& r, HWND owner) {
+                return keyedFlight.PrepareRestoreFrom(w, r, owner);
+            });
+        };
+        activity::openSourceWindow = clicked;
+        keyedFlight.probeForeground = own;
+        keyedFlight.Refresh();
+        // Deliver an activity-change event while already foreground, without switching apps.
+        available = false;
+        SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
+        checkpoint("source removal disarms", !keyedFlight.Holds(own));
+        available = true;
+        SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
+        Log("flight-test", "owned preconditions actual foreground=" + std::to_string(GetForegroundWindow() == own) +
+            " held=" + std::to_string(keyedFlight.Holds(own)) + " iconic=" + std::to_string(IsIconic(own) != FALSE));
+        checkpoint("activity arrival only arms, never moves window", keyedFlight.Holds(own) && !IsIconic(own) && !keyedFlight.Flying());
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(65);
+        checkpoint("owned source folds", keyedFlight.Flying() && IsIconic(own));
+        Pump(125); // middle of the visible contraction, not its initial still frame
+        if (keyedFlight.plane) passed = SaveFlightBands(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-fold.png") && passed;
+        Pump(1200);
+        checkpoint("source survives periodic card refresh", keyedFlight.Holds(own) && keyed(item.key, mon, origin, recipient));
+        activity::OpenItem(item);
+        checkpoint("explicit card activation unfolds", keyedFlight.Flying() && IsIconic(own));
+        Pump(190);
+        if (keyedFlight.plane) passed = SaveFlightBands(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-restore.png") && passed;
+        Pump(1500);
+        checkpoint("restore settled", !keyedFlight.Flying() && !IsIconic(own));
+        motion = false;
+        keyedFlight.Refresh();
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(160);
+        activity::OpenItem(item);
+        Pump(450);
+        checkpoint("reduced motion uses normal activation", !keyedFlight.Flying() && !IsIconic(own));
+        activity::openSourceWindow = nullptr;
+        restoringWindow = nullptr;
+    }
+    DestroyWindow(sibling);
     DestroyWindow(own);
     return passed;
 }
@@ -463,7 +613,14 @@ void PumpLongTitle(const wchar_t* name) {
 
 void RunIslandTest() {
     Island island;
-    Pump(700);
+    Pump(900);
+    // Oriel's pill at rest: the date and the time.
+    SaveScreen(DataFolder() + L"\\native-panel-island-idle.png");
+    island.ProbeDashboard(true);
+    Pump(1100);
+    SaveScreen(DataFolder() + L"\\native-panel-island-dashboard.png");
+    island.ProbeDashboard(false);
+    Pump(800);
     island.ProbeMedia(MediaCard::Sample());
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-media.png");
@@ -493,6 +650,7 @@ void RunIslandTest() {
     // Activities of its own only on a test data folder (it closes them again).
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
     activity::Probe(true);
+    activity::oriel::Probe(true);
     Pump(1200);
     SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
     island.SetExpanded(true);
@@ -504,7 +662,11 @@ void RunIslandTest() {
     island.ProbeSwitch(1);
     Pump(900);
     SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
+    island.ProbeSwitch(1);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-switched2.png");
     activity::Probe(false);
+    activity::oriel::Probe(false);
     Pump(600);
     activity::Shutdown();
 }
@@ -600,6 +762,24 @@ void RunChipsTest() {
     SaveScreen(DataFolder() + L"\\native-panel-chips-card.png");
     chips.Fold();
     Pump(500);
+    activity::oriel::Probe(true);
+    Pump(600);
+    // Oriel's code card: the digits in boxes, then green one after another once copied (no clipboard use).
+    if (int code = chips.ProbeFind(activity::Kind::LoginCode); code >= 0) {
+        chips.ProbeOpenWith([](const activity::Item&) { activity::oriel::ProbeCopied(); });
+        chips.ProbeOpen(code);
+        Pump(900);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code.png");
+        chips.ProbeCopy();
+        Pump(140);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code-copying.png");
+        Pump(600);
+        SaveScreen(DataFolder() + L"\\native-panel-chips-code-copied.png");
+        Pump(900);
+        chips.ProbeOpenWith(nullptr);
+        activity::oriel::Probe(true);
+        Pump(400);
+    }
     // A file held open for writing in the test recordings folder is a screen recording.
     HANDLE recording = INVALID_HANDLE_VALUE;
     std::wstring file;
@@ -967,6 +1147,13 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     search.OpenWith(L"qmfkdnwj");
     Settle(search, "query", 1800);  // includes the delayed file search
     bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
+    // Oriel's answers in the search: a sum and a timer.
+    search.OpenWith(L"18% of 240");
+    Settle(search, "sum", 900);
+    SaveScreen(folder + L"\\native-panel-search-sum.png");
+    search.OpenWith(L"타이머 10분");
+    Settle(search, "timer", 900);
+    SaveScreen(folder + L"\\native-panel-search-timer.png");
     search.HideNow();
     quick.Open();
     Settle(quick, "quick");

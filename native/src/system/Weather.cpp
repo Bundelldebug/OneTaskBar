@@ -64,13 +64,10 @@ std::mutex lock;
 WeatherReport current;
 bool hasReport = false, busy = false;
 std::wstring problem;
-// the name of the place Windows located (reverse geocoded), shown instead of "현재 위치".
-std::wstring locatedName;
-double namedLatitude = 1000, namedLongitude = 1000;
 ULONGLONG nextAt = 0;
 
 struct Settings {
-    std::wstring place, key;
+    std::wstring place;
     double latitude = 0, longitude = 0;
     bool autoLocation = false;
 };
@@ -79,13 +76,11 @@ Settings ReadSettings() {
     Json json = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     Settings settings;
     settings.place = json["WeatherPlace"].String();
-    settings.key = json["WeatherChannelKey"].String();
     settings.latitude = json["WeatherLatitude"].Number();
     settings.longitude = json["WeatherLongitude"].Number();
     settings.autoLocation = json["WeatherAutoLocation"].Bool(false);
     auto blank = [](const std::wstring& text) { return text.find_first_not_of(L" \t\r\n") == std::wstring::npos; };
     if (blank(settings.place)) settings.place.clear();
-    if (blank(settings.key)) settings.key.clear();
     return settings;
 }
 
@@ -231,27 +226,6 @@ long long Minutes(const SYSTEMTIME& now) {
 
 bool Wet(int code) { return (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95; }
 
-bool ParseWeatherChannel(const std::string& currentJson, const std::string& hourlyJson, const SYSTEMTIME& now, WeatherReport& report) {
-    Json current = Json::Parse(currentJson), hourly = Json::Parse(hourlyJson);
-    if (current["temperature"].Type() != Json::Kind::Number) return false;
-    report.temperature = current["temperature"].Number();
-    report.code = Weather::CodeFromIcon(int(current["iconCode"].Number()));
-    report.day = current["dayOrNight"].String() != L"N";
-    report.summary = current["wxPhraseLong"].String();
-    const auto& times = hourly["validTimeLocal"].Items();
-    const auto& chances = hourly["precipChance"].Items();
-    long long nowMinutes = Minutes(now);
-    int seen = 0;
-    for (size_t i = 0; i < times.size() && i < chances.size() && seen < 6; ++i) {
-        long long at = Minutes(times[i].String());
-        if (chances[i].Type() != Json::Kind::Number || at < 0 || at + 60 <= nowMinutes) continue;
-        report.rainPercent = std::max(report.rainPercent, int(chances[i].Number()));
-        ++seen;
-    }
-    if (report.summary.empty()) report.summary = Weather::Describe(report.code);
-    return true;
-}
-
 }  // namespace
 
 Weather& Weather::Instance() {
@@ -266,9 +240,7 @@ bool Weather::Configured() const {
 
 std::wstring Weather::PlaceName() const {
     Settings settings = ReadSettings();
-    if (!settings.autoLocation) return settings.place;
-    std::lock_guard<std::mutex> guard(lock);
-    return locatedName.empty() ? L"현재 위치" : locatedName;
+    return settings.autoLocation ? L"현재 위치" : settings.place;
 }
 
 bool Weather::Current(WeatherReport& report) const {
@@ -304,48 +276,14 @@ void Weather::Fetch(HWND notify, UINT message) {
         nextAt = GetTickCount64() + 5 * 60 * 1000ULL;
         ok = false;
     }
-    // the located coordinates named once per place (BigDataCloud's free client lookup, rounded coordinates
-    // only); the widget shows that name instead of "현재 위치".
-    if (ok && settings.autoLocation) {
-        bool moved;
-        {
-            std::lock_guard<std::mutex> guard(lock);
-            moved = std::abs(latitude - namedLatitude) > .005 || std::abs(longitude - namedLongitude) > .005 || locatedName.empty();
-        }
-        if (moved) {
-            std::string body = Download(L"api.bigdatacloud.net", L"/data/reverse-geocode-client?latitude=" + Number(latitude, 2) +
-                                                                       L"&longitude=" + Number(longitude, 2) + L"&localityLanguage=ko");
-            Json place = Json::Parse(body);
-            std::wstring locality = place["locality"].String(), city = place["city"].String(), region = place["principalSubdivision"].String();
-            std::wstring name = !locality.empty() && !city.empty() && locality != city ? locality + L", " + city
-                              : !city.empty() ? city : !locality.empty() ? locality : region;
-            if (!name.empty()) {
-                std::lock_guard<std::mutex> guard(lock);
-                locatedName = name;
-                namedLatitude = latitude;
-                namedLongitude = longitude;
-            }
-        }
-    }
     if (ok) {
         SetProblem(L"");
         SYSTEMTIME now;
         GetLocalTime(&now);
         WeatherReport report;
-        bool got = false;
-        if (!settings.key.empty()) {
-            std::wstring query = L"?geocode=" + Number(latitude, 2) + L"," + Number(longitude, 2) + L"&format=json&units=m&language=ko-KR&apiKey=" + Escape(settings.key);
-            std::string currentJson = Download(L"api.weather.com", L"/v3/wx/observations/current" + query);
-            std::string hourlyJson = currentJson.empty() ? std::string() : Download(L"api.weather.com", L"/v3/wx/forecast/hourly/2day" + query);
-            // Only that it failed is logged: the request holds the key.
-            got = !hourlyJson.empty() && ParseWeatherChannel(currentJson, hourlyJson, now, report);
-            if (!got) Log("weather", "weather channel failed");
-        }
-        if (!got) {
-            std::wstring path = L"/v1/forecast?latitude=" + Number(latitude, 3) + L"&longitude=" + Number(longitude, 3) +
-                                L"&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&forecast_days=2&timezone=auto";
-            got = Parse(Download(L"api.open-meteo.com", path), now, report);
-        }
+        const std::wstring path = L"/v1/forecast?latitude=" + Number(latitude, 3) + L"&longitude=" + Number(longitude, 3) +
+            L"&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max,weather_code&forecast_days=7&timezone=auto";
+        const bool got = Parse(Download(L"api.open-meteo.com", path), now, report);
         std::lock_guard<std::mutex> guard(lock);
         if (got) {
             current = report;
@@ -376,16 +314,6 @@ std::wstring Weather::Describe(int code) {
     return L"날씨 정보";
 }
 
-int Weather::CodeFromIcon(int icon) {
-    if (icon <= 4 || icon == 37 || icon == 38 || icon == 47) return 95;
-    if ((icon >= 13 && icon <= 16) || (icon >= 41 && icon <= 43) || icon == 46) return 71;
-    if ((icon >= 5 && icon <= 12) || (icon >= 17 && icon <= 18) || icon == 35 || icon == 39 || icon == 40 || icon == 45) return 61;
-    if (icon >= 19 && icon <= 22) return 45;
-    if (icon >= 23 && icon <= 28) return 3;
-    if (icon == 29 || icon == 30) return 2;
-    return 0;
-}
-
 bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherReport& report) {
     Json root = Json::Parse(json);
     const Json& present = root["current"];
@@ -414,7 +342,24 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
         }
         ++seen;
     }
+    report.rainKnown = seen > 0;
     report.rainPercent = next;
+    report.days.clear();
+    const auto& daily = root["daily"];
+    const auto& dates = daily["time"].Items(); const auto& lows=daily["temperature_2m_min"].Items();
+    const auto& highs=daily["temperature_2m_max"].Items(); const auto& rain=daily["precipitation_probability_max"].Items();
+    const auto& codes=daily["weather_code"].Items();
+    for(size_t i=0;i<std::min({dates.size(),lows.size(),highs.size(),size_t(7)});++i){
+        if(lows[i].Type()!=Json::Kind::Number || highs[i].Type()!=Json::Kind::Number || lows[i].Number()>highs[i].Number())continue;
+        int y=0,m=0,d=0; ForecastDay row; FILETIME ft{};
+        if(swscanf(dates[i].String().c_str(),L"%d-%d-%d",&y,&m,&d)!=3)continue;
+        row.date.wYear=WORD(y);row.date.wMonth=WORD(m);row.date.wDay=WORD(d);
+        if(!SystemTimeToFileTime(&row.date,&ft)||!FileTimeToSystemTime(&ft,&row.date))continue;
+        row.low=lows[i].Number();row.high=highs[i].Number();
+        if(i<rain.size() && rain[i].Type()==Json::Kind::Number && rain[i].Number()>=0 && rain[i].Number()<=100)row.rain=int(rain[i].Number());
+        if(i<codes.size() && codes[i].Type()==Json::Kind::Number && codes[i].Number()>=0 && codes[i].Number()<=99)row.code=int(codes[i].Number());
+        report.days.push_back(row);
+    }
     report.summary = rainAt >= 0 && !Wet(report.code) ? rainText + L" 이후에 비가 내릴 가능성이 있습니다" : Describe(report.code);
     return true;
 }

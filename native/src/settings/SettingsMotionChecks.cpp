@@ -54,7 +54,7 @@ bool SettingsWindow::CheckMotion() {
         SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         bool fluid = style::Fluid();
         auto capture = [&](const wchar_t* name) {
-            bool saved = SaveProbeScreen(DataFolder() + L"\\" + name + L".png");
+            bool saved = SaveProbeWindow(window.Handle(), DataFolder() + L"\\" + name + L".png");
             Json frame = Json::Object();
             frame.Set("name", Json::Of(std::wstring(name)));
             frame.Set("arrivalSeconds", Json::Of(window.view.arrival));
@@ -87,6 +87,18 @@ bool SettingsWindow::CheckMotion() {
         Advance(1100);
         capture(L"settings-page-settled");
         record(L"The new page becomes interactive and then stops drawing", rightTargets() > 0 && !FrameClock::Instance().Running(&window));
+        // A search for one setting: the results list, then the page scrolled to it with its light.
+        window.search.SetText(L"초 표시");
+        window.Search();
+        Advance(200);
+        capture(L"settings-search-results");
+        if (!window.settingMatches.empty()) window.Jump(window.settingIndex[size_t(window.settingMatches.front())]);
+        Advance(450);
+        capture(L"settings-search-jump");
+        Advance(1800);
+        window.search.SetText(L"");
+        window.Search();
+        Advance(100);
         fixture.Set("UITheme", Json::Of(2.0));
         record(L"Dark fixture saved", data::Save(L"settings.json", fixture));
         window.Reload();
@@ -131,8 +143,13 @@ bool SettingsWindow::CheckMotion() {
         window.Open();
         Advance(60);
         capture(L"settings-classic-95");
-        const int fluidIndex = window.SectionIndex(L"플루이드 UI");
-        record(L"UI 9.5 does not show Fluid settings or animation", !style::Fluid() && fluidIndex >= 0 && !window.SectionShown(fluidIndex) && window.view.arrival >= 1.1);
+        // The Fluid groups live on the 모양 page now and keep the Fluid-only visibility.
+        const int lookIndex = window.SectionIndex(L"뒤쪽 글로우");
+        bool glowHidden = false;
+        if (lookIndex >= 0)
+            for (const auto& block : window.sections[size_t(lookIndex)].blocks)
+                if (block.kind == settings::Kind::Glow) glowHidden = block.visible && !block.visible();
+        record(L"UI 9.5 does not show Fluid settings or animation", !style::Fluid() && glowHidden && window.view.arrival >= 1.1);
         window.Hide();
     }
     bool restored = data::Save(L"settings.json", original) && Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize();

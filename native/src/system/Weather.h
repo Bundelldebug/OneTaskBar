@@ -2,16 +2,20 @@
 #include <windows.h>
 
 #include <string>
+#include <vector>
 
 namespace otb {
 
 // C# WeatherService, for the weather widget. Optional: nothing is sent until the C# settings hold a place
 // (WeatherPlace with its coordinates) or WeatherAutoLocation (Windows' location service, subject to the user's privacy
 // setting, held only for the request). Requests carry only those rounded coordinates, run only while a weather widget
-// is shown (Request), and are spaced at least 30 minutes apart (10 after a failure, 5 when no position was found). The
-// Weather Channel needs the user's own key; with one it is asked first, else (or when it fails) Open-Meteo answers.
+// is shown (Request), and are spaced at least 30 minutes apart (10 after a failure, 5 when no position was found).
+// Open-Meteo supplies the built-in forecast without an account or API key.
 // The work runs on its own thread; `notify` gets `message` when a new report or problem is there.
+struct ForecastDay { SYSTEMTIME date{}; double low=0, high=0; int rain=-1, code=-1; };
 struct WeatherReport {
+    std::vector<ForecastDay> days;
+    bool rainKnown=false;
     double temperature = 0;
     int code = 0, rainPercent = 0;
     bool day = true;
@@ -36,7 +40,6 @@ public:
     static std::wstring Describe(int code);
     // Parses Open-Meteo's answer (current + hourly precipitation chances) as C# WeatherService.Parse; `now` local.
     static bool Parse(const std::string& json, const SYSTEMTIME& now, WeatherReport& report);
-    static int CodeFromIcon(int icon);
 
 private:
     Weather() = default;

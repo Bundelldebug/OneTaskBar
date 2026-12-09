@@ -55,8 +55,14 @@ public:
     // picture it took with that window still there (the tint and saturation then show twice).
     void Resample();
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
-    void SetInputArea(const D2D1_RECT_F& area);
+    void SetInputArea(const D2D1_RECT_F& area,float corner=0);
     void SetPresentation(float opacity, bool acceptsInput);
+    // Viewport for a temporarily elastic surface (DIPs). Pixels outside it pass through and
+    // client pointer messages are inverse-mapped, so a visible control stays under the finger.
+    void ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner);
+    void ResetElasticPose();
+    bool ElasticContains(POINT screen) const;
+    bool VisibleFootprint(RECT& screen) const;
     // Moves the drawn layer as a whole without redrawing it (the glass stays put): opacity, a scale about the point
     // (originX, originY) as fractions of the window, and a vertical shift in DIPs. Used for the launcher motion.
     void SetContentMotion(float opacity, float scale, float originX, float originY, float shiftY);
@@ -95,6 +101,10 @@ private:
     void Rescale(float next);
     bool placing = false;
     RECT input{};
+    int inputCorner=0;
+    bool elasticActive=false;
+    float elasticX=0,elasticY=0,elasticSX=1,elasticSY=1;
+    int elasticCornerX=0,elasticCornerY=0;
     bool acceptsInput = true;
     float presentationOpacity = 1;
     Com<wc::C::ICompositionTarget> target;

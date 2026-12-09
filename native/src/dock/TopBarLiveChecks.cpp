@@ -53,7 +53,8 @@ bool TopBar::CheckLiveCards() {
     sample.kind = activity::Kind::Stopwatch;
     sample.seconds = 125.9;
     check(L"DeX stopwatch label contains elapsed numeric time", live_view::CompactText(sample) == L"02:05");
-    for (const auto kind : {activity::Kind::Claude, activity::Kind::Antigravity, activity::Kind::ChatGPT, activity::Kind::Gemini}) {
+    for (const auto kind : {activity::Kind::Claude, activity::Kind::Antigravity, activity::Kind::ChatGPT, activity::Kind::Gemini,
+                            activity::Kind::Strata, activity::Kind::LMStudio, activity::Kind::OpenCode}) {
         sample.kind = kind;
         sample.title = L"An app title cannot replace its response age";
         check(L"DeX AI label shows the response wait duration", live_view::CompactText(sample) == L"02:05");

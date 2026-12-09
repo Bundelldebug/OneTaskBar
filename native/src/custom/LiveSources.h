@@ -30,7 +30,7 @@ void StartFocus(int minutes);
 void EndFocus();
 bool FocusRunning();
 // how far a download or copy of this program has come (its file name in lower case: "whale.exe",
-// "chrome.exe", "msedge.exe", "explorer.exe"), 0..1, or -1 when it has none with a known size.
+// "chrome.exe", "msedge.exe", "explorer.exe"), 0..1; -2 for an active indeterminate assistant turn; -1 when idle.
 double AppProgress(const std::wstring& program);
 // the app's Windows taskbar button carries a badge (Discord's unread dot is one).
 bool AppAlert(const std::wstring& appId);

@@ -1,4 +1,5 @@
 #include "custom/WorkActivities.h"
+#include "custom/AssistantPolicy.h"
 
 #include <algorithm>
 #include <array>
@@ -10,11 +11,17 @@
 
 namespace otb::custom {
 namespace {
-struct Client { activity::Kind kind; const wchar_t* name; const wchar_t* exe; const char* setting; };
+using assistant_policy::Desktop;
+struct Client { activity::Kind kind; const wchar_t* name; const wchar_t* exe; const char* setting; Desktop desktop = Desktop::None; };
 constexpr Client clients[] = {{activity::Kind::Antigravity, L"Antigravity", L"antigravity.exe", "LiveAntigravity"},
                               {activity::Kind::ChatGPT, L"ChatGPT", L"chatgpt.exe", "LiveChatGPT"},
-                              {activity::Kind::Gemini, L"Gemini", L"gemini.exe", "LiveGemini"}};
-std::array<std::atomic<ULONGLONG>, 3> signals{};
+                              {activity::Kind::Gemini, L"Gemini", L"gemini.exe", "LiveGemini"},
+                              {activity::Kind::Strata, L"Strata", L"strata-desktop.exe", "LiveStrata", Desktop::Strata},
+                              {activity::Kind::LMStudio, L"LM Studio", L"lm studio.exe", "LiveLMStudio", Desktop::LMStudio},
+                              {activity::Kind::OpenCode, L"OpenCode", L"opencode.exe", "LiveOpenCode", Desktop::OpenCode}};
+constexpr int clientCount = int(std::size(clients));
+std::atomic<unsigned> desktopBusyMask{0};
+std::array<std::atomic<ULONGLONG>, clientCount> signals{};
 std::wstring Lower(std::wstring text) {
     for (auto& c : text) c = wchar_t(towlower(c));
     return text;
@@ -22,8 +29,9 @@ std::wstring Lower(std::wstring text) {
 std::wstring Leaf(const std::wstring& path) { return path.substr(path.find_last_of(L"\\/") + 1); }
 int Identify(const std::wstring& path, const std::wstring& appId = L"") {
     const auto leaf = Lower(Leaf(path)), id = Lower(appId);
-    for (int i = 0; i < 3; ++i) {
-        if (leaf == clients[i].exe) return i;
+    const auto desktop = assistant_policy::Identify(leaf, id);
+    for (int i = 0; i < clientCount; ++i) {
+        if (leaf == clients[i].exe || (desktop != Desktop::None && clients[i].desktop == desktop)) return i;
         if (i == 0 && id == L"electron.app.antigravity") return i;
         if (i == 1 && (id.rfind(L"openai.codex_", 0) == 0 || id.rfind(L"openai.chatgpt-desktop_", 0) == 0)) return i;
         if (i == 2 && id == L"com.google.gemini.windows") return i;
@@ -34,7 +42,32 @@ bool Contains(const std::wstring& text, std::initializer_list<const wchar_t*> wo
     for (const auto* word : words) if (text.find(word) != std::wstring::npos) return true;
     return false;
 }
-bool Answering(IUIAutomation* automation, HWND window, bool agent) {
+// Chromium accessibility providers may expose the DOM class on an ancestor rather than the
+// button itself. Inspect only IDs/classes on a bounded ancestor walk, never editor or transcript values.
+bool InComposer(IUIAutomation* automation, IUIAutomationElement* button) {
+    Com<IUIAutomationTreeWalker> walker;
+    if (FAILED(automation->get_RawViewWalker(walker.Put())) || !walker) return false;
+    Com<IUIAutomationElement> parent;
+    if (FAILED(walker->GetParentElement(button, parent.Put()))) return false;
+    for (int depth = 0; parent && depth < 8; ++depth) {
+        CONTROLTYPEID type = 0;
+        parent->get_CurrentControlType(&type);
+        if (type == UIA_WindowControlTypeId || type == UIA_DocumentControlTypeId) return false;
+        BSTR cls = nullptr, id = nullptr;
+        parent->get_CurrentClassName(&cls);
+        parent->get_CurrentAutomationId(&id);
+        const bool composer = assistant_policy::ComposerMarker(Lower(cls ? cls : L"")) ||
+                              assistant_policy::ComposerMarker(Lower(id ? id : L""));
+        SysFreeString(cls);
+        SysFreeString(id);
+        if (composer) return true;
+        Com<IUIAutomationElement> next;
+        if (FAILED(walker->GetParentElement(parent.Get(), next.Put()))) break;
+        parent = std::move(next);
+    }
+    return false;
+}
+bool Answering(IUIAutomation* automation, HWND window, bool agent, Desktop desktop) {
     if (!automation || !window) return false;
     Com<IUIAutomationElement> root;
     if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
@@ -47,6 +80,10 @@ bool Answering(IUIAutomation* automation, HWND window, bool agent) {
     if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, buttons.Put())) ||
         FAILED(automation->CreateCacheRequest(cache.Put()))) return false;
     for (auto property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_IsEnabledPropertyId}) cache->AddProperty(property);
+    if (desktop != Desktop::None) {
+        cache->AddProperty(UIA_HelpTextPropertyId);
+        cache->AddProperty(UIA_ClassNamePropertyId);
+    }
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return false;
     int count = 0;
     found->get_Length(&count);
@@ -54,7 +91,8 @@ bool Answering(IUIAutomation* automation, HWND window, bool agent) {
         Com<IUIAutomationElement> button;
         if (FAILED(found->GetElement(i, button.Put())) || !button) continue;
         VARIANT enabled{};
-        if (SUCCEEDED(button->GetCachedPropertyValue(UIA_IsEnabledPropertyId, &enabled)) && enabled.vt == VT_BOOL && !enabled.boolVal) {
+        const bool knownEnabled = SUCCEEDED(button->GetCachedPropertyValue(UIA_IsEnabledPropertyId, &enabled)) && enabled.vt == VT_BOOL;
+        if ((desktop != Desktop::None && !knownEnabled) || (knownEnabled && !enabled.boolVal)) {
             VariantClear(&enabled);
             continue;
         }
@@ -67,6 +105,27 @@ bool Answering(IUIAutomation* automation, HWND window, bool agent) {
         button->get_CachedAutomationId(&raw);
         const auto id = Lower(raw ? raw : L"");
         SysFreeString(raw);
+        if (desktop != Desktop::None) {
+            // A hidden/minimized window can legitimately still be generating. Only enabled explicit
+            // response controls count; generic Stop must additionally belong to the chat composer.
+            raw = nullptr;
+            button->get_CachedHelpText(&raw);
+            const auto help = Lower(raw ? raw : L"");
+            SysFreeString(raw);
+            bool composer = false;
+            if ((desktop == Desktop::OpenCode || desktop == Desktop::Strata) && assistant_policy::PlainStop(text)) {
+                raw = nullptr;
+                button->get_CachedClassName(&raw);
+                const auto cls = Lower(raw ? raw : L"");
+                SysFreeString(raw);
+                // Strata names its chat button composer-stop; its model download, benchmark and
+                // time-skip panels have other Stop buttons. OpenCode groups its button under group/composer.
+                composer = assistant_policy::ComposerMarker(id) || assistant_policy::ComposerMarker(cls) ||
+                           InComposer(automation, button.Get());
+            }
+            if (assistant_policy::Working(desktop, text, id, help, true, composer)) return true;
+            continue;
+        }
         if (Contains(text, {L"dictation", L"record", L"voice", L"speech", L"audio", L"microphone", L"terminal", L"debug", L"음성", L"녹음", L"터미널", L"읽기"})) continue;
         if (Contains(text, {L"stop generating", L"stop responding", L"stop response", L"stop streaming", L"cancel response", L"cancel generation", L"stop agent", L"cancel agent",
                             L"생성 중지", L"응답 중지", L"답변 중지", L"생성중지", L"응답중지", L"생성 중단", L"응답 중단", L"生成を停止", L"応答を停止", L"停止生成", L"停止回答"})) return true;
@@ -121,16 +180,17 @@ bool AntigravityWriting(ULONGLONG now) {
     known = true;
     return changed && now - changed < 8000;
 }
-struct Session { bool answering = false, stale = false; ULONGLONG since = 0; AppWindow window; };
+struct Session { bool answering = false, stale = false, exact = false; ULONGLONG since = 0; AppWindow window; };
 }  // namespace
 
 std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json& settings) {
-    static std::array<Session, 3> sessions;
+    static std::array<Session, clientCount> sessions;
     static ULONGLONG checked = 0;
     bool enabled = false;
     for (const auto& client : clients) enabled = enabled || settings[client.setting].Bool(true);
     if (!enabled) {
         sessions = {};
+        desktopBusyMask.store(0, std::memory_order_relaxed);
         checked = 0;
         return {};
     }
@@ -138,19 +198,21 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
     if (!checked || now - checked >= 3000) {
         checked = now;
         const auto windows = ListAppWindows(true);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < clientCount; ++i) {
             auto& session = sessions[i];
             if (!settings[clients[i].setting].Bool(true)) {
                 session = {};
                 continue;
             }
             AppWindow selected, first;
+            session.exact = false;
             bool answering = false;
             for (const auto& window : windows) {
                 if (Identify(window.executable, window.appId) != i) continue;
                 if (!first.handle) first = window;
-                if (Answering(automation, window.handle, i == 0)) {
+                if (Answering(automation, window.handle, i == 0, clients[i].desktop)) {
                     selected = window;
+                    session.exact = true;
                     answering = true;
                     break;
                 }
@@ -165,7 +227,7 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
                 antigravityKnown = false;
                 antigravityChanged = 0;
             }
-            if (session.answering && signals[size_t(i)].load() > session.since) {
+            if (clients[i].desktop == Desktop::None && session.answering && signals[size_t(i)].load() > session.since) {
                 session.stale = true;
                 session.answering = false;
             }
@@ -173,27 +235,39 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
                 if (!answering || selected.handle == GetForegroundWindow()) session.stale = false;
                 else answering = false;
             }
-            if (answering && (!session.answering || selected.handle != session.window.handle)) session.since = now;
+            if (answering) session.since = assistant_policy::SessionStart(now, session.since, session.answering, selected.handle == session.window.handle);
             session.answering = answering;
             session.window = std::move(selected);
         }
     }
+    unsigned busy = 0;
     std::vector<activity::Item> result;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < clientCount; ++i) {
         const auto& session = sessions[i];
         if (!session.answering || !settings[clients[i].setting].Bool(true)) continue;
         activity::Item item;
         item.kind = clients[i].kind;
         item.seconds = double(now - session.since) / 1000;
-        item.title = Caption(session.window.title, clients[i].name);
+        if (clients[i].desktop != Desktop::None) busy |= 1u << i;
+        item.title = clients[i].desktop != Desktop::None ? clients[i].name : Caption(session.window.title, clients[i].name);
         item.detail = Elapsed(item.seconds);
         item.key = Lower(clients[i].name) + L"|" + std::to_wstring(session.since) + L"|" + std::to_wstring(ULONG_PTR(session.window.handle));
         item.icon = item.launchTarget = session.window.executable;
         item.appId = session.window.appId;
         item.sourceWindow = session.window.handle;
+        item.sourceStarted = session.exact ? session.window.started : 0;
         result.push_back(std::move(item));
     }
+    desktopBusyMask.store(busy, std::memory_order_relaxed);
     return result;
+}
+
+bool AssistantIndeterminate(const std::wstring& program) {
+    const auto mask = desktopBusyMask.load(std::memory_order_relaxed);
+    if (!mask) return false;
+    for (int i = 0; i < clientCount; ++i)
+        if ((mask & (1u << i)) && program == clients[i].exe) return true;
+    return false;
 }
 
 void NoteAssistantAttention(HWND window) {
@@ -209,12 +283,14 @@ void NoteAssistantAttention(HWND window) {
 }
 void NoteAssistantNotification(const std::wstring& appId) {
     const auto id = Lower(appId);
-    for (int i = 0; i < 3; ++i) {
-        if (Identify(L"", appId) == i || id.find(Lower(clients[i].name)) != std::wstring::npos) signals[size_t(i)] = GetTickCount64();
+    const auto exact = Identify(L"", appId);
+    for (int i = 0; i < clientCount; ++i) {
+        if (exact == i || (clients[i].desktop == Desktop::None && id.find(Lower(clients[i].name)) != std::wstring::npos)) signals[size_t(i)] = GetTickCount64();
     }
 }
 bool OpenWorkActivity(const activity::Item& item) {
     if (item.kind != activity::Kind::Antigravity && item.kind != activity::Kind::ChatGPT && item.kind != activity::Kind::Gemini &&
+        item.kind != activity::Kind::Strata && item.kind != activity::Kind::LMStudio && item.kind != activity::Kind::OpenCode &&
         item.kind != activity::Kind::GalaxyConnect && item.kind != activity::Kind::QuickShare && item.kind != activity::Kind::InternetHelper &&
         item.kind != activity::Kind::Bixby) return false;
     if (item.sourceWindow && IsWindow(item.sourceWindow)) {

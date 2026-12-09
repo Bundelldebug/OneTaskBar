@@ -146,7 +146,22 @@ Com<ID2D1Bitmap> BudsPicture(ID2D1DeviceContext* context, IWICBitmapSource* sour
     if (FAILED(converter->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data()))) return result;
     transparent = pixels[3] < 8 && pixels[size_t(width - 1) * 4 + 3] < 8;
     if (transparent) {
-        for (UINT y = UINT(height * .55f); y < height; ++y) {
+        // Only the words: the rows split into blocks at fully clear rows, the tallest block is the earbuds and case
+        // (they sit low in some models' pictures, so a fixed "lower part" would whiten the pods), and only the
+        // blocks under it are words.
+        std::vector<bool> filled(height, false);
+        for (UINT y = 0; y < height; ++y)
+            for (UINT x = 0; x < width && !filled[y]; ++x)
+                if (pixels[(size_t(y) * width + x) * 4 + 3] >= 16) filled[y] = true;
+        UINT bestStart = 0, bestEnd = 0;
+        for (UINT y = 0; y < height;) {
+            if (!filled[y]) { ++y; continue; }
+            UINT end = y;
+            while (end < height && filled[end]) ++end;
+            if (end - y > bestEnd - bestStart) { bestStart = y; bestEnd = end; }
+            y = end;
+        }
+        for (UINT y = bestEnd; y < height; ++y) {
             for (UINT x = 0; x < width; ++x) {
                 BYTE* p = &pixels[(size_t(y) * width + x) * 4];
                 const int a = p[3];

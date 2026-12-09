@@ -442,6 +442,7 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind.rfind("pref-", 0) == 0) {
         // QuickSettingIcons.
         static const std::pair<const char*, const char*> kPreferenceIcons[] = {
+            {"check", "M5,12.5 L10,17.5 19.5,7"},
             {"blur", "M4,5 L4,19 M9,3 L9,21 M14,5 L14,19 M19,8 L19,16"},
             {"charge-motion", "M14,1 L6,13 12,13 10,23 19,10 13,10 Z M3,6 L1,10 M21,14 L23,18"},
             {"hover", "M4,2 L4,19 9,14 13,22 17,20 13,12 21,11 Z"},

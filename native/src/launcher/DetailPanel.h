@@ -40,8 +40,10 @@ public:
         Render();
     }
     void OpenPage(const std::wstring& page, LauncherPanel* from = nullptr);
+    void OpenHomePage(const std::wstring& name,const RECT& anchor,std::function<void()> returnHome);
     void OpenOutput(const Bud& source);
     static bool CheckActivityOutput();
+    static bool CheckHomeReturn();
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
     // The sound page's per-app volume list; back returns to the outputs.
@@ -110,6 +112,8 @@ private:
     void VolumeAt(float x);
     bool Wireless() const { return page == L"wifi" || page == L"bluetooth"; }
 
+    std::function<void()> homeReturn;
+    bool ReturnHome();
     std::wstring page;
     std::wstring status;
     std::unique_ptr<Radios> radios;

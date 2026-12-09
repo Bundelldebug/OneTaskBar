@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "core/Json.h"
+#include "gfx/FrameClock.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
@@ -30,7 +31,7 @@ float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11
 float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
-enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus };
+enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock };
 
 bool OnBattery() {
     SYSTEM_POWER_STATUS power{};
@@ -100,6 +101,7 @@ std::wstring ClockText(const SYSTEMTIME& now) {
 }  // namespace
 
 float TopBar::Height() {
+    if(style::companionBar) return 48.f;
     if (!style::dexStyle)
         return 26.f;
     return style::Version() == 95 ? dex::ReferenceBand : dex::Band;
@@ -119,12 +121,16 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
     right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
+    glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false);
+    glance->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return GlanceMessage(m, w, l, r); });
+    ReloadReferenceOptions();
     right->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(false, m, w, l, r); });
     audio = std::make_unique<AudioWatcher>(right->Handle());
     wifi = std::make_unique<WifiWatcher>(right->Handle());
     session = std::make_unique<MediaSession>(right->Handle());
     audio->Read(volume, muted);
     network = wifi->Read();
+    if(style::companionBar)companionOutput=audio->DeviceName();
     RefreshPower(false);
     language = InputLanguageName();
     chipTone = D2D1::ColorF(48 / 255.f, 52 / 255.f, 60 / 255.f, 235 / 255.f);
@@ -142,6 +148,10 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    FrameClock::Instance().Stop(&glanceAmount);
+    FrameClock::Instance().Stop(&referenceHome);
+    FrameClock::Instance().Stop(&referenceMediaReveal);
+    glance->OnMessage({});
     activity::Unwatch(right->Handle());
     activityDrop.reset();
     previousActivityDrop.reset();
@@ -169,7 +179,8 @@ void TopBar::Reserve(bool on) {
     if (!reserved && !SHAppBarMessage(ABM_NEW, &data)) return;
     reserved = true;
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    if(style::companionBar)right->UseMonitorDpi(MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTOPRIMARY));
     data.uEdge = ABE_TOP;
     int band = int(std::max(Height(), style::dockInset) * right->Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
@@ -179,12 +190,13 @@ void TopBar::Reserve(bool on) {
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
+    if(style::companionBar)return D2D1::ColorF(0xF4F5F7,alpha);
     return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
 }
 
 void TopBar::Layout() {
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     float s = right->Scale();
     float wide = (info.rcMonitor.right - info.rcMonitor.left) / s;
 
@@ -193,8 +205,11 @@ void TopBar::Layout() {
     clock = ClockText(now);
     date = loc::Date(now, L"M월 d일 dddd");
 
+    if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
+    if (style::companionBar) pill = std::clamp(draw::TextWidth(ForegroundName(), 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 38, 64.f, std::min(212.f, std::max(64.f, wide * .24f)));
     leftParts = {{kClock, 0, pill + 4}};
 
     parts.clear();
@@ -203,11 +218,12 @@ void TopBar::Layout() {
         parts.push_back(Part{id, x, w});
         x += w;
     };
-    if (media.active) {
+    if (!style::companionBar && media.active) {
         std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
         add(kChip, 10 + 3 + 13 + 6 + std::min(96.f, draw::TextWidth(title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL) + 1) + 9);
     }
-    AddActivities(x, wide);
+    if (!style::companionBar) AddActivities(x, wide);
+    else add(kClock, std::clamp(draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 14.f, 40.f, 90.f));
     add(kCapture, 15 + 18);
     add(kLanguage, draw::TextWidth(language, 11, DWRITE_FONT_WEIGHT_NORMAL) + 16);
     float icons = noticeIcons.empty() ? 7 + 12 + 7 : 7 + noticeIcons.size() * 17.f + (moreNotices ? 7.2f : 0) + 4;
@@ -222,11 +238,15 @@ void TopBar::Layout() {
     int top = info.rcMonitor.top, band = int(Height() * s + .5f);
     left->Place(info.rcMonitor.left + int(6 * s + .5f), top, int((pill + 8) * s + .5f), band);
     right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * s + .5f), top, int(rightWidth * s + .5f), band);
+    left->SetInputArea(D2D1::RectF(0,0,pill+8,Height()));
+    right->SetInputArea(D2D1::RectF(0,0,rightWidth,Height()));
+    LayoutGlance(info.rcMonitor);
     DrawLeft();
     DrawRight();
 }
 
 void TopBar::DrawLeft() {
+    if(style::companionBar){DrawReferenceStatus();return;}
     if (concealed)
         return;
     left->Draw([&](ID2D1DeviceContext* context) {
@@ -235,6 +255,13 @@ void TopBar::DrawLeft() {
         D2D1_RECT_F capsule = D2D1::RectF(2, cy - half, 2 + pill, cy + half);
         // A nearly clear fill so the whole piece takes the pointer.
         Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
+        if (style::companionBar) {
+            Capsule(context,capsule,D2D1::ColorF(hover==kClock?0x24262C:0x101216,.96f));
+            glyphs::Draw(context, "apps", Ink(0, .8f), D2D1::Point2F(13, cy), 14);
+            draw::Label(context, foregroundName, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                        D2D1::RectF(27, cy - half, capsule.right, cy + half), Ink(0), false);
+            return;
+        }
         float time = draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD);
         draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(10, cy - half, 12 + time, cy + half), Ink(0), false);
         draw::Label(context, date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(10 + time + 8, cy - half, capsule.right, cy + half), Ink(0), false);
@@ -249,6 +276,7 @@ void TopBar::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::functi
 }
 
 void TopBar::DrawRight() {
+    if(style::companionBar){DrawReferenceRight();return;}
     if (concealed)
         return;
     right->Draw([&](ID2D1DeviceContext* context) {
@@ -256,12 +284,19 @@ void TopBar::DrawRight() {
         float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        if(style::companionBar && !parts.empty()){
+            const auto& last=parts.back();Capsule(context,D2D1::RectF(2,cy-half,last.left+last.width+2,cy+half),D2D1::ColorF(0x101216,.96f));
+            tint=D2D1::ColorF(0xFFFFFF,.055f);lit=D2D1::ColorF(0xFFFFFF,.13f);
+        }
         pinnedTray.Draw(context, Ink(1));
         for (const Part& part : parts) {
             if (DrawActivityPart(context, part, cy)) continue;
             float x = part.left;
             bool over = hover == part.id;
             switch (part.id) {
+            case kClock:
+                draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, 0, x + part.width, Height()), Ink(1), false);
+                break;
             case kChip: {
                 D2D1_RECT_F chip = D2D1::RectF(x + 10, cy - 9, x + part.width, cy + 9);
                 Capsule(context, chip, chipTone);
@@ -347,7 +382,7 @@ void TopBar::DrawRight() {
 void TopBar::ReadMedia() {
     if (!probe) {
         media = session->Read();
-        if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
+        if (!style::companionBar && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
     }
     if (drop) drop->Update(media);
     ReadActivities();
@@ -405,6 +440,7 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
+    if(style::companionBar)ReloadReferenceOptions();
     if (!style::Animations() || !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ChargeAnimation"].Bool(true))
         StopCharge();
     RefreshPower(false);
@@ -413,7 +449,7 @@ void TopBar::Refresh() {
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
 }
 
-bool TopBar::CardOpen() const { return (drop && drop->Visible()) || (activityDrop && activityDrop->Visible()); }
+bool TopBar::CardOpen() const { return HomeInMotion() || (drop && drop->Visible()) || (activityDrop && activityDrop->Visible()); }
 
 void TopBar::OnBlack(bool black) {
     if (onBlack == black) return;
@@ -422,8 +458,8 @@ void TopBar::OnBlack(bool black) {
 }
 
 void TopBar::Raise() {
-    for (Surface* piece : {left.get(), right.get()})
-        SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    for (Surface* piece : {left.get(), right.get(), glance.get()})
+        if(piece && piece->Visible()) SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void TopBar::Conceal(bool away) {
@@ -436,6 +472,8 @@ void TopBar::Conceal(bool away) {
         HideActivities();
         left->Hide();
         right->Hide();
+        glance->Hide();
+        ResetReferenceInteraction();
     } else {
         RefreshPower(false);
         Layout();
@@ -446,8 +484,9 @@ void TopBar::Conceal(bool away) {
 
 bool TopBar::Contains(POINT screen) const {
     RECT box{};
-    for (const Surface* piece : {left.get(), right.get()})
-        if (piece->Visible() && GetWindowRect(piece->Handle(), &box) && PtInRect(&box, screen)) return true;
+    for (const Surface* piece : {left.get(), right.get(), glance.get()})
+        if(piece->Visible() && (style::companionBar
+            ?piece->ElasticContains(screen):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;
 }
 
@@ -485,6 +524,7 @@ void TopBar::Press(int id) {
         if (!drop) {
             drop = std::make_unique<MediaDrop>();
             drop->openSound = openSound;
+            drop->openFullscreen = openFullscreen;
             drop->openOutput = openOutput;
             drop->source = session.get();
             drop->SetOwnedArea([this](POINT at) { return Contains(at); });
@@ -497,6 +537,14 @@ void TopBar::Press(int id) {
                 drop->anchorCenter = float(box.left) + (part.left + part.width / 2) * right->Scale();
             }
         }
+        if (style::companionBar && glance->Visible()) {
+            glance->VisibleFootprint(box);
+            drop->anchorPixels=float(box.right-box.left);
+            drop->anchorCenter = (box.left + box.right) * .5f;
+            drop->anchorRight = float(box.right);
+        }
+        drop->companion = style::companionBar;
+        drop->openWithoutFocus=style::companionBar && glanceHoverOpening;
         drop->FromTop(3);
         drop->SetOutput(audio->DeviceName());
         drop->Play(media);
@@ -513,6 +561,9 @@ void TopBar::Press(int id) {
         break;
     case kTray:
         if (openTray) openTray();
+        break;
+    case kWorldClock:
+        activity::OpenClock();
         break;
     case kStatus:
         if (openQuick) openQuick();
@@ -531,7 +582,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         }
         return true;
     }
-    if (!isLeft && pinnedTray.Message(message, l, right->Scale()))
+    if (!isLeft && !style::companionBar && pinnedTray.Message(message, l, right->Scale()))
         return true;
     Surface& piece = isLeft ? *left : *right;
     const std::vector<Part>& row = isLeft ? leftParts : parts;
@@ -582,7 +633,9 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             SYSTEMTIME now{};
             GetLocalTime(&now);
             if (!activities.empty()) ReadActivities();
-            if (!concealed && (!activities.empty() || clock != ClockText(now))) Layout();
+            const DWORD previous = foregroundPid;
+            if (!concealed && style::companionBar) ForegroundName();
+            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid || style::companionBar)) Layout();
         } else if (w == kLanguageTimer) {
             std::wstring next = InputLanguageName();
             if (!concealed && next != language) {
@@ -605,6 +658,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             return false;
         if (w == PBT_APMPOWERSTATUSCHANGE || w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
             RefreshPower(true);
+            if(style::companionBar && !concealed) Layout();
             result = TRUE;
             return true;
         }
@@ -627,10 +681,12 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         volume = int(w);
         muted = l != 0;
         DrawRight();
+        if(style::companionBar && !concealed && HomeInMotion()) DrawReferenceHome();
         return true;
     case AudioWatcher::kDeviceMessage:
         audio->Rebind();
         audio->Read(volume, muted);
+        if(style::companionBar){auto endpoint=audio->DeviceName();companion::OutputChanged(companionOutput,endpoint,GetTickCount64());companionOutput=endpoint;if(!concealed)Layout();}
         if (drop) {
             drop->SetOutput(audio->DeviceName());
         }

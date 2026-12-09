@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "core/Log.h"
+#include "activity/Activities.h"
 #include "gfx/Graphics.h"
 #include "gfx/FrameClock.h"
 #include "gfx/Surface.h"
@@ -97,12 +98,17 @@ MediaFlight::MediaFlight(Hooks value) : hooks(std::move(value)) {
     messages = CreateWindowExW(0, kClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
     SetWindowLongPtrW(messages, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     instance = this;
+    if (hooks.activityChanged) {
+        activity::Watch(messages);
+        hooks.activityChanged();
+    }
     Recover();
     foreground = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, &MediaFlight::Event, 0, 0, WINEVENT_OUTOFCONTEXT);
     minimizing = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr, &MediaFlight::Event, 0, 0, WINEVENT_OUTOFCONTEXT);
 }
 
 MediaFlight::~MediaFlight() {
+    if (hooks.activityChanged) activity::Unwatch(messages);
     if (foreground) UnhookWinEvent(foreground);
     if (minimizing) UnhookWinEvent(minimizing);
     Let();
@@ -112,6 +118,11 @@ MediaFlight::~MediaFlight() {
 
 LRESULT CALLBACK MediaFlight::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<MediaFlight*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self && message == activity::kChangedMessage && self->hooks.activityChanged) {
+        self->hooks.activityChanged();
+        self->Refresh();
+        return 0;
+    }
     if (self && message == WM_TIMER && w == kPulseTimer) {
         self->Pulse();
         return 0;
@@ -129,8 +140,8 @@ void CALLBACK MediaFlight::Event(HWINEVENTHOOK, DWORD event, HWND window, LONG o
     if (self->held != window || self->armed != window) return;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!self->hooks.enabled() || !self->FindTarget(window, MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return;
-    self->Begin(false, capsule, recipient);
+    if (!self->hooks.enabled() || !self->FindTarget(window, MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient) ||
+        !self->Begin(false, capsule, recipient)) self->Let(); // No target or capture: release the DWM override immediately.
 }
 
 void MediaFlight::Refresh() {
@@ -139,7 +150,13 @@ void MediaFlight::Refresh() {
         if (!flying) Let();
         return;
     }
-    if (!flying) Observe(GetForegroundWindow());
+    if (!flying) {
+        RECT rect{};
+        HWND owner = nullptr;
+        if (held && hooks.targetForWindow &&
+            !FindTarget(held, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), rect, owner)) Let();
+        Observe(probeForeground ? probeForeground : GetForegroundWindow());
+    }
 }
 
 void MediaFlight::Observe(HWND window) {
@@ -149,7 +166,7 @@ void MediaFlight::Observe(HWND window) {
         return;
     }
     if (held && (!IsWindow(held) || !hooks.media(held))) Let();
-    if (!window || IsIconic(window) || !hooks.media(window)) {
+    if (!window || IsIconic(window) || (window != held && !hooks.media(window))) {
         // Another window is in front: the held one stays for the minimise that may follow, the pulse stops.
         KillTimer(messages, kPulseTimer);
         return;
@@ -231,7 +248,9 @@ void MediaFlight::Let() {
 
 bool MediaFlight::Watch(HWND window) { return Hold(window); }
 
-bool MediaFlight::Holds(HWND window) const { return held == window && armed == window && hooks.enabled(); }
+bool MediaFlight::Holds(HWND window) const {
+    return held == window && armed == window && hooks.enabled() && (!IsIconic(window) || !pictures[0].pixels.empty());
+}
 
 bool MediaFlight::PrepareRestore(HWND window) {
     // The flight's own restore passes through.
@@ -240,8 +259,17 @@ bool MediaFlight::PrepareRestore(HWND window) {
     if (held != window || armed != window || !IsIconic(window) || !hooks.enabled()) return false;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return false;
-    return Begin(true, capsule, recipient);
+    if (FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient) && PrepareRestoreFrom(window, capsule, recipient))
+        return true;
+    Let();
+    return false;
+}
+
+bool MediaFlight::PrepareRestoreFrom(HWND window, const RECT& source, HWND recipient) {
+    if (opening || held != window || armed != window || !IsIconic(window) || !hooks.enabled() ||
+        !hooks.media(window) || IsRectEmpty(&source) || !IsWindowVisible(recipient)) return false;
+    if (flying && restore) return true;
+    return Begin(true, source, recipient);
 }
 
 bool MediaFlight::FindTarget(HWND window, HMONITOR on, RECT& rect, HWND& owner) {
@@ -477,7 +505,8 @@ bool MediaFlight::Step(double seconds) {
 void MediaFlight::Open() {
     if (opened || !restore) return;
     opened = true;
-    if (!held || !IsWindow(held)) return;
+    DWORD pid = 0;
+    if (!held || !GetWindowThreadProcessId(held, &pid) || pid != armedPid) return;
     opening = true;
     ActivateWindow(held);
     opening = false;
@@ -510,14 +539,17 @@ bool MediaFlight::Arm(HWND window) {
         return false;
     }
     armed = window;
+    armedPid = pid;
     return true;
 }
 
 void MediaFlight::Disarm() {
     if (!armed) return;
     BOOL off = FALSE;
-    if (IsWindow(armed)) DwmSetWindowAttribute(armed, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
+    DWORD pid = 0;
+    if (GetWindowThreadProcessId(armed, &pid) && pid == armedPid) DwmSetWindowAttribute(armed, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
     armed = nullptr;
+    armedPid = 0;
     _wremove(LeaseFile().c_str());
 }
 

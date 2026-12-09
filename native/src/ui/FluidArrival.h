@@ -10,7 +10,7 @@ namespace otb {
 
 // The Fluid UI's arrival for the small windows (menus, the volume bar, previews, popups): a bead of glass with the
 // ring in it grows into the window's shape, carved on top where the ring rides, and the content comes up inside it. Outside the
-// Fluid UI, and with animations off, everything is simply drawn as it is.
+// Fluid UI the window grows from 94 % and fades in (about a quarter of a second); with animations off it is simply drawn.
 class FluidArrival {
 public:
     FluidArrival() = default;
@@ -36,6 +36,10 @@ private:
     float Grooved() const;  // how open the groove is, 0..1
     fluid_look::Sheet Outline(const D2D1_RECT_F& box, float radius) const;
 
+    double Total() const { return plain ? kPlain : kTotal; }
+    static constexpr double kPlain = .26;
+    bool plain = false;  // the other UI versions' arrival: a short grow and fade
+    mutable Surface* faded = nullptr;  // its glass is faded with the arrival and must be put back at the end
     double at = kTotal;
     std::function<void()> repaint;
 };

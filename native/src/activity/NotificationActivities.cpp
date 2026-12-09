@@ -9,6 +9,7 @@
 
 #include "activity/ClockApp.h"
 #include "activity/NotificationActivityPolicy.h"
+#include "activity/OrielActivities.h"
 #include "shell/DataStore.h"
 #include "system/NotificationActivation.h"
 #include "ui/ArtworkPalette.h"
@@ -63,6 +64,7 @@ double Luminance(D2D1_COLOR_F color) {
 }  // namespace
 
 void ObserveNotifications(const NotificationFeed::State& state) {
+    oriel::ObserveCodes(state);
     std::vector<Item> next;
     std::set<std::wstring> seen;
     const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
@@ -227,6 +229,8 @@ void ResetNotifications() {
     leases.clear();
 }
 void OpenItem(const Item& item) {
+    if (openSourceWindow && openSourceWindow(item)) return;
+    if (oriel::Open(item)) return;
     if (item.notice) {
         if (item.notice->id != 0) (item.kind == Kind::InternetHelper ? activation::OpenAction : activation::Open)(*item.notice);
         else MediaCard::OpenApp(item.notice->appId);
@@ -234,6 +238,7 @@ void OpenItem(const Item& item) {
     else if (item.kind == Kind::Timer || item.kind == Kind::Stopwatch) clock_app::Open();
 }
 void DismissItem(const Item& item) {
+    if (oriel::Dismiss(item)) return;
     if (!item.notice) {
         Dismiss(item.kind);
         return;

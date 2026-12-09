@@ -108,6 +108,30 @@ DWORD AppProcessOf(HWND window) {
 
 }  // namespace
 
+AppWindow WindowIdentity(HWND window) {
+    AppWindow result;
+    if (!window || !IsWindow(window) || GetAncestor(window, GA_ROOT) != window) return result;
+    const DWORD pid = AppProcessOf(window);
+    if (!pid) return result;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return result;
+    FILETIME born{}, exit{}, kernel{}, user{};
+    wchar_t path[2048]{};
+    DWORD length = ARRAYSIZE(path);
+    if (GetProcessTimes(process, &born, &exit, &kernel, &user) && QueryFullProcessImageNameW(process, 0, path, &length)) {
+        result.started = (static_cast<unsigned long long>(born.dwHighDateTime) << 32) | born.dwLowDateTime;
+        result.executable.assign(path, length);
+    }
+    CloseHandle(process);
+    if (result.started && !result.executable.empty() && AppProcessOf(window) == pid) result.handle = window;
+    return result;
+}
+bool SameWindowInstance(HWND window, const std::wstring& executable, unsigned long long started) {
+    if (!window || !started || executable.empty()) return false;
+    const auto actual = WindowIdentity(window);
+    return window == actual.handle && started == actual.started && _wcsicmp(actual.executable.c_str(), executable.c_str()) == 0;
+}
+
 std::vector<AppWindow> ListAppWindows(bool allDesktops) {
     struct State {
         std::vector<AppWindow> windows;
@@ -186,13 +210,16 @@ bool Start(const std::wstring& file, const std::wstring& arguments, DWORD& error
 }
 }  // namespace
 
-void LaunchApp(const std::wstring& appId, const std::wstring& target) {
+void LaunchApp(const std::wstring& appId, const std::wstring& target, std::function<void(bool)> completed) {
     std::wstring file = !appId.empty() ? L"shell:AppsFolder\\" + appId : target;
-    if (file.empty()) return;
+    if (file.empty()) {
+        if (completed) completed(false);
+        return;
+    }
     // started on a thread of its own: the shell takes a few hundred milliseconds to start an app, and on
     // the dock's thread the press, its bounce and the launch picture all waited for it. The foreground right belongs
     // to the process, so the app still comes to the front.
-    std::thread([file, target, appId] {
+    std::thread([file, target, appId, completed = std::move(completed)] {
         HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         DWORD error = 0;
         bool started = Start(file, L"", error);
@@ -211,6 +238,7 @@ void LaunchApp(const std::wstring& appId, const std::wstring& target) {
                 error = again ? again : error;
             }
         }
+        if (completed) completed(started);
         if (started) {
             if (!appId.empty()) {
                 recent::Record(appId);

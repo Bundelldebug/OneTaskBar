@@ -5,6 +5,7 @@
 #include "dock/LiveActivityDrop.h"
 #include "dock/MediaDrop.h"
 #include "ui/Draw.h"
+#include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "ui/LiveActivityView.h"
 #include "ui/TouchInput.h"
@@ -13,7 +14,7 @@ namespace otb {
 std::wstring LegacyDataFolder();
 namespace { constexpr int kActivity = 1000, kMoreActivities = 2000; }
 void TopBar::ReadActivities() {
-    activities = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true) ? activity::List() : std::vector<activity::Item>{};
+    activities = (style::companionBar || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) ? activity::List() : std::vector<activity::Item>{};
     std::set<std::wstring> activeKeys;
     int autoExpandIndex = -1;
     std::wstring autoExpandKey;
@@ -29,7 +30,7 @@ void TopBar::ReadActivities() {
         if (!activeKeys.count(*it)) it = autoExpandedBuds.erase(it);
         else ++it;
     }
-    if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !concealed && (!drop || !drop->Visible()) &&
+    if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !HomeInMotion() && !concealed && (!drop || !drop->Visible()) &&
         (!activityDrop || !activityDrop->Visible())) {
         autoExpandedBuds.insert(autoExpandKey);
         const auto item = activities[size_t(autoExpandIndex)];
@@ -38,6 +39,19 @@ void TopBar::ReadActivities() {
         float center = float(bounds.left + bounds.right) / 2;
         if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
         activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->companionPixels=0;
+        if(style::companionBar){
+            const RECT slot=CompanionSlotBounds();
+            if(!IsRectEmpty(&slot)){
+                center=(slot.left+slot.right)*.5f;
+                activityDrop->companionPixels=float(slot.right-slot.left);
+                activityDrop->openWithoutFocus=true;
+                if(!glanceReturnAt)glanceReturnTo=glanceKey;
+                glanceReturnAt=GetTickCount64()+5500;
+                glanceKey=activity::Key(item);
+                AnimateGlance();
+            }
+        }
         activityDrop->Show(item, center);
     }
 }
@@ -101,10 +115,10 @@ bool TopBar::PressActivity(int id) {
     if (selected >= activities.size()) return true;
     const auto item = activities[selected];
     if (drop) drop->Close();
-    if (item.kind == activity::Kind::InternetHelper) {
+    if (activity::DirectPress(item.kind)) {
         if (activityDrop && activityDrop->Visible()) activityDrop->Close();
         activity::OpenItem(item);
-        activity::DismissItem(item);
+        if (item.kind == activity::Kind::InternetHelper) activity::DismissItem(item);
         return true;
     }
     if (activityDrop && activityDrop->Visible() && activityDrop->SourceKey() == activity::Key(item)) {
@@ -115,19 +129,46 @@ bool TopBar::PressActivity(int id) {
     GetWindowRect(right->Handle(), &bounds);
     float center = float(bounds.left + bounds.right) / 2;
     for (const auto& part : parts) if (part.id == id) center = float(bounds.left) + (part.left + part.width / 2) * right->Scale();
+    if (style::companionBar && glance->Visible()) { GetWindowRect(glance->Handle(), &bounds); center = float(bounds.left + bounds.right) / 2; }
     if (activityDrop && activityDrop->Visible()) {
         if (!previousActivityDrop) previousActivityDrop = std::make_unique<LiveActivityDrop>();
         previousActivityDrop->HideNow();
         previousActivityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        previousActivityDrop->openWithoutFocus=style::companionBar && glanceHoverOpening;
+        previousActivityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         previousActivityDrop->Show(item, center, activityDrop.get());
         activityDrop.swap(previousActivityDrop);
     } else {
         if (previousActivityDrop) previousActivityDrop->HideNow();
         if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
         activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->openWithoutFocus=style::companionBar && glanceHoverOpening;
+        activityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         activityDrop->Show(item, center);
     }
     return true;
+}
+
+bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const {
+    if (concealed || key.empty()) return false;
+    auto visible = [&](HWND w) { return w && IsWindowVisible(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == on; };
+    if (style::companionBar && !HomeInMotion() && glance && glanceKey == key && visible(glance->Handle())) {
+        owner = glance->Handle();
+        return glance->VisibleFootprint(rect) && !IsRectEmpty(&rect);
+    }
+    if (!right || !visible(right->Handle())) return false;
+    for (const auto& part : parts) {
+        if (part.id < kActivity || part.id >= kMoreActivities || size_t(part.id - kActivity) >= activities.size()) continue;
+        if (activity::Key(activities[size_t(part.id - kActivity)]) != key) continue;
+        owner = right->Handle();
+        RECT bounds{};
+        if (!GetWindowRect(owner, &bounds)) return false;
+        const float s = right->Scale();
+        rect = {bounds.left + LONG((part.left + 2) * s), bounds.top + LONG(2 * s),
+                bounds.left + LONG((part.left + part.width - 2) * s), bounds.top + LONG((Height() - 2) * s)};
+        return !IsRectEmpty(&rect);
+    }
+    return false; // An overflow menu or another glance is not this activity.
 }
 
 void TopBar::HideActivities() {

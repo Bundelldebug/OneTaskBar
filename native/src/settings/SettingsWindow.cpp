@@ -4,15 +4,18 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cwctype>
 #include <memory>
 
 #include "core/Log.h"
 #include "desktop/WidgetDisplay.h"
 #include "shell/Pins.h"
+#include "search/SearchText.h"
 #include "gfx/FrameClock.h"
 #include "settings/SettingsArt.h"
 #include "settings/SettingsLayout.h"
+#include "ui/Loc.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/FluidLook.h"
@@ -111,6 +114,7 @@ void SettingsWindow::Open() {
         search.Focus(surface.Handle(), false);
         search.SetText(L"");
         page = 0;
+        sectionScroll.assign(sections.size(), 0);
         previous = -1;
         pageScroll = Tween{};
         pageScroll.value = pageScroll.from = pageScroll.to = 0;
@@ -216,7 +220,7 @@ Json SettingsWindow::ProbeControls() {
         return nullptr;
     };
     int savedUi = prefs.Int("UIVersion", 85);
-    ProbePage(0, 0);
+    ProbePage(SectionIndex(L"UI 버전"), 0);
     bool dropdown = click({&kVersionKey, 0}) && view.combo == &kVersionKey &&
                     view.comboOptions.size() == (update::FluidAvailable() ? 4u : 3u);
     record(L"Version dropdown opens with only available choices", dropdown);
@@ -224,6 +228,13 @@ Json SettingsWindow::ProbeControls() {
     record(L"Version dropdown selection is saved through pointer messages", chosen && prefs.Int("UIVersion", 85) == 85);
     prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
     style::Reload();
+
+    Block* position = block(Kind::Combo, L"CPU 사용량", 0);
+    const bool positionOpened = position && position->compact && click({position, 0}) &&
+                                view.combo == position && view.comboOptions.size() == 3 &&
+                                view.comboBox.left > kPageLeft + 350;
+    record(L"Compact widget placement opens and selects a side",
+           positionOpened && click({&kDropKey, 12}) && position->get() == 2);
 
     Block* animations = block(Kind::Toggle, L"부드러운 전환", 0);
     int before = animations && animations->get ? animations->get() : -1;
@@ -267,42 +278,41 @@ Json SettingsWindow::ProbeControls() {
 
     bool scrolled = false;
     for (int section = 0; section < int(sections.size()); ++section) {
-        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 140)
+        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 24)
             continue;
         std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        contact(WM_POINTERDOWN, kPageLeft + 60, kBody + 220, 300);
-        contact(WM_POINTERUPDATE, kPageLeft + 60, kBody + 80, 350);
-        contact(WM_POINTERUP, kPageLeft + 60, kBody + 80, 380);
+        // Use the pane gutter, not a switch or slider that claims the contact.
+        const auto time = GetTickCount64() + ULONGLONG(section) * 300;
+        contact(WM_POINTERDOWN, kWidth - 20, kBody + 220, time);
+        contact(WM_POINTERUPDATE, kWidth - 20, kBody + 80, time + 50);
+        contact(WM_POINTERUP, kWidth - 20, kBody + 80, time + 80);
         scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        break;
+        if (scrolled) break;
     }
     record(L"Touch scroll changes the viewport without activating a row", scrolled);
 
-    Block* input = nullptr;
-    for (int index = 0; index < int(sections.size()) && !input; ++index) {
-        for (auto& candidate : sections[size_t(index)].blocks) {
-            if (candidate.kind == Kind::Input && candidate.masked) {
-                ProbePage(index, 100000);
-                input = &candidate;
-                break;
-            }
-        }
-    }
+    Block* input = block(Kind::Input, L"적용", 0);
     auto field = view.fields.find(input);
-    bool entered = input && field != view.fields.end() && field->second.box;
+    bool entered = input && !input->masked && field != view.fields.end() && field->second.box;
+    const auto oldPlace = host.place;
+    std::wstring supplied;
+    host.place = [&supplied](const std::wstring& value, std::function<void(const std::wstring&)>) { supplied = value; };
     if (entered) {
         field->second.box->SetText(L"");
         Focus(field->second.box.get());
         for (wchar_t character : std::wstring(L"native-ui-fixture"))
-            SendMessageW(surface.Handle(), WM_CHAR, character, 0);
-        SendMessageW(surface.Handle(), WM_KEYDOWN, VK_RETURN, 0);
+            SendMessageW(Handle(), WM_CHAR, character, 0);
+        SendMessageW(Handle(), WM_KEYDOWN, VK_RETURN, 0);
     }
-    record(L"Masked text field commits on Enter", entered && prefs.Text("WeatherChannelKey") == L"native-ui-fixture");
+    host.place = oldPlace;
+    record(L"Forecast location is dispatched on Enter without account setup", entered && supplied == L"native-ui-fixture");
     search.SetText(L"");
     Focus(&search);
     for (wchar_t character : std::wstring(L"미디어"))
         SendMessageW(surface.Handle(), WM_CHAR, character, 0);
-    record(L"Search text navigates to the matching section", query == L"미디어" && page == SectionIndex(L"라이브 액티비티"));
+    bool searchMatches = query == L"미디어" && !matching.empty() && matching.front() == SectionIndex(L"미디어와 전체화면");
+    record(L"Search suggests the matching section without taking the user away", searchMatches &&
+           page != SectionIndex(L"미디어와 전체화면"));
     Focus(nullptr);
     search.SetText(L"");
     Search();
@@ -360,7 +370,12 @@ void SettingsWindow::Place() {
 }
 
 bool SettingsWindow::SectionShown(int index) const {
-    return index >= 0 && index < int(sections.size()) && (!sections[size_t(index)].visible || sections[size_t(index)].visible());
+    if (index < 0 || index >= int(sections.size())) return false;
+    for (; index >= 0; index = sections[size_t(index)].parent) {
+        const auto& section = sections[size_t(index)];
+        if (section.visible && !section.visible()) return false;
+    }
+    return true;
 }
 
 int SettingsWindow::SectionIndex(const std::wstring& name) const {
@@ -370,6 +385,44 @@ int SettingsWindow::SectionIndex(const std::wstring& name) const {
     return -1;
 }
 
+int SettingsWindow::RootOf(int index) const {
+    if (index < 0 || index >= int(sections.size())) return -1;
+    while (sections[size_t(index)].parent >= 0) index = sections[size_t(index)].parent;
+    return index;
+}
+
+std::wstring SettingsWindow::PathFor(int index, bool includeSelf) const {
+    std::wstring path;
+    if (index < 0 || index >= int(sections.size())) return path;
+    if (!includeSelf) index = sections[size_t(index)].parent;
+    for (; index >= 0; index = sections[size_t(index)].parent) {
+        const auto title = loc::T(sections[size_t(index)].name);
+        path = path.empty() ? title : title + L"  ›  " + path;
+    }
+    return path;
+}
+
+void SettingsWindow::FinishSearch() {
+    if (query.empty()) return;
+    search.SetText(L"");
+    query.clear();
+    listScroll = Tween{};
+    RefreshMatches();
+    if (focused == &search) Focus(nullptr);
+}
+
+void SettingsWindow::Navigate(int index) {
+    FinishSearch();
+    Choose(index);
+}
+
+void SettingsWindow::Back() {
+    if (!SectionShown(page)) return;
+    const int parent = sections[size_t(page)].parent;
+    if (parent >= 0) Navigate(parent);
+}
+
+
 void SettingsWindow::Choose(int index) {
     if (!SectionShown(index))
         return;
@@ -378,7 +431,10 @@ void SettingsWindow::Choose(int index) {
         return;
     }
     if (focused && focused != &search) Focus(nullptr);
-    forward = index >= page;
+    sectionScroll[size_t(page)] = pageScroll.value;
+    forward = sections[size_t(page)].parent != index && index >= page;
+    view.flash = view.locate = nullptr;
+    locating = false;
     previous = style::Animations() && !style::Fluid() ? page : -1;
     view.arrival = style::Fluid() && style::Animations() ? 0 : 2;
     previousScroll = pageScroll.value;
@@ -386,7 +442,7 @@ void SettingsWindow::Choose(int index) {
     page = index;
     status.clear();
     view.combo = nullptr;
-    pageScroll.value = pageScroll.from = pageScroll.to = 0;
+    pageScroll.value = pageScroll.from = pageScroll.to = sectionScroll[size_t(index)];
     pageScroll.duration = pageScroll.elapsed = 0;
     Animate();
 }
@@ -424,6 +480,11 @@ void SettingsWindow::Animate() {
             press.Step(seconds);
             moving = moving || press.Moving();
         }
+        if (view.flash) {
+            view.flashTime += seconds;
+            if (view.flashTime >= ViewState::kFlashSeconds) view.flash = nullptr;
+            else moving = true;
+        }
         pageScroll.Step(seconds);
         listScroll.Step(seconds);
         moving = moving || pageScroll.Moving() || listScroll.Moving();
@@ -433,6 +494,19 @@ void SettingsWindow::Animate() {
             else moving = true;
         }
         Render();
+        if (locating && view.locatedTop >= 0) {
+            // The shown setting is found once drawn: scroll it under the page title, with some room above.
+            locating = false;
+            float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
+            float target = std::clamp(view.locatedTop + pageScroll.value - kBody - 64, 0.f, limit);
+            view.locate = nullptr;
+            if (std::abs(target - pageScroll.to) > 1) pageScroll.Start(target, .42, .92);
+            moving = true;
+        } else if (locating) {
+            // a hidden block is never drawn: stop looking after a while.
+            locating = ++locateTries < 30;
+            moving = true;
+        }
         // Drawing may have started a switch moving.
         for (auto& [block, tween] : view.toggles) moving = moving || tween.Moving();
         moving = moving || ChargePreviewRunning();
@@ -456,7 +530,7 @@ void SettingsWindow::Render() {
             Fill(context, all, 28, palette.surface);
             Stroke(context, all, 28, palette.stroke, 1);
         }
-        draw::Label(context, L"설정", 32, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
+        draw::Label(context, loc::T(L"설정"), 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
                     D2D1::RectF(35, 36, 300, 82), palette.text, false);
 
         BlockPainter painter(context, palette, view, spots, all);
@@ -466,6 +540,16 @@ void SettingsWindow::Render() {
             if (hover == closeKey) Fill(context, close, 18, palette.accentLight);
             glyphs::Draw(context, "close", palette.text, D2D1::Point2F(953, 59), 19);
         }, [this] { Dismiss(); });
+        if (!sections.empty() && sections[size_t(page)].parent >= 0) {
+            const auto back = D2D1::RectF(kPageLeft, 40, kPageLeft + 38, 78);
+            const Key backKey{&kBackKey, 1};
+            painter.Button(back, backKey, [&] {
+                if (hover == backKey) Fill(context, back, 18, palette.accentLight);
+                glyphs::Draw(context, "back", palette.text, D2D1::Point2F(back.left + 19, back.top + 19), 19);
+            }, [this] { Back(); });
+            Words(context, PathFor(page, false), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(back.right + 10, 42, close.left - 14, 77), palette.muted);
+        }
         if (!status.empty())
             Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, kWidth - 33, 101), palette.muted);
 
@@ -480,15 +564,26 @@ float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll,
     D2D1_RECT_F area = D2D1::RectF(kPageLeft, kBody, kWidth - kRight, kBodyBottom);
     float right = pageExtent > kBodyBottom - kBody ? 963.f : 967.f;
     float y = kBody - scroll;
-    D2D1_RECT_F title = D2D1::RectF(kPageLeft + 8, y, right, y + 36);
-    auto heading = [&] { Words(context, section.name, 28, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, title, palette.text); };
+    D2D1_RECT_F title = D2D1::RectF(kPageLeft + 12, y, right, y + 46);
+    auto heading = [&] { Words(context, section.name, 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, title, palette.text); };
     if (style::Fluid() && view.arrival < .35)
         fluid_look::Reveal(context, title, float(view.arrival / .35), heading);
     else
         heading();
-    float top = y + 48;
+    const float top = y + 61;
     BlockPainter painter(context, palette, view, into, area);
-    float bottom = painter.Cards(section.blocks, kPageLeft, right, top);
+    // General shows its common switches first. Elsewhere, shortcut rows are placed
+    // before the controls to give the user a clear way to enter a subpage.
+    float bottom = top;
+    if (index == 0) bottom = painter.Cards(section.blocks, kPageLeft, right, bottom);
+    bottom = Destinations(context, section, bottom, right, into);
+    if (index != 0) bottom = painter.Cards(section.blocks, kPageLeft, right, bottom);
+    if (section.versionPicker) {
+        const size_t before = into.size();
+        bottom = VersionPicker(context, bottom, right, into);
+        if (style::Fluid() && style::Animations() && view.arrival < fluid_look::kArriveSeconds)
+            into.resize(before);
+    }
     return bottom + scroll - kBody - 16;
 }
 
@@ -623,8 +718,15 @@ bool SettingsWindow::FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& res
     if (message == WM_KEYDOWN && (w == VK_RETURN || w == VK_ESCAPE || w == VK_TAB) && !focused->Composing()) {
         if (focused == &search) {
             if (w == VK_RETURN) {
-                auto matches = Matches();
-                if (!matches.empty()) Choose(matches.front());
+                if (query.empty()) return true;
+                const auto needle = searchtext::Fold(query);
+                const auto& matches = Matches();
+                const bool exactPage = !matches.empty() &&
+                    (searchIndex[size_t(matches.front())].title == needle || searchIndex[size_t(matches.front())].canonicalTitle == needle);
+                if (!settingMatches.empty() && (!exactPage || settingIndex[size_t(settingMatches.front())].folded == needle))
+                    Jump(settingIndex[size_t(settingMatches.front())]);
+                else if (!matches.empty())
+                    Navigate(matches.front());
             } else if (w == VK_ESCAPE) {
                 if (search.Committed().empty()) {
                     Focus(nullptr);
@@ -751,7 +853,7 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         }
         bool list = px < kPageLeft - 10;
         Tween& scroll = list ? listScroll : pageScroll;
-        float limit = std::max(0.f, (list ? listExtent - (kListBottom - kBody) : pageExtent - (kBodyBottom - kBody)));
+        float limit = std::max(0.f, (list ? listExtent - (kListBottom - kListTop) : pageExtent - (kBodyBottom - kBody)));
         float next = std::clamp(scroll.to + step, 0.f, limit);
         if (next != scroll.to) {
             scroll.Start(next, .135, 1);
@@ -765,6 +867,12 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             return true;
         }
         return false;
+    case WM_SYSKEYDOWN:
+        if (w == VK_LEFT && (l & (1L << 29)) && !view.combo) {
+            Back();
+            return true;
+        }
+        return false;
     case WM_KEYDOWN:
         if (w == VK_F3 || (w == 'F' && (GetKeyState(VK_CONTROL) & 0x8000))) {
             Focus(&search);
@@ -775,6 +883,11 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             if (view.combo) {
                 view.combo = nullptr;
                 Render();
+            } else if (!query.empty()) {
+                FinishSearch();
+                Render();
+            } else if (SectionShown(page) && sections[size_t(page)].parent >= 0) {
+                Back();
             } else {
                 Dismiss();
             }

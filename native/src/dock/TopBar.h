@@ -8,14 +8,18 @@
 #include <vector>
 
 #include "core/Com.h"
+#include "ui/CompanionMotion.h"
+#include "ui/Motion.h"
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "dock/PinnedTrayView.h"
+#include "shell/Pins.h"
 #include "launcher/FluidUnfold.h"
 #include "activity/Activities.h"
+#include "ui/CompanionFeed.h"
 
 namespace otb {
 
@@ -35,7 +39,7 @@ public:
     TopBar(const TopBar&) = delete;
     TopBar& operator=(const TopBar&) = delete;
 
-    std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound;
+    std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound, openFullscreen, openApps;
     std::function<void(const Bud&)> openOutput;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
@@ -53,12 +57,25 @@ public:
     void ProbeMedia();
     void CloseMedia();
     HWND LeftWindow() const;
+    std::function<void(const std::wstring&)> openHomeDetail;
+    void ReturnToCompanionHome(){
+        referenceIgnoreEscape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
+        ShowReferenceHome(true);
+    }
+    bool CompanionWidgetLane(RECT& lane) const;
+    RECT CompanionSlotBounds() const;
+    // Visible physical screen coordinates for a panel's launch animation. Empty outside companion mode.
+    RECT CompanionControlBounds(bool notifications) const;
+    bool CompanionWorldLane(RECT& lane) const;
+    std::function<void(int)> slideCompanionWidgets;
+    bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     static float Height();
     static float PanelTop();
     static bool CheckPower();
     static bool CheckArtwork();
+    static bool CheckCompanion(std::string& report);
     static bool CheckOutput();
     static bool CheckLiveCards();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
@@ -71,6 +88,26 @@ private:
     };
     void Layout();
     void DrawLeft();
+    void LayoutReference(const RECT& monitor,const SYSTEMTIME& now);
+    void DrawReferenceStatus();
+    void DrawReferenceRight();
+    void ReloadReferenceOptions();
+    bool ReferenceHomeMessage(UINT message,WPARAM w,LPARAM l,LRESULT& result);
+    bool HomeInMotion() const;
+    void ShowReferenceHome(bool open);
+    void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
+    void DrawReferenceHome();
+    void ShiftReferenceLanes(float delta);
+    void LayoutGlance(const RECT& monitor);
+    void DrawGlance();
+    std::wstring GlanceCaption(const companion::Row&) const;
+    void PaintGlanceFace(ID2D1DeviceContext*,const companion::Row&,const std::wstring&,float width,float alpha);
+    void ResetReferenceInteraction();
+    bool GlanceMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    std::wstring ForegroundName();
+    void PickGlance(int step);
+    void AnimateGlance();
+    void OpenGlance();
     void DrawRight();
     void Press(int id);
     bool Message(bool left, UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -92,7 +129,34 @@ private:
     D2D1_COLOR_F Ink(int side, float alpha = 1) const;
     bool Light(int side) const { return onBlack || lightText[side]; }
 
-    std::unique_ptr<Surface> left, right;
+    std::unique_ptr<Surface> left, right, glance;
+    Tween referenceMediaReveal;
+    int referenceVolumePreview=-1;
+    bool referenceIgnoreEscape=false;
+    size_t referenceStash=0;
+    bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
+    int referenceCenter=0,referenceY=0;
+    float referenceCompact=282,referenceLimit=438,referenceHeight=554;
+    float referenceChipWidth=0;
+    bool referenceCompactHovered=false;
+    RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
+    RECT referenceLeftBase{},referenceRightBase{};
+    int referenceShift=0;
+    companion_motion::Spring referenceHome;
+    std::wstring referenceDay,referenceTime,referenceWeather,referenceWorld,referenceZone;
+    DWORD foregroundPid = 0;
+    std::wstring foregroundName, glanceKey, companionOutput;
+    std::vector<companion::Row> glanceRows;
+    companion_motion::Accent glanceAccent;
+    float glanceOldWidth=0,glanceDrawWidth=0,glanceNatural=0;
+    std::wstring glanceWidthToken;
+    bool glanceHover = false, glancePreview=false, glanceHoverOpening=false;
+    ULONGLONG glanceAway=0;
+    Com<IWICBitmapSource> glanceArtSource;
+    Com<ID2D1Bitmap> glanceArt;
+    float glanceAmount = 1;
+    ULONGLONG glanceStart = 0, glanceReturnAt = 0;
+    std::wstring glanceReturnTo;
     PinnedTrayView pinnedTray;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<WifiWatcher> wifi;

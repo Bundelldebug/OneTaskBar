@@ -7,6 +7,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/Log.h"
 #include "ui/Shapes.h"
@@ -115,6 +116,11 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
         if (!self->acceptsInput && message == WM_NCHITTEST) return HTTRANSPARENT;
+        if(self->elasticActive && message>=WM_MOUSEFIRST && message<=WM_MOUSELAST && message!=WM_MOUSEWHEEL && message!=WM_MOUSEHWHEEL){
+            int x=short(LOWORD(l)),y=short(HIWORD(l));
+            l=MAKELPARAM(int(std::lround((x-self->elasticX*self->scale)/self->elasticSX)),
+                         int(std::lround((y-self->elasticY*self->scale)/self->elasticSY)));
+        }
         if (self->touch.Message(message, w, l))
             return 0;
         LRESULT result = 0;
@@ -370,22 +376,64 @@ void Surface::SetGlassOutline(ID2D1Geometry* outline) {
     if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
 }
 
-void Surface::SetInputArea(const D2D1_RECT_F& area) {
+void Surface::SetInputArea(const D2D1_RECT_F& area,float corner) {
     RECT next{LONG(area.left * scale), LONG(area.top * scale), LONG(area.right * scale + 1), LONG(area.bottom * scale + 1)};
-    if (EqualRect(&next, &input)) return;
-    input = next;
-    // A rectangular region only decides where the pointer lands; the shape itself is drawn by the visuals.
-    HRGN region = acceptsInput || presentationOpacity > .01f ? CreateRectRgn(next.left, next.top, next.right, next.bottom) : CreateRectRgn(0, 0, 0, 0);
+    const int diameter=std::max(0,int(std::lround(2*corner*scale)));
+    if (EqualRect(&next, &input) && inputCorner==diameter) return;
+    input = next;inputCorner=diameter;
+    HRGN region = !acceptsInput && presentationOpacity <= .01f ? CreateRectRgn(0,0,0,0) :
+        diameter>0?CreateRoundRectRgn(next.left,next.top,next.right,next.bottom,diameter,diameter):
+        CreateRectRgn(next.left,next.top,next.right,next.bottom);
     if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
 }
 
+void Surface::ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner) {
+    if(designW<=0 || designH<=0 || w<=0 || h<=0)return;
+    float sx=w/designW,sy=h/designH;
+    if(elasticActive && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
+    elasticActive=true;elasticX=x;elasticY=y;elasticSX=sx;elasticSY=sy;
+    if(auto visual=AsVisual(root)){
+        visual->put_CenterPoint(wc::N::Vector3{0,0,0});
+        visual->put_Scale(wc::N::Vector3{sx,sy,1});visual->put_Offset(wc::N::Vector3{x*scale,y*scale,0});
+    }
+    RECT next{LONG(std::floor(x*scale)),LONG(std::floor(y*scale)),LONG(std::ceil((x+w)*scale)),LONG(std::ceil((y+h)*scale))};
+    int cx=std::max(1,int(2*corner*sx*scale)),cy=std::max(1,int(2*corner*sy*scale));
+    if(!EqualRect(&next,&input)||cx!=elasticCornerX||cy!=elasticCornerY){
+        input=next;inputCorner=0;elasticCornerX=cx;elasticCornerY=cy;
+        HRGN rg=CreateRoundRectRgn(next.left,next.top,next.right+1,next.bottom+1,cx,cy);
+        if(rg && !SetWindowRgn(window,rg,FALSE))DeleteObject(rg);
+    }
+}
+void Surface::ResetElasticPose(){
+    if(!elasticActive)return;
+    if(auto visual=AsVisual(root)){visual->put_Scale(wc::N::Vector3{1,1,1});visual->put_Offset(wc::N::Vector3{0,0,0});}
+    elasticActive=false;elasticSX=elasticSY=1;elasticX=elasticY=0;elasticCornerX=elasticCornerY=0;
+    input={-1,-1,-1,-1};
+    if(scale>0)SetInputArea(D2D1::RectF(0,0,pixelWidth/scale,pixelHeight/scale));
+}
+bool Surface::VisibleFootprint(RECT& screen)const{
+    if(!shown || !GetWindowRect(window,&screen))return false;
+    if(elasticActive){const LONG x=screen.left,y=screen.top;screen=input;OffsetRect(&screen,x,y);}
+    return true;
+}
+bool Surface::ElasticContains(POINT p)const{
+    if(!shown || !ScreenToClient(window,&p))return false;
+    if(!elasticActive && !inputCorner){RECT r{};GetClientRect(window,&r);return PtInRect(&r,p);}
+    if(!PtInRect(&input,p))return false;
+    float rx=std::min((input.right-input.left)*.5f,(elasticActive?elasticCornerX:inputCorner)*.5f),ry=std::min((input.bottom-input.top)*.5f,(elasticActive?elasticCornerY:inputCorner)*.5f);
+    if(rx<1||ry<1)return true;
+    float dx=(p.x-std::clamp(float(p.x),input.left+rx,input.right-rx))/rx,dy=(p.y-std::clamp(float(p.y),input.top+ry,input.bottom-ry))/ry;
+    return dx*dx+dy*dy<=1;
+}
 void Surface::SetPresentation(float opacity, bool receive) {
     const bool wasDrawn = presentationOpacity > .01f;
     presentationOpacity = std::clamp(opacity, 0.f, 1.f);
     if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity);
     if (acceptsInput == receive && wasDrawn == (presentationOpacity > .01f)) return;
     acceptsInput = receive;
-    HRGN region = receive || presentationOpacity > .01f ? CreateRectRgn(input.left, input.top, input.right, input.bottom) : CreateRectRgn(0, 0, 0, 0);
+    HRGN region = !receive && presentationOpacity <= .01f ? CreateRectRgn(0,0,0,0) :
+        inputCorner ? CreateRoundRectRgn(input.left,input.top,input.right,input.bottom,inputCorner,inputCorner) :
+        CreateRectRgn(input.left,input.top,input.right,input.bottom);
     if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
 }
 

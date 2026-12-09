@@ -1,6 +1,8 @@
 #include "launcher/LauncherPanel.h"
 #include "launcher/AppDrawer.h"
 #include "launcher/QuickPanel.h"
+#include "launcher/NoticePanel.h"
+#include "dock/CompanionCapture.h"
 #include "launcher/DetailPanel.h"
 #include "launcher/SearchPanel.h"
 #include "launcher/ReferenceShellChecks.h"
@@ -89,6 +91,48 @@ struct ReferenceUiChecks {
             return color != CLR_INVALID && color != RGB(0x93, 0xBD, 0xC5);
         };
         {
+            const LONG mid=monitor.rcMonitor.left+(monitor.rcMonitor.right-monitor.rcMonitor.left)*2/3;
+            const LONG y=monitor.rcMonitor.top+8;
+            const RECT bell{mid,y,mid+34,y+34}, speaker{mid+36,y,mid+70,y+34};
+            QuickPanel quick;
+            quick.ProbeMedia();
+            quick.FromStatusButton(speaker);
+            quick.Open();
+            FrameClock::Instance().Stop(&quick);
+            quick.StepMotion(.06);
+            const RECT quickAt=quick.panelScreen;
+            check(L"Status quick settings open beneath the speaker rather than at the screen corner",
+                  quick.statusActive && quickAt.top>=speaker.bottom && quickAt.left<speaker.left && quickAt.right>speaker.right);
+            const float incoming=quick.statusReveal.value;
+            quick.Replace();
+            check(L"Status refits do not restart the reveal",quick.statusReveal.value==incoming && incoming>0 && incoming<1);
+            quick.Close();
+            quick.StepMotion(.02);
+            const float reverseAt=quick.statusReveal.value;
+            quick.FromStatusButton(speaker);
+            quick.Open();
+            FrameClock::Instance().Stop(&quick);
+            check(L"Status panel reverses from its actual opacity",quick.statusReveal.value==reverseAt && quick.statusReveal.to==1);
+            quick.StepMotion(.25);
+            RECT quickPixels{};GetClientRect(quick.Handle(),&quickPixels);
+            check(L"Anchored quick settings captured over an isolated matte",
+                companion_capture::Save(quick.Handle(),quickPixels,DataFolder()+L"\\reference-status-quick.png"));
+            quick.HideNow();
+            NoticePanel notice;
+            notice.ProbeSample(false);
+            notice.FromStatusButton(bell);
+            notice.Open();
+            FrameClock::Instance().Stop(&notice);
+            notice.StepMotion(.24);
+            check(L"Notifications are aligned to the bell and settle without overshoot",
+                notice.statusActive && notice.panelScreen.top>=bell.bottom && notice.panelScreen.left<bell.left &&
+                notice.panelScreen.right>bell.right && !notice.statusReveal.Moving());
+            RECT pixels{};GetClientRect(notice.Handle(),&pixels);
+            check(L"Anchored notifications captured over an isolated matte",
+                companion_capture::Save(notice.Handle(),pixels,DataFolder()+L"\\reference-status-notices.png"));
+            notice.HideNow();
+        }
+        {
             QuickPanel quick;
             quick.ProbeMedia();
             quick.FromTop(2);
@@ -150,6 +194,13 @@ struct ReferenceUiChecks {
         {
             AppDrawer drawer;
             drawer.Open();
+            // The copied preferences have no real app catalog. Seed this geometry
+            // probe with inert fixtures instead of counting the user's installed apps.
+            drawer.tiles.clear();
+            for(int n=1;n<=16;++n)
+                drawer.tiles.push_back({L"fixture-app-"+std::to_wstring(n),L"Fixture "+std::to_wstring(n)});
+            drawer.Refilter();
+            drawer.Render();
             FrameClock::Instance().Stop(&drawer);
             drawer.StepMotion(.06);
             check(L"Apps grow from a smaller bottom-anchored outline", drawer.reference && drawer.referenceShape.top > 0 &&

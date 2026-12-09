@@ -59,6 +59,14 @@ private:
     bool SectionShown(int index) const;
     int SectionIndex(const std::wstring& name) const;
     void Choose(int index);
+    void Navigate(int index);
+    void Back();
+    int RootOf(int index) const;
+    std::wstring PathFor(int index, bool includeSelf) const;
+    float Destinations(ID2D1DeviceContext* context, const settings::Section& section, float y, float right,
+                       std::vector<settings::Spot>& into);
+    float VersionPicker(ID2D1DeviceContext* context, float y, float right, std::vector<settings::Spot>& into);
+    void FinishSearch();
     void Search();
     void Animate();
     void Dismiss();
@@ -87,9 +95,22 @@ private:
     };
     std::vector<SearchEntry> searchIndex;
     std::vector<int> matching;
+    // Single settings for the search list: the block to show (an expander's child shows its expander opened).
+    struct SettingHit {
+        int section;
+        const settings::Block* block;
+        const settings::Block* expander;
+        std::wstring title, place, folded, foldedPlace, initials;
+    };
+    std::vector<SettingHit> settingIndex;
+    std::vector<int> settingMatches;
+    bool locating = false;
+    int locateTries = 0;
+    void Jump(const SettingHit& hit);
     bool versionPreview = false;
 
     int page = 0, previous = -1;
+    std::vector<float> sectionScroll;
     double turning = 0;      // seconds into the page change
     float previousScroll = 0;
     bool forward = true;

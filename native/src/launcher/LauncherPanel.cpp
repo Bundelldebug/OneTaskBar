@@ -95,6 +95,13 @@ void LauncherPanel::Place() {
         float density = Density();
         at = D2D1::Point2F(topSide == 1 ? margin / density : std::max(0.f, sw - width - margin / density), TopBar::PanelTop() / density);
     }
+    if(statusActive){
+        const float cx=((statusButton.left+statusButton.right)*.5f-info.rcMonitor.left)/s;
+        const float cy=(statusButton.bottom-info.rcMonitor.top)/s+7.f;
+        at.x=std::clamp(cx-width*.72f,work.left,std::max(work.left,work.right-width));
+        at.y=std::clamp(cy,top,std::max(top,bottom-height));
+        statusPivot=std::clamp((cx-at.x)/std::max(1.f,width),0.f,1.f);
+    }
     if (activitySource) at = ActivityPosition(info);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
@@ -113,8 +120,11 @@ void LauncherPanel::Place() {
             replacing = true;
         }
     }
-    frameHeight = tall;
-    surface.Place(info.rcMonitor.left + int(at.x * s + .5f), info.rcMonitor.top + int(windowTop * s + .5f), int(width * s + .5f), int(tall * s + .5f));
+    frameHeight=tall;
+    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*s)):0;
+    seamPadding=guard/s;surface.ResetElasticPose();
+    surface.Place(info.rcMonitor.left + int(at.x*s+.5f)-guard,info.rcMonitor.top+int(windowTop*s+.5f),
+                  int(width*s+.5f)+guard*2,int(tall*s+.5f)+(guard?int(std::ceil(height*s*.10f)):0));
     surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
     panelScreen.left = info.rcMonitor.left + int(at.x * s + .5f);
     panelScreen.top = info.rcMonitor.top + int(at.y * s + .5f);
@@ -143,7 +153,8 @@ bool LauncherPanel::Read(bool fresh) {
 void LauncherPanel::Replace() {
     if (!surface.Visible()) return;
     Place();
-    if (reference) DrawReferencePose();
+    if (seamActive || statusActive) StepMotion(0);  // Keep the currently visible pose through content refits.
+    else if (reference) DrawReferencePose();
     Render();
 }
 
@@ -339,6 +350,12 @@ void LauncherPanel::EndUnfold(bool release) {
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     rimStill.Reset();
     topNext = old.topSide;
+    if(old.statusActive){
+        FromStatusButton(old.statusButton);
+        old.Close();
+        Open();
+        return;
+    }
     style::Reload();
     if (style::FluidMotion() && style::Animations() && old.surface.Visible()) {
         // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
@@ -395,16 +412,24 @@ void LauncherPanel::Open() {
     KillTimer(surface.Handle(), kDrawingTimer);
     if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) return;
-    bool reopening = surface.Visible() && closing;
+    bool reopening=surface.Visible()&&closing;
+    const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
     closing = false;
     leave = -1;
     ULONGLONG began = GetTickCount64();
     loadedAt = began;
     style::Reload();
     keepOnce = false;
-    topSide = topNext;
-    topNext = 0;
-    bool unfolds = (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
+    if(!reopening || topNext)topSide=topNext;
+    const RECT previousStatus=statusButton;
+    if(!reopening || topNext){
+        statusButton=statusButtonNext;
+        statusActive=!activitySource&&!IsRectEmpty(&statusButton);
+    }
+    topNext=0;
+    statusButtonNext={};
+    const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
+    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -431,8 +456,20 @@ void LauncherPanel::Open() {
             appear = rising || !style::Animations() ? 1 : 0;
         }
     }
-    BeginReference(reopening);
-    if (budded || (unfolds && !reopening)) {
+    if(statusActive){
+        reference=false;rising=false;rise=-1;appear=1;
+        if(!reopening || !EqualRect(&previousStatus,&statusButton)){
+            if(reopening)Place();
+            statusReveal.value=0;
+        }
+        statusReveal.Start(1,.23,1);
+        surface.SetContentClip(nullptr);
+    }else if(elastic){
+        reference=false;rising=false;rise=-1;appear=1;seamActive=true;
+        seamMotion.Target(true,style::Animations(),!reopening);
+        surface.SetContentClip(nullptr);
+    }else BeginReference(reopening);
+    if (statusActive || budded || (unfolds && !reopening)) {
         // The unfold moves the content itself.
     } else if (style == Style::Launcher) {
         opacity.Start(1, .2, 1);
@@ -445,13 +482,13 @@ void LauncherPanel::Open() {
     }
     // The lights of liquid glass, from where the pointer is along the panel.
     float blur = 0, saturation = 1;
-    lit = !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
+    lit = !statusActive && !elastic && !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
     POINT pointer{};
     GetCursorPos(&pointer);
     LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
     litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
     ULONGLONG stillFrom = GetTickCount64();
-    if (!reopening) {
+    if (!reopening && !elastic && !statusActive) {
         // The band behind the edge is read while the panel is not on the screen yet.
         D2D1_COLOR_F solid{};
         rimStill.Reset();
@@ -466,7 +503,8 @@ void LauncherPanel::Open() {
     surface.Show();
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    SetForegroundWindow(surface.Handle());
+    if(!noActivate)SetForegroundWindow(surface.Handle());
+    if(reopening && elastic)CompanionResumed();
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     // which panel, and where a slow opening spent its time.
     {
@@ -493,8 +531,16 @@ void LauncherPanel::Close() {
         return;
     }
     Leaving();
-    closing = true;
-    KillTimer(surface.Handle(), kReadTimer);
+    closing=true;
+    KillTimer(surface.Handle(),kReadTimer);
+    if(statusActive){
+        statusReveal.Start(0,.145,1);
+        if(outside)UnhookWindowsHookEx(outside);
+        outside=nullptr;
+        Animate();
+        return;
+    }
+    if(seamActive){seamMotion.Target(false,style::Animations());Animate();return;}
     if (budded) {
         // The same steps backwards from where they stand, faster.
         foldFrom = bloom < 0 ? FluidUnfold::kBack : std::min(bloom, FluidUnfold::kBack);
@@ -540,6 +586,9 @@ void LauncherPanel::Close() {
 }
 
 void LauncherPanel::HideNow() {
+    statusActive=false;
+    statusButton={};
+    if(seamActive){seamHoverReturn=false;seamActive=false;seamMotion.Rest(0);surface.ResetElasticPose();}
     ringActive = orbTucked = false;
     if (!surface.Visible()) {
         ReleaseActivity();
@@ -572,6 +621,24 @@ void LauncherPanel::HideNow() {
 
 // One frame of the panel's own motion; true while it moves.
 bool LauncherPanel::StepMotion(double seconds) {
+    if(statusActive){
+        statusReveal.Step(seconds);
+        const float amount=std::clamp(statusReveal.value,0.f,1.f);
+        const float displacement=-(1-amount)*6;
+        surface.SetPlateOpacity(amount);
+        surface.SetBackdropOpacity(amount);
+        Motion(amount,1,statusPivot,0,displacement);
+        return statusReveal.Moving();
+    }
+    if(seamActive){
+        if(seconds>0)seamMotion.Step(seconds);
+        float cw=std::clamp(CompanionAnchorWidth(),30.f,width),ch=std::clamp(TopBar::Height()*.76f,13.f,26.f);
+        auto p=companion_motion::Panel(float(seamMotion.value),(width-cw)/2,cw,ch,width,height);
+        surface.ElasticPose(seamPadding+p.x,p.y,p.w,p.h,width,height,16);
+        surface.SetContentMotion(float(seamMotion.Ink()),1,0,0,0);
+        if(closing&&!seamMotion.moving){HideNow();return false;}
+        return seamMotion.moving;
+    }
     if (budded && (bloom >= 0 || closing)) return bloom >= 0 && StepUnfold(seconds);
     if (fade >= 0) {
         fade = std::min(1.0, fade + seconds / kReplaceSeconds);
@@ -1109,6 +1176,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!closing && fade < 0 && appear >= 1 && Read(false)) DrawGlass(D2D1::RectF(0, 0, width, height));
         return true;
     case WM_MOUSEMOVE: {
+        if(closing && seamHoverReturn){openWithoutFocus=true;Open();}
         if (closing) return true;
         if (!tracking) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};

@@ -19,6 +19,8 @@
 #include "ui/Style.h"
 #include "ui/LiveActivityView.h"
 #include "ui/MediaCard.h"
+#include "ui/FileDrop.h"
+#include "activity/OrielActivities.h"
 
 namespace otb {
 
@@ -55,7 +57,11 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     spring.omega = 34;
     spring.damping = .86;
     spring.Reset(1);
-    squircled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIsland"].Bool(false);
+    {
+        const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        pilled = settings["IslandPill"].Bool(false);
+        squircled = !pilled && settings["SquircleIsland"].Bool(false);
+    }
     PlaceHost();
     current = from = to = TargetShape(content);
     surface.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); });
@@ -64,10 +70,13 @@ Island::Island() : surface(L"One TaskBar · island", false, true) {
     audio.reset(new AudioWatcher(surface.Handle()));
     session.reset(new MediaSession(surface.Handle()));
     activity::Watch(surface.Handle());
+    // Oriel: files dropped on the pill are kept in the stash.
+    file_drop::Accept(surface.Handle(), [](const std::vector<std::wstring>& paths) { activity::oriel::StashAdd(paths); });
     activities = activity::List();
     power = RegisterPowerSettingNotification(surface.Handle(), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     Render();
     Rearrange();
+    ArmMinute();
     Band(true);
     WatchSafeArea(true);
     RefreshSafeArea();
@@ -96,6 +105,7 @@ void Island::Band(bool on) {
 }
 
 Island::~Island() {
+    file_drop::Forget(surface.Handle());
     WatchSafeArea(false);
     safeCurtain.reset();
     outputOrigin.reset();
@@ -115,7 +125,8 @@ void Island::PlaceHost() {
     GetMonitorInfoW(monitor, &info);
     surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
-    const float wanted = squircled ? std::max({36.f, current.bottom + 2, to.bottom + 2}) : kHostHeight;
+    // The pill's day opens below it, taller than the cards.
+    const float wanted = squircled ? std::max({36.f, current.bottom + 2, to.bottom + 2}) : pilled ? std::max(kHostHeight, DashboardHeight() + 24) : kHostHeight;
     int width = int(kHostWidth * scale + .5f), height = int(std::ceil(wanted * scale));
     int x = info.rcMonitor.left + (info.rcMonitor.right - info.rcMonitor.left - width) / 2;
     RECT old{};
@@ -135,6 +146,7 @@ Island::Content Island::Resting() const {
 }
 
 D2D1_RECT_F Island::TargetShape(const Content& of) const {
+    if (pilled) return PillTarget(of);
     if (squircled) return SquircleTarget(of);
     float width = kIdleWidth, height = kHeight;
     switch (of.kind) {
@@ -154,6 +166,7 @@ D2D1_RECT_F Island::TargetShape(const Content& of) const {
         if (const auto* item = Activity(of.source); item && activity::Live(item->kind)) height = 144;
         break;
     case Kind::Notice:
+    case Kind::Dashboard:
         width = kNoticeWidth;
         height = kNoticeHeight;
         break;
@@ -204,8 +217,12 @@ bool Island::FlightTarget(HMONITOR on, RECT& rect) const {
 }
 
 bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
-    if ((content.kind != Kind::Compact && content.kind != Kind::Card) ||
-        (content.source != Source::Timer && content.source != Source::Stopwatch) || !IsWindowVisible(surface.Handle())) return false;
+    if (content.source != Source::Timer && content.source != Source::Stopwatch) return false;
+    return ActivityFlightTarget(on, rect, content.source.Key());
+}
+bool Island::ActivityFlightTarget(HMONITOR on, RECT& rect, const std::wstring& key) const {
+    if ((content.kind != Kind::Compact && content.kind != Kind::Card) || content.source.Key() != key ||
+        !IsWindowVisible(surface.Handle())) return false;
     if (on && MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST) != on) return false;
     RECT window{};
     GetWindowRect(surface.Handle(), &window);
@@ -218,10 +235,15 @@ bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
 }
 
 void Island::Refresh() {
-    bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIsland"].Bool(false);
-    if (wanted != squircled) {
+    const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    const bool pill = settings["IslandPill"].Bool(false);
+    bool wanted = !pill && settings["SquircleIsland"].Bool(false);
+    if (wanted != squircled || pill != pilled) {
+        if (content.kind == Kind::Dashboard) ShowDashboard(false);
         SetExpanded(false);
         squircled = wanted;
+        pilled = pill;
+        ArmMinute();
         before = Content{};
         swapDirection = 0;
         FrameClock::Instance().Stop(this);
@@ -268,6 +290,8 @@ void Island::UpdateClocks() {
             if (header && header->kind != activity::Kind::External && header->running) clock = clock ? std::min(clock, 500u) : 500;
         }
     }
+    // The pill's day shows the timers and what plays: once a second while it is open.
+    if (content.kind == Kind::Dashboard) clock = 1000;
     if (clock != clockPeriod) {
         clockPeriod = clock;
         if (clock) SetTimer(surface.Handle(), kClock, clock, nullptr);
@@ -318,6 +342,7 @@ void Island::Rearrange() {
 }
 
 bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (PillHover(message, w, l)) return true;
     if (GestureMessage(message, w, l)) return true;
     if (fixedProbe && (message == AudioWatcher::kVolumeMessage || message == AudioWatcher::kDeviceMessage ||
         message == MediaSession::kMediaMessage || (message == activity::kChangedMessage && !probeActivities) || message == WM_POWERBROADCAST)) {
@@ -393,7 +418,7 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         if (w == kBars || w == kClock || w == kScroll) {
-            if (w == kClock) {
+            if (w == kClock && (!fixedProbe || probeActivities)) {
                 activities = activity::List();
                 if ((content.kind == Kind::Compact || content.kind == Kind::Card) && !Present(content.source)) {
                     Rearrange();
@@ -425,7 +450,8 @@ bool Island::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return true;
     case kCollapseMessage:
-        SetExpanded(false);
+        if (content.kind == Kind::Dashboard) ShowDashboard(false);
+        else SetExpanded(false);
         return true;
     case kBandMessage:
         if (w == ABN_POSCHANGED) Band(true);
@@ -463,12 +489,12 @@ void Island::ProbeMedia(const MediaSession::State& sample, bool fixed) {
 }
 
 void Island::ShowVolume(int volume, bool muted) {
-    if (content.kind == Kind::Card) return;  // the open card is not interrupted
+    if (content.kind == Kind::Card || content.kind == Kind::Dashboard) return;  // the open card is not interrupted
     Present(Content{Kind::Volume, std::clamp(volume, 0, 100), muted}, 1600);
 }
 
 bool Island::ShowBrightness(int percent) {
-    if (content.kind == Kind::Card || !IsWindowVisible(surface.Handle())) return false;
+    if (content.kind == Kind::Card || content.kind == Kind::Dashboard || !IsWindowVisible(surface.Handle())) return false;
     Content next{Kind::Volume, std::clamp(percent, 0, 100)};
     next.light = true;
     Present(next, 1600);
@@ -476,7 +502,7 @@ bool Island::ShowBrightness(int percent) {
 }
 
 void Island::ShowCharge(int percent) {
-    if (content.kind == Kind::Card) return;
+    if (content.kind == Kind::Card || content.kind == Kind::Dashboard) return;
     Present(Content{Kind::Charge, percent, false}, 3000);
 }
 
@@ -525,7 +551,7 @@ LRESULT CALLBACK Island::OutsideHook(int code, WPARAM w, LPARAM l) {
 }
 
 bool Island::ShowNotice(const NotificationFeed::Item& item, std::function<void(const NotificationFeed::Item&)> open) {
-    if (content.kind == Kind::Card || !IsWindowVisible(surface.Handle())) return false;
+    if (content.kind == Kind::Card || content.kind == Kind::Dashboard || !IsWindowVisible(surface.Handle())) return false;
     notice = item;
     openNotice = std::move(open);
     bool shown = content.kind == Kind::Notice;
@@ -575,7 +601,24 @@ void Island::Press(float x, float y) {
                 Rearrange();
                 return;
             }
-        if (Inside(to, x, y)) SetExpanded(true);
+        if (Inside(to, x, y)) {
+            // A sign-in code is copied, the stash opens: no card for those.
+            if (const auto* item = Activity(content.source); item && activity::DirectPress(item->kind)) {
+                const auto copy = *item;
+                if (!fixedProbe) activity::OpenItem(copy);
+                if (copy.kind == activity::Kind::InternetHelper) activity::DismissItem(copy);
+                return;
+            }
+            SetExpanded(true);
+        }
+        return;
+    }
+    if (pilled && content.kind == Kind::Idle) {
+        if (Inside(to, x, y)) ShowDashboard(true);
+        return;
+    }
+    if (content.kind == Kind::Dashboard) {
+        PressDashboard(x, y);
         return;
     }
     if (content.kind != Kind::Card) return;
@@ -788,6 +831,10 @@ void Island::Render() {
     } pace{*this};
     if (squircled) {
         surface.Draw([&](ID2D1DeviceContext* context) { RenderSquircle(context); });
+        return;
+    }
+    if (pilled) {
+        surface.Draw([&](ID2D1DeviceContext* context) { RenderPill(context); });
         return;
     }
     float height = current.bottom - current.top;

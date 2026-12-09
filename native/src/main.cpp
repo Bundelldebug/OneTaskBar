@@ -37,6 +37,8 @@
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
+#include "dock/CompanionHomeContent.h"
+#include <string_view>
 #include "ui/MediaLogo.h"
 #include "ui/MediaCard.h"
 #include "settings/IconStudio.h"
@@ -92,6 +94,11 @@
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
 #include "island/Island.h"
+#include "launcher/StashPanel.h"
+#include "activity/OrielActivities.h"
+#include "dock/BarWidgets.h"
+#include "search/SearchCommand.h"
+#include "ui/PillLook.h"
 #include "shell/Icons.h"
 #include "ui/Shapes.h"
 #include "ui/Style.h"
@@ -261,6 +268,16 @@ void RunDockProbe(Dock& dock) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
+    // An existing external status-line command must not accidentally launch or replace the desktop shell.
+    // Retired hook: no stdin, output, credentials, settings, files, network or account calls.
+    if (commandLine) {
+        std::wstring_view args(commandLine);
+        const auto first = args.find_first_not_of(L" \t");
+        if (first != args.npos) {
+            args.remove_prefix(first);
+            if (args.substr(0, args.find_first_of(L" \t")) == L"--claude-statusline") return 0;
+        }
+    }
     struct LiveShutdown {
         ~LiveShutdown() {
             clipboard_history::Stop();
@@ -629,6 +646,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Release();
         RoUninitialize();
         return passed ? 0 : 1;
+    }
+    if (arguments.find(L"--companion-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
+        std::string report; bool ok=TopBar::CheckCompanion(report);
+        ok=FullscreenMedia::CheckActivityHub(report)&&ok;
+        std::ofstream(std::filesystem::path(DataFolder())/L"companion-check.txt")<<report;
+        Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
     }
     if (arguments.find(L"--topbar-art-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1012,6 +1037,40 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-activity-test.txt"), std::ios::binary) << report;
         return passed ? 0 : 1;
     }
+    // --bar-widgets-test: the bar widget pills and their cards in a lane of their own (pictures, no input).
+    if (arguments.find(L"--bar-widgets-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);
+        Graphics::Instance().Create();
+        wc::Compositor::Instance().Create();
+        std::string report;
+        const bool passed = arguments.find(L"--placement-only") != std::wstring::npos ? BarWidgets::CheckPlacement(report) : BarWidgets::Check(report);
+        wc::Compositor::Instance().Release();
+        Graphics::Instance().Release();
+        std::ofstream((std::filesystem::path(DataFolder()) / L"native-bar-widgets-test.txt"), std::ios::binary) << report;
+        return passed ? 0 : 1;
+    }
+    // --oriel-test: sign-in codes found in notification words (no data written).
+    if (arguments.find(L"--oriel-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return 2;
+        std::string report;
+        bool passed = activity::oriel::SelfTest(report);
+        // Oriel's search answers: sums, timers and focus sessions.
+        passed = search::CheckCommands(report) && passed;
+        {
+            RoInitialize(RO_INIT_SINGLETHREADED);
+            Graphics::Instance().Create();
+            wc::Compositor::Instance().Create();
+            passed = SearchPanel::CheckCompanionPalette(report, DataFolder()) && passed;
+            passed = WindowSwitcher::CheckMotion(report, DataFolder()) && passed;
+            Icons::Clear();
+            wc::Compositor::Instance().Release();
+            Graphics::Instance().Release();
+            RoUninitialize();
+        }
+        std::ofstream((std::filesystem::path(DataFolder()) / L"native-oriel-test.txt"), std::ios::binary) << report;
+        return passed ? 0 : 1;
+    }
     // --chips-test: the live activity chips beside a preview dock (no input).
     if (arguments.find(L"--chips-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);
@@ -1160,7 +1219,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         // The island only when the setting asks for it (the probe tests it either way).
         std::unique_ptr<Island> island;
         Island::holdsBand = replace;
-        if (probe || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+        if (probe || (!style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false))) island = std::make_unique<Island>();
         // Started by the sign-in task, this can come before Explorer's taskbar exists: how the taskbar was is only
         // read, and the screen edge only taken, once it is there.
         for (int waited = 0; replace && !FindWindowW(L"Shell_TrayWnd", nullptr) && waited < 60000; waited += 200) Sleep(200);
@@ -1229,10 +1288,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<BudsWatcher> buds;
             std::unique_ptr<CalendarPanel> calendar;
             std::unique_ptr<ClipboardPanel> clipboardPanel;  // custom
+            std::unique_ptr<StashPanel> stashPanel;  // Oriel's stash of dropped files
             std::unique_ptr<NowBar> nowBar;
             std::unique_ptr<ActivityChips> chips;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
+            std::unique_ptr<BarWidgets> dockWidgets, topWidgets, topWorldWidgets;
             std::unique_ptr<DockDisplays> displays;
             std::unique_ptr<MediaFlight> flight;
             NowBar* flightBar = nullptr;  // the capsule the flight under way goes to
@@ -1265,6 +1326,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 search.reset(new SearchPanel());
                 SearchPanel* finder = search.get();
                 finder->sourceBounds = [owner] { return owner->SearchBounds(); };
+                finder->companionBounds=[&top]{return top?top->CompanionSlotBounds():RECT{};};
                 search->SetOwnedArea([owner](POINT point) { return owner->SearchContains(point) || owner->StartContains(point); });
                 // The Fluid UI: each panel unfolds from its own part of the dock (DockHost.PlanFor).
                 auto budOf = [owner](DockPart part) {
@@ -1431,9 +1493,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 if (replace) toasts.reset(new ToastGate([&reading] { return reading && !NoticeBanners::muted; }));
                 // The clocks of the notification centre and quick settings open the calendar beside them.
                 calendar.reset(new CalendarPanel());
+                stashPanel.reset(new StashPanel());
+                {
+                    StashPanel* stashView = stashPanel.get();
+                    activity::oriel::openStash = [stashView] { stashView->Toggle(); };
+                }
                 CalendarPanel* days = calendar.get();
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
+                // The island pill's day: its notification and week tiles open these, and it sums up the notifications.
+                Island::openNotices = [centre] { centre->Open(); };
+                Island::openCalendar = [days] { days->ToggleTop(); };
+                Island::recentNotices = [&latest] { return latest; };
                 // the clipboard panel from the quick settings header.
                 if (replace) {
                     clipboard_history::Start();
@@ -1541,9 +1612,43 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 widgets.reset(new DesktopWidgets());
                 widgets->openSearch = [openSearch] { openSearch(L""); };
                 widgets->Start(arguments.find(L"--panel-probe") != std::wstring::npos);
+                // Oriel's bar widgets: pills left of the dock's status capsule and right of the top bar's clock.
+                dockWidgets = std::make_unique<BarWidgets>(false, [owner](RECT& lane) {
+                    return owner->LowerWidgetLane(lane);
+                });
+                owner->lowerLaneChanged = [strip = dockWidgets.get()] { strip->LowerLaneChanged(); };
+                owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
+                dockWidgets->openCalendar = [days, owner] { days->ToggleBeside(owner->StatusWindow()); };
+                topWidgets = std::make_unique<BarWidgets>(true, [&top](RECT& lane) {
+                    if (!top || !IsWindowVisible(top->LeftWindow())) return false;
+                    if (style::companionBar) return top->CompanionWidgetLane(lane);
+                    RECT left{};
+                    GetWindowRect(top->LeftWindow(), &left);
+                    MONITORINFO info{sizeof(info)};
+                    GetMonitorInfoW(MonitorFromWindow(top->LeftWindow(), MONITOR_DEFAULTTONEAREST), &info);
+                    const int dpi = GetDpiForWindow(top->LeftWindow());
+                    // Up to the middle, clear of the island.
+                    lane = RECT{left.right + MulDiv(8, dpi, 96), left.top, (info.rcMonitor.left + info.rcMonitor.right) / 2 - MulDiv(150, dpi, 96), left.bottom};
+                    return lane.right - lane.left > 40;
+                }, BarWidgets::Slot::Left);
+                topWorldWidgets = std::make_unique<BarWidgets>(true, [&top](RECT& lane) {
+                    return top && top->CompanionWorldLane(lane);
+                }, BarWidgets::Slot::Right);
+                topWidgets->PairWith(*topWorldWidgets);
+                topWidgets->openCalendar = [days] { days->ToggleTop(); };
+                topWorldWidgets->openCalendar = topWidgets->openCalendar;
+                for (auto* bar : {dockWidgets.get(), topWidgets.get(), topWorldWidgets.get()}) {
+                    bar->readMedia = [source = nowBar.get()]() -> const MediaSession::State& { return source->WidgetMedia(); };
+                    bar->toggleMedia = [source = nowBar.get()] { source->WidgetPlayPause(); };
+                }
+                nowBar->widgetMediaChanged = [&dockWidgets, &topWidgets, &topWorldWidgets] {
+                    if (dockWidgets) dockWidgets->MediaChanged();
+                    if (topWidgets) topWidgets->MediaChanged();
+                    if (topWorldWidgets) topWorldWidgets->MediaChanged();
+                };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, windowsOwn] {
-                    if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
+                    if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
                         owner->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
@@ -1552,10 +1657,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         });
                         return;
                     }
-                    owner->SetPinnedTray({});
-                    if (top) return;
+                    const auto showPinnedBesideDock=[tray=trayPanel.get(),source=pinnedTray](const RECT& anchor){
+                        if(tray)tray->TogglePinned(anchor,style::DockAtTop(),source);
+                    };
+                    owner->SetPinnedTray(style::companionBar?pinnedTray:nullptr,showPinnedBesideDock);
+                    if (top) {
+                        top->SetPinnedTray(style::companionBar?nullptr:pinnedTray,[tray=trayPanel.get(),source=pinnedTray](const RECT& anchor){
+                            if(tray)tray->TogglePinned(anchor,true,source);
+                        });
+                        top->Refresh();
+                        return;
+                    }
                     top = std::make_unique<TopBar>(replace);
-                    top->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
+                    top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
+                    top->openApps = showApps;
+                    top->slideCompanionWidgets=[strip=topWidgets.get(),world=topWorldWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);if(world)world->SlideTopBy(-delta);};
+                    top->SetPinnedTray(style::companionBar?nullptr:pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
                     });
@@ -1568,7 +1685,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleTop();
                     };
-                    top->openNotices = [centre, only, windowsOwn] {
+                    TopBar* statusBar=top.get();
+                    top->openNotices = [centre, panel, page, only, windowsOwn, statusBar, menu, apps, finder] {
                         if (windowsOwn("NativeNotifications")) {
                             only(nullptr);
                             StartKey::SystemChord('N');
@@ -1578,11 +1696,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             centre->Close();
                             return;
                         }
-                        only(centre);
-                        centre->FromTop(2);
+                        if(style::companionBar){
+                            menu->HideNow();apps->HideNow();finder->HideNow();
+                            panel->Close();page->Close();
+                            centre->FromStatusButton(statusBar->CompanionControlBounds(true));
+                        }else{
+                            only(centre);
+                            centre->FromTop(2);
+                        }
                         centre->Open();
                     };
-                    top->openQuick = [panel, page, only, windowsOwn] {
+                    top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
                         if (windowsOwn("NativeQuickSettings")) {
                             only(nullptr);
                             StartKey::SystemChord('A');
@@ -1593,9 +1717,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             page->Close();
                             return;
                         }
-                        only(panel);
-                        panel->FromTop(2);
+                        if(style::companionBar){
+                            menu->HideNow();apps->HideNow();finder->HideNow();
+                            centre->Close();
+                            panel->FromStatusButton(statusBar->CompanionControlBounds(false));
+                        }else{
+                            only(panel);
+                            panel->FromTop(2);
+                        }
                         panel->Open();
+                    };
+                    top->openHomeDetail = [&top,statusBar,page,only,windowsOwn](const std::wstring& key) {
+                        const auto* uri=companion_home::SystemPage(key);
+                        if(!uri)return;
+                        if(windowsOwn("NativeQuickSettings")){
+                            only(nullptr);
+                            shell::Open(uri);
+                            return;
+                        }
+                        only(page);
+                        page->OpenHomePage(key,statusBar->CompanionSlotBounds(),[&top,statusBar] {
+                            if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome();
+                        });
                     };
                     top->openSound = [page, only] {
                         only(page);
@@ -1669,10 +1812,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             tray->Toggle(owner->TrayChevron(), style::DockAtTop());
                         });
                     }
-                    control->trayShown = [owner, bar, &top](bool shown) {
+                    control->trayShown = [owner, bar, &top, &dockWidgets, &topWidgets, &topWorldWidgets](bool shown) {
                         if (top) top->Conceal(shown);
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
+                        if (dockWidgets) dockWidgets->Place();
+                        if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
                     };
                     // FullscreenBand: a browser or player keeps a black safe area, and the bar comes back on hover.
                     // The island stays on the band; the bar and the island are raised above it.
@@ -1690,8 +1836,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     band.hold = [panel, page, centre, days, &top] {
                         return panel->Visible() || page->Visible() || centre->Visible() || days->Visible() || (top && top->CardOpen());
                     };
-                    owner->fullscreenChanged = [bar, &island, &top, &band](bool full) {
+                    owner->fullscreenChanged = [bar, &island, &top, &band, &dockWidgets, &topWidgets, &topWorldWidgets](bool full) {
                         bar->Conceal(full);
+                        if (dockWidgets) dockWidgets->Place();
+                        if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
                         HWND front = GetForegroundWindow();
                         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
                         if (island) {
@@ -1760,6 +1909,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     control->switchKey = [strip](int command, int value) {
                         if (command == StartKey::kSwitchCycle) strip->Cycle(value != 0);
                         else if (command == StartKey::kSwitchFinish) strip->Finish(value != 0);
+                        else if (command == StartKey::kSwitchType) strip->Type(wchar_t(value));
+                        else if (command == StartKey::kSwitchErase) strip->Erase();
                         else strip->Navigate(value);
                     };
                     StartKey::SetSwitcher(!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["NativeAltTab"].Bool(false));
@@ -1787,22 +1938,26 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The settings window (the quick settings home key, --settings); what changes applies at once.
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
+                for (auto* bar : {dockWidgets.get(), topWidgets.get(), topWorldWidgets.get()})
+                    if (bar) bar->layoutEdited = [options] { options->Reload(); };
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top](const std::string& key) {
+                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top, &dockWidgets, &topWidgets, &topWorldWidgets](const std::string& key) {
                     if (top && (key == "ChargeAnimation" || key == "Animations"))
                         top->Refresh();
                     if (key == "SquircleIcons")
                         Icons::Clear();
                     if (displays) displays->ApplySettings();
                     if (installed && (key == "GroupAppsByStartMenu" || key == "AutoFolderApps")) installed->ApplySetting(key.c_str());
-                    if (key == "DexDesktop" || key == "DesktopStyle") {
+                    if (key == "DexDesktop" || key == "DesktopStyle" || key == "CompanionTopBar") {
                         style::Reload();
                         owner->ApplySettings();
                         media->Reload();
                         makeTop();
+                        if(topWidgets)topWidgets->Reload();
+                        if(topWorldWidgets)topWorldWidgets->Reload();
                         // A style also turns the island on or off.
                         if (island) island->Refresh();
-                        bool wanted = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
+                        bool wanted = !style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
                         if (wanted && !island) island = std::make_unique<Island>();
                         else if (!wanted) island.reset();
                         return;
@@ -1811,8 +1966,28 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         startKeys();
                         return;
                     }
+                    if (key == "ShowLowerBarWidgets" || key == "BarWidgets") {
+                        if (dockWidgets) {
+                            dockWidgets->Reload();
+                            owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
+                        }
+                        return;  // Do not interrupt an unrelated upper-bar gesture or expanded card.
+                    }
+                    if (key == "TopBarWidgets" || key == "TopBarWidgetsRight" || key == "TopBarWidgetMemoryExplicit" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
+                        if (dockWidgets) {
+                            dockWidgets->Reload();
+                            owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
+                        }
+                        if(top && (key=="TopBarWidgets" || key=="TopBarWidgetsRight" || key=="BarWidgetZone"))top->Refresh();
+                        if (topWidgets) topWidgets->Reload();
+                        if(topWorldWidgets)topWorldWidgets->Reload();
+                        return;
+                    }
                     if (key == "TopStatusBar") {
                         makeTop();
+                        if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
+                        if (dockWidgets) dockWidgets->Place();
                         if (island) island->Refresh();
                         // A dock at the top stands below the bar.
                         style::Reload();
@@ -1860,10 +2035,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         widgets.reset(new DesktopWidgets());
                         widgets->openSearch = [openSearch] { openSearch(L""); };
                         widgets->Start();
-                    } else if (key == "SquircleIsland") {
+                    } else if (key == "SquircleIsland" || key == "IslandPill") {
                         if (island) island->Refresh();
                     } else if (key == "DynamicIsland") {
-                        if (Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
+                        if (!style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false)) island = std::make_unique<Island>();
                         else island.reset();
                         if (top) {
                             top->Refresh();
@@ -1873,6 +2048,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                     } else if (key == "ShowNowBar" || key == "NowBarStyle" || key == "NowBarLargeCover" || key == "NowBarSideCapsule" || key == "NowBarStack" || key == "NowBarOutline" || key == "NowBarMediaWidth" || key == "NowBarRound" || key == "NowBarOpen" || key == "NowBarDummy" || key == "NowBarDummyMedia" ||
                                key.rfind("Live", 0) == 0) {
+                        if (key == "LivePill") {
+                            pill_look::Reload();
+                            if (island) island->Refresh();
+                        }
                         media->Reload();
                     } else {
                         owner->ApplySettings();
@@ -2010,8 +2189,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 if (arguments.find(L"--panel-probe") == std::wstring::npos) {
                     MediaFlight::Hooks hooks;
                     NowBar* bar = nowBar.get();
-                    hooks.enabled = [bar, &screenMedia] {
-                        return style::Glass95() && style::Animations() && (!bar->PlayingApp().empty() || clock_flight::Active()) && !screenMedia.Visible() &&
+                    hooks.enabled = [&screenMedia] {
+                        return style::Glass95() && style::Animations() && !screenMedia.Visible() &&
                                Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true);
                     };
                     hooks.media = [bar](HWND window) { return MediaCard::Plays(window, bar->PlayingApp()); };
@@ -2046,7 +2225,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (chips) list.insert(list.begin(), chips.get());
                         return list;
                     };
-                    clock_flight::Extend(hooks, clockChips, [&island] { return island.get(); });
+                    auto currentIsland = [&island] { return island.get(); };
+                    clock_flight::KeyTarget topTarget = [&top](const auto& key, HMONITOR on, RECT& rect, HWND& owner) {
+                        return top && top->ActivityFlightTarget(key, on, rect, owner);
+                    };
+                    auto clickedTarget = clock_flight::Targets(clockChips, currentIsland, topTarget, true);
+                    activity::openSourceWindow = [target = clickedTarget, motion = hooks.enabled, &flight](const activity::Item& item) {
+                        return item.sourceStarted && clock_flight::OpenBound(item, target, motion(), [&flight](HWND w, const RECT& r, HWND owner) {
+                            return flight && flight->PrepareRestoreFrom(w, r, owner);
+                        });
+                    };
+                    clock_flight::Extend(hooks, clockChips, currentIsland, clock_flight::Targets(clockChips, currentIsland, topTarget), [bar] { return !bar->PlayingApp().empty(); });
                     mediaArrivalFrom = [target = hooks.target, clockChips, &island](const std::wstring& appId, HMONITOR on, RECT& from) {
                         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true)) return false;
                         HWND owner = nullptr;
@@ -2127,12 +2316,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             widgets.reset();
             LauncherPanel::barArea = nullptr;
             trayPanel.reset();
+            if (dock) dock->lowerLaneChanged = nullptr;
+            dockWidgets.reset();
+            topWorldWidgets.reset();
+            topWidgets.reset();
             top.reset();
             restoringWindow = nullptr;
             flightHolds = nullptr;
             openingApp = nullptr;
             mediaArrivalFrom = nullptr;
+            activity::openSourceWindow = nullptr;
             if (nowBar) {
+                nowBar->widgetMediaChanged = nullptr;
                 nowBar->mediaChanged = nullptr;
                 nowBar->reserve = nullptr;
                 nowBar->spaceChanged = nullptr;
@@ -2149,6 +2344,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             chips.reset();
             nowBar.reset();
             clipboardPanel.reset();
+            activity::oriel::openStash = nullptr;
+            stashPanel.reset();
             custom::EndFirstRun();
             activity::Shutdown();
             calendar.reset();

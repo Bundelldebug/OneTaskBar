@@ -86,8 +86,12 @@ void BlockPainter::ComboBox(const D2D1_RECT_F& box, const void* owner, const std
     if (selected >= 0 && selected < int(options.size()))
         Words(context, options[size_t(selected)], size, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(box.left + 14, box.top, box.right - 38, box.bottom), palette.text);
-    Words(context, L"v", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-          D2D1::RectF(box.right - 30, box.top + 3, box.right - 10, box.bottom + 3), palette.text);
+    const auto mark = D2D1::Point2F(box.right - 19, (box.top + box.bottom) * .5f);
+    D2D1_MATRIX_3X2_F old;
+    context->GetTransform(&old);
+    context->SetTransform(D2D1::Matrix3x2F::Rotation(90.f, mark) * old);
+    glyphs::Draw(context, "chevron", palette.muted, mark, 12);
+    context->SetTransform(old);
     ViewState* view = &state;
     AddSpot({box, {owner, 0}, [view, owner, box, options, selected, pick] {
                  view->combo = owner;
@@ -136,7 +140,20 @@ float BlockPainter::ColumnRange(const std::vector<Block>& blocks, size_t begin, 
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                       D2D1::IdentityMatrix(), .45f),
                                nullptr);
+        const float top = y;
         y = One(block, left, right, y, first);
+        if (&block == state.locate) {
+            state.locatedTop = top;
+            state.locatedBottom = y;
+        }
+        if (context && &block == state.flash && state.flashTime < ViewState::kFlashSeconds) {
+            // rises quickly, holds, then fades.
+            const double t = state.flashTime;
+            float k = t < .18 ? float(t / .18) : t < .9 ? 1.f : float(1 - (t - .9) / (ViewState::kFlashSeconds - .9));
+            auto wash = palette.accent;
+            wash.a = .16f * std::clamp(k, 0.f, 1.f);
+            Fill(context, D2D1::RectF(left + 6, top + 2, right - 6, y - 2), 16, wash);
+        }
         if (dim) {
             context->PopLayer();
             spots.resize(before);  // a disabled control takes no pointer
@@ -453,6 +470,26 @@ float BlockPainter::Slider(const Block& block, float left, float right, float y)
 
 float BlockPainter::Combo(const Block& block, float left, float right, float y) {
     float x = left + 15, end = right - 15;
+    if (block.compact) {
+        constexpr float pickerWidth = 112, pickerHeight = 36;
+        const float wordsWidth = end - pickerWidth - x - 16;
+        const float titleHeight = Paragraph(nullptr, block.title, 15, x, 0, wordsWidth, palette.text);
+        const float detailHeight = block.detail.empty() ? 0.f
+            : 4.f + Paragraph(nullptr, block.detail, 12, x, 0, wordsWidth, palette.muted);
+        const float height = std::max(58.f, titleHeight + detailHeight + 22.f);
+        const float top = y + (height - titleHeight - detailHeight) / 2.f;
+        const float pickerTop = y + (height - pickerHeight) / 2.f;
+        if (context) {
+            Paragraph(context, block.title, 15, x, top, wordsWidth, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            if (detailHeight > 0)
+                Paragraph(context, block.detail, 12, x, top + titleHeight + 4.f, wordsWidth, palette.muted);
+            const Block* self = &block;
+            const int selected = block.get ? block.get() : -1;
+            ComboBox(D2D1::RectF(end - pickerWidth, pickerTop, end, pickerTop + pickerHeight), self, block.options, selected,
+                     [self](int index) { if (self->set) self->set(index); });
+        }
+        return y + height;
+    }
     float cy = y;
     bool group = !block.title.empty();
     // A picker with its own title (monitor, clock) sits 14 from the rows around it; a bare one follows its title row.

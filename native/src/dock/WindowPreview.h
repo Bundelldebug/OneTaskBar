@@ -29,7 +29,7 @@ public:
     HWND Handle() const { return surface.Handle(); }
     // Custom ClickShowsPreview: shows at once for the app under the pointer (its own key, so hovering keeps it).
     void ShowNow(const std::wstring& appKey, const std::wstring& appName, const std::vector<HWND>& windows, const RECT& button) {
-        if (Visible() && shownKey == appKey) return;
+        if (Visible() && shownKey == appKey && leaveFade >= 1.f) return;
         key = appKey;
         name = appName;
         sources = windows;
@@ -45,9 +45,25 @@ private:
         HWND source = nullptr;
         HTHUMBNAIL thumbnail = nullptr;
         std::wstring title;
-        D2D1_RECT_F box{}, image{}, close{};
+        D2D1_RECT_F box{}, image{}, close{}, from{}, to{};
+        float alpha = 1, fromAlpha = 1;
+        SIZE sourceSize{};
+        BYTE lastOpacity = 0;
+        RECT lastImage{}, lastCrop{};
+        bool published = false;
     };
+    friend class Dock;
     void Open();
+    void StartMorph(std::vector<Tile> previous, RECT target, float targetWidth);
+    void PaintMorph(float t);
+    void CancelMotion();
+    void BeginClose(HWND source);
+    void SendClose();
+    void Disappear();
+    float TileAlpha(const Tile& tile) const;
+    static void Unregister(Tile& tile);
+    void PaintGlass();
+    void Bind(Tile& tile);
     void Rebuild();
     void Release();
     void Render();
@@ -59,7 +75,16 @@ private:
     FluidArrival arrival;  // the Fluid UI's entrance
     std::wstring key, name, shownKey;
     std::vector<HWND> sources;
-    std::vector<Tile> tiles;
+    std::vector<Tile> tiles, ghosts;
+    std::wstring drawnName, priorName;
+    RECT origin{}, targetBox{}, currentBox{};
+    float fromWidth = 0, toWidth = 0, progress = 1, closeFade = 1, leaveFade = 1;
+    double elapsed = 0, closeElapsed = 0, leaveElapsed = 0;
+    HWND closing = nullptr;
+    DWORD closingPid = 0;
+    bool closingSent = false;
+    int legibility = 0;
+    char morphKey = 0, closeKey = 0, leaveKey = 0;
     RECT anchor{};
     int page = 0, pageSize = 3, hoverTile = -1, hoverKey = 0;  // hoverKey: 1 close of hoverTile, 2 back, 3 next
     bool hoverClose = false, tracking = false, overPopup = false;

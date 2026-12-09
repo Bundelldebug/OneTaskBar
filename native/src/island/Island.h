@@ -55,20 +55,31 @@ public:
     static inline bool holdsBand = false;
     // The squircle card's output key: the sound page.
     static inline std::function<void()> openSound;
+    // The pill's dashboard (Oriel's "rest on it, and it opens"): the notification centre and the calendar, and the
+    // notifications it sums up.
+    static inline std::function<void()> openNotices, openCalendar;
+    static inline std::function<std::vector<NotificationFeed::Item>()> recentNotices;
     static inline std::function<void(const Bud&)> openOutput;
+    // --island-test: the pill's day, opened or folded without a pointer.
+    void ProbeDashboard(bool show) {
+        dashHeld = show;
+        ShowDashboard(show);
+    }
     // --island-test: presses the next activity's sliver or circle.
     void ProbeSwitch(int side) { Step_(side); }
     D2D1_RECT_F Shape() const { return current; }
     HWND Handle() const { return surface.Handle(); }
     float Scale() const { return surface.Scale(); }
-    bool Expanded() const { return content.kind == Kind::Card; }
+    bool Expanded() const { return content.kind == Kind::Card || content.kind == Kind::Dashboard; }
     // The media pill in screen pixels, for a window flying into it; false while the island shows something else.
     bool FlightTarget(HMONITOR on, RECT& rect) const;
     bool ClockFlightTarget(HMONITOR on, RECT& rect) const;
+    bool ActivityFlightTarget(HMONITOR on, RECT& rect, const std::wstring& key) const;
     const MediaSession::State& Media() const { return media; }
 
 private:
     friend struct ReferenceShellChecks;
+    friend bool RunFlightTest();
     void UpdateSafeArea(HWND foreground);
     void WatchSafeArea(bool on);
     static void CALLBACK SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
@@ -81,7 +92,7 @@ private:
     friend class DetailPanel;
     Bud OutputOrigin();
     std::unique_ptr<ActivityOrigin> outputOrigin;
-    enum class Kind { Idle, Compact, Volume, Charge, Card, Notice };
+    enum class Kind { Idle, Compact, Volume, Charge, Card, Notice, Dashboard };
     // What a compact pill or card is about, in the order they take the pill.
     struct Source {
         enum Value { None, Recording, Timer, Stopwatch, Media, External };
@@ -104,7 +115,8 @@ private:
         bool light = false;  // a Volume moment that is about the brightness
     };
     // The pressable places of the last picture.
-    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap, kSourcePick, kSourceList, kLiveAction = 1000 };
+    enum Hot : int { kBack = 1, kPlay, kForward, kSeek, kOpen, kClose, kStop, kHead, kShuffle, kRepeat, kOutput, kCover, kClockToggle, kClockReset, kClockLap, kSourcePick, kSourceList,
+                     kDashTimer = 60, kDashStash, kDashTodo, kDashNotices, kDashWeek, kDashActivity, kLiveAction = 1000 };
     struct Spot {
         D2D1_RECT_F rect;
         int id;
@@ -184,6 +196,25 @@ private:
     void DrawNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
     void DrawBars(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float high, D2D1_COLOR_F color);
 
+    // IslandPill.cpp: Oriel's pill (IslandPill, the default look): the date and time at rest, each activity on one line
+    // with its colour glowing round the edge, and resting the pointer on it opens the day.
+    bool pilled = true;
+    D2D1_RECT_F PillTarget(const Content& of) const;
+    float PillIdleWidth() const;
+    std::wstring PillClock() const;
+    void RenderPill(ID2D1DeviceContext* context);
+    void PillCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void PillNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    D2D1_COLOR_F PillColour(const Content& of);
+    float DashboardHeight() const;
+    void DrawDashboard(ID2D1DeviceContext* context, const D2D1_RECT_F& box);
+    void ShowDashboard(bool show);
+    void PressDashboard(float x, float y);
+    bool PillHover(UINT message, WPARAM w, LPARAM l);
+    void ArmMinute();
+    bool hoverArmed = false;
+    int awayTicks = 0;
+
     // IslandSquircle.cpp
     D2D1_RECT_F SquircleTarget(const Content& of) const;
     // The sources in their fixed order, for the slivers.
@@ -227,6 +258,7 @@ private:
     std::unique_ptr<MediaSession> session;
     MediaSession::State media;
     bool fixedProbe = false;
+    bool dashHeld = false;  // a probe keeps the day open without a pointer
     bool probeActivities = false;
     std::vector<activity::Item> activities;
     Source preferred = Source::None;  // brought into the pill by a press

@@ -14,6 +14,12 @@ LiveActivityDrop::~LiveActivityDrop() {
     KillTimer(Handle(), 13);
     activity::Unwatch(Handle());
 }
+bool LiveActivityDrop::TunedPlate(ID2D1DeviceContext* dc,const D2D1_RECT_F& box,float)const{
+    if(companionPixels<=0)return false;
+    Com<ID2D1SolidColorBrush> brush;dc->CreateSolidColorBrush(D2D1::ColorF(0x191B20),brush.Put());
+    if(!brush)return false;
+    dc->FillRoundedRectangle(D2D1::RoundedRect(box,16,16),brush.Get());return true;
+}
 void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActivityDrop* previous) {
     item = value;
     anchor = center;
@@ -22,7 +28,7 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
         previous->Leaving();
         OpenReplacing(*previous);
     } else {
-        HideNow();
+        if(companionPixels<=0)HideNow();
         Open();
     }
     SetTimer(Handle(), 13, 500, nullptr);
@@ -35,12 +41,12 @@ D2D1_SIZE_F LiveActivityDrop::Preferred() {
 D2D1_POINT_2F LiveActivityDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(PlacementMonitor(), &info);
-    return D2D1::Point2F(std::clamp((anchor - info.rcMonitor.left) / surface.Scale() - w / 2, 8.f, std::max(8.f, screenWidth - w - 8)), TopBar::PanelTop());
+    return D2D1::Point2F(std::clamp((anchor - info.rcMonitor.left) / surface.Scale() - w / 2, 8.f, std::max(8.f, screenWidth - w - 8)), companionPixels>0?8.f:TopBar::PanelTop());
 }
 void LiveActivityDrop::Content(ID2D1DeviceContext* context) {
     const auto box = D2D1::RectF(0, 0, width, height);
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(live_view::Background(item), brush.Put());
+    context->CreateSolidColorBrush(companionPixels>0?D2D1::ColorF(0x191B20):live_view::Background(item), brush.Put());
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(box, 24, 24), brush.Get());
     if (item.notice) {
         live_view::ExternalCard(context, item, box, 1, [this](const auto& rect, bool open) { Spot(open ? 1 : 2, rect); });

@@ -1,4 +1,5 @@
 #include "activity/Activities.h"
+#include "activity/OrielActivities.h"
 #include "custom/LiveSources.h"
 
 #include <shlobj.h>
@@ -375,6 +376,11 @@ std::vector<Item> List() {
     if (clock.watch && !hidden) items.push_back(Item{Kind::Stopwatch, clock.watchRunning, std::max(0.0, WatchElapsed()), 0, L""});
     const auto external = NotificationItems();
     items.insert(items.end(), external.begin(), external.end());
+    // this app's own (a sign-in code, the stash, a countdown): empty unless something put them there.
+    {
+        auto own = oriel::Items();
+        items.insert(items.end(), own.begin(), own.end());
+    }
     // the live sources, already in Kind order.
     if (!model.probing && !model.fixture) {
         const bool budsNotice = std::any_of(external.begin(), external.end(), [](const auto& item) { return item.kind == Kind::Buds; });
@@ -564,11 +570,17 @@ std::wstring Title(Kind kind) {
     case Kind::Antigravity: return L"Antigravity";
     case Kind::ChatGPT: return L"ChatGPT";
     case Kind::Gemini: return L"Gemini";
+    case Kind::Strata: return L"Strata";
+    case Kind::LMStudio: return L"LM Studio";
+    case Kind::OpenCode: return L"OpenCode";
     case Kind::GalaxyConnect: return L"갤럭시 커넥트";
     case Kind::QuickShare: return L"퀵 쉐어";
     case Kind::InternetHelper: return L"Samsung Browser Helper";
     case Kind::PrismOverride: return L"Prism";
     case Kind::Bixby: return L"빅스비";
+    case Kind::LoginCode: return L"로그인 코드";
+    case Kind::Stash: return L"보관함";
+    case Kind::Countdown: return L"타이머";
     case Kind::Transfer: return L"전송 중";
     case Kind::Privacy: return L"마이크 사용 중";
     case Kind::Focus: return L"집중 세션";
@@ -591,7 +603,10 @@ const char* Glyph(Kind kind) {
     case Kind::Claude: return "message";
     case Kind::Antigravity:
     case Kind::ChatGPT:
-    case Kind::Gemini: return "message";
+    case Kind::Gemini:
+    case Kind::Strata:
+    case Kind::LMStudio:
+    case Kind::OpenCode: return "message";
     case Kind::Transfer: return "storage-share";
     case Kind::Privacy: return "microphone";
     case Kind::Focus: return "focus";
@@ -603,6 +618,9 @@ const char* Glyph(Kind kind) {
     case Kind::InternetHelper: return "internet";
     case Kind::PrismOverride: return "cast";
     case Kind::Bixby: return "microphone";
+    case Kind::LoginCode: return "lock";
+    case Kind::Stash: return "folder";
+    case Kind::Countdown: return "timer";
     }
     return "timer";
 }
@@ -620,6 +638,9 @@ UINT Colour(Kind kind) {
     case Kind::Antigravity: return 0x25354C;
     case Kind::ChatGPT: return 0x10A37F;
     case Kind::Gemini: return 0x4285F4;
+    case Kind::Strata: return 0x408388;
+    case Kind::LMStudio: return 0x8062BD;
+    case Kind::OpenCode: return 0x586574;
     case Kind::Transfer: return 0x2F7FE0;
     case Kind::Privacy: return 0xE0A100;
     case Kind::Focus: return 0x1FA37A;
@@ -631,6 +652,9 @@ UINT Colour(Kind kind) {
     case Kind::InternetHelper: return 0x6757CB;
     case Kind::PrismOverride: return 0x7B61FF;
     case Kind::Bixby: return 0x4A6CF7;
+    case Kind::LoginCode: return 0x3D7BFF;
+    case Kind::Stash: return 0x2F7FE0;
+    case Kind::Countdown: return 0xFF9F0A;
     }
     return 0x5B4BD0;
 }

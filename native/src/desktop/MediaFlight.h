@@ -47,6 +47,7 @@ public:
         // The capsule takes the arriving window: progress 0..1 from the window at `from`; below 0 it lets go.
         std::function<void(double progress, POINT from)> receive;
         std::function<bool(HWND source, HMONITOR, RECT&, HWND&)> targetForWindow;
+        std::function<void()> activityChanged;  // event-driven foreground re-arm when a turn starts/ends
     };
     explicit MediaFlight(Hooks hooks);
     ~MediaFlight();
@@ -57,6 +58,7 @@ public:
     void Refresh();
     // Before this app restores a minimised window. True: the flight opens it out and restores it itself when it arrives.
     bool PrepareRestore(HWND window);
+    bool PrepareRestoreFrom(HWND window, const RECT& source, HWND recipient);
     bool Holds(HWND window) const;
     bool Flying() const { return flying; }
     // --flight-test: holds `window` ready now, without it having to be in front.
@@ -96,8 +98,10 @@ private:
 
     Hooks hooks;
     HWND messages = nullptr;
+    HWND probeForeground = nullptr; // only RunFlightTest; an isolated probe must not steal the user's focus
     HWINEVENTHOOK foreground = nullptr, minimizing = nullptr;
     HWND armed = nullptr, held = nullptr;
+    DWORD armedPid = 0;
     Seen seen{};
     HTHUMBNAIL thumbnail = nullptr;
     std::unique_ptr<Surface> plane;

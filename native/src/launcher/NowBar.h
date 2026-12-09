@@ -71,12 +71,16 @@ public:
     std::function<void(int, bool)> switchTo;
     std::function<std::pair<int, int>()> stackDots;
     std::function<float()> dotsAlpha;  // 1 just after a turn, fading to 0
+    // Reuse the current OS session for optional bar widgets, even when the Now Bar itself is hidden.
+    const MediaSession::State& WidgetMedia() const { return media; }
+    void WidgetPlayPause() { if (session && media.active && media.canPlay) session->PlayPause(); }
     // There is media to show (whether or not it gives its place away).
     bool MediaWanted() const { return enabled && media.active && !concealed; }
     // Opens the player (a press on its room in the status capsule).
     void Open() { SetExpanded(true); }
     std::function<HMONITOR()> monitor;
     std::function<void()> observed, expanding;
+    std::function<void()> widgetMediaChanged;
     std::function<void()> mediaChanged;  // the media flight looks again
     // The live activities beside it: the room they take from the capsule's, and a note after it is placed again.
     std::function<float(float gap, bool media)> reserve;
@@ -211,6 +215,10 @@ private:
     std::wstring swept;
     unsigned long long sweepFrom = 0;
     float sweep = 1;
+    // A new track sharpens into the folded capsule out of a blur (Oriel's pill, about .22 s).
+    std::wstring swapped;
+    unsigned long long swapFrom = 0;
+    float swap = 1;
     bool moving = false;
     float compactFade = 1, playerFade = 0;  // the capsule's words and the player's content
     float compactFrom = 1, playerFrom = 0;
@@ -228,6 +236,10 @@ private:
     double leaveTime = 0;
     Box leaveFrom;  // the capsule's small media keys, in this paint
     bool seeking = false;
+    // Oriel: resting the pointer on the capsule opens the player, and moving away folds what the rest opened.
+    bool hoverOpen = true;       // NowBarHoverOpen
+    bool hoverOpened = false;    // the open player came from a rest, not a press
+    bool tracking = false;       // TrackMouseEvent asked for WM_MOUSELEAVE
     HHOOK outside = nullptr;
     HWINEVENTHOOK orderHook = nullptr;
     bool orderPosted = false;

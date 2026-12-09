@@ -1,4 +1,5 @@
 #pragma once
+#include "search/SearchCommand.h"
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -25,9 +26,12 @@ public:
     void OpenWith(const std::wstring& query, LauncherPanel* from = nullptr);
     void SetAppScreen(std::function<void()> action) { appScreen = std::move(action); }
     std::function<RECT()> sourceBounds;
+    // Actual compact slot in screen pixels. Empty when the optional companion band is hidden.
+    std::function<RECT()> companionBounds;
+    static bool CheckCompanionPalette(std::string& report, const std::wstring& folder);
 
 private:
-    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent };
+    enum Kind { kTitle, kApp, kSetting, kRecent, kRecentRemove, kWeb, kFile, kPicture, kText, kSeparator, kCard, kClearRecent, kAnswer };
     struct Item {
         Kind kind;
         int id;  // hit-test id; 0 for decoration
@@ -42,7 +46,11 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float w, float h, float sw, float sh, const D2D1_RECT_F& work) override;
     bool SolidPlate(D2D1_COLOR_F& color) const override;
+    bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const override;
     bool ReferenceSearch() const;
+    bool CompanionSearch() const;
+    float CompanionAnchorWidth() const override;
+    RECT companionSlot{};
     float ViewHeight() const;
     friend struct ReferenceUiChecks;
     void Content(ID2D1DeviceContext* context) override;
@@ -74,6 +82,7 @@ private:
     std::vector<FoundFile> files;
     bool filesReady = false, filesFailed = false;
     std::wstring query;
+    search::Command command;  // a sum, timer or focus session the question asks for
     std::vector<Item> items;
     bool layoutDirty = true;
     float layoutWidth = -1;
@@ -81,6 +90,11 @@ private:
     int selected = -1;
     float contentHeight = 0, scroll = 0, scrollTarget = 0;
     Tween offset;
+    // Oriel's search (its video): the panel takes the height of what it found, easing to it as the results change.
+    Tween heightMotion;
+    float shownHeight = 0;  // 0: the full height
+    float FitHeight();
+    void ResizeToResults();
     ScrollView viewer{17};  // the C# viewer's bar keeps the system width
     bool Pointer(UINT message, float x, float y) override;
     std::function<void()> appScreen;

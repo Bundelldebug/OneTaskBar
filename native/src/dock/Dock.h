@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <map>
 #include <set>
@@ -87,6 +88,9 @@ public:
     std::function<void(const std::wstring& key)> shortcut;
     HWND StatusWindow() const { return Origin()->status.Handle(); }
     HMONITOR Monitor() const;
+    bool LowerWidgetLane(RECT& lane) const;
+    void ReserveLowerWidgets(float dips);
+    std::function<void()> lowerLaneChanged;
     // The tray chevron (replace mode: the Windows taskbar is shown for its icons).
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
@@ -184,6 +188,9 @@ private:
     RECT AppColumn(float along, float length) const;
     int sideLeft = 0, sideStatusTop = 0;
     float mediaSpace = 0;
+    float lowerWidgetDips = 0;
+    RECT lowerTarget{}, lowerStartRow{};
+    bool lowerMoving = false;
     float MinimumApps(float statusAt) const;
     // DockDex.cpp: the Dex bar.
     void LayoutDex(const MONITORINFO& info);
@@ -313,6 +320,15 @@ private:
     UINT shellHook = 0;
     // windows asking for attention (HSHELL_FLASH), until they are brought forward; a program per window.
     std::set<HWND> flashing;
+    struct AppSignal {
+        int titleCount;
+        bool alert;
+        double progress;
+        bool operator==(const AppSignal&) const = default;
+    };
+    AppSignal ReadAppSignal(const Item& item) const;
+    bool AppSignalsChanged() const;
+    std::vector<AppSignal> paintedAppSignals;
     std::map<std::wstring, int> badgeSeen;  // the title count last seen with its window in front
     std::set<std::wstring> alertSeen;       // taskbar badges seen with the window in front
     bool badgeLoaded = false;
@@ -329,7 +345,13 @@ private:
     UINT reservedSide = 3;  // ABE_BOTTOM or ABE_TOP
     HMONITOR reservedMonitor = nullptr;
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
-    std::map<std::wstring, unsigned long long> launching;
+    struct LaunchMark {
+        ULONGLONG since = 0;
+        std::shared_ptr<std::atomic_bool> failed;
+        bool Active(ULONGLONG now) const { return now - since < 6000 && !failed->load(); }
+    };
+    std::map<std::wstring, LaunchMark> launching;
+    bool loadingTimer = false;
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;
@@ -374,5 +396,9 @@ private:
     bool darkInk[3] = {false, false, false}, inkKnown[3] = {false, false, false};
     bool inkBusy = false;
 };
+
+// LiquidReadability.Sample: the mean luminance (0..1) of a screen area, -1 when it cannot be read. Slow (a screen
+// read); call it off the interface thread.
+double SampleLuminance(RECT area);
 
 }  // namespace otb

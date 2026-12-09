@@ -1,0 +1,266 @@
+#include "dock/BarWidgets.h"
+#include "dock/WidgetPlacement.h"
+
+#include "shell/DataStore.h"
+#include "ui/Draw.h"
+#include "ui/Material.h"
+#include "ui/Style.h"
+#include <algorithm>
+#include <cmath>
+#include <windowsx.h>
+
+namespace otb {
+namespace {
+constexpr UINT_PTR kDragPoll = 0x5763;
+constexpr int kEscapeDrag = 0x5698;
+std::wstring Wide(const std::string& s) { return {s.begin(), s.end()}; }
+POINT ScreenPoint(HWND hwnd, LPARAM l) {
+    POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+    ClientToScreen(hwnd, &p);
+    return p;
+}
+}
+
+void BarWidgets::ShapeCompactGlass() {
+    std::vector<float> geometry{height,strip.Scale()};
+    for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.width); }
+    if (geometry == clipLayout) return;
+    std::vector<Com<ID2D1RoundedRectangleGeometry>> paths;
+    std::vector<ID2D1Geometry*> raw;
+    auto* factory = Graphics::Instance().D2DFactory();
+    for (const auto& p : pills) {
+        const float r = std::min(height,p.width)/2;
+        const auto rect = D2D1::RoundedRect({p.left,0,p.left+p.width,height},r,r);
+        Com<ID2D1RoundedRectangleGeometry> path;
+        if (FAILED(factory->CreateRoundedRectangleGeometry(rect,path.Put()))) return;
+        raw.push_back(path.Get()); paths.push_back(std::move(path));
+    }
+    Com<ID2D1GeometryGroup> group;
+    if (!raw.empty() && SUCCEEDED(factory->CreateGeometryGroup(D2D1_FILL_MODE_WINDING,raw.data(),UINT(raw.size()),group.Put()))) {
+        strip.SetGlassOutline(group.Get());  // the desktop remains untouched in the gaps
+        clipLayout = std::move(geometry);
+    }
+}
+
+void BarWidgets::PairWith(BarWidgets& other) {
+    if (slot != Slot::Left || other.slot != Slot::Right || !top || !other.top) return;
+    peer = &other;
+    other.peer = this;
+}
+
+int BarWidgets::HitWidget(POINT p) const {
+    if (!strip.Visible() || !PtInRect(&placed, p)) return -1;
+    const float x = (p.x - placed.left) / strip.Scale();
+    for (size_t i = 0; i < pills.size(); ++i)
+        if (x >= pills[i].left && x < pills[i].left + pills[i].width) return int(i);
+    return -1;
+}
+
+bool BarWidgets::DropPosition(POINT p, std::wstring& before, int& marker) const {
+    RECT area{};
+    if ((top && !Studio()) || !lane || !lane(area) || !PtInRect(&area, p)) return false;
+    before.clear();
+    const float s = strip.Scale();
+    marker = slot == Slot::Right ? area.left + int(8*s) : area.right - int(8*s);
+    if (!strip.Visible() || pills.empty()) return true;  // a vacant lane remains a drop target
+    const auto& moving = pressedId.empty() && peer ? peer->pressedId : pressedId;
+    std::string last;
+    for (const auto& item : pills) {
+        if (item.kind == "more" || Wide(item.kind) == moving) continue;
+        const int left = placed.left + int(std::lround(item.left*s));
+        const int w = int(std::lround(item.width*s));
+        if (p.x < left + w/2) {
+            before = Wide(item.kind);
+            marker = left - int(std::lround(3*s));
+            return true;
+        }
+        marker = left + w + int(std::lround(3*s));
+        last = item.kind;
+    }
+    if (overflow && !last.empty()) {
+        auto next = std::find(kinds.begin(), kinds.end(), last);
+        if (next != kinds.end() && ++next != kinds.end()) before = Wide(*next);
+    }
+    return true;
+}
+
+void BarWidgets::ClearGuide() {
+    if (guide && guide->Visible()) { guide->Hide(); guide->ReleaseHiddenDrawing(); }
+    guideMark = -3;
+}
+
+void BarWidgets::ShowGuide(const RECT& area, int mark) {
+    if (!guide) guide = std::make_unique<Surface>(L"One TaskBar widget insertion guide", true);
+    if (guide->Visible() && EqualRect(&guideArea, &area) && guideMark == mark) return;
+    guideMark = mark;
+    guideArea = area;
+    guide->UseMonitorDpi(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
+    guide->Place(area.left, area.top, area.right-area.left, area.bottom-area.top);
+    const float s = guide->Scale(), w = (area.right-area.left)/s, h = (area.bottom-area.top)/s;
+    guide->Draw([&](ID2D1DeviceContext* c) {
+        Com<ID2D1SolidColorBrush> b;
+        if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x5A9BE6, mark < 0 ? .11f : .17f), b.Put()))) return;
+        const auto box = D2D1::RoundedRect(D2D1::RectF(1,1,w-1,h-1),h/2,h/2);
+        c->FillRoundedRectangle(box, b.Get());
+        b->SetColor(D2D1::ColorF(0x86B5FF, mark < 0 ? .48f : .82f));
+        c->DrawRoundedRectangle(box,b.Get(),1.f);
+        if (mark >= 0) {
+            const float x = std::clamp(mark/s, 2.f, std::max(2.f,w-2.f));
+            b->SetColor(D2D1::ColorF(0xCBE4FF));
+            c->FillRoundedRectangle(D2D1::RoundedRect({x-1.5f,3,x+1.5f,h-3},1.5f,1.5f),b.Get());
+        }
+    });
+    guide->Show();
+}
+
+void BarWidgets::TrackDrag(POINT p) {
+    if (pressedId.empty() || (top && !peer)) return;
+    if (!dragging) {
+        const UINT dpi = GetDpiForWindow(strip.Handle());
+        const int dx = std::max(4,GetSystemMetricsForDpi(SM_CXDRAG,dpi));
+        const int dy = std::max(4,GetSystemMetricsForDpi(SM_CYDRAG,dpi));
+        if (std::abs(p.x-pressScreen.x)<dx && std::abs(p.y-pressScreen.y)<dy) return;
+        dragging = true;
+        Fold();
+        if (peer) peer->Fold();
+        RegisterHotKey(strip.Handle(),kEscapeDrag,MOD_NOREPEAT,VK_ESCAPE);
+        if (!dragGhost) dragGhost = std::make_unique<Surface>(L"One TaskBar moving widget",true);
+        dragGhost->UseMonitorDpi(MonitorFromPoint(pressScreen, MONITOR_DEFAULTTONEAREST));
+        const float s = dragGhost->Scale();
+        const std::string id(pressedId.begin(), pressedId.end());
+        const auto label = PillText(id);
+        const float w = std::clamp(draw::TextWidth(label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD)+32.f,75.f,176.f);
+        dragGhost->Place(p.x+int(12*s),p.y+int(15*s),int(std::ceil(w*s)),int(std::ceil(30*s)));
+        dragGhost->Draw([&](ID2D1DeviceContext* c) {
+            Com<ID2D1SolidColorBrush> b;
+            if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x244675,.96f),b.Put()))) return;
+            const auto shape = D2D1::RoundedRect({1,1,w-1,29},14,14);
+            c->FillRoundedRectangle(shape,b.Get());
+            b->SetColor(D2D1::ColorF(0xD1E6FF,.85f)); c->DrawRoundedRectangle(shape,b.Get());
+            draw::Label(c,label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{8,0,w-8,30},D2D1::ColorF(0xFFFFFF),false);
+        });
+    }
+    if (haveDragPoint && lastDrag.x == p.x && lastDrag.y == p.y) return;
+    haveDragPoint = true;
+    lastDrag = p;
+    for (auto* bar : {this,peer}) {
+        if (!bar) continue;
+        RECT area{};
+        if (!bar->lane || !bar->lane(area) || IsRectEmpty(&area)) { bar->ClearGuide(); continue; }
+        std::wstring before;
+        int marker{};
+        const bool inside = bar->DropPosition(p,before,marker);
+        bar->ShowGuide(area,inside ? std::max(0,int(marker-area.left)) : -1);
+    }
+    const auto s = dragGhost->Scale();
+    SetWindowPos(dragGhost->Handle(),HWND_TOPMOST,p.x+int(12*s),p.y+int(15*s),0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+    dragGhost->Show();
+}
+
+void BarWidgets::CancelDrag() {
+    if (pressedId.empty()) return;
+    pressedId.clear();  // ReleaseCapture synchronously sends WM_CAPTURECHANGED.
+    if (dragging) UnregisterHotKey(strip.Handle(),kEscapeDrag);
+    dragging = physicalPress = haveDragPoint = false;
+    KillTimer(strip.Handle(),kDragPoll);
+    if (GetCapture() == strip.Handle()) ReleaseCapture();
+    if (dragGhost && dragGhost->Visible()) { dragGhost->Hide(); dragGhost->ReleaseHiddenDrawing(); }
+    ClearGuide();
+    if (peer) peer->ClearGuide();
+}
+
+void BarWidgets::EndDrag(POINT p, bool commit) {
+    if (pressedId.empty()) return;
+    const auto id = pressedId;
+    const bool moved = dragging;
+    std::wstring before;
+    BarWidgets* dest = nullptr;
+    int marker = 0;
+    if (commit && moved)
+        for (auto* bar : {this,peer})
+            if (bar && bar->DropPosition(p,before,marker)) { dest = bar; break; }
+    const int selected = HitWidget(p);
+    CancelDrag();
+    if (!commit) return;
+    if (!moved) {
+        if (selected >= 0 && Wide(pills[selected].kind) == id) WidgetClick(size_t(selected));
+        return;
+    }
+    if (!dest) return;
+    const auto move = [&](Json& settings) {
+        if (!top) return WidgetPlacement::ReorderLower(settings, id, before);
+        auto model = WidgetPlacement::Read(settings);
+        if (!model.Move(id, dest->slot == Slot::Right, before)) return false;
+        model.Save(settings);
+        return true;
+    };
+    Json snapshot;
+    if (!data::Load(L"settings.json",snapshot) || !move(snapshot)) return;
+    bool changed = false;
+    const bool wrote = data::EditPreferences([&](Json& settings) { changed = move(settings); });
+    if (wrote && changed) {
+        Reload();
+        if (peer) peer->Reload();
+        if (layoutEdited) layoutEdited();
+    }
+}
+
+bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
+    if (top && (!Studio() || !peer)) return false;
+    if (msg == WM_LBUTTONDOWN) {
+        const POINT p = ScreenPoint(strip.Handle(),l);
+        const int hit = HitWidget(p);
+        if (hit < 0) return true;
+        CancelDrag();
+        pressedId = Wide(pills[hit].kind);
+        pressScreen = p;
+        KillTimer(strip.Handle(),kHover);  // hover preview must not open underneath the gesture
+        physicalPress = GetAsyncKeyState(VK_LBUTTON)<0;
+        SetCapture(strip.Handle());
+        // A nonactivating taskbar HWND may not receive mouse traffic over a foreground app.
+        // Poll only for the duration of a real physical press, never while the bar is idle.
+        if (physicalPress) SetTimer(strip.Handle(),kDragPoll,16,nullptr);
+        return true;
+    }
+    if (pressedId.empty()) return msg == WM_LBUTTONUP;  // no click after capture loss or after reloading
+    if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED ||
+        (msg == WM_HOTKEY && int(w) == kEscapeDrag) || (msg == WM_KEYDOWN && w == VK_ESCAPE)) {
+        CancelDrag();
+        return true;
+    }
+    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED) { CancelDrag(); return false; }
+    if (msg == WM_TIMER && w == kHover) return true;
+    if (msg == WM_MOUSELEAVE) return true;
+    if (msg == WM_MOUSEMOVE || (msg == WM_TIMER && w == kDragPoll)) {
+        POINT p{};
+        if (msg == WM_MOUSEMOVE) p = ScreenPoint(strip.Handle(),l);
+        else {
+            if (!GetCursorPos(&p) || GetAsyncKeyState(VK_ESCAPE)<0) { CancelDrag(); return true; }
+            if (physicalPress && GetAsyncKeyState(VK_LBUTTON)>=0) {
+                if (pressedId != L"more") TrackDrag(p);
+                EndDrag(p,true);
+                return true;
+            }
+        }
+        if (pressedId != L"more") TrackDrag(p);
+        return true;
+    }
+    if (msg == WM_MOUSEWHEEL && dragging) {
+        const POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+        for (auto* bar : {this,peer}) {
+            RECT band{};
+            if (bar && bar->lane && bar->lane(band) && PtInRect(&band,p)) bar->ChangePage(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
+        }
+        haveDragPoint = false;
+        TrackDrag(p);
+        return true;
+    }
+    if (msg == WM_LBUTTONUP) {
+        const POINT p = ScreenPoint(strip.Handle(),l);
+        if (pressedId != L"more") TrackDrag(p);  // fast drag: catch a final move with no intermediate message
+        EndDrag(p,true);
+        return true;
+    }
+    return false;
+}
+} // namespace otb

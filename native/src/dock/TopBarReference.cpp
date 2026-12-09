@@ -1,0 +1,392 @@
+#include "dock/TopBar.h"
+#include "dock/CompanionHomeContent.h"
+#include "system/AudioWatcher.h"
+#include "dock/CompanionAppearance.h"
+
+#include "activity/OrielActivities.h"
+#include "dock/BarWidgets.h"
+#include "dock/MediaDrop.h"
+#include "gfx/FrameClock.h"
+#include "system/Weather.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Loc.h"
+#include "ui/Style.h"
+
+#include <algorithm>
+#include <cmath>
+#include <windowsx.h>
+
+namespace otb {
+namespace {
+constexpr float kTop = 8, kHeight = 34;
+constexpr int kReferenceClock = 1;
+constexpr UINT_PTR kHomeLeave = 83;
+
+void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink) {
+    if (r.right <= r.left || r.bottom <= r.top) return;
+    Com<ID2D1SolidColorBrush> b;
+    if (SUCCEEDED(c->CreateSolidColorBrush(ink,b.Put())))
+        c->FillRoundedRectangle(D2D1::RoundedRect(r,radius,radius),b.Get());
+}
+
+std::wstring Time(const SYSTEMTIME& now, bool suffix = false) {
+    wchar_t result[64]{};
+    GetTimeFormatEx(loc::Locale(),TIME_NOSECONDS,&now,nullptr,result,64);
+    (void)suffix;
+    return result;
+}
+
+std::wstring Day(const SYSTEMTIME& now, const wchar_t* format) {
+    wchar_t result[64]{};
+    GetDateFormatEx(loc::Locale(),0,&now,format,result,64,nullptr);
+    return result;
+}
+
+void Mark(ID2D1DeviceContext* c,const char* kind,float x,float y,float size,D2D1_COLOR_F color) {
+    glyphs::Draw(c,kind,color,D2D1::Point2F(x,y),size);
+}
+}
+
+void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
+    const HMONITOR display=MonitorFromRect(&monitor,MONITOR_DEFAULTTOPRIMARY);
+    for(auto* item:{left.get(),right.get(),glance.get()}) item->UseMonitorDpi(display);
+    const float s=right->Scale();
+    const float available=(monitor.right-monitor.left)/s;
+    referenceCenter=(monitor.left+monitor.right)/2;
+    referenceY=monitor.top+int(std::lround(kTop*s));
+    referenceDay=Day(now,L"ddd");
+    referenceTime=Time(now);
+    WeatherReport weather;
+    referenceWeather=Weather::Instance().Current(weather) ?
+        std::to_wstring(int(std::lround(weather.temperature)))+L"°" : L"";
+    const float status=24+draw::TextWidth(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)+
+        draw::TextWidth(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL)+8+
+        (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL))+
+        (batteryLevel<0?0:44);
+    const auto slots=companion_look::Arrange(available,status);
+    referenceLimit=slots.home;
+    referenceCompact=slots.compact;
+    leftParts={{kReferenceClock,0,slots.status}};
+    const auto place=[&](Surface& item,float x,float width){
+        RECT desired{monitor.left+LONG(std::lround(x*s)),referenceY,0,referenceY+LONG(std::lround(kHeight*s))},old{};
+        desired.right=desired.left+LONG(std::lround(width*s));
+        if(!GetWindowRect(item.Handle(),&old) || !EqualRect(&old,&desired))
+            item.Place(desired.left,desired.top,desired.right-desired.left,desired.bottom-desired.top);
+    };
+    const auto physical=[&](float x){return monitor.left+LONG(std::lround(x*s));};
+    const auto band=[&](float x,float end) {
+        return RECT{physical(x),referenceY,physical(end),referenceY+LONG(std::lround(kHeight*s))};
+    };
+    referenceLeftBase=band(slots.clockX,slots.clockX+slots.status);
+    referenceRightBase=band(slots.quickX,slots.quickX+std::max(1.f,slots.quickWidth));
+    if(!HomeInMotion()) referenceShift=0;
+    place(*left,slots.clockX-referenceShift/s,slots.status);
+    left->SetInputArea({0,0,slots.status,kHeight},kHeight/2);
+    referenceShowQuick=slots.quickWidth>0;
+    parts.clear();
+    if(referenceShowQuick) parts={{5,0,36},{7,36,36}};
+    place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
+    right->SetInputArea({0,0,slots.quickWidth,kHeight},kHeight/2);
+    referenceWidgetLane=band(slots.leftBegin,slots.leftEnd);
+    referenceWorldLane=band(slots.rightBegin,slots.rightEnd);
+    DrawReferenceStatus();
+    LayoutGlance(monitor);
+    DrawReferenceRight();
+}
+
+void TopBar::DrawReferenceStatus() {
+    if(concealed || leftParts.empty()) return;
+    const float width=leftParts.front().width;
+    left->Draw([&](ID2D1DeviceContext* c){
+        const float mid=kHeight/2;
+        companion_look::Strip(c,{0,0,width,kHeight},mid,hover==kReferenceClock);
+        float x=12;
+        const auto text=[&](const std::wstring& value,float size,DWRITE_FONT_WEIGHT weight,float opacity){
+            const float length=draw::TextWidth(value,size,weight);
+            if(x+length>width-8)return false;
+            draw::Label(c,value,size,weight,Align::Leading,{x,0,x+length+1,kHeight},companion_look::StripInk(opacity),false);
+            x+=length+8;
+            return true;
+        };
+        // The time is never elided in favor of a secondary metric.
+        text(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,1);
+        text(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
+        if(!referenceWeather.empty()) text(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
+        if(batteryLevel>=0 && x+34<=width-6)
+            DrawBatteryPill(c,{x,mid-7.5f,x+34,mid+7.5f},batteryLevel,batteryConnected);
+    });
+}
+
+void TopBar::ReloadReferenceOptions() {
+    // Widget ownership, per-side placement and the world zone are read by the widget settings owner.
+}
+void TopBar::DrawReferenceRight() {
+    if(concealed || !referenceShowQuick) return;
+    right->Draw([&](ID2D1DeviceContext* c){
+        constexpr float mid=kHeight/2;
+        companion_look::Strip(c,{0,0,72,kHeight},mid);
+        if(hover==5 || hover==7) {
+            const float x=hover==5?2.f:36.f;
+            Round(c,{x,2,x+34,kHeight-2},15,companion_look::StripInk(.1f));
+        }
+        Mark(c,"notification",18,mid,17,companion_look::StripInk(hover==5?1.f:.85f));
+        if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,companion_look::StripInk());
+        Mark(c,muted?"mute":"volume",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
+    });
+}
+
+bool TopBar::CompanionWorldLane(RECT& lane) const {
+    if(!style::companionBar || concealed || IsRectEmpty(&referenceWorldLane))return false;
+    lane=referenceWorldLane;
+    return right && right->Visible() && lane.right-lane.left>=int(std::ceil(40*right->Scale()));
+}
+
+void TopBar::ShiftReferenceLanes(float delta) {
+    const int shift=int(std::lround(std::max(0.f,delta)*glance->Scale()));
+    const auto shiftWindow=[](Surface& s,const RECT& base,int amount){
+        RECT current{};GetWindowRect(s.Handle(),&current);
+        const int x=base.left+amount;
+        if(current.left!=x)SetWindowPos(s.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    };
+    shiftWindow(*left,referenceLeftBase,-shift);
+    shiftWindow(*right,referenceRightBase,shift);
+    referenceShift=shift;
+}
+
+bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.moving;}
+
+void TopBar::ShowReferenceHome(bool open) {
+    if(!style::companionBar || concealed) return;
+    if(!open && referenceVolumePreview>=0){
+        referenceVolumePreview=-1;
+        if(GetCapture()==glance->Handle()) ReleaseCapture();
+    }
+    if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
+    if(open){
+        if(!referenceHome.moving) referenceCompactHovered=glanceHover;
+        if(drop && drop->Visible())drop->HideNow();
+        HideActivities();
+        referenceStash=activity::oriel::Stash().size();
+        referenceHasMedia=media.active;
+        referenceMediaReveal.value=referenceMediaReveal.to=media.active?1.f:0.f;
+        referenceMediaReveal.duration=0;
+        referencePressed=false;
+        SetTimer(glance->Handle(),kHomeLeave,65,nullptr);
+    }
+    referenceHome.Target(open,style::Animations());
+    if(!referenceHome.moving){
+        if(open)DrawReferenceHome();
+        else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
+        return;
+    }
+    FrameClock::Instance().Run(&referenceHome,[this](double dt){
+        if(concealed || !style::companionBar)return false;
+        const bool moving=referenceHome.Step(dt*style::Pace());
+        if(HomeInMotion())DrawReferenceHome();
+        else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
+        return moving;
+    });
+    DrawReferenceHome();
+}
+
+void TopBar::DrawReferenceHome() {
+    const float s=glance->Scale();
+    const float w=referenceLimit;
+    if(referenceHome.goal>0 && referenceHasMedia!=media.active){
+        referenceHasMedia=media.active;
+        const float target=media.active?1.f:0.f;
+        if(style::Animations()){
+            referenceMediaReveal.Start(target,.21,.94);
+            FrameClock::Instance().Run(&referenceMediaReveal,[this](double dt){
+                if(!HomeInMotion()||concealed||!style::companionBar)return false;
+                referenceMediaReveal.Step(dt*style::Pace());
+                DrawReferenceHome();
+                return referenceMediaReveal.Moving();
+            });
+        }else referenceMediaReveal.value=target;
+    }
+    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value);
+    const float h=face.height;
+    referenceHeight=h;
+    const float hostW=w+28,hostH=h+58;
+    const int x=referenceCenter-int(std::lround(hostW*s/2));
+    const int pw=int(std::lround(hostW*s)),ph=int(std::lround(hostH*s));
+    RECT current{};GetWindowRect(glance->Handle(),&current);
+    if(current.left!=x || current.top!=referenceY || current.right-current.left!=pw || current.bottom-current.top!=ph){
+        glance->Place(x,referenceY,pw,ph);
+    }
+    glance->ResetElasticPose();
+    const float compact=referenceChipWidth>0?referenceChipWidth:referenceCompact;
+    const auto pose=companion_motion::Panel(float(referenceHome.value),0,compact,kHeight,w,h);
+    const float cx=hostW/2;
+    const float width=std::min(hostW,std::max(72.f,pose.w)),height=std::min(hostH,std::max(27.f,pose.h));
+    const D2D1_RECT_F shape{cx-width/2,0,cx+width/2,height};
+    ShiftReferenceLanes((width-referenceCompact)*.50f);
+    const float ink=float(referenceHome.Ink());
+    const float corner=std::min(29.f,height*.5f);
+    glance->SetInputArea(shape,corner);
+    referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
+    if(!glance->Visible())glance->Show();
+    glance->Draw([&](ID2D1DeviceContext* c){
+        const float compactInk=companion_motion::CompactInk(float(referenceHome.value),ink);
+        companion_look::Strip(c,shape,corner,referenceCompactHovered?compactInk:0.f);
+        if(compactInk>.001f && !glanceRows.empty()){
+            // Carry the actual outgoing glyph, title and cover through the seam on the same HWND.
+            const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+            D2D1_MATRIX_3X2_F saved;c->GetTransform(&saved);
+            const float design=glanceDrawWidth>0?glanceDrawWidth:compact;
+            c->SetTransform(D2D1::Matrix3x2F::Scale(compact/design,1)*
+                D2D1::Matrix3x2F::Translation(cx-compact*.5f,0)*saved);
+            PaintGlanceFace(c,row,GlanceCaption(row),design,compactInk*(.4f+.6f*glanceAmount));
+            c->SetTransform(saved);
+        }
+        if(ink<.005f)return;
+        c->PushAxisAlignedClip({shape.left+8,0,shape.right-8,shape.bottom-7},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        companion_home::Readout state;
+        SYSTEMTIME now{};GetLocalTime(&now);
+        state.date=loc::Date(now,face.narrow?L"M월 d일":L"M월 d일 dddd");
+        state.time=Time(now);
+        state.audio=!companionOutput.empty();
+        state.muted=muted;
+        state.volume=referenceVolumePreview>=0?referenceVolumePreview:volume;
+        state.wifiConnected=network.present&&network.connected;
+        state.stash=referenceStash;
+        if(referenceHasMedia){
+            state.title=media.title;
+            state.artist=media.artist;
+            state.playing=media.playing;
+            state.previous=media.canPrevious;
+            state.play=media.canPlay;
+            state.next=media.canNext;
+            if(media.cover && glanceArtSource.Get()!=media.cover.Get()){
+                glanceArt.Reset();glanceArtSource=media.cover;
+                c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            }
+            if(media.cover&&glanceArtSource.Get()==media.cover.Get())state.art=glanceArt.Get();
+        }
+        activity::Item timer;
+        const bool countdown=activity::oriel::CurrentCountdown(timer);
+        using companion_home::Tr;
+        const bool isFocus=countdown&&(timer.kind==activity::Kind::Focus||timer.label==L"focus");
+        state.timer=countdown&&!isFocus?activity::Text(timer):
+            Tr(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟");
+        state.focus=isFocus?activity::Text(timer):
+            Tr(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟");
+        companion_home::Paint(c,face,state,cx-w/2,ink);
+        c->PopAxisAlignedClip();
+    });
+}
+
+void TopBar::ResetReferenceInteraction(){
+    FrameClock::Instance().Stop(&referenceHome);
+    FrameClock::Instance().Stop(&glanceAmount);
+    KillTimer(glance->Handle(),kHomeLeave);
+    glancePreview=glanceHover=referencePressed=false;
+    referenceHome.Rest(0);glanceAmount=1;glanceAccent.Kick(false);
+    referenceShift=0;glanceAway=0;glanceReturnAt=0;
+}
+void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
+    if(referenceHome.goal>0 && (escape || (clicked && !glance->ElasticContains(pointer))))
+        ShowReferenceHome(false);
+}
+
+bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
+    if(m==WM_TIMER && w==kHomeLeave){
+        POINT at{};GetCursorPos(&at);
+        const bool down=(GetAsyncKeyState(VK_LBUTTON)&0x8000) || (GetAsyncKeyState(VK_RBUTTON)&0x8000);
+        const bool escape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
+        if(!escape)referenceIgnoreEscape=false;
+        DismissReferenceHome(escape&&!referenceIgnoreEscape,down&&!referencePressed,at);
+        referencePressed=down;
+        return true;
+    }
+    if(!HomeInMotion())return false;
+    if(m==WM_LBUTTONUP && referenceHome.moving && referenceHome.goal==0){
+        const RECT tap=CompanionSlotBounds();
+        POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ClientToScreen(glance->Handle(),&p);
+        if(PtInRect(&tap,p))ShowReferenceHome(true);
+        return true; // No old button can fire while its card retracts.
+    }
+    using companion_home::Id;
+    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value);
+    const float scale=glance->Scale(),x=GET_X_LPARAM(l)/scale-14,y=GET_Y_LPARAM(l)/scale;
+    const auto hit=layout.Hit(x,y);
+    const auto commitVolume=[&](int level){
+        if(!audio || companionOutput.empty() || probe) return;
+        audio->SetVolume(level);
+        if(level>0 && muted)audio->SetMuted(false);
+        audio->Read(volume,muted);
+    };
+    switch(m){
+    case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
+    case WM_MOUSEMOVE:
+        if(referenceVolumePreview>=0 && GetCapture()==glance->Handle()){
+            const int level=layout.LevelAt(x);
+            if(level!=referenceVolumePreview){referenceVolumePreview=level;DrawReferenceHome();}
+        }
+        return true;
+    case WM_CAPTURECHANGED:
+        if(referenceVolumePreview>=0){referenceVolumePreview=-1;DrawReferenceHome();}
+        return true;
+    case WM_MOUSELEAVE:return true;
+    case WM_KEYDOWN:if(w==VK_ESCAPE&&!referenceIgnoreEscape){ShowReferenceHome(false);return true;}return false;
+    case WM_RBUTTONUP:ShowReferenceHome(referenceHome.goal==0);return true;
+    case WM_LBUTTONDOWN:
+        if(!referenceHome.moving && referenceHome.goal>0 && hit==Id::Level && !companionOutput.empty()){
+            referenceVolumePreview=layout.LevelAt(x);
+            SetCapture(glance->Handle());
+            DrawReferenceHome();
+        }
+        return true;
+    case WM_LBUTTONUP:{
+        if(referenceVolumePreview>=0){
+            const int level=layout.LevelAt(x);
+            referenceVolumePreview=-1;
+            if(GetCapture()==glance->Handle()) ReleaseCapture();
+            if(referenceHome.goal>0)commitVolume(level);
+            DrawReferenceHome();
+            return true;
+        }
+        if(referenceHome.moving || referenceHome.goal<=0)return true;
+        if(const auto* page=companion_home::Page(hit)){
+            ShowReferenceHome(false);
+            if(openHomeDetail)openHomeDetail(page);
+            else if(!probe) {
+                if(hit==Id::Sound&&openSound)openSound();
+                else shell::Open(companion_home::SystemPage(page));
+            }
+            return true;
+        }
+        switch(hit){
+        case Id::Close:ShowReferenceHome(false);break;
+        case Id::Mute:
+            if(!companionOutput.empty() && audio && !probe){
+                if(!volume&&!muted)commitVolume(30);
+                else{audio->SetMuted(!muted);audio->Read(volume,muted);}
+                DrawReferenceHome();
+            }
+            break;
+        case Id::Level:commitVolume(layout.LevelAt(x));DrawReferenceHome();break;
+        case Id::Quick:ShowReferenceHome(false);if(openQuick)openQuick();break;
+        case Id::Previous:if(!probe&&media.canPrevious)session->Previous();break;
+        case Id::Play:if(!probe&&media.canPlay)session->PlayPause();break;
+        case Id::Next:if(!probe&&media.canNext)session->Next();break;
+        case Id::Timer:ShowReferenceHome(false);if(!probe)activity::OpenClock();break;
+        case Id::Focus:{
+            if(probe)break;
+            activity::Item timer;
+            if(activity::oriel::CurrentCountdown(timer)&&(timer.kind==activity::Kind::Focus||timer.label==L"focus"))activity::oriel::Open(timer);
+            else activity::oriel::StartCountdown(25*60,true);
+            DrawReferenceHome();break;
+        }
+        case Id::Stash:
+            if(!probe && activity::oriel::openStash){ShowReferenceHome(false);activity::oriel::openStash();}
+            break;
+        default:break;
+        }
+        return true;
+    }
+    default:return false;
+    }
+}} // namespace otb

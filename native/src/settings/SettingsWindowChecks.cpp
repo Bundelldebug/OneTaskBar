@@ -4,6 +4,7 @@
 #include "shell/Pins.h"
 #include "gfx/FrameClock.h"
 #include "ui/Style.h"
+#include "ui/Loc.h"
 #include "PanelProbe.h"
 #include "core/Log.h"
 
@@ -20,6 +21,60 @@ void PumpWindow(DWORD duration) {
             DispatchMessageW(&message);
         Sleep(4);
     }
+}
+
+bool CheckLowerWidgetPreferences(const Json& base) {
+    auto fixture = base;
+    fixture.Remove("ShowLowerBarWidgets");
+    fixture.Set("BarWidgets", Json::Of(std::wstring(L"weather,system,focus")));
+    fixture.Set("TopBarWidgets", Json::Of(std::wstring(L"weather,uptime")));
+    if (!data::Save(L"settings.json", fixture)) return false;
+    settings::Prefs prefs;
+    prefs.Load();
+    std::vector<std::string> changed;
+    settings::Host host;
+    host.changed = [&changed](const std::string& key) { changed.push_back(key); };
+    const auto pages = settings::BuildSections({&prefs, &host, [](const std::wstring&) {}, [] {}, [] { return HWND{}; }});
+    const auto* page = static_cast<const settings::Section*>(nullptr);
+    for (const auto& candidate : pages)
+        if (candidate.name == L"작업표시줄 위젯" && candidate.parent >= 0) page = &candidate;
+    if (!page || pages[size_t(page->parent)].name != L"작업표시줄") return false;
+    const int layout = pages[size_t(page->parent)].parent;
+    if (layout < 0 || pages[size_t(layout)].name != L"화면 구성") return false;
+    const auto title = loc::Say(L"하단바 위젯 표시", L"Show lower bar widgets", L"下部バーのウィジェットを表示", L"显示底栏小组件");
+    const auto* visibility = static_cast<const settings::Block*>(nullptr);
+    const auto* weather = static_cast<const settings::Block*>(nullptr);
+    const auto* system = static_cast<const settings::Block*>(nullptr);
+    const auto* focus = static_cast<const settings::Block*>(nullptr);
+    bool hint = false;
+    for (const auto& row : page->blocks) {
+        if (row.kind == settings::Kind::Note) hint = true;
+        if (row.kind != settings::Kind::Toggle) continue;
+        if (row.title == title) visibility = &row;
+        if (row.title == L"날씨") weather = &row;
+        if (row.title == L"CPU와 메모리") system = &row;
+        if (row.title == L"집중") focus = &row;
+    }
+    if (!visibility || !weather || !system || !focus || !hint ||
+        !visibility->get || !visibility->set || visibility->get() != 1) return false;
+    visibility->set(0);
+    if (visibility->get() != 0 || prefs.Text("BarWidgets") != L"weather,system,focus" ||
+        changed.size() != 1 || changed.back() != "ShowLowerBarWidgets") return false;
+
+    // Mimic a dock reorder while the settings model still holds the old order.
+    if (!data::EditPreferences([](Json& j) { j.Set("BarWidgets", Json::Of(std::wstring(L"focus,system,weather"))); })) return false;
+    if ((weather->enabled && !weather->enabled()) || (weather->visible && !weather->visible()) ||
+        !weather->set || !system->set || !focus->set) return false;
+    weather->set(0);
+    if (prefs.Text("BarWidgets") != L"focus,system" || visibility->get() != 0) return false;
+    system->set(0);
+    focus->set(0);
+    // Explicit zero selected must not restore defaults on the next read, and the switch does not alter the upper bar.
+    visibility->set(1);
+    return prefs.Has("BarWidgets") && prefs.Snapshot()["BarWidgets"].Type() == Json::Kind::String &&
+           prefs.Text("BarWidgets").empty() && !weather->get() && !system->get() && !focus->get() &&
+           visibility->get() == 1 && prefs.Text("TopBarWidgets") == L"weather,uptime" &&
+           changed.size() == 5 && changed.back() == "ShowLowerBarWidgets";
 }
 
 unsigned long long CpuTime() {
@@ -41,7 +96,8 @@ bool SettingsWindow::CheckWindow() {
     Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     Json fixture = original;
     fixture.Set("Animations", Json::Of(false));
-    bool passed = data::Save(L"settings.json", fixture);
+    const bool lowerWidgetPreferencesPassed = CheckLowerWidgetPreferences(fixture);
+    bool passed = data::Save(L"settings.json", fixture) && lowerWidgetPreferencesPassed;
     style::Reload();
     Json scenes = Json::Array();
     bool cacheBounded = false, hiddenReleased = false;
@@ -87,7 +143,7 @@ bool SettingsWindow::CheckWindow() {
                 scenes.Push(std::move(scene));
                 passed = valid && passed;
                 PumpWindow(80);
-                SaveProbeScreen(DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
+                SaveProbeWindow(window.Handle(), DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
             }
         }
         {
@@ -124,6 +180,7 @@ bool SettingsWindow::CheckWindow() {
     report.Set("cacheBoundsAndRetainedLayoutPassed", Json::Of(cacheBounded));
     report.Set("hiddenResourcesReleased", Json::Of(hiddenReleased));
     report.Set("motionPassed", Json::Of(motionPassed));
+    report.Set("lowerWidgetPreferencesPassed", Json::Of(lowerWidgetPreferencesPassed));
     report.Set("scenes", std::move(scenes));
     report.Set("scope", Json::Of(std::wstring(L"Warm settings-window render submission; own process/UI thread; no global input or forced collection; helper counters do not include other drawing modules")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"settings-performance.json", std::ios::binary) << report.Serialize();

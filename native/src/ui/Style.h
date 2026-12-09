@@ -30,6 +30,7 @@ bool LiquidBackdrop(bool dock, float& blur, float& saturation);
 float DockZoom();
 // The Dex desktop style (DexDesktop with UI 9.5 or later): a 42 DIP bar across the bottom.
 inline bool dexStyle = false;
+inline bool companionBar = false;  // bottom dock stays primary; its saved legacy edge/layout is untouched
 // How far (DIPs) the dock stands above the screen's edge: a preview dock that leaves Windows' taskbar sits on top of
 // it, and panels have to open above it there too.
 inline float dockLift = 0;

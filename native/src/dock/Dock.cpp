@@ -223,7 +223,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     status.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StatusMessage(m, w, l, r); });
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
-    // the attention glow, badges and progress are looked at again on this clock (fast while one glows).
+    // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
     SetTimer(apps.Handle(), 41, 700, nullptr);
     audio.reset(new AudioWatcher(status.Handle()));
     audio->Read(volume, muted);
@@ -243,6 +243,7 @@ Dock::~Dock() {
     for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
                             static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
         FrameClock::Instance().Stop(key);
+    KillTimer(apps.Handle(), 0x6181);
     FrameClock::Instance().Stop(&slideAway);
     FrameClock::Instance().Stop(&rowKey);
     if (edge) DestroyWindow(edge);
@@ -309,6 +310,9 @@ void Dock::Refresh() {
         owner->windows.push_back(window.handle);
         if (window.started && (!owner->started || window.started < owner->started)) owner->started = window.started;
     }
+    // A window on any monitor ends the launch. The async shell call owns only its token, never the dock.
+    for (const auto& item : next)
+        if (!item.windows.empty()) launching.erase(item.pin.key);
     if (localWindowsOnly) {
         HMONITOR here = Monitor();
         next = DockDisplays::OpenOn(std::move(next), [here](HWND window) {
@@ -399,6 +403,13 @@ void Dock::Layout() {
     inputX = powerX - inputWidth - (duoStatus ? 0.f : 10.f);
     float statusX = screenWidth - statusWidth - edgeGap;
     float statusLimit = displayStatus ? statusX : screenWidth;
+    if (displayStatus && lowerWidgetDips > 0) {
+        // Both app overflow and centring use this limit. Give configured widgets a usable
+        // first slot plus the paging key, without borrowing the minimum app/overflow row.
+        const float minimum = MinimumApps(statusLimit) + appFirst + kItem + kTrailing + 12;
+        const float reservation = (lowerWidgetDips + 24.f) / style::DockZoom();
+        statusLimit -= std::clamp(statusLimit - minimum, 0.f, reservation);
+    }
     if (style::DockBottomLeft() && mediaSpace > 0) statusLimit = std::min(statusLimit, (screenWidth - mediaSpace) / 2);
     SplitOverflow(statusLimit);
     appsWidth = appFirst + kItem * float(items.size() + (hidden.empty() ? 0 : 1)) + kTrailing;
@@ -447,8 +458,19 @@ void Dock::Layout() {
     }
     const RECT row{px(x), top, px(x) + int(appsWidth * scale + .5f), top + height};
     const RECT button{px(x - startGap - kStartSize), top + int(2 * scale + .5f), px(x - startGap - kStartSize) + startSize, top + int(2 * scale + .5f) + startSize};
+    RECT targetStatus{px(statusX), top, px(statusX) + int(statusWidth * scale + .5f), top + height};
+    const bool laneChanged = !EqualRect(&targetStatus, &lowerTarget) || !EqualRect(&row, &rowMotion.apps);
+    if (laneChanged) {
+        GetWindowRect(apps.Handle(), &lowerStartRow);
+        lowerTarget = targetStatus;
+        lowerMoving = true;
+    }
     MoveRow(row, button, false);
-    status.Place(px(statusX), top, int(statusWidth * scale + .5f), height);
+    // Move the strip BEFORE a newly widened status surface can cover its old physical pixels.
+    if (laneChanged && lowerLaneChanged) lowerLaneChanged();
+    status.Place(targetStatus.left, top, targetStatus.right - targetStatus.left, height);
+    if (laneChanged && !FrameClock::Instance().Running(&rowKey)) lowerMoving = false;
+    if (laneChanged && lowerLaneChanged) lowerLaneChanged();
     start.SetGlassShape(D2D1::RectF(0, 0, kStartSize, kStartSize), kStartSize / 2);
     status.SetGlassShape(D2D1::RectF(0, 0, statusWidth, kHeight), kRadius);
     start.SetInputArea(D2D1::RectF(0, 0, kStartSize, kStartSize));
@@ -712,8 +734,38 @@ void Dock::AnimateStatus() {
     });
 }
 
+Dock::AppSignal Dock::ReadAppSignal(const Item& item) const {
+    int count = 0;
+    for (HWND window : item.windows) {
+        wchar_t title[64] = L"";
+        GetWindowTextW(window, title, 64);
+        if (title[0] != L'(' && title[0] != L'[') continue;
+        int number = _wtoi(title + 1);
+        const wchar_t* end = title + 1;
+        while (iswdigit(*end)) ++end;
+        if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
+    }
+    return {count, !item.pin.appId.empty() && custom::AppAlert(item.pin.appId), custom::AppProgress(ProgramOf(item))};
+}
+
+bool Dock::AppSignalsChanged() const {
+    if (paintedAppSignals.size() != items.size()) return true;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (!(paintedAppSignals[i] == ReadAppSignal(items[i]))) return true;
+    return false;
+}
+
 void Dock::DrawApps() {
     if (!displayApps) return;
+    const auto now = GetTickCount64();
+    for (auto i = launching.begin(); i != launching.end();) {
+        if (!i->second.Active(now)) i = launching.erase(i);
+        else ++i;
+    }
+    paintedAppSignals.clear();
+    paintedAppSignals.reserve(items.size());
+    for (const auto& item : items) paintedAppSignals.push_back(ReadAppSignal(item));
+    bool animateLoading = false;
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[1];
@@ -802,17 +854,7 @@ void Dock::DrawApps() {
             }
             // a count in its window title ("(3) ...") as a red badge at the icon's corner.
             {
-                int count = 0;
-                for (HWND window : item.windows) {
-                    wchar_t title[64] = L"";
-                    GetWindowTextW(window, title, 64);
-                    if (title[0] == L'(' || title[0] == L'[') {
-                        int number = _wtoi(title + 1);
-                        const wchar_t* end = title + 1;
-                        while (iswdigit(*end)) ++end;
-                        if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
-                    }
-                }
+                int count = paintedAppSignals[i].titleCount;
                 // seen once its window is in front — hidden until the count grows again (or goes and comes
                 // back); the badge Windows' own taskbar button carries (Discord's unread dot) as a red dot with a
                 // white one inside, seen the same way.
@@ -836,7 +878,7 @@ void Dock::DrawApps() {
                 }
                 auto seenCount = badgeSeen.find(key);
                 bool fresh = count > 0 && (seenCount == badgeSeen.end() || count > seenCount->second);
-                bool alert = !item.pin.appId.empty() && custom::AppAlert(item.pin.appId);
+                bool alert = paintedAppSignals[i].alert;
                 if (!alert) alertSeen.erase(key);
                 else if (front) alertSeen.insert(key);
                 bool dot = alert && !alertSeen.count(key) && !fresh;
@@ -859,7 +901,7 @@ void Dock::DrawApps() {
                 }
             }
             // a download or copy of it in progress (the Now Bar's) as a thin bar under it.
-            double progress = custom::AppProgress(ProgramOf(item));
+            double progress = paintedAppSignals[i].progress;
             if (progress >= 0) {
                 float dotY = 22 + 17 * cell, half = 1.5f * cell, wide = 26 * cell;
                 D2D1_RECT_F track = AppRect(D2D1::RectF(centre - wide / 2, dotY - half, centre + wide / 2, dotY + half));
@@ -869,6 +911,20 @@ void Dock::DrawApps() {
                 done.right = done.left + (track.right - track.left) * float(progress);
                 brush->SetColor(D2D1::ColorF(0x34C759, fade));
                 if (done.right > done.left + .5f) context->FillRoundedRectangle(D2D1::RoundedRect(done, half, half), brush.Get());
+                brush->SetColor(Ink());
+            } else if (launching.count(item.pin.key) || progress == -2) {
+                // An accepted launch without a window, or a confirmed indeterminate activity.
+                // AppRect maps both endpoints for side docks; reduced motion keeps a still marker.
+                bool moving = style::Animations();
+                animateLoading |= moving;
+                float cy = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f) * cell;
+                float half = 1.55f * cell, lo = centre - 10 * cell, hi = centre + 10 * cell;
+                brush->SetColor(Ink(.16f * fade));
+                context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(lo, cy-half, hi, cy+half)), half, half), brush.Get());
+                const float phase = moving ? .5f - .5f * std::cos(float(now % 1200) * .005235988f) : .5f;
+                const float startX = lo + (hi - lo - 8 * cell) * phase;
+                brush->SetColor(D2D1::ColorF(0x409CFF, fade));
+                context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(startX, cy-half, startX+8*cell, cy+half)), half, half), brush.Get());
                 brush->SetColor(Ink());
             } else if (runningDots && !item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
@@ -889,6 +945,12 @@ void Dock::DrawApps() {
                 context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
         }
     });
+    animateLoading &= apps.Visible() && !concealedFull && !concealedTray && presence > 0.f;
+    if (animateLoading != loadingTimer) {
+        loadingTimer = animateLoading;
+        if (loadingTimer) SetTimer(apps.Handle(), 0x6181, 40, nullptr);
+        else KillTimer(apps.Handle(), 0x6181);
+    }
 }
 
 void Dock::ReadWifi() {
@@ -911,7 +973,7 @@ void Dock::ReadWifi() {
 }
 
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
-static double SampleLuminance(RECT area) {
+double SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
     HDC screen = GetDC(nullptr);
@@ -1527,11 +1589,14 @@ void Dock::ClickItem(Item item) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.
         ULONGLONG now = GetTickCount64();
         auto started = launching.find(item.pin.key);
-        if (started != launching.end() && now - started->second < 6000) return;
-        launching[item.pin.key] = now;
+        if (started != launching.end() && started->second.Active(now)) return;
+        auto failed = std::make_shared<std::atomic_bool>(false);
+        launching[item.pin.key] = {now, failed};
+        DrawApps();
         Log("dock", "launch " + Narrow(item.pin.name));
         if (openingApp) openingApp(item.pin, IconOnScreen(item), nullptr, nullptr);
-        LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
+        LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target,
+                  [failed](bool started) { if (!started) failed->store(true); });
         return;
     }
     launching.erase(item.pin.key);
@@ -1577,7 +1642,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 SetTimer(apps.Handle(), 41, 50, nullptr);
             }
         } else if (w == HSHELL_WINDOWACTIVATED || w == 0x8004 || w == HSHELL_WINDOWDESTROYED) {
-            flashing.erase(about);
+            if (flashing.erase(about) && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
             programs.erase(about);
         }
         // Window created, destroyed, activated or retitled: refresh once, after the burst.
@@ -1598,11 +1663,22 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!dragKey.empty() && reinterpret_cast<HWND>(l) != apps.Handle()) DragEnd(false);
         return false;
     case WM_TIMER:
+        if (w == 0x6181) {
+            if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f) DrawApps();
+            else {
+                KillTimer(apps.Handle(), 0x6181);
+                loadingTimer = false;
+            }
+            return true;
+        }
         if (w == 41) {
+            const bool hadAttention = !flashing.empty();
             HWND front = GetForegroundWindow();
             for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
-            if (flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
-            if (apps.Visible()) DrawApps();
+            if (hadAttention && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
+            if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
+                (hadAttention || !launching.empty() || AppSignalsChanged()))
+                DrawApps();
             return true;
         }
         if (w == 7) {

@@ -161,8 +161,8 @@ $names = @('ONETASKBAR_DATA_FOLDER','ONETASKBAR_REPORT_FOLDER','ONETASKBAR_PROBE
 $oldEnvironment = @{}
 foreach ($name in $names) { $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name) }
 $result = [ordered]@{ mode = $Mode; scenario = $Scenario; sourceCommit = (& git -C $repo rev-parse HEAD); executable = $build; sha256 = (Get-FileHash $build).Hash; uiVersion = $UIVersion; desktopProfile = $DesktopProfile; widgetProfile = $WidgetProfile; mediaProfile = $MediaProfile; captureProfile = $CaptureProfile; visualVerification = ($CaptureProfile -eq 'Screenshots' -and ($Mode -eq 'Panels' -or $Scenario -eq 'Used')); passed = $false; ownerRestored = $false }
-# The panel workload takes 45 pictures (the top status bar adds five) and one of every widget kind placed.
-$panelCount = if ($settings.TopStatusBar) { 50 } else { 45 }
+# The panel workload takes 47 pictures including the search sum and timer (the top status bar adds five) and one of every widget kind placed.
+$panelCount = if ($settings.TopStatusBar) { 52 } else { 47 }
 function Test-Shots($names) { @($names | Where-Object { $_ -like 'native-panel-*' }).Count -eq $panelCount -and @($names | Where-Object { $_ -like 'native-widget-*' }).Count -ge 1 }
 function Test-StressShots($names) {
     $expected = @(foreach ($panel in @('start','apps','search')) {

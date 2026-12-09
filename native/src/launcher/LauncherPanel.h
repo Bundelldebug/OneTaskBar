@@ -7,6 +7,7 @@
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
 #include "ui/Motion.h"
+#include "ui/CompanionMotion.h"
 
 namespace otb {
 
@@ -36,6 +37,8 @@ public:
     void Toggle();
     void Open();
     void Close();
+    void CloseHoverPreview(){Close();seamHoverReturn=seamActive&&closing;}
+    bool openWithoutFocus=false;
     // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
     // PanelMorph.Replace: this panel takes over from `old` (quick settings and its pages): the glass springs from old's
@@ -46,13 +49,16 @@ public:
     void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
+    bool VisibleFootprint(RECT& rect)const{return surface.VisibleFootprint(rect);}
+    bool VisibleAt(POINT at) const{return surface.ElasticContains(at);}
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
     // a button the panel lines up with (its left edge) instead of the centre — the start button when the apps sit
     // at the left. False from the function keeps the centre.
     std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
-    void FromTop(int side) { topNext = side; }
+    void FromTop(int side) { topNext = side; statusButtonNext={}; }
+    void FromStatusButton(const RECT& button) { topNext=2; statusButtonNext=button; }
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -63,6 +69,9 @@ public:
     static void KeepOnDeactivate(bool keep) { keepOnDeactivate = keep; }
 
 protected:
+    // Nonzero only for the opt-in companion upper panels; every legacy shell surface retains its usual motion.
+    virtual float CompanionAnchorWidth()const{return 0;}
+    virtual void CompanionResumed(){}
     bool FromActivity() const { return activitySource; }
     HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;
@@ -213,6 +222,13 @@ private:
     std::map<int, ButtonPress> presses;
     int hover = kNone, down = kNone;
     bool tracking = false, closing = false;
+    companion_motion::Spring seamMotion;
+    float seamPadding=0;
+    bool seamActive=false,seamHoverReturn=false;
+    RECT statusButton{},statusButtonNext{};
+    Tween statusReveal;
+    bool statusActive=false;
+    float statusPivot=.72f;
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)

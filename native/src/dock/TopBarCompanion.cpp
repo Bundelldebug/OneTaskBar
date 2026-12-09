@@ -1,0 +1,238 @@
+#include "dock/TopBar.h"
+#include "dock/CompanionAppearance.h"
+#include "dock/MediaDrop.h"
+#include "dock/LiveActivityDrop.h"
+#include "gfx/FrameClock.h"
+#include "ui/CompanionFeed.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Material.h"
+#include "ui/Style.h"
+#include <windowsx.h>
+#include <algorithm>
+
+namespace otb {
+namespace {
+constexpr UINT_PTR kRest = 81, kBridge=82;
+constexpr int kMediaChip = 2, kActivityBase = 1000;
+std::wstring Pretty(std::wstring path) {
+    const auto cut = path.find_last_of(L"\\/");
+    if(cut!=std::wstring::npos) path.erase(0,cut+1);
+    if(path.size()>4 && _wcsicmp(path.c_str()+path.size()-4,L".exe")==0) path.resize(path.size()-4);
+    if(!_wcsicmp(path.c_str(),L"explorer")) return loc::T(L"파일 탐색기");
+    return path;
+}
+}
+std::wstring TopBar::ForegroundName() {
+    DWORD pid=0; GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    if(!pid || pid==GetCurrentProcessId()) return foregroundName.empty()?loc::T(L"바탕화면"):foregroundName;
+    if(pid==foregroundPid) return foregroundName;
+    foregroundPid=pid;
+    HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    wchar_t path[1024]{}; DWORD size=1024;
+    foregroundName=p && QueryFullProcessImageNameW(p,0,path,&size)?Pretty(std::wstring(path,size)):loc::T(L"앱");
+    if(p) CloseHandle(p);
+    return foregroundName;
+}
+bool TopBar::CompanionWidgetLane(RECT& lane) const {
+    if(!style::companionBar || concealed || !glance || !right || !IsWindowVisible(right->Handle()))return false;
+    lane=referenceWidgetLane;
+    return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
+}
+RECT TopBar::CompanionControlBounds(bool notifications) const {
+    if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
+    RECT visible{};
+    if(!right->VisibleFootprint(visible) || IsRectEmpty(&visible) || parts.empty()) return {};
+    const float design=parts.back().left+parts.back().width;
+    if(design<=0) return {};
+    const int wanted=notifications?5:7;
+    const auto edge=[&](float dip){return visible.left+LONG(std::lround((visible.right-visible.left)*dip/design));};
+    for(const auto& p:parts) if(p.id==wanted) return {edge(p.left),visible.top,edge(p.left+p.width),visible.bottom};
+    return {};
+}
+
+RECT TopBar::CompanionSlotBounds() const {
+    RECT rect{};
+    if(!style::companionBar || concealed || !glance || !glance->Visible())return rect;
+    if(!HomeInMotion() && glance->VisibleFootprint(rect))return rect;
+    const float scale=glance->Scale();
+    const int half=int(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale/2));
+    return RECT{referenceCenter-half,referenceY,referenceCenter+half,referenceY+int(std::lround(34*scale))};
+}
+
+void TopBar::LayoutGlance(const RECT& monitor) {
+    if(!glance) return;
+    if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
+    const auto previous=std::move(glanceRows);
+    glanceRows=companion::Current(activities);
+    if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
+       media.duration>0?std::clamp(media.Current()/media.duration,0.,1.):-1.});
+    if(glanceRows.empty())glanceRows.push_back({L"@day",date,clock,"calendar"});
+    const auto now=GetTickCount64();
+    if(glanceReturnAt && now>=glanceReturnAt){glanceReturnAt=0;glanceKey=glanceReturnTo;AnimateGlance();}
+    if(!previous.empty()){
+        for(const auto& row:glanceRows){
+            if(row.key==L"@media"||row.key==L"@day"||row.key==glanceKey)continue;
+            if(std::none_of(previous.begin(),previous.end(),[&](const auto& old){return old.key==row.key;})){
+                if(!glanceReturnAt) glanceReturnTo=glanceKey;
+                glanceReturnAt=now+5500;
+                glanceKey=row.key;
+                AnimateGlance();
+                break;
+            }
+        }
+    }
+    size_t i=companion::Find(glanceRows,glanceKey);
+    const auto& item=glanceRows[i];
+    if(glanceKey!=item.key){glanceKey=item.key; AnimateGlance();}
+    (void)monitor;
+    if(HomeInMotion()){DrawReferenceHome();return;}
+    const int width=int(std::lround((referenceCompact+28)*glance->Scale()));
+    const int h=int(std::lround(34*glance->Scale()));
+    RECT current{};GetWindowRect(glance->Handle(),&current);
+    const RECT slot={referenceCenter-width/2,referenceY,referenceCenter-width/2+width,referenceY+h};
+    if(!EqualRect(&slot,&current))glance->Place(slot.left,slot.top,width,h);
+    if(!glance->Visible())glance->Show();
+    DrawGlance();
+}
+void TopBar::DrawGlance() {
+    if(!glance || concealed || !style::companionBar || glanceRows.empty() || HomeInMotion())return;
+    const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+    RECT area{};GetClientRect(glance->Handle(),&area);
+    const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
+    const auto caption=GlanceCaption(row);
+    const auto token=row.key==L"@media"?row.key+row.title:row.key;
+    if(token!=glanceWidthToken || !glanceNatural){
+        if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
+        glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
+    }
+    const float target=row.key==L"@day"?std::min(125.f,referenceCompact):std::clamp(glanceNatural,118.f,referenceCompact);
+    float progress=float(SpringPosition(glanceAccent.phase,.67));
+    float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
+    glanceDrawWidth=w;
+    const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
+    referenceChipWidth=drawn;
+    glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
+    glance->Draw([&](ID2D1DeviceContext* c){
+        companion_look::Strip(c,{0,0,w,h},mid,glanceHover);
+        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount);
+    });
+}
+std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
+    std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
+    bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
+    if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
+    return caption;
+}
+void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a) {
+        constexpr float h=34,mid=h/2;
+        if(w<1 || a<=0)return;
+        const auto ink=companion_look::StripInk(a);
+        const bool home=row.key==L"@day";
+        const float glyphX=home?std::max(19.f,(w-draw::TextWidth(caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)-22)*.5f+7):19;
+        if(row.key==L"@media" && media.cover){
+            if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
+            if(glanceArt){
+                const bool fade=a<.999f;
+                if(fade){auto p=D2D1::LayerParameters1();p.opacity=a;c->PushLayer(p,nullptr);}
+                draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
+                if(fade)c->PopLayer();
+            }
+        } else {
+            const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
+            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:16.f);
+        }
+        const D2D1_RECT_F title={home?glyphX+14:36,1,home?w-10:(glanceRows.size()>1?w-27:w-10),h-1};
+        draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
+        if(glanceRows.size()>1 && !home)
+            glyphs::Draw(c,"chevron",companion_look::StripInk(.62f*a),{w-14,mid},10);
+        if(row.progress>=0 && row.key!=L"@media"){
+            const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);
+            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,companion_look::StripInk(.12f*a));
+            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,companion_look::StripInk(.7f*a));
+        }
+}
+void TopBar::AnimateGlance() {
+    glanceOldWidth=glanceDrawWidth;glanceAmount=1;
+    const bool animate=style::Animations() && glance->Visible();
+    glanceAccent.Kick(animate);if(!animate)return;
+    glanceAmount=0;
+    FrameClock::Instance().Run(&glanceAmount,[this](double dt){
+        if(!glance->Visible())return false;
+        bool moving=glanceAccent.Step(dt*style::Pace());
+        glanceAmount=float(std::clamp((glanceAccent.phase-.13)/.50,0.,1.));
+        DrawGlance();return moving;
+    });
+}
+void TopBar::PickGlance(int step) {
+    if(glanceRows.size()<2)return;
+    glanceReturnAt=0;
+    int n=int(glanceRows.size()),i=int(companion::Find(glanceRows,glanceKey));
+    glanceKey=glanceRows[(i+n+step)%n].key;AnimateGlance();DrawGlance();
+}
+void TopBar::OpenGlance() {
+    if(glanceRows.empty())return;
+    const auto row=glanceRows[companion::Find(glanceRows,glanceKey)];
+    if(row.key==L"@audio"){if(openSound)openSound();}
+    else if(row.key==L"@media")Press(kMediaChip);
+    else if(row.key==L"@day"){if(openCalendar)openCalendar();}
+    else if(row.source>=0)PressActivity(kActivityBase+row.source);
+    else shell::Open(L"ms-settings:powersleep");
+}
+bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
+    if(!style::companionBar || !glance)return false;
+    if(ReferenceHomeMessage(m,w,l,r))return true;
+    switch(m){
+    case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
+    case WM_MOUSEMOVE:if(!glanceHover){glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
+        SetTimer(glance->Handle(),kRest,300,nullptr);DrawGlance();}return true;
+    case WM_MOUSELEAVE:glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
+    case WM_TIMER:
+        if(w==kRest){
+            KillTimer(glance->Handle(),kRest);
+            if(glanceHover && !CardOpen() && !glanceRows.empty()){
+                const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+                if(row.key==L"@media" || row.key==L"@day")return true;
+                // Never launch apps, copy data, or run a real action on hover.
+                if(row.source>=0 && size_t(row.source)<activities.size() &&
+                   !activity::DirectPress(activities[row.source].kind) && !activities[row.source].notice){
+                    glanceHoverOpening=true;OpenGlance();glanceHoverOpening=false;glancePreview=CardOpen();glanceAway=0;if(glancePreview)SetTimer(glance->Handle(),kBridge,100,nullptr);
+                }
+            }return true;
+        }
+        if(w==kBridge){
+            if(!glancePreview){KillTimer(glance->Handle(),kBridge);return true;}
+            if(!CardOpen()){
+                // The visual remains interactive for 265 ms while retracting. The panel can reverse
+                // itself when the pointer re-enters; continue watching so the next leave still closes it.
+                if(glanceAway && GetTickCount64()-glanceAway<740)return true;
+                glancePreview=false;KillTimer(glance->Handle(),kBridge);return true;
+            }
+            RECT g{},p{};glance->VisibleFootprint(g);
+            HWND panel=drop && drop->Visible()?drop->Handle():activityDrop && activityDrop->Visible()?activityDrop->Handle():nullptr;
+            POINT at{};GetCursorPos(&at);
+            bool inCard=false;if(panel){
+                LauncherPanel* visible=drop&&drop->Visible()?static_cast<LauncherPanel*>(drop.get()):static_cast<LauncherPanel*>(activityDrop.get());
+                visible->VisibleFootprint(p);inCard=visible->VisibleAt(at);
+            }
+            RECT bridge={g.left,std::min(g.bottom,p.top),g.right,std::max(g.bottom,p.top)+1};InflateRect(&bridge,4,3);
+            if(panel && (inCard||PtInRect(&bridge,at)||glance->ElasticContains(at)||GetCapture()==panel)){glanceAway=0;return true;}
+            auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
+                if(drop&&drop->Visible())drop->CloseHoverPreview();
+                if(activityDrop&&activityDrop->Visible())activityDrop->CloseHoverPreview();
+                // Keep the bridge alive through the reversible closing frames.
+            }return true;
+        }return false;
+    case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
+    case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true);return true;
+    case WM_LBUTTONUP:
+        KillTimer(glance->Handle(),kRest);
+        if(glanceRows.size()>1 && glanceKey!=L"@day" && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale())PickGlance(1);
+        else if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);
+        else if(glancePreview && CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);}
+        else OpenGlance();
+        return true;
+    default:return false;
+    }
+}
+}

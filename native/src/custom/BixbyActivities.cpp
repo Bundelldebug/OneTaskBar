@@ -61,6 +61,7 @@ std::vector<activity::Item> BixbyItems(const Json& settings, bool listening) {
     if (visible) {
         item.launchTarget = window.executable;
         item.sourceWindow = window.handle;
+        item.sourceStarted = window.started;
     }
     return {std::move(item)};
 }

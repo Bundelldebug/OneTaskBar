@@ -11,7 +11,9 @@ namespace otb {
 class StartKey {
 public:
     // What is posted to `window` as `message` (wParam), with lParam: the reverse flag, the commit flag or the key.
-    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView };
+    // kSwitchType: a letter, digit or space typed while the switcher is up (lParam the lower-case character), to
+    // narrow its cards by name; kSwitchErase: Backspace.
+    enum Command { kStart, kSearch, kSwitchCycle, kSwitchFinish, kSwitchNavigate, kTaskView, kSwitchType, kSwitchErase };
     // Win+Tab is taken (and posted as kTaskView) only while this is on.
     static void SetTaskView(bool enabled);
     // Win+Ctrl+<key>, the virtual desktop shortcuts, marked so the hook leaves them alone.

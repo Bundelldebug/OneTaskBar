@@ -37,7 +37,7 @@ public:
     // --activity-test
     static bool SelfTest(std::string& report);
     static bool CheckClock();
-    bool FlightTarget(HMONITOR on, RECT& rect) const;
+    bool FlightTarget(HMONITOR on, RECT& rect, const std::wstring& key = {}) const;
     void FlightBump(double progress);
 
     // Where the media capsule is: shown, its right edge, the line's top, the room before the start piece, and the
@@ -70,6 +70,14 @@ public:
     std::function<void()> changed;
     // --activity-shot: opens the chip at `index`.
     void ProbeOpen(int index) { Open(index); }
+    // --chips-test: the place of the first item of `kind` (-1 none), and the copy key of an open code card.
+    int ProbeFind(activity::Kind kind) const {
+        for (size_t i = 0; i < items.size() && i < chips.size(); ++i)
+            if (items[i].kind == kind) return int(i);
+        return -1;
+    }
+    void ProbeCopy() { CopyCode(); }
+    void ProbeOpenWith(std::function<void(const activity::Item&)> run) { probeOpen = std::move(run); }
     HWND Handle() const;
 
     // NowBarStack: the items take turns in one bar (Galaxy) instead of standing side by side.
@@ -101,11 +109,12 @@ public:
 private:
     friend class DockDisplays;
     friend bool activity::CheckNotifications();
-    enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kToggle, kReset, kLap, kMute, kDeafen, kLeave, kMic, kCam, kKeep, kChip = 100 };
+    enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kToggle, kReset, kLap, kMute, kDeafen, kLeave, kMic, kCam, kKeep, kCopy, kChip = 100 };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
     };
     void CancelHold();
+    void CopyCode();
     // A chip's movement: where it is drawn, its speed, how far it has come in (0 new .. 1 there).
     struct Motion {
         float x = 0, speed = 0;
@@ -148,6 +157,7 @@ private:
     Box card, host;
     bool round = false;
     int open = -1;           // the item whose card is open (or folding)
+    unsigned long long copyAt = 0;  // a sign-in code was copied from its card (its digit boxes turn green one by one)
     bool folding = false;
     activity::Kind openKind = activity::Kind::Timer;
     std::wstring openKey, preferredKey;

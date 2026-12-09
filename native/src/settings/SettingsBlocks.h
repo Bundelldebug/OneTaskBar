@@ -51,6 +51,12 @@ struct ViewState {
     int comboSelected = -1;
     std::function<void(int)> comboPick;
     float comboScroll = 0;
+    // A search result being shown: where its block lies (window DIPs while drawn), and a soft light over it that fades.
+    const Block* locate = nullptr;
+    float locatedTop = -1, locatedBottom = -1;
+    const Block* flash = nullptr;
+    double flashTime = 0;
+    static constexpr double kFlashSeconds = 1.8;
 };
 
 // Draws the blocks of a page, or only measures them while `context` is null.

@@ -1,6 +1,7 @@
 #include "dock/WindowPreview.h"
 #include "shell/AdminSupport.h"
 #include "dock/PopupPlacement.h"
+#include "gfx/FrameClock.h"
 #include "ui/Style.h"
 
 #include <windowsx.h>
@@ -34,20 +35,29 @@ WindowPreviews::WindowPreviews() : surface(L"One TaskBar · 창 미리보기", f
     surface.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
 }
 
-WindowPreviews::~WindowPreviews() { Release(); }
+WindowPreviews::~WindowPreviews() { Close(); }
 
 void WindowPreviews::Enter(const std::wstring& appKey, const std::wstring& appName, const std::vector<HWND>& windows, const RECT& button) {
     KillTimer(surface.Handle(), kHideTimer);
     KillTimer(surface.Handle(), kShowTimer);
     if (windows.empty()) {
-        Close();
+        Disappear();
         return;
     }
+    const bool changed = sources != windows;
     key = appKey;
     name = appName;
     sources = windows;
     anchor = button;
-    if (surface.Visible() && shownKey == key) return;
+    if (surface.Visible()) {
+        const bool leaving = FrameClock::Instance().Running(&leaveKey);
+        FrameClock::Instance().Stop(&leaveKey);
+        leaveFade = 1;
+        surface.SetPresentation(1, true);
+        if (shownKey != key || leaving || changed) Open();
+        else UpdateThumbnails();
+        return;
+    }
     SetTimer(surface.Handle(), kShowTimer, 280, nullptr);
 }
 
@@ -57,12 +67,19 @@ void WindowPreviews::Leave() {
 }
 
 void WindowPreviews::Close() {
+    SendClose();
+    CancelMotion();
+    KillTimer(surface.Handle(), kRebuildTimer);
     outside.Disarm();
     KillTimer(surface.Handle(), kShowTimer);
     KillTimer(surface.Handle(), kHideTimer);
     KillTimer(surface.Handle(), kRefreshTimer);
     Release();
     tiles.clear();
+    ghosts.clear();
+    priorName.clear();
+    drawnName.clear();
+    overPopup = tracking = false;
     shownKey.clear();
     if (surface.Visible()) surface.Hide();
 }
@@ -76,7 +93,7 @@ void WindowPreviews::ProbeShow(const std::wstring& appName, const std::vector<HW
 }
 
 void WindowPreviews::Open() {
-    Release();
+    SendClose();
     sources.erase(std::remove_if(sources.begin(), sources.end(), [](HWND window) { return !IsWindow(window); }), sources.end());
     if (sources.empty()) {
         Close();
@@ -90,13 +107,29 @@ void WindowPreviews::Open() {
 }
 
 void WindowPreviews::Rebuild() {
-    Release();
-    tiles.clear();
+    SendClose();
     sources.erase(std::remove_if(sources.begin(), sources.end(), [](HWND window) { return !IsWindow(window); }), sources.end());
     if (sources.empty()) {
-        Close();
+        Disappear();
         return;
     }
+    // Reuse existing DWM handles even if this retargets a transition mid-flight.
+    FrameClock::Instance().Stop(&morphKey);
+    FrameClock::Instance().Stop(&leaveKey);
+    FrameClock::Instance().Stop(&closeKey);
+    std::vector<Tile> previous = std::move(tiles);
+    tiles.clear();
+    for (auto& ghost : ghosts) previous.push_back(std::move(ghost));
+    ghosts.clear();
+    for (auto& tile : previous) tile.alpha = TileAlpha(tile);
+    closing = nullptr;
+    closingSent = false;
+    closeFade = leaveFade = 1;
+    surface.SetPresentation(1, true);
+    hoverTile = -1;
+    hoverClose = false;
+    priorName = drawnName;
+    drawnName = name;
     {
         // no limit of three. Every window gets a tile, 300 wide while they fit and narrower (down to 150) to
         // keep them all in one row; only a screen too small even for that still pages with the arrows.
@@ -127,64 +160,67 @@ void WindowPreviews::Rebuild() {
         left += tileWidth + 8;
     }
     // With several pages the width stays that of a full page, so the popup does not shrink from under the pointer.
-    width = 24 + float(pages > 1 ? pageSize : int(tiles.size())) * (tileWidth + 8);
-    back = D2D1::RectF(width - 12 - 3 - 60, 9, width - 12 - 3 - 30, 9 + 26);
-    next = D2D1::RectF(width - 12 - 3 - 30, 9, width - 12 - 3, 9 + 26);
+    const float targetWidth = 24 + float(pages > 1 ? pageSize : int(tiles.size())) * (tileWidth + 8);
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     surface.UseMonitorDpi(monitor);
     float scale = surface.Scale();
-    int pw = int(std::lround(width * scale)), ph = int(std::lround(kHeight * scale));
+    int pw = int(std::lround(targetWidth * scale)), ph = int(std::lround(kHeight * scale));
     RECT placed = DockBeside(anchor, pw, ph, info.rcWork, style::dockEdge, int(std::lround(12 * scale)));
-    surface.Place(placed.left, placed.top, pw, ph);
-    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, kHeight);
-    int legibility = readability::At(surface.Handle(), surface.Scale());
-    // Moving on to the next app's windows does not start the entrance again.
-    if (!surface.Visible()) {
-        arrival.Begin([this, shape, legibility] {
-            arrival.Glass(surface, shape, kRadius, legibility);
-            Render();
-            UpdateThumbnails();
-        });
-    }
-    arrival.Glass(surface, shape, kRadius, legibility);
-    surface.SetPlateOpacity(1);
-    surface.SetBackdropOpacity(1);
-    surface.SetContentMotion(1, 1, .5f, 1, 0);
-    Render();
-    if (!surface.Visible()) surface.Show();
+    legibility = readability::At(surface.Handle(), scale);
+    StartMorph(std::move(previous), placed, targetWidth);
     outside.Arm(surface.Handle(), kOutsidePress);
-    for (auto& tile : tiles)
-        if (FAILED(DwmRegisterThumbnail(surface.Handle(), tile.source, &tile.thumbnail))) tile.thumbnail = nullptr;
-    UpdateThumbnails();
+
 }
 
 void WindowPreviews::Release() {
-    for (auto& tile : tiles)
-        if (tile.thumbnail) {
-            DwmUnregisterThumbnail(tile.thumbnail);
-            tile.thumbnail = nullptr;
-        }
+    for (auto& tile : tiles) Unregister(tile);
+    for (auto& tile : ghosts) Unregister(tile);
 }
 
 void WindowPreviews::UpdateThumbnails() {
-    float scale = surface.Scale();
-    for (auto& tile : tiles) {
-        if (!tile.thumbnail) continue;
-        SIZE size{};
-        if (FAILED(DwmQueryThumbnailSourceSize(tile.thumbnail, &size)) || size.cx <= 0 || size.cy <= 0) continue;
-        float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
-        float factor = std::min(w / size.cx, h / size.cy), fw = size.cx * factor, fh = size.cy * factor;
-        DWM_THUMBNAIL_PROPERTIES properties{};
-        properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
-        properties.rcDestination = RECT{LONG(std::lround((tile.image.left + (w - fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h - fh) / 2) * scale)),
-                                        LONG(std::lround((tile.image.left + (w + fw) / 2) * scale)), LONG(std::lround((tile.image.top + (h + fh) / 2) * scale))};
-        properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
-        properties.fVisible = TRUE;
-        properties.fSourceClientAreaOnly = TRUE;
-        DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
-    }
+    const float scale = surface.Scale();
+    auto update = [&](Tile& tile) {
+        if (!tile.thumbnail) return;
+        if (tile.sourceSize.cx <= 0 || tile.sourceSize.cy <= 0) {
+            if (FAILED(DwmQueryThumbnailSourceSize(tile.thumbnail, &tile.sourceSize)) || tile.sourceSize.cx <= 0 || tile.sourceSize.cy <= 0) return;
+        }
+        const float w = tile.image.right - tile.image.left, h = tile.image.bottom - tile.image.top;
+        const float factor = std::min(w / tile.sourceSize.cx, h / tile.sourceSize.cy);
+        const float fw = factor * tile.sourceSize.cx, fh = factor * tile.sourceSize.cy;
+        DWM_THUMBNAIL_PROPERTIES props{};
+        props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
+        props.rcDestination = RECT{LONG(std::lround((tile.image.left + (w-fw)/2) * scale)), LONG(std::lround((tile.image.top + (h-fh)/2) * scale)),
+                                   LONG(std::lround((tile.image.left + (w+fw)/2) * scale)), LONG(std::lround((tile.image.top + (h+fh)/2) * scale))};
+        // DWM paints into the HWND, not the D2D clip. Crop the source proportionally so an
+        // incoming live window reveals across the changing glass edge rather than squeezing.
+        const RECT full = props.rcDestination;
+        const RECT plate{0, 0, LONG(std::lround(width * scale)), LONG(std::lround(kHeight * scale))};
+        RECT part{};
+        const bool inPlate = IntersectRect(&part, &full, &plate) != FALSE;
+        props.dwFlags |= DWM_TNP_RECTSOURCE;
+        props.rcSource = {0, 0, tile.sourceSize.cx, tile.sourceSize.cy};
+        if (inPlate && !EqualRect(&part, &full)) {
+            const LONG span = full.right - full.left;
+            props.rcSource.left = MulDiv(part.left - full.left, tile.sourceSize.cx, span);
+            props.rcSource.right = MulDiv(part.right - full.left, tile.sourceSize.cx, span);
+            props.rcDestination = part;
+        }
+        props.opacity = inPlate ? BYTE(255 * std::clamp(TileAlpha(tile) * leaveFade * arrival.Head(), 0.f, 1.f)) : 0;
+        props.fVisible = props.opacity > 0;
+        props.fSourceClientAreaOnly = TRUE;
+        if (tile.published && props.opacity == tile.lastOpacity && EqualRect(&tile.lastImage, &props.rcDestination) &&
+            EqualRect(&tile.lastCrop, &props.rcSource)) return;
+        if (SUCCEEDED(DwmUpdateThumbnailProperties(tile.thumbnail, &props))) {
+            tile.lastImage = props.rcDestination;
+            tile.lastCrop = props.rcSource;
+            tile.lastOpacity = props.opacity;
+            tile.published = true;
+        }
+    };
+    for (auto& tile : ghosts) update(tile);
+    for (auto& tile : tiles) update(tile);
 }
 
 void WindowPreviews::Render() {
@@ -194,9 +230,18 @@ void WindowPreviews::Render() {
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f), brush.Put());
         if (!brush) return;
+        context->PushAxisAlignedClip(D2D1::RectF(0, 0, width, kHeight), D2D1_ANTIALIAS_MODE_ALIASED);
         D2D1_COLOR_F text = material::Text();
         // The heading: the app's name (13), cut before the paging keys.
-        draw::Label(context, name, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(15, 9, width - 15 - 80, 9 + 22), text, false);
+        const auto heading = D2D1::RectF(15, 9, width - 15 - 80, 9 + 22);
+        if (!priorName.empty() && priorName != drawnName && progress < 1) {
+            auto oldInk = text;
+            oldInk.a *= 1 - progress;
+            draw::Label(context, priorName, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, heading, oldInk, false);
+        }
+        auto headInk = text;
+        if (priorName != drawnName) headInk.a *= progress;
+        draw::Label(context, drawnName, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, heading, headInk, false);
         if (pages > 1) {
             auto key = [&](const D2D1_RECT_F& box, const wchar_t* glyph, bool enabled, bool hot) {
                 if (hot && enabled) {
@@ -208,23 +253,27 @@ void WindowPreviews::Render() {
             key(back, L"‹", page > 0, hoverKey == 2);
             key(next, L"›", page < pages - 1, hoverKey == 3);
         }
-        for (size_t i = 0; i < tiles.size(); ++i) {
-            const Tile& tile = tiles[i];
-            bool hot = int(i) == hoverTile;
+        auto drawTile = [&](const Tile& tile, bool hot) {
+            const float alpha = TileAlpha(tile);
+            if (alpha <= .005f) return;
+            const D2D1_COLOR_F text = material::Text(alpha);
             if (hot) {
-                brush->SetColor(material::Wash(.08f));
+                brush->SetColor(material::Wash(.08f * alpha));
                 context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tile.box.left, tile.box.top + 26, tile.box.right, tile.box.bottom), 10, 10), brush.Get());
             }
             draw::Label(context, tile.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(tile.box.left + 5, tile.box.top + 3, tile.box.right - 31, tile.box.top + 23), text,
                         false);
             if (hot && hoverClose) {
-                brush->SetColor(material::Wash(.12f));
+                brush->SetColor(material::Wash(.12f * alpha));
                 context->FillRoundedRectangle(D2D1::RoundedRect(tile.close, 12, 12), brush.Get());
             }
             glyphs::Draw(context, "close", text, D2D1::Point2F((tile.close.left + tile.close.right) / 2, (tile.close.top + tile.close.bottom) / 2), 12);
-            brush->SetColor(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f));
+            brush->SetColor(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f, alpha));
             context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, kRadius, kRadius), brush.Get());
-        }
+        };
+        for (const auto& tile : ghosts) drawTile(tile, false);
+        for (size_t i = 0; i < tiles.size(); ++i) drawTile(tiles[i], int(i) == hoverTile);
+        context->PopAxisAlignedClip();
         });
     });
 }
@@ -233,7 +282,7 @@ int WindowPreviews::HitTile(float x, float y, bool& onClose) const {
     onClose = false;
     for (size_t i = 0; i < tiles.size(); ++i) {
         const Tile& tile = tiles[i];
-        if (x < tile.box.left || x >= tile.box.right || y < tile.box.top || y >= tile.box.bottom) continue;
+        if (TileAlpha(tile) < .22f || x < tile.box.left || x >= tile.box.right || y < tile.box.top || y >= tile.box.bottom) continue;
         onClose = x >= tile.close.left && x < tile.close.right && y >= tile.close.top && y < tile.close.bottom;
         return int(i);
     }
@@ -244,7 +293,7 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
     float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     switch (message) {
     case kOutsidePress:
-        Close();
+        Disappear();
         return true;
     case WM_TIMER:
         if (w == kShowTimer) {
@@ -252,7 +301,8 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             Open();
         } else if (w == kHideTimer) {
             KillTimer(surface.Handle(), kHideTimer);
-            if (!overPopup) Close();
+            POINT cursor{};
+            if (!overPopup && !(GetCursorPos(&cursor) && PtInRect(&anchor, cursor))) Disappear();
         } else if (w == kRefreshTimer) {
             bool gone = std::any_of(sources.begin(), sources.end(), [](HWND window) { return !IsWindow(window); });
             if (gone) Rebuild();
@@ -297,8 +347,7 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             HWND source = tiles[tile].source;
             if (onClose) {
                 // CloseSource: the window is asked to close and the popup rebuilt a moment later.
-                if (IsWindow(source)) admin::Close(source);
-                SetTimer(surface.Handle(), kRebuildTimer, 170, nullptr);
+                BeginClose(source);
             } else {
                 if (IsWindow(source)) ActivateWindow(source);
                 Close();
