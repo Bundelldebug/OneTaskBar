@@ -332,6 +332,7 @@ bool TopBar::CheckCompanion(std::string& report){
             dockReference.DrawPlate([&](ID2D1DeviceContext* dc) { material::DockPlate(dc, face, 17); });
             dockReference.SetBackdropHidden(true);
             bar.glance->SetBackdropHidden(true);
+            bar.glance->Draw([](ID2D1DeviceContext*){}); // isolate the material from the animated foreground
             dockReference.Show();
             auto comparison = pieces;
             comparison.push_back(dockReference.Handle());
