@@ -71,12 +71,16 @@ public:
     std::function<void(int, bool)> switchTo;
     std::function<std::pair<int, int>()> stackDots;
     std::function<float()> dotsAlpha;  // 1 just after a turn, fading to 0
+    // Reuse the current OS session for optional bar widgets, even when the Now Bar itself is hidden.
+    const MediaSession::State& WidgetMedia() const { return media; }
+    void WidgetPlayPause() { if (session && media.active && media.canPlay) session->PlayPause(); }
     // There is media to show (whether or not it gives its place away).
     bool MediaWanted() const { return enabled && media.active && !concealed; }
     // Opens the player (a press on its room in the status capsule).
     void Open() { SetExpanded(true); }
     std::function<HMONITOR()> monitor;
     std::function<void()> observed, expanding;
+    std::function<void()> widgetMediaChanged;
     std::function<void()> mediaChanged;  // the media flight looks again
     // The live activities beside it: the room they take from the capsule's, and a note after it is placed again.
     std::function<float(float gap, bool media)> reserve;

@@ -17,6 +17,8 @@ namespace otb::activity::oriel {
 void ObserveCodes(const NotificationFeed::State& state);
 // What is live now, in Kind order (appended to activity::List()).
 std::vector<Item> Items();
+// The bar can read a timer without loading unrelated activities or stash file paths on paint.
+bool CurrentCountdown(Item& item);
 // A press on one of these: copies the code, opens the stash, pauses or resumes the countdown. False when the item is
 // not one of them.
 bool Open(const Item& item);

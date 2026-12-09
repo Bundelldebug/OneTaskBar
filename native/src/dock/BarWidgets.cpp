@@ -20,6 +20,7 @@
 #include "dock/Dock.h"
 #include "ui/DockLook.h"
 #include "ui/Material.h"
+#include "ui/MediaCard.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -45,7 +46,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text) {
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus") &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media") &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -104,12 +105,7 @@ std::wstring Clock(const SYSTEMTIME& t) {
 
 // The focus countdown when one runs.
 bool Focus(activity::Item& found) {
-    for (auto& item : activity::oriel::Items())
-        if (item.kind == activity::Kind::Countdown) {
-            found = item;
-            return true;
-        }
-    return false;
+    return activity::oriel::CurrentCountdown(found);
 }
 
 std::wstring Minutes(double seconds) {
@@ -280,7 +276,22 @@ void BarWidgets::Read() {
     if (std::find(kinds.begin(), kinds.end(), "weather") != kinds.end()) Weather::Instance().Request(strip.Handle(), kWeatherMessage);
 }
 
+const MediaSession::State& BarWidgets::Media() const {
+    static const MediaSession::State empty{};
+    return readMedia ? readMedia() : empty;
+}
+
+void BarWidgets::MediaChanged() {
+    if (!strip.Visible() || std::find(kinds.begin(), kinds.end(), "media") == kinds.end()) return;
+    Place();
+    if (opened >= 0 && opened < int(pills.size()) && pills[opened].kind == "media") RenderCard();
+}
+
 std::wstring BarWidgets::PillText(const std::string& kind) const {
+    if (kind == "media") {
+        const auto& media = Media();
+        return media.active && !media.title.empty() ? media.title : loc::T(L"미디어");
+    }
     wchar_t text[64];
     if (kind == "system") {
         swprintf(text, 64, L"%d%%  ·  %d%%", int(cpu + .5), int(memory + .5));
@@ -307,6 +318,7 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
 }
 
 const char* BarWidgets::PillGlyph(const std::string& kind) const {
+    if (kind == "media") return Media().playing ? "pause" : "play";
     if (kind == "system") return "task-manager";
     if (kind == "battery") return charging ? "bolt" : "battery-plain";
     if (kind == "world") return "internet";
@@ -319,6 +331,7 @@ void BarWidgets::Measure() {
     total = 0;
     for (const auto& kind : kinds) {
         float width = draw::TextWidth(PillText(kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 10;
+        if (kind == "media") width = std::min(width, height + 112.f);
         pills.push_back(Pill{kind, total, width});
         total += width + kGap;
     }
@@ -347,6 +360,7 @@ void BarWidgets::Place() {
         Hide();
         return;
     }
+    if (opened >= int(pills.size())) Fold();
     const int w = int(std::ceil(total * scale)), h = int(std::ceil(height * scale));
     const int x = top ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
@@ -418,10 +432,8 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 return true;
             }
             Read();
-            float before = total;
-            Measure();
-            if (std::fabs(before - total) > .5f) Place();
-            else Render();
+            // Recheck the actual lane too: taskbar/alignment changes can happen without a text-width change.
+            Place();
             if (opened >= 0) RenderCard();
             return true;
         }
@@ -503,8 +515,14 @@ void BarWidgets::Open(size_t index) {
     HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    int x = std::clamp(pillCentre - w / 2, int(info.rcMonitor.left) + 8, int(info.rcMonitor.right) - w - 8);
-    int y = top ? placed.bottom + int(8 * scale) : placed.top - h - int(8 * scale);
+    const RECT bounds = info.rcWork;
+    const int gap = int(8 * scale);
+    const int below = bounds.bottom - placed.bottom, above = placed.top - bounds.top;
+    // A bottom-dock widget can also sit at the top. Pick the side that actually has room.
+    cardBelow = below >= h + gap && (top || above < h + gap);
+    if (below < h + gap && above < h + gap) cardBelow = below > above;
+    const int x = std::clamp(pillCentre - w / 2, int(bounds.left), std::max(int(bounds.left), int(bounds.right) - w));
+    const int y = std::clamp(int(cardBelow ? placed.bottom + gap : placed.top - h - gap), int(bounds.top), std::max(int(bounds.top), int(bounds.bottom) - h));
     card.UseMonitorDpi(monitor);
     card.Place(x, y, w, h);
     // The launcher panels' glass (material::GlassPlate), not a look of its own.
@@ -539,7 +557,7 @@ bool BarWidgets::Step(double seconds) {
     unfold.Step(seconds);
     const float v = std::clamp(unfold.value, 0.f, 1.f);
     // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
-    card.SetContentMotion(v, .86f + .14f * v, .5f, top ? 0.f : 1.f, (1 - v) * (top ? -10.f : 10.f));
+    card.SetContentMotion(v, .86f + .14f * v, .5f, cardBelow ? 0.f : 1.f, (1 - v) * (cardBelow ? -10.f : 10.f));
     if (unfold.Moving()) return true;
     if (folding) {
         folding = false;
@@ -562,7 +580,20 @@ void BarWidgets::RenderCard() {
         auto label = [&](const std::wstring& value, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& at, D2D1_COLOR_F colour) {
             draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
         };
-        if (kind == "system") {
+        if (kind == "media") {
+            const auto& media = Media();
+            label(loc::T(L"미디어"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+            Com<ID2D1Bitmap> cover;
+            if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, cover.Put());
+            if (cover) draw::Cover(context, cover.Get(), D2D1::RectF(18, 38, 64, 84), 10);
+            const float left = cover ? 73.f : 18.f;
+            label(!media.active ? loc::T(L"재생 중인 미디어 없음") : media.title.empty() ? loc::T(L"미디어") : media.title,
+                  17, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left, 36, kCardWidth - 18, 65), material::Text());
+            if (media.active) {
+                label(media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(left, 66, kCardWidth - 18, 88), material::Muted());
+                if (media.canPlay) label(loc::T(media.playing ? L"일시정지" : L"재생"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, foot, material::Text());
+            }
+        } else if (kind == "system") {
             label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             swprintf(text, 96, L"CPU %d%%", int(cpu + .5));
             label(text, 28, DWRITE_FONT_WEIGHT_BOLD, big, White());
@@ -625,7 +656,7 @@ void BarWidgets::RenderCard() {
         } else {
             activity::Item item;
             const bool running = Focus(item);
-            label(loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+            label(running ? loc::T(item.title) : loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
             label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
             if (running && item.total > 0) {
                 const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
@@ -649,8 +680,13 @@ bool BarWidgets::CardMessage(UINT message, WPARAM, LPARAM, LRESULT&) {
 }
 
 void BarWidgets::PressCard() {
-    if (opened < 0 || opened >= int(pills.size()) || probe) return;
+    if (opened < 0 || opened >= int(pills.size()) || (probe && pills[opened].kind != "media")) return;
     const std::string kind = pills[opened].kind;
+    if (kind == "media") {
+        const auto& media = Media();
+        if (media.active && media.canPlay && toggleMedia) { toggleMedia(); Render(); RenderCard(); }
+        return;
+    }
     Fold();
     if (kind == "system") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
@@ -675,6 +711,7 @@ bool BarWidgets::Check(std::string& report) {
     };
     auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
     expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
+    expect(SplitKinds(L"media,media;MEDIA").size() == 1, "opt-in media is recognized and deduplicated");
     expect(SplitKinds(L"").empty(), "an empty list shows nothing");
     SYSTEMTIME there;
     double hours = 0;
@@ -688,12 +725,19 @@ bool BarWidgets::Check(std::string& report) {
         lane = laneRect;
         return true;
     });
+    MediaSession::State sample = MediaCard::Sample();
+    sample.active = sample.playing = sample.canPlay = true;
+    sample.title = L"City Lights";
+    sample.artist = L"Test artist";
+    int actions = 0;
+    bar.readMedia = [&]() -> const MediaSession::State& { return sample; };
+    bar.toggleMedia = [&] { ++actions; sample.playing = !sample.playing; };
     bar.probe = true;
-    bar.kinds = {"system", "weather", "battery", "world", "focus"};
+    bar.kinds = {"system", "weather", "battery", "world", "focus", "media"};
     bar.Read();
     bar.Read();
     bar.Place();
-    expect(bar.strip.Visible() && bar.pills.size() == 5, "all five pills fit a wide lane");
+    expect(bar.strip.Visible() && bar.pills.size() == 6, "all six pills fit a wide lane");
     expect(bar.placed.right == laneRect.right, "the dock's pills end at the lane's right");
     auto pump = [](DWORD ms) {
         ULONGLONG until = GetTickCount64() + ms;
@@ -721,11 +765,48 @@ bool BarWidgets::Check(std::string& report) {
         expect(bar.card.Visible() && bar.opened == int(i), ("card opens: " + bar.pills[i].kind).c_str());
         SaveProbeWindow(bar.card.Handle(), DataFolder() + L"\\native-bar-card-" + std::wstring(bar.pills[i].kind.begin(), bar.pills[i].kind.end()) + L".png");
     }
+    expect(bool(sample.cover), "media fixture includes cover artwork");
+    expect(bar.opened == 5 && bar.PillText("media") == sample.title, "current track uses the shared media state");
+    bar.PressCard();
+    expect(actions == 1 && !sample.playing, "playing media can pause without closing its card");
+    bar.PressCard();
+    expect(actions == 2 && sample.playing, "paused media can resume");
+    sample.canPlay = false;
+    sample.title = L"Next track";
+    bar.MediaChanged();
+    expect(bar.opened == 5 && bar.PillText("media") == L"Next track", "track event updates the open widget without another session");
+    bar.PressCard();
+    sample.active = false;
+    bar.PressCard();
+    expect(actions == 2 && bar.PillText("media") == loc::T(L"미디어"), "unavailable and idle sessions never send a command");
     bar.Fold();
     pump(900);
     expect(!bar.card.Visible() && bar.opened < 0, "the card folds");
     bar.Hide();
     expect(!bar.strip.Visible(), "hiding hides the strip");
+    RECT upper{work.left + 30, work.top + 4, work.right - 30, work.top + 44};
+    BarWidgets topBar(true, [&](RECT& lane) { lane = upper; return true; });
+    topBar.probe = true;
+    topBar.kinds = {"media"};
+    sample.active = sample.canPlay = true;
+    sample.title = std::wstring(320, L'W');
+    topBar.readMedia = [&]() -> const MediaSession::State& { return sample; };
+    topBar.Place();
+    expect(topBar.placed.left == upper.left && topBar.pills.size() == 1 && topBar.total <= topBar.height + 112.1f,
+           "top bar anchors left and caps long track labels");
+    topBar.Open(0);
+    pump(420);
+    RECT upperCard{};
+    GetWindowRect(topBar.card.Handle(), &upperCard);
+    expect(topBar.cardBelow && upperCard.top >= upper.bottom && upperCard.bottom <= work.bottom, "top bar unfolds down within the work area");
+    SaveProbeWindow(topBar.card.Handle(), DataFolder() + L"\\native-bar-top-media.png");
+    topBar.Hide();
+    laneRect = upper;
+    bar.kinds = {"media"};
+    bar.Place();
+    bar.Open(0);
+    expect(bar.cardBelow, "a dock moved to the upper edge unfolds down too");
+    bar.Hide();
     report = out;
     return ok;
 }

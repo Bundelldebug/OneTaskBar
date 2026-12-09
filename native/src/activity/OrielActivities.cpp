@@ -200,6 +200,22 @@ void ObserveCodes(const NotificationFeed::State& state) {
     }
 }
 
+bool CurrentCountdown(Item& item) {
+    if (!countdown.active && !countdown.done) return false;
+    item = Item{};
+    item.kind = Kind::Countdown;
+    item.running = countdown.active && countdown.running;
+    item.key = L"oriel:countdown";
+    item.title = countdown.focus ? L"집중" : L"타이머";
+    item.seconds = CountdownLeft();
+    item.total = countdown.total;
+    item.detail = countdown.done ? L"완료" : Clock(item.seconds);
+    item.progress = countdown.done ? 1 : 1 - item.seconds / std::max(1.0, countdown.total);
+    item.label = countdown.focus ? L"focus" : L"timer";
+    item.accent = countdown.focus ? 0x1FA37A : Colour(Kind::Countdown);
+    return true;
+}
+
 std::vector<Item> Items() {
     LoadStash();
     std::vector<Item> items;
@@ -230,20 +246,8 @@ std::vector<Item> Items() {
         item.accent = Colour(Kind::Stash);
         items.push_back(std::move(item));
     }
-    if (countdown.active || countdown.done) {
-        Item item;
-        item.kind = Kind::Countdown;
-        item.running = countdown.active && countdown.running;
-        item.key = L"oriel:countdown";
-        item.title = countdown.focus ? L"집중" : L"타이머";
-        item.seconds = CountdownLeft();
-        item.total = countdown.total;
-        item.detail = countdown.done ? L"완료" : Clock(item.seconds);
-        item.progress = countdown.done ? 1 : 1 - item.seconds / std::max(1.0, countdown.total);
-        item.label = countdown.focus ? L"focus" : L"timer";
-        item.accent = countdown.focus ? 0x1FA37A : Colour(Kind::Countdown);
-        items.push_back(std::move(item));
-    }
+    Item timer;
+    if (CurrentCountdown(timer)) items.push_back(std::move(timer));
     return items;
 }
 

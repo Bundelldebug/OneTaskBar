@@ -1615,6 +1615,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     return lane.right - lane.left > 40;
                 });
                 topWidgets->openCalendar = [days] { days->ToggleTop(); };
+                for (auto* bar : {dockWidgets.get(), topWidgets.get()}) {
+                    bar->readMedia = [source = nowBar.get()]() -> const MediaSession::State& { return source->WidgetMedia(); };
+                    bar->toggleMedia = [source = nowBar.get()] { source->WidgetPlayPause(); };
+                }
+                nowBar->widgetMediaChanged = [&dockWidgets, &topWidgets] {
+                    if (dockWidgets) dockWidgets->MediaChanged();
+                    if (topWidgets) topWidgets->MediaChanged();
+                };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
                 auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, windowsOwn] {
                     if (!style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
@@ -2226,6 +2234,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             openingApp = nullptr;
             mediaArrivalFrom = nullptr;
             if (nowBar) {
+                nowBar->widgetMediaChanged = nullptr;
                 nowBar->mediaChanged = nullptr;
                 nowBar->reserve = nullptr;
                 nowBar->spaceChanged = nullptr;

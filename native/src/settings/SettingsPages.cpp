@@ -188,7 +188,7 @@ Block TextCombo(const Writer& w, const std::wstring& title, const char* key, con
 
 // One kind in a comma list of bar widgets (BarWidgets / TopBarWidgets), kept in the order the strip shows them.
 Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const std::wstring& kind, const std::wstring& title, const std::wstring& detail) {
-    static const wchar_t* const order[] = {L"system", L"weather", L"battery", L"world", L"focus"};
+    static const wchar_t* const order[] = {L"system", L"weather", L"battery", L"world", L"focus", L"media"};
     auto read = [w, key, fallback] {
         std::vector<std::wstring> kinds;
         std::wstring text = w.prefs().Text(key, fallback) + L",", word;
@@ -221,6 +221,7 @@ void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, c
     rows.push_back(BarWidget(w, key, fallback, L"weather", L"날씨", L"날씨 위젯에 위치가 설정되어 있을 때만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"battery", L"배터리", L"배터리가 있는 PC에서만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"world", L"세계 시각", L"아래에서 고른 도시의 시각을 표시합니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"media", L"미디어", L"재생 중인 곡을 보고 재생하거나 일시정지합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"focus", L"집중", L"누르면 25분 집중 세션을 시작하거나 끝냅니다"));
 }
 

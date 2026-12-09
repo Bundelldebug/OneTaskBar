@@ -8,6 +8,7 @@
 
 #include "gfx/Surface.h"
 #include "ui/Motion.h"
+#include "system/MediaSession.h"
 
 namespace otb {
 
@@ -17,7 +18,7 @@ namespace otb {
 // Kinds (settings "BarWidgets" for the bottom dock, "TopBarWidgets" for the top bar; comma separated, in order):
 //   system  CPU and memory use        weather  the weather widget's report (only when weather is set up)
 //   battery the charge                 world    the time in BarWidgetZone (a Windows zone id, default UTC)
-//   focus   a 25 minute focus session (the countdown live activity)
+//   focus   a 25 minute focus session       media    current Windows media + play/pause
 // Readings refresh every 2 s only while the strip shows; nothing runs while it is hidden.
 class BarWidgets {
 public:
@@ -29,8 +30,11 @@ public:
     BarWidgets& operator=(const BarWidgets&) = delete;
 
     std::function<void()> openCalendar;
+    std::function<const MediaSession::State&()> readMedia;
+    std::function<void()> toggleMedia;
     // Settings changed: reads the list again and places the strip.
     void Reload();
+    void MediaChanged();
     // The bar moved, hid or came back.
     void Place();
     void Hide();
@@ -54,6 +58,8 @@ private:
     void Fold();
     void RenderCard();
     void PressCard();
+    const MediaSession::State& Media() const;
+    bool cardBelow = false;
     bool Step(double seconds);
     // The ink and the small motions (arrival, hover): stepped by one frame clock entry while any moves.
     void Animate();

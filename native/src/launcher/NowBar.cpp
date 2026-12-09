@@ -1151,6 +1151,7 @@ bool NowBar::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return false;
     case MediaSession::kMediaMessage:
         Refresh();
+        if (widgetMediaChanged) widgetMediaChanged();
         if (shown) Paint();
         return true;
     case WM_APP + 99:  // the outside press
