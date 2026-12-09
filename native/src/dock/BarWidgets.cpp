@@ -530,6 +530,7 @@ void BarWidgets::Place() {
     const int x = !top && style::companionBar ? free.left+(free.right-free.left-w)/2 :
         top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
+    strip.SetSmoothViewport(Studio());
     if (Studio()) {
         compactPlaced = {x, y, x+w, y+h};
         studioLane = {free.left, y, free.right, y+h};
@@ -797,6 +798,7 @@ void BarWidgets::Open(size_t index, const RECT* pressedSource) {
     if(pills[index].kind=="more"){ChangePage(1);return;}
     const auto kind=pills[index].kind;
     const bool studio=Studio();
+    card.SetSmoothViewport(studio);
     const bool same=card.Visible() && (studio ? studioKind==kind : opened==int(index));
     const bool reverse=studio && folding && same;
     // Preserve the press seam before close callbacks can repack the strip. The

@@ -222,6 +222,8 @@ void TopBar::Layout() {
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
 
+    left->SetSmoothViewport(false);
+    right->SetSmoothViewport(false);
     left->SetBackdropHidden(true);
     right->SetBackdropHidden(true);
 

@@ -79,6 +79,7 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
 }
 
 void LauncherPanel::Place() {
+    surface.SetSmoothViewport(statusSpringActive || (CompanionAnchorWidth() > 0 && !activitySource));
     HMONITOR monitor = PlacementMonitor();
     surface.SetZoom(Density());
     surface.UseMonitorDpi(monitor);

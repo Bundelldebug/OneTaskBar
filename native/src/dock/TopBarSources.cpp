@@ -101,6 +101,7 @@ bool TopBar::LayoutSatellites(){
         }
         if(!sat.face){
             sat.face=std::make_unique<Surface>(L"One TaskBar activity satellite",false);
+            sat.face->SetSmoothViewport(true);
             sat.face->OnMessage([this,i](UINT m,WPARAM,LPARAM l,LRESULT& r){
                 auto& s=satellites[i];
                 if(m==WM_MOUSEACTIVATE){r=MA_NOACTIVATE;return true;}

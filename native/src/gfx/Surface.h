@@ -40,6 +40,9 @@ public:
     void SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle = false);
     // The same for any outline, given in DIPs.
     void SetGlassOutline(ID2D1Geometry* outline);
+    // Let composition raster the visible curve; the native region retains its AA fringe.
+    void SetSmoothViewport(bool enabled);
+    int ViewportFringe() const { return smoothViewport ? 2 : 0; }
     // Glass windows only: a drawn layer between the blur and the content, for the tint and rim, so the content can move
     // (SetContentMotion) while the glass stays.
     void DrawPlate(const DrawFn& draw);
@@ -91,6 +94,8 @@ private:
     void MakeLayer(Layer& layer);
     void Resize(Layer& layer);
     void UpdateBackdrop();
+    void ApplyInputRegion();
+    void ApplyGlassClip(ID2D1Geometry* pixels);
     void Paint(Layer& layer, const DrawFn& draw);
 
     HWND window = nullptr;
@@ -107,6 +112,8 @@ private:
     float elasticX=0,elasticY=0,elasticSX=1,elasticSY=1;
     int elasticCornerX=0,elasticCornerY=0;
     bool acceptsInput = true;
+    bool smoothViewport = false;
+    Com<ID2D1Geometry> multiInputOutline;
     float presentationOpacity = 1;
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root;

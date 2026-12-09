@@ -154,13 +154,85 @@ bool Surface::CheckQuality() {
         record(L"Same-place reopening restores plate and content pixels", card.window == retained && card.pixelWidth == width && card.pixelHeight == height && colour(25, 55) == plate && colour(80, 55) == content);
         record(L"Restored scene captured", SaveProbeWindow(card.window, DataFolder() + L"\\buffers-restored.png"));
     }
+    for (const float scale : {1.5f, 1.75f, 2.f}) {
+        // Drive the same viewport path as an upper pill/status panel using an owned window.
+        Surface pane(L"One TaskBar upper viewport edge", false, true);
+        pane.SetZoom(scale / (GetDpiForWindow(pane.window) / 96.f));
+        pane.Place(260, 170, int(std::ceil(160 * scale)), int(std::ceil(100 * scale)));
+        pane.SetBackdropHidden(true);
+        const D2D1_RECT_F bounds{.25f, .5f, 159.5f, 99.25f};
+        constexpr float radius = 26;
+        const RECT crop{0, 0, pane.pixelWidth, pane.pixelHeight};
+        const std::wstring prefix = DataFolder() + L"\\upper-edge-" + std::to_wstring(int(scale * 100));
+        Com<ID2D1RoundedRectangleGeometry> oldOutline;
+        Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(bounds, radius, radius), oldOutline.Put());
+        pane.SetContentClip(oldOutline.Get());
+        pane.SetGlassShape(bounds, radius);
+        pane.SetInputArea(bounds, radius);
+        pane.Draw([](auto* context) { context->Clear(D2D1::ColorF(0xE2EEF8)); });
+        pane.Show();
+        Present();
+        const bool oldSaved = SaveProbePart(pane.window, crop, prefix + L"-old.png");
+        const unsigned oldCoverage = oldSaved ? Coverage(prefix + L"-old.png", int(30 * scale)) : 0;
+
+        pane.SetSmoothViewport(true);
+        pane.SetContentClip(nullptr);
+        pane.SetGlassShape(bounds, radius);
+        pane.SetInputArea(bounds, radius);
+        Present();
+        const bool saved = SaveProbePart(pane.window, crop, prefix + L"-smooth.png");
+        const unsigned softCoverage = saved ? Coverage(prefix + L"-smooth.png", int(30 * scale)) : 0;
+        record(L"Upper pane keeps antialiased corner coverage at fractional DPI", oldSaved && saved && softCoverage >= 3 &&
+               softCoverage >= oldCoverage);
+        auto rootVisual = pane.root.As<wc::C::IVisual>();
+        auto backdropVisual = pane.backdrop.As<wc::C::IVisual>();
+        Com<wc::C::ICompositionClip> rootClip, backdropClip;
+        rootVisual->get_Clip(rootClip.Put());
+        backdropVisual->get_Clip(backdropClip.Put());
+        record(L"Backdrop, tint, and foreground share a single visual viewport", rootClip && !backdropClip);
+        HRGN native = CreateRectRgn(0, 0, 0, 0);
+        bool fringePasses = false;
+        if (native && GetWindowRgn(pane.window, native) != ERROR) {
+            for (int yy = 0; yy < int(radius * scale) && !fringePasses; ++yy) {
+                for (int xx = 0; xx < int(radius * scale) && !fringePasses; ++xx) {
+                    if (!PtInRegion(native, xx, yy)) continue;
+                    POINT at{xx, yy};
+                    ClientToScreen(pane.window, &at);
+                    if (!pane.ElasticContains(at))
+                        fringePasses = SendMessageW(pane.window, WM_NCHITTEST, 0, MAKELPARAM(at.x, at.y)) == HTTRANSPARENT;
+                }
+            }
+        }
+        if (native) DeleteObject(native);
+        POINT inside{pane.pixelWidth / 2, pane.pixelHeight / 2};
+        ClientToScreen(pane.window, &inside);
+        record(L"The retained AA fringe is click-through without changing the pane's hit interior",
+               fringePasses && SendMessageW(pane.window, WM_NCHITTEST, 0, MAKELPARAM(inside.x, inside.y)) == HTCLIENT);
+
+        // Exercise the moving viewport, not just a paint call on a static bitmap.
+        const float width = pane.pixelWidth / scale, height = pane.pixelHeight / scale;
+        pane.ElasticPose(.75f, .35f, width * .91f, height * .84f, width, height, radius);
+        Present();
+        record(L"Intermediate elastic window keeps a soft clipped edge",
+               SaveProbePart(pane.window, crop, prefix + L"-spring.png") &&
+               Coverage(prefix + L"-spring.png", int(32 * scale)) >= 3);
+        pane.Hide();
+        RECT gone{};
+        record(L"Rounded viewport retires without a visible backing rectangle", !pane.VisibleFootprint(gone));
+
+        Json sample = Json::Object();
+        sample.Set("scale", Json::Of(double(scale)));
+        sample.Set("upperLegacyCoveragePixels", Json::Of(double(oldCoverage)));
+        sample.Set("upperSmoothCoveragePixels", Json::Of(double(softCoverage)));
+        samples.Push(std::move(sample));
+    }
     ground.Hide();
     record(L"Rendering fixture preserves foreground", foreground == GetForegroundWindow());
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
     report.Set("samples", std::move(samples));
-    report.Set("scope", Json::Of(std::wstring(L"Actual compositor clips and raster state with owned solid backdrop at100/125/150/200 percent; no global input or system DPI change")));
+    report.Set("scope", Json::Of(std::wstring(L"Actual compositor raster state and upper pane viewport on owned backgrounds, at 100/125/150/175/200 percent; no global input or system DPI change")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"render-quality.json", std::ios::binary) << report.Serialize();
     return passed;
 }

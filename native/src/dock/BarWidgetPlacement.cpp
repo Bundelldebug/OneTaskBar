@@ -236,13 +236,15 @@ void BarWidgets::ShapeCompactGlass() {
     if (HRGN region = CreateRectRgn(0, 0, 0, 0)) {
         const float scale = strip.Scale();
         const int h = int(std::ceil(height * scale));
+        const int fringe = strip.ViewportFringe();
         for (const auto& p : pills) {
             if (!StripPaints(p)) continue;
             const int l = int(std::lround(p.left * scale));
             const int r = int(std::lround((p.left + p.width) * scale));
             const int corner = std::min(h, r-l);
             if (corner <= 0) continue;
-            if (HRGN capsule = CreateRoundRectRgn(l, 0, r+1, h+1, corner, corner)) {
+            if (HRGN capsule = CreateRoundRectRgn(l - fringe, -fringe, r + 1 + fringe, h + 1 + fringe,
+                                                 corner + 2 * fringe, corner + 2 * fringe)) {
                 CombineRgn(region, region, capsule, RGN_OR);
                 DeleteObject(capsule);
             }

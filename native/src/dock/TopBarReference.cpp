@@ -50,7 +50,10 @@ std::wstring Day(const SYSTEMTIME& now, const wchar_t* format) {
 
 void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     const HMONITOR display=MonitorFromRect(&monitor,MONITOR_DEFAULTTOPRIMARY);
-    for(auto* item:{left.get(),right.get(),glance.get()}) item->UseMonitorDpi(display);
+    for (auto* item : {left.get(), right.get(), glance.get()}) {
+        item->SetSmoothViewport(true);
+        item->UseMonitorDpi(display);
+    }
     const float s=right->Scale();
     const float available=(monitor.right-monitor.left)/s;
     referenceCenter=(monitor.left+monitor.right)/2;
