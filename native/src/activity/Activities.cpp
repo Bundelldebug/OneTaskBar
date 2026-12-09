@@ -19,6 +19,7 @@
 #include "core/Log.h"
 #include "shell/Pins.h"
 #include "ui/BudsSymbol.h"
+#include "ui/Loc.h"
 
 namespace otb {
 namespace activity {
