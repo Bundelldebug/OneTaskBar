@@ -111,7 +111,7 @@ struct RestoreTransform {
     ~RestoreTransform(){c->SetTransform(saved);}
 };
 std::wstring Label(const std::string& id){return id=="codex"?L"Codex":id=="claude"?L"Claude":L"AI";}
-std::wstring LocalOnly(){return Local(L"로컬 데이터 연결",L"Connect local data",L"ローカルデータを接続",L"连接本地数据");}
+std::wstring LocalOnly(){return Local(L"로컬 데이터 연결",L"Connect Claude Code",L"ローカルデータを接続",L"连接本地数据");}
 void Recency(Canvas& v,const Data& data,const Service& s,float x,float y,float w){
     if(data.sample){v.text(L"SAMPLE",x,y,x+w,y+16,9,dim,true,Align::Trailing);return;}
     if(!s.observed){v.text(LocalOnly(),x,y,x+w,y+16,10,rolling,false,Align::Trailing);return;}

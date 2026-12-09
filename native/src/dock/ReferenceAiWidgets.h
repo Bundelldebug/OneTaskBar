@@ -24,7 +24,8 @@ void DrawCompact(ID2D1DeviceContext*, const Data&, const std::string&, D2D1_RECT
 void DrawCard(ID2D1DeviceContext*, const Data&, const std::string&, D2D1_RECT_F);
 void Refresh(Data&); // UI-thread only, shared cache for all visible bars; no provider requests.
 std::wstring SourceFolder();
-bool OpenSetup(); // ONLY on a person's explicit setup click. Opens local source folder and guide.
+int ClaudeStatusLine(); // Explicit --claude-statusline command; never starts the dock.
+bool OpenSetup(); // ONLY on a person's explicit setup click. Creates the documented opt-in status-line helper and opens setup.
 bool Fixture(Data&); // Isolated capture/test commands only, never a fallback for Refresh.
 bool Check(std::string& report);
 }

@@ -46,39 +46,29 @@ bool Check(std::string& report){
         ok=ok&&pass;
     };
     const std::int64_t now=1798761600;
-    auto doc=[&](const std::string& id,const std::string& fields,std::int64_t stamp=1798761600){
-        return "{\"schema\":\"OneTaskBar.AIUsage/1\",\"service\":\""+id+"\",\"observedAt\":"+std::to_string(stamp)+fields+"}";
+    auto load=[&](const std::string& windows,std::int64_t stamp=1798761600) {
+        return detail::Decode("claude", "{\"schema\":\"OneTaskBar.ClaudeStatusLine/1\",\"observedAt\":"+
+            std::to_string(stamp)+",\"rate_limits\":"+windows+"}",now);
     };
-    auto load=[&](const std::string& id,const std::string& fields,std::int64_t stamp=1798761600){return detail::Decode(id,doc(id,fields,stamp),now);};
-    auto primary=load("codex",R"(,"session":{"usedPercent":0},"week":{"usedPercent":100},"plan":"Plus")");
-    check("AI quota: real zeros, exhausted versus unknown",primary.observed==now && primary.session.used==0 && primary.week.used==100 && primary.plan==L"Plus" && primary.balance<0);
-    check("AI quota: absent data never becomes 0%",load("claude","").week.used<0 && load("claude","").session.used<0);
-    check("AI quota: no credential/service fallback",!detail::Decode("codex",doc("claude",""),now).observed &&
-          !detail::Decode("codex",R"({"session":{"usedPercent":20}})",now).observed && !detail::Decode("codex",std::string(16385,'x'),now).observed);
-    check("AI quota: stale timestamp indicated, expired and future rejected",load("claude","",now-901).stale &&
-          !load("claude","",now-86401).observed && !load("claude","",now+61).observed);
-    check("AI quota: passed reset not assumed to refill",load("codex",R"(,"week":{"usedPercent":20,"resetAt":1798761599})").week.used<0);
-    check("AI quota: out-of-range and nonnumeric values absent",load("codex",R"(,"session":{"usedPercent":101},"week":{"usedPercent":"30"})").week.used<0 &&
-          load("codex",R"(,"session":{"usedPercent":101})").session.used<0);
-    const auto c=load("claude",R"(,"rate_limits":{"five_hour":{"used_percentage":25.5,"resets_at":1798761700},"seven_day":{"used_percentage":63}})");
-    check("Claude: supports selectively exported status line",c.session.used==25.5 && c.week.used==63 && c.session.reset==now+100);
-    auto x=load("codex",R"(,"rateLimits":{"primary":{"usedPercent":5,"windowDurationMins":300},"secondary":{"usedPercent":21,"windowDurationMins":10080}})");
-    check("Codex: exact 5-hour and weekly provider windows",x.session.used==5 && x.week.used==21 &&
-          load("codex",R"(,"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":15}})").session.used<0);
-    const auto day=detail::Day(now);std::string today(day.begin(),day.end());
-    auto t=load("codex",",\"today\":{\"date\":\""+today+"\",\"sessions\":0,\"input\":40,\"cachedInput\":10,\"output\":7}").today;
-    check("Codex: cached tokens included in input, not counted twice",t.sessions==0 && t.input+t.output==47 && (t.input-t.cached)+t.cached+t.output==47);
-    check("Codex: invalid cache count not displayed",load("codex",",\"today\":{\"date\":\""+today+"\",\"input\":20,\"cachedInput\":25}").today.cached<0);
-    check("Codex: previous day's numbers are not today's usage",load("codex",R"(,"today":{"date":"2020-01-01","sessions":4})").today.sessions<0);
-    const auto hist=load("claude",",\"daily\":{\"endingOn\":\""+today+"\",\"percentOfWeek\":[null,0,5,101,20,7,3]}");
-    check("Claude: history distinguishes missing from zero",hist.daily[0]<0 && hist.daily[1]==0 && hist.daily[2]==5 && hist.daily[3]<0);
-    auto ds=load("deepseek",R"(,"balance":0,"currency":"USD")");
-    check("DeepSeek: currency and real zero required",ds.balance==0 && ds.currency==L"USD" && load("deepseek",R"(,"balance":2,"currency":"XYZ")").balance<0 &&
-          load("deepseek","").balance<0);
-    check("AI limits: unknown free-form plan never shown",load("claude",R"(,"plan":"personal@example.invalid")").plan.empty());
-    const auto demo=Demo(now);
-    check("AI limits: three independent catalog forms",Handles("claude") && Handles("codex") && Handles("ai_limits") && !Handles("system") &&
-          Height("codex")>Height("claude") && CompactText(demo,"codex").find(L"77%")!=std::wstring::npos &&
+    constexpr auto limits=R"({"five_hour":{"used_percentage":0,"resets_at":1798761700},"seven_day":{"used_percentage":100,"resets_at":1798762500}})";
+    const auto valid=load(limits);
+    check("Claude status line: real zero, exhausted and reset preserved",valid.observed==now && valid.session.used==0 && valid.week.used==100 && valid.session.reset==now+100);
+    check("Claude status line: permits only one available window",
+          load(R"({"five_hour":{"used_percentage":25.5,"resets_at":1798761700}})").session.used==25.5 &&
+          load(R"({"seven_day":{"used_percentage":25.5,"resets_at":1798761700}})").session.used<0);
+    check("Claude status line: stale timestamp, expired and future rejected",load(limits,now-901).stale &&
+          !load(limits,now-86401).observed && !load(limits,now+61).observed);
+    check("Claude status line: missing, passed or implausible resets not read",
+          !load(R"({"five_hour":{"used_percentage":23},"seven_day":{"used_percentage":10,"resets_at":1798761599}})").observed &&
+          !load(R"({"five_hour":{"used_percentage":25,"resets_at":1798799999}})").observed);
+    check("Claude status line: wrong value types and unused fields not reflected",
+          !load(R"({"five_hour":{"used_percentage":101,"resets_at":1798761700},"seven_day":{"used_percentage":"30","resets_at":1798761700}})").observed &&
+          !load(R"({"spend_limit":{"used_percentage":60,"resets_at":1798761700}})").observed);
+    check("Claude status line: blank and old manually imported schemas ignored",!load("{}").observed &&
+          !detail::Decode("claude",R"({"schema":"OneTaskBar.AIUsage/1","service":"claude","observedAt":1798761600,"session":{"usedPercent":15}})",now).observed &&
+          !detail::Decode("claude",std::string(16385,'x'),now).observed);
+    check("AI catalog: opt-in Claude only, Codex/aggregate import-only keys removed",
+          Handles("claude") && !Handles("codex") && !Handles("ai_limits") && !Handles("system") &&
           CompactText(Data{},"claude").find(L"0%")==std::wstring::npos);
     return ok;
 }

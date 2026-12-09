@@ -4,6 +4,7 @@
 #include <ctime>
 #include <filesystem>
 #include <shellapi.h>
+#include <string_view>
 #include "core/Json.h"
 #include "shell/Pins.h"
 
@@ -62,12 +63,7 @@ std::string Read(const std::wstring& path) {
     CloseHandle(h);
     return result;
 }
-bool EmptyOrKnownPlan(const std::wstring& s) {
-    for(const auto* p:{L"Free",L"Go",L"Plus",L"Pro",L"Max",L"Max 5x",L"Max 20x",L"Team",L"Business",L"Enterprise",L"Edu",L"Ultra"}) {
-        if(!_wcsicmp(s.c_str(),p))return true;
-    }
-    return false;
-}
+#include "dock/ReferenceAiSyncClaude.inl"
 }
 namespace detail {
 std::wstring Day(std::int64_t time) {
@@ -79,57 +75,35 @@ std::wstring Day(std::int64_t time) {
 bool IsLocalFolder(const std::wstring& folder){return SafeDir(folder);}
 Service Decode(const std::string& id,const std::string& bytes,std::int64_t now) {
     Service s;
-    if(bytes.empty() || bytes.size()>kMaxBytes || (id!="codex" && id!="claude" && id!="deepseek"))return s;
+    if(bytes.empty() || bytes.size()>kMaxBytes || id!="claude")return s;
+    if(!BoundedJson(bytes))return s;
     const auto doc=Json::Parse(bytes);
-    if(doc["schema"].String()!=L"OneTaskBar.AIUsage/1" || doc["service"].String()!=std::wstring(id.begin(),id.end()))return s;
+    if(doc["schema"].String()!=L"OneTaskBar.ClaudeStatusLine/1")return s;
     const auto stamp=Count(doc["observedAt"]);
     if(stamp<=0 || stamp>now+60 || now-stamp>24*3600)return s;
     s.observed=stamp;
     s.stale=now-stamp>15*60;
-    if(id=="deepseek"){
-        const double n=doc["balance"].Number(-1);
-        const auto currency=doc["currency"].String();
-        if(std::isfinite(n) && n>=0 && n<=1e10 && (currency==L"USD" || currency==L"CNY")){
-            s.balance=n;
-            s.currency=currency;
-        }
-        return s;
-    }
-    auto plan=doc["plan"].String();
-    if(EmptyOrKnownPlan(plan))s.plan=std::move(plan);
-    s.session=ReadWindow(doc["session"],"usedPercent","resetAt",now);
-    s.week=ReadWindow(doc["week"],"usedPercent","resetAt",now);
-    // Optional *projected* official provider fields: don't look through a full session or status-line payload.
-    if(id=="claude"){
-        const auto& r=doc["rate_limits"];
-        if(doc["session"].IsNull())s.session=ReadWindow(r["five_hour"],"used_percentage","resets_at",now);
-        if(doc["week"].IsNull())s.week=ReadWindow(r["seven_day"],"used_percentage","resets_at",now);
-    }
-    if(id=="codex"){
-        const auto& r=doc["rateLimits"];
-        if(doc["session"].IsNull() && Count(r["primary"]["windowDurationMins"])==300)
-            s.session=ReadWindow(r["primary"],"usedPercent","resetsAt",now);
-        if(doc["week"].IsNull() && Count(r["secondary"]["windowDurationMins"])==10080)
-            s.week=ReadWindow(r["secondary"],"usedPercent","resetsAt",now);
-    }
-    const auto day=Day(now);
-    const auto& today=doc["today"];
-    if(id=="codex" && !day.empty() && today["date"].String()==day){
-        s.today.sessions=Count(today["sessions"]);
-        s.today.input=Count(today["input"]);
-        s.today.cached=Count(today["cachedInput"]);
-        s.today.output=Count(today["output"]);
-        if(s.today.input<0 || s.today.cached>s.today.input)s.today.cached=-1;
-    }
-    const auto& history=doc["daily"];
-    if(id=="claude" && !day.empty() && history["endingOn"].String()==day && history["percentOfWeek"].Items().size()==7){
-        for(size_t i=0;i<7;++i)s.daily[i]=Pct(history["percentOfWeek"].Items()[i]);
-    }
+    const auto& r=doc["rate_limits"];
+    s.session=ReadWindow(r["five_hour"],"used_percentage","resets_at",now);
+    s.week=ReadWindow(r["seven_day"],"used_percentage","resets_at",now);
+    if(s.session.reset<=now || s.session.reset>now+18120)s.session={};
+    if(s.week.reset<=now || s.week.reset>now+604920)s.week={};
+    if(s.session.used<0 && s.week.used<0)return {};
     return s;
 }
 }
+int ClaudeStatusLine(){
+    std::string bytes,label;
+    if(!ReadStatusLine(bytes))return 0;
+    const auto doc=ClaudeProjection(bytes,std::time(nullptr),label);
+    if(doc.IsNull() || !WriteStatusLine(SourceFolder(),doc.Serialize()))return 0;
+    label+="\r\n";
+    DWORD n=0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),label.data(),DWORD(label.size()),&n,nullptr);
+    return 0;
+}
 std::wstring SourceFolder() {return LegacyDataFolder()+L"\\AIUsage";}
-bool Handles(const std::string& k){return k=="codex" || k=="claude" || k=="ai_limits";}
+bool Handles(const std::string& k){return k=="claude";}
 void Refresh(Data& out){
     static Data data;
     static ULONGLONG last=0;
@@ -140,9 +114,7 @@ void Refresh(Data& out){
         data.now=std::time(nullptr);
         const auto dir=SourceFolder();
         if(SafeDir(dir)){
-            data.codex=detail::Decode("codex",Read(dir+L"\\codex.json"),data.now);
-            data.claude=detail::Decode("claude",Read(dir+L"\\claude.json"),data.now);
-            data.deepseek=detail::Decode("deepseek",Read(dir+L"\\deepseek.json"),data.now);
+            data.claude=detail::Decode("claude",Read(dir+L"\\claude-statusline-v1.json"),data.now);
         }
     }
     out=data;
@@ -152,48 +124,48 @@ bool OpenSetup() {
     if(!SafeDir(parent))return false;
     if(!CreateDirectoryW(dir.c_str(),nullptr) && GetLastError()!=ERROR_ALREADY_EXISTS)return false;
     if(!SafeDir(dir))return false;
-    const auto path=dir+L"\\AI-usage-setup.txt";
-    // Never replace an edited guide or follow links. This is the only writing path, and is user-initiated.
-    HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(h!=INVALID_HANDLE_VALUE){
-        static constexpr char guide[]=R"OTB(One TaskBar | AI usage / AI 사용량 연결
-
-이 폴더의 codex.json, claude.json, deepseek.json 파일만 읽습니다. 로그인 정보, 채팅 기록, API 키는 넣지 마세요.
-아래 형식으로 본인이 확인한 최신 수치만 내보내세요. 파일을 삭제하면 연결이 해제됩니다.
-All sources are optional, local-only snapshots. No automatic sign-in, API calls, keys or chat logs.
-Every file needs schema="OneTaskBar.AIUsage/1", service (codex, claude, deepseek), and observedAt (Unix UTC seconds).
-Use the timestamp of the actual measurement, NOT the file-copy time. No facts? Omit that field. No sample numbers are installed.
-Values over 15 minutes old are marked stale; data over 24 hours old disappear. Expired windows do not become 0%.
-
-Codex / Claude: export session and week objects with usedPercent (0..100) and optional resetAt (UTC seconds).
-Example PowerShell for a value YOU read in the provider's usage panel just now:
-  $usage = [double](Read-Host 'Claude : percent USED for this session')
-  @{schema='OneTaskBar.AIUsage/1';service='claude';observedAt=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds();session=@{usedPercent=$usage}} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 -LiteralPath .\claude.json
-For Codex, use 'codex' and .\codex.json. Never translate context-window %, token count, or API RPM into plan quota.
-
-Optional authorized producers:
-- Claude Code status line: from an existing opt-in status line export ONLY rate_limits.five_hour and rate_limits.seven_day
-  (used_percentage, resets_at), under rate_limits in the wrapper above. Do not export the full input or reconfigure the status line.
-  https://code.claude.com/docs/en/statusline
-- Codex app-server: if your own client already receives rateLimits, export ONLY primary/secondary with usedPercent, resetsAt,
-  and windowDurationMins (300 or 10080). No session files or auth.json are read by One TaskBar.
-  https://developers.openai.com/codex/app-server/
-- Codex today (optional): today={date:'YYYY-MM-DD', sessions:count, input:count, cachedInput:count, output:count}.
-  Use local date; input must INCLUDE cachedInput; total is input+output. Only export counts, never prompts.
-- Claude daily (optional): daily={endingOn:'YYYY-MM-DD',percentOfWeek:[...]}. Seven local days oldest-first, last=today.
-  Each number is that day's measured consumption as % of the SAME weekly allocation. Use null for missing days.
-- DeepSeek (optional, ONLY if you have an authorized balance): export balance and currency ("USD" or "CNY").
-  An explicit zero is valid; absent data never imply zero. No currency conversion, automatic payment, or API lookup.
-- Optional plan labels include Pro, Plus, Max, etc. Other text is not shown.
-Write a temporary JSON file then replace the final file atomically. Max 16 KiB per local regular file.
-)OTB";
-        static constexpr unsigned char bom[]={0xef,0xbb,0xbf};
+    auto create=[&](const wchar_t* name,const std::string& bytes){
+        const auto path=dir+L"\\"+name;
+        const HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(h==INVALID_HANDLE_VALUE)return GetLastError()==ERROR_FILE_EXISTS;
         DWORD n=0;
-        const bool ok=WriteFile(h,bom,sizeof(bom),&n,nullptr) && n==sizeof(bom) &&
-                      WriteFile(h,guide,DWORD(sizeof(guide)-1),&n,nullptr) && n==sizeof(guide)-1;
+        const bool ok=WriteFile(h,bytes.data(),DWORD(bytes.size()),&n,nullptr) && n==bytes.size();
         CloseHandle(h);
-        if(!ok)return false;
-    }else if(GetLastError()!=ERROR_FILE_EXISTS)return false;
+        if(!ok)DeleteFileW(path.c_str());
+        return ok;
+    };
+    wchar_t exe[32768]{};
+    const auto length=GetModuleFileNameW(nullptr,exe,DWORD(std::size(exe)));
+    if(!length || length>=std::size(exe))return false;
+    const std::wstring escaped(exe,length);
+    if(escaped.find_first_of(L"\"'%!&|<>^$\n\r")!=std::wstring::npos)return false;
+    Json command=Json::Object();
+    command.Set("type",Json::Of(std::wstring(L"command")));
+    command.Set("command",Json::Of(L"\""+escaped+L"\" --claude-statusline"));
+    Json settings=Json::Object();
+    settings.Set("statusLine",command);
+    std::string guide=R"GUIDE(Claude Code live quota
+
+This is a one-time opt-in. No pasted usage data, browser sign-in, keys, or session files.
+Merge the statusLine field below into your user
+Claude Code settings (~/.claude/settings.json). Never replace the whole settings file.
+
+If you already have a statusLine, do NOT overwrite it. Extend your existing script instead:
+read the original stdin once, and pass the unchanged input to the One TaskBar command below
+as stdin in addition to your existing formatting. Discard helper stdout if you want to
+keep the original appearance. This app never modifies Claude Code settings automatically.
+
+Reopen Claude Code. After its first API response (where supported), the status line
+automatically refreshes quota. Either window can be absent. No quota or plan is estimated.
+Remove the configured command to disconnect. An old observation displays as stale
+after 15 minutes and clears at reset or 24 hours.
+
+https://code.claude.com/docs/en/statusline
+
+)GUIDE";
+    guide+=settings.Serialize();
+    guide+="\r\n";
+    if(!create(L"Claude-Code-connection-v1.txt","\xef\xbb\xbf"+guide))return false;
     return INT_PTR(ShellExecuteW(nullptr,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32;
 }
 } // namespace otb::reference_ai
