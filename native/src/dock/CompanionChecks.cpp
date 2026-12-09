@@ -112,12 +112,6 @@ bool TopBar::CheckCompanion(std::string& report){
         RECT chip{};bar.glance->VisibleFootprint(chip);MapWindowPoints(nullptr,bar.glance->Handle(),reinterpret_cast<POINT*>(&chip),2);
         expect(companion_capture::Save(bar.glance->Handle(),chip,DataFolder()+L"\\companion-center.png"),"capture the centered pill");
         if(bar.drop)bar.drop->HideNow();
-        using ChecksPin=Pin;
-        wchar_t system[MAX_PATH]{};GetSystemDirectoryW(system,MAX_PATH);
-        const std::wstring sys=std::wstring(system)+L"\\";
-        bar.referencePins={ChecksPin{L"cmd",L"Terminal",L"",sys+L"cmd.exe"},ChecksPin{L"explorer",L"Explorer",L"",L"C:\\Windows\\explorer.exe"},
-            ChecksPin{L"paint",L"Paint",L"",sys+L"mspaint.exe"},ChecksPin{L"notepad",L"Notepad",L"",sys+L"notepad.exe"},
-            ChecksPin{L"calc",L"Calculator",L"",sys+L"calc.exe"}};
         bar.Layout();
         BarWidgets referenceWidgets(true,[&bar](RECT& free){return bar.CompanionWidgetLane(free);});
         referenceWidgets.readMedia=[&bar]()->const MediaSession::State&{return bar.media;};
@@ -125,28 +119,33 @@ bool TopBar::CheckCompanion(std::string& report){
         referenceWidgets.Reload();
         bar.slideCompanionWidgets=[&](int dx){referenceWidgets.SlideTopBy(dx);};
         Settle(2250);
-        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.referenceApps->Handle(),bar.right->Handle(),bar.glance->Handle()};
+        bar.glanceKey=L"@media";
+        bar.glanceReturnAt=0;
+        bar.DrawGlance();
+        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),bar.glance->Handle()};
         RECT initial{};bar.glance->VisibleFootprint(initial);
         auto center=bar.glance->Handle();
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png"),"capture the entire collapsed band and its groups");
-        bar.ShowReferenceHome(true,true);
+        bar.ShowReferenceHome(true);
         expect(bar.glance->Handle()==center && bar.HomeInMotion(),"home and compact are the same native surface");
-        RECT home=bar.referenceHomeBounds, apps{};GetWindowRect(bar.referenceApps->Handle(),&apps);
+        expect(std::none_of(bar.parts.begin(),bar.parts.end(),[](const auto& part){return part.id==6;}),
+            "the secondary bar does not duplicate the dock tray or launcher");
+        RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
         RECT shiftedWidget{},shiftedClock{};
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
         expect(shiftedWidget.right<=shiftedClock.left,"metric capsules move with the date group without overlapping");
-        expect(home.top==initial.top && home.right<=apps.left && home.bottom-initial.bottom>200,
-            "home expands from the fixed top edge while making room for the adjacent apps");
+        expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
+            "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png"),
             "capture the entire open board with the neighboring capsules");
-        bar.ShowReferenceHome(false);
+        bar.DismissReferenceHome(false,true,{home.right+20,home.top+60});
         expect(!bar.HomeInMotion()&&bar.referenceShift==0&&bar.glance->Handle()==center,
             "closing returns the same capsule and neighboring lanes to their initial position");
         fixture.Set("Animations",Json::Of(true));
         data::Save(L"settings.json",fixture);
         style::Reload();
-        bar.ShowReferenceHome(true,true);
+        bar.ShowReferenceHome(true);
         Settle(75);
         expect(bar.glance->Handle()==center && bar.referenceHome.moving && bar.referenceHomeBounds.top==initial.top &&
             bar.referenceHomeBounds.bottom>initial.bottom && bar.referenceHomeBounds.bottom<home.bottom,

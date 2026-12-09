@@ -75,7 +75,7 @@ void TopBar::DrawGlance() {
     const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
     RECT area{};GetClientRect(glance->Handle(),&area);
     const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
-    std::wstring caption=row.title;
+    std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
     bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
     if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
     const auto token=row.key==L"@media"?row.key+row.title:row.key;
@@ -83,7 +83,7 @@ void TopBar::DrawGlance() {
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
         glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const float target=row.key==L"@day" || row.key==L"@media"?referenceCompact:std::clamp(glanceNatural,118.f,referenceCompact);
+    const float target=row.key==L"@day"?125.f:std::clamp(glanceNatural,118.f,referenceCompact);
     float progress=float(SpringPosition(glanceAccent.phase,.67));
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
     glanceDrawWidth=w;
@@ -96,7 +96,7 @@ void TopBar::DrawGlance() {
         Com<ID2D1SolidColorBrush> brush;c->CreateSolidColorBrush(D2D1::ColorF(glanceHover?0x22191A:0x100B0A,.87f),brush.Put());
         if(!brush)return;
         c->FillRoundedRectangle(D2D1::RoundedRect(box,mid,mid),brush.Get());
-        if(row.key==L"@day")return;
+
         const float a=.4f+.6f*glanceAmount;
         auto ink=D2D1::ColorF(0xFFFFFF,a);
         if(row.key==L"@media" && media.cover){
@@ -104,7 +104,7 @@ void TopBar::DrawGlance() {
             if(glanceArt)draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
         }else if(row.source>=0 && size_t(row.source)<activities.size() && activities[row.source].kind!=activity::Kind::LoginCode)
             live_view::Icon(c,activities[row.source],D2D1::RectF(11,mid-8,27,mid+8));
-        else glyphs::Draw(c,row.key==L"@media"?(media.playing?"pause":"play"):row.glyph.c_str(),ink,D2D1::Point2F(19,mid),15);
+        else glyphs::Draw(c,row.key==L"@media"?(media.playing?"pause":"play"):row.key==L"@day"?"home":row.glyph.c_str(),ink,D2D1::Point2F(19,mid),15);
         draw::Label(c,caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(36,1,w-34,h-1),ink,false);
         if(glanceRows.size()>1)glyphs::Draw(c,"chevron",ink,D2D1::Point2F(w-14,mid),10);
         if(row.progress>=0 && row.key!=L"@media"){
@@ -153,10 +153,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             KillTimer(glance->Handle(),kRest);
             if(glanceHover && !CardOpen() && !glanceRows.empty()){
                 const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
-                if(row.key==L"@media" || row.key==L"@day"){
-                    ShowReferenceHome(true);
-                    return true;
-                }
+                if(row.key==L"@media" || row.key==L"@day")return true;
                 // Never launch apps, copy data, or run a real action on hover.
                 if(row.source>=0 && size_t(row.source)<activities.size() &&
                    !activity::DirectPress(activities[row.source].kind) && !activities[row.source].notice){
@@ -188,11 +185,11 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             }return true;
         }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
-    case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true,true);return true;
+    case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true);return true;
     case WM_LBUTTONUP:
         KillTimer(glance->Handle(),kRest);
         if(glanceRows.size()>1 && glanceKey!=L"@day" && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale())PickGlance(1);
-        else if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true,true);
+        else if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);
         else if(glancePreview && CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);}
         else OpenGlance();
         return true;

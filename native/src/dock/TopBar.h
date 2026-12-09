@@ -81,12 +81,11 @@ private:
     void LayoutReference(const RECT& monitor,const SYSTEMTIME& now);
     void DrawReferenceStatus();
     void DrawReferenceRight();
-    void DrawReferenceApps();
-    void ReloadReferencePins();
-    bool ReferenceAppsMessage(UINT message,WPARAM w,LPARAM l,LRESULT& result);
+    void ReloadReferenceOptions();
     bool ReferenceHomeMessage(UINT message,WPARAM w,LPARAM l,LRESULT& result);
     bool HomeInMotion() const;
-    void ShowReferenceHome(bool open,bool hold=false);
+    void ShowReferenceHome(bool open);
+    void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
     void DrawReferenceHome();
     void ShiftReferenceLanes(float delta);
     void LayoutGlance(const RECT& monitor);
@@ -118,20 +117,16 @@ private:
     bool Light(int side) const { return onBlack || lightText[side]; }
 
     std::unique_ptr<Surface> left, right, glance;
-    std::unique_ptr<Surface> referenceApps;
-    std::vector<Pin> referencePins;
-    size_t referenceShown=0,referenceStash=0;
-    int referenceAppHover=-1,referenceAppPressed=-1;
-    bool referenceShowQuick=false,referenceHeld=false;
+    size_t referenceStash=0;
+    bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
     int referenceCenter=0,referenceY=0;
     float referenceCompact=282,referenceLimit=438,referenceHeight=554;
     float referenceChipWidth=0;
     RECT referenceWidgetLane{},referenceHomeBounds{};
-    RECT referenceLeftBase{},referenceRightBase{},referenceAppsBase{};
+    RECT referenceLeftBase{},referenceRightBase{};
     int referenceShift=0;
     companion_motion::Spring referenceHome;
-    ULONGLONG referenceHomeAway=0;
-    std::wstring referenceDay,referenceTime,referenceWeather,referenceTodo,referenceWorld,referenceZone;
+    std::wstring referenceDay,referenceTime,referenceWeather,referenceWorld,referenceZone;
     DWORD foregroundPid = 0;
     std::wstring foregroundName, glanceKey, companionOutput;
     std::vector<companion::Row> glanceRows;

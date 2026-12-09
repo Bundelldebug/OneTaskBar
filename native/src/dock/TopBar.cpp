@@ -123,9 +123,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
     glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false);
     glance->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return GlanceMessage(m, w, l, r); });
-    referenceApps=std::make_unique<Surface>(L"One TaskBar • Apps",false);
-    referenceApps->OnMessage([this](UINT m,WPARAM w,LPARAM l,LRESULT& r){return ReferenceAppsMessage(m,w,l,r);});
-    ReloadReferencePins();
+    ReloadReferenceOptions();
     right->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(false, m, w, l, r); });
     audio = std::make_unique<AudioWatcher>(right->Handle());
     wifi = std::make_unique<WifiWatcher>(right->Handle());
@@ -152,7 +150,6 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 TopBar::~TopBar() {
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
-    referenceApps->OnMessage({});
     glance->OnMessage({});
     activity::Unwatch(right->Handle());
     activityDrop.reset();
@@ -207,7 +204,6 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
-    referenceApps->Hide();
 
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
@@ -441,7 +437,7 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
-    if(style::companionBar)ReloadReferencePins();
+    if(style::companionBar)ReloadReferenceOptions();
     if (!style::Animations() || !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ChargeAnimation"].Bool(true))
         StopCharge();
     RefreshPower(false);
@@ -459,7 +455,7 @@ void TopBar::OnBlack(bool black) {
 }
 
 void TopBar::Raise() {
-    for (Surface* piece : {left.get(), right.get(), glance.get(), referenceApps.get()})
+    for (Surface* piece : {left.get(), right.get(), glance.get()})
         if(piece && piece->Visible()) SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
@@ -474,10 +470,8 @@ void TopBar::Conceal(bool away) {
         left->Hide();
         right->Hide();
         glance->Hide();
-        referenceApps->Hide();
-        FrameClock::Instance().Stop(&referenceHome);
+            FrameClock::Instance().Stop(&referenceHome);
         referenceHome.Rest(0);
-        referenceHeld=false;
     } else {
         RefreshPower(false);
         Layout();
@@ -488,7 +482,7 @@ void TopBar::Conceal(bool away) {
 
 bool TopBar::Contains(POINT screen) const {
     RECT box{};
-    for (const Surface* piece : {left.get(), right.get(), glance.get(), referenceApps.get()})
+    for (const Surface* piece : {left.get(), right.get(), glance.get()})
         if(piece->Visible() && (piece==glance.get() && style::companionBar
             ?(HomeInMotion()?PtInRect(&referenceHomeBounds,screen):piece->ElasticContains(screen)):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;

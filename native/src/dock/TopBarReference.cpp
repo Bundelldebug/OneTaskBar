@@ -1,13 +1,10 @@
 #include "dock/TopBar.h"
+#include "core/Json.h"
 
 #include "activity/OrielActivities.h"
-#include "dock/Dock.h"
 #include "dock/BarWidgets.h"
 #include "dock/MediaDrop.h"
 #include "gfx/FrameClock.h"
-#include "shell/AppWindows.h"
-#include "shell/DataStore.h"
-#include "shell/Icons.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -20,7 +17,7 @@
 
 namespace otb {
 namespace {
-constexpr float kTop = 8, kHeight = 34, kGap = 8, kHomeWidth = 438, kHomeHeight = 589;
+constexpr float kTop = 8, kHeight = 34, kGap = 8, kHomeWidth = 396;
 constexpr int kReferenceClock = 1;
 constexpr UINT_PTR kHomeLeave = 83;
 
@@ -55,13 +52,13 @@ const wchar_t* Name(const wchar_t* ko, const wchar_t* en, const wchar_t* ja, con
 }
 
 D2D1_COLOR_F Film(bool hovered = false) {
-    return D2D1::ColorF(hovered ? 0x222023 : 0x100B0A,hovered ? .92f : .82f);
+    return D2D1::ColorF(hovered ? 0x29292B : 0x121214,hovered ? .95f : .88f);
 }
 
 void Gradient(ID2D1DeviceContext* c,D2D1_RECT_F r,float corner) {
     D2D1_GRADIENT_STOP stops[] = {
-        {0,D2D1::ColorF(0x170E0D,.96f)}, {.35f,D2D1::ColorF(0x212633,.98f)},
-        {.64f,D2D1::ColorF(0x222A37,.97f)}, {1,D2D1::ColorF(0x111013,.99f)}
+        {0,D2D1::ColorF(0x242428,.99f)}, {.35f,D2D1::ColorF(0x202025,.99f)},
+        {.64f,D2D1::ColorF(0x1D1D22,.99f)}, {1,D2D1::ColorF(0x18181C,.99f)}
     };
     Com<ID2D1GradientStopCollection> colors;
     Com<ID2D1LinearGradientBrush> brush;
@@ -71,13 +68,6 @@ void Gradient(ID2D1DeviceContext* c,D2D1_RECT_F r,float corner) {
         c->FillRoundedRectangle(D2D1::RoundedRect(r,corner,corner),brush.Get());
 }
 
-std::wstring OneTodo() {
-    Json j;
-    if (data::Load(L"fullscreen-todo.json",j))
-        for (const auto& v:j.Items()) if (!v.String().empty()) return v.String();
-    return {};
-}
-
 void Mark(ID2D1DeviceContext* c,const char* kind,float x,float y,float size,D2D1_COLOR_F color) {
     glyphs::Draw(c,kind,color,D2D1::Point2F(x,y),size);
 }
@@ -85,7 +75,7 @@ void Mark(ID2D1DeviceContext* c,const char* kind,float x,float y,float size,D2D1
 
 void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     const HMONITOR display=MonitorFromRect(&monitor,MONITOR_DEFAULTTOPRIMARY);
-    for(auto* item:{left.get(),right.get(),glance.get(),referenceApps.get()}) item->UseMonitorDpi(display);
+    for(auto* item:{left.get(),right.get(),glance.get()}) item->UseMonitorDpi(display);
     const float s=right->Scale();
     const float available=(monitor.right-monitor.left)/s;
     const float half=available/2;
@@ -96,7 +86,6 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     referenceCenter=(monitor.left+monitor.right)/2;
     referenceY=monitor.top+int(std::lround(kTop*s));
     referenceLimit=std::max(124.f,std::min(kHomeWidth,available-148));
-    referenceHeight=std::max(180.f,std::min(kHomeHeight,(monitor.bottom-monitor.top)/s-62));
     referenceCompact=compact;
     referenceDay=Day(now,L"ddd");
     referenceTime=Time(now);
@@ -117,27 +106,16 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     // At rest the capsules sit just off the center; the home panel pushes only these adjacent lanes.
     const float leftAt=std::max(0.f,half-seam-kGap-status);
     place(*left,leftAt,status);
-    const float appsAt=half+seam+kGap;
+    const float quickAt=half+seam+kGap;
     const float rightBudget=std::max(0.f,available-outer-(half+safe+kGap));
-    const float rightStatus=rightBudget>=375.f ? 149.f : rightBudget>=250.f ? 110.f : 0.f;
-    const size_t visible=std::min({referencePins.size(),size_t(5),size_t(std::max(0.f,(rightBudget-rightStatus-60)/33.f))});
-    referenceShown=visible;
-    const float width=40+float(visible)*33;
-    place(*referenceApps,appsAt,width);
-    if(!referenceApps->Visible()) referenceApps->Show();
-    const float quickAt=appsAt+width+kGap;
-    const float trayWidth=std::max(0.f,rightStatus-105.f);
     parts.clear();
-    referenceWorld=!referenceZone.empty() && rightBudget>440 ? BarWidgets::WorldCapsule(referenceZone) : L"";
-    referenceShowQuick=rightStatus>0;
+    referenceWorld=!referenceZone.empty() ? BarWidgets::WorldCapsule(referenceZone) : L"";
+    referenceShowQuick=rightBudget>=72;
     if(referenceShowQuick){
-        // Reuse the native notice / tray / quick handlers and the mirror source, but remove legacy gray subcapsules.
-        parts={{5,0,38},{6,38,24},{7,62,43}};
-        const float pinned=pinnedTray.Layout(105,trayWidth,false,kHeight);
-        float rightWidth=105+pinned;
-        if(!referenceWorld.empty()){
+        parts={{5,0,36},{7,36,36}};
+        float rightWidth=72;        if(!referenceWorld.empty()){
             const float worldWidth=43+draw::TextWidth(referenceWorld,14,DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            if(width+kGap+rightWidth+kGap+worldWidth<rightBudget){
+            if(rightWidth+kGap+worldWidth<rightBudget){
                 parts.push_back({8,rightWidth+kGap,worldWidth});
                 rightWidth+=kGap+worldWidth;
             }else referenceWorld.clear();
@@ -145,7 +123,6 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
         place(*right,quickAt,rightWidth);
         right->SetInputArea(D2D1::RectF(0,0,rightWidth,kHeight));
     }else{
-        pinnedTray.Layout(0,0,false,kHeight);
         place(*right,quickAt,1);
         right->SetInputArea(D2D1::RectF(0,0,0,0));
     }
@@ -154,10 +131,8 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     referenceWidgetLane=RECT{start,referenceY,end,referenceY+LONG(std::lround(kHeight*s))};
     GetWindowRect(left->Handle(),&referenceLeftBase);
     GetWindowRect(right->Handle(),&referenceRightBase);
-    GetWindowRect(referenceApps->Handle(),&referenceAppsBase);
     if(!HomeInMotion())ShiftReferenceLanes(0);
     DrawReferenceStatus();
-    DrawReferenceApps();
     LayoutGlance(monitor);
     DrawReferenceRight();
 }
@@ -191,81 +166,31 @@ void TopBar::DrawReferenceStatus() {
     });
 }
 
-void TopBar::ReloadReferencePins() {
+void TopBar::ReloadReferenceOptions() {
     if(!style::companionBar) return;
-    referencePins=LoadDockPins();
     const auto settings=Json::ReadFile(LegacyDataFolder()+L"\\settings.json");
-    const auto list=L","+settings["TopBarWidgets"].String(L"system,weather,world")+L",";
+    auto list=L","+settings["TopBarWidgets"].String(L"system,weather,world")+L",";
+    list.erase(std::remove(list.begin(),list.end(),L' '),list.end());
     referenceZone=list.find(L",world,")!=std::wstring::npos?settings["BarWidgetZone"].String(L"UTC"):L"";
-    const auto limit=std::min<size_t>(5,referencePins.size());
-    std::vector<std::pair<std::wstring,int>> want;
-    for(size_t i=0;i<limit;++i) want.push_back({DockIconSource(referencePins[i]),32});
-    Icons::Prefetch(want);
 }
-
-void TopBar::DrawReferenceApps() {
-    if(!referenceApps || !referenceApps->Visible() || concealed) return;
-    referenceApps->Draw([&](ID2D1DeviceContext* c){
-        const float width=40+33*float(referenceShown), mid=kHeight/2;
-        Round(c,{0,0,width,kHeight},mid,Film());
-        if(referenceAppHover==0)Round(c,{5,4,34,30},9,White(.10f));
-        for(int i=0;i<4;++i){
-            const float x=10+9*(i%2),y=8+9*(i/2);
-            Round(c,{x,y,x+8,y+8},.55f,D2D1::ColorF(i%2 ? 0x35AAF3 : 0x129FE5));
-        }
-        for(size_t i=0;i<referenceShown;++i){
-            const float at=36+float(i)*33;
-            if(referenceAppHover==int(i+1))Round(c,{at,3,at+32,31},9,White(.11f));
-            const auto& pin=referencePins[i];
-            auto icon=Icons::Get(c,DockIconSource(pin),32,DockIconIdentity(pin),false);
-            if(icon)c->DrawBitmap(icon,{at+5,6,at+27,28});
-            else Mark(c,"apps",at+16,mid,17,White(.68f));
-        }
-    });
-}
-
 void TopBar::DrawReferenceRight() {
     if(concealed || !referenceShowQuick) return;
     right->Draw([&](ID2D1DeviceContext* c){
         constexpr float mid=kHeight/2;
-        Round(c,{0,0,60,kHeight},mid,Film());
-        Round(c,{64,0,105+pinnedTray.Length(),kHeight},mid,Film());
-        Mark(c,"notification",18,mid,17,White(hover==5?1.f:.80f));
-        if(!noticeIcons.empty()){
-            Round(c,{25,9,31,15},3,D2D1::ColorF(0xE58D78));
+        Round(c,{0,0,72,kHeight},mid,Film());
+        if(hover==5 || hover==7){
+            const float x=hover==5?1.f:36.f;
+            Round(c,{x,1,x+35,kHeight-1},16,White(.095f));
         }
-        Mark(c,"chevron",46,mid,10,White(hover==6?1.f:.64f));
-        Mark(c,muted?"mute":"volume",84,mid,17,White(hover==7?1.f:.88f));
-        pinnedTray.Draw(c,White());
-        if(!referenceWorld.empty()&&!parts.empty()&&parts.back().id==8){
+        Mark(c,"notification",18,mid,17,White(hover==5?1.f:.83f));
+        if(!noticeIcons.empty())Round(c,{24,9,30,15},3,D2D1::ColorF(0xE58D78));
+        Mark(c,muted?"mute":"volume",54,mid,17,White(hover==7?1.f:.83f));        if(!referenceWorld.empty()&&!parts.empty()&&parts.back().id==8){
             const auto& world=parts.back();
             Round(c,{world.left,0,world.left+world.width,kHeight},mid,Film(hover==8));
             Mark(c,"internet",world.left+17,mid,16,D2D1::ColorF(0x36A1FA));
             Label(c,referenceWorld,14,{world.left+31,0,world.left+world.width-10,kHeight},.92f);
         }
     });
-}
-
-bool TopBar::ReferenceAppsMessage(UINT m,WPARAM,LPARAM l,LRESULT& result) {
-    if(!style::companionBar) return false;
-    if(m==WM_MOUSEACTIVATE){result=MA_NOACTIVATE;return true;}
-    const float x=GET_X_LPARAM(l)/referenceApps->Scale();
-    const int i=x<36?0:1+int((x-36)/33);
-    if(m==WM_MOUSEMOVE){
-        if(referenceAppHover<0){TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,referenceApps->Handle(),0};TrackMouseEvent(&track);}
-        if(referenceAppHover!=i){referenceAppHover=i;DrawReferenceApps();}
-        return true;
-    }
-    if(m==WM_MOUSELEAVE){referenceAppHover=-1;referenceAppPressed=-1;DrawReferenceApps();return true;}
-    if(m==WM_LBUTTONDOWN){referenceAppPressed=i;return true;}
-    if(m==WM_LBUTTONUP){
-        const int pressed=referenceAppPressed;referenceAppPressed=-1;
-        if(i!=pressed)return true;
-        if(i==0){if(openApps)openApps();}
-        else if(size_t(i)<=referenceShown){const auto& pin=referencePins[i-1];LaunchApp(pin.appId,pin.target.empty()?pin.executable:pin.target);}
-        return true;
-    }
-    return false;
 }
 
 void TopBar::ShiftReferenceLanes(float delta) {
@@ -277,7 +202,6 @@ void TopBar::ShiftReferenceLanes(float delta) {
     };
     shiftWindow(*left,referenceLeftBase,-shift);
     shiftWindow(*right,referenceRightBase,shift);
-    shiftWindow(*referenceApps,referenceAppsBase,shift);
     const int movement=shift-referenceShift;
     if(movement && slideCompanionWidgets)slideCompanionWidgets(-movement);
     referenceShift=shift;
@@ -285,19 +209,16 @@ void TopBar::ShiftReferenceLanes(float delta) {
 
 bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.moving;}
 
-void TopBar::ShowReferenceHome(bool open,bool hold) {
+void TopBar::ShowReferenceHome(bool open) {
     if(!style::companionBar || concealed) return;
-    referenceHeld=hold && open;
     if(open){
-        if(drop && drop->Visible()) drop->HideNow();
+        if(drop && drop->Visible())drop->HideNow();
         HideActivities();
-        referenceTodo=OneTodo();
-        const auto stash=activity::oriel::Stash();
-        referenceStash=stash.size();
-        referenceHomeAway=0;
-        SetTimer(glance->Handle(),kHomeLeave,70,nullptr);
-    }
-    referenceHome.Target(open,style::Animations());
+        referenceStash=activity::oriel::Stash().size();
+        referenceHasMedia=media.active;
+        referencePressed=false;
+        SetTimer(glance->Handle(),kHomeLeave,65,nullptr);
+    }    referenceHome.Target(open,style::Animations());
     if(!referenceHome.moving){
         if(open)DrawReferenceHome();
         else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
@@ -315,8 +236,9 @@ void TopBar::ShowReferenceHome(bool open,bool hold) {
 
 void TopBar::DrawReferenceHome() {
     const float s=glance->Scale();
-    const float w=referenceLimit,h=referenceHeight;
-    const float hostW=w+28,hostH=h+58;
+    const float w=referenceLimit;
+    const float h=referenceHasMedia ? (referenceStash?309.f:255.f) : (referenceStash?212.f:158.f);
+    referenceHeight=h;    const float hostW=w+28,hostH=h+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
     const int pw=int(std::lround(hostW*s)),ph=int(std::lround(hostH*s));
     RECT current{};GetWindowRect(glance->Handle(),&current);
@@ -343,12 +265,10 @@ void TopBar::DrawReferenceHome() {
         // Design coordinates stay fixed during the spring. Clip reveals them instead of stretching type and album art.
         const float left=cx-w/2+18,right=cx+w/2-18,mid=(left+right)/2;
         SYSTEMTIME now{};GetLocalTime(&now);
-        const auto greeting=now.wHour<12?Name(L"좋은 아침",L"Good morning",L"おはようございます",L"早上好"):
-            now.wHour<18?Name(L"좋은 오후",L"Good afternoon",L"こんにちは",L"下午好"):Name(L"좋은 저녁",L"Good evening",L"こんばんは",L"晚上好");
-        Label(c,greeting,21,{left,14,right-120,44},ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
-        Label(c,Day(now,L"ddd, MMM d"),13,{left,40,right-108,62},.60f*ink);
-        Label(c,Time(now,true),24,{right-125,16,right,60},ink,Align::Trailing,DWRITE_FONT_WEIGHT_BOLD);
-        const float mediaTop=75;
+        Label(c,Day(now,L"MMM d, dddd"),20,{left,13,right-123,54},.94f*ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
+        Label(c,Time(now,true),19,{right-120,13,right-24,54},.83f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        Mark(c,"close",right-6,34,12,White(.67f*ink));
+        if(referenceHasMedia){        const float mediaTop=75;
         const auto art=D2D1::RectF(left,mediaTop,left+62,mediaTop+62);
         if(media.cover && glanceArtSource.Get()!=media.cover.Get()) {
             glanceArt.Reset();glanceArtSource=media.cover;
@@ -368,89 +288,72 @@ void TopBar::DrawReferenceHome() {
             Round(c,{start,y,end,y+5},2.5f,White(.18f*ink));
             Round(c,{start,y,start+(end-start)*float(std::clamp(media.Current()/media.duration,0.,1.)),y+5},2.5f,White(.83f*ink));
         }
-        auto tile=[&](float x,float y,float end,const char* icon,const std::wstring& label,const std::wstring& summary){
-            Round(c,{x,y,end,y+67},17,White(.073f*ink));
-            Mark(c,icon,x+19,y+19,13,White(.64f*ink));
-            Label(c,label,13,{x+34,y+6,end-10,y+31},.66f*ink);
-            Label(c,summary,15,{x+14,y+32,end-14,y+59},.91f*ink);
+        }
+        const float controls=referenceHasMedia?161.f:67.f;
+        auto action=[&](float x,float end,float y,const char* icon,const std::wstring& title,const std::wstring& detail){
+            Round(c,{x,y,end,y+62},13,White(.07f*ink));
+            Mark(c,icon,x+19,y+21,15,White(.75f*ink));
+            Label(c,title,15,{x+35,y+7,end-9,y+35},.96f*ink);
+            Label(c,detail,12,{x+35,y+34,end-9,y+56},.64f*ink);
         };
         activity::Item timer;
         const bool countdown=activity::oriel::CurrentCountdown(timer);
-        tile(left,152,mid-4,"timer",Name(L"타이머",L"Timer",L"タイマー",L"计时器"),
-            countdown && timer.kind!=activity::Kind::Focus?activity::Text(timer):Name(L"타이머 열기",L"Open timer",L"タイマーを開く",L"打开计时器"));
-        tile(mid+4,152,right,"focus",Name(L"집중",L"Focus",L"集中",L"专注"),
-            countdown && timer.kind==activity::Kind::Focus?activity::Text(timer):Name(L"25분 집중 시작",L"Start a 25-minute session",L"25分の集中を開始",L"开始 25 分钟专注"));
-        tile(left,228,right,"folder",Name(L"보관함",L"Stash",L"保管庫",L"暂存"),
-            referenceStash?std::to_wstring(referenceStash):Name(L"비어 있음",L"Empty",L"空",L"空"));
-        tile(left,304,right,"apps",Name(L"레이아웃",L"Layouts",L"レイアウト",L"布局"),
-            Name(L"창 맞춤 설정",L"Snap settings",L"スナップ設定",L"贴靠设置"));
-        tile(left,380,mid-4,"check",Name(L"할 일",L"To do",L"やること",L"待办"),
-            referenceTodo.empty()?Name(L"등록된 할 일 없음",L"No to-dos",L"やることなし",L"没有待办"):referenceTodo);
-        tile(mid+4,380,right,"notification",Name(L"알림",L"Notifications",L"通知",L"通知"),
-            noticeIcons.empty()?Name(L"새 알림 없음",L"No recent notifications",L"新着通知なし",L"没有新通知"):std::to_wstring(noticeIcons.size()));
-        Round(c,{left,456,right,569},17,White(.076f*ink));
-        Mark(c,"calendar",left+18,477,13,D2D1::ColorF(0xA3CCFF,ink));
-        Label(c,Name(L"오늘",L"Today",L"今日",L"今天"),13,{left+33,462,right-12,490},.72f*ink);
-        Mark(c,"chevron",right-19,477,13,White(.6f*ink));
-        FILETIME ft{};SystemTimeToFileTime(&now,&ft);
-        ULARGE_INTEGER f{};f.LowPart=ft.dwLowDateTime;f.HighPart=ft.dwHighDateTime;
-        for(int i=0;i<7;++i){
-            const auto dayTicks=864000000000LL*(i-now.wDayOfWeek);
-            ULARGE_INTEGER v{};v.QuadPart=ULONGLONG(LONGLONG(f.QuadPart)+dayTicks);
-            FILETIME at{v.LowPart,v.HighPart};SYSTEMTIME d{};FileTimeToSystemTime(&at,&d);
-            const float col=(right-left-16)/7,x=left+8+i*col;
-            if(i==now.wDayOfWeek)Round(c,{x+3,490,x+col-3,555},14,White(.095f*ink));
-            Label(c,Day(d,L"ddd"),11,{x,492,x+col,514},.63f*ink,Align::Center);
-            if(i==now.wDayOfWeek)Round(c,{x+col/2-14,516,x+col/2+14,544},14,D2D1::ColorF(0xD18C75,ink));
-            Label(c,std::to_wstring(d.wDay),14,{x,515,x+col,544},ink,Align::Center,DWRITE_FONT_WEIGHT_BOLD);
-        }
-        c->PopAxisAlignedClip();
+        action(left,mid-4,controls,"timer",Name(L"타이머",L"Timer",L"タイマー",L"计时器"),
+            countdown&&timer.kind!=activity::Kind::Focus ? activity::Text(timer) : Name(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟"));
+        action(mid+4,right,controls,"focus",Name(L"집중",L"Focus",L"集中",L"专注"),
+            countdown&&timer.kind==activity::Kind::Focus ? activity::Text(timer) : Name(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟"));
+        if(referenceStash){
+            const float y=controls+70;
+            Round(c,{left,y,right,y+46},12,White(.07f*ink));
+            Mark(c,"folder",left+20,y+23,15,White(.75f*ink));
+            Label(c,Name(L"보관함",L"Stash",L"保管庫",L"暂存"),14,{left+35,y,right-75,y+46},.94f*ink);
+            Label(c,std::to_wstring(referenceStash),13,{right-58,y,right-13,y+46},.64f*ink,Align::Trailing);
+        }        c->PopAxisAlignedClip();
     });
+}
+
+void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
+    if(referenceHome.goal>0 && (escape || (clicked && !PtInRect(&referenceHomeBounds,pointer))))
+        ShowReferenceHome(false);
 }
 
 bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(m==WM_TIMER && w==kHomeLeave){
         POINT at{};GetCursorPos(&at);
-        if(PtInRect(&referenceHomeBounds,at)){
-            referenceHomeAway=0;
-            if(referenceHome.goal==0 && referenceHome.moving)ShowReferenceHome(true);
-        } else if(referenceHome.goal>0 && !referenceHeld){
-            const auto now=GetTickCount64();
-            if(!referenceHomeAway)referenceHomeAway=now;
-            else if(now-referenceHomeAway>160)ShowReferenceHome(false);
-        }
+        const bool down=(GetAsyncKeyState(VK_LBUTTON)&0x8000) || (GetAsyncKeyState(VK_RBUTTON)&0x8000);
+        DismissReferenceHome((GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0,down&&!referencePressed,at);
+        referencePressed=down;
         return true;
     }
     if(!HomeInMotion())return false;
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
-    case WM_MOUSEMOVE:return true;
-    case WM_MOUSELEAVE:return true;
+    case WM_MOUSEMOVE:case WM_MOUSELEAVE:return true;
     case WM_RBUTTONUP:ShowReferenceHome(false);return true;
     case WM_LBUTTONUP:{
         if(referenceHome.Ink()<.8)return true;
         const float s=glance->Scale(),x=GET_X_LPARAM(l)/s-14,y=GET_Y_LPARAM(l)/s,w=referenceLimit;
         if(y<63){ShowReferenceHome(false);return true;}
-        if(y>=79 && y<135 && x>w-137 && !probe){
+        if(referenceHasMedia && y>=75 && y<137 && x>w-137 && !probe){
             if(x<w-96 && media.canPrevious)session->Previous();
             else if(x<w-54 && media.canPlay)session->PlayPause();
             else if(x>=w-54 && media.canNext)session->Next();
-        } else if(y>=152 && y<219) {
-            if(x<w/2)activity::OpenClock();
-            else {activity::Item t;if(activity::oriel::CurrentCountdown(t) && t.kind==activity::Kind::Focus)
-                activity::oriel::Open(t);else activity::oriel::StartCountdown(25*60,true);}
-        } else if(y>=228 && y<295 && activity::oriel::openStash){
+        }
+        const float controls=referenceHasMedia?161.f:67.f;
+        if(y>=controls && y<controls+62){
+            if(x<w/2){ShowReferenceHome(false);activity::OpenClock();}
+            else {
+                activity::Item timer;
+                if(activity::oriel::CurrentCountdown(timer) && timer.kind==activity::Kind::Focus)
+                    activity::oriel::Open(timer);
+                else activity::oriel::StartCountdown(25*60,true);
+                DrawReferenceHome();
+            }
+        } else if(referenceStash && y>=controls+70 && y<controls+116 && activity::oriel::openStash){
             ShowReferenceHome(false);activity::oriel::openStash();
-        } else if(y>=304 && y<371){
-            ShowReferenceHome(false);shell::Open(L"ms-settings:multitasking");
-        } else if(y>=380 && y<447 && x>w/2 && openNotices){
-            ShowReferenceHome(false);openNotices();
-        } else if(y>=456 && y<569 && openCalendar){
-            ShowReferenceHome(false);openCalendar();
         }
         return true;
     }
     default:return false;
     }
-}
-} // namespace otb
+}} // namespace otb

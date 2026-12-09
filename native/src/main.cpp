@@ -1638,13 +1638,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         });
                         return;
                     }
-                    owner->SetPinnedTray({});
-                    if (top) { top->Refresh(); return; }
+                    const auto showPinnedBesideDock=[tray=trayPanel.get(),source=pinnedTray](const RECT& anchor){
+                        if(tray)tray->TogglePinned(anchor,style::DockAtTop(),source);
+                    };
+                    owner->SetPinnedTray(style::companionBar?pinnedTray:nullptr,showPinnedBesideDock);
+                    if (top) {
+                        top->SetPinnedTray(style::companionBar?nullptr:pinnedTray,[tray=trayPanel.get(),source=pinnedTray](const RECT& anchor){
+                            if(tray)tray->TogglePinned(anchor,true,source);
+                        });
+                        top->Refresh();
+                        return;
+                    }
                     top = std::make_unique<TopBar>(replace);
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
                     top->slideCompanionWidgets=[strip=topWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);};
-                    top->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
+                    top->SetPinnedTray(style::companionBar?nullptr:pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
                     });
