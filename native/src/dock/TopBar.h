@@ -2,6 +2,8 @@
 #include <windows.h>
 
 #include <functional>
+#include <array>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -27,6 +29,7 @@
 
 namespace otb {
 
+class LauncherPanel;
 class AudioWatcher;
 class Brightness;
 class MediaDrop;
@@ -56,6 +59,11 @@ public:
     std::function<void(const Bud&)> openOutput;
     enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
     static constexpr int kCompanionClipboard = 9;
+    std::weak_ptr<int> FixedLifetime()const{return fixedLife;}
+    void ReflowFromFixed(LauncherPanel*,int,const RECT& source,const RECT& drawn);
+    RECT FixedObstacle() const;
+    bool FixedSourceSuppressed()const{return fixedSourceSuppressed;}
+    void PaintFixedInk(ID2D1DeviceContext*,int,D2D1_RECT_F,float,bool hot)const;
     std::function<void(const RECT&)> openCompanionClipboard, openCompanionOutput;
     bool CompanionOpeningFromHover() const { return companionOpeningFromHover; }
     std::function<void(CompanionPanel)> beforeCompanionOpen;
@@ -124,6 +132,17 @@ private:
     void CancelCompanionHover(HWND owner);
     bool InvokeCompanionHover(HWND owner);
     void UpdateCompanionOffsets();
+    void UpdateFixedWings();
+    void RetireFixedFaces();
+    void DrawFixedWing(size_t);
+    bool FixedWingMessage(size_t,UINT,WPARAM,LPARAM,LRESULT&);
+    struct FixedFace{int id=0;RECT source{},drawn{};};
+    std::shared_ptr<int> fixedLife=std::make_shared<int>(0);
+    std::map<LauncherPanel*,FixedFace> fixedFaces;
+    std::array<std::unique_ptr<Surface>,3> fixedWings;
+    bool fixedSourceSuppressed=false;
+    int fixedPressed=0;
+    RECT fixedGroupBase{},pressedFixedBounds{};int pressedFixedId=0;
     static constexpr UINT_PTR kCompanionHoverTimer = 95;
     HWND companionHoverHost = nullptr;
     int companionHoverId = 0;

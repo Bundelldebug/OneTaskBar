@@ -154,6 +154,8 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    RetireFixedFaces();fixedLife.reset();
+    for(auto& w:fixedWings)if(w)w->OnMessage({});
     FrameClock::Instance().Stop(&homeNoticeSpace);
     FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
@@ -482,6 +484,7 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
+    if(!style::companionBar)RetireFixedFaces();
     if (!style::companionBar && calendarSourceHidden && retireCalendarFace) retireCalendarFace();
     if (style::companionBar) {
         ReloadReferenceOptions();
@@ -512,6 +515,7 @@ void TopBar::Conceal(bool away) {
     if (concealed == away) return;
     concealed = away;
     if (away) {
+        RetireFixedFaces();
         if(calendarSourceHidden && retireCalendarFace)retireCalendarFace();
         StopCharge();
         ClearArtwork();
@@ -531,8 +535,9 @@ void TopBar::Conceal(bool away) {
 
 bool TopBar::Contains(POINT screen) const {
     RECT box{};
+    for(const auto& w:fixedWings)if(w&&w->Visible()&&w->ElasticContains(screen))return true;
     for (const Surface* piece : {left.get(), right.get(), glance.get()})
-        if(piece->Visible() && (style::companionBar
+        if(!(piece==right.get()&&fixedSourceSuppressed) && piece->Visible() && (style::companionBar
             ?piece->ElasticContains(screen):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;
 }
@@ -556,6 +561,9 @@ void TopBar::CloseMedia() {
 }
 
 void TopBar::Press(int id) {
+    // Peer dismissal can synchronously repack the row in reduced motion. Keep the slot that actually received the click.
+    struct EndPress{int& id;~EndPress(){id=0;}} endPress{pressedFixedId};
+    if(style::companionBar&&(id==5||id==7||id==kCompanionClipboard)){pressedFixedBounds=CompanionButtonBounds(id);pressedFixedId=id;}
     if (style::companionBar && beforeCompanionOpen) {
         if(id==kClock)beforeCompanionOpen(CompanionPanel::Calendar);
         else if(id==kNotices)beforeCompanionOpen(CompanionPanel::Notifications);

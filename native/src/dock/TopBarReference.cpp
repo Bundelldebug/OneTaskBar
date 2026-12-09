@@ -152,16 +152,14 @@ void TopBar::ReloadReferenceOptions() {
 }
 void TopBar::DrawReferenceRight() {
     if(concealed || !referenceShowQuick) return;
+    if(fixedSourceSuppressed){for(size_t i=0;i<3;i++)if(fixedWings[i]&&fixedWings[i]->Visible())DrawFixedWing(i);return;}
     right->Draw([&](ID2D1DeviceContext* c){
-        constexpr float mid=kHeight/2;
         for(const auto& part:parts) {
-            const float x=part.left, end=x+part.width, center=(x+end)/2;
+            const float x=part.left, end=x+part.width;
             const bool hot=hover==part.id;
             if(hot)Round(c,{x+2,2,end-2,kHeight-2},15,CompactDockInk(1,.10f));
             if(x>0)Round(c,{x-.5f,9,x+.5f,kHeight-9},.5f,CompactDockInk(1,.16f));
-            const char* icon=part.id==5?"notification":part.id==kCompanionClipboard?"clipboard":muted?"mute":"volume";
-            Mark(c,icon,center,mid,17,CompactDockInk(1,hot?1.f:.85f));
-            if(part.id==5&&!noticeIcons.empty())Round(c,{center+6,8,center+11,13},2.5f,CompactDockInk(1));
+            PaintFixedInk(c,part.id,{x,0,end,kHeight},1,hot);
         }
     });
 }

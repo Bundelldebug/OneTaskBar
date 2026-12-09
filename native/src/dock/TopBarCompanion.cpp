@@ -49,6 +49,13 @@ RECT TopBar::CompanionControlBounds(bool notifications) const {
 }
 RECT TopBar::CompanionButtonBounds(int id) const {
     if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
+    if(pressedFixedId==id)return pressedFixedBounds;
+    if(fixedSourceSuppressed){
+        const int order[]={5,7,kCompanionClipboard};
+        for(size_t i=0;i<3;i++)if(order[i]==id&&fixedWings[i]){RECT r{};if(fixedWings[i]->VisibleFootprint(r))return r;}
+        for(auto& item:fixedFaces)if(item.second.id==id)return item.second.source;
+        return {};
+    }
     RECT visible{};
     if(!right->VisibleFootprint(visible) || IsRectEmpty(&visible) || parts.empty()) return {};
     const float design=parts.back().left+parts.back().width;

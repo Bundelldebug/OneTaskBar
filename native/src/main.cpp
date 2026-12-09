@@ -1756,15 +1756,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                     if(clipboardPanel)top->openCompanionClipboard=[clips=clipboardPanel.get(),statusBar](const RECT& source){
                         clips->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                        clips->ToggleFromTopCapsule(source);
+                        clips->ToggleFromTopCapsule(source,statusBar);
                     };
                     top->openCompanionOutput=[page,statusBar](const RECT& source){
                         if(IsRectEmpty(&source))return;
                         page->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                        page->FromStatusCapsule(source);
+                        page->FromFixedCapsule(*statusBar,7,source);
                         page->OpenPage(L"sound");
                     };
-                    const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder](const RECT& source) {
+                    const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder,statusBar](const RECT& source) {
                         if (status_route::UsesWindows(status_route::Action::Notifications,windowsOwn)) {
                             only(nullptr);
                             StartKey::SystemChord(status_route::Describe(status_route::Action::Notifications).systemKey);
@@ -1777,7 +1777,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             panel->Close();page->Close();
-                            centre->FromStatusCapsule(source);
+                            centre->FromFixedCapsule(*statusBar,5,source);
                         }else{
                             only(centre);
                             centre->FromTop(2);
@@ -1802,7 +1802,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             centre->Close();
-                            panel->FromStatusCapsule(statusBar->CompanionControlBounds(false));
+                            panel->openWithoutFocus=statusBar->CompanionOpeningFromHover();
+                            panel->FromFixedCapsule(*statusBar,7,statusBar->CompanionControlBounds(false));
                         }else{
                             only(panel);
                             panel->FromTop(2);

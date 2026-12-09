@@ -11,6 +11,7 @@
 #include "ui/GlassMenu.h"
 #include "ui/FluidLook.h"
 #include "ui/Material.h"
+#include "ui/DockLook.h"
 #include "ui/Readability.h"
 #include "ui/Style.h"
 #include "ui/TileOptics.h"
@@ -36,7 +37,17 @@ LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : 
     surface.TouchScroll([this] { return TouchScrolling(); });
 }
 
+void LauncherPanel::FromFixedCapsule(TopBar& bar,int id,const RECT& screen){
+    FromStatusCapsule(screen);
+    fixedNext={&bar,id,bar.FixedLifetime()};
+}
+void LauncherPanel::PresentStatusFace(const RECT& box){
+    if(fixed.Live())fixed.bar->ReflowFromFixed(this,fixed.id,statusButton,box);
+    else StatusFaceVisible(statusButton,box);
+}
+
 LauncherPanel::~LauncherPanel() {
+    if(fixed.Live())PresentStatusFace({});
     KillTimer(surface.Handle(), kDrawingTimer);
     ReleaseActivity();
     FrameClock::Instance().Stop(this);
@@ -114,7 +125,7 @@ void LauncherPanel::Place() {
         const float sourceRight = (statusButton.right - info.rcMonitor.left) / s;
         const float lo = std::max(left, std::min(work.left, sourceLeft));
         const float hi = std::max(lo, std::min(right, std::max(work.right, sourceRight)) - width);
-        at.x = std::clamp(cx - width * .72f, lo, hi);
+        at.x = std::clamp(fixed.Live()?sourceLeft:cx-width*.72f,lo,hi);
         at.y = std::clamp(cy, 0.f, std::max(0.f, bottom - 1));
         availableHeight = std::max(1.f, bottom - at.y);
         height = std::min(height, availableHeight);
@@ -203,9 +214,12 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel, float corner) {
     // Panel DIPs; the window may have room above the panel (originY).
     D2D1_RECT_F shape = D2D1::RectF(panel.left, panel.top + originY, panel.right, panel.bottom + originY);
     surface.SetGlassShape(shape, corner);
-    surface.SetBackdropBlur(BackdropBlur());
-    surface.SetBackdropHidden(!Blurred());
+    const float borrowed=fixed.Live()&&statusSpringActive?1.f-float(Smooth(.12,.65,statusMotion.value)):0.f;
+    surface.SetBackdropBlur(borrowed>.99f?dock_look::Blur():BackdropBlur());
+    surface.SetBackdropHidden(borrowed>.99f?!dock_look::Blurred():!Blurred());
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        if(borrowed>0)material::DockPlate(context,shape,corner);
+        const auto panelFill=[&]{
         D2D1_COLOR_F solid{};
         if (!style::Fluid() && SolidPlate(solid)) {
             Com<ID2D1SolidColorBrush> fill;
@@ -214,9 +228,19 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel, float corner) {
             return;
         }
         if (!TunedPlate(context, shape, corner)) material::GlassPlate(context, shape, corner, true, legibility);
+        };
+        if(borrowed<.999f){
+            auto layer=D2D1::LayerParameters1();layer.opacity=1-borrowed;
+            if(borrowed>.001f)context->PushLayer(layer,nullptr);
+            panelFill();
+            if(borrowed>.001f)context->PopLayer();
+        }
         if(IsOwnedStatusFace()){
             const float alpha=companion_motion::CompactInk(float(statusMotion.value),float(statusMotion.Ink()));
-            if(alpha>.001f)PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
+            if(alpha>.001f){
+                if(fixed.Live())fixed.bar->PaintFixedInk(context,fixed.id,shape,alpha,true);
+                else PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
+            }
         }
         refraction::Draw(context, rimStill.Get(), shape);
         Lights(context, shape, corner);
@@ -396,7 +420,8 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     rimStill.Reset();
     topNext = old.topSide;
     if(old.statusActive){
-        if (old.statusSpringActive) FromStatusCapsule(old.statusButton);
+        if(old.fixed.Live())FromFixedCapsule(*old.fixed.bar,old.fixed.id,old.statusButton);
+        else if (old.statusSpringActive) FromStatusCapsule(old.statusButton);
         else FromStatusButton(old.statusButton);
         old.Close();
         Open();
@@ -458,6 +483,7 @@ void LauncherPanel::Open() {
     KillTimer(surface.Handle(), kDrawingTimer);
     if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) {
+        fixedNext={};
         topNext = 0;
         statusButtonNext = {};
         statusSpringNext = false;
@@ -466,7 +492,7 @@ void LauncherPanel::Open() {
     }
     const bool pendingStatus = !IsRectEmpty(&statusButtonNext);
     if (surface.Visible() && closing && sourcePending &&
-        (statusSpringActive != (pendingStatus && statusSpringNext)))
+        (statusSpringActive != (pendingStatus && statusSpringNext) || fixed.Live()!=fixedNext.Live() || (fixed.Live() && fixed.id!=fixedNext.id)))
         HideNow(); // switching between physical bars is a new origin, not a reversal of the old one
     bool reopening=surface.Visible()&&closing;
     const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
@@ -479,11 +505,12 @@ void LauncherPanel::Open() {
     if (!reopening || sourcePending || topNext) topSide = topNext;
     const RECT previousStatus=statusButton;
     if (!reopening || sourcePending || topNext) {
+        fixed=fixedNext;
         statusButton=statusButtonNext;
         statusActive=!activitySource&&!IsRectEmpty(&statusButton);
         statusSpringActive = statusActive && statusSpringNext;
     }
-    topNext=0;
+    topNext=0;fixedNext={};
     statusSpringNext = false;
     sourcePending = false;
     statusButtonNext={};
@@ -568,7 +595,7 @@ void LauncherPanel::Open() {
     surface.Show();
     if(IsOwnedStatusFace()){
         RECT drawn{};
-        if(VisibleFootprint(drawn))StatusFaceVisible(statusButton,drawn);
+        if(VisibleFootprint(drawn))PresentStatusFace(drawn);
     }
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -660,7 +687,8 @@ void LauncherPanel::Close() {
 void LauncherPanel::HideNow() {
     const bool wasStatus = statusSpringActive;
     // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
-    if(IsOwnedStatusFace())StatusFaceVisible(statusButton,RECT{});
+    if(IsOwnedStatusFace())PresentStatusFace({});
+    fixed={};
     statusActive = false;
     statusSpringActive = false;
     statusPainted = false;
@@ -731,7 +759,7 @@ bool LauncherPanel::StepStatusMotion(double seconds) {
     Motion(ink, 1, .5f, 0, 0);
     if(IsOwnedStatusFace() && surface.Visible()){
         RECT drawn{};
-        if(VisibleFootprint(drawn))StatusFaceVisible(statusButton,drawn);
+        if(VisibleFootprint(drawn))PresentStatusFace(drawn);
     }
     return statusMotion.moving;
 }
