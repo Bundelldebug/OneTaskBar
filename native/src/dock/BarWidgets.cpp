@@ -1166,9 +1166,16 @@ void BarWidgets::StudioMotion(float v){
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if ((message==WM_KEYDOWN || message==WM_SYSKEYDOWN) && w==VK_ESCAPE && card.Visible()) {
+        Fold();
+        return true;
+    }
     if (peer && Studio() && message == WM_LBUTTONDOWN && opened >= 0) {
-        // A dwelled card covers its source pill. Its top seam remains a drag handle.
-        POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        // Surface delivered inverse-mapped design pixels. Reapply the viewport
+        // pose before handing the top seam to the real strip's drag handler.
+        POINT at{
+            LONG(std::lround((studioPad+studioPose.x)*card.Scale()+GET_X_LPARAM(l)*studioPose.w/studioWidth)),
+            LONG(std::lround(studioPose.y*card.Scale()+GET_Y_LPARAM(l)*studioPose.h/studioHeight))};
         ClientToScreen(card.Handle(), &at);
         if (HitWidget(at) == opened) {
             ScreenToClient(strip.Handle(), &at);
@@ -1409,11 +1416,11 @@ bool BarWidgets::Check(std::string& report) {
                    "a rapid close reversal does not briefly restore the second Weather HWND region");
             topBar.Step(.43/rate);
         }
-        topBar.Fold();
+        SendMessageW(topBar.card.Handle(),WM_KEYDOWN,VK_ESCAPE,0);
         FrameClock::Instance().Stop(&topBar);
         if(style::Animations())topBar.Step(.35/std::max(.01,style::Pace()));
         expect(stripSource("weather",true) && !topBar.card.Visible(),
-               "the retracting Weather hands the real painted and clickable capsule back to the strip");
+               "direct Escape on the Weather HWND hands the real painted and clickable capsule back to the strip");
     }else expect(false,"the native ownership fixture has a Weather source");
     // Deliberately disagree with the panel theme: the compact and expanded faces
     // must both use the dock color, not a panel that happens to look close in dark mode.
