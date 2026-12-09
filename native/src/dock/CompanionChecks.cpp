@@ -664,11 +664,11 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.Conceal(true);expect(!bar.glance->Visible()&&!bar.HomeInMotion()&&bar.referenceShift==0,
             "concealing during expansion cancels the spring and its input footprint");
         bar.Conceal(false);bar.ShowReferenceHome(true);
-        fixture.Set("CompanionTopBar",Json::Of(false));fixture.Set("DockEdge",Json::Of(3.0));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();migratedStatus.ApplySettings();
+        fixture.Set("CompanionTopBar",Json::Of(false));fixture.Set("DexDesktop",Json::Of(false));fixture.Set("DockEdge",Json::Of(3.0));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();migratedStatus.ApplySettings();
         RECT restoredStatus{};GetWindowRect(statusHost,&restoredStatus);
         expect(restoredStatus.top>moved.top&&migratedStatus.StatusWindow()==statusHost,"ordinary mode restores the same status HWND to the saved lower edge");
         expect(!bar.HomeInMotion()&&!bar.glance->Visible(),"switching off companion mode mid-flight clears the timer and spring");
-        fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.0));fixture.Set("DockTheme",Json::Of(2.));
+        fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DexDesktop",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.0));fixture.Set("DockTheme",Json::Of(2.));
         fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
         referenceWidgets.Reload();rightWidgets.Reload();
         expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
