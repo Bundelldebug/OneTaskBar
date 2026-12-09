@@ -647,12 +647,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
-    if (arguments.find(L"--companion-test") != std::wstring::npos) {
+    if (arguments.find(L"--companion-test") != std::wstring::npos || arguments.find(L"--calendar-origin-test") != std::wstring::npos) {
         if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
         RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
-        std::string report; bool ok=TopBar::CheckCompanion(report);
-        ok=FullscreenMedia::CheckActivityHub(report)&&ok;
-        std::ofstream(std::filesystem::path(DataFolder())/L"companion-check.txt")<<report;
+        const bool calendarOnly=arguments.find(L"--calendar-origin-test") != std::wstring::npos;
+        std::string report; bool ok=CalendarPanel::CheckTopOrigin(report);
+        if(!calendarOnly){
+            ok=TopBar::CheckCompanion(report)&&ok;
+            ok=FullscreenMedia::CheckActivityHub(report)&&ok;
+        }
+        std::ofstream(std::filesystem::path(DataFolder())/(calendarOnly?L"calendar-origin-check.txt":L"companion-check.txt"))<<report;
         Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
     }
     if (arguments.find(L"--topbar-art-test") != std::wstring::npos) {
@@ -1684,6 +1688,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->openCalendar = [days, only] {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleTop();
+                    };
+                    top->openCalendarFromCapsule = [days, only](const RECT& capsule) {
+                        if (!days->Visible()) only(nullptr);
+                        days->ToggleFromTopCapsule(capsule);
                     };
                     TopBar* statusBar=top.get();
                     top->openNotices = [centre, panel, page, only, windowsOwn, statusBar, menu, apps, finder] {

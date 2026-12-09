@@ -559,9 +559,14 @@ void TopBar::Press(int id) {
     HideActivities();
     if (id != kChip && drop) drop->HideNow();
     switch (id) {
-    case kClock:
-        if (openCalendar) openCalendar();
+    case kClock: {
+        RECT capsule{};
+        if (style::companionBar && openCalendarFromCapsule && left && left->VisibleFootprint(capsule) && !IsRectEmpty(&capsule))
+            openCalendarFromCapsule(capsule);
+        else if (openCalendar)
+            openCalendar();
         break;
+    }
     case kChip: {
         if (drop && drop->Visible()) {
             drop->Close();

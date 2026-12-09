@@ -43,6 +43,7 @@ void CalendarPanel::ToggleBeside(HWND window) {
     }
     anchor = RECT{};
     if (window) GetWindowRect(window, &anchor);
+    FromTop(0); // A recent companion launch must not become a lower dock / panel launch origin.
     Open();
 }
 
@@ -53,6 +54,20 @@ void CalendarPanel::ToggleTop() {
     }
     anchor = RECT{};
     FromTop(1);
+    Open();
+}
+
+void CalendarPanel::ToggleFromTopCapsule(const RECT& capsule) {
+    if (Visible()) {
+        Close();
+        return;
+    }
+    if (IsRectEmpty(&capsule)) {
+        ToggleTop();
+        return;
+    }
+    anchor = {};
+    FromStatusCapsule(capsule);
     Open();
 }
 

@@ -43,6 +43,8 @@ public:
     TopBar& operator=(const TopBar&) = delete;
 
     std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound, openFullscreen, openApps;
+    // The painted companion clock/battery can move while Home opens. Send its current physical rectangle, not its configured lane.
+    std::function<void(const RECT&)> openCalendarFromCapsule;
     std::function<void(const Bud&)> openOutput;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;

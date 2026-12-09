@@ -12,10 +12,13 @@ namespace otb {
 class CalendarPanel : public LauncherPanel {
 public:
     CalendarPanel();
+    static bool CheckTopOrigin(std::string& report);
     // ShellController.ToggleCalendar: opens beside `anchor` (its window), or closes when it is open.
     void ToggleBeside(HWND anchor);
     // Under the top bar's clock at the left.
     void ToggleTop();
+    // The actual physical clock/battery host that received this press, including its live Home displacement.
+    void ToggleFromTopCapsule(const RECT& capsule);
 
 private:
     enum Hot : int { kPrevious = 1, kNext, kToday, kDays = 100 };
