@@ -190,6 +190,7 @@ void TopBar::Reserve(bool on) {
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
     if (SHAppBarMessage(ABM_SETPOS,&data)) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
+    else custom::maxarea::Released(data.hWnd);
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {

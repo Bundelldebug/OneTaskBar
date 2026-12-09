@@ -60,6 +60,7 @@ void Dock::Reserve(int heightPixels) {
     send(ABM_QUERYPOS);
     hold();
     if (send(ABM_SETPOS) && !appbarProbe) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
+    else custom::maxarea::Released(data.hWnd);
 }
 
 }  // namespace otb
