@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "gfx/Surface.h"
+#include "dock/ReferenceServiceWidgets.h"
 #include "ui/Motion.h"
 #include "ui/CompanionMotion.h"
 #include "system/MediaSession.h"
@@ -77,6 +78,8 @@ private:
     bool StudioPress(float x, float y);
     bool ReadForecast(WeatherReport&) const;
     void SnapshotForecast();
+    reference_service::Cache serviceWidgets;
+    reference_service::View serviceView;
     WeatherReport studioForecast{};
     std::wstring studioPlace,studioIssue;
     bool studioHasForecast=false;

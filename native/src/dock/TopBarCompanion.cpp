@@ -39,6 +39,15 @@ bool TopBar::CompanionWidgetLane(RECT& lane) const {
     OffsetRect(&lane,-referenceShift,0);
     return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
 }
+RECT TopBar::CompanionSlotBounds() const {
+    RECT rect{};
+    if(!style::companionBar || concealed || !glance || !glance->Visible())return rect;
+    if(!HomeInMotion() && glance->VisibleFootprint(rect))return rect;
+    const float scale=glance->Scale();
+    const int half=int(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale/2));
+    return RECT{referenceCenter-half,referenceY,referenceCenter+half,referenceY+int(std::lround(34*scale))};
+}
+
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
     if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);glancePreview=false;glanceHover=false;if(glance->Visible())glance->Hide();return;}

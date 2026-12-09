@@ -344,7 +344,7 @@ void Weather::Fetch(HWND notify, UINT message) {
         }
         if (!got) {
             std::wstring path = L"/v1/forecast?latitude=" + Number(latitude, 3) + L"&longitude=" + Number(longitude, 3) +
-                                L"&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max&forecast_days=3&timezone=auto";
+                                L"&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&daily=temperature_2m_min,temperature_2m_max,precipitation_probability_max,weather_code&forecast_days=7&timezone=auto";
             got = Parse(Download(L"api.open-meteo.com", path), now, report);
         }
         std::lock_guard<std::mutex> guard(lock);
@@ -421,7 +421,8 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
     const auto& daily = root["daily"];
     const auto& dates = daily["time"].Items(); const auto& lows=daily["temperature_2m_min"].Items();
     const auto& highs=daily["temperature_2m_max"].Items(); const auto& rain=daily["precipitation_probability_max"].Items();
-    for(size_t i=0;i<std::min({dates.size(),lows.size(),highs.size(),size_t(3)});++i){
+    const auto& codes=daily["weather_code"].Items();
+    for(size_t i=0;i<std::min({dates.size(),lows.size(),highs.size(),size_t(7)});++i){
         if(lows[i].Type()!=Json::Kind::Number || highs[i].Type()!=Json::Kind::Number || lows[i].Number()>highs[i].Number())continue;
         int y=0,m=0,d=0; ForecastDay row; FILETIME ft{};
         if(swscanf(dates[i].String().c_str(),L"%d-%d-%d",&y,&m,&d)!=3)continue;
@@ -429,6 +430,7 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
         if(!SystemTimeToFileTime(&row.date,&ft)||!FileTimeToSystemTime(&ft,&row.date))continue;
         row.low=lows[i].Number();row.high=highs[i].Number();
         if(i<rain.size() && rain[i].Type()==Json::Kind::Number && rain[i].Number()>=0 && rain[i].Number()<=100)row.rain=int(rain[i].Number());
+        if(i<codes.size() && codes[i].Type()==Json::Kind::Number && codes[i].Number()>=0 && codes[i].Number()<=99)row.code=int(codes[i].Number());
         report.days.push_back(row);
     }
     report.summary = rainAt >= 0 && !Wet(report.code) ? rainText + L" 이후에 비가 내릴 가능성이 있습니다" : Describe(report.code);

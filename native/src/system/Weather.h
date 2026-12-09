@@ -12,7 +12,7 @@ namespace otb {
 // is shown (Request), and are spaced at least 30 minutes apart (10 after a failure, 5 when no position was found). The
 // Weather Channel needs the user's own key; with one it is asked first, else (or when it fails) Open-Meteo answers.
 // The work runs on its own thread; `notify` gets `message` when a new report or problem is there.
-struct ForecastDay { SYSTEMTIME date{}; double low=0, high=0; int rain=-1; };
+struct ForecastDay { SYSTEMTIME date{}; double low=0, high=0; int rain=-1, code=-1; };
 struct WeatherReport {
     std::vector<ForecastDay> days;
     bool rainKnown=false;

@@ -11,6 +11,7 @@
 #include "desktop/WidgetDisplay.h"
 #include "ui/Loc.h"
 #include "settings/SettingsModel.h"
+#include "dock/ReferenceServiceWidgets.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/Maintenance.h"
 #include "shell/DataStore.h"
@@ -188,7 +189,6 @@ Block TextCombo(const Writer& w, const std::wstring& title, const char* key, con
 
 // One kind in a comma list of bar widgets (BarWidgets / TopBarWidgets), kept in the order the strip shows them.
 Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const std::wstring& kind, const std::wstring& title, const std::wstring& detail) {
-    static const wchar_t* const order[] = {L"system", L"weather", L"battery", L"world", L"focus", L"media", L"storage", L"uptime"};
     auto read = [w, key, fallback] {
         std::vector<std::wstring> kinds;
         std::wstring text = w.prefs().Text(key, fallback) + L",", word;
@@ -210,8 +210,8 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
         kinds.erase(std::remove(kinds.begin(), kinds.end(), kind), kinds.end());
         if (value) kinds.push_back(kind);
         std::wstring joined;
-        for (const wchar_t* known : order)
-            if (std::find(kinds.begin(), kinds.end(), known) != kinds.end()) joined += (joined.empty() ? L"" : L",") + std::wstring(known);
+        for (const auto& selected:kinds)
+            joined+=(joined.empty()?L"":L",")+selected;
         w.Set(key, joined);
     });
 }
@@ -856,6 +856,12 @@ Section Media(const Writer& w) {
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
     rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
     BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+    for(const auto& widget:reference_service::Catalog()){
+        const std::string id=widget.id;
+        const std::wstring name(id.begin(),id.end());
+        rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",name,widget.title,
+            loc::Say(L"가져온 데이터 파일에서 읽습니다",L"Reads an imported data file",L"読み込んだデータファイルで表示",L"读取导入的数据文件")));
+    }
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},

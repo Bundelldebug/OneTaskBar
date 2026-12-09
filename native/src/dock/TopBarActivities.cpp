@@ -39,6 +39,19 @@ void TopBar::ReadActivities() {
         float center = float(bounds.left + bounds.right) / 2;
         if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
         activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->companionPixels=0;
+        if(style::companionBar){
+            const RECT slot=CompanionSlotBounds();
+            if(!IsRectEmpty(&slot)){
+                center=(slot.left+slot.right)*.5f;
+                activityDrop->companionPixels=float(slot.right-slot.left);
+                activityDrop->openWithoutFocus=true;
+                if(!glanceReturnAt)glanceReturnTo=glanceKey;
+                glanceReturnAt=GetTickCount64()+5500;
+                glanceKey=activity::Key(item);
+                AnimateGlance();
+            }
+        }
         activityDrop->Show(item, center);
     }
 }

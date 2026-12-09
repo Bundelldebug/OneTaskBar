@@ -43,11 +43,11 @@ void Round(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, D2
 
 ULONGLONG Ticks(const FILETIME& t) { return (ULONGLONG(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
 
-std::vector<std::string> SplitKinds(const std::wstring& text) {
+std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false) {
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime") &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && reference_service::Find(word))) &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -170,7 +170,7 @@ void BarWidgets::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     const wchar_t* fallback = top ? L"system,weather,world" : L"system,weather,focus";
     pageOffset = overflow = 0;
-    kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback));
+    kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
     zone = settings["BarWidgetZone"].String(L"UTC");
     zoneLabel = ZoneLabel(zone);
     // Weather is shown only when it is set up; nothing is asked of the internet otherwise.
@@ -186,6 +186,7 @@ void BarWidgets::Reload() {
     }
     Fold();
     if(Studio() && !lastKernel)Read();
+    else if(Studio())serviceWidgets.Refresh(kinds);
     Place();
 }
 
@@ -265,6 +266,7 @@ void BarWidgets::Hide() {
 }
 
 void BarWidgets::Read() {
+    if(Studio())serviceWidgets.Refresh(kinds);
     const auto now = GetTickCount64();
     // System drive only. Never inspect directories or poll removable/network volumes.
     if (std::find(kinds.begin(), kinds.end(), "storage") != kinds.end() && (!diskChecked || now - diskChecked > 60000)) {
@@ -321,6 +323,7 @@ void BarWidgets::MediaChanged() {
 }
 
 std::wstring BarWidgets::PillText(const std::string& kind) const {
+    if(Studio())if(const auto* d=reference_service::Find(kind))return reference_service::Compact(*d,serviceWidgets.Get(*d));
     if (kind == "more") return L"+" + std::to_wstring(overflow);
     if (kind == "uptime") {
         const auto minutes=GetTickCount64()/60000;
@@ -364,6 +367,7 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
 }
 
 const char* BarWidgets::PillGlyph(const std::string& kind) const {
+    if(Studio())if(const auto* d=reference_service::Find(kind))return d->glyph;
     if (kind == "more") return "chevron";
     if (kind == "storage") return "folder";
     if (kind == "uptime") return "timer";
@@ -658,6 +662,9 @@ void BarWidgets::Open(size_t index) {
     opened = int(index);
     folding = false;
     const float scale = strip.Scale();
+    const auto* service=studioCard?reference_service::Find(pills[index].kind):nullptr;
+    studioWidth=service?reference_service::Width(*service):292.f;
+    if(serviceView.id!=pills[index].kind){serviceView={};serviceView.id=pills[index].kind;}
     studioHeight=StudioHeight(pills[index].kind);
     const int w = int(std::ceil((studioCard?studioWidth:kCardWidth) * scale)), h = int(std::ceil((studioCard?studioHeight:kCardHeight) * scale));
     const int pillCentre = placed.left + int((pills[index].left + pills[index].width / 2) * scale);
@@ -766,7 +773,11 @@ void BarWidgets::RenderCard() {
     if (opened < 0 || opened >= int(pills.size())) return;
     const std::string kind = pills[opened].kind;
     card.Draw([&](ID2D1DeviceContext* context) {
-        if(studioCard){StudioContent(context,kind);return;}
+        if(studioCard){
+            if(const auto* d=reference_service::Find(kind))reference_service::Paint(context,*d,serviceWidgets.Get(*d),serviceView,studioWidth,studioHeight);
+            else StudioContent(context,kind);
+            return;
+        }
         const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
         const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
         const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
@@ -895,6 +906,7 @@ void BarWidgets::TrackStudio(POINT p,ULONGLONG now){
     if(!awaySince)awaySince=now;else if(now-awaySince>240){Fold();awayRetraction=true;}
 }
 float BarWidgets::StudioHeight(const std::string& kind) const {
+    if(const auto* d=reference_service::Find(kind))return reference_service::Height(*d,serviceWidgets.Get(*d));
     if(kind=="system" || kind=="memory")return 192;
     if(kind=="weather"){WeatherReport r;if(ReadForecast(r))return 114.f+27*r.days.size()+20;return 102;}
     if(kind=="focus")return 178;
@@ -909,7 +921,22 @@ void BarWidgets::StudioMotion(float v){
     card.SetContentMotion(float(studioSpring.Ink()),1,0,0,0);
 }
 
-bool BarWidgets::CardMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {
+bool BarWidgets::CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if(studioCard && opened>=0 && size_t(opened)<pills.size() && studioSpring.Ink()>=.8){
+        if(const auto* d=reference_service::Find(pills[opened].kind)){
+            if(message==WM_MOUSEWHEEL){
+                reference_service::Wheel(*d,serviceWidgets.Get(*d),serviceView,GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);
+                RenderCard();
+                return true;
+            }
+            if(message==WM_LBUTTONUP){
+                reference_service::Press(*d,serviceWidgets.Get(*d),serviceView,GET_X_LPARAM(l)/card.Scale(),GET_Y_LPARAM(l)/card.Scale(),studioWidth,studioHeight,probe);
+                preview=false;
+                RenderCard();
+                return true;
+            }
+        }
+    }
     if(studioCard && message==WM_MOUSEMOVE){
         if(awayRetraction && folding && opened>=0){Open(size_t(opened));preview=true;}
         awaySince=0;return true;
@@ -1120,7 +1147,18 @@ bool BarWidgets::Check(std::string& report) {
             expect(!topBar.folding && topBar.studioSpring.goal==1 && std::abs(v-topBar.studioSpring.value)<.001,"pointer reentry reverses an in-flight dismissal without jumping");
         }
     }
-    topBar.probeWeather=nullptr;style::companionBar=wasCompanion;topBar.Hide();
+    topBar.probeWeather=nullptr;
+    for(const auto& widget:reference_service::Catalog()){
+        topBar.Hide();
+        topBar.kinds={widget.id};
+        auto data=Json::Parse(R"({"version":1,"fixture":true,"value":"2,227","compact":"2,227 today","subtitle":"Isolated test snapshot","as_of":"Dec 9 · 11:30","fraction":0.77,"goal":"77% of the sample target","chart_label":"Measured values per day (fixture)","series":[8,12,11,18,14,29,23,35,12],"stats":[{"label":"Today","value":"227"},{"label":"This week","value":"895"},{"label":"30 days","value":"2,227"}],"rows":[{"label":"Most recent","value":"412","detail":"Test row","status":1,"fraction":0.8},{"label":"Before","value":"268","fraction":0.52}]})");
+        topBar.serviceWidgets.entries={{widget.source,GetTickCount64(),{},std::move(data)}};
+        topBar.Place();
+        const bool selected=choose(widget.id);
+        const std::string id=widget.id;
+        expect(selected && captured(L"ref-"+std::wstring(id.begin(),id.end())),widget.id);
+    }
+    style::companionBar=wasCompanion;topBar.Hide();
     laneRect = upper;
     bar.kinds = {"media"};
     bar.Place();
@@ -1128,6 +1166,7 @@ bool BarWidgets::Check(std::string& report) {
     expect(bar.cardBelow, "a dock moved to the upper edge unfolds down too");
     bar.Hide();
     if (!CheckLower(out)) ok = false;
+    if (!reference_service::Check(out))ok=false;
     report = out;
     return ok;
 }
