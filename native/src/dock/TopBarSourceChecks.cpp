@@ -1,6 +1,7 @@
 #include "dock/TopBar.h"
 #include "shell/DataStore.h"
 #include "ui/Style.h"
+#include "gfx/FrameClock.h"
 #include <set>
 namespace otb {
 bool TopBar::CheckSourceSatellites(std::string& log){
@@ -23,6 +24,57 @@ bool TopBar::CheckSourceSatellites(std::string& log){
         if(sample.glanceRows.empty())sample.glanceRows={{L"@day",L"Home",L"","home"}};
         sample.ArrangeSources();sample.SyncHomeStack(false);sample.DrawGlance();
     };
+    {
+        // Isolated narrow/medium design case, independent of physical desktop width.
+        const float savedLimit=sample.referenceCompact;
+        const auto all=sample.activities;
+        sample.referenceCompact=224;
+        sample.activities.clear();refresh();
+        RECT solo{};sample.glance->VisibleFootprint(solo);
+        verify(sample.referenceCompactKeys.size()==3&&!sample.compactSpace.artwork,
+               "solo session exposes all three capabilities on the real wide player");
+        settings.Set("Animations",Json::Of(true));data::Save(L"settings.json",settings);style::Reload();
+        sample.activities={all.front()};refresh();
+        RECT start{};sample.glance->VisibleFootprint(start);
+        const float scale=sample.glance->Scale();
+        const auto advance=[&](double t){
+            FrameClock::Instance().Stop(&sample.compactSpace);
+            sample.compactSpace.Step(t);
+            sample.DrawGlance();
+        };
+        verify(EqualRect(&solo,&start)&&sample.compactSpace.Moving(),"arrival begins at the previous real media footprint");
+        advance(.06);
+        RECT halfway{};sample.glance->VisibleFootprint(halfway);
+        const auto& orb=sample.satellites[0];
+        RECT halfOrb{};bool hasOrb=orb.face&&orb.face->VisibleFootprint(halfOrb);
+        verify((halfway.right-halfway.left)<solo.right-solo.left&&hasOrb&&(halfOrb.right-halfOrb.left)>0&&
+               (halfOrb.right-halfOrb.left)<int(std::ceil(32*scale)),
+               "mid-animation media becomes narrower while the adjoining native circle and its input footprint grow");
+        advance(.5);
+        RECT one{};sample.glance->VisibleFootprint(one);
+        verify(halfway.right-halfway.left>one.right-one.left&&sample.referenceCompactKeys.size()==3,
+               "one source spends real space yet keeps usable visible transports");
+        sample.activities={all[0],all[1],all[2]};refresh();advance(.5);
+        RECT circle{};sample.glance->VisibleFootprint(circle);
+        const auto diameter=circle.right-circle.left;
+        verify(sample.compactSpace.artwork&&sample.glanceArt&&std::abs(diameter-(circle.bottom-circle.top))<=1&&
+               std::abs(diameter-int(std::lround(34.f*scale)))<=2&&sample.referenceCompactKeys.empty()&&sample.CompactMediaKey(17,17)==0,
+               "insufficient title room gives a circular actual album cover, with no title or invisible transport targets");
+        sample.activities.clear();refresh();
+        RECT outer=circle;sample.ExpandForSatellites(outer);
+        verify(outer.left<circle.left&&outer.right>circle.right&&sample.compactSpace.Moving()&&sample.referenceCompactKeys.empty(),
+               "expiry immediately retires hit zones but the neighbors still reserve their departing extent");
+        advance(.07);
+        RECT returning{};sample.glance->VisibleFootprint(returning);
+        verify(returning.right-returning.left>diameter&&returning.right-returning.left<solo.right-solo.left,
+               "space returns to media through an actual intermediate size");
+        advance(.5);
+        RECT restored{};sample.glance->VisibleFootprint(restored);
+        verify(EqualRect(&restored,&solo)&&sample.referenceCompactKeys.size()==3&&!sample.compactSpace.Moving(),
+               "session recovers the original shape and buttons and its size animator stops");
+        settings.Set("Animations",Json::Of(false));data::Save(L"settings.json",settings);style::Reload();
+        sample.referenceCompact=savedLimit;sample.activities=all;
+    }
     refresh();
     verify(sample.glanceKey==L"@media"&&sample.sourceOrder.shown.size()==7,"playing media is main, overflow sources remain available to Home");
     std::vector<RECT> boxes{sample.CompanionSlotBounds()};std::set<HWND> faces;
