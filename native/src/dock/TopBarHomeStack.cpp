@@ -9,6 +9,18 @@ namespace {
 constexpr int sourceAction=20,clockAction=60,recordStop=2;
 }
 void TopBar::SyncHomeStack(bool animate) {
+    const bool trackChanged=homeLastMedia.active&&(!media.active || media.appId!=homeLastMedia.appId ||
+                            media.title!=homeLastMedia.title || media.artist!=homeLastMedia.artist);
+    if(trackChanged){
+        using Id=companion_home::Id;
+        const auto pressed=Id(referenceDownId);
+        if(referencePlayer.Seeking()||pressed==Id::Art||pressed==Id::Previous||pressed==Id::Play||pressed==Id::Next||
+           pressed==Id::Seek||pressed==Id::Shuffle||pressed==Id::Repeat||pressed==Id::Sound){
+            referencePlayer.CancelSeek();
+            referenceDownId=0;
+            if(GetCapture()==glance->Handle())ReleaseCapture();
+        }
+    }
     referenceHasMedia=media.active;
     if(media.active)homeLastMedia=media;
     homeStack.Sync(glanceRows,activities,animate);

@@ -135,6 +135,18 @@ bool TopBar::CheckCompanion(std::string& report){
         const bool player=sample.homeStack.cards.size()==1&&sample.homeStack.cards.front().media&&!sample.referenceMediaSpots.empty();
         expect(player&&sample.referencePlayerTop==80,
             "the real player's controls are registered in the first slot immediately below the Home header");
+        const auto seek=std::find_if(sample.referenceMediaSpots.begin(),sample.referenceMediaSpots.end(),
+            [](const auto& target){return target.first==int(companion_home::Id::Seek);});
+        if(seek!=sample.referenceMediaSpots.end()){
+            const auto& region=seek->second;const float dpi=sample.glance->Scale();
+            const LPARAM press=MAKELPARAM(int((14+(region.left+region.right)*.5f)*dpi),int((region.top+region.bottom)*.5f*dpi));
+            LRESULT ignored{};
+            sample.ReferenceHomeMessage(WM_LBUTTONDOWN,MK_LBUTTON,press,ignored);
+            const bool dragging=sample.referencePlayer.Seeking();
+            sample.media.appId=L"Different fixture";sample.SyncHomeStack(false);
+            expect(dragging&&!sample.referencePlayer.Seeking()&&GetCapture()!=sample.glance->Handle(),
+                "a different session arriving during seek cancels capture instead of seeking the new application");
+        } else expect(false,"fixture media timeline present for source-handoff test");
         activity::Item timer;timer.kind=activity::Kind::Timer;timer.label=L"Fixture timer";timer.seconds=31;timer.total=90;
         sample.activities={timer};
         const auto clock=companion::Rows(sample.activities,nullptr).front();
