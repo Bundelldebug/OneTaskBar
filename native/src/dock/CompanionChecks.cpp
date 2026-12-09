@@ -365,6 +365,11 @@ bool TopBar::CheckCompanion(std::string& report){
         DeleteObject(region);
         {
             using namespace companion_home;
+            // Exercise notice height below an uncapped single-player Home. The
+            // previous fixture already covered two simultaneous activity cards.
+            bar.activities.clear();
+            bar.Layout();
+            bar.DrawReferenceHome();
             const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value,bar.homeStack.Space());
             std::wstring opened;
             NotificationFeed::Item notice;
