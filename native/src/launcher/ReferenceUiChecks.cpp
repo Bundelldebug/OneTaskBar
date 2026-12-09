@@ -96,41 +96,98 @@ struct ReferenceUiChecks {
             const RECT bell{mid,y,mid+34,y+34}, speaker{mid+36,y,mid+70,y+34};
             QuickPanel quick;
             quick.ProbeMedia();
-            quick.FromStatusButton(speaker);
+            quick.FromStatusCapsule(speaker);
             quick.Open();
             FrameClock::Instance().Stop(&quick);
+            RECT compact{}, opening{};
+            quick.VisibleFootprint(compact);
+            check(L"Quick grows from the exact speaker capsule footprint",
+                  quick.statusActive && std::abs(compact.top - speaker.top) <= 1 &&
+                  std::abs(compact.bottom - speaker.bottom) <= 1 &&
+                  std::abs(compact.left - speaker.left) <= 1 && std::abs(compact.right - speaker.right) <= 1);
             quick.StepMotion(.06);
-            const RECT quickAt=quick.panelScreen;
-            check(L"Status quick settings open beneath the speaker rather than at the screen corner",
-                  quick.statusActive && quickAt.top>=speaker.bottom && quickAt.left<speaker.left && quickAt.right>speaker.right);
-            const float incoming=quick.statusReveal.value;
+            quick.VisibleFootprint(opening);
+            const RECT quickAt = quick.panelScreen;
+            const POINT hiddenControl{quickAt.left + 4, quickAt.bottom - 4};
+            check(L"The opening outline grows downward without an invisible input panel",
+                  opening.top >= compact.top && opening.top < quickAt.top &&
+                  opening.bottom > compact.bottom && opening.bottom < quickAt.bottom &&
+                  quick.statusMotion.Ink() < .05 && !quick.VisibleAt(hiddenControl));
+            RECT openingCrop = opening;
+            MapWindowPoints(nullptr, quick.Handle(), reinterpret_cast<POINT*>(&openingCrop), 2);
+            check(L"The growing speaker pane reached composition over an owned matte",
+                companion_capture::Save(quick.Handle(), openingCrop, DataFolder()+L"\\reference-status-opening.png"));
+            const double incoming = quick.statusMotion.value;
             quick.Replace();
-            check(L"Status refits do not restart the reveal",quick.statusReveal.value==incoming && incoming>0 && incoming<1);
+            RECT refit{};
+            quick.VisibleFootprint(refit);
+            check(L"Status refits preserve the exact in-flight viewport and spring phase",
+                  incoming > 0 && incoming < 1 && quick.statusMotion.value == incoming && EqualRect(&opening, &refit));
             quick.Close();
             quick.StepMotion(.02);
-            const float reverseAt=quick.statusReveal.value;
-            quick.FromStatusButton(speaker);
+            const double reverseAt = quick.statusMotion.value, speed = quick.statusMotion.velocity;
+            const double ink = quick.statusMotion.Ink();
+            quick.FromStatusCapsule(speaker);
             quick.Open();
             FrameClock::Instance().Stop(&quick);
-            check(L"Status panel reverses from its actual opacity",quick.statusReveal.value==reverseAt && quick.statusReveal.to==1);
-            quick.StepMotion(.25);
-            RECT quickPixels{};GetClientRect(quick.Handle(),&quickPixels);
+            check(L"Status panel reverses from its actual viewport, velocity, and ink",
+                  quick.statusMotion.value == reverseAt && quick.statusMotion.velocity == speed &&
+                  quick.statusMotion.Ink() == ink && quick.statusMotion.goal == 1);
+            quick.StepMotion(.40);
+            RECT quickPixels = quick.panelScreen;
+            MapWindowPoints(nullptr, quick.Handle(), reinterpret_cast<POINT*>(&quickPixels), 2);
             check(L"Anchored quick settings captured over an isolated matte",
                 companion_capture::Save(quick.Handle(),quickPixels,DataFolder()+L"\\reference-status-quick.png"));
-            quick.HideNow();
+            quick.Close();
+            quick.StepMotion(.28);
+            RECT gone{};
+            check(L"Status panel retires its compact viewport rather than leaving a closing rectangle",
+                  !quick.VisibleFootprint(gone) && !IsWindowVisible(quick.Handle()));
             NoticePanel notice;
             notice.ProbeSample(false);
-            notice.FromStatusButton(bell);
+            notice.FromStatusCapsule(bell);
             notice.Open();
             FrameClock::Instance().Stop(&notice);
-            notice.StepMotion(.24);
-            check(L"Notifications are aligned to the bell and settle without overshoot",
-                notice.statusActive && notice.panelScreen.top>=bell.bottom && notice.panelScreen.left<bell.left &&
-                notice.panelScreen.right>bell.right && !notice.statusReveal.Moving());
-            RECT pixels{};GetClientRect(notice.Handle(),&pixels);
+            RECT bellOrigin{}, bellRest{};
+            notice.VisibleFootprint(bellOrigin);
+            notice.StepMotion(.40);
+            notice.VisibleFootprint(bellRest);
+            check(L"Notifications begin at their own bell and settle to their normal panel size",
+                notice.statusActive && std::abs(bellOrigin.top - bell.top) <= 1 && std::abs(bellOrigin.bottom - bell.bottom) <= 1 &&
+                std::abs(bellOrigin.left - bell.left) <= 1 &&
+                std::abs(bellOrigin.right - bell.right) <= 1 && EqualRect(&bellRest, &notice.panelScreen) && !notice.statusMotion.moving);
+            RECT pixels = notice.panelScreen;
+            MapWindowPoints(nullptr, notice.Handle(), reinterpret_cast<POINT*>(&pixels), 2);
             check(L"Anchored notifications captured over an isolated matte",
                 companion_capture::Save(notice.Handle(),pixels,DataFolder()+L"\\reference-status-notices.png"));
             notice.HideNow();
+            quick.FromStatusCapsule(speaker);
+            quick.Open();
+            FrameClock::Instance().Stop(&quick);
+            quick.StepMotion(.18);
+            quick.Close();
+            quick.StepMotion(.03);
+            quick.FromTop(0);
+            quick.Open();
+            FrameClock::Instance().Stop(&quick);
+            check(L"An immediate lower-dock opening does not inherit the top capsule",
+                quick.Visible() && !quick.statusActive && quick.topSide == 0);
+            quick.HideNow();
+
+            Json reduced = settings;
+            reduced.Set("Animations", Json::Of(false));
+            const bool reducedSaved = data::Save(L"settings.json", reduced);
+            notice.FromStatusCapsule(bell);
+            notice.Open();
+            FrameClock::Instance().Stop(&notice);
+            RECT reducedAt{};
+            check(L"Reduced motion opens the complete pane and closes it immediately",
+                reducedSaved && notice.VisibleFootprint(reducedAt) &&
+                EqualRect(&reducedAt, &notice.panelScreen) && !notice.statusMotion.moving);
+            notice.Close();
+            check(L"No reduced-motion compact viewport remains after close", !notice.VisibleFootprint(reducedAt));
+            passed = data::Save(L"settings.json", settings) && passed;
+            style::Reload();
         }
         {
             QuickPanel quick;

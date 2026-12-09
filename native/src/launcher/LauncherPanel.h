@@ -49,7 +49,7 @@ public:
     void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
-    bool VisibleFootprint(RECT& rect)const{return surface.VisibleFootprint(rect);}
+    bool VisibleFootprint(RECT& rect) const;
     bool VisibleAt(POINT at) const{return surface.ElasticContains(at);}
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
@@ -57,8 +57,9 @@ public:
     // at the left. False from the function keeps the centre.
     std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
-    void FromTop(int side) { topNext = side; statusButtonNext={}; }
-    void FromStatusButton(const RECT& button) { topNext=2; statusButtonNext=button; }
+    void FromTop(int side) { topNext = side; statusButtonNext = {}; statusSpringNext = false; sourcePending = true; }
+    void FromStatusButton(const RECT& button) { topNext = 2; statusButtonNext = button; statusSpringNext = false; sourcePending = true; }
+    void FromStatusCapsule(const RECT& button) { FromStatusButton(button); statusSpringNext = true; }
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -200,7 +201,7 @@ private:
     Bud activityBud;
     // The Fluid UI's readability step for the panel at its place; true when it changed.
     bool Read(bool fresh);
-    void DrawGlass(const D2D1_RECT_F& shape);
+    void DrawGlass(const D2D1_RECT_F& shape, float corner = -1);
     void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
     void FadeAway();
     void Animate();
@@ -227,8 +228,12 @@ private:
     bool seamActive=false,seamHoverReturn=false;
     RECT statusButton{},statusButtonNext{};
     Tween statusReveal;
-    bool statusActive=false;
-    float statusPivot=.72f;
+    companion_motion::Spring statusMotion;
+    D2D1_RECT_F statusPose{};
+    bool statusActive = false, statusSpringActive = false, statusSpringNext = false;
+    bool sourcePending = false, statusPainted = false;
+    float statusPivot = .72f, statusAnchorX = 0;
+    bool StepStatusMotion(double seconds);
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)
