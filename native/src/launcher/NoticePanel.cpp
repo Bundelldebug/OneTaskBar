@@ -380,7 +380,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     float bodyHeight = item.body.empty() ? 0 : std::min(38.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, textRight - textLeft), 200));
     float content = titleHeight + (item.body.empty() ? 0 : 3 + bodyHeight);
     float height = std::max(80.f, content + 34);
-   if (!draw) return 4 + height + 7;
+    if (!draw) return 4 + height + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
     hits.emplace_back(card, kGroups + index);
     ArriveCard(context, card, std::min(40.f, height / 2), index, [&] {

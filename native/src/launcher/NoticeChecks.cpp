@@ -25,12 +25,18 @@ bool RunNoticeTest() {
         notice.ProbeSample(expanded);
         notice.Open();
         WaitForNotice(2600);
-        passed = SaveProbeScreen(DataFolder() + (expanded ? L"\\notice-expanded-settled.png" : L"\\notice-stacked-settled.png")) && passed;
+        passed = SaveProbeWindow(notice.Handle(), DataFolder() + (expanded ? L"\\notice-expanded-settled.png" : L"\\notice-stacked-settled.png")) && passed;
         if (expanded) {
+            // Use the same fold action as a card press, then let the single capsule settle.
+            notice.ProbeGroup(L"id:browser");
+            WaitForNotice(550);
+            passed = SaveProbeWindow(notice.Handle(), DataFolder() + L"\\notice-folded-settled.png") && passed;
+            notice.ProbeGroup(L"id:browser");
+            WaitForNotice(550);
             // Scrolled up under the media card's place: the cards there must still be drawn.
             SendMessageW(notice.Handle(), WM_MOUSEWHEEL, MAKEWPARAM(0, short(-WHEEL_DELTA * 3)), 0);
             WaitForNotice(400);
-            passed = SaveProbeScreen(DataFolder() + L"\\notice-scrolled.png") && passed;
+            passed = SaveProbeWindow(notice.Handle(), DataFolder() + L"\\notice-scrolled.png") && passed;
         }
         notice.HideNow();
         WaitForNotice(150);
@@ -41,7 +47,7 @@ bool RunNoticeTest() {
     WaitForNotice(2600);
     SendMessageW(notice.Handle(), WM_MOUSEWHEEL, MAKEWPARAM(0, short(-WHEEL_DELTA * 30)), 0);
     WaitForNotice(600);
-    passed = SaveProbeScreen(DataFolder() + L"\\notice-long-scrolled.png") && passed;
+    passed = SaveProbeWindow(notice.Handle(), DataFolder() + L"\\notice-long-scrolled.png") && passed;
     notice.HideNow();
     return passed;
 }
