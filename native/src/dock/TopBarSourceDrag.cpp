@@ -23,6 +23,15 @@ bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,L
         // Surface::Procedure already inverse-mapped the elastic HWND to design pixels.
         at.x=center.left+LONG(std::lround(at.x*(center.right-center.left)/(glanceDrawWidth*glance->Scale())));
         at.y+=center.top;
+    }else if(!main){
+        // Satellite client messages, like the primary compact face, arrive in 32 DIP
+        // design coordinates even while the real round footprint is growing.
+        auto slot=std::find_if(satellites.begin(),satellites.end(),[&](const auto& s){return s.face&&s.face->Handle()==hwnd;});
+        if(slot!=satellites.end()&&!IsRectEmpty(&slot->rect)){
+            const auto& r=slot->rect;
+            float basis=32.f*slot->face->Scale();
+            at={r.left+LONG(std::lround(at.x*(r.right-r.left)/basis)),r.top+LONG(std::lround(at.y*(r.bottom-r.top)/basis))};
+        }else ClientToScreen(hwnd,&at);
     }else ClientToScreen(hwnd,&at);
     if(msg==WM_LBUTTONDOWN){
         if(key.empty()||key==L"@day"||sourceOrder.shown.size()<2)return false;

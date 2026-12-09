@@ -27,6 +27,7 @@
 #include "ui/CompanionFeed.h"
 #include "dock/HomeActivityStack.h"
 #include "dock/CompanionSourceOrder.h"
+#include "dock/CompactMediaSpace.h"
 #include <array>
 
 namespace otb {
@@ -264,6 +265,8 @@ private:
     int referenceCenter=0,referenceY=0;
     float referenceCompact=282,referenceLimit=438,referenceHeight=554;
     float referenceChipWidth=0;
+    compact_media::Space compactSpace;
+    LONG lastReserveLeft=0,lastReserveRight=0;
     bool referenceCompactHovered=false;
     RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
     RECT referenceLeftBase{},referenceRightBase{};

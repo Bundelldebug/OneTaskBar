@@ -107,16 +107,32 @@ void TopBar::DrawGlance() {
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
         glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const float target=row.key==L"@day"?h:std::clamp(glanceNatural,118.f,referenceCompact);
+    const auto occupied=std::min<size_t>(4,std::count_if(glanceRows.begin(),glanceRows.end(),[&](const auto& r){return r.key!=row.key&&r.key!=L"@day";}));
+    const bool player=row.key==L"@media"&&media.active;
+    compactSpace.Observe(player,glanceNatural,referenceCompact,int(occupied),style::Animations()&&glance->Visible());
+    if(compactSpace.Moving()&&!FrameClock::Instance().Running(&compactSpace)){
+        FrameClock::Instance().Run(&compactSpace,[this](double dt){
+            if(concealed||HomeInMotion()||!style::companionBar||!glance->Visible())return false;
+            compactSpace.Step(dt*style::Pace());
+            DrawGlance();
+            return compactSpace.Moving();
+        });
+    }
+    const float target=player?compactSpace.width.value:row.key==L"@day"?h:std::clamp(glanceNatural,118.f,referenceCompact);
     float progress=float(SpringPosition(glanceAccent.phase,.67));
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
+    w=std::max(h,w);
     glanceDrawWidth=w;
     const float drawn=std::clamp(w*glanceAccent.x,h,slot);
     const bool widthChanged=std::lround(referenceChipWidth*glance->Scale())!=std::lround(drawn*glance->Scale());
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
     const bool changed=LayoutSatellites();
-    if(widthChanged||changed)UpdateCompanionOffsets();
+    const LONG reservedLeft=LONG(std::lround(compactSpace.Reach(true)*glance->Scale()));
+    const LONG reservedRight=LONG(std::lround(compactSpace.Reach(false)*glance->Scale()));
+    const bool reserveChanged=reservedLeft!=lastReserveLeft||reservedRight!=lastReserveRight;
+    lastReserveLeft=reservedLeft;lastReserveRight=reservedRight;
+    if(widthChanged||changed||reserveChanged)UpdateCompanionOffsets();
     const D2D1_RECT_F shape{0, 0, w, h};
     dock_look::ConfigureBackdrop(*glance);
     glance->SetGlassShape(shape, mid);
@@ -164,6 +180,15 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             if(media.cover.Get()!=glanceArtSource.Get()){
                 glanceArt.Reset();glanceArtSource=media.cover;
                 if(media.cover)c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            }
+            // Only a visible title and all three drawn controls justify the full treatment.
+            // While growing, do not expose transports until their text layout fits again.
+            if(compactSpace.artwork || w<compact_media::readable){
+                referenceCompactTitle.Rest();
+                const D2D1_RECT_F album{(w-h)*.5f+1,1,(w+h)*.5f-1,h-1};
+                if(glanceArt)draw::Cover(c,glanceArt.Get(),album,(h-2)*.5f);
+                else glyphs::Draw(c,"volume",ink,{w*.5f,mid},16);
+                return;
             }
             const float end=w;
             const float zoom=h/44.f;

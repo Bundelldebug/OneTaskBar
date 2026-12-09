@@ -60,9 +60,17 @@ void TopBar::SourceBadge(ID2D1DeviceContext* c,const companion::Row& row,float d
     glyphs::Draw(c,row.glyph.c_str(),D2D1::ColorF(0xffffff),{d*.5f,d*.5f},d*.52f);
 }
 void TopBar::ExpandForSatellites(RECT& center)const{
+    // Departed apps no longer take input; their reserved room retracts over the same
+    // timeline as the surviving media, rather than jerking both outside wings inward.
+    if(compactSpace.count.Moving()&&compactSpace.count.to<compactSpace.count.from){
+        center.left-=LONG(std::lround(compactSpace.Reach(true)*glance->Scale()));
+        center.right+=LONG(std::lround(compactSpace.Reach(false)*glance->Scale()));
+    }
     for(const auto& s:satellites)if(s.face&&s.face->Visible()&&!IsRectEmpty(&s.rect))UnionRect(&center,&center,&s.rect);
 }
 void TopBar::HideSatellites(){
+    FrameClock::Instance().Stop(&compactSpace);
+    compactSpace={};lastReserveLeft=lastReserveRight=0;
     CancelSourceDrag();
     for(auto& s:satellites){
         FrameClock::Instance().Stop(&s);
@@ -84,15 +92,17 @@ bool TopBar::LayoutSatellites(){
     for(size_t i=0;i<satellites.size();++i){
         auto& sat=satellites[i];
         const bool leftWing=(i%2)==0;
-        const LONG offset=gap+LONG(i/2)*(side+gap);
-        const LONG left=leftWing?referenceCenter-half-offset-side:referenceCenter+half+offset;
-        const LONG y=referenceY+LONG(std::lround(scale));
-        const RECT target{left,y,left+side,y+side};
+        const float reveal=compactSpace.Cover(unsigned(i));
+        const LONG visibleSide=std::max(1L,LONG(std::lround(side*reveal)));
+        const LONG offset=LONG(std::lround(gap*reveal))+LONG(i/2)*(side+gap);
+        const LONG left=leftWing?referenceCenter-half-offset-visibleSide:referenceCenter+half+offset;
+        const LONG y=referenceY+LONG(std::lround((34*scale-visibleSide)*.5f));
+        const RECT target{left,y,left+visibleSide,y+visibleSide};
         const auto wing=leftWing?referenceLeftBase:referenceRightBase;
         const LONG reserved=(wing.right-wing.left)+LONG(std::ceil(16*scale));
         RECT overlap{};
         const bool room=leftWing?target.left>=mi.rcMonitor.left+reserved:target.right<=mi.rcMonitor.right-reserved;
-        const auto* row=(i+1<sourceOrder.shown.size()&&room&&!IntersectRect(&overlap,&target,&externalFootprint)&&
+        const auto* row=(reveal>.008f&&i+1<sourceOrder.shown.size()&&room&&!IntersectRect(&overlap,&target,&externalFootprint)&&
             !IntersectRect(&overlap,&target,&studioFootprints[0])&&!IntersectRect(&overlap,&target,&studioFootprints[1])&&!IntersectRect(&overlap,&target,&detail))?FindSource(sourceOrder.shown[i+1]):nullptr;
         if(!row){
             changed|=!IsRectEmpty(&sat.rect);
@@ -112,17 +122,21 @@ bool TopBar::LayoutSatellites(){
         const bool fresh=sat.key!=row->key||!sat.face->Visible();
         const bool moved=!EqualRect(&sat.rect,&target);
         changed|=moved||fresh;
+        const bool redrawDpi=sat.face->PixelWidth()!=side;
         sat.key=row->key;sat.rect=target;
         if(moved||fresh){
             sat.face->UseMonitorDpi(display);
             sat.face->Place(target.left,target.top,side,side);
-            sat.face->SetInputArea({0,0,32,32},16);
+            // Keep the texture 32 DIP and animate the true round paint/input footprint,
+            // not just opacity on a full-sized invisible mouse target.
+            float d=visibleSide/scale;
+            sat.face->ElasticPose(0,0,d,d,32,32,16);
         }
         const auto tint=SourceTint(*row);
         const auto token=row->key+L":"+std::to_wstring(RGB(int(tint.r*255),int(tint.g*255),int(tint.b*255)))+
             (row->key==L"@media"?std::to_wstring(reinterpret_cast<uintptr_t>(media.cover.Get())):L"")+
             (sourceDropKey==row->key?L"+":L"");
-        if(fresh||sat.paintToken!=token||moved){
+        if(fresh||sat.paintToken!=token||redrawDpi){
             sat.paintToken=token;
             sat.face->Draw([&](ID2D1DeviceContext* c){
                 SourceBadge(c,*row,32);
