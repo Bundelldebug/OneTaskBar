@@ -11,6 +11,9 @@ int main(){
              l.Area(Id::Display).bottom<=l.Area(Id::Level).top &&
              l.Area(Id::Display).bottom<=l.Area(Id::Timer).top &&
              l.Area(Id::Focus).bottom<l.Area(Id::Quick).top))return 8;
+        const auto alarm=l.Area(Id::Alarm);
+        if(alarm.top<l.Area(Id::Focus).bottom || alarm.bottom>=l.Area(Id::Quick).top ||
+           l.Hit(Mid(alarm.left,alarm.right),Mid(alarm.top,alarm.bottom))!=Id::Alarm)return 13;
         if(w>=248 && l.Area(Id::Wifi).right!=l.Area(Id::Bluetooth).left)return 9;
         if(w<248 && l.Area(Id::Wifi).bottom!=l.Area(Id::Bluetooth).top)return 10;
         for(int n=int(Id::Close);n<=int(Id::Brightness);++n){

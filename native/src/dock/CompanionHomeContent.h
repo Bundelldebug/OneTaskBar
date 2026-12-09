@@ -24,7 +24,7 @@ inline const wchar_t* SystemPage(const std::wstring& k){
 }
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
-    float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,stashTop,quickTop,height;
+    float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,alarmTop,stashTop,quickTop,height;
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         gridTop=80;
@@ -33,7 +33,8 @@ struct Layout {
         brightTop=audioTop+(narrow?62:0);
         mediaTop=audioTop+92+(brightness&&narrow?62:0);
         actions=mediaTop+mediaReveal*145;
-        stashTop=actions+(narrow?76:46);
+        alarmTop=actions+(narrow?76:46)+2;
+        stashTop=alarmTop+44;
         quickTop=stashTop+(stash?35:0)+6;
         height=quickTop+42+10;
     }
@@ -57,6 +58,7 @@ struct Layout {
             if(narrow)return {pad,actions+(second?38:0),w-pad,actions+(second?76:38)};
             return {second?w*.5f:pad,actions,second?w-pad:w*.5f,actions+46};
         }
+        case Id::Alarm:return {pad,alarmTop,w-pad,alarmTop+42};
         case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
         default:return {};
         }
@@ -72,7 +74,7 @@ struct Layout {
         return int(std::lround(100*std::clamp((x-RailStart(id))/std::max(1.f,RailEnd(id)-RailStart(id)),0.f,1.f)));
     }
     Id Hit(float x,float y)const{
-        for(int i=int(Id::Close);i<=int(Id::Brightness);++i){
+        for(int i=int(Id::Close);i<=int(Id::Alarm);++i){
             Id id=Id(i);
             if(id>=Id::Previous&&id<=Id::Next&&mediaReveal<.96f)continue;
             if(Inside(Area(id),x,y))return id;
@@ -89,7 +91,7 @@ inline float Reveal(float ink,int section) {
 }
 struct Readout {
     std::function<void(Box,float)> drawPlayer;
-    std::wstring date,time,title,artist,timer,focus,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
+    std::wstring date,time,title,artist,timer,focus,alarm,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
     int volume=0,brightness=-1;Id hovered=Id::None,down=Id::None;size_t stash=0;
 };
@@ -206,6 +208,14 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             const auto title=i?Tr(L"집중",L"Focus",L"集中",L"专注"):Tr(L"타이머",L"Timer",L"タイマー",L"计时器");
             text(title,14,{b.left+34,b.top+2,b.right-5,y+3},a,true);
             text(i?d.focus:d.timer,11,{b.left+34,y,b.right-5,b.bottom-2},.68f*a);
+        }
+        {
+            const auto b=l.Area(Id::Alarm);const float y=Mid(b.top,b.bottom);
+            film({b.left+1,b.top+2,b.right-1,b.bottom-2},19,a);
+            hover(Id::Alarm,a);glyph("notification",b.left+18,y,16,.88f*a);
+            text(Tr(L"알람",L"Alarms",L"アラーム",L"闹钟"),14,{b.left+34,b.top+2,b.right-8,y+3},a,true);
+            text(d.alarm,11,{b.left+34,y,b.right-8,b.bottom-2},.73f*a);
+            nav(b,a);
         }
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",p+13,y,15,.8f*a);

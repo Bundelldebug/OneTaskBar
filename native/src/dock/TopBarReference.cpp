@@ -326,6 +326,7 @@ void TopBar::DrawReferenceHome() {
         const bool isFocus=countdown&&(timer.kind==activity::Kind::Focus||timer.label==L"focus");
         state.timer=countdown&&!isFocus?activity::Text(timer):
             Tr(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟");
+        state.alarm=activity::AlarmSummary();
         state.focus=isFocus?activity::Text(timer):
             Tr(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟");
         D2D1_MATRIX_3X2_F original;c->GetTransform(&original);
@@ -478,6 +479,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         case Id::Previous:case Id::Play:case Id::Next:case Id::Shuffle:case Id::Repeat:
             if(!probe&&referencePlayer.Enabled(int(hit),media))referencePlayer.Run(int(hit),session.get());break;
         case Id::Art:if(!probe&&MediaCard::CanOpen(media))MediaCard::OpenApp(media.appId);break;
+        case Id::Alarm:
         case Id::Timer:ShowReferenceHome(false);if(!probe)activity::OpenClock();break;
         case Id::Focus:{
             if(probe)break;
