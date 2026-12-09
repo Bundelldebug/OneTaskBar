@@ -229,7 +229,7 @@ Json SettingsWindow::ProbeControls() {
     prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
     style::Reload();
 
-    Block* position = block(Kind::Combo, L"CPU 사용량", 0);
+    Block* position = block(Kind::Combo, L"CPU와 메모리", 0);
     const bool positionOpened = position && position->compact && click({position, 0}) &&
                                 view.combo == position && view.comboOptions.size() == 3 &&
                                 view.comboBox.left > kPageLeft + 350;

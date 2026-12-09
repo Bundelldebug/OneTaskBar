@@ -32,6 +32,14 @@ Json SettingsWindow::ProbeNavigation() {
         checks.Push(std::move(check));
     };
     auto click = [&](Key key) {
+        // The real page deliberately withholds input while an outgoing sheet is visible.
+        // Wait only for the finite transition; a missing target after it settles is a failure.
+        const auto until = GetTickCount64() + 1200;
+        while ((previous >= 0 || (style::Fluid() && style::Animations() && view.arrival < .4)) &&
+               GetTickCount64() < until && FrameClock::Instance().Active()) {
+            Sleep(8);
+            FrameClock::Instance().Tick();
+        }
         auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
         if (found == spots.end())
             return false;
