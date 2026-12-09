@@ -29,28 +29,30 @@ struct Layout {
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         gridTop=80;
-        gridHeight=(columns==1?2:1)*48;
-        audioTop=gridTop+gridHeight+5;
-        brightTop=audioTop+(narrow?62:0);
-        mediaTop=audioTop+61+(brightness&&narrow?62:0);
+        const float row=Row(),gap=quick_look::kGap;
+        gridHeight=(columns==1?2*row+gap:row);
+        brightTop=gridTop+gridHeight+gap;
+        audioTop=brightTop+(brightness?row+gap:0);
+        mediaTop=audioTop+row+gap;
         actions=mediaTop+mediaReveal*145;
         noticeTop=actions+2;
         stashTop=noticeTop+32.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
         height=stashTop+(stash?35:0)+10;
     }
+    float Row()const{return std::clamp(((w-2*pad)+quick_look::kGap)/4-quick_look::kGap,44.f,quick_look::kControl);}
     Box Area(Id k)const{
         switch(k){
         case Id::Close:return {w-pad-30,18,w-pad+2,50};
         case Id::Wifi:case Id::Bluetooth:{
             int i=int(k)-int(Id::Wifi);
-            const float cell=(w-2*pad)/columns;
-            const float y=gridTop+(i/columns)*48;
-            return {pad+(i%columns)*cell,y,(i==2?w-pad:pad+(i%columns+1)*cell),y+48};
+            const float gap=quick_look::kGap,cell=(w-2*pad-(columns-1)*gap)/columns;
+            const float y=gridTop+(i/columns)*(Row()+gap),x=pad+(i%columns)*(cell+gap);
+            return {x,y,x+cell,y+Row()};
         }
-        case Id::Mute:return {pad,audioTop+23,pad+32,audioTop+55};
-        case Id::Level:return {pad+32,audioTop+23,brightness&&!narrow?w*.5f-3:w-pad,audioTop+55};
-        case Id::Brightness:return brightness?Box{narrow?pad:w*.5f+3,brightTop+23,w-pad,brightTop+55}:Box{};
+        case Id::Mute:return {pad,audioTop,pad+Row()*.72f,audioTop+Row()};
+        case Id::Level:return {Area(Id::Mute).right,audioTop,w-pad,audioTop+Row()};
+        case Id::Brightness:return brightness?Box{pad,brightTop,w-pad,brightTop+Row()}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
         case Id::Notices:return {pad,noticeTop,w-pad,stashTop};
         case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
@@ -59,8 +61,7 @@ struct Layout {
     }
     Box SliderBox(Id id=Id::Level)const{
         if(id==Id::Brightness)return Area(id);
-        const float cy=Mid(Area(Id::Level).top,Area(Id::Level).bottom);
-        return {pad,cy-16,Area(Id::Level).right,cy+16};
+        return {pad,audioTop,w-pad,audioTop+Row()};
     }
     float RailStart(Id id=Id::Level)const{return SliderBox(id).left;}
     float RailEnd(Id id=Id::Level)const{return SliderBox(id).right;}
@@ -136,58 +137,31 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         hover(Id::Close,a);glyph("close",Mid(close.left,close.right),Mid(close.top,close.bottom),12,.85f*a);
     });
     section(1,[&](float a){
-        const float y=l.audioTop;
-        const float audioRight=l.Area(Id::Level).right;
-        const int level = d.muted ? 0 : d.volume;
-        text(loc::T(L"음량"),14,{p+4,y-1,audioRight-42,y+22},a,true);
-        if (!style::ValueNumbers() || !d.audio)
-            text(d.audio?std::to_wstring(level)+L"%":L"—",14,{audioRight-44,y-1,audioRight-4,y+22},.88f*a,true,Align::Trailing);
-        const auto inverse=!style::Day()?D2D1::ColorF(0x19221E):D2D1::ColorF(0xFFFFFF);
-        const SliderTone tone{fg(.13f),fg(1),fg(.9f),inverse};
-        const auto drawSlider=[&](Id id,int level,const char* mark,bool available,const std::wstring& endpoint={}){
-            auto layer=D2D1::LayerParameters1();
-            layer.opacity=a*(available?1.f:.42f);
-            c->PushLayer(layer,nullptr);
-            DrawGlassSlider(c,l.SliderBox(id),level,mark,!style::Light(),false,endpoint,&tone);
+        auto slider=[&](Id id,int value,bool enabled){
+            auto layer=D2D1::LayerParameters1();layer.opacity=a*(enabled?1.f:.42f);c->PushLayer(layer,nullptr);
+            const bool volume=id==Id::Level;
+            quick_look::Level(c,l.SliderBox(id),volume,value,volume&&d.muted,false,volume?d.endpoint:std::wstring{},false);
             c->PopLayer();
         };
-        const auto device=level>0 && d.audio ? OutputKind(d.endpoint) : nullptr;
-        const char* volumeGlyph=device?device:(d.muted||level==0?"mute":level<=33?"volume-low":"volume");
-        drawSlider(Id::Level,d.audio?level:0,volumeGlyph,d.audio,d.endpoint);
-        if (d.audio){hover(Id::Mute,a);hover(Id::Level,a);}
-        if (l.brightness && d.brightness>=0) {
-            const float top=l.brightTop;
-            text(loc::T(L"밝기"),14,{l.Area(Id::Brightness).left+4,top-1,w-p-44,top+22},a,true);
-            if (!style::ValueNumbers())
-                text(std::to_wstring(d.brightness)+L"%",14,{w-p-48,top,w-p-10,top+21},.88f*a,true,Align::Trailing);
-            drawSlider(Id::Brightness,d.brightness,"brightness",true);
-            hover(Id::Brightness,a);
-        }
+        if(l.brightness)slider(Id::Brightness,d.brightness,d.brightness>=0);
+        slider(Id::Level,d.volume,d.audio);
     });
     section(2,[&](float a){
-
-        const char* icons[]={d.wifiConnected?"wifi":"wifi-disconnected","bluetooth","brightness"};
-        const wchar_t* labels[]={L"Wi-Fi",Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"),Tr(L"디스플레이",L"Display",L"ディスプレイ",L"显示")};
         for(int i=0;i<2;++i){
-            const auto b=l.Area(Id(int(Id::Wifi)+i));
-            const float cy=Mid(b.top,b.bottom);
-            film({b.left+1,b.top+1,b.right-1,b.bottom-1},23,a);
-            const auto t=quick_look::Tile(b,false,false);const float x=t.cx,r=t.size*.5f;
-            if(i==0?d.wifiConnected:d.bluetoothOn){
-                quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(a),a>.95f&&!style::Light());
-                auto on=!style::Day()?D2D1::ColorF(0x19221E,a):D2D1::ColorF(0xFFFFFF,a);
-                glyphs::Draw(c,icons[i],on,{x,cy},19);
-            }else{quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(.11f*a),a>.95f&&!style::Light());glyph(icons[i],x,cy,14,.86f*a);}
-            hover(Id(int(Id::Wifi)+i),a);
-            const float left=b.left+t.size+15,right=b.right-(b.right-b.left>=112?23:3);
-            if(i==1){
-                text(labels[i],13,{left,b.top+3,right,cy+2},a);
-                const auto status=!d.bluetoothKnown?Tr(L"확인 중",L"Checking",L"確認中",L"正在检查"):
-                    !d.bluetoothPresent?Tr(L"사용할 수 없음",L"Unavailable",L"利用不可",L"不可用"):
-                    d.bluetoothOn?Tr(L"켜짐",L"On",L"オン",L"开启"):Tr(L"꺼짐",L"Off",L"オフ",L"关闭");
-                text(status,10.5f,{left,cy-1,right,b.bottom-3},.75f*a);
-            }else text(labels[i],13,{left,b.top,right,b.bottom},a);
-            nav(b,a);
+            Id id=i?Id::Bluetooth:Id::Wifi;
+            const auto b=l.Area(id);const bool on=i?d.bluetoothOn:d.wifiConnected;
+            const auto t=quick_look::Tile(b,false,false);const float r=t.size*.5f;
+            auto layer=D2D1::LayerParameters1();layer.opacity=a;c->PushLayer(layer,nullptr);
+            companion_look::Solid(c,b,l.Row()*.5f,quick_look::FlatCard());
+            const Box circle{t.cx-r,t.cy-r,t.cx+r,t.cy+r};
+            quick_look::Medallion(c,circle,on?material::OnFace():quick_look::FlatInactive());
+            if(style::Fluid())fluid_look::Rim(c,circle,r,1,t.cx*.004f+t.cy*.002f,.6f);
+            glyphs::Draw(c,i?"bluetooth":on?"wifi":"wifi-disconnected",on?material::OnInk():material::Text(),{t.cx,t.cy},22);
+            const auto caption=!i?(on?Tr(L"연결됨",L"Connected",L"接続済み",L"已连接"):Tr(L"연결 안 됨",L"Not connected",L"未接続",L"未连接")):
+                !d.bluetoothKnown?Tr(L"확인 중",L"Checking",L"確認中",L"正在检查"):!d.bluetoothPresent?Tr(L"사용할 수 없음",L"Unavailable",L"利用不可",L"不可用"):
+                on?Tr(L"켜짐",L"On",L"オン",L"开启"):Tr(L"꺼짐",L"Off",L"オフ",L"关闭");
+            quick_look::Words(c,b,t.size,i?Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"):L"Wi-Fi",caption);
+            hover(id,1);c->PopLayer();
         }
     });
     section(3,[&](float a){

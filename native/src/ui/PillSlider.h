@@ -17,6 +17,6 @@ void DrawClassicSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int
 // `optics` false (the volume HUD, C# GlassStandalone): without the shade and rim, the panel behind has its own edge.
 // `vertical` (a quick settings slider resized to one column) fills from the bottom, its icon at the bottom end.
 void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics = true, bool vertical = false,
-                     const std::wstring& output = {}, const SliderTone* tone = nullptr);
+                     const std::wstring& output = {}, const SliderTone* tone = nullptr, bool allowNumber = true);
 
 }  // namespace otb

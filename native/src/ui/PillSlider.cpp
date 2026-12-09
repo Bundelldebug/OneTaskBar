@@ -38,7 +38,7 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
 }
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output, const SliderTone* tone) {
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output, const SliderTone* tone,bool allowNumber) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
     float cross = vertical ? w : h;
     bool glass = style::Glass95();
@@ -102,7 +102,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
             context->PopLayer();
         }
     }
-    if (!vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, tone ? tone->ink : glass ? material::Text() : ControlWhite(), tone);
+    if (allowNumber && !vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, tone ? tone->ink : glass ? material::Text() : ControlWhite(), tone);
     context->PopLayer();
 }
 

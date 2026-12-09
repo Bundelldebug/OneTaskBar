@@ -54,18 +54,14 @@ namespace {
 constexpr float kWidth = 380, kHeight = 713, kRadius = quick_look::kPanelRadius;
 constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
 constexpr float kFooter = 31, kFooterGap = 9;
-constexpr float kGap = 10, kControl = 60;
+constexpr float kGap=quick_look::kGap,kControl=quick_look::kControl;
 constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
-D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x32, 0x36, 0x47, 0x58) : Argb(0x18, 255, 255, 255); }
-D2D1_COLOR_F FlatInactive() {
-    // A step lighter than the Fluid UI's cards.
-    if (style::Fluid()) return material::Wash(0x24 / 255.f);
-    return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0);
-}
+using quick_look::FlatCard;
+using quick_look::FlatInactive;
 
 }  // namespace
 
@@ -446,15 +442,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
     std::wstring title = spec->title, caption = Caption(slot.key);
     if (!solo) {
         Press(context, kTiles + index, rect, [&] {
-            float wordsLeft = rect.left + size + 18, wordsRight = rect.right - 8;
-            float nameHeight = draw::TextHeight(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 40);
-            float captionHeight = caption.empty() ? 0 : draw::TextHeight(caption, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-            float top = (rect.top + rect.bottom - nameHeight - captionHeight) / 2;
-            Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(wordsLeft, top, wordsRight, top + nameHeight), material::Text(),
-                  false, true);
-            if (!caption.empty())
-                Label(context, caption, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(wordsLeft, top + nameHeight, wordsRight, top + nameHeight + captionHeight), material::Muted(), false, true);
+            quick_look::Words(context,rect,size,title,caption);
         });
     }
     D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
@@ -603,9 +591,7 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, 
         sliderRects[which] = rect;
         Spot(isVolume ? kVolume : kBrightness, rect);
     }
-    const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
-    const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-    DrawGlassSlider(context, rect, value, glyph, true, vertical[which], isVolume && audio ? audio->DeviceName() : std::wstring());
+    quick_look::Level(context,rect,isVolume,value,muted,vertical[which],isVolume&&audio?audio->DeviceName():std::wstring());
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
