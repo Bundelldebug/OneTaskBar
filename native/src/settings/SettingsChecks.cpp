@@ -71,6 +71,24 @@ bool CheckStore(Json& cases) {
     record(L"A persistent lock reports failure and preserves the previous complete revision",
            refused && Json::ReadFile(path)["revision"].Number() == 3);
     DeleteFileW(path.c_str());
+
+    // Keep the size and timestamp identical while replacing the underlying file.
+    const std::wstring cachedName = L"native-cache-fixture-" + std::to_wstring(GetCurrentProcessId()) + L"-settings.json";
+    const std::wstring cachedPath = LegacyDataFolder() + L"\\" + cachedName;
+    auto pinTime = [&] {
+        HANDLE file = CreateFileW(cachedPath.c_str(), FILE_WRITE_ATTRIBUTES,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return false;
+        FILETIME fixed{0x54abcde0, 0x01db0000};
+        const bool set = SetFileTime(file, nullptr, nullptr, &fixed) != FALSE;
+        CloseHandle(file);
+        return set;
+    };
+    const bool filled = data::Save(cachedName, value(1)) && pinTime() && Json::ReadFile(cachedPath)["revision"].Number() == 1;
+    const bool updated = filled && data::Save(cachedName, value(2)) && pinTime();
+    record(L"Same-size, same-time settings replacements invalidate the parsed cache",
+           updated && Json::ReadFile(cachedPath)["revision"].Number() == 2);
+    DeleteFileW(cachedPath.c_str());
     return passed;
 }
 }

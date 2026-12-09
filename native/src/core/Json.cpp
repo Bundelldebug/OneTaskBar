@@ -138,11 +138,10 @@ Json Json::ReadFile(const std::wstring& path) {
                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return Json();
-    // settings.json is read again by many parts on every change and layout; an unchanged file (same write time
-    // and size) gives the parsed copy from the last read instead of reading and parsing it again.
+    // An atomic save swaps in a new file. Its clock tick and size can match the previous version
+    // (for example switching between two two-letter language codes), so compare the file identity too.
     struct Parsed {
-        FILETIME written{};
-        DWORD sizeLow = 0, sizeHigh = 0;
+        BY_HANDLE_FILE_INFORMATION file{};
         Json value;
     };
     static std::mutex gate;
@@ -153,10 +152,15 @@ Json Json::ReadFile(const std::wstring& path) {
     if (cacheable) {
         std::lock_guard<std::mutex> lock(gate);
         auto found = parsed.find(path);
-        if (found != parsed.end() && CompareFileTime(&found->second.written, &info.ftLastWriteTime) == 0 &&
-            found->second.sizeLow == info.nFileSizeLow && found->second.sizeHigh == info.nFileSizeHigh) {
-            CloseHandle(file);
-            return found->second.value;
+        if (found != parsed.end()) {
+            const auto& before = found->second.file;
+            if (before.dwVolumeSerialNumber == info.dwVolumeSerialNumber &&
+                before.nFileIndexLow == info.nFileIndexLow && before.nFileIndexHigh == info.nFileIndexHigh &&
+                CompareFileTime(&before.ftLastWriteTime, &info.ftLastWriteTime) == 0 &&
+                before.nFileSizeLow == info.nFileSizeLow && before.nFileSizeHigh == info.nFileSizeHigh) {
+                CloseHandle(file);
+                return found->second.value;
+            }
         }
     }
     std::string data;
@@ -178,7 +182,7 @@ Json Json::ReadFile(const std::wstring& path) {
     Json value = Parse(data);
     if (cacheable && !value.IsNull()) {
         std::lock_guard<std::mutex> lock(gate);
-        parsed[path] = Parsed{info.ftLastWriteTime, info.nFileSizeLow, info.nFileSizeHigh, value};
+        parsed[path] = Parsed{info, value};
     }
     return value;
 }
