@@ -160,6 +160,59 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                   "clear restores exact visible offsets and writes no widget order");
         } else check(false, "reflow fixture includes three adjacent widget capsules");
         left.Hide();right.Hide();recreated.Hide();
+
+        // Recreate the laptop's 500-DIP right lane at 150%, independent of the
+        // main user's real panels and fixed placements.
+        fixture.Set("Animations",Json::Of(true));
+        if(data::Save(L"settings.json",fixture))style::Reload();
+        const LONG width=std::min(LONG(750),display.rcMonitor.right-display.rcMonitor.left-20);
+        RECT tight{display.rcMonitor.right-width-12,top,
+                   display.rcMonitor.right-12,top+51};
+        BarWidgets world(true,[&](RECT& lane){lane=tight;return true;},Slot::Right);
+        world.probe=true;
+        world.strip.SetZoom(1.5f*96.f/GetDpiForWindow(world.Handle()));
+        world.kinds={"world","uptime","storage","focus"};
+        world.Place();
+        check(world.pills.size()==4 && world.pills.front().kind=="world",
+              "150 percent World Time fixture starts with three right-wing neighbours");
+        if(world.pills.size()==4){
+            const auto base=world.compactPlaced;
+            const LONG rest=world.CompactInkArea(world.pills[1]).left;
+            world.Open(0);
+            FrameClock::Instance().Stop(&world);
+            const double pace=std::max(.01,style::Pace());
+            world.Step(.152/pace);
+            world.Step(.25/pace);
+            const auto footprint=world.studioFootprint;
+            auto neighbours=[&]{
+                for(size_t i=1;i<world.pills.size();++i){
+                    const auto& pill=world.pills[i];
+                    const RECT box=world.CompactInkArea(pill);
+                    RECT overlap{};
+                    if(!pill.visible || IntersectRect(&overlap,&box,&world.studioFootprint) ||
+                       world.HitWidget({(box.left+box.right)/2,(box.top+box.bottom)/2})!=int(i))return false;
+                }
+                return true;
+            };
+            check(!IsRectEmpty(&footprint) && world.CompactInkArea(world.pills[1]).left>rest && neighbours(),
+                  "150 percent World popover moves every neighbour, preserving all three real hit targets");
+            world.Fold();
+            FrameClock::Instance().Stop(&world);
+            world.Step(.068/pace);
+            const auto reversing=world.studioFootprint;
+            world.Open(0);
+            FrameClock::Instance().Stop(&world);
+            check(EqualRect(&reversing,&world.studioFootprint)&&neighbours(),
+                  "reversing World close keeps the exact spring footprint and neighbouring hits");
+            world.Step(.42/pace);
+            world.Fold();
+            FrameClock::Instance().Stop(&world);
+            world.Step(.35/pace);
+            check(!world.card.Visible() && IsRectEmpty(&world.studioFootprint) &&
+                  EqualRect(&base,&world.placed) && world.CompactInkArea(world.pills[1]).left==rest,
+                  "finished World close restores the exact right-lane capsule positions");
+        }
+        world.Hide();
     }
     data::Save(L"settings.json",original.IsNull()?Json::Object():original);
     style::Reload();

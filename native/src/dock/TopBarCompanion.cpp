@@ -127,8 +127,10 @@ void TopBar::DrawGlance() {
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
     glanceDrawWidth=w;
     const float drawn=std::clamp(w*glanceAccent.x,h,slot);
+    const bool widthChanged=std::lround(referenceChipWidth*glance->Scale())!=std::lround(drawn*glance->Scale());
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
+    if(widthChanged)UpdateCompanionOffsets();
     const D2D1_RECT_F shape{0, 0, w, h};
     dock_look::ConfigureBackdrop(*glance);
     glance->SetGlassShape(shape, mid);

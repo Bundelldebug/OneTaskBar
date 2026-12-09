@@ -458,11 +458,23 @@ void BarWidgets::Measure() {
     if (!pills.empty()) total -= Studio() ? 8.f : kGap;
 }
 
-void BarWidgets::SlideTopBy(int dx) {
-    if(!Studio() || !strip.Visible() || dx==0)return;
-    OffsetRect(&placed,dx,0);
-    SetWindowPos(strip.Handle(),nullptr,placed.left,placed.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-    if(opened>=0)Fold();
+void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail) {
+    if (!Studio() || !lane) return;
+    RECT next{};
+    if (!lane(next)) return;
+    const auto old=studioLane;
+    const bool fixedChanged=!EqualRect(&fixedFootprint, &fixedControls) || !EqualRect(&fixedDetailFootprint,&fixedDetail);
+    fixedFootprint=fixedControls;
+    fixedDetailFootprint=fixedDetail;
+    if (!strip.Visible() || IsRectEmpty(&old)) return;
+    if (std::abs(next.top-old.top)>1 || std::abs(next.bottom-old.bottom)>1) { Place(); return; }
+    next.top=old.top;
+    next.bottom=old.bottom;
+    if (EqualRect(&old, &next) && !fixedChanged) return;
+    const LONG delta=slot==Slot::Right ? next.left-old.left : next.right-old.right;
+    OffsetRect(&compactPlaced, delta, 0);
+    studioLane=next;
+    ApplyStudioReflow();
 }
 
 void BarWidgets::LowerLaneChanged() {
@@ -568,7 +580,7 @@ void BarWidgets::Place() {
     if(studioCard && opened>=0 && size_t(opened)<pills.size() && !folding && card.Visible()){
         const auto& selected=pills[opened];
         RECT anchor={compactPlaced.left+LONG(selected.restLeft*scale),compactPlaced.top,compactPlaced.left+LONG((selected.restLeft+selected.width)*scale),compactPlaced.bottom};
-        if(!EqualRect(&studioRestAnchor,&anchor) || studioHeight!=StudioHeight(selected.kind)){
+        if(studioRestAnchor.top!=anchor.top || studioRestAnchor.bottom!=anchor.bottom || studioHeight!=StudioHeight(selected.kind)){
             const bool wasPreview=preview;Open(size_t(opened));preview=wasPreview;
         }
     }
@@ -579,6 +591,7 @@ void BarWidgets::Render() {
     strip.Draw([&](ID2D1DeviceContext* context) {
         for (size_t i = 0; i < pills.size(); ++i) {
             const auto& pill = pills[i];
+            if (!pill.visible) continue;
             const auto tone = [&](float alpha) { return Ink(i, alpha); };
             const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
             const float radius = (height - 6) / 2;
@@ -707,7 +720,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         const float x = GET_X_LPARAM(l) / strip.Scale();
         int now = -1;
         for (size_t i = 0; i < pills.size(); ++i)
-            if (x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
+            if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
         if (now != hovered) {
             if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
             if (now >= 0 && size_t(now) < hover.size()) hover[size_t(now)].Start(1, .16, 1);
@@ -732,7 +745,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_LBUTTONUP: {
         const float x = GET_X_LPARAM(l) / strip.Scale();
         for (size_t i = 0; i < pills.size(); ++i)
-            if (x >= pills[i].left && x < pills[i].left + pills[i].width) {
+            if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) {
                 WidgetClick(i);
                 return true;
             }

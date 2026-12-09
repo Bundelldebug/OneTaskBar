@@ -44,7 +44,7 @@ public:
     void MediaChanged();
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
-    void SlideTopBy(int dx);
+    void FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail = {});
     void CloseForPeer();
     void ReflowFromTopPanel(const RECT& visible);
     std::function<void()> beforeStudioOpen;
@@ -62,6 +62,7 @@ private:
     struct Pill {
         std::string kind;
         float left = 0, width = 0, restLeft = 0;
+        bool visible = true;
     };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -92,7 +93,7 @@ private:
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
     RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
-    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, panelFootprint{};
+    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
     bool studioRegion=false;
     void PublishStudioFootprint();
     void ApplyStudioReflow();

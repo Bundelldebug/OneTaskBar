@@ -89,33 +89,65 @@ void TopBar::ReflowFromStudio(const RECT& source,const RECT& visible) {
     UpdateCompanionOffsets();
 }
 void TopBar::UpdateCompanionOffsets() {
-    if(!style::companionBar || concealed || !left || !right || IsRectEmpty(&referenceLeftBase))return;
-    RECT mon{};
+    if (!style::companionBar || concealed || !left || !right || IsRectEmpty(&referenceLeftBase)) return;
     MONITORINFO display{sizeof(display)};
-    if(GetMonitorInfoW(MonitorFromWindow(left->Handle(),MONITOR_DEFAULTTONEAREST),&display))mon=display.rcMonitor;
-    else return;
-    // Keep each real hit surface with its paint; independent top rows must move, not fake a slide in their content.
-    const int gap=MulDiv(8,GetDpiForWindow(left->Handle()),96);
-    auto shift=[&](Surface& surface,const RECT& base,int fromHome){
-        const int width=base.right-base.left;
-        if(width<=1)return;
-        LONG x=base.left+fromHome;
-        const auto avoid=[&](const RECT& source,const RECT& obstacle) {
-            RECT shared{};
-            if(IsRectEmpty(&obstacle)||IntersectRect(&shared,&source,&base)||obstacle.top>=base.bottom||obstacle.bottom<=base.top)return;
-            if(x+width+gap<=obstacle.left||x>=obstacle.right+gap)return;
-            const LONG low=obstacle.left-width-gap,high=obstacle.right+gap;
-            if(low<mon.left)x=high;
-            else if(high+width>mon.right)x=low;
-            else x=std::abs(x-low)<=std::abs(x-high)?low:high;
+    if (!GetMonitorInfoW(MonitorFromWindow(left->Handle(),MONITOR_DEFAULTTONEAREST),&display)) return;
+    const RECT mon=display.rcMonitor;
+    const float scale=left->Scale();
+    const LONG gap=LONG(std::lround(8.f*scale));
+    const LONG gutter=LONG(std::lround(std::clamp((mon.right-mon.left)/scale*.013f,6.f,18.f)*scale));
+    // Follow the exact drawn silhouette, not the maximum design width. Both signs
+    // matter: the empty 34-DIP dot pulls the adjacent controls toward the centre.
+    RECT center=HomeInMotion()?referenceHomeBounds:RECT{};
+    if (IsRectEmpty(&center)) {
+        const LONG half=LONG(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale*.5f));
+        center={referenceCenter-half,referenceY,referenceCenter+half,referenceLeftBase.bottom};
+    }
+    const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
+        const LONG width=base.right-base.left;
+        if(width<=1)return RECT{};
+        const LONG lo=leftSide?mon.left+gutter:center.right+gap;
+        const LONG hi=leftSide?center.left-gap:mon.right-gutter;
+        if (lo+width>hi) return RECT{};
+        const LONG preferred=leftSide?hi-width:lo;
+        using Interval=std::pair<LONG,LONG>;
+        std::vector<Interval> free{{lo,hi}};
+        const auto avoid=[&](const RECT& blocked){
+            if(IsRectEmpty(&blocked)||blocked.top>=base.bottom||blocked.bottom<=base.top)return;
+            std::vector<Interval> next;
+            for (auto [a,b]:free) {
+                if (blocked.right+gap<=a || blocked.left-gap>=b) next.emplace_back(a,b);
+                else {
+                    if(a<blocked.left-gap)next.emplace_back(a,blocked.left-gap);
+                    if(blocked.right+gap<b)next.emplace_back(blocked.right+gap,b);
+                }
+            }
+            free=std::move(next);
         };
-        avoid(externalSource,externalFootprint);
-        avoid(studioSource,studioFootprint);
-        x=std::clamp(x,mon.left,std::max(mon.left,mon.right-width));
-        RECT current{};if(GetWindowRect(surface.Handle(),&current)&&current.left!=x)
+        if (!(leftSide && calendarSourceHidden)) avoid(externalFootprint);
+        avoid(studioFootprint);
+        LONG x=preferred;
+        LONG distance=LONG_MAX;
+        for (auto [a,b]:free) {
+            if(b-a<width)continue;
+            const LONG candidate=std::clamp(preferred,a,b-width);
+            if(std::abs(candidate-preferred)<distance){x=candidate;distance=std::abs(candidate-preferred);}
+        }
+        RECT at{};
+        if (!GetWindowRect(surface.Handle(),&at)) return RECT{};
+        if (!(leftSide && calendarSourceHidden) && at.left!=x)
             SetWindowPos(surface.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        if (leftSide && calendarSourceHidden) return RECT{}; // its source is being painted by Calendar
+        return RECT{x,base.top,x+width,base.bottom};
     };
-    shift(*left,referenceLeftBase,-referenceShift);
-    shift(*right,referenceRightBase,referenceShift);
+    const RECT clock=band(*left,referenceLeftBase,true);
+    const RECT controls=band(*right,referenceRightBase,false);
+    // Lane anchors follow the desired Home edge continuously. The actual control
+    // positions are separate obstacles, so an outward jump does not discard a lane.
+    const LONG clockW=referenceLeftBase.right-referenceLeftBase.left;
+    const LONG controlsW=referenceRightBase.right-referenceRightBase.left;
+    referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,center.left-2*gap-clockW),referenceLeftBase.bottom};
+    referenceWorldLane={std::min(mon.right-gutter,center.right+2*gap+controlsW),referenceY,mon.right-gutter,referenceRightBase.bottom};
+    if(companionLaneGeometry)companionLaneGeometry(clock,controls,{});
 }
 } // namespace otb

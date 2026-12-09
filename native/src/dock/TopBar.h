@@ -100,7 +100,7 @@ public:
     // Visible physical screen coordinates for a panel's launch animation. Empty outside companion mode.
     RECT CompanionControlBounds(bool notifications) const;
     bool CompanionWorldLane(RECT& lane) const;
-    std::function<void(int)> slideCompanionWidgets;
+    std::function<void(const RECT& clock, const RECT& controls, const RECT& detail)> companionLaneGeometry;
     bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;

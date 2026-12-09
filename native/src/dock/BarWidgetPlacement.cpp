@@ -65,6 +65,7 @@ bool BarWidgets::LayoutStudioStrip() {
     IntersectRect(&panelLaneHit, &studioLane, &panelFootprint);
     const bool own = !IsRectEmpty(&ownLaneHit) && opened >= 0 && size_t(opened) < pills.size();
     const RECT obstacle = own ? studioFootprint : !IsRectEmpty(&panelLaneHit) ? panelFootprint : !IsRectEmpty(&peerLaneHit) ? peerFootprint : RECT{};
+    const auto isSource=[&](size_t i) {return own && i==size_t(opened);};
     std::vector<float> positions;
     positions.reserve(pills.size());
     for (const auto& p : pills) positions.push_back(compactPlaced.left + p.restLeft * scale);
@@ -105,7 +106,87 @@ bool BarWidgets::LayoutStudioStrip() {
             next = i;
         }
     }
-    bool displaced = false;
+    // The natural spring push above is usually sufficient. If a pill would run
+    // off-screen or through a displaced fixed control, try all usable intervals
+    // before clipping. Both passes keep the original pill order within each wing.
+    using Span=std::pair<float,float>;
+    std::vector<Span> allowed{{float(studioLane.left),float(studioLane.right)}};
+    const float margin=8.f*scale;
+    const auto subtract=[&](const RECT& rect,float padding) {
+        if(IsRectEmpty(&rect)||rect.top>=studioLane.bottom||rect.bottom<=studioLane.top)return;
+        std::vector<Span> next;
+        for(auto [a,b]:allowed){
+            if(rect.right+padding<=a || rect.left-padding>=b) next.emplace_back(a,b);
+            else {
+                if(a<rect.left-padding)next.emplace_back(a,rect.left-padding);
+                if(rect.right+padding<b)next.emplace_back(rect.right+padding,b);
+            }
+        }
+        allowed=std::move(next);
+    };
+    subtract(obstacle,0); // the first pass already preserves each source gap
+    // Keep avoiding a retiring card while a different panel is starting.
+    if (!EqualRect(&obstacle,&peerFootprint)) subtract(peerFootprint,0);
+    if (!EqualRect(&obstacle,&panelFootprint)) subtract(panelFootprint,0);
+    subtract(fixedFootprint,margin);
+    subtract(fixedDetailFootprint,margin);
+    const auto fits=[&](float x,float w) {
+        return std::any_of(allowed.begin(),allowed.end(),[&](Span span){return x>=span.first-.51f && x+w<=span.second+.51f;});
+    };
+    bool repack=false;
+    for(size_t i=0;i<pills.size();++i)
+        if(!isSource(i) && !fits(positions[i],pills[i].width*scale))repack=true;
+    std::vector<bool> shown(pills.size(),true);
+    if(repack){
+        struct Candidate{
+            size_t count=0;
+            float travel=0;
+            std::vector<float> x;
+            std::vector<bool> shown;
+        };
+        const auto pack=[&](bool backward) {
+            Candidate out{0,0,positions,std::vector<bool>(positions.size(),false)};
+            float edge=backward?float(studioLane.right):float(studioLane.left);
+            for(size_t step=0;step<pills.size();++step){
+                const size_t i=backward?pills.size()-1-step:step;
+                if(isSource(i)){out.shown[i]=true;continue;}
+                const float width=pills[i].width*scale;
+                const float rest=compactPlaced.left+pills[i].restLeft*scale;
+                const auto test=[&](Span s, bool preferOpeningSide){
+                    const float a=backward?s.first:std::max(s.first,edge);
+                    const float b=backward?std::min(s.second,edge):s.second;
+                    if(b-a+.01f<width)return false;
+                    if(preferOpeningSide && !IsRectEmpty(&obstacle)){
+                        const float mid=(obstacle.left+obstacle.right)*.5f;
+                        if((rest+width*.5f<mid)!=(s.second<=mid))return false;
+                    }
+                    const float xx=std::clamp(positions[i],a,std::max(a,b-width));
+                    out.x[i]=xx;
+                    out.shown[i]=true;
+                    out.travel+=std::abs(xx-rest);
+                    ++out.count;
+                    edge=backward?xx-margin:xx+width+margin;
+                    return true;
+                };
+                // First prefer the original side, then use the other free stretch to
+                // preserve an otherwise clipped pill. No overlapping hit targets.
+                for(bool same:{true,false}){
+                    if(backward){
+                        for(auto s=allowed.rbegin();s!=allowed.rend();++s) if(test(*s,same))break;
+                    }else{
+                        for(const auto& s:allowed) if(test(s,same))break;
+                    }
+                    if(out.shown[i])break;
+                }
+            }
+            return out;
+        };
+        auto forward=pack(false),back=pack(true);
+        auto& best=back.count>forward.count || (back.count==forward.count && back.travel<forward.travel)?back:forward;
+        positions=std::move(best.x);
+        shown=std::move(best.shown);
+    }
+    bool displaced = repack;
     for (size_t i = 0; i < positions.size(); ++i) {
         positions[i] = std::round(positions[i]);
         displaced |= std::abs(positions[i] - (compactPlaced.left + pills[i].restLeft*scale)) > .51f;
@@ -114,8 +195,9 @@ bool BarWidgets::LayoutStudioStrip() {
     bool changed = !EqualRect(&viewport, &placed) || !studioRegion;
     for (size_t i = 0; i < pills.size(); ++i) {
         const float x = displaced ? (positions[i]-viewport.left)/scale : pills[i].restLeft;
-        changed |= pills[i].left != x;
+        changed |= pills[i].left != x || pills[i].visible != shown[i];
         pills[i].left = x;
+        pills[i].visible = shown[i];
     }
     if (!EqualRect(&viewport, &placed) || !strip.Visible()) {
         strip.Place(viewport.left, viewport.top, viewport.right-viewport.left, viewport.bottom-viewport.top);
@@ -135,18 +217,19 @@ void BarWidgets::DrawStudioPlate() {
     ShapeCompactGlass();
     strip.DrawPlate([&](ID2D1DeviceContext* c) {
         for (const auto& p : pills)
-            material::DockPlate(c, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
+            if (p.visible) material::DockPlate(c, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
     });
 }
 
 void BarWidgets::ShapeCompactGlass() {
     std::vector<float> geometry{height,strip.Scale(),float(placed.right-placed.left)};
-    for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.width); }
+    for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.visible?p.width:0); }
     if (geometry == clipLayout && studioRegion) return;
     if (HRGN region = CreateRectRgn(0, 0, 0, 0)) {
         const float scale = strip.Scale();
         const int h = int(std::ceil(height * scale));
         for (const auto& p : pills) {
+            if (!p.visible) continue;
             const int l = int(std::lround(p.left * scale));
             const int r = int(std::lround((p.left + p.width) * scale));
             const int corner = std::min(h, r-l);
@@ -167,6 +250,7 @@ void BarWidgets::ShapeCompactGlass() {
     std::vector<ID2D1Geometry*> raw;
     auto* factory = Graphics::Instance().D2DFactory();
     for (const auto& p : pills) {
+        if (!p.visible) continue;
         const float r = std::min(height,p.width)/2;
         const auto rect = D2D1::RoundedRect({p.left,0,p.left+p.width,height},r,r);
         Com<ID2D1RoundedRectangleGeometry> path;
@@ -190,7 +274,7 @@ int BarWidgets::HitWidget(POINT p) const {
     if (!strip.Visible() || !PtInRect(&placed, p)) return -1;
     const float x = (p.x - placed.left) / strip.Scale();
     for (size_t i = 0; i < pills.size(); ++i)
-        if (x >= pills[i].left && x < pills[i].left + pills[i].width) return int(i);
+        if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) return int(i);
     return -1;
 }
 
@@ -204,7 +288,7 @@ bool BarWidgets::DropPosition(POINT p, std::wstring& before, int& marker) const 
     const auto& moving = pressedId.empty() && peer ? peer->pressedId : pressedId;
     std::string last;
     for (const auto& item : pills) {
-        if (item.kind == "more" || Wide(item.kind) == moving) continue;
+        if (!item.visible || item.kind == "more" || Wide(item.kind) == moving) continue;
         const int left = placed.left + int(std::lround(item.left*s));
         const int w = int(std::lround(item.width*s));
         if (p.x < left + w/2) {

@@ -191,7 +191,52 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.glanceKey=L"@media";
         bar.glanceReturnAt=0;
         bar.DrawGlance();
+        bar.companionLaneGeometry=[&](const RECT& clockBox,const RECT& controlBox,const RECT& detail) {
+            referenceWidgets.FollowCompanionLane(clockBox,detail);
+            rightWidgets.FollowCompanionLane(controlBox,detail);
+        };
         const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),rightWidgets.Handle(),bar.glance->Handle()};
+        {
+            struct Pose { RECT left,clock,home,controls,right; };
+            const auto capture=[&]{
+                Pose pose{};
+                GetWindowRect(referenceWidgets.Handle(),&pose.left);
+                GetWindowRect(bar.left->Handle(),&pose.clock);
+                bar.glance->VisibleFootprint(pose.home);
+                GetWindowRect(bar.right->Handle(),&pose.controls);
+                GetWindowRect(rightWidgets.Handle(),&pose.right);
+                return pose;
+            };
+            const auto wide=capture();
+            const float old=bar.glanceDrawWidth;
+            bar.glanceKey=L"@day";
+            bar.DrawGlance();
+            const auto round=capture();
+            bar.glanceOldWidth=old;
+            bar.glanceAccent.phase=.15;
+            bar.DrawGlance();
+            const auto mid=capture();
+            const auto ordered=[](const Pose& p) {
+                return p.left.right<=p.clock.left && p.clock.right<=p.home.left &&
+                       p.home.right<=p.controls.left && p.controls.right<=p.right.left;
+            };
+            expect(ordered(wide)&&ordered(mid)&&ordered(round) &&
+                   wide.clock.right<mid.clock.right && mid.clock.right<round.clock.right &&
+                   wide.controls.left>mid.controls.left && mid.controls.left>round.controls.left &&
+                   wide.left.right<mid.left.right && mid.left.right<round.left.right &&
+                   wide.right.left>mid.right.left && mid.right.left>round.right.left,
+                   "actual clock, fixed controls and both widget wings follow intermediate compact Home spring bounds");
+            const RECT bell=bar.CompanionControlBounds(true);
+            expect(!IsRectEmpty(&bell) && bell.left>=mid.controls.left && bell.right<=mid.controls.right,
+                   "the moved bell retains its real clickable screen bounds");
+            bar.glanceAccent.phase=1;
+            bar.glanceKey=L"@media";
+            bar.DrawGlance();
+            const auto returned=capture();
+            expect(EqualRect(&wide.clock,&returned.clock)&&EqualRect(&wide.controls,&returned.controls)&&
+                   EqualRect(&wide.left,&returned.left)&&EqualRect(&wide.right,&returned.right),
+                   "the reverse compact transition restores the real wide positions exactly");
+        }
         expect(IsWindowVisible(rightWidgets.Handle()),"the default world widget actually renders in the right lane");
         RECT initial{};bar.glance->VisibleFootprint(initial);
         auto center=bar.glance->Handle();

@@ -74,7 +74,8 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     const auto place=[&](Surface& item,float x,float width){
         RECT desired{monitor.left+LONG(std::lround(x*s)),referenceY,0,referenceY+LONG(std::lround(kHeight*s))},old{};
         desired.right=desired.left+LONG(std::lround(width*s));
-        if(!GetWindowRect(item.Handle(),&old) || !EqualRect(&old,&desired))
+        if (!GetWindowRect(item.Handle(),&old) || old.top!=desired.top ||
+            old.right-old.left!=desired.right-desired.left || old.bottom-old.top!=desired.bottom-desired.top)
             item.Place(desired.left,desired.top,desired.right-desired.left,desired.bottom-desired.top);
     };
     const auto physical=[&](float x){return monitor.left+LONG(std::lround(x*s));};
@@ -105,8 +106,7 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     };
     paintPlate(*left, slots.status);
     paintPlate(*right, slots.quickWidth);
-    referenceWidgetLane=band(slots.leftBegin,slots.leftEnd);
-    referenceWorldLane=band(slots.rightBegin,slots.rightEnd);
+
     DrawReferenceStatus();
     LayoutGlance(monitor);
     DrawReferenceRight();
@@ -291,11 +291,12 @@ void TopBar::DrawReferenceHome() {
     const float cx=hostW/2;
     const float width=std::min(hostW,std::max(kHeight,pose.w)),height=std::min(hostH,std::max(27.f,pose.h));
     const D2D1_RECT_F shape{cx-width/2,0,cx+width/2,height};
-    ShiftReferenceLanes((width-referenceCompact)*.50f);
+
     const float ink=float(referenceHome.Ink()*(1-homeDetailFade));
     const float corner=quick_look::PanelCorner(width,height);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
+    ShiftReferenceLanes((width-referenceCompact)*.50f);
     if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint(referenceHomeBounds);
     if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=style::Fluid()?readability::Level(readability::Around(referenceHomeBounds,s)):0;
     PaintReferenceGlass(shape, corner);

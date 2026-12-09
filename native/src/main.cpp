@@ -1686,7 +1686,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top = std::make_unique<TopBar>(replace);
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
-                    top->slideCompanionWidgets=[strip=topWidgets.get(),world=topWorldWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);if(world)world->SlideTopBy(-delta);};
+                    top->companionLaneGeometry=[strip=topWidgets.get(),world=topWorldWidgets.get()](const RECT& clock,const RECT& controls,const RECT& detail){
+                        if(strip)strip->FollowCompanionLane(clock,detail);
+                        if(world)world->FollowCompanionLane(controls,detail);
+                    };
                     top->SetPinnedTray(style::companionBar?nullptr:pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
