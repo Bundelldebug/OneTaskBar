@@ -2268,7 +2268,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 });
                 dock->shortcut = [owner, page, days, showSettings](const std::wstring& key) {
                     if (key == L"bluetooth" || key == L"buds") page->OpenPage(L"bluetooth");
-                    else if (key == L"calendar") days->ToggleBeside(owner->StatusWindow());
+                    else if (key == L"calendar") days->ToggleBeside(owner->StatusWindow(),style::companionBar);
                     else if (key == L"settings") showSettings();
                 };
                 dock->SetQuickAction([menu, apps, finder, panel, page, centre, windowsOwn, &top] {

@@ -65,14 +65,15 @@ void CalendarPanel::StatusFaceVisible(const RECT& source,const RECT& drawn){
     }
 }
 
-void CalendarPanel::ToggleBeside(HWND window) {
+void CalendarPanel::ToggleBeside(HWND window, bool fromUpperStatus) {
     if (Visible()) {
         Close();
         return;
     }
     anchor = RECT{};
     if (window) GetWindowRect(window, &anchor);
-    FromTop(0); // A recent companion launch must not become a lower dock / panel launch origin.
+    upperStatusAnchor=fromUpperStatus&&!IsRectEmpty(&anchor);
+    FromTop(upperStatusAnchor?3:0); // A recent companion launch must not become a lower dock / panel launch origin.
     Open();
 }
 
@@ -82,6 +83,7 @@ void CalendarPanel::ToggleTop() {
         return;
     }
     anchor = RECT{};
+    upperStatusAnchor=false;
     FromTop(1);
     Open();
 }
@@ -96,6 +98,7 @@ void CalendarPanel::ToggleFromTopCapsule(const RECT& capsule) {
         return;
     }
     anchor = {};
+    upperStatusAnchor=false;
     auto* owner=clockOwner?clockOwner():nullptr;
     clockInk=owner?owner->CalendarSourceInk():dock_look::Ink(dock_look::DefaultDarkInk());
     FromStatusCapsule(capsule);
@@ -118,6 +121,11 @@ D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1
     bool known = anchor.right > anchor.left;
     float left = known ? (anchor.left - info.rcMonitor.left) / s : work.right, right = known ? (anchor.right - info.rcMonitor.left) / s : work.right;
     float top = known ? (anchor.top - info.rcMonitor.top) / s : work.bottom - h;
+    if(known&&upperStatusAnchor){
+        const float below=(anchor.bottom-info.rcMonitor.top)/s+8;
+        return D2D1::Point2F(std::clamp(right-w,work.left,std::max(work.left,work.right-w)),
+                             std::clamp(below,work.top,std::max(work.top,work.bottom-h)));
+    }
     float x = left - w - 12, y = top;
     // above the dock, status bar or panel it came from, right edges lined up; beside it when there is no room.
     float above = top - h - 12;

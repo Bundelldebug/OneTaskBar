@@ -18,7 +18,7 @@ public:
     void RetireClock() { if(IsOwnedStatusFace())HideNow(); }
     static bool CheckTopOrigin(std::string& report);
     // ShellController.ToggleCalendar: opens beside `anchor` (its window), or closes when it is open.
-    void ToggleBeside(HWND anchor);
+    void ToggleBeside(HWND anchor, bool fromUpperStatus=false);
     // Under the top bar's clock at the left.
     void ToggleTop();
     // The actual physical clock/battery host that received this press, including its live Home displacement.
@@ -49,6 +49,7 @@ private:
     void Move(int months);
 
     RECT anchor{};
+    bool upperStatusAnchor=false;
     SYSTEMTIME shown{}, selected{}, today{};
 };
 

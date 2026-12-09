@@ -92,10 +92,12 @@ bool Dock::InUse() {
     if (panelsOpen && panelsOpen()) return true;
     if (away) return false;
     RECT left, right;
-    if (!GetWindowRect(start.Handle(), &left) || !GetWindowRect(status.Handle(), &right)) return false;
-    float s = apps.Scale();
-    const LONG y=style::companionBar?left.top:right.top;
-    if(style::companionBar)GetWindowRect(apps.Handle(),&right);
+    if(style::companionBar) {
+        if(!GetWindowRect(apps.Handle(),&left))return false;
+        right=left;
+    }else if(!GetWindowRect(start.Handle(),&left)||!GetWindowRect(status.Handle(),&right))return false;
+    const float s=apps.Scale();
+    const LONG y=right.top;
     RECT area{left.left - LONG(12 * s),y-LONG(12*s),right.right+LONG(12*s),y+LONG(56*s)};
     POINT pointer;
     return GetCursorPos(&pointer) && PtInRect(&area, pointer);
