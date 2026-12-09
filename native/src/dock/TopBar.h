@@ -111,7 +111,7 @@ private:
     companion_motion::Accent glanceAccent;
     float glanceOldWidth=0,glanceDrawWidth=0,glanceNatural=0;
     std::wstring glanceWidthToken;
-    bool glanceHover = false, glancePreview=false;
+    bool glanceHover = false, glancePreview=false, glanceHoverOpening=false;
     ULONGLONG glanceAway=0;
     Com<IWICBitmapSource> glanceArtSource;
     Com<ID2D1Bitmap> glanceArt;

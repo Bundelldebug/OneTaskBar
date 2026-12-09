@@ -398,15 +398,16 @@ void LauncherPanel::Open() {
     KillTimer(surface.Handle(), kDrawingTimer);
     if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) return;
-    bool reopening = surface.Visible() && closing;
+    bool reopening=surface.Visible()&&closing;
+    const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
     closing = false;
     leave = -1;
     ULONGLONG began = GetTickCount64();
     loadedAt = began;
     style::Reload();
     keepOnce = false;
-    topSide = topNext;
-    topNext = 0;
+    if(!reopening || topNext)topSide=topNext;
+    topNext=0;
     const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
     bool unfolds = !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
@@ -474,7 +475,8 @@ void LauncherPanel::Open() {
     surface.Show();
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    SetForegroundWindow(surface.Handle());
+    if(!noActivate)SetForegroundWindow(surface.Handle());
+    if(reopening && elastic)CompanionResumed();
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
     // which panel, and where a slow opening spent its time.
     {
@@ -549,7 +551,7 @@ void LauncherPanel::Close() {
 }
 
 void LauncherPanel::HideNow() {
-    if(seamActive){seamActive=false;seamMotion.Rest(0);surface.ResetElasticPose();}
+    if(seamActive){seamHoverReturn=false;seamActive=false;seamMotion.Rest(0);surface.ResetElasticPose();}
     ringActive = orbTucked = false;
     if (!surface.Visible()) {
         ReleaseActivity();
@@ -1128,6 +1130,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!closing && fade < 0 && appear >= 1 && Read(false)) DrawGlass(D2D1::RectF(0, 0, width, height));
         return true;
     case WM_MOUSEMOVE: {
+        if(closing && seamHoverReturn){openWithoutFocus=true;Open();}
         if (closing) return true;
         if (!tracking) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};

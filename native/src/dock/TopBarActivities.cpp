@@ -121,6 +121,7 @@ bool TopBar::PressActivity(int id) {
         if (!previousActivityDrop) previousActivityDrop = std::make_unique<LiveActivityDrop>();
         previousActivityDrop->HideNow();
         previousActivityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        previousActivityDrop->openWithoutFocus=style::companionBar && glanceHoverOpening;
         previousActivityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         previousActivityDrop->Show(item, center, activityDrop.get());
         activityDrop.swap(previousActivityDrop);
@@ -128,6 +129,7 @@ bool TopBar::PressActivity(int id) {
         if (previousActivityDrop) previousActivityDrop->HideNow();
         if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
         activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->openWithoutFocus=style::companionBar && glanceHoverOpening;
         activityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         activityDrop->Show(item, center);
     }

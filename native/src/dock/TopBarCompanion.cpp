@@ -67,7 +67,9 @@ void TopBar::LayoutGlance(const RECT& monitor) {
     const int gap=MulDiv(8,dpi,96), available=2*std::min(center-int(leftBox.right)-gap,int(rightBox.left)-center-gap);
     const int width=std::min(MulDiv(228,dpi,96),available);
     if(width<MulDiv(84,dpi,96)){if(glance->Visible())glance->Hide();return;}
-    glance->Place(center-width/2,leftBox.top,width,leftBox.bottom-leftBox.top);
+    RECT current{};GetWindowRect(glance->Handle(),&current);
+    const RECT slot={center-width/2,leftBox.top,center-width/2+width,leftBox.bottom};
+    if(!EqualRect(&slot,&current))glance->Place(slot.left,slot.top,width,slot.bottom-slot.top);
     if(!glance->Visible())glance->Show(); DrawGlance();
 }
 void TopBar::DrawGlance() {
@@ -153,7 +155,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
                 // Never launch apps, copy data, or run a real action on hover.
                 if(row.key==L"@media" || (row.source>=0 && size_t(row.source)<activities.size() &&
                    !activity::DirectPress(activities[row.source].kind) && !activities[row.source].notice)){
-                    OpenGlance();glancePreview=CardOpen();glanceAway=0;if(glancePreview)SetTimer(glance->Handle(),kBridge,100,nullptr);
+                    glanceHoverOpening=true;OpenGlance();glanceHoverOpening=false;glancePreview=CardOpen();glanceAway=0;if(glancePreview)SetTimer(glance->Handle(),kBridge,100,nullptr);
                 }
             }return true;
         }
@@ -169,8 +171,8 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             RECT bridge={g.left,std::min(g.bottom,p.top),g.right,std::max(g.bottom,p.top)+1};InflateRect(&bridge,4,3);
             if(panel && (inCard||PtInRect(&bridge,at)||glance->ElasticContains(at)||GetCapture()==panel)){glanceAway=0;return true;}
             auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
-                if(drop&&drop->Visible())drop->Close();
-                if(activityDrop&&activityDrop->Visible())activityDrop->Close();
+                if(drop&&drop->Visible())drop->CloseHoverPreview();
+                if(activityDrop&&activityDrop->Visible())activityDrop->CloseHoverPreview();
                 glancePreview=false;KillTimer(glance->Handle(),kBridge);
             }return true;
         }return false;

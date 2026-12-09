@@ -37,6 +37,8 @@ public:
     void Toggle();
     void Open();
     void Close();
+    void CloseHoverPreview(){Close();seamHoverReturn=seamActive&&closing;}
+    bool openWithoutFocus=false;
     // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
     // PanelMorph.Replace: this panel takes over from `old` (quick settings and its pages): the glass springs from old's
@@ -68,6 +70,7 @@ public:
 protected:
     // Nonzero only for the opt-in companion upper panels; every legacy shell surface retains its usual motion.
     virtual float CompanionAnchorWidth()const{return 0;}
+    virtual void CompanionResumed(){}
     bool FromActivity() const { return activitySource; }
     HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;
@@ -220,7 +223,7 @@ private:
     bool tracking = false, closing = false;
     companion_motion::Spring seamMotion;
     float seamPadding=0;
-    bool seamActive=false;
+    bool seamActive=false,seamHoverReturn=false;
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)

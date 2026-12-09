@@ -18,6 +18,24 @@ void Settle(DWORD ms){
 }
 bool TopBar::CheckCompanion(std::string& report){
     bool ok=true;auto expect=[&](bool value,const char* label){report+=(value?"PASS ":"FAIL ")+std::string(label)+"\n";ok=value&&ok;};
+    {
+        using namespace companion_motion;
+        companion_motion::Spring spring;spring.Target(true,true,true);spring.Step(.060);expect(spring.value>.26 && spring.Ink()<.02,
+            "opening surface leaves seam before its content appears");
+        spring.Step(.100);expect(spring.value>1.025 && spring.Ink()>.65,"visible opening overshoot is followed by delayed content");
+        spring.Step(.240);expect(spring.value==1 && !spring.moving,"opening stops scheduling frames within 400 ms");
+        spring.Target(false,true);spring.Step(.075);expect(spring.Ink()<.1 && spring.value>.15,"closing content recedes ahead of the shape");
+        double p=spring.value,v=spring.velocity,ink=spring.Ink();spring.Target(true,true);
+        expect(spring.value==p && spring.velocity==v && std::abs(spring.Ink()-ink)<.001,"rapid reopen preserves position, velocity and text opacity");
+        spring.Step(.41);spring.Target(false,true);spring.Step(.27);expect(!spring.moving&&spring.value==0,"retract finishes inside 270 ms");
+        companion_motion::Spring fast,slow;fast.Target(true,true,true);slow.Target(true,true,true);for(int i=0;i<24;++i)fast.Step(1./120);for(int i=0;i<6;++i)slow.Step(1./30);
+        expect(std::abs(fast.value-slow.value)<.000001,"30 and 120 Hz trace the same trajectory");
+        spring.Target(true,false);expect(!spring.moving&&spring.value==1&&spring.Ink()==1,"reduced motion shows full ink and geometry immediately");
+        Accent a;a.Kick(true);a.Step(.05);float before=a.x;a.Step(.07);expect(before<1 && a.x>1 && a.y<1,"compact face anticipates then widens with reciprocal squash");
+        a.Step(.3);expect(a.x==1 && a.y==1,"compact face comes to rest without an idle timer");
+        auto early=Panel(.4f,95,102,23,292,176),late=Panel(1.06f,95,102,23,292,176);
+        expect(early.y==0 && late.y==0 && late.h>176 && early.h<176,"overshoot expands downward from the same top edge");
+    }
     Json original; if(!data::Load(L"settings.json",original)) return false;
     Json fixture=original;fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.));fixture.Set("DexDesktop",Json::Of(true));
     fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));data::Save(L"settings.json",fixture);style::Reload();
@@ -42,8 +60,13 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.glanceKey=L"@media";bar.PickGlance(1);expect(bar.glanceKey!=L"@media"&&bar.glanceAmount==1,"cycle and reduced-motion rendering");
         bar.glanceKey=L"@media";bar.OpenGlance();Settle(280);
         expect(bar.drop&&bar.drop->Visible()&&bar.drop->companion,"central media opens the new companion player");
-        if(bar.drop)expect(SaveProbeWindow(bar.drop->Handle(),DataFolder()+L"\\companion-top-player.png"),"capture the new top player");
+        if(bar.drop){RECT visual{};bool got=bar.drop->VisibleFootprint(visual);
+            RECT settled{},seam{};GetWindowRect(bar.glance->Handle(),&settled);bar.glance->VisibleFootprint(seam);
+            expect(got && abs(visual.top-seam.top)<=int(5*bar.glance->Scale()),"expanded media and compact face share the live top seam");
+            MapWindowPoints(nullptr,bar.drop->Handle(),reinterpret_cast<POINT*>(&visual),2);
+            expect(got&&SaveProbePart(bar.drop->Handle(),visual,DataFolder()+L"\\companion-top-player.png"),"capture the new top player");}
         expect(SaveProbeWindow(bar.glance->Handle(),DataFolder()+L"\\companion-center.png"),"capture the centered pill");
+        if(bar.drop)bar.drop->HideNow();
         bar.Conceal(true);expect(!bar.glance->Visible(),"concealment hides the extra surface");
     }
     LauncherPanel::KeepOnDeactivate(false);

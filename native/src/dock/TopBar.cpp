@@ -472,7 +472,8 @@ void TopBar::Conceal(bool away) {
 bool TopBar::Contains(POINT screen) const {
     RECT box{};
     for (const Surface* piece : {left.get(), right.get(), glance.get()})
-        if (piece->Visible() && GetWindowRect(piece->Handle(), &box) && PtInRect(&box, screen)) return true;
+        if(piece->Visible() && (piece==glance.get() && style::companionBar
+            ?piece->ElasticContains(screen):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;
 }
 
@@ -530,6 +531,7 @@ void TopBar::Press(int id) {
             drop->anchorRight = float(box.right);
         }
         drop->companion = style::companionBar;
+        drop->openWithoutFocus=style::companionBar && glanceHoverOpening;
         drop->FromTop(3);
         drop->SetOutput(audio->DeviceName());
         drop->Play(media);

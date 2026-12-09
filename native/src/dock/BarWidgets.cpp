@@ -554,7 +554,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             if (now >= 0 && size_t(now) < hover.size()) hover[size_t(now)].Start(1, .16, 1);
             Animate();
             hovered = now;
-            if(Studio()){KillTimer(strip.Handle(),kHover);if(now>=0 && now!=opened)SetTimer(strip.Handle(),kHover,250,nullptr);}
+            if(Studio()){KillTimer(strip.Handle(),kHover);if(now>=0 && (now!=opened || (awayRetraction&&folding)))SetTimer(strip.Handle(),kHover,folding?1:250,nullptr);}
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, strip.Handle(), 0};
             TrackMouseEvent(&track);
             Render();
@@ -575,7 +575,8 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         for (size_t i = 0; i < pills.size(); ++i)
             if (x >= pills[i].left && x < pills[i].left + pills[i].width) {
                 KillTimer(strip.Handle(),kHover);
-                if (int(i)==opened && preview) { preview=false;awaySince=0; }
+                if(int(i)==opened && folding){Open(i);}
+                else if (int(i)==opened && preview) { preview=false;awaySince=0; }
                 else if (int(i) == opened) Fold();
                 else Open(i);
                 return true;
@@ -604,7 +605,7 @@ void BarWidgets::Open(size_t index) {
     if(pills[index].kind=="more"){ChangePage(1);return;}
     const bool same = opened==int(index) && card.Visible();
     const bool reverse=studioCard && folding && same;
-    studioCard=Studio();preview=false;awaySince=0;
+    studioCard=Studio();preview=false;awayRetraction=false;awaySince=0;
     opened = int(index);
     folding = false;
     const float scale = strip.Scale();
@@ -836,7 +837,7 @@ bool BarWidgets::WithinStudio(POINT p) const {
 void BarWidgets::TrackStudio(POINT p,ULONGLONG now){
     if(!preview || folding)return;
     if(WithinStudio(p)){awaySince=0;return;}
-    if(!awaySince)awaySince=now;else if(now-awaySince>240)Fold();
+    if(!awaySince)awaySince=now;else if(now-awaySince>240){Fold();awayRetraction=true;}
 }
 float BarWidgets::StudioHeight(const std::string& kind) const {
     if(kind=="system")return 192;
@@ -854,7 +855,10 @@ void BarWidgets::StudioMotion(float v){
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {
-    if(studioCard && message==WM_MOUSEMOVE){awaySince=0;return true;}
+    if(studioCard && message==WM_MOUSEMOVE){
+        if(awayRetraction && folding && opened>=0){Open(size_t(opened));preview=true;}
+        awaySince=0;return true;
+    }
     if (message == WM_LBUTTONUP) {
         if(studioCard && StudioPress(GET_X_LPARAM(l)/card.Scale(),GET_Y_LPARAM(l)/card.Scale()))return true;
         PressCard();
@@ -994,7 +998,11 @@ bool BarWidgets::Check(std::string& report) {
     topBar.ChangePage(1);expect(topBar.pills.front().kind!=firstPage,"paging reaches another configured widget without enlarging the bar");
     // Exercise the current top strip using its own window only. No OS input injection or live accounts.
     upper.right=work.right-30;topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
-    auto captured=[&](const std::wstring& file){return SaveProbeWindow(topBar.card.Handle(),DataFolder()+L"\\studio-"+file+L".png");};
+    auto captured=[&](const std::wstring& file){
+        RECT bounds{};if(!topBar.card.VisibleFootprint(bounds))return false;
+        MapWindowPoints(nullptr,topBar.card.Handle(),reinterpret_cast<POINT*>(&bounds),2);
+        return SaveProbePart(topBar.card.Handle(),bounds,DataFolder()+L"\\studio-"+file+L".png");
+    };
     WeatherReport forecast;SYSTEMTIME today{};GetLocalTime(&today);
     const std::string wf=R"({"current":{"temperature_2m":11,"weather_code":0,"is_day":1},"daily":{"time":["2026-12-09","2026-12-10","2026-12-11"],"temperature_2m_min":[3,5,4],"temperature_2m_max":[12,10,9],"precipitation_probability_max":[10,null,65]}})";
     expect(Weather::Parse(wf,today,forecast)&&forecast.days.size()==3 && forecast.days[1].rain==-1 && !forecast.rainKnown,"optional daily data is real and missing probabilities stay unknown");
@@ -1026,6 +1034,30 @@ bool BarWidgets::Check(std::string& report) {
     topBar.preview=true;topBar.TrackStudio({topBar.studioBox.left+45,topBar.studioBox.top+81},100);expect(!topBar.awaySince,"hovering within the expanded card never starts dismissal");
     POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);pump(390);
     expect(!topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");
+    if(style::Animations()){
+        // Step only our isolated widget window; do not move or click the user's real cursor.
+        auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& p){return p.kind=="focus";});
+        if(it!=topBar.pills.end()){
+            topBar.focusMinutes=15;topBar.Open(size_t(it-topBar.pills.begin()));
+            FrameClock::Instance().Stop(&topBar);
+            const double rate=std::max(.01,style::Pace());
+            RECT compact{},first{},crest{},rest{};topBar.card.VisibleFootprint(compact);
+            topBar.Step(.06/rate);topBar.card.VisibleFootprint(first);
+            expect(first.top==compact.top && first.bottom>compact.bottom && topBar.studioSpring.Ink()<.02,"first live popover frame grows from the anchored edge without exposing controls");
+            topBar.Step(.10/rate);topBar.card.VisibleFootprint(crest);
+            expect(crest.bottom>topBar.studioBox.bottom && topBar.studioSpring.Ink()>.65,"actual widget HWND footprint overshoots its resting edge");
+            RECT hwnd{};GetWindowRect(topBar.card.Handle(),&hwnd);
+            int xx=int(crest.left-hwnd.left+131*(crest.right-crest.left)/topBar.studioWidth);
+            int yy=int(crest.top-hwnd.top+112*(crest.bottom-crest.top)/topBar.studioHeight);
+            SendMessageW(topBar.card.Handle(),WM_LBUTTONUP,0,MAKELPARAM(xx,yy));
+            expect(topBar.focusMinutes==50,"input targets the visible 50-minute control even during stretch");
+            topBar.Step(.28/rate);topBar.card.VisibleFootprint(rest);
+            expect(std::abs(rest.bottom-topBar.studioBox.bottom)<=1 && rest.bottom<crest.bottom,"unfold settles exactly on the design size");
+            topBar.Fold();FrameClock::Instance().Stop(&topBar);topBar.Step(.065/rate);
+            double v=topBar.studioSpring.value;topBar.awayRetraction=true;SendMessageW(topBar.card.Handle(),WM_MOUSEMOVE,0,MAKELPARAM(30,14));
+            expect(!topBar.folding && topBar.studioSpring.goal==1 && std::abs(v-topBar.studioSpring.value)<.001,"pointer reentry reverses an in-flight dismissal without jumping");
+        }
+    }
     topBar.probeWeather=nullptr;style::companionBar=wasCompanion;topBar.Hide();
     laneRect = upper;
     bar.kinds = {"media"};

@@ -82,7 +82,7 @@ private:
     RECT studioAnchor{}, studioBox{};
     float studioWidth=292, studioHeight=200;
     int focusMinutes=25;
-    bool preview=false, studioCard=false;
+    bool preview=false, studioCard=false, awayRetraction=false;
     companion_motion::Spring studioSpring;
     float studioPad=0;
     ULONGLONG awaySince=0;
