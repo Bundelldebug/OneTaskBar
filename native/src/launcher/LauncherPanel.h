@@ -57,7 +57,8 @@ public:
     // at the left. False from the function keeps the centre.
     std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
-    void FromTop(int side) { topNext = side; }
+    void FromTop(int side) { topNext = side; statusButtonNext={}; }
+    void FromStatusButton(const RECT& button) { topNext=2; statusButtonNext=button; }
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -224,6 +225,10 @@ private:
     companion_motion::Spring seamMotion;
     float seamPadding=0;
     bool seamActive=false,seamHoverReturn=false;
+    RECT statusButton{},statusButtonNext{};
+    Tween statusReveal;
+    bool statusActive=false;
+    float statusPivot=.72f;
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)

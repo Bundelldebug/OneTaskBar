@@ -37,6 +37,8 @@
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
+#include "dock/ReferenceAiWidgets.h"
+#include <string_view>
 #include "ui/MediaLogo.h"
 #include "ui/MediaCard.h"
 #include "settings/IconStudio.h"
@@ -266,6 +268,7 @@ void RunDockProbe(Dock& dock) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
+    if(commandLine && std::wstring_view(commandLine)==L"--claude-statusline")return reference_ai::ClaudeStatusLine();
     struct LiveShutdown {
         ~LiveShutdown() {
             clipboard_history::Stop();
@@ -1671,7 +1674,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleTop();
                     };
-                    top->openNotices = [centre, only, windowsOwn] {
+                    TopBar* statusBar=top.get();
+                    top->openNotices = [centre, panel, page, only, windowsOwn, statusBar, menu, apps, finder] {
                         if (windowsOwn("NativeNotifications")) {
                             only(nullptr);
                             StartKey::SystemChord('N');
@@ -1681,11 +1685,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             centre->Close();
                             return;
                         }
-                        only(centre);
-                        centre->FromTop(2);
+                        if(style::companionBar){
+                            menu->HideNow();apps->HideNow();finder->HideNow();
+                            panel->Close();page->Close();
+                            centre->FromStatusButton(statusBar->CompanionControlBounds(true));
+                        }else{
+                            only(centre);
+                            centre->FromTop(2);
+                        }
                         centre->Open();
                     };
-                    top->openQuick = [panel, page, only, windowsOwn] {
+                    top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
                         if (windowsOwn("NativeQuickSettings")) {
                             only(nullptr);
                             StartKey::SystemChord('A');
@@ -1696,8 +1706,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             page->Close();
                             return;
                         }
-                        only(panel);
-                        panel->FromTop(2);
+                        if(style::companionBar){
+                            menu->HideNow();apps->HideNow();finder->HideNow();
+                            centre->Close();
+                            panel->FromStatusButton(statusBar->CompanionControlBounds(false));
+                        }else{
+                            only(panel);
+                            panel->FromTop(2);
+                        }
                         panel->Open();
                     };
                     top->openSound = [page, only] {

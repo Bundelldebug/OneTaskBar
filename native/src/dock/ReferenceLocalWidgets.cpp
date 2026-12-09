@@ -1,4 +1,6 @@
 #include "dock/ReferenceLocalWidgets.h"
+#include "ui/Material.h"
+#include "ui/Style.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "shell/DataStore.h"
@@ -209,8 +211,14 @@ void Import(HWND owner){
 }
 struct Paint{
     ID2D1DeviceContext* c;float w;Com<ID2D1SolidColorBrush> b;
-    D2D1_COLOR_F white=D2D1::ColorF(0xF2F2F5),soft=D2D1::ColorF(0xB2B3BC),line=D2D1::ColorF(0x3B3D44),cyan=D2D1::ColorF(0x83B5F6),violet=D2D1::ColorF(0xB59CFA),mint=D2D1::ColorF(0x89CFA9);
-    Paint(ID2D1DeviceContext* ctx,float width):c(ctx),w(width){c->CreateSolidColorBrush(white,b.Put());}
+    D2D1_COLOR_F white=material::Text(),soft=material::Muted(.82f),line=material::Wash(.18f),cyan{},violet{},mint{};
+    Paint(ID2D1DeviceContext* ctx,float width):c(ctx),w(width){
+        const bool light=style::Fluid() && style::Day();
+        cyan=D2D1::ColorF(light?0x1765B5:0x80B9FA);
+        violet=cyan;
+        mint=D2D1::ColorF(light?0x267857:0x8AC9A8);
+        c->CreateSolidColorBrush(white,b.Put());
+    }
     void box(float x,float y,float x2,float y2,float rad,D2D1_COLOR_F col){if(!b||x2<=x||y2<=y)return;b->SetColor(col);c->FillRoundedRectangle(D2D1::RoundedRect({x,y,x2,y2},rad,rad),b.Get());}
     void txt(const wstring& text,float x,float y,float x2,float y2,float size,D2D1_COLOR_F col,bool bold=false,Align align=Align::Leading){if(x2>x)draw::Label(c,text,size,bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,align,{x,y,x2,y2},col,false);}
     void head(const wchar_t* title,const char* glyph){glyphs::Draw(c,glyph,white,{25,23},16);txt(title,42,9,w-42,37,14,white,true);}

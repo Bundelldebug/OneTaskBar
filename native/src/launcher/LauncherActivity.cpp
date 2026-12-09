@@ -6,6 +6,7 @@
 namespace otb {
 HMONITOR LauncherPanel::PlacementMonitor() const {
     if (activitySource) return MonitorFromRect(&activityBud.source, MONITOR_DEFAULTTONEAREST);
+    if(statusActive)return MonitorFromRect(&statusButton,MONITOR_DEFAULTTONEAREST);
     return topSide ? style::DockMonitor() : style::PanelMonitor();
 }
 void LauncherPanel::OpenAtActivity(const Bud& source) {

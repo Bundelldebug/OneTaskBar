@@ -4,6 +4,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
+#include "ui/Material.h"
 #include "ui/Style.h"
 #include "ui/GlassMenu.h"
 #include "shell/DataStore.h"
@@ -30,12 +31,12 @@ struct Canvas {
     ID2D1DeviceContext* c; Com<ID2D1SolidColorBrush> b;
     D2D1_COLOR_F field,ink,muted,hair,accent; float width;
     Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
-        constexpr bool light=false; // The reference companion stays ink-dark above either wallpaper theme.
-        field=D2D1::ColorF(light?0xF6F7FA:0x191C22);
-        ink=D2D1::ColorF(light?0x171B22:0xF4F5F7);
-        muted=D2D1::ColorF(light?0x495363:0xAFB6C2);
-        hair=D2D1::ColorF(light?0x151C28:0xD1DAE6,light?.13f:.14f);
-        accent=D2D1::ColorF(light?0x1A65BF:0x8FBAF7);
+        const bool light=style::Fluid() && style::Day();
+        field=material::Wash(.07f);
+        ink=material::Text();
+        muted=material::Muted(.79f);
+        hair=material::Wash(.16f);
+        accent=D2D1::ColorF(light?0x1765B5:0x80B9FA);
         c->CreateSolidColorBrush(ink,b.Put());
     }
     void rect(float x,float y,float w,float h,float r,D2D1_COLOR_F col){

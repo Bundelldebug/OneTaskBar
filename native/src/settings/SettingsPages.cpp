@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cwchar>
 #include <memory>
+#include <set>
+#include <string_view>
 
 #include "launcher/QuickToggles.h"
 #include "desktop/FullscreenTiles.h"
@@ -12,6 +14,8 @@
 #include "ui/Loc.h"
 #include "settings/SettingsModel.h"
 #include "dock/ReferenceServiceWidgets.h"
+#include "dock/ReferenceAiWidgets.h"
+#include "dock/WidgetPlacement.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/Maintenance.h"
 #include "shell/DataStore.h"
@@ -189,6 +193,25 @@ Block TextCombo(const Writer& w, const std::wstring& title, const char* key, con
 
 // One kind in a comma list of bar widgets (BarWidgets / TopBarWidgets), kept in the order the strip shows them.
 Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const std::wstring& kind, const std::wstring& title, const std::wstring& detail) {
+    if(std::string_view(key)=="TopBarWidgets"){
+        const std::vector<std::wstring> choices={
+            loc::Say(L"끔",L"Off",L"オフ",L"关"),
+            loc::Say(L"왼쪽",L"Left",L"左",L"左侧"),
+            loc::Say(L"오른쪽",L"Right",L"右",L"右侧")};
+        auto block=Combo(title,choices,[w,kind]{
+            const auto p=WidgetPlacement::Read(w.prefs().Snapshot());
+            return !p.Enabled(kind)?0:p.IsRight(kind)?2:1;
+        },[w,kind](int position){
+            if(position<0 || position>2)return;
+            w.Write([&](Json& j){
+                auto p=WidgetPlacement::Read(j);
+                p.SetEnabled(kind,position!=0,position==2);
+                p.Save(j);
+            },"TopBarWidgets");
+        });
+        block.detail=detail;
+        return block;
+    }
     auto read = [w, key, fallback] {
         std::vector<std::wstring> kinds;
         std::wstring text = w.prefs().Text(key, fallback) + L",", word;
@@ -855,7 +878,11 @@ Section Media(const Writer& w) {
     rows.push_back(Heading(L"작업표시줄 위젯"));
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
     rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
+    rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
+        L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
     BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"memory",
+        loc::Say(L"메모리",L"Memory",L"メモリ",L"内存"),L""));
     Block localWidgets{Kind::Expander};
     localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
     static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
@@ -863,15 +890,23 @@ Section Media(const Writer& w) {
         loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
     rows.push_back(std::move(localWidgets));
     Block importedWidgets{Kind::Expander};
-    importedWidgets.title=loc::Say(L"외부 데이터 위젯",L"Imported data widgets",L"外部データのウィジェット",L"导入数据小组件");
-    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"codex",L"Codex",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
-    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"claude",L"Claude",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
-    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"ai_limits",L"AI 사용량",loc::Say(L"가져온 사용량 모아 보기",L"Combined imported usage",L"読み込んだ利用量をまとめる",L"汇总导入使用量")));
+    std::set<std::string> shownConnections;
+    importedWidgets.title=loc::Say(L"외부 서비스 · 자동 갱신",L"Connected services",L"外部サービス・自動更新",L"外部服务与自动更新");
+    if(reference_ai::Handles("claude")){
+        importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"claude",L"Claude",
+            loc::Say(L"Claude Code 상태줄에서 한도를 받아옵니다",L"Updates from the Claude Code status line",L"Claude Codeのステータスラインから更新",L"从 Claude Code 状态行更新")));
+        importedWidgets.children.push_back(Buttons({loc::Say(L"Claude Code 상태줄 설정",L"Set up Claude Code status line",L"Claude Codeの設定",L"配置 Claude Code 状态行")},
+            [](int){reference_ai::OpenSetup();}));
+    }
     for(const auto& widget:reference_service::Catalog()){
         const std::string id=widget.id;
         const std::wstring name(id.begin(),id.end());
         importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",name,widget.title,
-            loc::Say(L"가져온 데이터 파일에서 읽습니다",L"Reads an imported data file",L"読み込んだデータファイルで表示",L"读取导入的数据文件")));
+            loc::Say(L"연결하면 데이터를 자동으로 갱신합니다",L"Refreshes automatically when connected",L"接続すると自動更新します",L"连接后自动更新")));
+        if(shownConnections.insert(widget.source).second){
+            const std::wstring label=std::wstring(widget.title)+L" · "+loc::Say(L"연결 설정",L"Connection",L"接続設定",L"连接设置");
+            importedWidgets.children.push_back(Buttons({label},[id](int){reference_service::Configure(id,GetActiveWindow());}));
+        }
     }
     rows.push_back(std::move(importedWidgets));
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
