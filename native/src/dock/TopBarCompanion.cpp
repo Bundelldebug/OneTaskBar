@@ -139,7 +139,7 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         };
         const auto ink=tone(a);
         referenceCompactKeys.clear();
-        if(row.key==L"@media" && media.playing){
+        if(row.key==L"@media" && media.active){
             if(media.cover.Get()!=glanceArtSource.Get()){
                 glanceArt.Reset();glanceArtSource=media.cover;
                 if(media.cover)c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
@@ -152,7 +152,7 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
                 referenceWaveSource=media.cover;referenceWaveTone=ArtworkPalette::Read(media.cover.Get()).progress;
             }
             Com<ID2D1SolidColorBrush> brushes[3];
-            now_playing::Wave(c,{0,0,end/zoom,44},media.cover?referenceWaveTone:ink,.72f*a,style::Animations()?GetTickCount64()*.001:0.,brushes);
+            if(media.playing)now_playing::Wave(c,{0,0,end/zoom,44},media.cover?referenceWaveTone:ink,.72f*a,style::Animations()?GetTickCount64()*.001:0.,brushes);
             now_playing::Face(c,{0,0,end/zoom,44},ink,glanceArt.Get(),media,referenceCompactTitle,[&](D2D1_RECT_F area,int key){
                 if(key)referenceCompactKeys.emplace_back(key,D2D1::RectF(area.left*zoom,area.top*zoom,area.right*zoom,area.bottom*zoom));
             });
@@ -220,7 +220,7 @@ void TopBar::OpenGlance() {
     else shell::Open(L"ms-settings:powersleep");
 }
 int TopBar::CompactMediaKey(float x,float y)const{
-    if(glanceKey!=L"@media"||!media.playing||referenceChipWidth<=0||HomeInMotion())return 0;
+    if(glanceKey!=L"@media"||!media.active||referenceChipWidth<=0||HomeInMotion())return 0;
     RECT host{};GetClientRect(glance->Handle(),&host);
     x=(x-(host.right/glance->Scale()-referenceChipWidth)*.5f)*glanceDrawWidth/referenceChipWidth;
     for(const auto& [id,b]:referenceCompactKeys)if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom)return id;

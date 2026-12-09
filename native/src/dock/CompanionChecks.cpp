@@ -136,6 +136,25 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(left.right<=ctr.left&&ctr.right<=right.left,"foreground app, centered activity and status do not overlap");
         expect(bar.CompanionWidgetLane(lane)&&lane.right<=left.left,"metric capsules sit to the left of date and system status");
         bar.glanceKey=L"@media";bar.PickGlance(1);expect(bar.glanceKey!=L"@media"&&bar.glanceAmount==1,"cycle and reduced-motion rendering");
+        {
+            bar.media.playing=false;
+            bar.glanceKey=L"@media";
+            bar.DrawGlance();
+            RECT host{};GetClientRect(bar.glance->Handle(),&host);
+            const float inset=(host.right/bar.glance->Scale()-bar.referenceChipWidth)*.5f;
+            bool keys=bar.referenceCompactKeys.size()==3;
+            for(const auto& [id,b]:bar.referenceCompactKeys){
+                const float x=inset+(b.left+b.right)*.5f*bar.referenceChipWidth/bar.glanceDrawWidth;
+                if(bar.CompactMediaKey(x,(b.top+b.bottom)*.5f)!=id)keys=false;
+            }
+            expect(keys,"paused media retains Previous, Play and Next in the real compact hit geometry");
+            RECT paused{};bool got=bar.glance->VisibleFootprint(paused);
+            MapWindowPoints(nullptr,bar.glance->Handle(),reinterpret_cast<POINT*>(&paused),2);
+            expect(got&&companion_capture::Save(bar.glance->Handle(),paused,DataFolder()+L"\\companion-center-paused.png"),
+                   "capture the paused compact player with its transport row");
+            bar.media.playing=true;
+            bar.DrawGlance();
+        }
         bar.glanceKey=L"@media";bar.OpenGlance();Settle(280);
         expect(bar.drop&&bar.drop->Visible()&&bar.drop->companion,"central media opens the new companion player");
         if(bar.drop){RECT visual{};bool got=bar.drop->VisibleFootprint(visual);
