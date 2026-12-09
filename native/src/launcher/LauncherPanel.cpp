@@ -37,9 +37,9 @@ LauncherPanel::LauncherPanel(const wchar_t* title, float radius, Style style) : 
     surface.TouchScroll([this] { return TouchScrolling(); });
 }
 
-void LauncherPanel::FromFixedCapsule(TopBar& bar,int id,const RECT& screen){
+void LauncherPanel::FromFixedCapsule(TopBar& bar,int id,const RECT& screen,bool speakerHover){
     FromStatusCapsule(screen);
-    fixedNext={&bar,id,bar.FixedLifetime()};
+    fixedNext={&bar,id,bar.FixedLifetime(),speakerHover};
 }
 void LauncherPanel::PresentStatusFace(const RECT& box){
     if(fixed.Live())fixed.bar->ReflowFromFixed(this,fixed.id,statusButton,box);
@@ -632,7 +632,7 @@ void LauncherPanel::Close() {
     if(statusActive){
         if (statusSpringActive) {
             statusMotion.Target(false, true);
-            surface.SetPresentation(1, false);
+            surface.SetPresentation(1, IsOwnedStatusFace());
         } else statusReveal.Start(0, .145, 1);
         if(outside)UnhookWindowsHookEx(outside);
         outside=nullptr;
@@ -688,7 +688,7 @@ void LauncherPanel::HideNow() {
     const bool wasStatus = statusSpringActive;
     // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
     if(IsOwnedStatusFace())PresentStatusFace({});
-    fixed={};
+    fixed={};fixedReturnPressed=false;
     statusActive = false;
     statusSpringActive = false;
     statusPainted = false;
@@ -900,6 +900,11 @@ void LauncherPanel::Render() {
     pressOrder = 0;
     surface.Draw([&](ID2D1DeviceContext* context) {
         Content(context);
+        if(fixed.Live() && IsOwnedStatusFace()){
+            Com<ID2D1SolidColorBrush> brush;auto ink=material::Muted();ink.a*=.65f;
+            if(SUCCEEDED(context->CreateSolidColorBrush(ink,brush.Put())))
+                context->FillRoundedRectangle({{width*.5f-13,6,width*.5f+13,9},1.5f,1.5f},brush.Get());
+        }
         DrawOrb(context);
     });
     TrackFocus();
@@ -1286,6 +1291,23 @@ int LauncherPanel::HitTest(float x, float y) const {
 
 bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float s = surface.Scale();
+    if(fixed.Live()&&IsOwnedStatusFace() && (message==WM_LBUTTONDOWN||message==WM_LBUTTONUP)){
+        POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};const float x=at.x/s,y=at.y/s-originY;
+        ClientToScreen(surface.Handle(),&at);
+        const bool onSource=PtInRect(&statusButton,at)!=FALSE;
+        const bool onReturn=(!statusMotion.moving && ((std::abs(x-width*.5f)<=26 && y>=0 && y<=17) ||
+            (onSource && (fixed.speakerHover || HitTest(x,y)==kNone)))) || (onSource && statusMotion.moving);
+        if(message==WM_LBUTTONDOWN && onReturn){fixedReturnPressed=true;return true;}
+        if(message==WM_LBUTTONUP && fixedReturnPressed){
+            fixedReturnPressed=false;
+            if(onReturn){
+                if(closing)Open();
+                else if(fixed.speakerHover&&onSource)fixed.bar->ActivateFixedSpeaker();
+                else Close();
+            }
+            return true;
+        }
+    }
     if(IsOwnedStatusFace() && statusMotion.moving && (closing || statusMotion.Ink()<.90) &&
        (message==WM_LBUTTONDOWN || message==WM_LBUTTONUP)){
         if(message==WM_LBUTTONUP){

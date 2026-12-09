@@ -62,7 +62,7 @@ public:
     void FromStatusButton(const RECT& button) { fixedNext={}; topNext = 2; statusButtonNext = button; statusSpringNext = false; sourcePending = true; }
     void FromStatusCapsule(const RECT& button) { FromStatusButton(button); statusSpringNext = true; }
     // Takes over the pressed segment of a grouped upper control; no legacy/bottom entry gets this route.
-    void FromFixedCapsule(TopBar& bar,int id,const RECT& screen);
+    void FromFixedCapsule(TopBar& bar,int id,const RECT& screen,bool speakerHover=false);
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -192,8 +192,9 @@ private:
     static constexpr UINT_PTR kDrawingTimer = 0x4F544252;
     void DeferDrawingRetirement();
     void RetireDrawing();
-    struct FixedRoute { TopBar* bar=nullptr; int id=0; std::weak_ptr<int> life; bool Live()const{return bar&&!life.expired();} } fixed,fixedNext;
+    struct FixedRoute { TopBar* bar=nullptr; int id=0; std::weak_ptr<int> life; bool speakerHover=false; bool Live()const{return bar&&!life.expired();} } fixed,fixedNext;
     void PresentStatusFace(const RECT& footprint);
+    bool fixedReturnPressed=false;
     bool directPointer = false;
     struct SpotRect {
         D2D1_RECT_F rect;

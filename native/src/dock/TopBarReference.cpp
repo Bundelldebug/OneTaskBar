@@ -46,9 +46,6 @@ std::wstring Day(const SYSTEMTIME& now, const wchar_t* format) {
     return result;
 }
 
-void Mark(ID2D1DeviceContext* c,const char* kind,float x,float y,float size,D2D1_COLOR_F color) {
-    glyphs::Draw(c,kind,color,D2D1::Point2F(x,y),size);
-}
 }
 
 void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {

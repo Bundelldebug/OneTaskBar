@@ -655,6 +655,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::ofstream(std::filesystem::path(DataFolder())/L"companion-toast-route.txt")<<report;
         Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
     }
+    if(arguments.find(L"--fixed-capsules-test")!=std::wstring::npos){
+        if(!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0)||!GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
+        std::string report;bool ok=TopBar::CheckFixedControls(report);
+        std::ofstream(std::filesystem::path(DataFolder())/L"fixed-capsules.txt")<<report;
+        Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
+    }
     if (arguments.find(L"--companion-test") != std::wstring::npos || arguments.find(L"--calendar-origin-test") != std::wstring::npos) {
         if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
         RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
@@ -1764,7 +1771,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->openCompanionOutput=[page,statusBar](const RECT& source){
                         if(IsRectEmpty(&source))return;
                         page->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                        page->FromFixedCapsule(*statusBar,7,source);
+                        page->FromFixedCapsule(*statusBar,7,source,true);
                         page->OpenPage(L"sound");
                     };
                     const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder,statusBar](const RECT& source) {

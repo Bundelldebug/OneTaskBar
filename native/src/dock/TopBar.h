@@ -63,6 +63,7 @@ public:
     void ReflowFromFixed(LauncherPanel*,int,const RECT& source,const RECT& drawn);
     RECT FixedObstacle() const;
     bool FixedSourceSuppressed()const{return fixedSourceSuppressed;}
+    void ActivateFixedSpeaker(){Press(7);}
     void PaintFixedInk(ID2D1DeviceContext*,int,D2D1_RECT_F,float,bool hot)const;
     std::function<void(const RECT&)> openCompanionClipboard, openCompanionOutput;
     bool CompanionOpeningFromHover() const { return companionOpeningFromHover; }
@@ -106,6 +107,7 @@ public:
     RECT TrayChevron() const;
     static float Height();
     static float PanelTop();
+    static bool CheckFixedControls(std::string& report);
     static bool CheckPower();
     static bool CheckArtwork();
     static bool CheckCompanion(std::string& report);
