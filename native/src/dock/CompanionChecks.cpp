@@ -301,8 +301,12 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.SetNotices({notice,other});
             expect(bar.homeNoticeSpace.Moving()&&bar.referenceHomeBounds.bottom==first.bottom&&bar.referenceHomeBounds.top==first.top,
                    "arrival begins at the previous height instead of jumping to the larger end state");
+            RECT hostAtStart{},hostMid{};
+            GetWindowRect(center,&hostAtStart);
             FrameClock::Instance().Stop(&bar.homeNoticeSpace);
             bar.homeNoticeSpace.Step(.05);bar.DrawReferenceHome();
+            GetWindowRect(center,&hostMid);
+            expect(EqualRect(&hostAtStart,&hostMid),"intermediate notification resize moves the clip without reallocating the native backing");
             expect(bar.referenceHeight>small&&bar.homeNoticeSpace.value<bar.homeNoticeContentHeight&&
                    bar.referenceHomeBounds.top==first.top&&bar.referenceHomeBounds.left==first.left,
                    "first arrival frame grows only the bottom and does not move the player or seam");

@@ -200,10 +200,9 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     section(4,[&](float a){
 
         const auto b=l.Area(Id::Notices);
-        glyph("notification",b.left+15,b.top+14,15,.88f*a);
-        text(loc::T(L"\uC54C\uB9BC"),14,{b.left+29,b.top,b.right-42,b.top+28},a,true);
-        if (d.noticeCount)
-            text(std::to_wstring(d.noticeCount),12,{b.right-42,b.top,b.right-6,b.top+28},.75f*a,false,Align::Trailing);
+        auto title=loc::T(L"\uC54C\uB9BC");
+        if(d.noticeCount)title+=L"  "+std::to_wstring(d.noticeCount);
+        text(title,17,{b.left+6,b.top,b.right-6,b.top+28},a,true);
         if(d.drawNotices)
             d.drawNotices({b.left,b.top+29.f,b.right,b.bottom},a);
         else

@@ -290,7 +290,11 @@ void TopBar::DrawReferenceHome() {
     const float h=std::min({face.height,available,620.f});
     referenceOverflow=std::max(0.f,face.height-h);referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;
-    const float hostW=w+28,hostH=h+58;
+    // Size the backing once for both endpoints. Only the rounded viewport and
+    // clip animate; growing every backing texture per frame would churn DWM.
+    const float heldHeight=homeNoticeSpace.Moving()
+        ?std::min({face.height-homeNoticeSpace.value+std::max(homeNoticeSpace.from,homeNoticeSpace.to),available,620.f}):h;
+    const float hostW=w+28,hostH=std::max(heldHeight,h)+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
     const int pw=int(std::lround(hostW*s)),ph=int(std::lround(hostH*s));
     RECT current{};GetWindowRect(glance->Handle(),&current);

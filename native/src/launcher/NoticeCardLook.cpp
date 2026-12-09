@@ -40,10 +40,9 @@ void PaintCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radiu
 D2D1_COLOR_F CardMuted() { return style::Fluid() ? fluid_look::Faded() : style::Dark() ? Argb(0xFF, 0xCD, 0xD4, 0xDE) : Argb(0xFF, 0x3D, 0x4B, 0x45); }
 
 std::wstring Time(INT64 created, bool twelveHour) {
-    FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local;
+    FILETIME utc{DWORD(created & 0xFFFFFFFF), DWORD(created >> 32)}, local{};
     SYSTEMTIME at{};
-    FileTimeToLocalFileTime(&utc, &local);
-    FileTimeToSystemTime(&local, &at);
+    if(created<=0||!FileTimeToLocalFileTime(&utc,&local)||!FileTimeToSystemTime(&local,&at))return L"";
     wchar_t text[16];
     if (twelveHour) swprintf(text, 16, L"%d:%02d", at.wHour % 12 == 0 ? 12 : at.wHour % 12, at.wMinute);
     else swprintf(text, 16, L"%d:%02d", at.wHour, at.wMinute);
