@@ -38,6 +38,8 @@ public:
     std::function<bool(const NotificationFeed::Item&)> island;
     // The Fluid UI: the dock piece below the popups (screen pixels); a popup grows out of it and folds back into it.
     std::function<bool(RECT&)> bar;
+    // Actual visible compact Home in physical screen coordinates; no route if hidden.
+    std::function<RECT()> companionHome;
     // --panel-probe: shows `item` as a new popup without the freshness, app and C# checks.
     void Probe(const NotificationFeed::Item& item);
 

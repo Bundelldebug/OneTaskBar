@@ -1,3 +1,5 @@
+#include "ui/CompactActivityFace.h"
+#include "ui/PillLook.h"
 #include "ui/NowPlayingFace.h"
 #include "ui/ArtworkPalette.h"
 #include "dock/TopBar.h"
@@ -140,7 +142,18 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         const auto tone = [&](float opacity) {
             return dockFace ? CompactDockInk(2, opacity) : companion_look::StripInk(opacity);
         };
-        const auto ink=tone(a);
+        const activity::Item* source=nullptr;
+        if(row.source>=0 && size_t(row.source)<activities.size() && activity::Key(activities[row.source])==row.key)
+            source=&activities[row.source];
+        live_view::CompactFace face{};
+        if(source){
+            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(0x101018,.96f));
+            auto bg=face.background;bg.a*=a;
+            companion_look::Solid(c,{0,0,w,h},mid,bg);
+            if(face.clock&&!face.pill)live_view::ClockSurface(c,{0,0,w,h},mid,a);
+            if(face.pill)pill_look::Halo(c,{0,0,w,h},mid,face.accent,(source->running?1.f:.55f)*a);
+        }
+        auto ink=source?face.ink:tone(1);ink.a*=a;
         referenceCompactKeys.clear();
         if(row.key==L"@day") {
             glyphs::Draw(c,"home",ink,{w*.5f,mid},16.f);
@@ -170,7 +183,9 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         const bool home=row.key==L"@day";
         const float glyphX=19;
         // One recognizable badge remains at the leading edge of every glance.
-        companion_look::Solid(c,{7,5,31,29},12,tone(.10f*a));
+        auto badge=source?face.accent:tone(.10f);
+        badge.a*=a;
+        companion_look::Solid(c,{7,5,31,29},12,badge);
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
             if(glanceArt){
@@ -179,9 +194,11 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
                 draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
                 if(fade)c->PopLayer();
             }
+        } else if(source && (activity::Live(source->kind)||source->notice) && source->kind!=activity::Kind::LoginCode) {
+            live_view::Icon(c,*source,{9,7,29,27});
         } else {
-            const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
-            glyphs::Draw(c,glyph,tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
+            const char* glyph=source&&face.copied?"check":row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
+            glyphs::Draw(c,glyph,source?D2D1::ColorF(0xFFFFFF,a):tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
         }
         const D2D1_RECT_F title={36,1,(home||glanceRows.size()>1)?w-26:w-10,h-1};
         draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
@@ -196,7 +213,7 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         if(row.progress>=0 && row.key!=L"@media"){
             const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);
             companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,tone(.12f*a));
-            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,tone(.7f*a));
+            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,source?face.accent:tone(.7f*a));
         }
 }
 void TopBar::AnimateGlance() {

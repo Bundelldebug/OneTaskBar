@@ -182,7 +182,7 @@ void NowBar::Refresh() {
     // ShowNowBar / NowBarLargeCover from the C# settings; the bar shows while something plays or is paused.
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // The Dex bar has no room beside it; the media is in the top bar's chip.
-    enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && displayAllowed;
+    enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && !style::companionBar && displayAllowed;
     referenceStyle = settings["NowBarStyle"].Number(1) != 0 && style::Glass95() && !style::DockVertical();
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);

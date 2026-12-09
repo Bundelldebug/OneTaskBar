@@ -122,6 +122,9 @@ bool IsGalaxyConnect(const NotificationFeed::Item& item) {
 }  // namespace
 
 struct NoticeBanners::Banner {
+    RECT home{};
+    MONITORINFO placement{sizeof(MONITORINFO)};
+    bool atHome() const {return !IsRectEmpty(&home);}
     Surface surface{L"One TaskBar · notification popup", false, true};
     std::vector<NotificationFeed::Item> entries;  // this app's, newest first
     ULONGLONG expires = 0;
@@ -140,7 +143,7 @@ struct NoticeBanners::Banner {
     float Corner() const { return compact ? 22.f : Radius(); }
     void Move() {
         // The card itself moves: 8 DIP to the right when hidden.
-        MONITORINFO monitor = Primary();
+        const auto& monitor = placement;
         float scale = surface.Scale(), shown = float(std::clamp(progress, 0.0, 1.0));
         if (unfold) {
             // The outline does the moving; the card stays at its place.
@@ -149,7 +152,8 @@ struct NoticeBanners::Banner {
             return;
         }
         // From the right, or (the small popup) up from 16 below.
-        float slideX = compact ? 0 : (1 - shown) * 8, slideY = compact ? (1 - shown) * 16 : 0;
+        float slideX = compact || atHome() ? 0 : (1 - shown) * 8;
+        float slideY = atHome() ? -(1-shown)*16 : compact ? (1-shown)*16 : 0;
         SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + slideX) * scale + .5f), monitor.rcMonitor.top + int((y + slideY) * scale + .5f), 0, 0,
                      SWP_NOSIZE | SWP_NOACTIVATE);
         surface.SetPlateOpacity(shown);
@@ -207,7 +211,8 @@ void NoticeBanners::Show(const NotificationFeed::Item& item) {
     Cue(item);
     if (activity::OwnsNotification(item)) return;
     bool connect = IsGalaxyConnect(item);
-    if (!connect && ((buds && buds(item)) || (island && island(item)))) return;
+    const RECT anchor = companionHome ? companionHome() : RECT{};
+    if (IsRectEmpty(&anchor) && !connect && ((buds && buds(item)) || (island && island(item)))) return;
     for (auto& banner : visible)
         if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {
             banner->entries.insert(banner->entries.begin(), item);
@@ -406,6 +411,8 @@ void NoticeBanners::LayoutCompact() {
 
 void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height) {
     MONITORINFO monitor = Primary();
+    if (banner->atHome()) GetMonitorInfoW(MonitorFromRect(&banner->home, MONITOR_DEFAULTTONEAREST), &monitor);
+    banner->placement = monitor;
     float s = banner->surface.Scale();
     bool resized = banner->width != width || banner->height != height || !banner->surface.Visible();
     banner->x = float(x);
@@ -428,7 +435,9 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     if (!banner->surface.Visible()) {
         banner->progress = 0;
         // The small popup slides up; it does not unfold from the bar.
-        if (!banner->compact && style::FluidMotion() && style::Animations() && bar && bar(banner->source.source)) {
+        const bool fromHome=banner->atHome();
+        if (fromHome) banner->source.source=banner->home;
+        if (style::Animations() && (fromHome || (!banner->compact && style::FluidMotion() && bar && bar(banner->source.source)))) {
             banner->unfold = std::make_unique<FluidUnfold>();
             banner->surface.SetPlateOpacity(0);
             banner->surface.SetBackdropOpacity(0);
@@ -445,6 +454,35 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
 void NoticeBanners::Layout() {
     // Bottom right beside the status area, above the dock band, stacking upward 9 apart (NotificationBanners.Layout).
     if (visible.empty()) return;
+    const RECT home=companionHome ? companionHome() : RECT{};
+    if (!IsRectEmpty(&home)) {
+        const HMONITOR display=MonitorFromRect(&home,MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{sizeof(mi)};
+        if (GetMonitorInfoW(display,&mi)) {
+            const auto& work=mi.rcWork;
+            // A single stack for both normal and phone notifications: newest is closest to Home.
+            LONG y=home.bottom;
+            std::vector<Banner*> excess;
+            for (auto it=visible.rbegin();it!=visible.rend();++it) {
+                auto* b=it->get();
+                if (b->closing) continue;
+                b->home=home;b->surface.UseMonitorDpi(display);
+                const float scale=b->surface.Scale();
+                const LONG gap=LONG(std::ceil(8*scale)), margin=LONG(std::ceil(12*scale));
+                const LONG width=std::min<LONG>(LONG(std::floor((b->compact?330.f:370.f)*scale)),work.right-work.left-2*margin);
+                const LONG h=LONG(std::ceil(b->DesiredHeight()*scale));
+                y=std::max(work.top,y)+gap;
+                if (width<=0 || y+h>work.bottom-margin) {excess.push_back(b);continue;}
+                const LONG left=std::clamp((home.left+home.right-width)/2,work.left+margin,work.right-margin-width);
+                Present(b,int(std::lround((left-mi.rcMonitor.left)/scale)),int(std::lround((y-mi.rcMonitor.top)/scale)),
+                        int(std::floor(width/scale)),int(b->DesiredHeight()));
+                y+=h;
+            }
+            for(auto* b:excess)Close(b,false);
+            return;
+        }
+    }
+    for(auto& b:visible){ b->home={};b->surface.UseMonitorDpi(style::DockMonitor()); }
     MONITORINFO monitor = Primary();
     float s = visible.front()->surface.Scale();
     float workRight = (monitor.rcWork.right - monitor.rcMonitor.left) / s, workTop = (monitor.rcWork.top - monitor.rcMonitor.top) / s;

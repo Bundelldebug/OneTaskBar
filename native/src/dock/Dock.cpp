@@ -402,7 +402,7 @@ void Dock::Layout() {
     inputX = powerX - inputWidth - (duoStatus ? 0.f : 10.f);
     float statusX = screenWidth - statusWidth - edgeGap;
     float statusLimit = displayStatus ? statusX : screenWidth;
-    if (displayStatus && lowerWidgetDips > 0) {
+    if (displayStatus && lowerWidgetDips > 0 && (!style::companionBar || appsLeft || style::DockAtTop())) {
         // Both app overflow and centring use this limit. Give configured widgets a usable
         // first slot plus the paging key, without borrowing the minimum app/overflow row.
         const float minimum = MinimumApps(statusLimit) + appFirst + kItem + kTrailing + 12;

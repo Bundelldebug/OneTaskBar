@@ -515,7 +515,8 @@ void BarWidgets::Place() {
     }
     if (opened >= int(pills.size())) Fold();
     const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
-    const int x = top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
+    const int x = !top && style::companionBar ? free.left+(free.right-free.left-w)/2 :
+        top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
     if (Studio()) {
         compactPlaced = {x, y, x+w, y+h};

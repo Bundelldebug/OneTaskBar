@@ -1466,6 +1466,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 popups->open = [](const NotificationFeed::Item& item) {
                     if (!item.appId.empty()) activation::Open(item);  // the app's own notices (the timer) open nothing
                 };
+                popups->companionHome = [&top] { return top ? top->CompanionSlotBounds() : RECT{}; };
                 popups->bar = [owner](RECT& box) { return owner->BarRect(box); };
                 popups->island = [&island, popups](const NotificationFeed::Item& item) { return island && island->ShowNotice(item, popups->open); };
                 // Galaxy Buds connecting, or Samsung's notice about them, shows in the Buds popup.
