@@ -380,13 +380,28 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     float bodyHeight = item.body.empty() ? 0 : std::min(38.f, TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, textRight - textLeft), 200));
     float content = titleHeight + (item.body.empty() ? 0 : 3 + bodyHeight);
     float height = std::max(80.f, content + 34);
-    if (!draw) return 4 + height + 7;
+    constexpr float layerDepth = 5.f;
+    const int layers = int(std::min<size_t>(2, group.items.size() - 1));
+    const float rowHeight = 4 + height + layers * layerDepth + 7;
+    if (!draw) return rowHeight;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + height);
     hits.emplace_back(card, kGroups + index);
     ArriveCard(context, card, std::min(40.f, height / 2), index, [&] {
     Swiped(context, kGroups + index, card, [&] {
     Press(context, kGroups + index, card, [&] {
         float r = std::min(style::Fluid() ? 40.f : 64.f, height / 2);
+        // Only paint the exposed bottom edge of each layer, never under the translucent face.
+        for (int layer = 1; layer <= layers; ++layer) {
+            const float inset = 14.f * layer;
+            const float offset = layerDepth * layer;
+            const auto rear = D2D1::RectF(card.left + inset, card.top + offset, card.right - inset, card.bottom + offset);
+            const auto exposed = D2D1::RectF(rear.left, rear.bottom - layerDepth, rear.right, rear.bottom);
+            auto face = CardFace();
+            face.a *= layer == 1 ? .55f : .36f;
+            context->PushAxisAlignedClip(exposed, D2D1_ANTIALIAS_MODE_ALIASED);
+            PaintCard(context, rear, r, face);
+            context->PopAxisAlignedClip();
+        }
         PaintCard(context, card, r, CardFace());
         float mid = (card.top + card.bottom) / 2, y = mid - content / 2;
         if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 16, mid - 21, left + 16 + 42, mid + 21), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
@@ -406,7 +421,7 @@ float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, 
     }
     });
     });
-    return 4 + height + 7;
+    return rowHeight;
 }
 
 void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& card, float radius, int index, const std::function<void()>& body) {
