@@ -503,6 +503,7 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
+    if (!style::companionBar && calendarSourceHidden && retireCalendarFace) retireCalendarFace();
     if (style::companionBar) {
         ReloadReferenceOptions();
         for (auto& known : compactInkKnown) known = false;
@@ -532,6 +533,7 @@ void TopBar::Conceal(bool away) {
     if (concealed == away) return;
     concealed = away;
     if (away) {
+        if(calendarSourceHidden && retireCalendarFace)retireCalendarFace();
         StopCharge();
         ClearArtwork();
         if (drop) drop->HideNow();

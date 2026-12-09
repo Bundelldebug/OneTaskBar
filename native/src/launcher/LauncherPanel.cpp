@@ -109,7 +109,7 @@ void LauncherPanel::Place() {
     }
     if (statusSpringActive) {
         const float cx = ((statusButton.left + statusButton.right) * .5f - info.rcMonitor.left) / s;
-        const float cy = (statusButton.bottom - info.rcMonitor.top) / s;
+        const float cy = ((IsOwnedStatusFace()?statusButton.top:statusButton.bottom) - info.rcMonitor.top) / s;
         const float sourceLeft = (statusButton.left - info.rcMonitor.left) / s;
         const float sourceRight = (statusButton.right - info.rcMonitor.left) / s;
         const float lo = std::max(left, std::min(work.left, sourceLeft));
@@ -214,6 +214,10 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel, float corner) {
             return;
         }
         if (!TunedPlate(context, shape, corner)) material::GlassPlate(context, shape, corner, true, legibility);
+        if(IsOwnedStatusFace()){
+            const float alpha=companion_motion::CompactInk(float(statusMotion.value),float(statusMotion.Ink()));
+            if(alpha>.001f)PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
+        }
         refraction::Draw(context, rimStill.Get(), shape);
         Lights(context, shape, corner);
     });
@@ -562,6 +566,10 @@ void LauncherPanel::Open() {
     else StepMotion(0);
     ULONGLONG showFrom = GetTickCount64();
     surface.Show();
+    if(IsOwnedStatusFace()){
+        RECT drawn{};
+        if(VisibleFootprint(drawn))StatusFaceVisible(statusButton,drawn);
+    }
     // The content stays over the unfolding outline.
     if (budded) SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if(!noActivate)SetForegroundWindow(surface.Handle());
@@ -651,6 +659,8 @@ void LauncherPanel::Close() {
 
 void LauncherPanel::HideNow() {
     const bool wasStatus = statusSpringActive;
+    // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
+    if(IsOwnedStatusFace())StatusFaceVisible(statusButton,RECT{});
     statusActive = false;
     statusSpringActive = false;
     statusPainted = false;
@@ -714,11 +724,15 @@ bool LauncherPanel::StepStatusMotion(double seconds) {
     surface.SetInputArea({x, top + originY, x + w, top + h + originY}, corner);
     // At the seam the real pill is underneath this host. Blend the two without exposing a second face.
     const float plate = float(Smooth(0, .22, progress));
-    surface.SetPlateOpacity(plate);
-    surface.SetBackdropOpacity(plate);
+    surface.SetPlateOpacity(IsOwnedStatusFace()?1.f:plate);
+    surface.SetBackdropOpacity(IsOwnedStatusFace()?1.f:plate);
     const float ink = float(statusMotion.Ink());
-    surface.SetPresentation(1, !closing && ink >= .90f);
+    surface.SetPresentation(1, IsOwnedStatusFace() || (!closing && ink >= .90f));
     Motion(ink, 1, .5f, 0, 0);
+    if(IsOwnedStatusFace() && surface.Visible()){
+        RECT drawn{};
+        if(VisibleFootprint(drawn))StatusFaceVisible(statusButton,drawn);
+    }
     return statusMotion.moving;
 }
 
@@ -1244,6 +1258,17 @@ int LauncherPanel::HitTest(float x, float y) const {
 
 bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float s = surface.Scale();
+    if(IsOwnedStatusFace() && statusMotion.moving && (closing || statusMotion.Ink()<.90) &&
+       (message==WM_LBUTTONDOWN || message==WM_LBUTTONUP)){
+        if(message==WM_LBUTTONUP){
+            POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+            ClientToScreen(surface.Handle(),&p);
+            if(PtInRect(&statusButton,p)){
+                if(closing)Open();else Close();
+            }
+        }
+        return true; // Never activate a date which is still dissolving into view.
+    }
     // The sheet's delayed rows are not at their final hit locations until the arrival has nearly settled.
     if (reference && referencePhase.Moving() && referencePhase.value < .985f &&
         (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MOUSEMOVE)) {

@@ -115,8 +115,20 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
 
 void TopBar::DrawReferenceStatus() {
     if(concealed || leftParts.empty()) return;
+    if(calendarSourceHidden)return;
     const float width=leftParts.front().width;
-    left->Draw([&](ID2D1DeviceContext* c){
+    left->Draw([&](ID2D1DeviceContext* c){PaintCalendarSource(c,width);});
+}
+
+void TopBar::SetCalendarSourceHidden(bool hidden) {
+    if(!left || calendarSourceHidden==hidden)return;
+    calendarSourceHidden=hidden;
+    // A source that is covered must have no native input region (including after a z-order refresh).
+    if(!hidden && style::companionBar && !concealed)DrawReferenceStatus();
+    left->SetPresentation(hidden?0.f:1.f,!hidden);
+}
+
+void TopBar::PaintCalendarSource(ID2D1DeviceContext* c,float width) const {
         const float mid=kHeight/2;
         if (hover == kReferenceClock) Round(c, {0, 0, width, kHeight}, mid, CompactDockInk(0, .065f));
         float x=12;
@@ -133,7 +145,6 @@ void TopBar::DrawReferenceStatus() {
         if(!referenceWeather.empty()) text(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
         if(batteryLevel>=0 && x+34<=width-6)
             DrawBatteryPill(c,{x,mid-7.5f,x+34,mid+7.5f},batteryLevel,batteryConnected);
-    });
 }
 
 void TopBar::ReloadReferenceOptions() {

@@ -74,6 +74,12 @@ protected:
     virtual bool FromExpandedHome()const{return false;}
     virtual float CompanionAnchorWidth()const{return 0;}
     virtual void CompanionResumed(){}
+    // Only an in-place replacement (the upper clock/calendar) owns its invoking face.
+    // Other toolbar popovers remain separate surfaces hanging below their triggers.
+    virtual bool OwnsStatusFace() const { return false; }
+    bool IsOwnedStatusFace() const { return statusSpringActive && OwnsStatusFace(); }
+    virtual void PaintBorrowedStatusInk(ID2D1DeviceContext*, const D2D1_RECT_F&, float, float) const {}
+    virtual void StatusFaceVisible(const RECT&, const RECT&) {}
     bool FromActivity() const { return activitySource; }
     HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;

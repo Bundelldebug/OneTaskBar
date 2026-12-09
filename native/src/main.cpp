@@ -1654,6 +1654,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &clipboardPanel, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
                     if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
+                        days->RetireClock();
                         top.reset();
                         owner->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                             if (tray)
@@ -1689,6 +1690,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleTop();
                     };
+                    days->clockOwner = [&top] { return top.get(); };
+                    top->retireCalendarFace = [days] { days->RetireClock(); };
                     top->openCalendarFromCapsule = [days, only](const RECT& capsule) {
                         if (!days->Visible()) only(nullptr);
                         days->ToggleFromTopCapsule(capsule);

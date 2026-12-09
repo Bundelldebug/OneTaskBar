@@ -45,6 +45,12 @@ public:
     std::function<void()> openCalendar, openNotices, openQuick, openTray, openSound, openFullscreen, openApps;
     // The painted companion clock/battery can move while Home opens. Send its current physical rectangle, not its configured lane.
     std::function<void(const RECT&)> openCalendarFromCapsule;
+    std::function<void()> retireCalendarFace;
+    std::function<void(const RECT&,const RECT&)> calendarFootprintChanged;
+    void SetCalendarSourceHidden(bool hidden);
+    bool CalendarSourceHidden()const { return calendarSourceHidden; }
+    D2D1_COLOR_F CalendarSourceInk()const { return CompactDockInk(0); }
+    void PaintCalendarSource(ID2D1DeviceContext*,float width) const;
     std::function<void(const Bud&)> openOutput;
     enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
     static constexpr int kCompanionClipboard = 9;
@@ -168,6 +174,7 @@ private:
     std::vector<companion_home::NoticePreview> homeNotices;
     int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
+    bool calendarSourceHidden=false;
     size_t referenceStash=0;
     bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
     int referenceCenter=0,referenceY=0;
