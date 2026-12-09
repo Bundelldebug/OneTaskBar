@@ -8,6 +8,8 @@
 #include "shell/DataStore.h"
 #include "ui/Style.h"
 #include "ui/MediaCard.h"
+#include "ui/DockLook.h"
+#include "ui/Material.h"
 #include "PanelProbe.h"
 #include "dock/CompanionCapture.h"
 #include "dock/BarWidgets.h"
@@ -52,7 +54,7 @@ bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::ws
     if(glyph && dc)*glyph=GetPixel(dc,glyphAt.x,glyphAt.y+offset);
     if(dc)ReleaseDC(nullptr,dc);
     // If the opaque fixture did not present, don't save a single pixel of the real desktop.
-    const bool ok=pixel==RGB(0x49,0x4E,0x51) && SaveProbePart(matte.Handle(),{0,0,width,height},path);
+    const bool ok=pixel==RGB(0x49,0x4E,0x51) && (path.empty() || SaveProbePart(matte.Handle(),{0,0,width,height},path));
     for(const auto& [window,p]:placed)SetWindowPos(window,HWND_TOPMOST,p.left,p.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
     matte.Hide();
     return ok;
@@ -296,14 +298,40 @@ bool TopBar::CheckCompanion(std::string& report){
             MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
             return companion_capture::Save(center,crop,L"",0x494E51,&color,false,5);
         };
-        const bool darkClosed=samplePlate(initial,closedColor);
+        {
+            // Both glass layers see the same neutral matte in one compositor frame.
+            // Sample an empty row in the compact face, away from its title and icons.
+            Surface dockReference(L"One TaskBar - owned dock plate comparison", true, true);
+            dockReference.UseMonitorDpi(MonitorFromWindow(center, MONITOR_DEFAULTTONEAREST));
+            const float scale = dockReference.Scale();
+            const int offset = int(std::lround(48 * scale));
+            dockReference.Place(initial.left, initial.top + offset,
+                                initial.right - initial.left, initial.bottom - initial.top);
+            const D2D1_RECT_F face{0, 0, bar.glanceDrawWidth, 34};
+            dock_look::ConfigureBackdrop(dockReference);
+            dockReference.SetGlassShape(face, 17);
+            dockReference.DrawPlate([&](ID2D1DeviceContext* dc) { material::DockPlate(dc, face, 17); });
+            dockReference.Show();
+            auto comparison = pieces;
+            comparison.push_back(dockReference.Handle());
+            POINT compactAt{(initial.left + initial.right) / 2, initial.top + int(std::lround(5 * scale))};
+            POINT dockAt{compactAt.x, compactAt.y + offset};
+            COLORREF dockColor = CLR_INVALID;
+            const bool captured = Scene(comparison, center, int(90 * scale), L"", &closedColor, compactAt, &dockColor, dockAt);
+            report += "DARK compact/dock green: " + std::to_string(GetGValue(closedColor)) + " / " +
+                      std::to_string(GetGValue(dockColor)) + "\n";
+            const auto difference = std::max({std::abs(int(GetRValue(closedColor)) - GetRValue(dockColor)),
+                                               std::abs(int(GetGValue(closedColor)) - GetGValue(dockColor)),
+                                               std::abs(int(GetBValue(closedColor)) - GetBValue(dockColor))});
+            expect(captured && closedColor != CLR_INVALID && dockColor != CLR_INVALID && difference <= 16,
+                   "real pixels: compact capsule and dock plate share the dark material on the same matte");
+        }
         bar.ShowReferenceHome(true);
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png"),
                "capture dark expanded board");
-        expect(darkClosed && samplePlate(bar.referenceHomeBounds,openColor) &&
-               closedColor!=CLR_INVALID && openColor!=CLR_INVALID &&
-               GetGValue(closedColor)<120 && GetGValue(openColor)<120,
-               "compact and expanded faces retain dark dock contrast over the same isolated matte");
+        expect(samplePlate(bar.referenceHomeBounds, openColor) && openColor != CLR_INVALID &&
+               GetGValue(openColor) < 120,
+               "the expanded dark Home retains its own contrast on the isolated matte");
         expect(captureHome(L"one-ui-home-dark.png"),"isolated dark Home face over an owned synthetic colored matte");
         COLORREF span[2]{CLR_INVALID,CLR_INVALID};
         const auto getMatteSpan=[&](const wchar_t* name) {
