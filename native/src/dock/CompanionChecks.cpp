@@ -113,6 +113,72 @@ bool TopBar::CheckCompanion(std::string& report){
     companion::changedOutput.clear();companion::outputUntil=0;
     activity::Item hidden;hidden.kind=activity::Kind::LoginCode;hidden.title=L"654321";
     const auto privateRows=companion::Rows({hidden},nullptr);expect(!privateRows.empty()&&privateRows[0].title.find(L"654321")==std::wstring::npos,"private notice contents are not replicated on the board");
+    // The expanded Home fixture drives only this process's HWND and synthetic rows.
+    // No media/clock commands, app launches, notifications or global input.
+    {
+        TopBar sample(false);
+        sample.probe=true;
+        sample.Layout();
+        sample.activities.clear();
+        sample.media={};
+        sample.glanceRows={{L"@day",L"Home",L"","home"}};
+        sample.ShowReferenceHome(true,true);
+        expect(sample.homeStack.cards.empty()&&sample.homeStack.Space()==0&&sample.referenceMediaSpots.empty(),
+            "empty Home has no player, activity card, hit area or reserved gap");
+        const RECT empty=sample.referenceHomeBounds;
+        const float emptyHeight=sample.referenceHeight;
+        sample.media=MediaCard::Sample();
+        const companion::Row track{L"@media",L"Local fixture",L"","play"};
+        sample.glanceRows={track};
+        sample.SyncHomeStack(false);
+        sample.DrawReferenceHome();
+        const bool player=sample.homeStack.cards.size()==1&&sample.homeStack.cards.front().media&&!sample.referenceMediaSpots.empty();
+        expect(player&&sample.referencePlayerTop==80,
+            "the real player's controls are registered in the first slot immediately below the Home header");
+        activity::Item timer;timer.kind=activity::Kind::Timer;timer.label=L"Fixture timer";timer.seconds=31;timer.total=90;
+        sample.activities={timer};
+        const auto clock=companion::Rows(sample.activities,nullptr).front();
+        sample.glanceRows={track,clock};
+        fixture.Set("Animations",Json::Of(true));data::Save(L"settings.json",fixture);style::Reload();
+        const auto before=sample.referenceHomeBounds;
+        const float originalSpace=sample.homeStack.Space();
+        sample.SyncHomeStack(true);
+        sample.DrawReferenceHome();
+        expect(sample.homeStack.Moving()&&sample.homeStack.cards.front().row.key==clock.key&&
+            sample.homeStack.Space()==originalSpace&&EqualRect(&before,&sample.referenceHomeBounds),
+            "new clock takes the newest slot without jumping the previous Home footprint");
+        FrameClock::Instance().Stop(&sample.homeStack);
+        sample.homeStack.Step(.07);
+        sample.DrawReferenceHome();
+        expect(sample.homeStack.Space()>originalSpace&&sample.homeStack.Space()<sample.homeStack.Space(true)&&
+            sample.referenceHomeBounds.top==before.top,"activity arrival shows an intermediate expanded height below the fixed seam");
+        sample.homeStack.Step(.4);sample.DrawReferenceHome();
+        const float two=sample.homeStack.Space();
+        expect(!sample.homeActivitySpots.empty()&&!sample.referenceMediaSpots.empty()&&sample.referencePlayerTop>80,
+            "clock actions and the independent native media transport coexist at different positions");
+        sample.glanceRows={clock,track};sample.SyncHomeStack(true);
+        expect(sample.homeStack.cards.front().row.key==clock.key&&!sample.homeStack.Moving(),
+            "provider enumeration order or a repeated clock tick cannot reorder settled cards");
+        auto code=hidden;code.detail=L"Fixture secret";
+        sample.activities.push_back(code);
+        auto rows=companion::Rows(sample.activities,nullptr);
+        rows.push_back(track);sample.glanceRows=rows;sample.SyncHomeStack(false);sample.DrawReferenceHome();
+        const auto& first=sample.homeStack.cards.front();
+        expect(!first.source&&first.row.title!=code.title&&first.row.detail!=code.detail,
+            "private code entry contains only sanitized presentation, not its source or payload");
+        sample.glanceRows={track,clock};sample.SyncHomeStack(false);
+        sample.glanceRows={track};sample.SyncHomeStack(true);sample.DrawReferenceHome();
+        FrameClock::Instance().Stop(&sample.homeStack);sample.homeStack.Step(.06);sample.DrawReferenceHome();
+        expect(sample.homeStack.Space()<two&&sample.homeStack.Space()>originalSpace&&sample.homeActivitySpots.empty(),
+            "removal shrinks from the on-screen size and immediately disables the outgoing clock's actions");
+        sample.media={};sample.activities.clear();sample.glanceRows.clear();sample.SyncHomeStack(true);
+        FrameClock::Instance().Stop(&sample.homeStack);sample.homeStack.Step(.4);sample.DrawReferenceHome();
+        expect(sample.homeStack.cards.empty()&&sample.homeStack.Space()==0&&sample.referenceHeight==emptyHeight&&
+               sample.referenceHomeBounds.top==empty.top&&sample.referenceMediaSpots.empty(),
+            "last activity and session disappear back into the original empty Home");
+        sample.ShowReferenceHome(false,true);
+        fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();
+    }
     LauncherPanel::KeepOnDeactivate(true);
     {
         TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);bar.Layout();
@@ -284,7 +350,7 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
             "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
-        const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
+        const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value,bar.homeStack.Space());
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",
                      &openColor,sample),"capture the entire open board with the neighboring capsules");
         expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
@@ -299,7 +365,7 @@ bool TopBar::CheckCompanion(std::string& report){
         DeleteObject(region);
         {
             using namespace companion_home;
-            const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
+            const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value,bar.homeStack.Space());
             std::wstring opened;
             NotificationFeed::Item notice;
             notice.app=L"Fixture";
@@ -322,7 +388,7 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.SetNotices({newer,notice});
             expect(bar.homeNotices[bar.homeNoticeRows[0].item].title==newer.title && bar.referenceHeight==groupedHeight,
                    "same-size content revisions repaint without resizing Home");
-            const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value);
+            const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value,bar.homeStack.Space());
             const auto inlineBox=noticesFace.Area(Id::Notices);
             expect(inlineBox.top>=noticesFace.mediaTop+139 && !bar.homeNoticeSpots.empty(),
                    "shared cards appear and register their inline targets under the player");
