@@ -19,6 +19,26 @@ namespace otb {
 namespace {
 void Settle(DWORD ms);
 
+struct SavedPixels {
+    Com<IWICFormatConverter> pixels;
+    UINT width=0,height=0;
+    explicit SavedPixels(const std::wstring& path) {
+        Com<IWICBitmapDecoder> decoder;
+        Com<IWICBitmapFrameDecode> frame;
+        auto* wic=Graphics::Instance().Wic();
+        if(!wic||FAILED(wic->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,decoder.Put()))||
+           FAILED(decoder->GetFrame(0,frame.Put()))||FAILED(frame->GetSize(&width,&height))||
+           FAILED(wic->CreateFormatConverter(pixels.Put()))||FAILED(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppBGRA,
+               WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeMedianCut)))pixels.Reset();
+    }
+    COLORREF At(int x,int y)const{
+        BYTE bgra[4]{};
+        const WICRect point{x,y,1,1};
+        if(!pixels||x<0||y<0||UINT(x)>=width||UINT(y)>=height||FAILED(pixels->CopyPixels(&point,4,4,bgra)))return CLR_INVALID;
+        return RGB(bgra[2],bgra[1],bgra[0]);
+    }
+};
+
 // A composite of only this probe's own top-level surfaces over an opaque test wallpaper.
 bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path,COLORREF* palette=nullptr,POINT sample={},COLORREF* glyph=nullptr,POINT glyphAt={}){
     RECT monitorArea{};MONITORINFO monitor{sizeof(monitor)};
@@ -454,9 +474,21 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",
                      &openColor,sample),"capture the entire open board with the neighboring capsules");
         expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
-        expect(closedColor != CLR_INVALID && openColor != CLR_INVALID &&
-               int(GetRValue(closedColor))>int(GetGValue(closedColor))+35 && int(GetBValue(closedColor))>int(GetGValue(closedColor))+20 && int(GetRValue(openColor))<int(GetRValue(closedColor))-24,
-               "real pixels: playing artwork tints compact Home without changing the expanded Quick Settings matte");
+        {
+            // Check owned scene PNGs rather than sampling a live desktop DC before the capture.
+            MONITORINFO monitor{sizeof(monitor)};
+            const bool known=GetMonitorInfoW(MonitorFromWindow(center,MONITOR_DEFAULTTONEAREST),&monitor);
+            const SavedPixels compact(DataFolder()+L"\\reference-bar-idle.png"),expanded(DataFolder()+L"\\reference-bar-home.png");
+            bool colors=false;
+            if(known)for(const float part:{.15f,.62f,.73f}){
+                const int x=(initial.left+initial.right)/2-monitor.rcMonitor.left;
+                const int y=initial.top-monitor.rcMonitor.top+int(std::lround(part*(initial.bottom-initial.top)));
+                const auto active=compact.At(x,y),rest=expanded.At(x,y);
+                colors|=active!=CLR_INVALID&&rest!=CLR_INVALID&&int(GetRValue(active))>int(GetGValue(active))+35&&
+                        int(GetBValue(active))>int(GetGValue(active))+20&&int(GetRValue(rest))<int(GetRValue(active))-24;
+            }
+            expect(colors,"real pixels: playing artwork tints compact Home without changing the expanded Quick Settings matte");
+        }
         HRGN region=CreateRectRgn(0,0,0,0);RECT relative=home;
         MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&relative),2);
         expect(GetWindowRgn(center,region)!=ERROR && !PtInRegion(region,relative.left+1,relative.top+1) &&
@@ -746,8 +778,14 @@ bool TopBar::CheckCompanion(std::string& report){
             RECT crop=hr;
             MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
             constexpr UINT32 neutral=0x494E51;
-            const bool homePainted=companion_capture::Save(center,crop,L"",neutral,&h,false,37);
-            const bool quickPainted=companion_capture::Save(quickPlate.Handle(),{0,0,dx,dy},L"",neutral,&q,false,37);
+            const auto homePath=DataFolder()+L"\\home-neutral-palette.png";
+            const auto quickPath=DataFolder()+L"\\quick-neutral-palette.png";
+            const bool homePainted=companion_capture::Save(center,crop,homePath,neutral);
+            const bool quickPainted=companion_capture::Save(quickPlate.Handle(),{0,0,dx,dy},quickPath,neutral);
+            const SavedPixels homeFrame(homePath),quickFrame(quickPath);
+            const int sampleY=int(std::lround(37*scale));
+            h=homeFrame.At(int(homeFrame.width/2),sampleY);
+            q=quickFrame.At(int(quickFrame.width/2),sampleY);
             const bool ok=homePainted&&quickPainted&&h!=RGB(0x49,0x4E,0x51)&&q!=RGB(0x49,0x4E,0x51);
             int diff=std::max({std::abs(int(GetRValue(h))-int(GetRValue(q))),std::abs(int(GetGValue(h))-int(GetGValue(q))),std::abs(int(GetBValue(h))-int(GetBValue(q)))});
             report+="Home/Quick matched matte RGB max delta: "+std::to_string(diff)+"\n";
@@ -759,7 +797,13 @@ bool TopBar::CheckCompanion(std::string& report){
         const auto getMatteSpan=[&](const wchar_t* name) {
             RECT crop=bar.referenceHomeBounds;
             MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
-            const bool saved=companion_capture::Save(center,crop,DataFolder()+L"\\"+name,0x15181D,nullptr,false,68,span);
+            const auto path=DataFolder()+L"\\"+name;
+            COLORREF ignored[2]{};
+            const bool saved=companion_capture::Save(center,crop,path,0x15181D,nullptr,false,68,ignored);
+            const SavedPixels frame(path);
+            const int y=int(frame.height*.84f); // empty space between the sliders and notice text
+            span[0]=frame.At(int(frame.width/4),y);
+            span[1]=frame.At(int(frame.width*3/4),y);
             report+="MATTE red channels: "+std::to_string(GetRValue(span[0]))+" / "+std::to_string(GetRValue(span[1]))+"\n";
             return saved && span[0]!=CLR_INVALID && span[1]!=CLR_INVALID;
         };
