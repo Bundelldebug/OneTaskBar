@@ -1785,7 +1785,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         page->FromFixedCapsule(*statusBar,7,source,true);
                         page->OpenPage(L"sound");
                     };
-                    const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder,statusBar](const RECT& source) {
+                    const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder,owner] {
                         if (status_route::UsesWindows(status_route::Action::Notifications,windowsOwn)) {
                             only(nullptr);
                             StartKey::SystemChord(status_route::Describe(status_route::Action::Notifications).systemKey);
@@ -1798,7 +1798,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             panel->Close();page->Close();
-                            centre->FromStatusCapsule(source);
+                            centre->FromDockStatus(*owner);
                         }else{
                             only(centre);
                             centre->FromTop(2);
@@ -1809,9 +1809,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->clearHomeNotices = [centre] { centre->ClearNotices(); };
                     top->openNotices = [statusBar, centre, openTopNotices] {
                         centre->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                        openTopNotices(statusBar->CompanionControlBounds(true));
+                        openTopNotices();
                     };
-                    top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
+                    top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar,owner] {
                         if (status_route::UsesWindows(status_route::Action::QuickSettings,windowsOwn)) {
                             only(nullptr);
                             StartKey::SystemChord(status_route::Describe(status_route::Action::QuickSettings).systemKey);
@@ -1826,7 +1826,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             centre->Close();
                             panel->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                            panel->FromStatusCapsule(statusBar->CompanionControlBounds(false));
+                            panel->FromDockStatus(*owner);
                         }else{
                             only(panel);
                             panel->FromTop(2);

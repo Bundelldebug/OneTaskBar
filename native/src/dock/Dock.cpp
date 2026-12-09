@@ -352,6 +352,7 @@ void Dock::Refresh() {
 }
 
 void Dock::Layout() {
+    if(!style::companionBar&&statusFaceOwner){statusFaceOwner=nullptr;status.SetPresentation(1,true);}
     status.SetSmoothViewport(style::companionBar);
     HMONITOR monitor = Monitor();
     MONITORINFO info{sizeof(info)};
@@ -510,6 +511,7 @@ RECT Dock::SearchBounds() const {
 
 bool Dock::StatusContains(POINT screen) const {
     if (Origin() != this) return Origin()->StatusContains(screen);
+    if(style::companionBar)return CompanionStatusHit(screen);
     RECT box;
     return displayStatus && status.Visible() && GetWindowRect(status.Handle(), &box) && PtInRect(&box, screen);
 }
@@ -1076,10 +1078,15 @@ void Dock::DrawStatus() {
         return;
     }
     status.Draw([&](ID2D1DeviceContext* context) {
-        inkDark = darkInk[2];
-        bool quickTaken = false, clockTaken = false;  // nothing gives way
-        float gap = quickTaken || clockTaken ? std::min(statusWidth * .7f, quickTaken ? inputX - quickX : clockWidth) * takenK : 0;
-        Plate(context, D2D1::RectF(quickTaken ? gap : 0, 0, statusWidth - (clockTaken ? gap : 0), kHeight));
+        Plate(context,{0,0,statusWidth,kHeight});
+        PaintStatusInk(context);
+    });
+}
+
+void Dock::PaintStatusInk(ID2D1DeviceContext* context) {
+    inkDark=darkInk[2];
+    constexpr bool quickTaken=false,clockTaken=false;
+    constexpr float gap=0;
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Ink(), brush.Put());
         // Each button scales about its centre and fades with Motion.Button while the pointer is on it.
@@ -1104,8 +1111,14 @@ void Dock::DrawStatus() {
         // Tray: Glyph "up" 15, centred in its 32 column.
         // The tray key moves over as the quick settings column goes.
         float trayX = (kTrayX + lead) + (quickTaken ? gap : 0);
-        part(kTray, trayX + kTrayWidth / 2,
-             [&] { glyphs::Draw(context, "up", Ink(), D2D1::Point2F(trayX + kTrayWidth / 2, kHeight / 2), 15); });
+        part(kTray,trayX+kTrayWidth/2,[&] {
+            const auto at=D2D1::Point2F(trayX+kTrayWidth/2,kHeight/2);
+            D2D1_MATRIX_3X2_F before{};
+            context->GetTransform(&before);
+            if(style::companionBar)context->SetTransform(D2D1::Matrix3x2F::Rotation(180.f,at)*before);
+            glyphs::Draw(context,"up",Ink(),at,15);
+            if(style::companionBar)context->SetTransform(before);
+        });
         const bool fadePinned = charging >= 0;
         if (fadePinned)
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
@@ -1196,7 +1209,6 @@ void Dock::DrawStatus() {
             red->SetColor(D2D1::ColorF(1, 1, 1));
             draw::Label(context, count, 9, DWRITE_FONT_WEIGHT_BOLD, Align::Center, dot, D2D1::ColorF(1, 1, 1), false);
         }
-    });
 }
 
 void Dock::SetMediaInside(float width) {
@@ -1957,6 +1969,7 @@ void Dock::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function
 }
 
 bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if(style::companionBar&&statusFaceOwner && message>=WM_MOUSEFIRST && message<=WM_MOUSELAST)return true;
     if (message == PinnedTraySource::kChanged) {
         size_t before = pinnedTray.Count();
         if (pinnedTray.Update()) {
@@ -2234,6 +2247,7 @@ void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
         status.Hide();
         return;
     }
+    if(statusFaceOwner)return; // preserve the seam while this source is painted by a panel
     status.SetSmoothViewport(true);
     const HMONITOR monitor=MonitorFromRect(&lane,MONITOR_DEFAULTTOPRIMARY);
     const float pixels=std::min(float(lane.bottom-lane.top)/kHeight,
@@ -2261,7 +2275,44 @@ void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
 }
 
 bool Dock::CompanionStatusHit(POINT screen) const {
-    return style::companionBar&&!IsRectEmpty(&companionStatusLane)&&status.ElasticContains(screen);
+    return style::companionBar&&!statusFaceOwner&&!IsRectEmpty(&companionStatusLane)&&status.ElasticContains(screen);
+}
+
+RECT Dock::CompanionStatusSource() const {
+    RECT box{};
+    if(!style::companionBar||IsRectEmpty(&companionStatusLane)||!status.VisibleFootprint(box))return {};
+    box.right=box.left+LONG(std::lround(statusWidth*status.Scale()));
+    box.bottom=box.top+LONG(std::lround(kHeight*status.Scale()));
+    return box;
+}
+
+void Dock::ClaimStatusFace(const void* owner) {
+    if(!style::companionBar||!owner)return;
+    statusFaceOwner=owner;
+    status.SetPresentation(0,false);
+}
+
+void Dock::ReleaseStatusFace(const void* owner) {
+    if(statusFaceOwner!=owner)return;
+    statusFaceOwner=nullptr;
+    status.SetPresentation(1,true);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(Monitor(),&info);
+    LayoutCompanionTopStatus(info);
+}
+
+void Dock::PaintStatusSource(ID2D1DeviceContext* context,const D2D1_RECT_F& frame,float alpha) {
+    if(statusWidth<=0||frame.right<=frame.left||frame.bottom<=frame.top||alpha<=0)return;
+    D2D1_MATRIX_3X2_F saved{};
+    context->GetTransform(&saved);
+    const auto scale=D2D1::Matrix3x2F::Scale((frame.right-frame.left)/statusWidth,(frame.bottom-frame.top)/kHeight);
+    context->SetTransform(scale*D2D1::Matrix3x2F::Translation(frame.left,frame.top)*saved);
+    auto layer=D2D1::LayerParameters1();
+    layer.opacity=alpha;
+    if(alpha<.999f)context->PushLayer(layer,nullptr);
+    PaintStatusInk(context);
+    if(alpha<.999f)context->PopLayer();
+    context->SetTransform(saved);
 }
 
 RECT Dock::CompanionStatusControl(bool notifications) const {

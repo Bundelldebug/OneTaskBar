@@ -11,6 +11,7 @@
 
 namespace otb {
 class TopBar;
+class Dock;
 
 // What the C# glass panels share: a glass window above the dock, Motion.Button on its buttons, dismissal by a press
 // outside, by losing activation or by Escape. The glass (blur, tint, rim) is its own layer, so it stays where it is
@@ -58,11 +59,12 @@ public:
     // at the left. False from the function keeps the centre.
     std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
-    void FromTop(int side) { fixedNext={}; topNext = side; statusButtonNext = {}; statusSpringNext = false; sourcePending = true; }
-    void FromStatusButton(const RECT& button) { fixedNext={}; topNext = 2; statusButtonNext = button; statusSpringNext = false; sourcePending = true; }
+    void FromTop(int side) { fixedNext={}; dockStatusNext={}; topNext = side; statusButtonNext = {}; statusSpringNext = false; sourcePending = true; }
+    void FromStatusButton(const RECT& button) { fixedNext={}; dockStatusNext={}; topNext = 2; statusButtonNext = button; statusSpringNext = false; sourcePending = true; }
     void FromStatusCapsule(const RECT& button) { FromStatusButton(button); statusSpringNext = true; }
     // Takes over the pressed segment of a grouped upper control; no legacy/bottom entry gets this route.
     void FromFixedCapsule(TopBar& bar,int id,const RECT& screen,bool speakerHover=false);
+    void FromDockStatus(Dock& dock);
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -80,7 +82,7 @@ protected:
     // Only an in-place replacement (the upper clock/calendar) owns its invoking face.
     // Other toolbar popovers remain separate surfaces hanging below their triggers.
     virtual bool OwnsStatusFace() const { return false; }
-    bool IsOwnedStatusFace() const { return statusSpringActive && (OwnsStatusFace() || fixed.Live()); }
+    bool IsOwnedStatusFace() const { return statusSpringActive && (OwnsStatusFace() || fixed.Live() || dockStatus.Live()); }
     virtual void PaintBorrowedStatusInk(ID2D1DeviceContext*, const D2D1_RECT_F&, float, float) const {}
     virtual void StatusFaceVisible(const RECT&, const RECT&) {}
     bool FromActivity() const { return activitySource; }
@@ -193,6 +195,7 @@ private:
     void DeferDrawingRetirement();
     void RetireDrawing();
     struct FixedRoute { TopBar* bar=nullptr; int id=0; std::weak_ptr<int> life; bool speakerHover=false; bool Live()const{return bar&&!life.expired();} } fixed,fixedNext;
+    struct DockStatusRoute {Dock* dock=nullptr;std::weak_ptr<int> life;bool Live() const{return dock&&!life.expired();}} dockStatus,dockStatusNext;
     void PresentStatusFace(const RECT& footprint);
     bool fixedReturnPressed=false;
     bool directPointer = false;
