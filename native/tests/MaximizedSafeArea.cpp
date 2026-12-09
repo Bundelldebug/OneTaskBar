@@ -20,6 +20,14 @@ int main(){
     ma::Approved(dock,one,ABE_BOTTOM,{-1200,836,0,900});m=seed;
     Check(ma::Scope(one,m)&&m.rcWork.top==48&&m.rcWork.bottom==836,"both real registrations accepted independently");
     m=seed;Check(!ma::Scope(other,m),"other monitor untouched");
+    ma::Attempt attempt;
+    Check(attempt.Claim(strip,17,one,seed.rcWork),"first eligible maximize submits a correction");
+    attempt.Observe(strip,true);
+    Check(!attempt.Claim(strip,17,one,seed.rcWork),"asynchronously resistant client cannot submit the same correction forever");
+    auto changed=seed.rcWork;changed.top+=5;
+    Check(attempt.Claim(strip,17,one,changed),"changed work area permits a new correction");
+    attempt.Observe(strip,false);
+    Check(attempt.Claim(strip,17,one,changed),"restoring and maximizing again permits a new correction");
     ma::Released(strip);m=seed;Check(ma::Scope(one,m)&&m.rcWork.top==0&&m.rcWork.bottom==836,"released top edge untouched");
     ma::Released(dock);m=seed;Check(!ma::Scope(one,m),"auto-hide/behind-dock removal releases ownership");
     for(const LONG x:{-2560L,0L,1920L})for(const LONG band:{26L,48L,72L,96L}){

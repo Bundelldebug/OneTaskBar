@@ -30,6 +30,20 @@ inline bool Scope(HMONITOR monitor,MONITORINFO& info){
     info.rcWork.bottom=bottom<info.rcMonitor.bottom?std::min(bottom,info.rcWork.bottom):info.rcMonitor.bottom;
     return (top>info.rcMonitor.top||bottom<info.rcMonitor.bottom)&&!IsRectEmpty(&info.rcWork);
 }
+struct Attempt {
+    HWND window=nullptr;
+    DWORD process=0;
+    HMONITOR monitor=nullptr;
+    RECT work{};
+    void Observe(HWND foreground,bool maximized) {
+        if(foreground!=window || !maximized)window=nullptr;
+    }
+    bool Claim(HWND next,DWORD pid,HMONITOR screen,const RECT& area) {
+        if(window==next && process==pid && monitor==screen && EqualRect(&work,&area))return false;
+        window=next;process=pid;monitor=screen;work=area;
+        return true;
+    }
+};
 struct View {RECT monitor{}, work{}, outer{}, client{}, visible{}; bool hasFrame=false; LONG_PTR style=0;};
 inline bool Plan(const View& v, RECT& next) {
     const RECT &m=v.monitor,&w=v.work,&c=v.client,&o=v.outer;

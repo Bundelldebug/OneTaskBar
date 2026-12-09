@@ -105,16 +105,20 @@ void UpdateBrowser(HWND foreground) {
 
 // Invoked by the existing coalesced foreground/location hook in replace mode only.
 void FitMaximizedClient(HWND h) {
-    static HWND previous=nullptr;static RECT source{},target{};static DWORD pid=0;
+    static maxarea::Attempt attempt;
+    attempt.Observe(h,h&&IsZoomed(h));
     DWORD owner=0;GetWindowThreadProcessId(h,&owner);
     MONITORINFO info{sizeof(info)};maxarea::View view;RECT next{};
     HMONITOR monitor=MonitorFromWindow(h,MONITOR_DEFAULTTONULL);
     if(!h||!owner||owner==GetCurrentProcessId()||
-       !monitor||!GetMonitorInfoW(monitor,&info)||!maxarea::Scope(monitor,info)||
-       !maxarea::Read(h,info,view)||!maxarea::Plan(view,next)){previous=nullptr;return;}
-    // A client that enforces its own preferred geometry must not create a move-event loop.
-    if(previous==h&&pid==owner&&EqualRect(&source,&view.outer)&&EqualRect(&target,&next))return;
-    previous=h;pid=owner;source=view.outer;target=next;maxarea::Position(h,next);
+       !monitor||!GetMonitorInfoW(monitor,&info)||!maxarea::Scope(monitor,info)){
+        attempt.Observe(nullptr,false);
+        return;
+    }
+    if(!maxarea::Read(h,info,view)||!maxarea::Plan(view,next))return;
+    // Even an asynchronous client which briefly accepts and then reverts must not loop.
+    // Retry on a fresh maximize, a new foreground window, or a new negotiated area.
+    if(attempt.Claim(h,owner,monitor,info.rcWork))maxarea::Position(h,next);
 }
 
 void Update() {
