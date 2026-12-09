@@ -154,8 +154,8 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         if (memoryTotalGb) {
             v.text(percent(memory), w-100, 119, w-19, 143, 13, v.ink, true, Align::Trailing);
             v.meter(19, 149, w-38, memory/100, v.accent);
-            row(tr(L"사용 중"), gib(memoryUsedGb), 163);
-            row(tr(L"사용 가능"), gib(std::max(0., memoryTotalGb-memoryUsedGb)), 188);
+            row(tr(L"사용 중인 메모리"), gib(memoryUsedGb), 163);
+            row(tr(L"사용 가능한 메모리"), gib(std::max(0., memoryTotalGb-memoryUsedGb)), 188);
             row(tr(L"전체 물리 메모리"), gib(memoryTotalGb), 213);
         } else v.text(L"\u2014", w-100, 119, w-19, 143, 13, v.muted, false, Align::Trailing);
     }else if(kind=="weather"){
