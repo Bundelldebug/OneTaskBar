@@ -154,6 +154,8 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    HideSatellites();
+    for(auto& s:satellites)if(s.face)s.face->OnMessage({});
     RetireFixedFaces();fixedLife.reset();
     for(auto& w:fixedWings)if(w)w->OnMessage({});
     FrameClock::Instance().Stop(&homeNoticeSpace);

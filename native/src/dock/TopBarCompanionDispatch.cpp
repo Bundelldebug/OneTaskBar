@@ -104,6 +104,7 @@ void TopBar::UpdateCompanionOffsets() {
         const LONG half=LONG(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale*.5f));
         center={referenceCenter-half,referenceY,referenceCenter+half,referenceLeftBase.bottom};
     }
+    if(!HomeInMotion())ExpandForSatellites(center);
     const RECT detail=FixedObstacle();
     const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
         const LONG width=base.right-base.left;

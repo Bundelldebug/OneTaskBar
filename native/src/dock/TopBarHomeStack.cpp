@@ -24,6 +24,12 @@ void TopBar::SyncHomeStack(bool animate) {
     referenceHasMedia=media.active;
     if(media.active)homeLastMedia=media;
     homeStack.Sync(glanceRows,activities,animate);
+    // The expanded Home adopts the chosen compact order at its next opening. An
+    // in-flight resize keeps its own slots rather than snapping a departing card.
+    if(!animate && (!sourceOrder.manual.empty()||!sourceOrder.playing.empty())){
+        auto rank=[&](const auto& card){return std::find(sourceOrder.shown.begin(),sourceOrder.shown.end(),card.row.key);};
+        std::stable_sort(homeStack.cards.begin(),homeStack.cards.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
+    }
     if(!homeStack.Moving()){
         FrameClock::Instance().Stop(&homeStack);
         if(!media.active)homeLastMedia={};

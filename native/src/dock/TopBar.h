@@ -26,6 +26,8 @@
 #include "activity/Activities.h"
 #include "ui/CompanionFeed.h"
 #include "dock/HomeActivityStack.h"
+#include "dock/CompanionSourceOrder.h"
+#include <array>
 
 namespace otb {
 
@@ -274,6 +276,25 @@ private:
     DWORD foregroundPid = 0;
     std::wstring foregroundName, glanceKey, companionOutput;
     std::vector<companion::Row> glanceRows;
+    companion::SourceOrder sourceOrder;
+    struct Satellite {std::unique_ptr<Surface> face; std::wstring key,paintToken; RECT rect{}; Tween arrive;};
+    std::array<Satellite,4> satellites;
+    std::unique_ptr<Surface> sourceGhost;
+    HWND sourcePressWindow=nullptr;
+    std::wstring sourcePressKey,sourceDropKey;
+    POINT sourcePressAt{};
+    bool sourceDragging=false;
+    D2D1_COLOR_F sourceAlbumTone{};
+    Com<IWICBitmapSource> sourceAlbumArt;
+    void ArrangeSources();
+    bool LayoutSatellites();
+    void HideSatellites();
+    void ExpandForSatellites(RECT&)const;
+    void CancelSourceDrag();
+    bool SourcePointer(HWND,const std::wstring&,UINT,LPARAM,LRESULT&,bool main);
+    D2D1_COLOR_F SourceTint(const companion::Row&);
+    void SourceBadge(ID2D1DeviceContext*,const companion::Row&,float);
+    const companion::Row* FindSource(const std::wstring&)const;
     companion_motion::Accent glanceAccent;
     float glanceOldWidth=0,glanceDrawWidth=0,glanceNatural=0;
     std::wstring glanceWidthToken;

@@ -204,6 +204,7 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
         ResetHomeNoticeSwipe();
     }
     if(open){
+        HideSatellites();
         referenceScroll=0;referencePlayer.Reset();homeNoticeMeasured=false;
         if (!probe) {
             if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle(),false);
@@ -378,6 +379,7 @@ void TopBar::DrawReferenceHome() {
 }
 
 void TopBar::ResetReferenceInteraction(){
+    HideSatellites();
     FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;
     FrameClock::Instance().Stop(&homeStack);homeStack.cards.clear();homeLastMedia={};homeActivitySpots.clear();homeActivityPressed.clear();
     FrameClock::Instance().Stop(&homeNoticeSpace);homeNoticeMeasured=false;homeNoticePressed.clear();ResetHomeNoticeSwipe();
