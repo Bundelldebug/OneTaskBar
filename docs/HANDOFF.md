@@ -1649,3 +1649,26 @@ Native 10.0.4 A1A1 beta was built on GalaxySFF within F:/AI/One Taskbar. Each cu
 5. Retire the expanding window at the closing seam so its black backing cannot remain for a frame; restore the rounded viewport on reopen.
 
 Final executable SHA256: 6CC953FF0856F22F205260291D42B1F0C70B338168DC7B0BB49BCBF925529C7D. Passes widget close/reopen, companion Home, drag placement, notifications, Now Bar and work-area checks. Stage 4 verified the alarm parser with a private fixture hive. NT960UJG executable, package identity, startup of app and guard, and all 14 preference file hashes were verified after each install. NT visual checks used only the app-owned fixtures on GalaxySFF; the NT desktop was not replayed by automation. Reports and per-stage digests are in native/out/beta-10.0.4-A1A1.
+
+
+## NT960UJG follow-up beta, 2026-12-10
+
+Native 10.0.4 A1A1 beta, follow-up to the preceding rollout. Built on GalaxySFF in this checkout; individually applied and verified on NT960UJG in order. No install on GalaxySFF and no public release.
+
+| Step | Source | Installed (KST) |
+|---|---|---|
+| 1 | b24bf76 | 15:00:06 |
+| 2 | b3b3903 | 15:07:40 |
+| 3 | 3857718 | 15:11:10 |
+| 4 | e763ac9 | 15:12:30 |
+| 5 | 8644adb | 15:14:31 |
+| 6 | 0929d44 | 15:16:09 |
+
+1. Restore only the exposed bottom edge of grouped notifications; never draw a rear card or its contents behind the top face.
+2. Home uses the Quick Settings glass, real notification feed, existing MediaCard output row, read-only Bluetooth radio state, and live slider updates. Remove the separate output, display, timer, focus and Quick Settings rows, plus the mistaken Clock alarm row.
+3. Keep paused compact media controls and grow the calendar from the physical upper clock capsule.
+4. Merge CPU and RAM in System; retain System's old position or inherit the Memory-only slot.
+5. Grow and retire the upper Quick Settings, Notifications, and their detail handoffs from their true capsule. Home Notices uses Home as the origin.
+6. Use the existing SearchPanel's standard layout and keyboard behavior from the Home seam, without the separate upper search look.
+
+Final exe SHA256: 58530EF66DB76E7BE4C5BF4CD66103B2D4536824C6EE8C5ADEFDF7F28FD8084A. Final Oriel/Search, Companion and Work Area checks passed; previous step also checked Reference Motion and grouped Notifications. All six installed exe hashes, app/guard startup, package identity and 14 existing preference-file hashes were verified. Owned display fixtures ran on GalaxySFF. Same-matte Home/Quick RGB max delta was zero and the read-only Galaxy radio probe saw Bluetooth On; no physical volume or brightness setting was changed. The first stage-3 deployment timed out stopping the previous processes before touching the installed exe; retry through the verified old binary's stop command worked. An initial stage-2 animation fixture missed the wall-clock settle wait under concurrent build load; the tested build passed and the fixture now also waits for measured spring settlement. Evidence: native/out/beta-10.0.4-A1A1.
