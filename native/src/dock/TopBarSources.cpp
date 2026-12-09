@@ -80,7 +80,7 @@ void TopBar::HideSatellites(){
 }
 bool TopBar::LayoutSatellites(){
     bool changed=false;
-    if(concealed||!style::companionBar||HomeInMotion()){HideSatellites();return true;}
+    if(concealed||!style::companionBar||HomeInMotion()||homeDetailOwnsSource||!IsRectEmpty(&homeDetailFootprint)){HideSatellites();return true;}
     MONITORINFO mi{sizeof(mi)};
     const auto display=MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST);
     if(!GetMonitorInfoW(display,&mi)){HideSatellites();return true;}

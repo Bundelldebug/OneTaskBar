@@ -77,6 +77,7 @@ public:
     std::function<void(const RECT&)> companionExternalFootprint;
     void YieldCompanionPanels(CompanionPanel keep);
     void ReflowFromCalendar(const RECT& source,const RECT& visible);
+    void ReflowFromHomeDetail(const RECT& visible);
     void ReflowFromStudio(bool rightWing, const RECT& visible);
     RECT CompanionButtonBounds(int id) const;
     // A press on the bar's pieces is not an outside press for the panels it opens.
@@ -161,7 +162,8 @@ private:
     HWND companionHoverHost = nullptr;
     int companionHoverId = 0;
     bool companionOpeningFromHover = false;
-    RECT studioFootprints[2]{}, externalFootprint{}, externalSource{};
+    RECT studioFootprints[2]{}, externalFootprint{}, externalSource{}, homeDetailFootprint{};
+    bool companionClockClipped=false, companionControlsClipped=false;
     void ShowReferenceHome(bool open,bool immediate=false);
     void RetireHomeIntoDetail();
     bool homeDetailOwnsSource=false;

@@ -49,7 +49,7 @@ RECT TopBar::CompanionControlBounds(bool notifications) const {
     return {};
 }
 RECT TopBar::CompanionButtonBounds(int id) const {
-    if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
+    if(!style::companionBar || concealed || !referenceShowQuick || !right || companionControlsClipped) return {};
     if(pressedFixedId==id)return pressedFixedBounds;
     if(fixedSourceSuppressed){
         const int order[]={5,7,kCompanionClipboard};

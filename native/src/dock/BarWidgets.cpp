@@ -461,7 +461,18 @@ void BarWidgets::Measure() {
 void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail) {
     if (!Studio() || !lane) return;
     RECT next{};
-    if (!lane(next)) return;
+    if (!lane(next)) {
+        if(!studioLaneUnavailable) {
+            studioLaneUnavailable=true;
+            if(strip.Visible())Hide();
+        }
+        return;
+    }
+    if(studioLaneUnavailable) {
+        studioLaneUnavailable=false;
+        Place();
+        return;
+    }
     const auto old=studioLane;
     const bool fixedChanged=!EqualRect(&fixedFootprint, &fixedControls) || !EqualRect(&fixedDetailFootprint,&fixedDetail);
     fixedFootprint=fixedControls;

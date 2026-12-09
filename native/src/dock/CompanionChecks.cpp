@@ -496,7 +496,30 @@ bool TopBar::CheckCompanion(std::string& report){
             if(own){bar.ShowReferenceHome(false,true);bar.Layout();suppressed=!IsWindowVisible(center);}
             else{bar.Layout();restored=IsWindowVisible(center);bar.ReturnToCompanionHome(true);}
         };
-        expect(DetailPanel::CheckHomeGeometry(home,L"wifi",report,ownDetail)&&suppressed&&restored,"reduced-motion Wi-Fi takes full Home width, center and top; Back returns once");
+        const auto detailCollision=[&](const RECT& footprint){
+            bar.ReflowFromHomeDetail(footprint);
+            if(!EqualRect(&bar.homeDetailFootprint,&footprint))return false;
+            if(IsRectEmpty(&footprint))return true;
+            for(HWND piece:{bar.left->Handle(),bar.right->Handle(),referenceWidgets.Handle(),rightWidgets.Handle()}){
+                RECT window{},overlap{};
+                if(!IsWindowVisible(piece) || !GetWindowRect(piece,&window) ||
+                   !IntersectRect(&overlap,&window,&footprint))continue;
+                // A constrained control can retire its native region even
+                // while its backing HWND is kept alive for the return flight.
+                HRGN mask=CreateRectRgn(0,0,0,0);
+                if(!mask)return false;
+                OffsetRect(&overlap,-window.left,-window.top);
+                const bool painted=GetWindowRgn(piece,mask)==ERROR || RectInRegion(mask,&overlap);
+                DeleteObject(mask);
+                if(painted)return false;
+            }
+            RECT free{};
+            if(bar.CompanionWidgetLane(free) && free.right>footprint.left)return false;
+            if(bar.CompanionWorldLane(free) && free.left<footprint.right)return false;
+            return true;
+        };
+        expect(DetailPanel::CheckHomeGeometry(home,L"wifi",report,ownDetail,detailCollision)&&suppressed&&restored,
+               "reduced-motion Wi-Fi reserves the real full Home outline in both shelf lanes; Back returns once");
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
         expect(shiftedWidget.right<=shiftedClock.left,"metric capsules move with the date group without overlapping");
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
@@ -700,7 +723,30 @@ bool TopBar::CheckCompanion(std::string& report){
         fixture.Set("Animations",Json::Of(true));
         data::Save(L"settings.json",fixture);
         style::Reload();
-        expect(DetailPanel::CheckHomeGeometry(home,L"bluetooth",report),"animated Bluetooth takes the full Home shape, retains center on every frame and reverses to Home");
+        RECT landscape=home;
+        MONITORINFO detailMonitor{sizeof(detailMonitor)};
+        if(GetMonitorInfoW(MonitorFromRect(&home,MONITOR_DEFAULTTONEAREST),&detailMonitor)){
+            const LONG mid=(home.left+home.right)/2;
+            const LONG maxHalf=std::min(mid-detailMonitor.rcMonitor.left,detailMonitor.rcMonitor.right-mid)/2;
+            const LONG half=std::min(maxHalf,LONG(std::lround(336.f*bar.glance->Scale())));
+            if(half>(home.right-home.left)/2){landscape.left=mid-half;landscape.right=mid+half;}
+        }
+        expect(DetailPanel::CheckHomeGeometry(landscape,L"bluetooth",report,
+                   [&](bool own){bar.HoldCompactForDetail(own);},detailCollision),
+               "animated landscape Bluetooth reserves both real shelf lanes for every frame and releases only after return");
+        if(detailMonitor.rcMonitor.right>detailMonitor.rcMonitor.left){
+            const auto mon=detailMonitor.rcMonitor;
+            const bool leftWasVisible=IsWindowVisible(referenceWidgets.Handle())!=FALSE;
+            const bool rightWasVisible=IsWindowVisible(rightWidgets.Handle())!=FALSE;
+            const RECT exhausted{mon.left+4,landscape.top,mon.right-4,landscape.bottom};
+            expect(detailCollision(exhausted) && bar.companionClockClipped && bar.companionControlsClipped &&
+                   !IsWindowVisible(referenceWidgets.Handle()) && !IsWindowVisible(rightWidgets.Handle()),
+                   "no-room detail drops the clock/control regions and both widget strips instead of overlapping");
+            expect(detailCollision({}) && !bar.companionClockClipped && !bar.companionControlsClipped &&
+                   (IsWindowVisible(referenceWidgets.Handle())!=FALSE)==leftWasVisible &&
+                   (IsWindowVisible(rightWidgets.Handle())!=FALSE)==rightWasVisible,
+                   "releasing the constrained footprint restores the original available shelf and widget HWNDs");
+        }
         bar.ShowReferenceHome(true);
         // Fix a frame of the real HWND (do not inject input into the desktop).
         bar.referenceHome.Step(.040);bar.DrawReferenceHome();

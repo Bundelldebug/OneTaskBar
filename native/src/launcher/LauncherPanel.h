@@ -83,6 +83,7 @@ protected:
     // Other toolbar popovers remain separate surfaces hanging below their triggers.
     virtual bool OwnsStatusFace() const { return false; }
     bool IsOwnedStatusFace() const { return statusSpringActive && (OwnsStatusFace() || fixed.Live() || dockStatus.Live()); }
+    bool TracksStatusFootprint() const { return IsOwnedStatusFace() || (statusSpringActive && FromExpandedHome()); }
     virtual void PaintBorrowedStatusInk(ID2D1DeviceContext*, const D2D1_RECT_F&, float, float) const {}
     virtual void StatusFaceVisible(const RECT&, const RECT&) {}
     bool FromActivity() const { return activitySource; }

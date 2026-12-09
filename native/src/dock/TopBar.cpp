@@ -221,6 +221,8 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+    if(companionClockClipped){left->SetPresentation(1,true);companionClockClipped=false;}
+    if(companionControlsClipped){right->SetPresentation(1,true);companionControlsClipped=false;}
 
     left->SetSmoothViewport(false);
     right->SetSmoothViewport(false);

@@ -614,7 +614,7 @@ void LauncherPanel::Open() {
     ULONGLONG showFrom = GetTickCount64();
     if(dockStatus.Live())dockStatus.dock->ClaimStatusFace(this);
     surface.Show();
-    if(IsOwnedStatusFace()||(statusSpringActive&&FromExpandedHome())){
+    if(TracksStatusFootprint()){
         RECT drawn{};
         if(VisibleFootprint(drawn))PresentStatusFace(drawn);
     }
@@ -708,7 +708,7 @@ void LauncherPanel::Close() {
 void LauncherPanel::HideNow() {
     const bool wasStatus = statusSpringActive;
     // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
-    if(IsOwnedStatusFace()||(statusSpringActive&&FromExpandedHome()))PresentStatusFace({});
+    if(TracksStatusFootprint())PresentStatusFace({});
     fixed={};dockStatus={};fixedReturnPressed=false;
     statusActive = false;
     statusSpringActive = false;
@@ -778,7 +778,7 @@ bool LauncherPanel::StepStatusMotion(double seconds) {
     const float ink = float(statusMotion.Ink());
     surface.SetPresentation(1, IsOwnedStatusFace() || (!closing && ink >= .90f));
     Motion(ink, 1, .5f, 0, 0);
-    if((IsOwnedStatusFace()||(statusSpringActive&&FromExpandedHome())) && surface.Visible()){
+    if((TracksStatusFootprint()) && surface.Visible()){
         RECT drawn{};
         if(VisibleFootprint(drawn))PresentStatusFace(drawn);
     }

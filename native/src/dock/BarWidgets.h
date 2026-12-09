@@ -102,7 +102,7 @@ private:
     float studioCompactOpacity=0, studioCardOpacity=0, studioCompactWidth=0;
     RECT RestAnchor(const Pill& pill) const;
     RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, peerSource{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
-    bool studioRegion=false;
+    bool studioRegion=false, studioLaneUnavailable=false;
     void PublishStudioFootprint();
     void ApplyStudioReflow();
     bool LayoutStudioStrip();

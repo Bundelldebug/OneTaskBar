@@ -83,6 +83,11 @@ void TopBar::ReflowFromCalendar(const RECT& source,const RECT& visible) {
     if(companionExternalFootprint)companionExternalFootprint(visible);
     UpdateCompanionOffsets();
 }
+void TopBar::ReflowFromHomeDetail(const RECT& visible) {
+    if(EqualRect(&homeDetailFootprint,&visible))return;
+    homeDetailFootprint=visible;
+    UpdateCompanionOffsets();
+}
 void TopBar::ReflowFromStudio(bool rightWing, const RECT& visible) {
     auto& current=studioFootprints[rightWing?1:0];
     if (EqualRect(&current,&visible)) return;
@@ -104,7 +109,13 @@ void TopBar::UpdateCompanionOffsets() {
         const LONG half=LONG(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale*.5f));
         center={referenceCenter-half,referenceY,referenceCenter+half,referenceLeftBase.bottom};
     }
-    if(!HomeInMotion())ExpandForSatellites(center);
+    if(!IsRectEmpty(&homeDetailFootprint) && homeDetailFootprint.top<referenceLeftBase.bottom &&
+       homeDetailFootprint.bottom>referenceY){
+        // During handoff both native owners can still be visible. Their common
+        // top seam is reserved until the last real outline leaves it.
+        if(HomeInMotion())UnionRect(&center,&center,&homeDetailFootprint);
+        else center=homeDetailFootprint;
+    } else if(!HomeInMotion() && !homeDetailOwnsSource)ExpandForSatellites(center);
     const RECT detail=FixedObstacle();
     const LONG clipboardW=referenceRightBase.right-referenceRightBase.left;
     const LONG rightEdge=mon.right-gutter;
@@ -126,11 +137,18 @@ void TopBar::UpdateCompanionOffsets() {
     }
     const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
         const LONG width=base.right-base.left;
-        if(width<=1)return RECT{};
+        if(leftSide && calendarSourceHidden)return RECT{};
+        auto& clipped=leftSide?companionClockClipped:companionControlsClipped;
+        const auto show=[&](bool visible){
+            if(visible && !clipped)return;
+            clipped=!visible;
+            surface.SetPresentation(visible?1.f:0.f,visible);
+        };
+        if(width<=1){show(false);return RECT{};}
         const LONG rightBegin=IsRectEmpty(&status)?center.right+gap:status.right+gap;
         const LONG lo=leftSide?mon.left+gutter:rightBegin;
         const LONG hi=leftSide?center.left-gap:mon.right-gutter;
-        if (lo+width>hi) return RECT{};
+        if (lo+width>hi) {show(false);return RECT{};}
         const LONG preferred=leftSide?hi-width:lo;
         using Interval=std::pair<LONG,LONG>;
         std::vector<Interval> free{{lo,hi}};
@@ -146,7 +164,7 @@ void TopBar::UpdateCompanionOffsets() {
             }
             free=std::move(next);
         };
-        if (!(leftSide && calendarSourceHidden)) avoid(externalFootprint);
+        avoid(externalFootprint);
         for (const auto& widget:studioFootprints) avoid(widget);
         avoid(detail);
         LONG x=preferred;
@@ -156,11 +174,12 @@ void TopBar::UpdateCompanionOffsets() {
             const LONG candidate=std::clamp(preferred,a,b-width);
             if(std::abs(candidate-preferred)<distance){x=candidate;distance=std::abs(candidate-preferred);}
         }
+        if(distance==LONG_MAX){show(false);return RECT{};}
         RECT at{};
         if (!GetWindowRect(surface.Handle(),&at)) return RECT{};
-        if (!(leftSide && calendarSourceHidden) && at.left!=x)
+        if (at.left!=x)
             SetWindowPos(surface.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        if (leftSide && calendarSourceHidden) return RECT{}; // its source is being painted by Calendar
+        show(true);
         return RECT{x,base.top,x+width,base.bottom};
     };
     const RECT clock=band(*left,referenceLeftBase,true);
