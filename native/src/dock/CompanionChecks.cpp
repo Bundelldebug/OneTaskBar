@@ -309,6 +309,8 @@ bool TopBar::CheckCompanion(std::string& report){
         fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
         referenceWidgets.Reload();rightWidgets.Reload();
         expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
+        // Compare the plain dock plate, not the artwork wave rendered above it during playback.
+        bar.glanceKey=L"@day";bar.glanceReturnAt=0;bar.glanceHover=false;bar.DrawGlance();
         bar.glance->VisibleFootprint(initial);
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png"),"capture dark compact face");
         auto samplePlate=[&](RECT crop,COLORREF& color){
