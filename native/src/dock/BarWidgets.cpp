@@ -1007,6 +1007,7 @@ bool BarWidgets::Check(std::string& report) {
         out += std::string(value ? "PASS " : "FAIL ") + what + "\n";
         ok = ok && value;
     };
+    if(GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0) && !reference_local::CheckImages(out))ok=false;
     auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
     expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
     expect(SplitKinds(L"uptime,storage,storage").size()==2, "uptime and system storage can be pinned independently");
