@@ -47,6 +47,7 @@ public:
         // The capsule takes the arriving window: progress 0..1 from the window at `from`; below 0 it lets go.
         std::function<void(double progress, POINT from)> receive;
         std::function<bool(HWND source, HMONITOR, RECT&, HWND&)> targetForWindow;
+        std::function<void()> activityChanged;  // event-driven foreground re-arm when a turn starts/ends
     };
     explicit MediaFlight(Hooks hooks);
     ~MediaFlight();
@@ -98,6 +99,7 @@ private:
     HWND messages = nullptr;
     HWINEVENTHOOK foreground = nullptr, minimizing = nullptr;
     HWND armed = nullptr, held = nullptr;
+    DWORD armedPid = 0;
     Seen seen{};
     HTHUMBNAIL thumbnail = nullptr;
     std::unique_ptr<Surface> plane;

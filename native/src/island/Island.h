@@ -74,10 +74,12 @@ public:
     // The media pill in screen pixels, for a window flying into it; false while the island shows something else.
     bool FlightTarget(HMONITOR on, RECT& rect) const;
     bool ClockFlightTarget(HMONITOR on, RECT& rect) const;
+    bool ActivityFlightTarget(HMONITOR on, RECT& rect, const std::wstring& key) const;
     const MediaSession::State& Media() const { return media; }
 
 private:
     friend struct ReferenceShellChecks;
+    friend bool RunFlightTest();
     void UpdateSafeArea(HWND foreground);
     void WatchSafeArea(bool on);
     static void CALLBACK SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);

@@ -1651,11 +1651,12 @@ void ActivityChips::FlightBump(double progress) {
     if (shown) Paint();
 }
 
-bool ActivityChips::FlightTarget(HMONITOR on, RECT& rect) const {
+bool ActivityChips::FlightTarget(HMONITOR on, RECT& rect, const std::wstring& key) const {
     if (!shown || on != (monitor ? monitor() : style::DockMonitor())) return false;
-    for (size_t i = 0; i < chips.size(); ++i) {
-        if (items[i].kind != activity::Kind::Timer && items[i].kind != activity::Kind::Stopwatch) continue;
-        const Box& box = int(i) == open ? card : chips[i];
+    for (size_t i = 0; i < chips.size() && i < items.size(); ++i) {
+        if (!key.empty() ? activity::Key(items[i]) != key :
+            (items[i].kind != activity::Kind::Timer && items[i].kind != activity::Kind::Stopwatch)) continue;
+        const Box box = int(i) == open && !folding ? card : Drawn(i);
         POINT at{};
         ClientToScreen(surface->Handle(), &at);
         const float s = surface->Scale();

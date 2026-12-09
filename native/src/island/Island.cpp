@@ -217,8 +217,12 @@ bool Island::FlightTarget(HMONITOR on, RECT& rect) const {
 }
 
 bool Island::ClockFlightTarget(HMONITOR on, RECT& rect) const {
-    if ((content.kind != Kind::Compact && content.kind != Kind::Card) ||
-        (content.source != Source::Timer && content.source != Source::Stopwatch) || !IsWindowVisible(surface.Handle())) return false;
+    if (content.source != Source::Timer && content.source != Source::Stopwatch) return false;
+    return ActivityFlightTarget(on, rect, content.source.Key());
+}
+bool Island::ActivityFlightTarget(HMONITOR on, RECT& rect, const std::wstring& key) const {
+    if ((content.kind != Kind::Compact && content.kind != Kind::Card) || content.source.Key() != key ||
+        !IsWindowVisible(surface.Handle())) return false;
     if (on && MonitorFromWindow(surface.Handle(), MONITOR_DEFAULTTONEAREST) != on) return false;
     RECT window{};
     GetWindowRect(surface.Handle(), &window);

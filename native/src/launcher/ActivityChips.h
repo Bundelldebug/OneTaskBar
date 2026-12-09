@@ -37,7 +37,7 @@ public:
     // --activity-test
     static bool SelfTest(std::string& report);
     static bool CheckClock();
-    bool FlightTarget(HMONITOR on, RECT& rect) const;
+    bool FlightTarget(HMONITOR on, RECT& rect, const std::wstring& key = {}) const;
     void FlightBump(double progress);
 
     // Where the media capsule is: shown, its right edge, the line's top, the room before the start piece, and the

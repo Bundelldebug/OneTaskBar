@@ -55,6 +55,7 @@ public:
     void CloseMedia();
     HWND LeftWindow() const;
     bool CompanionWidgetLane(RECT& lane) const;
+    bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     static float Height();

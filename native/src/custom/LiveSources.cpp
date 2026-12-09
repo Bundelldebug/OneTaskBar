@@ -7,6 +7,7 @@
 #include "ui/MediaCard.h"
 
 #include "shell/DataStore.h"
+#include "shell/AppWindows.h"
 #include "ui/Loc.h"
 
 #include <windows.h>
@@ -475,8 +476,8 @@ std::vector<SteamDownload> SteamDownloads() {
 }
 
 // Explorer's copy / move dialog: "45% 완료" in its title.
-int ExplorerCopy() {
-    int percent = -1;
+int ExplorerCopy(HWND& single) {
+    struct Read { int percent = -1, count = 0; HWND window = nullptr; } read;
     EnumWindows([](HWND window, LPARAM data) {
         wchar_t kind[64];
         if (!IsWindowVisible(window) || !GetClassNameW(window, kind, 64) || wcscmp(kind, L"OperationStatusWindow") != 0) return TRUE;
@@ -494,10 +495,14 @@ int ExplorerCopy() {
                 }
                 at = end - 1;
             }
-        *reinterpret_cast<int*>(data) = std::max(*reinterpret_cast<int*>(data), value < 0 ? 0 : value);
+        auto& read = *reinterpret_cast<Read*>(data);
+        ++read.count;
+        read.window = window;
+        read.percent = std::max(read.percent, std::max(0, value));
         return TRUE;
-    }, LPARAM(&percent));
-    return percent;
+    }, LPARAM(&read));
+    single = read.count == 1 ? read.window : nullptr;
+    return read.percent;
 }
 
 // --- Claude (desktop app): a stop key in its window while an answer is being written ---
@@ -759,6 +764,7 @@ void Work() {
     ULONGLONG chargeShown = 0, claudeSince = 0, lastClaude = 0, lastDownloads = 0;
     bool claudeAnswering = false;
     std::wstring claudeTitle;
+    AppWindow claudeOwner;
     std::vector<Download> downloads;
     std::wstring signature;
     for (;;) {
@@ -934,13 +940,17 @@ void Work() {
                 if (answering && !claudeAnswering) claudeSince = now;
                 claudeAnswering = answering;
                 claudeTitle = ClaudeChat(title);
+                claudeOwner = answering ? WindowIdentity(window) : AppWindow{};
             }
             if (claudeAnswering) {
                 Item item;
                 item.kind = Kind::Claude;
                 item.seconds = double(now - claudeSince) / 1000;
                 item.title = claudeTitle;
-                item.icon = ProcessPath(L"claude.exe");
+                item.icon = claudeOwner.handle ? claudeOwner.executable : ProcessPath(L"claude.exe");
+                item.sourceWindow = claudeOwner.handle;
+                item.sourceStarted = claudeOwner.started;
+                item.launchTarget = claudeOwner.executable;
                 long long minutes = (long long)(item.seconds / 60);
                 item.detail = minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
                                            : Count((long long)item.seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
@@ -982,7 +992,8 @@ void Work() {
                 }
                 last = {download.received, now};
             }
-            int copy = ExplorerCopy();
+            HWND singleCopy = nullptr;
+            int copy = ExplorerCopy(singleCopy);
             // copying, moving or deleting (read every 2 s while the dialog is there).
             static int operation = -1;
             static ULONGLONG operationRead = 0;
@@ -1045,6 +1056,12 @@ void Work() {
                     wchar_t windows[MAX_PATH] = L"";
                     GetWindowsDirectoryW(windows, MAX_PATH);
                     item.icon = std::wstring(windows) + L"\\explorer.exe";
+                    const auto source = WindowIdentity(singleCopy);
+                    if (source.handle && _wcsicmp(source.executable.c_str(), item.icon.c_str()) == 0) {
+                        item.sourceWindow = source.handle;
+                        item.sourceStarted = source.started;
+                        item.launchTarget = source.executable;
+                    }
                 }
                 items.push_back(item);
             }
@@ -1248,7 +1265,7 @@ void Work() {
             }
             std::stable_sort(shown.begin(), shown.end(), [](const Item& a, const Item& b) { return a.kind < b.kind; });
             // The times and amounts move by the watchers' own clocks: only what is there, and its name, count.
-            for (const auto& item : shown) next += std::to_wstring(int(item.kind)) + L"|" + item.key + L"|" + item.title + L"\n";
+            for (const auto& item : shown) next += std::to_wstring(int(item.kind)) + L"|" + item.key + L"|" + item.title + L"|" + std::to_wstring(ULONG_PTR(item.sourceWindow)) + L":" + std::to_wstring(item.sourceStarted) + L"\n";
             current = shown;
         }
         if (next != signature) {

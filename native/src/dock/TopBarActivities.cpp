@@ -132,6 +132,28 @@ bool TopBar::PressActivity(int id) {
     return true;
 }
 
+bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const {
+    if (concealed || key.empty()) return false;
+    auto visible = [&](HWND w) { return w && IsWindowVisible(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == on; };
+    if (style::companionBar && glance && glanceKey == key && visible(glance->Handle())) {
+        owner = glance->Handle();
+        return GetWindowRect(owner, &rect) && !IsRectEmpty(&rect);
+    }
+    if (!right || !visible(right->Handle())) return false;
+    for (const auto& part : parts) {
+        if (part.id < kActivity || part.id >= kMoreActivities || size_t(part.id - kActivity) >= activities.size()) continue;
+        if (activity::Key(activities[size_t(part.id - kActivity)]) != key) continue;
+        owner = right->Handle();
+        RECT bounds{};
+        if (!GetWindowRect(owner, &bounds)) return false;
+        const float s = right->Scale();
+        rect = {bounds.left + LONG((part.left + 2) * s), bounds.top + LONG(2 * s),
+                bounds.left + LONG((part.left + part.width - 2) * s), bounds.top + LONG((Height() - 2) * s)};
+        return !IsRectEmpty(&rect);
+    }
+    return false; // An overflow menu or another glance is not this activity.
+}
+
 void TopBar::HideActivities() {
     if (activityDrop) activityDrop->HideNow();
     if (previousActivityDrop) previousActivityDrop->HideNow();

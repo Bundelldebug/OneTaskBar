@@ -2117,8 +2117,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 if (arguments.find(L"--panel-probe") == std::wstring::npos) {
                     MediaFlight::Hooks hooks;
                     NowBar* bar = nowBar.get();
-                    hooks.enabled = [bar, &screenMedia] {
-                        return style::Glass95() && style::Animations() && (!bar->PlayingApp().empty() || clock_flight::Active()) && !screenMedia.Visible() &&
+                    hooks.enabled = [&screenMedia] {
+                        return style::Glass95() && style::Animations() && !screenMedia.Visible() &&
                                Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true);
                     };
                     hooks.media = [bar](HWND window) { return MediaCard::Plays(window, bar->PlayingApp()); };
@@ -2153,7 +2153,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (chips) list.insert(list.begin(), chips.get());
                         return list;
                     };
-                    clock_flight::Extend(hooks, clockChips, [&island] { return island.get(); });
+                    auto currentIsland = [&island] { return island.get(); };
+                    auto keyedTarget = clock_flight::Targets(clockChips, currentIsland, [&top](const auto& key, HMONITOR on, RECT& rect, HWND& owner) {
+                        return top && top->ActivityFlightTarget(key, on, rect, owner);
+                    });
+                    activity::openSourceWindow = [target = keyedTarget, motion = hooks.enabled](const activity::Item& item) {
+                        return item.sourceStarted && clock_flight::OpenBound(item, target, motion());
+                    };
+                    clock_flight::Extend(hooks, clockChips, currentIsland, keyedTarget, [bar] { return !bar->PlayingApp().empty(); });
                     mediaArrivalFrom = [target = hooks.target, clockChips, &island](const std::wstring& appId, HMONITOR on, RECT& from) {
                         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true)) return false;
                         HWND owner = nullptr;
@@ -2242,6 +2249,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             flightHolds = nullptr;
             openingApp = nullptr;
             mediaArrivalFrom = nullptr;
+            activity::openSourceWindow = nullptr;
             if (nowBar) {
                 nowBar->widgetMediaChanged = nullptr;
                 nowBar->mediaChanged = nullptr;

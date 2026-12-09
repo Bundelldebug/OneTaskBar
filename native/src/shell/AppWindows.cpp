@@ -108,6 +108,30 @@ DWORD AppProcessOf(HWND window) {
 
 }  // namespace
 
+AppWindow WindowIdentity(HWND window) {
+    AppWindow result;
+    if (!window || !IsWindow(window) || GetAncestor(window, GA_ROOT) != window) return result;
+    const DWORD pid = AppProcessOf(window);
+    if (!pid) return result;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return result;
+    FILETIME born{}, exit{}, kernel{}, user{};
+    wchar_t path[2048]{};
+    DWORD length = ARRAYSIZE(path);
+    if (GetProcessTimes(process, &born, &exit, &kernel, &user) && QueryFullProcessImageNameW(process, 0, path, &length)) {
+        result.started = (static_cast<unsigned long long>(born.dwHighDateTime) << 32) | born.dwLowDateTime;
+        result.executable.assign(path, length);
+    }
+    CloseHandle(process);
+    if (result.started && !result.executable.empty() && AppProcessOf(window) == pid) result.handle = window;
+    return result;
+}
+bool SameWindowInstance(HWND window, const std::wstring& executable, unsigned long long started) {
+    if (!window || !started || executable.empty()) return false;
+    const auto actual = WindowIdentity(window);
+    return window == actual.handle && started == actual.started && _wcsicmp(actual.executable.c_str(), executable.c_str()) == 0;
+}
+
 std::vector<AppWindow> ListAppWindows(bool allDesktops) {
     struct State {
         std::vector<AppWindow> windows;

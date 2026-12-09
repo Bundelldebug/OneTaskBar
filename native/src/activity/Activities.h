@@ -52,6 +52,8 @@ struct Item {
     std::string symbol;
     std::wstring appId, launchTarget;
     HWND sourceWindow = nullptr;
+    // Set only for a provider-observed operation in this particular window, not a process-wide signal.
+    unsigned long long sourceStarted = 0;
 };
 // true for the kinds custom/LiveSources gives.
 inline bool Live(Kind kind) { return kind >= Kind::Call; }
@@ -71,6 +73,8 @@ std::vector<Item> List();
 bool Any();
 std::wstring Key(const Item& item);
 void ObserveNotifications(const NotificationFeed::State& state);
+// UI thread: an explicit card activation may unfold its verified window from its visible source.
+inline std::function<bool(const Item&)> openSourceWindow;
 void OpenItem(const Item& item);
 void DismissItem(const Item& item);
 std::vector<Item> NotificationItems();

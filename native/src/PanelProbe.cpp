@@ -2,6 +2,7 @@
 #include "PanelProbe.h"
 
 #include "activity/Activities.h"
+#include "activity/ClockFlight.h"
 #include "launcher/ActivityChips.h"
 #include "launcher/LaunchBloom.h"
 #include <shellscalingapi.h>
@@ -400,6 +401,96 @@ bool RunFlightTest() {
     passed = disabled && passed;
     flightChips.reset();
     activity::Probe(false);
+    // All windows and the synthetic activity belong to this isolated probe. No real app is minimized, restored or launched.
+    const auto identity = WindowIdentity(own);
+    activity::Item item;
+    item.kind = activity::Kind::OpenCode;
+    item.key = L"fixture:owning-window";
+    item.title = L"OpenCode";
+    item.sourceWindow = own;
+    item.launchTarget = identity.executable;
+    item.sourceStarted = identity.started;
+    HWND sibling = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"Unrelated sibling", WS_OVERLAPPEDWINDOW,
+                                   0, 0, 200, 200, nullptr, nullptr, kind.hInstance, nullptr);
+    flightIsland = std::make_unique<Island>();
+    flightIsland->ProbeMedia(MediaCard::Sample(), true);
+    flightIsland->activities = {item};
+    flightIsland->preferred = Island::ItemSource(item);
+    flightIsland->Present(flightIsland->Resting(), 0);
+    flightIsland->Rearrange();
+    Pump(450);
+    bool available = true, motion = true;
+    auto none = [] { return std::vector<ActivityChips*>{}; };
+    auto selected = [&] { return flightIsland.get(); };
+    auto keyed = clock_flight::Targets(none, selected, {});
+    MediaFlight::Hooks routes;
+    routes.enabled = [&] { return motion; };
+    routes.media = [](HWND) { return false; };
+    routes.target = [](HMONITOR, RECT&, HWND&) { return false; };
+    clock_flight::Extend(routes, none, selected, keyed, [] { return false; }, [&] {
+        return available ? std::vector<activity::Item>{item} : std::vector<activity::Item>{};
+    });
+    auto checkpoint = [&](const char* name, bool value) {
+        passed = passed && value;
+        Log("flight-test", std::string(name) + (value ? " PASS" : " FAIL"));
+    };
+    routes.activityChanged();
+    const auto mon = MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST);
+    RECT origin{};
+    HWND recipient = nullptr;
+    checkpoint("keyed identity", identity.handle == own && routes.media(own) && !routes.media(sibling));
+    checkpoint("source keyed island, not wrong key", routes.targetForWindow(own, mon, origin, recipient) &&
+               recipient == flightIsland->Handle() && !keyed(L"fixture:other-card", mon, origin, recipient));
+    ++item.sourceStarted;
+    routes.activityChanged();
+    checkpoint("stale birth rejected", !routes.media(own) && !routes.targetForWindow(own, mon, origin, recipient));
+    --item.sourceStarted;
+    const auto path = item.launchTarget;
+    item.launchTarget = L"wrong.exe";
+    routes.activityChanged();
+    checkpoint("wrong process path rejected", !routes.media(own));
+    item.launchTarget = path;
+    const auto stamp = item.sourceStarted;
+    item.sourceStarted = 0;
+    routes.activityChanged();
+    checkpoint("aggregate evidence rejected", !routes.media(own));
+    item.sourceStarted = stamp;
+    {
+        MediaFlight keyedFlight(std::move(routes));
+        restoringWindow = [&](HWND window) { return keyedFlight.PrepareRestore(window); };
+        auto clicked = [&](const activity::Item& row) { return clock_flight::OpenBound(row, keyed, motion); };
+        activity::openSourceWindow = clicked;
+        SetForegroundWindow(own);
+        keyedFlight.Refresh();
+        // Deliver an activity-change event while already foreground, without switching apps.
+        available = false;
+        SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
+        checkpoint("source removal disarms", !keyedFlight.Holds(own));
+        available = true;
+        SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
+        checkpoint("activity arrival only arms, never moves window", keyedFlight.Holds(own) && !IsIconic(own) && !keyedFlight.Flying());
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(65);
+        checkpoint("owned source folds", keyedFlight.Flying() && IsIconic(own));
+        if (keyedFlight.plane) SaveProbeWindow(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-fold.png");
+        Pump(1200);
+        activity::OpenItem(item);
+        checkpoint("explicit card activation unfolds", keyedFlight.Flying() && IsIconic(own));
+        Pump(65);
+        if (keyedFlight.plane) SaveProbeWindow(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-restore.png");
+        Pump(1500);
+        checkpoint("restore settled", !keyedFlight.Flying() && !IsIconic(own));
+        motion = false;
+        keyedFlight.Refresh();
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(160);
+        activity::OpenItem(item);
+        Pump(450);
+        checkpoint("reduced motion uses normal activation", !keyedFlight.Flying() && !IsIconic(own));
+        activity::openSourceWindow = nullptr;
+        restoringWindow = nullptr;
+    }
+    DestroyWindow(sibling);
     DestroyWindow(own);
     return passed;
 }

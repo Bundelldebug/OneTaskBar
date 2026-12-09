@@ -180,7 +180,7 @@ bool AntigravityWriting(ULONGLONG now) {
     known = true;
     return changed && now - changed < 8000;
 }
-struct Session { bool answering = false, stale = false; ULONGLONG since = 0; AppWindow window; };
+struct Session { bool answering = false, stale = false, exact = false; ULONGLONG since = 0; AppWindow window; };
 }  // namespace
 
 std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json& settings) {
@@ -205,12 +205,14 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
                 continue;
             }
             AppWindow selected, first;
+            session.exact = false;
             bool answering = false;
             for (const auto& window : windows) {
                 if (Identify(window.executable, window.appId) != i) continue;
                 if (!first.handle) first = window;
                 if (Answering(automation, window.handle, i == 0, clients[i].desktop)) {
                     selected = window;
+                    session.exact = true;
                     answering = true;
                     break;
                 }
@@ -253,6 +255,7 @@ std::vector<activity::Item> AssistantItems(IUIAutomation* automation, const Json
         item.icon = item.launchTarget = session.window.executable;
         item.appId = session.window.appId;
         item.sourceWindow = session.window.handle;
+        item.sourceStarted = session.exact ? session.window.started : 0;
         result.push_back(std::move(item));
     }
     desktopBusyMask.store(busy, std::memory_order_relaxed);

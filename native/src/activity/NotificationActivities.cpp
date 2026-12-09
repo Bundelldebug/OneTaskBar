@@ -229,6 +229,7 @@ void ResetNotifications() {
     leases.clear();
 }
 void OpenItem(const Item& item) {
+    if (openSourceWindow && openSourceWindow(item)) return;
     if (oriel::Open(item)) return;
     if (item.notice) {
         if (item.notice->id != 0) (item.kind == Kind::InternetHelper ? activation::OpenAction : activation::Open)(*item.notice);

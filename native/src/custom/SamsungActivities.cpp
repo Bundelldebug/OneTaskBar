@@ -149,6 +149,7 @@ std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& 
             item.icon = item.launchTarget = window.executable;
             item.appId = window.appId;
             item.sourceWindow = window.handle;
+            item.sourceStarted = window.started;
             next.emplace(window.handle, Session{since, std::move(item)});
             if (next.size() == 8) break;
         }
