@@ -9,6 +9,9 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
+#include "dock/Dock.h"
+#include "ui/DockLook.h"
 #include <cwchar>
 #include <thread>
 
@@ -120,8 +123,10 @@ float TopBar::PanelTop() {
 }
 
 TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
-    left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
-    right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
+    left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false, true);
+    right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false, true);
+    left->SetBackdropHidden(true);
+    right->SetBackdropHidden(true);
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
     glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false, true);
     glance->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return GlanceMessage(m, w, l, r); });
@@ -210,6 +215,15 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+
+    left->SetBackdropHidden(true);
+    right->SetBackdropHidden(true);
+
+    if (compactMaterial) {
+        compactMaterial = false;
+        left->DrawPlate([](ID2D1DeviceContext*) {});
+        right->DrawPlate([](ID2D1DeviceContext*) {});
+    }
 
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
@@ -418,7 +432,29 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
     if (!concealed) Layout();
 }
 
+D2D1_COLOR_F TopBar::CompactDockInk(int piece, float alpha) const {
+    const bool dark = dock_look::AdaptiveInkEnabled() && compactInkKnown[piece]
+        ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
+    return dock_look::Ink(dark ? 1.f : 0.f, alpha);
+}
+
 void TopBar::SampleInk() {
+    if (style::companionBar) {
+        if (compactInkBusy || probe || !dock_look::AdaptiveInkEnabled()) return;
+        std::array<RECT, 3> areas{};
+        left->VisibleFootprint(areas[0]);
+        if (referenceShowQuick) right->VisibleFootprint(areas[1]);
+        if (!HomeInMotion()) glance->VisibleFootprint(areas[2]);
+        compactInkBusy = true;
+        const HWND target = right->Handle();
+        std::thread([areas, target] {
+            for (size_t piece = 0; piece < areas.size(); ++piece) {
+                const double value = SampleLuminance(areas[piece]);
+                PostMessageW(target, kInkMessage, WPARAM(piece + 2), value < 0 ? -1 : LPARAM(value * 10000));
+            }
+        }).detach();
+        return;
+    }
     // The 2 px edge of each piece's band: the wallpaper, never an app window under the bar, never the bar's own text.
     HWND target = right->Handle();
     const Surface* pieces[2] = {left.get(), right.get()};
@@ -444,7 +480,10 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
-    if(style::companionBar)ReloadReferenceOptions();
+    if (style::companionBar) {
+        ReloadReferenceOptions();
+        for (auto& known : compactInkKnown) known = false;
+    }
     if (!style::Animations() || !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ChargeAnimation"].Bool(true))
         StopCharge();
     RefreshPower(false);
@@ -651,7 +690,8 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             if (!concealed) DrawRight();
         } else if (w == kInkTimer) {
             // A slow fallback after the first reading.
-            SetTimer(right->Handle(), kInkTimer, OnBattery() ? 300000 : 120000, nullptr);
+            SetTimer(right->Handle(), kInkTimer, style::companionBar ? (OnBattery() ? 2000 : 1000)
+                                                                     : (OnBattery() ? 300000 : 120000), nullptr);
             if (!concealed) SampleInk();
         } else {
             return false;
@@ -675,7 +715,20 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         }
         return false;
     case kInkMessage:
-        if (l >= 0) UseInk(w ? 1 : 0, l / 10000.0);
+        if (w >= 2 && w <= 4) {
+            const int piece = int(w - 2);
+            if (piece == 2) compactInkBusy = false;
+            if (l < 0 || concealed || !style::companionBar || !dock_look::AdaptiveInkEnabled()) return true;
+            const bool known = compactInkKnown[piece];
+            const bool prev = known ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
+            const bool dark = dock_look::SampleDarkInk(l / 10000.0, known, prev);
+            compactInkKnown[piece] = true;
+            compactDarkInk[piece] = dark;
+            if (dark == prev) return true;
+            if (piece == 0) DrawReferenceStatus();
+            else if (piece == 1) DrawReferenceRight();
+            else DrawGlance();
+        } else if (l >= 0 && !style::companionBar) UseInk(w ? 1 : 0, l / 10000.0);
         return true;
     case kBarMessage:
         if (w == ABN_FULLSCREENAPP) Conceal(l != 0);

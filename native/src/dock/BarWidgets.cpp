@@ -175,6 +175,7 @@ BarWidgets::~BarWidgets() {
 }
 
 void BarWidgets::Reload() {
+    compactDarkInk.clear();
     CancelDrag();
     if (peer && !peer->pressedId.empty()) peer->CancelDrag();
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
@@ -221,10 +222,23 @@ std::wstring BarWidgets::WorldCapsule(const std::wstring& key) {
 }
 
 D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
-    if (Studio()) return companion_look::StripInk(alpha);
-    // white (0) to the dock's dark ink (1).
-    const float k = std::clamp(inkDark.value, 0.f, 1.f);
-    return D2D1::ColorF(1 + (25 / 255.f - 1) * k, 1 + (34 / 255.f - 1) * k, 1 + (30 / 255.f - 1) * k, alpha);
+    return dock_look::Ink(inkDark.value, alpha);
+}
+
+D2D1_COLOR_F BarWidgets::Ink(size_t index, float alpha) const {
+    if (!Studio()) return Ink(alpha);
+    bool dark = dock_look::DefaultDarkInk();
+    if (index < pills.size() && dock_look::AdaptiveInkEnabled()) {
+        const auto state = compactDarkInk.find(pills[index].kind);
+        if (state != compactDarkInk.end()) dark = state->second;
+    }
+    return dock_look::Ink(dark ? 1.f : 0.f, alpha);
+}
+
+RECT BarWidgets::CompactInkArea(const Pill& pill) const {
+    const float scale = strip.Scale();
+    return {placed.left + LONG(std::lround(pill.left * scale)), placed.top,
+            placed.left + LONG(std::lround((pill.left + pill.width) * scale)), placed.bottom};
 }
 
 void BarWidgets::Animate() {
@@ -250,10 +264,24 @@ bool BarWidgets::Glide(double seconds) {
 }
 
 void BarWidgets::SampleInk() {
-    if (Studio()) { KillTimer(strip.Handle(),kInk); return; }
-    SetTimer(strip.Handle(), kInk, 1000, nullptr);
-    if (inkBusy || !strip.Visible() || probe || Studio()) return;
-    if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
+    SYSTEM_POWER_STATUS power{};
+    const bool batteryPower = GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
+    SetTimer(strip.Handle(), kInk, Studio() && batteryPower ? 2000 : 1000, nullptr);
+    if (inkBusy || !strip.Visible() || probe || !dock_look::AdaptiveInkEnabled()) return;
+    if (Studio()) {
+        auto samples = std::make_unique<std::vector<CompactInkSample>>();
+        samples->reserve(pills.size());
+        for (const auto& pill : pills) samples->push_back({pill.kind, CompactInkArea(pill), -1});
+        if (samples->empty()) return;
+        inkBusy = true;
+        const HWND target = strip.Handle();
+        std::thread([target, samples = std::move(samples)]() mutable {
+            for (auto& sample : *samples) sample.value = SampleLuminance(sample.area);
+            if (PostMessageW(target, kInkMessage, 1, reinterpret_cast<LPARAM>(samples.get())))
+                samples.release();
+        }).detach();
+        return;
+    }
     RECT area = placed;
     inkBusy = true;
     HWND target = strip.Handle();
@@ -266,15 +294,11 @@ void BarWidgets::SampleInk() {
 void BarWidgets::UseInk(double sampled) {
     inkBusy = false;
     if (sampled < 0) return;
-    // As Dock::UseInk: take the glass tint back out, and two thresholds so the words do not flicker.
-    double coverage = dock_look::Mode() == dock_look::IconsOnly ? 0 : .3, own = style::DockDark() ? .1 : .9;
-    double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
-    bool wasLight = !darkInk;
-    bool light = inkKnown ? (wasLight ? behind < .60 : behind < .50) : behind < .55;
+    const bool dark = dock_look::SampleDarkInk(sampled, inkKnown, darkInk);
     const bool first = !inkKnown;
     inkKnown = true;
-    if (light == wasLight && !first) return;
-    darkInk = !light;
+    if (dark == darkInk && !first) return;
+    darkInk = dark;
     if (first) inkDark.value = darkInk ? 1.f : 0.f;
     inkDark.Start(darkInk ? 1.f : 0.f, .28, 1);
     Animate();
@@ -488,8 +512,11 @@ void BarWidgets::Place() {
         placed = RECT{x, y, x + w, y + h};
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
-    // Each upper capsule has its own One UI-style outline and readable underlay.
-    strip.SetBackdropHidden(Studio()); // Upper lanes use the same single plate as the central ribbon.
+    if (Studio()) dock_look::ConfigureBackdrop(strip);
+    else {
+        strip.SetBackdropBlur(-1);
+        strip.SetBackdropHidden(false);
+    }
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     if (Studio()) ShapeCompactGlass();
@@ -497,14 +524,14 @@ void BarWidgets::Place() {
     strip.DrawPlate([&](ID2D1DeviceContext* context) {
         if (!Studio()) material::DockPlate(context, shape, height / 2);
         else for (const auto& p : pills)
-            companion_look::Strip(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
+            material::DockPlate(context, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
     });
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
     if (!strip.Visible()) {
         // the pale or dark glass's own ink until the backdrop is read.
-        if (!inkKnown) inkDark.value = (style::Fluid() ? style::Day() : !style::DockDark()) && dock_look::Mode() != dock_look::IconsOnly ? 1.f : 0.f;
+        if (!inkKnown) inkDark.value = dock_look::DefaultDarkInk() ? 1.f : 0.f;
         arrive.value = 0;
         arrive.Start(1, .34, .86);
         strip.SetContentMotion(0, .92f, .5f, top ? 0.f : 1.f, 0);
@@ -531,41 +558,40 @@ void BarWidgets::Render() {
     strip.Draw([&](ID2D1DeviceContext* context) {
         for (size_t i = 0; i < pills.size(); ++i) {
             const auto& pill = pills[i];
+            const auto tone = [&](float alpha) { return Ink(i, alpha); };
             const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
             const float radius = (height - 6) / 2;
             const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
-            if (lit > .01f) Round(context, box, radius, Ink((int(i) == opened ? .16f : .1f) * lit));
-            if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, Ink(.18f));
+            if (lit > .01f) Round(context, box, radius, tone((int(i) == opened ? .16f : .1f) * lit));
+            if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, tone(.18f));
             activity::Item focus;
             if (!Studio() && pill.kind == "focus" && Focus(focus) && focus.total > 0) {
                 // What has passed of the session, a thin line under the words.
                 const float from = box.left + height * .5f, to = box.right - height * .3f;
                 const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
-                Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, Ink(.18f));
-                Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, Ink(.85f));
+                Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, tone(.18f));
+                Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, tone(.85f));
             }
             const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
             if (const char* glyph = PillGlyph(pill.kind)){
-                const auto color=Studio()&&pill.kind=="system"?companion_look::Accent():
-                    Studio()&&pill.kind=="memory"?D2D1::ColorF(companion_look::DarkStrip()?0xC5B7EB:0x66518F):
-                    Studio()&&pill.kind=="world"?companion_look::Accent():Ink(.92f);
+                const auto color = tone(.92f);
                 glyphs::Draw(context,glyph,color,mark,std::min(height*.48f,18.f));
             }
             else {
                 WeatherReport report;
                 bool known = ReadForecast(report);
                 if(known) WeatherMark(context,report.code,report.day,mark,std::min(height*.58f,22.f));
-                else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),Ink(.65f),false);
+                else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),tone(.65f),false);
             }
             const bool system=Studio()&&pill.kind=="system", mem=Studio()&&pill.kind=="memory";
             const float end=pill.left+pill.width-6, start=pill.left+height+1;
             draw::Label(context,PillText(pill.kind),Studio()?14.f:12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
-                        D2D1::RectF(start,0,system?end-29:mem?start+37:end,height),Ink(.95f),false);
+                        D2D1::RectF(start,0,system?end-29:mem?start+37:end,height),tone(.95f),false);
             if(mem && memoryTotalGb>0 && end-start>=116){
                 wchar_t used[40]{};swprintf(used,40,L"%.1f GB",memoryUsedGb);
                 draw::Label(context,used,12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
-                    D2D1::RectF(start+37,0,end-35,height),Ink(.54f),false);
-                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-4,height/2+2.5f),2.5f,Ink(.16f));
+                    D2D1::RectF(start+37,0,end-35,height),tone(.54f),false);
+                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-4,height/2+2.5f),2.5f,tone(.16f));
                 Round(context,D2D1::RectF(end-33,height/2-2.5f,end-33+29*float(memory/100),height/2+2.5f),2.5f,D2D1::ColorF(0xE3A694));
             }
             if(system && cpuHistory.size()>1 && end-start>=57){
@@ -624,6 +650,30 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         }
         return false;
     case kInkMessage: {
+        if (w == 1) {
+            std::unique_ptr<std::vector<CompactInkSample>> samples(reinterpret_cast<std::vector<CompactInkSample>*>(l));
+            inkBusy = false;
+            if (!Studio() || !strip.Visible() || !dock_look::AdaptiveInkEnabled() || !samples) return true;
+            bool changed = false;
+            for (const auto& sample : *samples) {
+                if (sample.value < 0) continue;
+                const auto pill = std::find_if(pills.begin(), pills.end(), [&](const auto& item) { return item.kind == sample.kind; });
+                if (pill == pills.end()) continue;
+                const RECT area = CompactInkArea(*pill);
+                if (!EqualRect(&sample.area, &area)) continue;
+                const auto state = compactDarkInk.find(sample.kind);
+                const bool known = state != compactDarkInk.end();
+                const bool wasDark = known ? state->second : dock_look::DefaultDarkInk();
+                const bool dark = dock_look::SampleDarkInk(sample.value, known, wasDark);
+                compactDarkInk[sample.kind] = dark;
+                changed |= dark != wasDark;
+            }
+            if (changed) {
+                Render();
+                if (studioCard && opened >= 0 && card.Visible()) RenderCard();
+            }
+            return true;
+        }
         auto* value = reinterpret_cast<double*>(l);
         UseInk(value ? *value : -1);
         delete value;
@@ -1111,6 +1161,18 @@ bool BarWidgets::Check(std::string& report) {
     const bool wasCompanion=style::companionBar;style::companionBar=true;
     topBar.kinds={"system","storage","media","focus","world","uptime"};upper.right=upper.left+180;
     topBar.Place();const auto firstPage=topBar.pills.front().kind;
+    if (topBar.pills.size() >= 2 && dock_look::AdaptiveInkEnabled()) {
+        const auto& first = topBar.pills[0];
+        const auto& second = topBar.pills[1];
+        auto* samples = new std::vector<CompactInkSample>{
+            {first.kind, topBar.CompactInkArea(first), .10},
+            {second.kind, topBar.CompactInkArea(second), .90}};
+        LRESULT ignored = 0;
+        topBar.Message(kInkMessage, 1, reinterpret_cast<LPARAM>(samples), ignored);
+        expect(topBar.Ink(0, 1).r == 1.f && topBar.Ink(1, 1).r == D2D1::ColorF(0x19221E).r,
+               "neighboring top widgets use independent dock ink against dark and light samples");
+        topBar.compactDarkInk.clear();
+    }
     expect(topBar.overflow>0 && topBar.pills.back().kind=="more","narrow companion lane exposes hidden widgets through +N");
     topBar.ChangePage(1);expect(topBar.pills.front().kind!=firstPage,"paging reaches another configured widget without enlarging the bar");
     // Exercise the current top strip using its own window only. No OS input injection or live accounts.

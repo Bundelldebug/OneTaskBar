@@ -103,7 +103,7 @@ private:
     void LayoutGlance(const RECT& monitor);
     void DrawGlance();
     std::wstring GlanceCaption(const companion::Row&) const;
-    void PaintGlanceFace(ID2D1DeviceContext*,const companion::Row&,const std::wstring&,float width,float alpha);
+    void PaintGlanceFace(ID2D1DeviceContext*,const companion::Row&,const std::wstring&,float width,float alpha, bool dockFace = false);
     void ResetReferenceInteraction();
     bool GlanceMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     std::wstring ForegroundName();
@@ -121,6 +121,7 @@ private:
     void HideActivities();
     void SampleInk();
     void UseInk(int side, double behind);
+    D2D1_COLOR_F CompactDockInk(int piece, float alpha = 1.f) const;
     void Reserve(bool on);
     void RefreshPower(bool animate);
     void PlayCharge();
@@ -187,6 +188,8 @@ private:
     bool moreNotices = false;
     int volume = 0;
     bool muted = false, concealed = false, reserved = false, probe = false, onBlack = false;
+    bool compactInkBusy = false, compactMaterial = false;
+    bool compactInkKnown[3]{}, compactDarkInk[3]{};
     bool lightText[2] = {true, true}, inkKnown[2] = {false, false};
     std::wstring language = L"EN", clock, date;
     D2D1_COLOR_F chipTone{};

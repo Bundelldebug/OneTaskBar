@@ -97,7 +97,7 @@ constexpr UINT kRefreshMessage = WM_APP + 41;
 // The ink of the piece being drawn: white, or the C# Paint.OnLight rgb(25,34,30) over a light backdrop (DockAdaptiveInk).
 bool inkDark = false;
 D2D1_COLOR_F Ink(float alpha = 1) {
-    return inkDark ? D2D1::ColorF(25 / 255.f, 34 / 255.f, 30 / 255.f, alpha) : D2D1::ColorF(0xFFFFFF, alpha);
+    return dock_look::Ink(inkDark ? 1.f : 0.f, alpha);
 }
 D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(0xFFFFFF, alpha); }
 
@@ -359,8 +359,7 @@ void Dock::Layout() {
     for (Surface* piece : {&start, &apps, &status}) {
         piece->SetZoom(style::DockZoom());
         piece->UseMonitorDpi(monitor);
-        piece->SetBackdropHidden(!dock_look::Blurred());
-        piece->SetBackdropBlur(dock_look::Blur());
+        dock_look::ConfigureBackdrop(*piece);
     }
     float scale = apps.Scale();
     desktopsX = searchButton ? kSearchX + kSearchWidth : kSearchX;
@@ -972,6 +971,34 @@ void Dock::ReadWifi() {
     SetTimer(status.Handle(), kWifiTimer, OnBattery() ? 30000 : 10000, nullptr);
 }
 
+void dock_look::ConfigureBackdrop(Surface& surface) {
+    surface.SetDockGlass();
+    surface.SetBackdropBlur(Blur());
+    surface.SetBackdropHidden(!Blurred());
+}
+
+bool dock_look::AdaptiveInkEnabled() { return Mode() != Solid && Mode() != Picture; }
+
+bool dock_look::DefaultDarkInk() {
+    return Mode() != IconsOnly && (style::Fluid() ? style::Day() : !style::DockDark());
+}
+
+bool dock_look::SampleDarkInk(double sampled, bool known, bool dark) {
+    if (sampled < 0) return dark;
+    // Undo the dock tint estimate, then use a deadband to avoid flickering near the threshold.
+    const double coverage = Mode() == IconsOnly ? 0 : .3;
+    const double own = style::DockDark() ? .1 : .9;
+    const double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
+    return behind >= (known ? (dark ? .50 : .60) : .55);
+}
+
+D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
+    const auto ink = D2D1::ColorF(0x19221E, alpha);
+    const float k = std::clamp(dark, 0.f, 1.f);
+    if (k == 1.f) return ink;
+    return D2D1::ColorF(1.f + (ink.r - 1.f) * k, 1.f + (ink.g - 1.f) * k, 1.f + (ink.b - 1.f) * k, alpha);
+}
+
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
 double SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
@@ -1004,7 +1031,7 @@ void Dock::SampleInk() {
     SetTimer(status.Handle(), kInkTimer, OnBattery() ? 2000 : 1000, nullptr);
     if (inkBusy) return;
     // A solid or picture background keeps Glass95.DockForeground (DockAdaptiveInk is off).
-    if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
+    if (!dock_look::AdaptiveInkEnabled()) return;
     std::array<RECT, 3> areas{};
     HWND windows[3] = {start.Handle(), apps.Handle(), status.Handle()};
     for (int i = 0; i < 3; ++i)
@@ -1023,16 +1050,11 @@ void Dock::UseInk(const double* values) {
     for (int piece = 0; piece < 3; ++piece) {
         double sampled = values[piece];
         if (sampled < 0) continue;
-        // The screen there is the picture behind plus the glass tint (30 % of a dark or pale tint): take it back out.
-        double coverage = dock_look::Mode() == dock_look::IconsOnly ? 0 : .3, own = style::DockDark() ? .1 : .9;
-        double behind = std::clamp((sampled - coverage * own) / (1 - coverage), 0.0, 1.0);
-        bool wasLight = !darkInk[piece];
-        // Two thresholds, so a value near the middle cannot make the text flip back and forth.
-        bool light = inkKnown[piece] ? (wasLight ? behind < .60 : behind < .50) : behind < .55;
-        bool changed = light != wasLight;
+        const bool dark = dock_look::SampleDarkInk(sampled, inkKnown[piece], darkInk[piece]);
+        const bool changed = dark != darkInk[piece];
         inkKnown[piece] = true;
         if (!changed) continue;
-        darkInk[piece] = !light;
+        darkInk[piece] = dark;
         if (piece == 0) DrawStart();
         else if (piece == 1) DrawApps();
         else DrawStatus();
@@ -2094,7 +2116,7 @@ void Dock::ReadSettings() {
     style::Reload();
     for (int piece = 0; piece < 3; ++piece) {
         inkKnown[piece] = false;
-        darkInk[piece] = dock_look::Mode() != dock_look::IconsOnly && (style::Fluid() ? style::Day() : !style::DockDark());
+        darkInk[piece] = dock_look::DefaultDarkInk();
     }
     hoverGrow = settings["Hover"].Bool(true);
     runningDots = settings["RunningDots"].Bool(true);

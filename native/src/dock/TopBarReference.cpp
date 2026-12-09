@@ -90,6 +90,17 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     if(referenceShowQuick) parts={{5,0,36},{7,36,36}};
     place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
     right->SetInputArea({0,0,slots.quickWidth,kHeight},kHeight/2);
+    compactMaterial = true;
+    const auto paintPlate = [](Surface& surface, float width) {
+        const D2D1_RECT_F shape{0, 0, width, kHeight};
+        dock_look::ConfigureBackdrop(surface);
+        surface.SetGlassShape(shape, kHeight / 2);
+        surface.DrawPlate([&](ID2D1DeviceContext* c) {
+            if (width > 0) material::DockPlate(c, shape, kHeight / 2);
+        });
+    };
+    paintPlate(*left, slots.status);
+    paintPlate(*right, slots.quickWidth);
     referenceWidgetLane=band(slots.leftBegin,slots.leftEnd);
     referenceWorldLane=band(slots.rightBegin,slots.rightEnd);
     DrawReferenceStatus();
@@ -102,12 +113,12 @@ void TopBar::DrawReferenceStatus() {
     const float width=leftParts.front().width;
     left->Draw([&](ID2D1DeviceContext* c){
         const float mid=kHeight/2;
-        companion_look::Strip(c,{0,0,width,kHeight},mid,hover==kReferenceClock);
+        if (hover == kReferenceClock) Round(c, {0, 0, width, kHeight}, mid, CompactDockInk(0, .065f));
         float x=12;
         const auto text=[&](const std::wstring& value,float size,DWRITE_FONT_WEIGHT weight,float opacity){
             const float length=draw::TextWidth(value,size,weight);
             if(x+length>width-8)return false;
-            draw::Label(c,value,size,weight,Align::Leading,{x,0,x+length+1,kHeight},companion_look::StripInk(opacity),false);
+            draw::Label(c,value,size,weight,Align::Leading,{x,0,x+length+1,kHeight},CompactDockInk(0, opacity),false);
             x+=length+8;
             return true;
         };
@@ -127,15 +138,14 @@ void TopBar::DrawReferenceRight() {
     if(concealed || !referenceShowQuick) return;
     right->Draw([&](ID2D1DeviceContext* c){
         constexpr float mid=kHeight/2;
-        companion_look::Strip(c,{0,0,72,kHeight},mid);
         if(hover==5 || hover==7) {
             const float x=hover==5?2.f:36.f;
-            Round(c,{x,2,x+34,kHeight-2},15,companion_look::StripInk(.1f));
+            Round(c,{x,2,x+34,kHeight-2},15,CompactDockInk(1, .1f));
         }
-        Round(c,{35.5f,9,36.5f,kHeight-9},.5f,companion_look::StripInk(.16f));
-        Mark(c,"notification",18,mid,17,companion_look::StripInk(hover==5?1.f:.85f));
-        if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,companion_look::StripInk());
-        Mark(c,muted?"mute":"volume",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
+        Round(c,{35.5f,9,36.5f,kHeight-9},.5f,CompactDockInk(1, .16f));
+        Mark(c,"notification",18,mid,17,CompactDockInk(1, hover==5?1.f:.85f));
+        if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,CompactDockInk(1));
+        Mark(c,muted?"mute":"volume",54,mid,17,CompactDockInk(1, hover==7?1.f:.85f));
     });
 }
 
@@ -200,6 +210,8 @@ void TopBar::ShowReferenceHome(bool open) {
 
 void TopBar::PaintReferenceGlass(const D2D1_RECT_F& shape, float corner) {
     const bool live = style::PanelBackdrop() && glance->HasBackdrop();
+    glance->SetDockGlass(false);
+    glance->SetBackdropBlur(-1);
     // Use the default Quick/LauncherPanel backdrop, clipped to the same moving rounded outline as input.
     glance->SetGlassShape(shape, corner);
     glance->SetBackdropHidden(!live);

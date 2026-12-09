@@ -44,7 +44,7 @@ public:
     // (SetContentMotion) while the glass stays.
     void DrawPlate(const DrawFn& draw);
     // The dock pieces use the liquid glass's lighter blur.
-    void SetDockGlass() { dockGlass = true; }
+    void SetDockGlass(bool enabled = true) { dockGlass = enabled; }
     // -1 restores the selected UI's default; non-negative values apply the custom material's actual radius.
     void SetBackdropBlur(float radius) { customBlur = radius; }
     void SetPlateOpacity(float opacity);

@@ -4,6 +4,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -103,6 +104,10 @@ private:
     void SampleInk();
     void UseInk(double luminance);
     D2D1_COLOR_F Ink(float alpha) const;
+    D2D1_COLOR_F Ink(size_t index, float alpha) const;
+    struct CompactInkSample { std::string kind; RECT area; double value; };
+    RECT CompactInkArea(const Pill& pill) const;
+    std::map<std::string, bool> compactDarkInk;
 
     bool top;
     Slot slot;

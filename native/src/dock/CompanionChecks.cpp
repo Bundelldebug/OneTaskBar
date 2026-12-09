@@ -115,6 +115,21 @@ bool TopBar::CheckCompanion(std::string& report){
     {
         TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);bar.Layout();
         expect(bar.glance->Visible()&&bar.glanceRows.size()>=2,"center surface contains media and an independent activity");
+        // Deliver the dock sampler's result to only this owned bar. Test independent colors
+        // and hysteresis without moving the pointer or capturing the user's desktop.
+        LRESULT result = 0;
+        bar.Message(false, WM_APP + 150, 2, 1000, result);
+        bar.Message(false, WM_APP + 150, 3, 9000, result);
+        bar.Message(false, WM_APP + 150, 4, 1000, result);
+        expect(bar.CompactDockInk(0).r == 1.f && bar.CompactDockInk(1).r == D2D1::ColorF(0x19221E).r &&
+               bar.CompactDockInk(2).r == 1.f, "each compact capsule uses its own sample and the dock's exact monochrome colors");
+        const double tint = style::DockDark() ? .1 : .9;
+        const auto deadband = LPARAM((.55 * .7 + .3 * tint) * 10000);
+        bar.Message(false, WM_APP + 150, 2, deadband, result);
+        bar.Message(false, WM_APP + 150, 3, deadband, result);
+        expect(!bar.compactDarkInk[0] && bar.compactDarkInk[1], "compact ink holds the dock's two thresholds through the deadband");
+        for (auto& known : bar.compactInkKnown) known = false;
+        bar.Layout();
         RECT ctr{},left{},right{},lane{};bar.glance->VisibleFootprint(ctr);GetWindowRect(bar.left->Handle(),&left);GetWindowRect(bar.right->Handle(),&right);
         expect(left.right<=ctr.left&&ctr.right<=right.left,"foreground app, centered activity and status do not overlap");
         expect(bar.CompanionWidgetLane(lane)&&lane.right<=left.left,"metric capsules sit to the left of date and system status");
@@ -183,11 +198,9 @@ bool TopBar::CheckCompanion(std::string& report){
              "capture the entire open board with the neighboring capsules");
         expect(quickInk!=CLR_INVALID && GetGValue(quickInk)<145,"the Quick Settings button paints its own visible glyph");
         expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
-        auto ribbonMatch=[](COLORREF a,COLORREF b){return a!=CLR_INVALID && b!=CLR_INVALID &&
-            std::max({std::abs(int(GetRValue(a))-GetRValue(b)),std::abs(int(GetGValue(a))-GetGValue(b)),
-                std::abs(int(GetBValue(a))-GetBValue(b))})<=16;};
-        expect(ribbonMatch(closedColor,openColor)&&GetGValue(openColor)>130,
-            "real pixels: a light collapsed ribbon remains light when the separate panel theme is dark");
+        expect(closedColor != CLR_INVALID && openColor != CLR_INVALID &&
+               GetGValue(closedColor) > 0x4E && GetGValue(openColor) > 130,
+               "real pixels: dock tint lifts the compact matte; expanded Home retains its own light surface");
         HRGN region=CreateRectRgn(0,0,0,0);RECT relative=home;
         MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&relative),2);
         expect(GetWindowRgn(center,region)!=ERROR && !PtInRegion(region,relative.left+1,relative.top+1) &&

@@ -114,10 +114,13 @@ void TopBar::DrawGlance() {
     const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
-    PaintReferenceGlass({0, 0, w, h}, mid);
+    const D2D1_RECT_F shape{0, 0, w, h};
+    dock_look::ConfigureBackdrop(*glance);
+    glance->SetGlassShape(shape, mid);
+    glance->DrawPlate([&](ID2D1DeviceContext* c) { material::DockPlate(c, shape, mid); });
     glance->Draw([&](ID2D1DeviceContext* c){
-        if (glanceHover) companion_look::Solid(c, {0, 0, w, h}, mid, companion_look::StripInk(.065f));
-        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount);
+        if (glanceHover) companion_look::Solid(c, {0, 0, w, h}, mid, CompactDockInk(2, .065f));
+        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount,true);
     });
 }
 std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
@@ -126,14 +129,17 @@ std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
     if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
     return caption;
 }
-void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a) {
+void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a,bool dockFace) {
         constexpr float h=34,mid=h/2;
         if(w<1 || a<=0)return;
-        const auto ink=companion_look::StripInk(a);
+        const auto tone = [&](float opacity) {
+            return dockFace ? CompactDockInk(2, opacity) : companion_look::StripInk(opacity);
+        };
+        const auto ink=tone(a);
         const bool home=row.key==L"@day";
         const float glyphX=19;
         // One recognizable badge remains at the leading edge of every glance.
-        companion_look::Solid(c,{7,5,31,29},12,companion_look::StripInk(.10f*a));
+        companion_look::Solid(c,{7,5,31,29},12,tone(.10f*a));
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
             if(glanceArt){
@@ -144,7 +150,7 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             }
         } else {
             const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
-            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:15.5f);
+            glyphs::Draw(c,glyph,tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
         }
         const D2D1_RECT_F title={36,1,(home||glanceRows.size()>1)?w-26:w-10,h-1};
         draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
@@ -152,14 +158,14 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             // Down disclosure, intentionally not a paging chevron.
             D2D1_MATRIX_3X2_F restore{};c->GetTransform(&restore);
             c->SetTransform(D2D1::Matrix3x2F::Rotation(90,{w-14,mid})*restore);
-            glyphs::Draw(c,"chevron",companion_look::StripInk(.68f*a),{w-14,mid},10);
+            glyphs::Draw(c,"chevron",tone(.68f*a),{w-14,mid},10);
             c->SetTransform(restore);
         }else if(glanceRows.size()>1)
-            glyphs::Draw(c,"chevron",companion_look::StripInk(.62f*a),{w-14,mid},10);
+            glyphs::Draw(c,"chevron",tone(.62f*a),{w-14,mid},10);
         if(row.progress>=0 && row.key!=L"@media"){
             const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);
-            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,companion_look::StripInk(.12f*a));
-            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,companion_look::StripInk(.7f*a));
+            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,tone(.12f*a));
+            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,tone(.7f*a));
         }
 }
 void TopBar::AnimateGlance() {
