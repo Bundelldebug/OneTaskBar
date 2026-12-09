@@ -148,7 +148,8 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             RECT bridge={g.left,std::min(g.bottom,p.top),g.right,std::max(g.bottom,p.top)+1};InflateRect(&bridge,4,3);
             if(panel && (PtInRect(&p,at)||PtInRect(&bridge,at)||PtInRect(&g,at)||GetCapture()==panel)){glanceAway=0;return true;}
             auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
-                if(drop&&drop->Visible())drop->Close();if(activityDrop&&activityDrop->Visible())activityDrop->Close();
+                if(drop&&drop->Visible())drop->Close();
+                if(activityDrop&&activityDrop->Visible())activityDrop->Close();
                 glancePreview=false;KillTimer(glance->Handle(),kBridge);
             }return true;
         }return false;

@@ -8,9 +8,11 @@
 #include <cmath>
 namespace otb {
 bool MediaDrop::TunedPlate(ID2D1DeviceContext* dc,const D2D1_RECT_F& box,float)const {
-    if(!companion)return false;Com<ID2D1SolidColorBrush> b;
-    dc->CreateSolidColorBrush(D2D1::ColorF(style::Day()?0xF6F7FA:0x191C22,.99f),b.Put());
-    if(b)dc->FillRoundedRectangle(D2D1::RoundedRect(box,16,16),b.Get());return true;
+    if(!companion)return false;
+    Com<ID2D1SolidColorBrush> b;
+    dc->CreateSolidColorBrush(D2D1::ColorF(style::Day()?0xF6F7FA:0x191C22,1.f),b.Put());
+    if(b)dc->FillRoundedRectangle(D2D1::RoundedRect(box,16,16),b.Get());
+    return bool(b);
 }
 void MediaDrop::PaceCompanion() {
     if(Visible() && state.playing && state.duration>0)SetTimer(Handle(),83,500,nullptr);else KillTimer(Handle(),83);

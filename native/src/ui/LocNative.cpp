@@ -4,6 +4,19 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"로컬 시간 대비",L"Local offset",L"現地との差",L"与本地时差"},
+    {L"일별 예보",L"Daily",L"週間予報",L"逐日预报"},
+    {L"강수 확률",L"Rain chance",L"降水確率",L"降水概率"},
+    {L"강수",L"Rain",L"降水",L"降水"},
+    {L"최저",L"Low",L"最低",L"最低"},
+    {L"최고",L"High",L"最高",L"最高"},
+    {L"진행 중",L"In progress",L"進行中",L"进行中"},
+    {L"재개",L"Resume",L"再開",L"继续"},
+    {L"부팅 시각",L"Boot time",L"起動時刻",L"启动时间"},
+    {L"사용 가능한 공간",L"Available",L"空き容量",L"可用空间"},
+    {L"전원 연결됨",L"Connected to power",L"電源に接続中",L"已接通电源"},
+    {L"남은 시간",L"Remaining",L"残り時間",L"剩余时间"},
+    {L"시작",L"Start",L"開始",L"开始"},
     {L"Strata 응답 중", L"Strata response", L"Strata の応答", L"Strata 回复"},
     {L"LM Studio 응답 중", L"LM Studio response", L"LM Studio の応答", L"LM Studio 回复"},
     {L"OpenCode 응답 중", L"OpenCode response", L"OpenCode の応答", L"OpenCode 回复"},

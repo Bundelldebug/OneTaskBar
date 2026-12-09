@@ -1005,8 +1005,20 @@ bool BarWidgets::Check(std::string& report) {
     WeatherReport malformed;expect(Weather::Parse(R"({"current":{"temperature_2m":2},"daily":{"time":["2026-12-09"],"temperature_2m_min":[11],"temperature_2m_max":[2]}})",today,malformed)&&malformed.days.empty(),"invalid ranges are not shown");
     topBar.probeWeather=&forecast;topBar.Read();topBar.Place();
     const auto region=topBar.placed;
+    auto wx=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& pill){return pill.kind=="weather";});
+    if(wx!=topBar.pills.end()){
+        const int weatherIndex=int(wx-topBar.pills.begin());
+        const LPARAM xy=MAKELPARAM(int((wx->left+wx->width/2)*topBar.strip.Scale()),int(topBar.height*topBar.strip.Scale()/2));
+        // Route the dwell event to our HWND, not the user's desktop cursor (which might be on another monitor).
+        SendMessageW(topBar.strip.Handle(),WM_MOUSEMOVE,0,xy);
+        SendMessageW(topBar.strip.Handle(),WM_TIMER,kHover,0);
+        expect(topBar.preview && topBar.card.Visible() && topBar.opened==weatherIndex,"resting the pointer opens the real forecast HWND without a click");
+        SendMessageW(topBar.strip.Handle(),WM_LBUTTONUP,0,xy);expect(!topBar.preview&&topBar.card.Visible(),"a click pins an existing hover preview");
+    }else expect(false,"hover fixture present");
+    for(int i=0;i<8;i++){pump(160);topBar.Read();}
     auto choose=[&](std::string kind){auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[&](const Pill& pill){return pill.kind==kind;});
-        if(it==topBar.pills.end())return false;topBar.Open(size_t(it-topBar.pills.begin()));pump(320);return topBar.studioCard && topBar.card.Visible();};
+        if(it==topBar.pills.end())return false;
+        topBar.Open(size_t(it-topBar.pills.begin()));pump(320);return topBar.studioCard && topBar.card.Visible();};
     expect(choose("weather")&&captured(L"weather"),"three-day forecast is captured from the actual expanded window");
     expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.placed),"upper lane stays still; forecast grows out of its source");
     expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
@@ -1014,7 +1026,7 @@ bool BarWidgets::Check(std::string& report) {
     expect(choose("system")&&captured(L"system"),"sampled CPU and physical memory share one surface");
     expect(choose("focus"),"focus uses a dedicated session controller");
     topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");
-    topBar.RenderCard();expect(captured(L"focus"),"focus controls capture from the real card");
+    topBar.RenderCard();pump(100);expect(captured(L"focus"),"focus controls capture from the real card");
     topBar.preview=true;topBar.TrackStudio({topBar.studioBox.left+45,topBar.studioBox.top+81},100);expect(!topBar.awaySince,"hovering within the expanded card never starts dismissal");
     POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);pump(390);
     expect(!topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");

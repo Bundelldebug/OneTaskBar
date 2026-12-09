@@ -25,7 +25,7 @@ struct Canvas {
     D2D1_COLOR_F field,ink,muted,hair,accent; float width;
     Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
         bool light=style::Day();
-        field=D2D1::ColorF(light?0xF6F7FA:0x191C22,.985f);
+        field=D2D1::ColorF(light?0xF6F7FA:0x191C22);
         ink=D2D1::ColorF(light?0x171B22:0xF4F5F7);
         muted=D2D1::ColorF(light?0x495363:0xAFB6C2);
         hair=D2D1::ColorF(light?0x151C28:0xD1DAE6,light?.13f:.14f);
@@ -33,17 +33,20 @@ struct Canvas {
         c->CreateSolidColorBrush(ink,b.Put());
     }
     void rect(float x,float y,float w,float h,float r,D2D1_COLOR_F col){
-        if(!b||w<=0||h<=0)return;b->SetColor(col);c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r),b.Get());
+        if(!b||w<=0||h<=0)return;
+        b->SetColor(col);c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r),b.Get());
     }
     void line(float x,float y,float x2,float y2,D2D1_COLOR_F col,float thickness=1){
-        if(!b)return;b->SetColor(col);c->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(x2,y2),b.Get(),thickness);
+        if(!b)return;
+        b->SetColor(col);c->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(x2,y2),b.Get(),thickness);
     }
     void text(const std::wstring& val,float x,float y,float x2,float y2,float size,D2D1_COLOR_F col,bool heavy=false,Align align=Align::Leading){
         if(val.empty()||x>=x2)return;
         draw::Label(c,val,size,heavy?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,align,D2D1::RectF(x,y,x2,y2),col,false);
     }
     void ring(float x,float y,float r,float value,D2D1_COLOR_F col){
-        if(!b)return;b->SetColor(hair);c->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),b.Get(),2.5f);
+        if(!b)return;
+        b->SetColor(hair);c->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),b.Get(),2.5f);
         int n=int(std::ceil(std::clamp(value,0.f,1.f)*64));
         for(int i=0;i<n;++i){double a=i*2*pi/64-pi/2,z=std::min((i+1)/64.,double(value))*2*pi-pi/2;
             line(x+r*float(std::cos(a)),y+r*float(std::sin(a)),x+r*float(std::cos(z)),y+r*float(std::sin(z)),col,2.5f);}
@@ -97,7 +100,7 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
             v.line(left,bottom,right,bottom,v.hair);
             for(size_t i=1;i<cpuHistory.size();++i){
                 // Only the actual samples are plotted; the latest reading is always at the right.
-                float x1=right-(cpuHistory.size()-i)*(right-left)/39,x2=right-(cpuHistory.size()-1-i)*(right-left)/39;
+                float x1=left+float(i-1)*(right-left)/float(cpuHistory.size()-1),x2=left+float(i)*(right-left)/float(cpuHistory.size()-1);
                 v.line(x1,bottom-(bottom-top)*float(cpuHistory[i-1]/100),x2,bottom-(bottom-top)*float(cpuHistory[i]/100),v.accent,1.8f);
             }
         }
@@ -108,13 +111,17 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         v.head("internet",place.empty()?tr(L"날씨"):place);
         if(!known){const auto& issue=studioIssue;v.text(issue.empty()?tr(L"날씨를 읽는 중"):issue,19,42,w-19,88,14,v.muted);return;}
         hero(degree(r.temperature),35,109);v.text(r.summary,110,38,w-18,81,13,v.ink);
-        if(r.rainKnown)v.text(tr(L"비")+L"  "+std::to_wstring(r.rainPercent)+L"%",19,81,w-19,105,12,v.muted);
+        if(r.rainKnown)v.text(tr(L"강수 확률")+L"  "+std::to_wstring(r.rainPercent)+L"%",110,69,w-19,89,11.5f,v.muted);
         if(!r.days.empty()){
+            v.text(tr(L"일별 예보"),19,89,76,108,10.5f,v.muted,true);
+            v.text(tr(L"강수"),76,89,107,108,10.5f,v.muted,false,Align::Trailing);
+            v.text(tr(L"최저"),113,89,151,108,10.5f,v.muted,false,Align::Trailing);
+            v.text(tr(L"최고"),230,89,w-19,108,10.5f,v.muted,false,Align::Trailing);
             v.rule(111);double low=r.days.front().low,high=r.days.front().high;
             for(const auto& day:r.days){low=std::min(low,day.low);high=std::max(high,day.high);}
             float y=120;for(const auto& day:r.days){
                 v.text(date(day.date,L"ddd"),19,y,68,y+23,12,v.ink,true);
-                if(day.rain>=0)v.text(percent(day.rain),59,y,107,y+23,11.5f,v.muted,false,Align::Trailing);
+                v.text(day.rain>=0?percent(day.rain):L"—",59,y,107,y+23,11.5f,v.muted,false,Align::Trailing);
                 v.text(degree(day.low),113,y,151,y+23,12,v.muted,false,Align::Trailing);
                 const double span=std::max(1.,high-low);float x=159+float((day.low-low)/span)*69,xx=159+float((day.high-low)/span)*69;
                 v.rect(159,y+10,69,4,2,v.hair);v.rect(x,y+10,std::max(3.f,xx-x),4,2,v.accent);
@@ -125,8 +132,8 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         SYSTEMTIME st{};double diff=0;auto known=ReadWorld(st,diff);v.head("internet",zoneLabel);if(!known){hero(L"—");return;}
         wchar_t time[24]{},off[48]{};swprintf(time,24,L"%d:%02d",st.wHour,st.wMinute);
         const int mins=int(std::round(std::abs(diff)*60));swprintf(off,48,L"%lc%02d:%02d",diff<0?L'−':L'+',mins/60,mins%60);
-        hero(time);v.text(date(st,L"MMM d, ddd"),19,80,168,100,13,v.muted);
-        v.text(tr(L"여기와 ")+off,19,101,188,126,11.5f,v.muted);
+        hero(time);v.text(date(st,nullptr),19,80,168,100,13,v.muted);
+        v.text(tr(L"로컬 시간 대비")+L"  "+off,19,101,188,126,11.5f,v.muted);
         const float x=w-65,y=78,r=35;for(int i=0;i<12;++i){double a=i*pi/6;
             float co=float(std::cos(a)),si=float(std::sin(a));v.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?v.hair:v.muted,i%3?1:1.7f);}
         auto hand=[&](double t,float length,float thick,D2D1_COLOR_F col){double a=t*2*pi-pi/2;v.line(x,y,x+length*float(std::cos(a)),y+length*float(std::sin(a)),col,thick);};
@@ -137,8 +144,10 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         v.head("focus",active?loc::T(f.title):tr(L"집중"));
         hero(duration(active?f.seconds:focusMinutes*60),39);
         double fraction=active&&f.total>0?std::clamp(1.-f.seconds/f.total,0.,1.):0.;
-        v.ring(w-46,64,22,float(fraction),v.accent);
-        glyphs::Draw(ctx,"focus",v.muted,D2D1::Point2F(w-46,64),16);
+        if(active){
+            v.ring(w-46,64,23,float(fraction),v.accent);
+            v.text(percent(fraction*100),w-68,50,w-24,79,10.5f,v.ink,true,Align::Center);
+        }
         if(!active){for(int i=0;i<3;++i){
             float x=18+53*i;bool selected=presets[i]==focusMinutes;
             v.text(std::to_wstring(presets[i])+tr(L"분"),x,97,x+47,129,13,selected?v.ink:v.muted,selected,Align::Center);
@@ -156,7 +165,8 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
     }else if(kind=="battery"||kind=="storage"){
         bool disk=kind=="storage",valid=disk?diskTotal!=0:battery>=0;double n=disk?(diskTotal?100.*(diskTotal-diskFree)/diskTotal:0.):battery;
         v.head(disk?"folder":"battery-plain",disk?tr(L"시스템 드라이브"):tr(L"배터리"));hero(valid?percent(n):L"—");
-        if(!valid)return;v.meter(19,91,w-38,n/100,v.accent);
+        if(!valid)return;
+        v.meter(19,91,w-38,n/100,v.accent);
         if(disk)row(tr(L"사용 가능한 공간"),gib(diskFree/1073741824.),105);
         else if(charging)v.text(tr(L"전원 연결됨"),19,105,w-19,130,13,v.muted);
         else if(batteryMinutes>0)row(tr(L"남은 시간"),std::to_wstring(batteryMinutes)+tr(L"분"),105);
