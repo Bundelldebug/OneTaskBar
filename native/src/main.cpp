@@ -37,6 +37,7 @@
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
+#include "dock/StatusSurfaceRoute.h"
 #include "dock/CompanionHomeContent.h"
 #include <string_view>
 #include "ui/MediaLogo.h"
@@ -1764,9 +1765,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         page->OpenPage(L"sound");
                     };
                     const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder](const RECT& source) {
-                        if (windowsOwn("NativeNotifications")) {
+                        if (status_route::UsesWindows(status_route::Action::Notifications,windowsOwn)) {
                             only(nullptr);
-                            StartKey::SystemChord('N');
+                            StartKey::SystemChord(status_route::Describe(status_route::Action::Notifications).systemKey);
                             return;
                         }
                         if (centre->Visible()) {
@@ -1788,9 +1789,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         openTopNotices(statusBar->CompanionControlBounds(true));
                     };
                     top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
-                        if (windowsOwn("NativeQuickSettings")) {
+                        if (status_route::UsesWindows(status_route::Action::QuickSettings,windowsOwn)) {
                             only(nullptr);
-                            StartKey::SystemChord('A');
+                            StartKey::SystemChord(status_route::Describe(status_route::Action::QuickSettings).systemKey);
                             return;
                         }
                         if (panel->Visible() || page->Visible()) {
@@ -1811,7 +1812,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->openHomeDetail = [&top,statusBar,page,only,windowsOwn](const std::wstring& key) {
                         const auto* uri=companion_home::SystemPage(key);
                         if(!uri)return;
-                        if(windowsOwn("NativeQuickSettings")){
+                        if(status_route::UsesWindows(status_route::Action::QuickSettings,windowsOwn)){
                             only(nullptr);
                             shell::Open(uri);
                             return;
@@ -2215,14 +2216,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 };
                 if (arguments.find(L"--settings") != std::wstring::npos) showSettings();
                 dock->SetNoticeAction([menu, apps, finder, panel, page, centre, windowsOwn] {
-                    if (windowsOwn("NativeNotifications")) {
+                    if (status_route::UsesWindows(status_route::Action::Notifications,windowsOwn)) {
                         menu->HideNow();
                         apps->HideNow();
                         finder->HideNow();
                         panel->HideNow();
                         page->HideNow();
                         centre->HideNow();
-                        StartKey::SystemChord('N');
+                        StartKey::SystemChord(status_route::Describe(status_route::Action::Notifications).systemKey);
                         return;
                     }
                     if (centre->Visible()) {
@@ -2243,14 +2244,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     else if (key == L"settings") showSettings();
                 };
                 dock->SetQuickAction([menu, apps, finder, panel, page, centre, windowsOwn] {
-                    if (windowsOwn("NativeQuickSettings")) {
+                    if (status_route::UsesWindows(status_route::Action::QuickSettings,windowsOwn)) {
                         menu->HideNow();
                         apps->HideNow();
                         finder->HideNow();
                         panel->HideNow();
                         page->HideNow();
                         centre->HideNow();
-                        StartKey::SystemChord('A');
+                        StartKey::SystemChord(status_route::Describe(status_route::Action::QuickSettings).systemKey);
                         return;
                     }
                     if (panel->Visible() || page->Visible()) {
