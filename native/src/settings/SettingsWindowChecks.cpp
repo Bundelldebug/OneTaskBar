@@ -87,7 +87,7 @@ bool SettingsWindow::CheckWindow() {
                 scenes.Push(std::move(scene));
                 passed = valid && passed;
                 PumpWindow(80);
-                SaveProbeScreen(DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
+                SaveProbeWindow(window.Handle(), DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
             }
         }
         {

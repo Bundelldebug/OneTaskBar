@@ -54,7 +54,7 @@ bool SettingsWindow::CheckMotion() {
         SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         bool fluid = style::Fluid();
         auto capture = [&](const wchar_t* name) {
-            bool saved = SaveProbeScreen(DataFolder() + L"\\" + name + L".png");
+            bool saved = SaveProbeWindow(window.Handle(), DataFolder() + L"\\" + name + L".png");
             Json frame = Json::Object();
             frame.Set("name", Json::Of(std::wstring(name)));
             frame.Set("arrivalSeconds", Json::Of(window.view.arrival));

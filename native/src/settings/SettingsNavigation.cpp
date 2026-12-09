@@ -4,6 +4,8 @@
 #include "search/SearchText.h"
 #include "system/SoftwareUpdate.h"
 #include "ui/Glyphs.h"
+#include "ui/FluidLook.h"
+#include "ui/Style.h"
 #include "ui/Loc.h"
 
 #include <algorithm>
@@ -16,6 +18,16 @@ namespace {
 
 void AddWords(const std::wstring& source, std::wstring& text) {
     text += L'\n' + source + L'\n' + loc::T(source);
+}
+
+std::wstring Summary(const Section& section) {
+    if (section.summaryParts.empty()) return loc::T(section.summary);
+    std::wstring summary;
+    for (const auto& title : section.summaryParts) {
+        if (!summary.empty()) summary += L", ";
+        summary += loc::T(title);
+    }
+    return summary;
 }
 
 void BlockWords(const std::vector<Block>& blocks, std::wstring& text) {
@@ -35,7 +47,7 @@ void SettingsWindow::RebuildSearchIndex() {
     for (const auto& section : sections) {
         std::wstring words;
         AddWords(section.name, words);
-        AddWords(section.summary, words);
+        AddWords(Summary(section), words);
 
         AddWords(PathFor(int(searchIndex.size()), false), words);
         BlockWords(section.blocks, words);
@@ -100,10 +112,11 @@ void SettingsWindow::RefreshMatches() {
             int rank = 0;
             for (const auto& term : terms) {
                 int found = entry.title == term || entry.canonicalTitle == term ? 0 :
-                            entry.title.find(term) != std::wstring::npos || entry.canonicalTitle.find(term) != std::wstring::npos ? 1 :
-                            entry.keywords.find(term) != std::wstring::npos ? 2 :
-                            entry.words.find(term) != std::wstring::npos ? 3 :
-                            entry.initials.find(term) != std::wstring::npos ? 4 : 100;
+                            entry.title.starts_with(term) || entry.canonicalTitle.starts_with(term) ? 1 :
+                            entry.title.find(term) != std::wstring::npos || entry.canonicalTitle.find(term) != std::wstring::npos ? 2 :
+                            entry.keywords.find(term) != std::wstring::npos ? 3 :
+                            entry.words.find(term) != std::wstring::npos ? 4 :
+                            entry.initials.find(term) != std::wstring::npos ? 5 : 100;
                 rank = std::max(rank, found);
             }
             best = std::min(best, rank);
@@ -199,8 +212,8 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
             glyphs::Draw(context, section.icon, active ? palette.accent : palette.muted, D2D1::Point2F(cx, cy), 19);
             Words(context, section.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                   D2D1::RectF(row.left + 44, top + 6, row.right - 10, top + 29), palette.text);
-            const auto subtitle = query.empty() ? loc::T(section.summary)
-                : section.parent < 0 ? loc::T(section.summary) : PathFor(index, false);
+            const auto subtitle = query.empty() ? Summary(section)
+                : section.parent < 0 ? Summary(section) : PathFor(index, false);
             Words(context, subtitle, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                   D2D1::RectF(row.left + 44, top + 30, row.right - 10, top + 48), palette.muted);
         }, [this, index] { Navigate(index); });
@@ -279,34 +292,45 @@ float SettingsWindow::Destinations(ID2D1DeviceContext* context, const Section& s
     const auto end = box.bottom + 16;
     if (box.bottom < area.top || box.top > area.bottom) return end;
     BlockPainter painter(context, palette, view, into, area);
-    Fill(context, box, 24, palette.card);
-    y += 6;
-    bool first = true;
-    for (int index : section.destinations) {
-        if (!visible(index)) continue;
-        const Section& child = sections[size_t(index)];
-        const auto row = D2D1::RectF(box.left + 8, y, box.right - 8, y + rowHeight);
-        if (!first) Fill(context, D2D1::RectF(row.left + 14, y, row.right - 14, y + 1), 0, palette.stroke);
-        const Key key{&kDestinationKey, index + 1};
-        const float mid = y + rowHeight / 2;
-        painter.Button(row, key, [&] {
-            if (hover == key)
-                Fill(context, D2D1::RectF(row.left, row.top + 3, row.right, row.bottom - 3), 14, palette.accentLight);
-            const auto left = row.left + 16;
-            const auto textRight = row.right - 42;
-            if (child.summary.empty()) {
-                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                      D2D1::RectF(left, y, textRight, row.bottom), palette.text);
-            } else {
-                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                      D2D1::RectF(left, y + 11, textRight, y + 35), palette.text);
-                Words(context, child.summary, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(left, y + 36, textRight, y + 54), palette.muted);
-            }
-            glyphs::Draw(context, "chevron", palette.muted, D2D1::Point2F(row.right - 20, mid), 16);
-        }, [this, index] { Navigate(index); });
-        y += rowHeight;
-        first = false;
+    auto body = [&] {
+        Fill(context, box, 24, palette.card);
+        y += 6;
+        bool first = true;
+        for (int index : section.destinations) {
+            if (!visible(index)) continue;
+            const Section& child = sections[size_t(index)];
+            const auto row = D2D1::RectF(box.left + 8, y, box.right - 8, y + rowHeight);
+            if (!first) Fill(context, D2D1::RectF(row.left + 14, y, row.right - 14, y + 1), 0, palette.stroke);
+            const Key key{&kDestinationKey, index + 1};
+            const float mid = y + rowHeight / 2;
+            painter.Button(row, key, [&] {
+                if (hover == key)
+                    Fill(context, D2D1::RectF(row.left, row.top + 3, row.right, row.bottom - 3), 14, palette.accentLight);
+                const auto left = row.left + 16;
+                const auto textRight = row.right - 42;
+                const auto summary = Summary(child);
+            if (summary.empty()) {
+                    Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                          D2D1::RectF(left, y, textRight, row.bottom), palette.text);
+                } else {
+                    Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                          D2D1::RectF(left, y + 11, textRight, y + 35), palette.text);
+                    Words(context, summary, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                          D2D1::RectF(left, y + 36, textRight, y + 54), palette.muted);
+                }
+                glyphs::Draw(context, "chevron", palette.muted, D2D1::Point2F(row.right - 20, mid), 16);
+            }, [this, index] { Navigate(index); });
+            y += rowHeight;
+            first = false;
+        }
+    };
+    const bool arriving = style::Fluid() && style::Animations() && view.arrival < fluid_look::kArriveSeconds;
+    if (arriving) {
+        const auto before = into.size();
+        fluid_look::Arrive(context, box, 24, view.arrival, body);
+        into.resize(before);
+    } else {
+        body();
     }
     return end;
 }

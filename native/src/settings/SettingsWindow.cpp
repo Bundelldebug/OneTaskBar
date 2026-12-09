@@ -11,6 +11,7 @@
 #include "core/Log.h"
 #include "desktop/WidgetDisplay.h"
 #include "shell/Pins.h"
+#include "search/SearchText.h"
 #include "gfx/FrameClock.h"
 #include "settings/SettingsArt.h"
 #include "settings/SettingsLayout.h"
@@ -270,14 +271,16 @@ Json SettingsWindow::ProbeControls() {
 
     bool scrolled = false;
     for (int section = 0; section < int(sections.size()); ++section) {
-        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 140)
+        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 24)
             continue;
         std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        contact(WM_POINTERDOWN, kPageLeft + 60, kBody + 220, 300);
-        contact(WM_POINTERUPDATE, kPageLeft + 60, kBody + 80, 350);
-        contact(WM_POINTERUP, kPageLeft + 60, kBody + 80, 380);
+        // Use the pane gutter, not a switch or slider that claims the contact.
+        const auto time = GetTickCount64() + ULONGLONG(section) * 300;
+        contact(WM_POINTERDOWN, kWidth - 20, kBody + 220, time);
+        contact(WM_POINTERUPDATE, kWidth - 20, kBody + 80, time + 50);
+        contact(WM_POINTERUP, kWidth - 20, kBody + 80, time + 80);
         scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        break;
+        if (scrolled) break;
     }
     record(L"Touch scroll changes the viewport without activating a row", scrolled);
 
@@ -568,7 +571,12 @@ float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll,
     if (index == 0) bottom = painter.Cards(section.blocks, kPageLeft, right, bottom);
     bottom = Destinations(context, section, bottom, right, into);
     if (index != 0) bottom = painter.Cards(section.blocks, kPageLeft, right, bottom);
-    if (section.versionPicker) bottom = VersionPicker(context, bottom, right, into);
+    if (section.versionPicker) {
+        const size_t before = into.size();
+        bottom = VersionPicker(context, bottom, right, into);
+        if (style::Fluid() && style::Animations() && view.arrival < fluid_look::kArriveSeconds)
+            into.resize(before);
+    }
     return bottom + scroll - kBody - 16;
 }
 
@@ -703,12 +711,15 @@ bool SettingsWindow::FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& res
     if (message == WM_KEYDOWN && (w == VK_RETURN || w == VK_ESCAPE || w == VK_TAB) && !focused->Composing()) {
         if (focused == &search) {
             if (w == VK_RETURN) {
-                if (!settingMatches.empty()) {
+                if (query.empty()) return true;
+                const auto needle = searchtext::Fold(query);
+                const auto& matches = Matches();
+                const bool exactPage = !matches.empty() &&
+                    (searchIndex[size_t(matches.front())].title == needle || searchIndex[size_t(matches.front())].canonicalTitle == needle);
+                if (!settingMatches.empty() && (!exactPage || settingIndex[size_t(settingMatches.front())].folded == needle))
                     Jump(settingIndex[size_t(settingMatches.front())]);
-                } else {
-                    auto matches = Matches();
-                    if (!query.empty() && !matches.empty()) Navigate(matches.front());
-                }
+                else if (!matches.empty())
+                    Navigate(matches.front());
             } else if (w == VK_ESCAPE) {
                 if (search.Committed().empty()) {
                     Focus(nullptr);

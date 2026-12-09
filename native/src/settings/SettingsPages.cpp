@@ -1151,7 +1151,7 @@ Section Recovery(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"긴급 종료"));
     rows.push_back(Pref(w, L"긴급 종료 단축키", L"Ctrl + Shift + Tab + 1 · One TaskBar 종료 및 Windows 작업표시줄 복원", "EmergencyExit", true));
-    rows.push_back(Buttons({L"One TaskBar 종료"}, [w](int) { w.Action("quit", 0); }));
+    rows.push_back(Buttons({L"One TaskBar 종료"}, [w](int) { w.Act("quit"); }));
     return {L"복구", "shield", std::move(rows)};
 }
 
@@ -1300,7 +1300,6 @@ std::vector<Section> Regroup(std::vector<Section> old) {
     static const Place places[] = {
         {L"데스크톱", L"로그인", General},
         {L"소프트웨어 정보", L"언어", General},
-        {L"화면", L"색 모드", General},
         {L"데스크톱", nullptr, Taskbar},
         {L"화면", L"수치와 실행 표시", Taskbar},
         {L"라이브 액티비티", L"작업표시줄 위젯", Taskbar},
@@ -1405,12 +1404,12 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
     const int devices = menu(L"배터리 및 기기", "battery", L"충전, Galaxy Buds, 모니터");
     const int about = menu(L"소프트웨어 정보", "settings", L"버전, 업데이트");
 
-    auto group = [&](const wchar_t* name, int parent, bool split = true) {
+    auto group = [&](const wchar_t* name, int parent, bool split = true, bool reuseRoot = false) {
         auto it = std::find_if(pages.begin(), pages.end(), [name](const Section& s) { return s.name == name; });
         if (it == pages.end()) return parent;
         Section source = std::move(*it);
         int page = parent;
-        if (tree[size_t(parent)].name != source.name) {
+        if (!reuseRoot && tree[size_t(parent)].name != source.name) {
             Section destination{source.name, source.icon, {}};
             destination.summary = std::move(source.summary);
             page = append(std::move(destination), parent);
@@ -1434,9 +1433,8 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
                     for (size_t n = first + 1; n < end; ++n) {
                         const auto& row = source.blocks[n];
                         if (row.kind == Kind::Note || row.title.empty() || row.title == heading.title) continue;
-                        if (!section.summary.empty()) section.summary += L", ";
-                        section.summary += row.title;
-                        if (section.summary.size() >= 23) break;
+                        section.summaryParts.push_back(row.title);
+                        if (section.summaryParts.size() == 2) break;
                     }
                     child = append(std::move(section), page);
                 }
@@ -1460,8 +1458,8 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
     group(L"미디어와 전체화면", events);
     group(L"모양", look);
     group(L"움직임", look);
-    group(L"배터리와 기기", devices);
-    group(L"정보", about, false);
+    group(L"배터리와 기기", devices, true, true);
+    group(L"정보", about, false, true);
     const int version = menu(L"UI 버전", "motion", L"인터페이스 선택 및 미리보기", look);
     tree[size_t(version)].versionPicker = true;
     if (missing.blocks.size() > 1) {

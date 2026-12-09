@@ -63,7 +63,7 @@ Json SettingsWindow::ProbeNavigation() {
         // A single setting: found by its own words, listed under its page, and a press shows it lit.
         search.SetText(L"시계 초 표시");
         Search();
-        const int taskbar = SectionIndex(L"작업표시줄 버튼과 시계");
+        const int taskbar = SectionIndex(L"수치와 실행 표시");
         bool listed = !settingMatches.empty() && settingIndex[size_t(settingMatches.front())].section == taskbar;
         const Block* wanted = listed ? settingIndex[size_t(settingMatches.front())].block : nullptr;
         bool shown = listed && click({&kEntryKey, 1000}) && page == taskbar && view.flash == wanted && view.locate == wanted;

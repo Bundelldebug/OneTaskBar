@@ -93,7 +93,7 @@ bool ProbeWindow() {
                 window.ProbePage(page, float(scroll));
                 Pump(80);
                 std::wstring name = L"settings-" + std::to_wstring(page) + (scroll ? L"-bottom.png" : L"-top.png");
-                bool saved = SaveProbeScreen(DataFolder() + L"\\" + name);
+                bool saved = SaveProbeWindow(window.Handle(), DataFolder() + L"\\" + name);
                 passed = passed && saved;
                 pictures.Push(Json::Of(name));
             }

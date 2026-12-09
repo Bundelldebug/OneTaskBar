@@ -67,6 +67,7 @@ struct Section {
     std::wstring summary, keywords;
     int parent = -1;
     std::vector<int> destinations;
+    std::vector<std::wstring> summaryParts;
     bool versionPicker = false;
 };
 
