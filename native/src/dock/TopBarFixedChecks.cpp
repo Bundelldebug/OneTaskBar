@@ -51,28 +51,40 @@ bool TopBar::CheckFixedControls(std::string& report){
         const int keys[]{5,7,kCompanionClipboard};
         RECT actual{};
         status.SetQuickAction([&]{
-            actual=bar.CompanionControlBounds(false);
-            notices.Close();quick.FromStatusCapsule(actual);quick.openWithoutFocus=true;quick.Open();
+            actual=status.CompanionStatusSource();
+            notices.Close();quick.FromDockStatus(status);quick.openWithoutFocus=true;quick.Open();
         });
         status.SetNoticeAction([&]{
-            actual=bar.CompanionControlBounds(true);
-            quick.Close();notices.FromStatusCapsule(actual);notices.openWithoutFocus=true;notices.Open();
+            actual=status.CompanionStatusSource();
+            quick.Close();notices.FromDockStatus(status);notices.openWithoutFocus=true;notices.Open();
         });
         bar.openCompanionClipboard=[&](const RECT& r){
             actual=r;notices.Close();quick.Close();clip.openWithoutFocus=true;clip.ToggleFromTopCapsule(r,&bar);
         };
-        const auto sourceOf=[&](int i){return i==2?bar.CompanionButtonBounds(kCompanionClipboard):bar.CompanionControlBounds(i==0);};
+        int trayPress=0;
+        status.SetTrayAction([&]{++trayPress;});
+        const auto sourceOf=[&](int i){return i==2?bar.CompanionButtonBounds(kCompanionClipboard):status.CompanionStatusSource();};
         for(int i=0;i<3;i++){
             auto& panel=*panels[i];const auto key=std::to_string(keys[i]);
             const RECT source=sourceOf(i);
             const HWND fg=GetForegroundWindow();
-            ClickFixed(i==2?bar.right->Handle():host,source);
+            const auto trigger=i==2?source:bar.CompanionControlBounds(i==0);
+            ClickFixed(i==2?bar.right->Handle():host,trigger);
             RECT opening{};check(!IsRectEmpty(&source)&&panel.VisibleFootprint(opening)&&SameFixed(source,opening)&&SameFixed(source,actual),
-                "start at the four physical edges of the migrated status or clipboard slot "+key);
+                "start at all physical edges of the entire Dock status capsule or Clipboard "+key);
             check(fg==GetForegroundWindow(),"nonactivating route retains foreground "+key);
             if(i==2)check(bar.FixedSourceSuppressed()&&(!bar.fixedWings[0]||!bar.fixedWings[0]->Visible())&&
                            (!bar.fixedWings[1]||!bar.fixedWings[1]->Visible()),"clipboard does not revive obsolete bell/speaker wings");
-            else check(!bar.FixedSourceSuppressed()&&IsWindowVisible(host),"opening a status action does not replace the real tray host "+key);
+            else {
+                HRGN input=CreateRectRgn(0,0,0,0);
+                const bool noHit=GetWindowRgn(host,input)==NULLREGION;
+                DeleteObject(input);
+                const POINT middle{(source.left+source.right)/2,(source.top+source.bottom)/2};
+                check(status.OwnsStatusFace(&panel)&&noHit&&!status.CompanionStatusHit(middle)&&!bar.FixedSourceSuppressed(),
+                      "the real Dock status capsule has no ink or native hit region while its panel owns it "+key);
+                ClickFixed(host,status.TrayChevron());
+                check(trayPress==0,"a hidden source cannot dispatch an overflow click "+key);
+            }
             PumpFixed(540);RECT full{};panel.VisibleFootprint(full);
             const LONG settledSeam=i==2?source.top:source.bottom;
             check(std::abs(full.top-settledSeam)<=1&&full.bottom>source.bottom&&full.right-full.left>source.right-source.left&&full.left<=(source.left+source.right)/2&&full.right>(source.left+source.right)/2,
@@ -81,8 +93,11 @@ bool TopBar::CheckFixedControls(std::string& report){
             check(companion_capture::Save(panel.Handle(),crop,DataFolder()+L"\\fixed-upper-"+std::to_wstring(keys[i])+L".png"),
                 "capture the real fixture panel "+key);
             SendMessageW(panel.Handle(),WM_KEYDOWN,VK_ESCAPE,0);PumpFixed(450);
-            check(!panel.Visible()&&!bar.FixedSourceSuppressed()&&IsWindowVisible(host),"Escape returns to the current upper status group "+key);
+            check(!panel.Visible()&&!bar.FixedSourceSuppressed()&&IsWindowVisible(host)&&!status.OwnsStatusFace(&panel),
+                  "Escape restores the current real status group and original actions "+key);
         }
+        ClickFixed(host,status.TrayChevron());
+        check(trayPress==1,"the flipped upper tray arrow still invokes its original overflow once after handback");
         settings.Set("Animations",Json::Of(false));data::Save(L"settings.json",settings);style::Reload();
         const RECT last=bar.CompanionButtonBounds(kCompanionClipboard);
         ClickFixed(bar.right->Handle(),last);
