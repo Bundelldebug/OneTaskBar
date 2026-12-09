@@ -154,7 +154,7 @@ bool Dock::CheckDex() {
         const int moreHit=dock.HitItem(int((more.left+more.right)/2-dexScreen.left));
         const LONG navStart=dexScreen.left+LONG(std::floor(dock.dexRow.navLeft*dock.apps.Scale()));
         record(L"Three slots show two apps and a real More button, all remaining apps accessible",
-            dock.items.size()==2&&dock.hidden.size()==2&&moreHit==kMoreSlot&&more.right<=navStart);
+            dock.items.size()==2&&!dock.hidden.empty()&&dock.items.size()+dock.hidden.size()==dock.all.size()&&dock.OverflowEntries().size()==dock.hidden.size()&&moreHit==kMoreSlot&&more.right<=navStart);
         Json overflowGeometry=Json::Object();
         overflowGeometry.Set("visibleApps",Json::Of(double(dock.items.size())));
         overflowGeometry.Set("hiddenApps",Json::Of(double(dock.hidden.size())));
