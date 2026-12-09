@@ -62,7 +62,7 @@ RECT TopBar::CompanionSlotBounds() const {
 
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
-    if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);glancePreview=false;glanceHover=false;if(glance->Visible())glance->Hide();return;}
+    if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
     const auto previous=std::move(glanceRows);
     glanceRows=companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
@@ -100,32 +100,44 @@ void TopBar::DrawGlance() {
     const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
     RECT area{};GetClientRect(glance->Handle(),&area);
     const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
-    std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
-    bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
-    if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
+    const auto caption=GlanceCaption(row);
     const auto token=row.key==L"@media"?row.key+row.title:row.key;
     if(token!=glanceWidthToken || !glanceNatural){
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
         glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const float target=row.key==L"@day"?125.f:std::clamp(glanceNatural,118.f,referenceCompact);
+    const float target=row.key==L"@day"?std::min(125.f,referenceCompact):std::clamp(glanceNatural,118.f,referenceCompact);
     float progress=float(SpringPosition(glanceAccent.phase,.67));
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
     glanceDrawWidth=w;
-    float drawn=std::clamp(w*glanceAccent.x,42.f,slot),tall=h;
+    const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
     referenceChipWidth=drawn;
-    glance->ElasticPose((slot-drawn)/2,(h-tall)*.5f,drawn,tall,w,h,h/2);
+    glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
     glance->Draw([&](ID2D1DeviceContext* c){
-        if(w<1)return;
-        const auto box=D2D1::RectF(0,0,w,h);
-        companion_look::Strip(c,box,mid,glanceHover);
-        const float a=.4f+.6f*glanceAmount;
+        companion_look::Strip(c,{0,0,w,h},mid,glanceHover);
+        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount);
+    });
+}
+std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
+    std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
+    bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
+    if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
+    return caption;
+}
+void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a) {
+        constexpr float h=34,mid=h/2;
+        if(w<1 || a<=0)return;
         const auto ink=companion_look::StripInk(a);
         const bool home=row.key==L"@day";
         const float glyphX=home?std::max(19.f,(w-draw::TextWidth(caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)-22)*.5f+7):19;
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
-            if(glanceArt)draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
+            if(glanceArt){
+                const bool fade=a<.999f;
+                if(fade){auto p=D2D1::LayerParameters1();p.opacity=a;c->PushLayer(p,nullptr);}
+                draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
+                if(fade)c->PopLayer();
+            }
         } else {
             const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
             glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:16.f);
@@ -139,7 +151,6 @@ void TopBar::DrawGlance() {
             companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,companion_look::StripInk(.12f*a));
             companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,companion_look::StripInk(.7f*a));
         }
-    });
 }
 void TopBar::AnimateGlance() {
     glanceOldWidth=glanceDrawWidth;glanceAmount=1;

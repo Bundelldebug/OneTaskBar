@@ -178,7 +178,8 @@ void TopBar::Reserve(bool on) {
     if (!reserved && !SHAppBarMessage(ABM_NEW, &data)) return;
     reserved = true;
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    if(style::companionBar)right->UseMonitorDpi(MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTOPRIMARY));
     data.uEdge = ABE_TOP;
     int band = int(std::max(Height(), style::dockInset) * right->Scale() + .5f);
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
@@ -194,7 +195,7 @@ D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
 
 void TopBar::Layout() {
     MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     float s = right->Scale();
     float wide = (info.rcMonitor.right - info.rcMonitor.left) / s;
 
@@ -236,6 +237,7 @@ void TopBar::Layout() {
     int top = info.rcMonitor.top, band = int(Height() * s + .5f);
     left->Place(info.rcMonitor.left + int(6 * s + .5f), top, int((pill + 8) * s + .5f), band);
     right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * s + .5f), top, int(rightWidth * s + .5f), band);
+    left->SetInputArea(D2D1::RectF(0,0,pill+8,Height()));
     right->SetInputArea(D2D1::RectF(0,0,rightWidth,Height()));
     LayoutGlance(info.rcMonitor);
     DrawLeft();
@@ -470,8 +472,7 @@ void TopBar::Conceal(bool away) {
         left->Hide();
         right->Hide();
         glance->Hide();
-            FrameClock::Instance().Stop(&referenceHome);
-        referenceHome.Rest(0);
+        ResetReferenceInteraction();
     } else {
         RefreshPower(false);
         Layout();
@@ -483,8 +484,8 @@ void TopBar::Conceal(bool away) {
 bool TopBar::Contains(POINT screen) const {
     RECT box{};
     for (const Surface* piece : {left.get(), right.get(), glance.get()})
-        if(piece->Visible() && (piece==glance.get() && style::companionBar
-            ?(HomeInMotion()?PtInRect(&referenceHomeBounds,screen):piece->ElasticContains(screen)):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
+        if(piece->Visible() && (style::companionBar
+            ?piece->ElasticContains(screen):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;
 }
 
@@ -580,7 +581,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         }
         return true;
     }
-    if (!isLeft && pinnedTray.Message(message, l, right->Scale()))
+    if (!isLeft && !style::companionBar && pinnedTray.Message(message, l, right->Scale()))
         return true;
     Surface& piece = isLeft ? *left : *right;
     const std::vector<Part>& row = isLeft ? leftParts : parts;

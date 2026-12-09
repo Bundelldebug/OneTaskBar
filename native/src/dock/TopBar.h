@@ -94,6 +94,9 @@ private:
     void ShiftReferenceLanes(float delta);
     void LayoutGlance(const RECT& monitor);
     void DrawGlance();
+    std::wstring GlanceCaption(const companion::Row&) const;
+    void PaintGlanceFace(ID2D1DeviceContext*,const companion::Row&,const std::wstring&,float width,float alpha);
+    void ResetReferenceInteraction();
     bool GlanceMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     std::wstring ForegroundName();
     void PickGlance(int step);
@@ -126,6 +129,7 @@ private:
     int referenceCenter=0,referenceY=0;
     float referenceCompact=282,referenceLimit=438,referenceHeight=554;
     float referenceChipWidth=0;
+    bool referenceCompactHovered=false;
     RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
     RECT referenceLeftBase{},referenceRightBase{};
     int referenceShift=0;

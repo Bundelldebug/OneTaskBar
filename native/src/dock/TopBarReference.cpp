@@ -21,7 +21,7 @@ constexpr float kTop = 8, kHeight = 34;
 constexpr int kReferenceClock = 1;
 constexpr UINT_PTR kHomeLeave = 83;
 
-D2D1_COLOR_F PanelInk(float a = 1) { return material::Text(a); }
+D2D1_COLOR_F PanelInk(float a = 1) { return companion_look::StripInk(a); }
 
 void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink) {
     if (r.right <= r.left || r.bottom <= r.top) return;
@@ -33,7 +33,7 @@ void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink)
 void Label(ID2D1DeviceContext* c, const std::wstring& s, float size, D2D1_RECT_F r, float opacity = 1,
           Align alignment = Align::Leading, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_SEMI_BOLD) {
     if(r.right<=r.left || s.empty()) return;
-    draw::Label(c,s,size,weight,alignment,r,material::Text(opacity),false);
+    draw::Label(c,s,size,weight,alignment,r,companion_look::StripInk(opacity),false);
 }
 
 std::wstring Time(const SYSTEMTIME& now, bool suffix = false) {
@@ -92,12 +92,12 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     referenceRightBase=band(slots.quickX,slots.quickX+std::max(1.f,slots.quickWidth));
     if(!HomeInMotion()) referenceShift=0;
     place(*left,slots.clockX-referenceShift/s,slots.status);
-    left->SetInputArea({0,0,slots.status,kHeight});
+    left->SetInputArea({0,0,slots.status,kHeight},kHeight/2);
     referenceShowQuick=slots.quickWidth>0;
     parts.clear();
     if(referenceShowQuick) parts={{5,0,36},{7,36,36}};
     place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
-    right->SetInputArea({0,0,slots.quickWidth,kHeight});
+    right->SetInputArea({0,0,slots.quickWidth,kHeight},kHeight/2);
     referenceWidgetLane=band(slots.leftBegin,slots.leftEnd);
     referenceWorldLane=band(slots.rightBegin,slots.rightEnd);
     DrawReferenceStatus();
@@ -168,7 +168,9 @@ bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.m
 
 void TopBar::ShowReferenceHome(bool open) {
     if(!style::companionBar || concealed) return;
+    if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
     if(open){
+        if(!referenceHome.moving) referenceCompactHovered=glanceHover;
         if(drop && drop->Visible())drop->HideNow();
         HideActivities();
         referenceStash=activity::oriel::Stash().size();
@@ -214,12 +216,22 @@ void TopBar::DrawReferenceHome() {
     ShiftReferenceLanes((width-referenceCompact)*.50f);
     const float ink=float(referenceHome.Ink());
     const float corner=std::min(29.f,height*.5f);
-    glance->SetInputArea(shape);
+    glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
     if(!glance->Visible())glance->Show();
     glance->Draw([&](ID2D1DeviceContext* c){
-        if(ink<.01f && height<kHeight+5) companion_look::Strip(c,shape,corner);
-        else companion_look::Panel(c,shape,corner);
+        const float compactInk=companion_motion::CompactInk(float(referenceHome.value),ink);
+        companion_look::Strip(c,shape,corner,referenceCompactHovered?compactInk:0.f);
+        if(compactInk>.001f && !glanceRows.empty()){
+            // Carry the actual outgoing glyph, title and cover through the seam on the same HWND.
+            const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+            D2D1_MATRIX_3X2_F saved;c->GetTransform(&saved);
+            const float design=glanceDrawWidth>0?glanceDrawWidth:compact;
+            c->SetTransform(D2D1::Matrix3x2F::Scale(compact/design,1)*
+                D2D1::Matrix3x2F::Translation(cx-compact*.5f,0)*saved);
+            PaintGlanceFace(c,row,GlanceCaption(row),design,compactInk*(.4f+.6f*glanceAmount));
+            c->SetTransform(saved);
+        }
         if(ink<.005f)return;
         c->PushAxisAlignedClip({shape.left+8,0,shape.right-8,shape.bottom-7},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         // Design coordinates stay fixed during the spring. Clip reveals them instead of stretching type and album art.
@@ -298,8 +310,16 @@ void TopBar::DrawReferenceHome() {
     });
 }
 
+void TopBar::ResetReferenceInteraction(){
+    FrameClock::Instance().Stop(&referenceHome);
+    FrameClock::Instance().Stop(&glanceAmount);
+    KillTimer(glance->Handle(),kHomeLeave);
+    glancePreview=glanceHover=referencePressed=false;
+    referenceHome.Rest(0);glanceAmount=1;glanceAccent.Kick(false);
+    referenceShift=0;glanceAway=0;glanceReturnAt=0;
+}
 void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
-    if(referenceHome.goal>0 && (escape || (clicked && !PtInRect(&referenceHomeBounds,pointer))))
+    if(referenceHome.goal>0 && (escape || (clicked && !glance->ElasticContains(pointer))))
         ShowReferenceHome(false);
 }
 
@@ -312,10 +332,17 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true;
     }
     if(!HomeInMotion())return false;
+    if(m==WM_LBUTTONUP && referenceHome.moving && referenceHome.goal==0){
+        const RECT tap=CompanionSlotBounds();
+        POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ClientToScreen(glance->Handle(),&p);
+        if(PtInRect(&tap,p))ShowReferenceHome(true);
+        return true; // No old button can fire while its card retracts.
+    }
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
     case WM_MOUSEMOVE:case WM_MOUSELEAVE:return true;
-    case WM_RBUTTONUP:ShowReferenceHome(false);return true;
+    case WM_KEYDOWN:if(w==VK_ESCAPE){ShowReferenceHome(false);return true;}return false;
+    case WM_RBUTTONUP:ShowReferenceHome(referenceHome.goal==0);return true;
     case WM_LBUTTONUP:{
         if(referenceHome.Ink()<.8)return true;
         const float s=glance->Scale(),x=GET_X_LPARAM(l)/s-14,y=GET_Y_LPARAM(l)/s,w=referenceLimit;

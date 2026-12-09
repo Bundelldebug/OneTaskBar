@@ -7,7 +7,7 @@
 #include "ui/Glyphs.h"
 
 namespace otb::companion_look {
-// Compact status follows the dock's theme; opening the board follows the panel theme, like Quick settings.
+// The compact controls and the expanding center share the dock material, independent of the panel theme.
 inline bool DarkStrip() { return style::Fluid() ? !style::Day() : style::DockDark(); }
 inline D2D1_COLOR_F StripInk(float alpha=1) {
     return DarkStrip() ? D2D1::ColorF(0xF5F7FA,alpha) : D2D1::ColorF(0x19221E,alpha);
@@ -18,12 +18,12 @@ inline void Solid(ID2D1DeviceContext* c, D2D1_RECT_F box, float radius, D2D1_COL
     if(SUCCEEDED(c->CreateSolidColorBrush(color,b.Put())))
         c->FillRoundedRectangle(D2D1::RoundedRect(box,radius,radius),b.Get());
 }
-inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,bool hovered=false) {
+inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,float hovered=0) {
     // These three input-shaped hosts have no backdrop layer. Keep the dock's glass treatment,
     // but give text a readable neutral underlay even against a white window, not a second colored rim.
     Solid(c,box,corner,DarkStrip()?D2D1::ColorF(0x121720,.81f):D2D1::ColorF(0xDEE7ED,.88f));
     material::DockPlate(c,box,corner);
-    if(hovered) Solid(c,box,corner,StripInk(.065f));
+    if(hovered>0) Solid(c,box,corner,StripInk(.065f*std::clamp(hovered,0.f,1.f)));
 }
 inline void Panel(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner) {
     Solid(c,box,corner,style::Day()?D2D1::ColorF(0xDEE7ED,.96f):D2D1::ColorF(0x121720,.89f));

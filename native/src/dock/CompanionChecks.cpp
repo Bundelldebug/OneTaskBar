@@ -16,7 +16,7 @@ namespace {
 void Settle(DWORD ms);
 
 // A composite of only this probe's own top-level surfaces over an opaque test wallpaper.
-bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path){
+bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path,COLORREF* palette=nullptr,POINT sample={}){
     RECT monitorArea{};MONITORINFO monitor{sizeof(monitor)};
     if(!GetMonitorInfoW(MonitorFromWindow(central,MONITOR_DEFAULTTONEAREST),&monitor))return false;
     monitorArea=monitor.rcMonitor;
@@ -46,6 +46,7 @@ bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::ws
     }while(GetTickCount64()<deadline);
     HDC dc=GetDC(nullptr);
     const COLORREF pixel=dc?GetPixel(dc,monitorArea.left+4,monitorArea.top+offset+height-4):CLR_INVALID;
+    if(palette && dc)*palette=GetPixel(dc,sample.x,sample.y+offset);
     if(dc)ReleaseDC(nullptr,dc);
     // If the opaque fixture did not present, don't save a single pixel of the real desktop.
     const bool ok=pixel==RGB(0x49,0x4E,0x51) && SaveProbePart(matte.Handle(),{0,0,width,height},path);
@@ -75,6 +76,16 @@ bool TopBar::CheckCompanion(std::string& report){
         companion_motion::Spring fast,slow;fast.Target(true,true,true);slow.Target(true,true,true);for(int i=0;i<24;++i)fast.Step(1./120);for(int i=0;i<6;++i)slow.Step(1./30);
         expect(std::abs(fast.value-slow.value)<.000001,"30 and 120 Hz trace the same trajectory");
         spring.Target(true,false);expect(!spring.moving&&spring.value==1&&spring.Ink()==1,"reduced motion shows full ink and geometry immediately");
+        double minInk=1;
+        Spring blend;blend.Target(true,true);
+        for(int i=0;i<150;++i){
+            if(i==32 || i==72)blend.Target(false,true);
+            if(i==45)blend.Target(true,true);
+            blend.Step(1./120);
+            const float incoming=float(blend.Ink());
+            minInk=std::min(minInk,double(CompactInk(float(blend.value),incoming)+incoming));
+        }
+        expect(minInk>.62,"source and destination never both fade away during an interrupted handoff");
         Accent a;a.Kick(true);a.Step(.05);float before=a.x;a.Step(.07);expect(before<1 && a.x>1 && a.y<1,"compact face anticipates then widens with reciprocal squash");
         a.Step(.3);expect(a.x==1 && a.y==1,"compact face comes to rest without an idle timer");
         auto early=Panel(.4f,95,102,23,292,176),late=Panel(1.06f,95,102,23,292,176);
@@ -82,7 +93,9 @@ bool TopBar::CheckCompanion(std::string& report){
     }
     Json original; if(!data::Load(L"settings.json",original)) return false;
     Json fixture=original;fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.));fixture.Set("DexDesktop",Json::Of(true));
-    fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));data::Save(L"settings.json",fixture);style::Reload();
+    fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));
+    // Reproduce the original failure: light dock face, intentionally dark panel preference.
+    fixture.Set("UITheme",Json::Of(2.));fixture.Set("SeparateDockTheme",Json::Of(true));fixture.Set("DockTheme",Json::Of(1.));data::Save(L"settings.json",fixture);style::Reload();
     expect(style::companionBar && !style::dexStyle && style::dockEdge==3,"companion forces only the effective bottom edge, not the saved edge");
     SYSTEM_POWER_STATUS power{};power.ACLineStatus=0;power.BatteryFlag=2;power.BatteryLifePercent=17;power.SystemStatusFlag=1;
     auto rows=companion::Rows({},&power);expect(rows.size()==2 && rows[0].key==L"power:low"&&rows[1].key==L"power:saver","low battery and energy saver are independent live states");
@@ -127,7 +140,9 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(IsWindowVisible(rightWidgets.Handle()),"the default world widget actually renders in the right lane");
         RECT initial{};bar.glance->VisibleFootprint(initial);
         auto center=bar.glance->Handle();
-        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png"),"capture the entire collapsed band and its groups");
+        COLORREF closedColor=CLR_INVALID,openColor=CLR_INVALID;
+        const POINT sample{(initial.left+initial.right)/2,initial.top+LONG(std::lround(5*bar.glance->Scale()))};
+        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png",&closedColor,sample),"capture the entire collapsed band and its groups");
         bar.ShowReferenceHome(true);
         expect(bar.glance->Handle()==center && bar.HomeInMotion(),"home and compact are the same native surface");
         expect(std::none_of(bar.parts.begin(),bar.parts.end(),[](const auto& part){return part.id==6;}),
@@ -139,8 +154,19 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
             "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
-        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png"),
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",&openColor,sample),
             "capture the entire open board with the neighboring capsules");
+        auto ribbonMatch=[](COLORREF a,COLORREF b){return a!=CLR_INVALID && b!=CLR_INVALID &&
+            std::max({std::abs(int(GetRValue(a))-GetRValue(b)),std::abs(int(GetGValue(a))-GetGValue(b)),
+                std::abs(int(GetBValue(a))-GetBValue(b))})<=16;};
+        expect(ribbonMatch(closedColor,openColor)&&GetGValue(openColor)>130,
+            "real pixels: a light collapsed ribbon remains light when the separate panel theme is dark");
+        HRGN region=CreateRectRgn(0,0,0,0);RECT relative=home;
+        MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&relative),2);
+        expect(GetWindowRgn(center,region)!=ERROR && !PtInRegion(region,relative.left+1,relative.top+1) &&
+               PtInRegion(region,(relative.left+relative.right)/2,relative.top+3),
+               "rounded transparent corners pass through but the open seam still receives input");
+        DeleteObject(region);
         bar.DismissReferenceHome(false,true,{home.right+20,home.top+60});
         expect(!bar.HomeInMotion()&&bar.referenceShift==0&&bar.glance->Handle()==center,
             "closing returns the same capsule and neighboring lanes to their initial position");
@@ -148,6 +174,25 @@ bool TopBar::CheckCompanion(std::string& report){
         data::Save(L"settings.json",fixture);
         style::Reload();
         bar.ShowReferenceHome(true);
+        // Fix a frame of the real HWND (do not inject input into the desktop).
+        bar.referenceHome.Step(.040);bar.DrawReferenceHome();
+        const double shown=bar.referenceHome.value;
+        expect(shown>0 && companion_motion::CompactInk(float(shown),float(bar.referenceHome.Ink()))>.15f,
+            "opening carries the outgoing compact face before expanded text becomes visible");
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-opening.png"),
+            "capture the compact glyph and art partially revealed on the expanding face");
+        bar.ShowReferenceHome(false);
+        bar.referenceHome.Step(.018);bar.DrawReferenceHome();
+        const auto previous=bar.referenceHome;
+        const RECT source=bar.CompanionSlotBounds();
+        POINT local{(source.left+source.right)/2,(source.top+source.bottom)/2};
+        ScreenToClient(center,&local);
+        SendMessageW(center,WM_LBUTTONUP,0,MAKELPARAM(local.x,local.y));
+        expect(bar.referenceHome.goal==1 && bar.referenceHome.value==previous.value &&
+               bar.referenceHome.velocity==previous.velocity && bar.referenceHome.Ink()==previous.Ink(),
+               "clicking the returning seam reverses in place without executing a card action");
+        // Trace the original first-open timing independently of the reversal/capture above.
+        bar.referenceHome.Rest(0);bar.ShowReferenceHome(true);
         Settle(75);
         expect(bar.glance->Handle()==center && bar.referenceHome.moving && bar.referenceHomeBounds.top==initial.top &&
             bar.referenceHomeBounds.bottom>initial.bottom && bar.referenceHomeBounds.bottom<home.bottom,
@@ -158,7 +203,21 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.ShowReferenceHome(false);
         Settle(360);
         expect(!bar.HomeInMotion() && bar.referenceShift==0,"animated close restores all capsule lanes");
-        bar.Conceal(true);expect(!bar.glance->Visible(),"concealment hides the extra surface");
+        bar.ShowReferenceHome(true);
+        bar.Conceal(true);expect(!bar.glance->Visible()&&!bar.HomeInMotion()&&bar.referenceShift==0,
+            "concealing during expansion cancels the spring and its input footprint");
+        bar.Conceal(false);bar.ShowReferenceHome(true);
+        fixture.Set("CompanionTopBar",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
+        expect(!bar.HomeInMotion()&&!bar.glance->Visible(),"switching off companion mode mid-flight clears the timer and spring");
+        fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockTheme",Json::Of(2.));
+        fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
+        expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
+        bar.glance->VisibleFootprint(initial);
+        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png",&closedColor,sample),"capture dark compact face");
+        bar.ShowReferenceHome(true);
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png",&openColor,sample) &&
+               ribbonMatch(closedColor,openColor)&&GetGValue(openColor)<130,"dark dock retains its own matching surface when expanded");
+        bar.ShowReferenceHome(false);
     }
     LauncherPanel::KeepOnDeactivate(false);
     fixture.Set("CompanionTopBar",Json::Of(false));fixture.Set("DexDesktop",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();

@@ -44,6 +44,12 @@ inline Pose Panel(float fraction,float left,float compactWidth,float compactHeig
     float x=v<0?v*.6f:v<=1?v*(.83f+.17f*v):1+(v-1)*.40f;
     return {left*(1-x),0,compactWidth+(width-compactWidth)*x,compactHeight+(height-compactHeight)*v};
 }
+// Mix physical expansion with the actual incoming ink. Even on a reversal, there
+// is never an interval in which the old face has faded before the new one starts.
+inline float CompactInk(float expansion,float incoming){
+    const float t=.40f*Clamp(expansion,0.f,1.f)+.60f*Clamp(incoming,0.f,1.f);
+    return 1.f-t*t*(3.f-2.f*t);
+}
 // Activity changes take place in a fixed slot; only this face briefly breathes.
 struct Accent {
     double phase=1;
