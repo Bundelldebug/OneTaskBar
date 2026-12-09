@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include <windowsx.h>
 #include <shellscalingapi.h>
 
 #include "gfx/BackdropEffect.h"
