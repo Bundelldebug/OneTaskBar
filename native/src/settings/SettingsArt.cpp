@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <string_view>
 
 #include "settings/SettingsPaint.h"
 #include "ui/BatteryPill.h"
@@ -36,6 +37,31 @@ void Lamp(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, flo
 }
 
 }  // namespace
+
+// Explanatory diagrams, not controls. All geometry is local and uses the active settings palette.
+void SectionPreview(ID2D1DeviceContext* c, const char* icon, const D2D1_RECT_F& b, const Palette& p) {
+    if (!c || !icon) return;
+    const std::string_view id(icon);
+    const float x=b.left, y=b.top;
+    auto bar=[&](float dx,float dy,float w,float h,D2D1_COLOR_F color) {
+        Fill(c, Box(x+dx,y+dy,w,h),std::min(5.f,h/2),color);
+    };
+    Fill(c,b,10,p.card);
+    Stroke(c,b,10,p.stroke,1);
+    if (id=="desktops" || id=="apps") {
+        bar(8,6,64,4,p.accent); bar(11,14,26,14,p.stroke); bar(40,14,27,14,p.stroke); bar(26,32,28,3,p.muted);
+    } else if (id=="notification") {
+        for(int i=0;i<2;i++){bar(8,5+i*15,64,12,p.surface); Disc(c,x+16,y+11+i*15,3,i?p.muted:p.accent);bar(23,10+i*15,i?27:39,2,p.muted);}
+    } else if (id=="play" || id=="music") {
+        bar(8,7,21,21,p.accentLight); bar(35,9,34,4,p.muted); bar(35,17,23,3,p.stroke); bar(8,32,64,3,p.stroke); bar(8,32,39,3,p.accent);
+    } else if (id=="battery") {
+        Stroke(c,Box(x+13,y+9,50,22),6,p.muted,1.5f);bar(65,15,3,9,p.muted);bar(17,13,32,14,p.accent);
+    } else if (id=="photo" || id=="motion") {
+        bar(9,9,23,20,p.stroke);bar(26,11,23,20,p.accentLight);bar(44,13,26,20,p.accent);
+    } else {
+        for(int i=0;i<2;i++){bar(10,10+i*15,26,3,p.muted);bar(48,6+i*15,21,11,i?p.off:p.accent);Disc(c,x+(i?54:63),y+11.5f+i*15,3.5f,p.white);}
+    }
+}
 
 void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F& at) {
     if (!context) return;

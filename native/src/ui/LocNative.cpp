@@ -4,6 +4,9 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"포인터로 열기", L"Open on hover", L"ホバーで開く", L"悬停打开"},
+    {L"포인터를 잠시 올려 열 항목을 선택하세요", L"Choose what opens when you rest the pointer on it.", L"ポインターを置くと開く項目を選択してください", L"选择指针短暂停留时打开的项目"},
+    {L"소리 출력", L"Audio output", L"音声出力", L"音频输出"},
     {L"선택한 도시의 현지 시각을 표시합니다", L"Show local time in the selected city", L"選んだ都市の現地時刻を表示", L"显示所选城市的当地时间"},
     {L"화면 구성", L"Desktop layout", L"画面構成", L"桌面布局"},
     {L"알림 및 빠른 설정", L"Notifications and quick settings", L"通知とクイック設定", L"通知和快捷设置"},

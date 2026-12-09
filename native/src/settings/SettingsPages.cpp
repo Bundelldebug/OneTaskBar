@@ -1380,7 +1380,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
 }
 
 // Move the existing controls, without changing their saved keys or callbacks.
-std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
+std::vector<Section> Organize(std::vector<Section> pages, Section missing, const Writer& w) {
     std::vector<Section> tree;
     auto append = [&](Section section, int parent) {
         int index = int(tree.size());
@@ -1476,6 +1476,13 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
         append(std::move(child), section);
         break;
     }
+    const int hover = menu(L"포인터로 열기", "desktops", L"포인터를 잠시 올려 열 항목을 선택하세요", top);
+    auto& toggles = tree[size_t(hover)].blocks;
+    for (const auto& [label, key] : std::initializer_list<std::pair<const wchar_t*, const char*>>{
+             {L"상단바 홈", "TopBarHoverHome"}, {L"달력", "TopBarHoverCalendar"},
+             {L"알림", "TopBarHoverNotifications"}, {L"클립보드", "TopBarHoverClipboard"},
+             {L"소리 출력", "TopBarHoverOutput"}})
+        toggles.push_back(Pref(w, label, L"", key, false));
     return tree;
 }
 
@@ -1499,7 +1506,7 @@ std::vector<Section> BuildSections(const Context& context) {
     old.push_back(About(w));
     // Settings the native app does not act on are gathered first, under their old page's name.
     Section missing = Gather(old);
-    return Organize(Regroup(std::move(old)), std::move(missing));
+    return Organize(Regroup(std::move(old)), std::move(missing), w);
 }
 
 }  // namespace otb::settings
