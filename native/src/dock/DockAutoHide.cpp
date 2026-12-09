@@ -129,6 +129,7 @@ void Dock::Present(bool show) {
         KillTimer(apps.Handle(), kAutoHideTimer);
         if (shownChanged) shownChanged(false);
     }
+    if(style::companionBar&&lowerLaneChanged)lowerLaneChanged();
     presenceTween = Tween{};
     presenceTween.value = presence;
     presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
