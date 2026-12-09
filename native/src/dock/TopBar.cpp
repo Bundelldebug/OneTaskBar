@@ -154,6 +154,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
     FrameClock::Instance().Stop(&referenceMediaReveal);

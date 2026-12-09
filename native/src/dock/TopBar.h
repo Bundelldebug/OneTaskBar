@@ -73,9 +73,10 @@ public:
     void CloseMedia();
     HWND LeftWindow() const;
     std::function<void(const std::wstring&)> openHomeDetail;
-    void ReturnToCompanionHome(){
+    RECT ExpandedHomeBounds()const{return HomeInMotion()?referenceHomeBounds:RECT{};}
+    void ReturnToCompanionHome(bool fromDetail=false){
         referenceIgnoreEscape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
-        ShowReferenceHome(true);
+        ShowReferenceHome(true,fromDetail);
     }
     bool CompanionWidgetLane(RECT& lane) const;
     RECT CompanionSlotBounds() const;
@@ -118,7 +119,9 @@ private:
     HWND companionHoverHost = nullptr;
     int companionHoverId = 0;
     RECT studioFootprint{}, studioSource{}, externalFootprint{}, externalSource{};
-    void ShowReferenceHome(bool open);
+    void ShowReferenceHome(bool open,bool immediate=false);
+    void RetireHomeIntoDetail();
+    double homeDetailFade=0;
     void DismissReferenceHome(bool escape,bool clicked,POINT pointer);
     void DrawReferenceHome();
     void PaintReferenceGlass(const D2D1_RECT_F& shape, float corner);

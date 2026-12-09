@@ -126,6 +126,16 @@ void LauncherPanel::Place() {
         at.y = std::clamp(cy, top, std::max(top, bottom - height));
         statusPivot = std::clamp((cx - at.x) / std::max(1.f, width), 0.f, 1.f);
     }
+    if(statusSpringActive && FromExpandedHome()){
+        // Full-sized Home replaces its contents in place, rather than growing below a status icon.
+        const float cx=((statusButton.left+statusButton.right)*.5f-info.rcMonitor.left)/s;
+        width=std::clamp((statusButton.right-statusButton.left)/s,1.f,sw);
+        at.x=std::clamp(cx-width*.5f,0.f,std::max(0.f,sw-width));
+        at.y=std::clamp((statusButton.top-info.rcMonitor.top)/s,0.f,std::max(0.f,bottom-1));
+        availableHeight=std::max(1.f,bottom-at.y);
+        height=std::min(std::max(Preferred().height,(statusButton.bottom-statusButton.top)/s),availableHeight);
+        statusAnchorX=width*.5f;
+    }
     if (activitySource) at = ActivityPosition(info);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.

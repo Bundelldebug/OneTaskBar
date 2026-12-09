@@ -1800,8 +1800,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             return;
                         }
                         only(page);
-                        page->OpenHomePage(key,statusBar->CompanionSlotBounds(),[&top,statusBar] {
-                            if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome();
+                        page->OpenHomePage(key,statusBar->ExpandedHomeBounds(),[&top,statusBar] {
+                            if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome(true);
                         });
                     };
                     top->openSound = [page, only, statusBar] {

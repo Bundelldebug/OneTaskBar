@@ -233,6 +233,7 @@ bool TopBar::CheckCompanion(std::string& report){
         }
         RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
         RECT shiftedWidget{},shiftedClock{};
+        expect(DetailPanel::CheckHomeGeometry(home,L"wifi"),"reduced-motion Wi-Fi takes full Home width, center and top; Back returns once");
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
         expect(shiftedWidget.right<=shiftedClock.left,"metric capsules move with the date group without overlapping");
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
@@ -323,6 +324,7 @@ bool TopBar::CheckCompanion(std::string& report){
         fixture.Set("Animations",Json::Of(true));
         data::Save(L"settings.json",fixture);
         style::Reload();
+        expect(DetailPanel::CheckHomeGeometry(home,L"bluetooth"),"animated Bluetooth takes the full Home shape, retains center on every frame and reverses to Home");
         bar.ShowReferenceHome(true);
         // Fix a frame of the real HWND (do not inject input into the desktop).
         bar.referenceHome.Step(.040);bar.DrawReferenceHome();

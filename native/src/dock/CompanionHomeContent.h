@@ -130,7 +130,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         const float y=quick_look::HeaderStart(12,64,th,dh);
         text(d.time,font,{p,y,close.left-2,y+th},a,true);
         text(d.date,quick_look::kDateSize,{p,y+th,w-p,y+th+dh},.73f*a);
-        if(w>=305){
+        if(w>=305&&!d.identity.empty()){
             glyph(d.identityGlyph,close.left-101,32,14,a*.8f);
             text(d.identity,12,{close.left-90,17,close.left-5,46},.76f*a,true);
         }

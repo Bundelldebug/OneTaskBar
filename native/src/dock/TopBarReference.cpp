@@ -169,14 +169,26 @@ void TopBar::ShiftReferenceLanes(float delta) {
 
 bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.moving;}
 
-void TopBar::ShowReferenceHome(bool open) {
+void TopBar::RetireHomeIntoDetail(){
+    if(!style::Animations()){ShowReferenceHome(false,true);return;}
+    KillTimer(glance->Handle(),kHomeLeave);
+    homeDetailFade=.0001;
+    FrameClock::Instance().Run(&homeDetailFade,[this](double dt){
+        homeDetailFade=std::min(1.,homeDetailFade+dt*style::Pace()/.17);
+        if(homeDetailFade>=1){ShowReferenceHome(false,true);return false;}
+        DrawReferenceHome();return true;
+    });
+}
+void TopBar::ShowReferenceHome(bool open,bool immediate) {
+    if(homeDetailFade>0){FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;}
+
     if(!style::companionBar || concealed) return;
     if(!open)homeLegibility=-1;
     if(!open && (referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId)){
         referenceVolumePreview=referenceBrightnessPreview=-1;
         if(GetCapture()==glance->Handle()) ReleaseCapture();
     }
-    if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
+    if(!immediate && referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
     if(open&&beforeCompanionOpen)beforeCompanionOpen(CompanionPanel::Home);
     referenceHoveredId=referenceDownId=0;
     if(!open){referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();}
@@ -197,7 +209,7 @@ void TopBar::ShowReferenceHome(bool open) {
         referencePressed=false;
         SetTimer(glance->Handle(),kHomeLeave,65,nullptr);
     }
-    referenceHome.Target(open,style::Animations());
+    referenceHome.Target(open,style::Animations()&&!immediate);
     if(!referenceHome.moving){
         if(open)DrawReferenceHome();
         else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
@@ -263,7 +275,7 @@ void TopBar::DrawReferenceHome() {
     const float width=std::min(hostW,std::max(kHeight,pose.w)),height=std::min(hostH,std::max(27.f,pose.h));
     const D2D1_RECT_F shape{cx-width/2,0,cx+width/2,height};
     ShiftReferenceLanes((width-referenceCompact)*.50f);
-    const float ink=float(referenceHome.Ink());
+    const float ink=float(referenceHome.Ink()*(1-homeDetailFade));
     const float corner=quick_look::PanelCorner(width,height);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
@@ -271,7 +283,7 @@ void TopBar::DrawReferenceHome() {
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
     glance->Draw([&](ID2D1DeviceContext* c){
-        const float compactInk=companion_motion::CompactInk(float(referenceHome.value),ink);
+        const float compactInk=homeDetailFade?0.f:companion_motion::CompactInk(float(referenceHome.value),ink);
         if (referenceCompactHovered && compactInk > 0)
             companion_look::Solid(c, shape, corner, companion_look::StripInk(.065f * compactInk));
         if(compactInk>.001f && !glanceRows.empty()){
@@ -290,7 +302,7 @@ void TopBar::DrawReferenceHome() {
         SYSTEMTIME now{};GetLocalTime(&now);
         state.date=loc::Date(now,face.narrow?L"M월 d일":L"M월 d일 dddd");
         state.time=Time(now);
-        if(!glanceRows.empty()){
+        if(!glanceRows.empty() && glanceRows[companion::Find(glanceRows,glanceKey)].key!=L"@media"){
             const auto& live=glanceRows[companion::Find(glanceRows,glanceKey)];
             state.identity=live.key==L"@media"?loc::T(media.playing?L"지금 재생 중":L"일시정지"):GlanceCaption(live);
             state.identityGlyph=live.key==L"@day"?"home":live.glyph.c_str();
@@ -340,6 +352,7 @@ void TopBar::DrawReferenceHome() {
 }
 
 void TopBar::ResetReferenceInteraction(){
+    FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;
     referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();referenceMediaSpots.clear();
     FrameClock::Instance().Stop(&referenceHome);
     FrameClock::Instance().Stop(&glanceAmount);
@@ -368,6 +381,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true;
     }
     if(!HomeInMotion())return false;
+    if(homeDetailFade>0 && m>=WM_MOUSEFIRST && m<=WM_MOUSELAST)return true;
     if(m==WM_LBUTTONUP && referenceHome.moving && referenceHome.goal==0){
         const RECT tap=CompanionSlotBounds();
         POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ClientToScreen(glance->Handle(),&p);
@@ -470,9 +484,9 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if(GetCapture()==glance->Handle())ReleaseCapture();
         if(referenceHome.moving || referenceHome.goal<=0 || !down || down!=int(hit))return true;
         if(const auto* page=companion_home::Page(hit)){
-            ShowReferenceHome(false);
-            if(openHomeDetail)openHomeDetail(page);
+            if(openHomeDetail){openHomeDetail(page);RetireHomeIntoDetail();}
             else if(!probe) {
+                ShowReferenceHome(false);
                 if(hit==Id::Sound&&openSound)openSound();
                 else shell::Open(companion_home::SystemPage(page));
             }

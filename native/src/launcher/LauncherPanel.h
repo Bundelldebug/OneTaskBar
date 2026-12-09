@@ -71,6 +71,7 @@ public:
 
 protected:
     // Nonzero only for the opt-in companion upper panels; every legacy shell surface retains its usual motion.
+    virtual bool FromExpandedHome()const{return false;}
     virtual float CompanionAnchorWidth()const{return 0;}
     virtual void CompanionResumed(){}
     bool FromActivity() const { return activitySource; }

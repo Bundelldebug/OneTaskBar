@@ -1,5 +1,6 @@
 #include "launcher/DetailPanel.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FrameClock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,7 +97,7 @@ DetailPanel::~DetailPanel() {
 }
 
 void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
-    homeReturn={};
+    expandedHomeRoute=false;homeReturn={};
     page = name;
     HideNow();
     if (from) OpenReplacing(*from);
@@ -105,13 +106,42 @@ void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
 
 void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::function<void()> returnHome) {
     HideNow(); // clears any prior status anchor before setting the Home seam
-    page=name;
+    expandedHomeRoute=!IsRectEmpty(&anchor);page=name;
     homeReturn=std::move(returnHome);
     if(!IsRectEmpty(&anchor))FromStatusCapsule(anchor);
     else FromTop(2);
     Open();
 }
 
+bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name){
+    // Use the real popup path but no radio requests, scans, input, activation, or live contents.
+    struct OwnPage final:DetailPanel{void Load() override{} void Content(ID2D1DeviceContext*) override{}};
+    OwnPage page;page.openWithoutFocus=true;int backs=0;
+    page.OpenHomePage(name,source,[&]{++backs;});
+    const auto aligned=[&](RECT r){
+        return std::abs(r.left-source.left)<=1 && std::abs(r.right-source.right)<=1 && std::abs(r.top-source.top)<=1;
+    };
+    RECT first{},frame{};
+    if(!page.VisibleFootprint(first) || !aligned(first) || (style::Animations() && std::abs(first.bottom-source.bottom)>1))return false;
+    bool grew=false,ok=true;
+    const auto end=GetTickCount64()+(style::Animations()?1100:1);
+    do{
+        if(FrameClock::Instance().Active())FrameClock::Instance().Tick();
+        ok&=page.VisibleFootprint(frame)&&aligned(frame);grew|=frame.bottom>source.bottom+2;
+        Sleep(8);
+    }while(GetTickCount64()<end);
+    ok&=page.Back() && backs==1;
+    if(style::Animations()){
+        const auto deadline=GetTickCount64()+1000;
+        while(IsWindowVisible(page.Handle()) && GetTickCount64()<deadline){
+            if(FrameClock::Instance().Active())FrameClock::Instance().Tick();
+            if(IsWindowVisible(page.Handle()))ok&=page.VisibleFootprint(frame)&&aligned(frame);
+            Sleep(8);
+        }
+    }
+    ok&=!IsWindowVisible(page.Handle())&&!page.Back();
+    return grew&&ok;
+}
 bool DetailPanel::CheckHomeReturn() {
     // A private probe handle, with no live radio scan, no settings changes and no system inputs.
     DetailPanel fixture;
@@ -129,11 +159,12 @@ bool DetailPanel::ReturnHome(){
     homeReturn={};
     Close();
     returnToOwner();
+    if(surface.Visible())SetWindowPos(surface.Handle(),HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     return true;
 }
 
 void DetailPanel::OpenOutput(const Bud& source) {
-    homeReturn={};
+    expandedHomeRoute=false;homeReturn={};
     page = L"sound";
     OpenAtActivity(source);
 }
