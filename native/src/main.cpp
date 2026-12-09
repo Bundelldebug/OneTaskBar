@@ -1280,7 +1280,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             std::unique_ptr<ActivityChips> chips;
             std::unique_ptr<DesktopWidgets> widgets;
             std::unique_ptr<TopBar> top;
-            std::unique_ptr<BarWidgets> dockWidgets, topWidgets;
+            std::unique_ptr<BarWidgets> dockWidgets, topWidgets, topWorldWidgets;
             std::unique_ptr<DockDisplays> displays;
             std::unique_ptr<MediaFlight> flight;
             NowBar* flightBar = nullptr;  // the capsule the flight under way goes to
@@ -1618,6 +1618,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     return lane.right - lane.left > 40;
                 });
                 topWidgets->worldAtRight=true;
+                topWorldWidgets=std::make_unique<BarWidgets>(true,[&top](RECT& lane){return top && top->CompanionWorldLane(lane);});
+                topWorldWidgets->worldOnly=true;
+                topWorldWidgets->Reload();
                 topWidgets->openCalendar = [days] { days->ToggleTop(); };
                 for (auto* bar : {dockWidgets.get(), topWidgets.get()}) {
                     bar->readMedia = [source = nowBar.get()]() -> const MediaSession::State& { return source->WidgetMedia(); };
@@ -1628,7 +1631,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (topWidgets) topWidgets->MediaChanged();
                 };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
                     if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
@@ -1652,7 +1655,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top = std::make_unique<TopBar>(replace);
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
-                    top->slideCompanionWidgets=[strip=topWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);};
+                    top->slideCompanionWidgets=[strip=topWidgets.get(),world=topWorldWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);if(world)world->SlideTopBy(-delta);};
                     top->SetPinnedTray(style::companionBar?nullptr:pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
@@ -1767,12 +1770,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             tray->Toggle(owner->TrayChevron(), style::DockAtTop());
                         });
                     }
-                    control->trayShown = [owner, bar, &top, &dockWidgets, &topWidgets](bool shown) {
+                    control->trayShown = [owner, bar, &top, &dockWidgets, &topWidgets, &topWorldWidgets](bool shown) {
                         if (top) top->Conceal(shown);
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
                         if (dockWidgets) dockWidgets->Place();
                         if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
                     };
                     // FullscreenBand: a browser or player keeps a black safe area, and the bar comes back on hover.
                     // The island stays on the band; the bar and the island are raised above it.
@@ -1790,10 +1794,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     band.hold = [panel, page, centre, days, &top] {
                         return panel->Visible() || page->Visible() || centre->Visible() || days->Visible() || (top && top->CardOpen());
                     };
-                    owner->fullscreenChanged = [bar, &island, &top, &band, &dockWidgets, &topWidgets](bool full) {
+                    owner->fullscreenChanged = [bar, &island, &top, &band, &dockWidgets, &topWidgets, &topWorldWidgets](bool full) {
                         bar->Conceal(full);
                         if (dockWidgets) dockWidgets->Place();
                         if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
                         HWND front = GetForegroundWindow();
                         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
                         if (island) {
@@ -1892,7 +1897,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
                 NowBar* media = nowBar.get();
-                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top, &dockWidgets, &topWidgets](const std::string& key) {
+                options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top, &dockWidgets, &topWidgets, &topWorldWidgets](const std::string& key) {
                     if (top && (key == "ChargeAnimation" || key == "Animations"))
                         top->Refresh();
                     if (key == "SquircleIcons")
@@ -1905,6 +1910,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         media->Reload();
                         makeTop();
                         if(topWidgets)topWidgets->Reload();
+                        if(topWorldWidgets)topWorldWidgets->Reload();
                         // A style also turns the island on or off.
                         if (island) island->Refresh();
                         bool wanted = !style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
@@ -1923,11 +1929,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                         if(top && (key=="TopBarWidgets"||key=="BarWidgetZone"))top->Refresh();
                         if (topWidgets) topWidgets->Reload();
+                        if(topWorldWidgets)topWorldWidgets->Reload();
                         return;
                     }
                     if (key == "TopStatusBar") {
                         makeTop();
                         if (topWidgets) topWidgets->Place();
+                        if(topWorldWidgets)topWorldWidgets->Place();
                         if (dockWidgets) dockWidgets->Place();
                         if (island) island->Refresh();
                         // A dock at the top stands below the bar.
@@ -2259,7 +2267,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             trayPanel.reset();
             if (dock) dock->lowerLaneChanged = nullptr;
             dockWidgets.reset();
-            topWidgets.reset();
+            topWorldWidgets.reset();
+    topWidgets.reset();
             top.reset();
             restoringWindow = nullptr;
             flightHolds = nullptr;

@@ -8,6 +8,7 @@
 
 #include "gfx/Surface.h"
 #include "dock/ReferenceServiceWidgets.h"
+#include "dock/ReferenceAiWidgets.h"
 #include "ui/Motion.h"
 #include "ui/CompanionMotion.h"
 #include "system/MediaSession.h"
@@ -41,7 +42,7 @@ public:
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
     void SlideTopBy(int dx);
-    bool worldAtRight=false;
+    bool worldAtRight=false,worldOnly=false;
     static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
     void Place();
@@ -79,6 +80,7 @@ private:
     bool ReadForecast(WeatherReport&) const;
     void SnapshotForecast();
     reference_service::Cache serviceWidgets;
+    reference_ai::Data aiWidgets;
     reference_service::View serviceView;
     WeatherReport studioForecast{};
     std::wstring studioPlace,studioIssue;

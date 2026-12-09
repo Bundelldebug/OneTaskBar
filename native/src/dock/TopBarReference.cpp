@@ -109,19 +109,16 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     const float quickAt=half+seam+kGap;
     const float rightBudget=std::max(0.f,available-outer-(half+safe+kGap));
     parts.clear();
-    referenceWorld=!referenceZone.empty() ? BarWidgets::WorldCapsule(referenceZone) : L"";
     referenceShowQuick=rightBudget>=72;
+    referenceWorldLane={};
     if(referenceShowQuick){
         parts={{5,0,36},{7,36,36}};
-        float rightWidth=72;        if(!referenceWorld.empty()){
-            const float worldWidth=43+draw::TextWidth(referenceWorld,14,DWRITE_FONT_WEIGHT_SEMI_BOLD);
-            if(rightWidth+kGap+worldWidth<rightBudget){
-                parts.push_back({8,rightWidth+kGap,worldWidth});
-                rightWidth+=kGap+worldWidth;
-            }else referenceWorld.clear();
+        place(*right,quickAt,72);
+        right->SetInputArea(D2D1::RectF(0,0,72,kHeight));
+        if(!referenceZone.empty() && rightBudget>175){
+            const int start=monitor.left+LONG(std::lround((quickAt+72+kGap)*s));
+            referenceWorldLane={start,referenceY,start+LONG(std::lround((rightBudget-72-kGap)*s)),referenceY+LONG(std::lround(kHeight*s))};
         }
-        place(*right,quickAt,rightWidth);
-        right->SetInputArea(D2D1::RectF(0,0,rightWidth,kHeight));
     }else{
         place(*right,quickAt,1);
         right->SetInputArea(D2D1::RectF(0,0,0,0));
@@ -184,13 +181,15 @@ void TopBar::DrawReferenceRight() {
         }
         Mark(c,"notification",18,mid,17,White(hover==5?1.f:.83f));
         if(!noticeIcons.empty())Round(c,{24,9,30,15},3,D2D1::ColorF(0xE58D78));
-        Mark(c,muted?"mute":"volume",54,mid,17,White(hover==7?1.f:.83f));        if(!referenceWorld.empty()&&!parts.empty()&&parts.back().id==8){
-            const auto& world=parts.back();
-            Round(c,{world.left,0,world.left+world.width,kHeight},mid,Film(hover==8));
-            Mark(c,"internet",world.left+17,mid,16,D2D1::ColorF(0x36A1FA));
-            Label(c,referenceWorld,14,{world.left+31,0,world.left+world.width-10,kHeight},.92f);
-        }
+        Mark(c,muted?"mute":"volume",54,mid,17,White(hover==7?1.f:.83f));
     });
+}
+
+bool TopBar::CompanionWorldLane(RECT& lane) const {
+    if(!style::companionBar || concealed || IsRectEmpty(&referenceWorldLane))return false;
+    lane=referenceWorldLane;
+    OffsetRect(&lane,referenceShift,0);
+    return true;
 }
 
 void TopBar::ShiftReferenceLanes(float delta) {
@@ -265,7 +264,7 @@ void TopBar::DrawReferenceHome() {
         // Design coordinates stay fixed during the spring. Clip reveals them instead of stretching type and album art.
         const float left=cx-w/2+18,right=cx+w/2-18,mid=(left+right)/2;
         SYSTEMTIME now{};GetLocalTime(&now);
-        Label(c,Day(now,L"MMM d, dddd"),20,{left,13,right-123,54},.94f*ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
+        Label(c,loc::Date(now,L"M월 d일 dddd"),20,{left,13,right-123,54},.94f*ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
         Label(c,Time(now,true),19,{right-120,13,right-24,54},.83f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_SEMI_BOLD);
         Mark(c,"close",right-6,34,12,White(.67f*ink));
         if(referenceHasMedia){        const float mediaTop=75;

@@ -58,6 +58,7 @@ public:
     HWND LeftWindow() const;
     bool CompanionWidgetLane(RECT& lane) const;
     RECT CompanionSlotBounds() const;
+    bool CompanionWorldLane(RECT& lane) const;
     std::function<void(int)> slideCompanionWidgets;
     bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;
     // The tray chevron in screen pixels.
@@ -123,7 +124,7 @@ private:
     int referenceCenter=0,referenceY=0;
     float referenceCompact=282,referenceLimit=438,referenceHeight=554;
     float referenceChipWidth=0;
-    RECT referenceWidgetLane{},referenceHomeBounds{};
+    RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
     RECT referenceLeftBase{},referenceRightBase{};
     int referenceShift=0;
     companion_motion::Spring referenceHome;
