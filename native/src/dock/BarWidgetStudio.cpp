@@ -30,12 +30,12 @@ std::wstring date(const SYSTEMTIME& st,const wchar_t* fmt){
 struct Canvas {
     ID2D1DeviceContext* c; Com<ID2D1SolidColorBrush> b;
     D2D1_COLOR_F field,ink,muted,hair,accent; float width;
-    Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
-        const bool light=style::Fluid() && style::Day();
-        field=material::Wash(.07f);
-        ink=material::Text();
-        muted=material::Muted(.79f);
-        hair=material::Wash(.16f);
+    Canvas(ID2D1DeviceContext* dc,float w,D2D1_COLOR_F foreground):c(dc),width(w){
+        const bool light=foreground.r+foreground.g+foreground.b < 1.5f;
+        ink=muted=hair=field=foreground;
+        muted.a=.65f;
+        hair.a=.16f;
+        field.a=.07f;
         accent=D2D1::ColorF(light?0x1765B5:0x80B9FA);
         c->CreateSolidColorBrush(ink,b.Put());
     }
@@ -124,8 +124,13 @@ bool BarWidgets::StudioPress(float x,float y){
     return true;
 }
 void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
-    if(reference_local::Handles(kind)){reference_local::Draw(ctx,kind,studioWidth,studioHeight);return;}
-    Canvas v(ctx,studioWidth);if(!v.b)return;
+    const auto ink = Ink(size_t(opened), 1.f);
+    if (reference_local::Handles(kind)) {
+        reference_local::Draw(ctx, kind, studioWidth, studioHeight, ink);
+        return;
+    }
+    Canvas v(ctx, studioWidth, ink);
+    if (!v.b) return;
     const auto w=studioWidth,h=studioHeight;
     (void)h;
     const auto tr=[](const wchar_t* k){return loc::T(k);};

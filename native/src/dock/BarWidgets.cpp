@@ -778,14 +778,19 @@ void BarWidgets::Open(size_t index) {
     card.ResetElasticPose();
     card.Place(x-padding,y,w+2*padding,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
     if (!top) PlaceCard(index);
-    // The launcher panels' glass (material::GlassPlate), not a look of its own.
     const auto cardShape = D2D1::RectF(0,0,studioCard ? studioWidth : kCardWidth,studioCard ? studioHeight : kCardHeight);
     const float corner = studioCard ? 21.f : kCardRadius;
-    card.SetBackdropHidden(false);
+    if (studioCard) {
+        // This is the source dock-material capsule at a larger size, not a panel-themed window.
+        dock_look::ConfigureBackdrop(card);
+    } else {
+        card.SetBackdropBlur(-1);
+        card.SetBackdropHidden(false);
+    }
     card.SetGlassShape(cardShape, corner);
     card.DrawPlate([&](ID2D1DeviceContext* context) {
-        if (studioCard) companion_look::Panel(context,cardShape,corner);
-        else material::GlassPlate(context,cardShape,corner);
+        if (studioCard) material::DockPlate(context, cardShape, corner);
+        else material::GlassPlate(context, cardShape, corner);
     });
     unfold.value = same || !style::Animations()?1.f:0.f;
     unfold.Start(1, studioCard?.23:.32, studioCard?1:.82);
@@ -1206,6 +1211,37 @@ bool BarWidgets::Check(std::string& report) {
     expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.placed),"upper lane stays still; forecast grows out of its source");
     expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
     expect(choose("world")&&captured(L"world"),"timezone card renders an analog and digital reading");
+    // Deliberately disagree with the panel theme: the compact and expanded faces
+    // must both use the dock color, not a panel that happens to look close in dark mode.
+    topBar.Fold();
+    pump(400);
+    const auto savedLook = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    auto solidLook = savedLook;
+    solidLook.Set("DockBackgroundKind", Json::Of(1.0));
+    solidLook.Set("DockBackgroundColor", Json::Of(std::wstring(L"#B4C7D9")));
+    dock_look::Reload(solidLook);
+    topBar.kinds={"world"};
+    topBar.Place();
+    pump(400);
+    RECT stripBounds{};
+    GetClientRect(topBar.strip.Handle(), &stripBounds);
+    COLORREF compactColor=CLR_INVALID, expandedColor=CLR_INVALID;
+    const bool compactShot = companion_capture::Save(topBar.strip.Handle(), stripBounds,
+        DataFolder()+L"\\studio-dock-palette-compact.png", 0x15181D, &compactColor, false, 4);
+    RECT cardBounds{};
+    bool expandedShot = false;
+    if (choose("world") && topBar.card.VisibleFootprint(cardBounds)) {
+        MapWindowPoints(nullptr, topBar.card.Handle(), reinterpret_cast<POINT*>(&cardBounds), 2);
+        expandedShot = companion_capture::Save(topBar.card.Handle(), cardBounds,
+            DataFolder()+L"\\studio-dock-palette-expanded.png", 0x15181D, &expandedColor, false, topBar.studioHeight-8);
+    }
+    expect(compactShot && expandedShot && compactColor==RGB(0xB4,0xC7,0xD9) &&
+           expandedColor==compactColor, "compact and expanded widget pixels share the configured dock color");
+    topBar.Fold();
+    pump(400);
+    dock_look::Reload(savedLook);
+    topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
+    topBar.Place();
     expect(choose("system")&&captured(L"system"),"sampled CPU and physical memory share one surface");
     expect(choose("focus"),"focus uses a dedicated session controller");
     topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");

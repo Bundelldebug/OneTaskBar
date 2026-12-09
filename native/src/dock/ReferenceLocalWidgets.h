@@ -10,7 +10,7 @@ std::wstring Compact(const std::string& kind);
 const char* Glyph(const std::string& kind);
 float Height(const std::string& kind);
 void Refresh(const std::vector<std::string>& enabled);
-void Draw(ID2D1DeviceContext* dc,const std::string& kind,float width,float height);
+void Draw(ID2D1DeviceContext* dc,const std::string& kind,float width,float height,D2D1_COLOR_F foreground);
 bool Press(const std::string& kind,float x,float y,float width,HWND owner);
 bool Wheel(const std::string& kind,int steps);
 bool Check(std::string& report);
