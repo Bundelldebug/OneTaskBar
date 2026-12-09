@@ -194,6 +194,13 @@ struct ReferenceUiChecks {
         {
             AppDrawer drawer;
             drawer.Open();
+            // The copied preferences have no real app catalog. Seed this geometry
+            // probe with inert fixtures instead of counting the user's installed apps.
+            drawer.tiles.clear();
+            for(int n=1;n<=16;++n)
+                drawer.tiles.push_back({L"fixture-app-"+std::to_wstring(n),L"Fixture "+std::to_wstring(n)});
+            drawer.Refilter();
+            drawer.Render();
             FrameClock::Instance().Stop(&drawer);
             drawer.StepMotion(.06);
             check(L"Apps grow from a smaller bottom-anchored outline", drawer.reference && drawer.referenceShape.top > 0 &&
