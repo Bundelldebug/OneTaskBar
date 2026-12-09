@@ -150,6 +150,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 TopBar::~TopBar() {
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
+    FrameClock::Instance().Stop(&referenceMediaReveal);
     glance->OnMessage({});
     activity::Unwatch(right->Handle());
     activityDrop.reset();
@@ -680,6 +681,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         volume = int(w);
         muted = l != 0;
         DrawRight();
+        if(style::companionBar && !concealed && HomeInMotion()) DrawReferenceHome();
         return true;
     case AudioWatcher::kDeviceMessage:
         audio->Rebind();

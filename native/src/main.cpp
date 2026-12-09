@@ -37,6 +37,7 @@
 #include "system/TrayIcons.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
+#include "dock/CompanionHomeContent.h"
 #include <string_view>
 #include "ui/MediaLogo.h"
 #include "ui/MediaCard.h"
@@ -1725,6 +1726,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             panel->FromTop(2);
                         }
                         panel->Open();
+                    };
+                    top->openHomeDetail = [&top,statusBar,page,only,windowsOwn](const std::wstring& key) {
+                        const auto* uri=companion_home::SystemPage(key);
+                        if(!uri)return;
+                        if(windowsOwn("NativeQuickSettings")){
+                            only(nullptr);
+                            shell::Open(uri);
+                            return;
+                        }
+                        only(page);
+                        page->OpenHomePage(key,statusBar->CompanionSlotBounds(),[&top,statusBar] {
+                            if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome();
+                        });
                     };
                     top->openSound = [page, only] {
                         only(page);

@@ -1,4 +1,6 @@
 #include "dock/TopBar.h"
+#include "dock/CompanionHomeContent.h"
+#include "launcher/DetailPanel.h"
 #include "dock/MediaDrop.h"
 #include "desktop/FullscreenMedia.h"
 #include "gfx/FrameClock.h"
@@ -167,6 +169,28 @@ bool TopBar::CheckCompanion(std::string& report){
                PtInRegion(region,(relative.left+relative.right)/2,relative.top+3),
                "rounded transparent corners pass through but the open seam still receives input");
         DeleteObject(region);
+        {
+            using namespace companion_home;
+            const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0);
+            std::wstring opened;
+            int quicks=0;
+            bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
+            bar.openQuick=[&]{++quicks;};
+            for(Id target:{Id::Wifi,Id::Bluetooth,Id::Display,Id::Sound,Id::Quick}){
+                if(!bar.HomeInMotion())bar.ReturnToCompanionHome();
+                const auto b=face.Area(target);
+                const float scale=bar.glance->Scale();
+                const auto point=MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
+                LRESULT result{};
+                opened.clear();
+                bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,result);  // direct call on the fixture; never real input
+                expect(!bar.HomeInMotion() && (target==Id::Quick?quicks==1:opened==Page(target)),
+                    "home shortcut handles its drawn location and closes before navigating");
+            }
+            bar.openHomeDetail={};bar.openQuick={};
+            expect(DetailPanel::CheckHomeReturn(),"native Detail Back/Escape returns to Home only once");
+            bar.ReturnToCompanionHome();
+        }
         bar.DismissReferenceHome(false,true,{home.right+20,home.top+60});
         expect(!bar.HomeInMotion()&&bar.referenceShift==0&&bar.glance->Handle()==center,
             "closing returns the same capsule and neighboring lanes to their initial position");

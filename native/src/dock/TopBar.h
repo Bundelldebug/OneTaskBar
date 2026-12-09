@@ -9,6 +9,7 @@
 
 #include "core/Com.h"
 #include "ui/CompanionMotion.h"
+#include "ui/Motion.h"
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
@@ -56,6 +57,11 @@ public:
     void ProbeMedia();
     void CloseMedia();
     HWND LeftWindow() const;
+    std::function<void(const std::wstring&)> openHomeDetail;
+    void ReturnToCompanionHome(){
+        referenceIgnoreEscape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
+        ShowReferenceHome(true);
+    }
     bool CompanionWidgetLane(RECT& lane) const;
     RECT CompanionSlotBounds() const;
     // Visible physical screen coordinates for a panel's launch animation. Empty outside companion mode.
@@ -124,6 +130,9 @@ private:
     bool Light(int side) const { return onBlack || lightText[side]; }
 
     std::unique_ptr<Surface> left, right, glance;
+    Tween referenceMediaReveal;
+    int referenceVolumePreview=-1;
+    bool referenceIgnoreEscape=false;
     size_t referenceStash=0;
     bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
     int referenceCenter=0,referenceY=0;
