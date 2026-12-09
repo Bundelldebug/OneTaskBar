@@ -96,6 +96,66 @@ bool Dock::CheckRowMotion() {
         const auto left = rect(dock.apps.Handle()), leftButton = rect(dock.start.Handle());
         check(L"Left-aligned leading edge stays fixed", left.left == newPlane.left && EqualRect(&leftButton, &planeButton));
         pump(900);
+        // Exercise a synthetic app token without opening an app, or reading any user activity.
+        if (!dock.items.empty()) {
+            const auto k = dock.items.front().pin.key;
+            auto failed = std::make_shared<std::atomic_bool>(false);
+            dock.launching[k] = {GetTickCount64(), failed};
+            dock.DrawApps();
+            check(L"A pending dock launch starts the loading underline", dock.loadingTimer);
+            failed->store(true);
+            dock.DrawApps();
+            check(L"Failed launches leave no stale underline or animation timer", !dock.launching.count(k) && !dock.loadingTimer);
+            dock.launching[k] = {GetTickCount64()-6100, std::make_shared<std::atomic_bool>(false)};
+            dock.DrawApps();
+            check(L"Timed-out launches are retired without another press", !dock.launching.count(k));
+        } else check(L"Dock fixture has a loading indicator target", false);
+
+        // Only our own fixture HWNDs are ever asked to close.
+        auto fixture = [](const wchar_t* name) {
+            HWND h = CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE, L"STATIC", name,
+                                      WS_POPUP|WS_CAPTION|WS_VISIBLE, 40, 48, 220, 125, nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+            return h;
+        };
+        HWND one = fixture(L"One TaskBar preview test A"), two = fixture(L"One TaskBar preview test B"), three = fixture(L"One TaskBar preview test C");
+        check(L"Three owned preview sources created", one && two && three);
+        if (one && two && three) {
+            auto& p = dock.previews;
+            MONITORINFO info{sizeof(info)};
+            GetMonitorInfoW(MonitorFromWindow(dock.apps.Handle(),MONITOR_DEFAULTTONEAREST),&info);
+            LONG cx = (info.rcWork.left + info.rcWork.right)/2;
+            RECT a{cx-150,info.rcWork.bottom-50,cx-100,info.rcWork.bottom-10}, b=a;
+            OffsetRect(&b,155,0);
+            p.ShowNow(L"A",L"App A",{one},a);
+            pump(650);
+            RECT oldRect = rect(p.Handle());
+            p.Enter(L"B",L"App B",{two,three},b);
+            check(L"Neighbour hover reuses the open popup without hover delay", p.Visible() && p.drawnName == L"App B" && p.progress < 1 && !p.ghosts.empty());
+            pump(65);
+            check(L"Incoming and outgoing apps overlap with intermediate opacity", p.progress > 0 && p.progress < 1 && !p.tiles.empty() && p.tiles[0].alpha > 0 && !p.ghosts.empty() && p.ghosts[0].alpha > 0);
+            SaveProbeWindow(p.Handle(), DataFolder()+L"\\dock-preview-switch.png");
+            p.Enter(L"A",L"App A",{one},a);
+            pump(400);
+            RECT newRect = rect(p.Handle());
+            check(L"Interrupted transition returns to exact original anchor", EqualRect(&oldRect,&newRect) && p.progress == 1 && p.ghosts.empty() && !FrameClock::Instance().Running(&p.morphKey));
+            p.Enter(L"B",L"App B",{two,three},b);
+            pump(400);
+            check(L"DWM thumbnails registered for owned sources", p.tiles.size()==2 && p.tiles[0].thumbnail && p.tiles[1].thumbnail);
+            if(p.tiles.size()==2){
+                const auto oldLeft = p.tiles[1].box.left;
+                p.BeginClose(two);
+                pump(42);
+                check(L"Closing thumbnail fades before sending close", p.closeFade > 0 && p.closeFade < 1 && IsWindow(two));
+                SaveProbeWindow(p.Handle(),DataFolder()+L"\\dock-preview-close.png");
+                pump(750);
+                check(L"Closed thumbnail removed and surviving tile reflows", !IsWindow(two) && p.tiles.size()==1 && p.tiles[0].source==three && p.tiles[0].box.left<oldLeft && p.Visible());
+                p.BeginClose(three);
+                pump(700);
+                check(L"Last thumbnail fades out and leaves no popup or callback", !IsWindow(three) && !p.Visible() && !FrameClock::Instance().Running(&p.leaveKey));
+            }
+            p.Close();
+        }
+        for(HWND h : {one,two,three}) if(IsWindow(h)) DestroyWindow(h);
         data::SetPreference("Animations", false);
         style::Reload();
         dock.MoveRow(newPlane, planeButton, false);

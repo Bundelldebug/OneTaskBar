@@ -243,6 +243,7 @@ Dock::~Dock() {
     for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
                             static_cast<const void*>(&slides), static_cast<const void*>(&charge), static_cast<const void*>(&duoPhase)})
         FrameClock::Instance().Stop(key);
+    KillTimer(apps.Handle(), 0x6181);
     FrameClock::Instance().Stop(&slideAway);
     FrameClock::Instance().Stop(&rowKey);
     if (edge) DestroyWindow(edge);
@@ -309,6 +310,9 @@ void Dock::Refresh() {
         owner->windows.push_back(window.handle);
         if (window.started && (!owner->started || window.started < owner->started)) owner->started = window.started;
     }
+    // A window on any monitor ends the launch. The async shell call owns only its token, never the dock.
+    for (const auto& item : next)
+        if (!item.windows.empty()) launching.erase(item.pin.key);
     if (localWindowsOnly) {
         HMONITOR here = Monitor();
         next = DockDisplays::OpenOn(std::move(next), [here](HWND window) {
@@ -714,6 +718,12 @@ void Dock::AnimateStatus() {
 
 void Dock::DrawApps() {
     if (!displayApps) return;
+    const auto now = GetTickCount64();
+    for (auto i = launching.begin(); i != launching.end();) {
+        if (!i->second.Active(now)) i = launching.erase(i);
+        else ++i;
+    }
+    bool animateLoading = false;
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
         inkDark = darkInk[1];
@@ -870,6 +880,20 @@ void Dock::DrawApps() {
                 brush->SetColor(D2D1::ColorF(0x34C759, fade));
                 if (done.right > done.left + .5f) context->FillRoundedRectangle(D2D1::RoundedRect(done, half, half), brush.Get());
                 brush->SetColor(Ink());
+            } else if (launching.count(item.pin.key) || progress == -2) {
+                // An accepted launch without a window, or a confirmed indeterminate activity.
+                // AppRect maps both endpoints for side docks; reduced motion keeps a still marker.
+                bool moving = style::Animations();
+                animateLoading |= moving;
+                float cy = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f) * cell;
+                float half = 1.55f * cell, lo = centre - 10 * cell, hi = centre + 10 * cell;
+                brush->SetColor(Ink(.16f * fade));
+                context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(lo, cy-half, hi, cy+half)), half, half), brush.Get());
+                const float phase = moving ? .5f - .5f * std::cos(float(now % 1200) * .005235988f) : .5f;
+                const float startX = lo + (hi - lo - 8 * cell) * phase;
+                brush->SetColor(D2D1::ColorF(0x409CFF, fade));
+                context->FillRoundedRectangle(D2D1::RoundedRect(AppRect(D2D1::RectF(startX, cy-half, startX+8*cell, cy+half)), half, half), brush.Get());
+                brush->SetColor(Ink());
             } else if (runningDots && !item.windows.empty()) {
                 bool front = std::find(item.windows.begin(), item.windows.end(), foreground) != item.windows.end();
                 float width = (front ? 12 : 4) * cell, dotY = (dex ? 21.f : 22.f) + (dex ? 16.f : 17.f) * cell, half = 2 * cell;
@@ -889,6 +913,12 @@ void Dock::DrawApps() {
                 context->FillEllipse(D2D1::Ellipse(AppPoint(moreX + kItem / 2 + dot * 7 * size, kHeight / 2), 1.5f * size, 1.5f * size), brush.Get());
         }
     });
+    animateLoading &= apps.Visible() && !concealedFull && !concealedTray && presence > 0.f;
+    if (animateLoading != loadingTimer) {
+        loadingTimer = animateLoading;
+        if (loadingTimer) SetTimer(apps.Handle(), 0x6181, 40, nullptr);
+        else KillTimer(apps.Handle(), 0x6181);
+    }
 }
 
 void Dock::ReadWifi() {
@@ -1527,11 +1557,14 @@ void Dock::ClickItem(Item item) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.
         ULONGLONG now = GetTickCount64();
         auto started = launching.find(item.pin.key);
-        if (started != launching.end() && now - started->second < 6000) return;
-        launching[item.pin.key] = now;
+        if (started != launching.end() && started->second.Active(now)) return;
+        auto failed = std::make_shared<std::atomic_bool>(false);
+        launching[item.pin.key] = {now, failed};
+        DrawApps();
         Log("dock", "launch " + Narrow(item.pin.name));
         if (openingApp) openingApp(item.pin, IconOnScreen(item), nullptr, nullptr);
-        LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target);
+        LaunchApp(item.pin.appId, item.pin.target.empty() ? item.pin.executable : item.pin.target,
+                  [failed](bool started) { if (!started) failed->store(true); });
         return;
     }
     launching.erase(item.pin.key);
@@ -1598,6 +1631,14 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (!dragKey.empty() && reinterpret_cast<HWND>(l) != apps.Handle()) DragEnd(false);
         return false;
     case WM_TIMER:
+        if (w == 0x6181) {
+            if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f) DrawApps();
+            else {
+                KillTimer(apps.Handle(), 0x6181);
+                loadingTimer = false;
+            }
+            return true;
+        }
         if (w == 41) {
             HWND front = GetForegroundWindow();
             for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);

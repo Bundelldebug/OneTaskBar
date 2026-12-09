@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <map>
 #include <set>
@@ -329,7 +330,13 @@ private:
     UINT reservedSide = 3;  // ABE_BOTTOM or ABE_TOP
     HMONITOR reservedMonitor = nullptr;
     // When each app was last started from the dock (GetTickCount64), to ignore a second press while it starts.
-    std::map<std::wstring, unsigned long long> launching;
+    struct LaunchMark {
+        ULONGLONG since = 0;
+        std::shared_ptr<std::atomic_bool> failed;
+        bool Active(ULONGLONG now) const { return now - since < 6000 && !failed->load(); }
+    };
+    std::map<std::wstring, LaunchMark> launching;
+    bool loadingTimer = false;
     std::string loggedOrder;
     std::function<void()> startAction;
     std::function<void()> searchAction;

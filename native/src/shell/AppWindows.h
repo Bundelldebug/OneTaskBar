@@ -27,6 +27,6 @@ inline std::function<bool(HWND)> flightHolds;
 // Brings a window to the front, restoring it when minimised.
 void ActivateWindow(HWND window);
 // Opens an app the way Start does: an AppUserModelID through shell:AppsFolder, otherwise the target or executable.
-void LaunchApp(const std::wstring& appId, const std::wstring& target);
+void LaunchApp(const std::wstring& appId, const std::wstring& target, std::function<void(bool)> completed = {});
 
 }  // namespace otb
