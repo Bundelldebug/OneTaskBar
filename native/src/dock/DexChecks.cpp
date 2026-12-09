@@ -10,24 +10,94 @@
 #include "PanelProbe.h"
 #include <cmath>
 #include <dwmapi.h>
+#include <windows.graphics.capture.interop.h>
+#include <roapi.h>
+#include <winstring.h>
 #include <filesystem>
 #include <fstream>
 
 namespace otb {
 namespace {
-// Keep non-opaque pixels over an owned matte, never the user's desktop or another app.
-bool CaptureOwned(HWND window,const std::wstring& file) {
-    RECT old{};DWORD pid=0;GetWindowThreadProcessId(window,&pid);
-    if(pid!=GetCurrentProcessId()||!GetWindowRect(window,&old))return false;
-    MONITORINFO mi{sizeof(mi)};if(!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&mi))return false;
-    LONG w=old.right-old.left,h=old.bottom-old.top,x=mi.rcMonitor.left+(mi.rcMonitor.right-mi.rcMonitor.left-w)/2,y=mi.rcWork.top+100;
-    Surface matte(L"One TaskBar - isolated DeX surface",true);matte.Place(x,y-12,w,h+24);
-    matte.Draw([](auto* c){c->Clear(D2D1::ColorF(0x405768));});matte.Show();
-    SetWindowPos(window,HWND_TOPMOST,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE);DwmFlush();Sleep(60);DwmFlush();
-    HDC dc=GetDC(nullptr);const auto swatch=dc?GetPixel(dc,x+w/2,y-5):CLR_INVALID;if(dc)ReleaseDC(nullptr,dc);
-    const bool ok=swatch==RGB(0x40,0x57,0x68)&&SaveProbeWindow(window,file);
-    SetWindowPos(window,HWND_TOPMOST,old.left,old.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);return ok;
+// Take a Windows Graphics Capture item for exactly the process-owned HWND. No screen
+// DC or monitor capture is used; transparent pixels are flattened over our own matte.
+namespace cap=ABI::Windows::Graphics::Capture;
+namespace dx=ABI::Windows::Graphics::DirectX;
+struct DxgiAccess : IUnknown { virtual HRESULT STDMETHODCALLTYPE GetInterface(REFIID,void**)=0; };
+constexpr GUID kDxgiAccess={0xa9b3d012,0x3df2,0x4ee3,{0xb8,0xd1,0x86,0x95,0xf4,0x57,0xd3,0xc1}};
+void FlushFrame(){
+    MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){
+        if(m.message!=WM_TIMER){TranslateMessage(&m);DispatchMessageW(&m);}
+    }
+    DwmFlush();Sleep(8);
 }
+template<class T> Com<T> Factory(const wchar_t* cls){
+    HSTRING_HEADER hdr{};HSTRING name{};Check(WindowsCreateStringReference(cls,UINT32(wcslen(cls)),&hdr,&name),"capture class");
+    Com<T> out;Check(RoGetActivationFactory(name,__uuidof(T),out.PutVoid()),"capture factory");return out;
+}
+struct CloseCapture{Com<ABI::Windows::Foundation::IClosable> object;~CloseCapture(){if(object)object->Close();}};
+bool CaptureOwned(HWND window,const std::wstring& file) {
+    DWORD pid=0;RECT old{};GetWindowThreadProcessId(window,&pid);
+    if(pid!=GetCurrentProcessId()||!IsWindowVisible(window)||!GetWindowRect(window,&old))return false;
+    MONITORINFO mi{sizeof(mi)};if(!GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&mi))return false;
+    const LONG w=old.right-old.left,h=old.bottom-old.top,x=mi.rcMonitor.left+(mi.rcMonitor.right-mi.rcMonitor.left-w)/2,y=mi.rcWork.top+100;
+    Surface matte(L"One TaskBar - isolated DeX capture",true);matte.Place(x,y-12,w,h+24);
+    matte.Draw([](auto* c){c->Clear(D2D1::ColorF(0x405768));});matte.Show();
+    struct RestorePos{HWND w;RECT r;~RestorePos(){SetWindowPos(w,HWND_TOPMOST,r.left,r.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);}}restore{window,old};
+    if(!SetWindowPos(window,HWND_TOPMOST,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE))return false;
+    try {
+        for(int i=0;i<4;i++)FlushFrame();
+        auto factory=Factory<IGraphicsCaptureItemInterop>(L"Windows.Graphics.Capture.GraphicsCaptureItem");
+        Com<cap::IGraphicsCaptureItem> item;
+        Check(factory->CreateForWindow(window,__uuidof(cap::IGraphicsCaptureItem),item.PutVoid()),"capture owned HWND");
+        ABI::Windows::Graphics::SizeInt32 size{};Check(item->get_Size(&size),"capture size");
+        if(size.Width<1 || size.Height<1 || size.Width>w+2 || size.Height>h+2)return false;
+        Com<ID3D11Device> device;Com<ID3D11DeviceContext> ctx;
+        Check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            nullptr,0,D3D11_SDK_VERSION,device.Put(),nullptr,ctx.Put()),"capture D3D device");
+        using Wrap=HRESULT(WINAPI*)(IDXGIDevice*,IInspectable**);
+        auto wrap=reinterpret_cast<Wrap>(GetProcAddress(GetModuleHandleW(L"d3d11.dll"),"CreateDirect3D11DeviceFromDXGIDevice"));
+        if(!wrap)return false;
+        Com<IInspectable> inspect;
+        Check(wrap(device.As<IDXGIDevice>().Get(),inspect.Put()),"wrap capture device");
+        auto statics=Factory<cap::IDirect3D11CaptureFramePoolStatics2>(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool");
+        Com<cap::IDirect3D11CaptureFramePool> pool;
+        Check(statics->CreateFreeThreaded(inspect.As<dx::Direct3D11::IDirect3DDevice>().Get(),dx::DirectXPixelFormat_B8G8R8A8UIntNormalized,2,size,pool.Put()),"capture pool");
+        CloseCapture closePool{pool.As<ABI::Windows::Foundation::IClosable>()};
+        Com<cap::IGraphicsCaptureSession> session;Check(pool->CreateCaptureSession(item.Get(),session.Put()),"capture session");
+        CloseCapture closeSession{session.As<ABI::Windows::Foundation::IClosable>()};
+        if(auto s=session.As<cap::IGraphicsCaptureSession2>())s->put_IsCursorCaptureEnabled(false);
+        Check(session->StartCapture(),"start capture");Com<cap::IDirect3D11CaptureFrame> frame;
+        const auto until=GetTickCount64()+2200;
+        do{FlushFrame();Check(pool->TryGetNextFrame(frame.Put()),"capture frame");}while(!frame&&GetTickCount64()<until);
+        if(!frame){Log("dex-capture","no owned frame");return false;}
+        Com<dx::Direct3D11::IDirect3DSurface> src;Check(frame->get_Surface(src.Put()),"capture surface");
+        Com<DxgiAccess> access;Check(src->QueryInterface(kDxgiAccess,access.PutVoid()),"frame DXGI interface");
+        Com<ID3D11Texture2D> texture;Check(access->GetInterface(__uuidof(ID3D11Texture2D),texture.PutVoid()),"frame texture");
+        D3D11_TEXTURE2D_DESC d{};texture->GetDesc(&d);d.Usage=D3D11_USAGE_STAGING;d.BindFlags=0;d.MiscFlags=0;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        if(d.Width<UINT(size.Width)||d.Height<UINT(size.Height))return false;
+        Com<ID3D11Texture2D> staging;Check(device->CreateTexture2D(&d,nullptr,staging.Put()),"readback texture");
+        ctx->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};
+        Check(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped),"map readback");
+        const UINT width=UINT(size.Width),height=UINT(size.Height),pitch=width*4;
+        std::vector<BYTE> pixels(size_t(pitch)*height);int low=255,high=0;
+        for(UINT row=0;row<height;row++){
+            auto* dest=pixels.data()+row*pitch;auto* source=static_cast<const BYTE*>(mapped.pData)+row*mapped.RowPitch;
+            for(UINT col=0;col<width;col++,dest+=4,source+=4){
+                for(int k=0;k<3;k++)dest[k]=BYTE(std::min(255,source[k]+((255-source[3])*int((0x405768>>(8*k))&255)+127)/255));
+                dest[3]=255;low=std::min(low,int(dest[1]));high=std::max(high,int(dest[1]));
+            }
+        }
+        ctx->Unmap(staging.Get(),0);
+        if(high-low<12){Log("dex-capture","blank owned frame");return false;}
+        auto* wic=Graphics::Instance().Wic();Com<IWICBitmap> bitmap;Com<IWICStream> stream;Com<IWICBitmapEncoder> enc;Com<IWICBitmapFrameEncode> png;
+        Check(wic->CreateBitmapFromMemory(width,height,GUID_WICPixelFormat32bppBGRA,pitch,UINT(pixels.size()),pixels.data(),bitmap.Put()),"capture bitmap");
+        Check(wic->CreateStream(stream.Put()),"capture file");Check(stream->InitializeFromFilename(file.c_str(),GENERIC_WRITE),"open capture file");
+        Check(wic->CreateEncoder(GUID_ContainerFormatPng,nullptr,enc.Put()),"PNG encoder");Check(enc->Initialize(stream.Get(),WICBitmapEncoderNoCache),"PNG stream");
+        Check(enc->CreateNewFrame(png.Put(),nullptr),"PNG frame");Check(png->Initialize(nullptr),"PNG init");Check(png->WriteSource(bitmap.Get(),nullptr),"PNG pixels");
+        Check(png->Commit(),"PNG frame commit");Check(enc->Commit(),"PNG commit");return true;
+    }catch(const HrError& e){Log("dex-capture",std::string(e.what)+" "+std::to_string(long(e.hr)));return false;}
+}
+
 }
 bool Dock::CheckDex() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
