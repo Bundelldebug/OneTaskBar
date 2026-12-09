@@ -1221,7 +1221,7 @@ bool BarWidgets::Check(std::string& report) {
         topBar.Hide();
         topBar.kinds={widget.id};
         auto data=Json::Parse(R"({"version":1,"fixture":true,"value":"2,227","compact":"2,227 today","subtitle":"Isolated test snapshot","as_of":"Dec 9 · 11:30","fraction":0.77,"goal":"77% of the sample target","chart_label":"Measured values per day - fixture","series":[8,12,11,18,14,29,23,35,12],"stats":[{"label":"Today","value":"227"},{"label":"This week","value":"895"},{"label":"30 days","value":"2,227"}],"rows":[{"label":"Most recent","value":"412","detail":"Test row","status":1,"fraction":0.8},{"label":"Before","value":"268","fraction":0.52}]})");
-        topBar.serviceWidgets.entries={{widget.source,GetTickCount64(),{},std::move(data)}};
+        topBar.serviceWidgets.entries={{widget.source,GetTickCount64(),std::move(data)}};
         topBar.Place();
         const bool selected=choose(widget.id);
         const std::string id=widget.id;
