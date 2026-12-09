@@ -67,7 +67,8 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
         draw::TextWidth(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL)+8+
         (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL));
     const auto slots=companion_look::Arrange(available,status);
-    referenceLimit=slots.home;
+    referenceNormalWidth=slots.home; referenceMonitorWidth=available;
+    referenceLimit=companion_home::HomeWidth(slots.home,available,homeLargeCover&&media.active&&bool(media.cover));
     referenceCompact=slots.compact;
     leftParts={{kReferenceClock,0,slots.status}};
     const auto place=[&](Surface& item,float x,float width){
@@ -269,13 +270,15 @@ void TopBar::DrawReferenceHome() {
     MONITORINFO mi{sizeof(mi)};
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
-    const float h=std::min(face.height,available);
+    // Keep a busy inbox scrollable rather than turning the wide panel into a tall sheet.
+    const float viewLimit=w>=610?std::min(available,526.f):available;
+    const float h=std::min(face.height,viewLimit);
     referenceOverflow=std::max(0.f,face.height-h);referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;
     // Size the backing once for both endpoints. Only the rounded viewport and
     // clip animate; growing every backing texture per frame would churn DWM.
     const float noticeReserve=homeNoticeSpace.Moving()?std::max(homeNoticeSpace.from,homeNoticeSpace.to)-homeNoticeSpace.value:0;
-    const float heldHeight=std::min(available,face.height+noticeReserve+homeStack.Space(true)-homeStack.Space());
+    const float heldHeight=std::min(viewLimit,face.height+noticeReserve+homeStack.Space(true)-homeStack.Space());
     const float hostW=w+28,hostH=std::max(heldHeight,h)+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
     const int pw=int(std::lround(hostW*s)),ph=int(std::lround(hostH*s));

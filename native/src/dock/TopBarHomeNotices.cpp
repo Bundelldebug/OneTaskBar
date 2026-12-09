@@ -36,7 +36,8 @@ void TopBar::MeasureHomeNotices(float width) {
     if(homeNoticeLayoutWidth==width)return;
     homeNoticeLayoutWidth=width;
     homeNoticeRows.clear();
-    const float left=width<220?9.f:18.f,right=width-left;
+    const auto bounds=companion_home::Layout(width,false,false).Area(companion_home::Id::Notices);
+    const float left=bounds.left,right=bounds.right;
     float y=0;
     const auto entry=[&](int i,bool inside){
         const auto& item=homeNotices[i];

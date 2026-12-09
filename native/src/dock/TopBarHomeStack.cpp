@@ -1,5 +1,6 @@
 #include "dock/TopBar.h"
 #include "dock/CompanionAppearance.h"
+#include "dock/CompanionHomeContent.h"
 #include "gfx/FrameClock.h"
 #include "shell/DataStore.h"
 #include "ui/LiveActivityView.h"
@@ -33,13 +34,14 @@ void TopBar::SyncHomeStack(bool animate) {
     }
     referenceHasMedia=media.active;
     if(media.active)homeLastMedia=media;
-    const float inner=std::max(1.f,referenceLimit-2*(referenceLimit<220?9.f:18.f));
+    referenceLimit=companion_home::HomeWidth(referenceNormalWidth,referenceMonitorWidth,homeLargeCover&&media.active&&bool(media.cover));
+    const float inner=std::max(1.f,companion_home::PlayerWidth(referenceLimit));
     const float scale=std::min(1.f,inner/270.f);
     MONITORINFO mi{sizeof(mi)};
     float room=now_player::controls+288;
     if(homeLargeCover && media.cover && GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi))
         room=((mi.rcWork.bottom-referenceY)/glance->Scale()-90)/scale;
-    const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,room);
+    const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,std::min(room,now_player::controls+(referenceLimit>=610?225.f:166.f)));
     homeStack.Sync(glanceRows,activities,animate,edge,scale);
     // The expanded Home adopts the chosen compact order at its next opening. An
     // in-flight resize keeps its own slots rather than snapping a departing card.

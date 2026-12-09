@@ -23,13 +23,20 @@ inline const wchar_t* SystemPage(const std::wstring& k){
     if(k==L"sound")return L"ms-settings:sound";
     return nullptr;
 }
+// Wide is an expanded-player composition, never a generic dashboard breakpoint.
+inline float HomeWidth(float normal,float monitor,bool poster){
+    const float available=std::min(672.f,monitor-320.f);
+    return poster && available>=610.f?available:normal;
+}
+inline float PlayerWidth(float w){return w>=610?std::round(w*.42f):w-2*(w<220?9.f:18.f);}
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
-    float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
+    float stackBottom,controlX;float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24,float stackHeight=-1):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         const float stack=stackHeight<0?mediaReveal*147:stackHeight;
-        gridTop=80+stack;
+        stackBottom=80+stack;controlX=w>=610?pad+PlayerWidth(w)+12:pad;
+        gridTop=w>=610?80:stackBottom;
         const float row=Row(),gap=quick_look::kGap;
         gridHeight=(columns==1?2*row+gap:row);
         brightTop=gridTop+gridHeight+gap;
@@ -39,25 +46,25 @@ struct Layout {
         noticeTop=actions+2;
         stashTop=noticeTop+49.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
-        height=stashTop+(stash?35:0)+10;
+        height=std::max(stackBottom,stashTop+(stash?35:0))+10;
     }
-    float Row()const{return std::clamp(((w-2*pad)+quick_look::kGap)/4-quick_look::kGap,44.f,quick_look::kControl);}
+    float Row()const{return std::clamp(((w-pad-controlX)+quick_look::kGap)/4-quick_look::kGap,44.f,quick_look::kControl);}
     Box Area(Id k)const{
         switch(k){
         case Id::Close:return {w-pad-30,18,w-pad+2,50};
         case Id::Wifi:case Id::Bluetooth:{
             int i=int(k)-int(Id::Wifi);
-            const float gap=quick_look::kGap,cell=(w-2*pad-(columns-1)*gap)/columns;
-            const float y=gridTop+(i/columns)*(Row()+gap),x=pad+(i%columns)*(cell+gap);
+            const float gap=quick_look::kGap,cell=(w-pad-controlX-(columns-1)*gap)/columns;
+            const float y=gridTop+(i/columns)*(Row()+gap),x=controlX+(i%columns)*(cell+gap);
             return {x,y,x+cell,y+Row()};
         }
         case Id::Mute:return {w-pad-Row(),audioTop,w-pad,audioTop+Row()};
         case Id::Theme:return brightness?Box{w-pad-Row(),brightTop,w-pad,brightTop+Row()}:Box{};
-        case Id::Level:return {pad,audioTop,Area(Id::Mute).left-quick_look::kGap,audioTop+Row()};
-        case Id::Brightness:return brightness?Box{pad,brightTop,Area(Id::Theme).left-quick_look::kGap,brightTop+Row()}:Box{};
+        case Id::Level:return {controlX,audioTop,Area(Id::Mute).left-quick_look::kGap,audioTop+Row()};
+        case Id::Brightness:return brightness?Box{controlX,brightTop,Area(Id::Theme).left-quick_look::kGap,brightTop+Row()}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
-        case Id::Notices:return {pad,noticeTop,w-pad,stashTop};
-        case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
+        case Id::Notices:return {controlX,noticeTop,w-pad,stashTop};
+        case Id::Stash:return stash?Box{controlX,stashTop,w-pad,stashTop+34}:Box{};
         default:return {};
         }
     }
@@ -181,9 +188,10 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         }
     });
     section(3,[&](float a){
-        if(l.gridTop<=l.mediaTop+.01f)return;
-        c->PushAxisAlignedClip({p,l.mediaTop,w-p,l.gridTop},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        if(d.drawPlayer)d.drawPlayer({p,l.mediaTop,w-p,l.gridTop},a);
+        if(l.stackBottom<=l.mediaTop+.01f)return;
+        const Box player{p,l.mediaTop,p+PlayerWidth(w),l.stackBottom};
+        c->PushAxisAlignedClip(player,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        if(d.drawPlayer)d.drawPlayer(player,a);
         c->PopAxisAlignedClip();
     });
     section(4,[&](float a){
@@ -206,8 +214,8 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             text(Tr(L"\uC54C\uB9BC\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",L"No notifications",L"\u901A\u77E5\u306A\u3057",L"\u6682\u65E0\u901A\u77E5"),13,
                  {b.left+8,b.top+46.f,b.right-8,b.bottom},.72f*a,false,Align::Center);
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
-            hover(Id::Stash,a);glyph("folder",p+13,y,15,.8f*a);
-            text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{p+29,b.top,w-62,b.bottom},a);
+            hover(Id::Stash,a);glyph("folder",b.left+13,y,15,.8f*a);
+            text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{b.left+29,b.top,w-62,b.bottom},a);
             text(std::to_wstring(d.stash),13,{w-63,b.top,w-p-6,b.bottom},.7f*a,false,Align::Trailing);
         }
     });

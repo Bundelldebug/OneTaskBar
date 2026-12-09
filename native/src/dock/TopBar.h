@@ -263,6 +263,7 @@ private:
     size_t referenceStash=0;
     bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
     int referenceCenter=0,referenceY=0;
+    float referenceNormalWidth=396,referenceMonitorWidth=0;
     float referenceCompact=282,referenceLimit=438,referenceHeight=554;
     float referenceChipWidth=0;
     compact_media::Space compactSpace;

@@ -173,6 +173,14 @@ bool TopBar::CheckCompanion(std::string& report){
         const float large=sample.homeStack.cards.front().body;
         expect(sample.homeLargeCover && large>small+100 && artSize()>=120 && sample.referencePlayer.Cover() &&
             savePlayer(L"home-nowbar-large.png"),"large preference draws a genuine poster with a square artwork action and reflows Home");
+        const auto landscape=companion_home::Layout(sample.referenceLimit,true,false,-1,true,24,sample.homeStack.Space());
+        const auto wifi=landscape.Area(companion_home::Id::Wifi),inbox=landscape.Area(companion_home::Id::Notices);
+        expect(sample.referenceLimit>=610 && wifi.top==landscape.mediaTop && wifi.left>=landscape.pad+companion_home::PlayerWidth(landscape.w)+10 &&
+            inbox.left==wifi.left && landscape.height<525 && landscape.height>=landscape.stackBottom &&
+            landscape.Hit(wifi.left+20,wifi.top+20)==companion_home::Id::Wifi,
+            "landscape Home: poster at left, live controls and inbox at right with distinct hits");
+        expect(companion_home::HomeWidth(396,850,true)==396 && companion_home::HomeWidth(396,1920,false)==396,
+            "narrow monitor and no-poster keep compact single-column Home width");
         const auto savedArt=sample.media.cover;sample.media.cover.Reset();
         sample.SyncHomeStack(false);sample.DrawReferenceHome();
         expect(sample.homeLargeCover && std::abs(sample.homeStack.cards.front().body-small)<1 && !sample.referencePlayer.Cover() &&
