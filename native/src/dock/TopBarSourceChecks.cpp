@@ -11,7 +11,7 @@ bool TopBar::CheckSourceSatellites(std::string& log){
     if(!data::Save(L"settings.json",settings))return false;
     style::Reload();
     bool ok=true;
-    const auto verify=[&](bool v,const char* s){ok&=v;log+=(v?"PASS ":"FAIL ")+std::string(s)+"\\n";};
+    const auto verify=[&](bool v,const char* s){ok&=v;log+=(v?"PASS ":"FAIL ")+std::string(s)+"\n";};
     TopBar sample(false);sample.probe=true;sample.Layout();sample.sourceOrder={};
     sample.media=MediaCard::Sample();sample.media.playing=true;
     const activity::Kind types[]={activity::Kind::Timer,activity::Kind::Charging,activity::Kind::Focus,activity::Kind::LMStudio,activity::Kind::Transfer,activity::Kind::ChatGPT};

@@ -391,8 +391,8 @@ bool TopBar::CheckCompanion(std::string& report){
                      &openColor,sample),"capture the entire open board with the neighboring capsules");
         expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
         expect(closedColor != CLR_INVALID && openColor != CLR_INVALID &&
-               GetGValue(closedColor) > 0x4E,
-               "real pixels: dock tint lifts the compact matte; expanded Home paints without a forced pale tint");
+               int(GetRValue(closedColor))>int(GetGValue(closedColor))+35 && int(GetBValue(closedColor))>int(GetGValue(closedColor))+20 && int(GetRValue(openColor))<int(GetRValue(closedColor))-24,
+               "real pixels: playing artwork tints compact Home without changing the expanded Quick Settings matte");
         HRGN region=CreateRectRgn(0,0,0,0);RECT relative=home;
         MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&relative),2);
         expect(GetWindowRgn(center,region)!=ERROR && !PtInRegion(region,relative.left+1,relative.top+1) &&
@@ -607,7 +607,7 @@ bool TopBar::CheckCompanion(std::string& report){
         referenceWidgets.Reload();rightWidgets.Reload();
         expect(!bar.HomeInMotion()&&bar.glance->Visible(),"re-enabling starts at the compact face, not a ghost panel");
         // Compare the plain dock plate, not the artwork wave rendered above it during playback.
-        bar.glanceKey=L"@day";bar.glanceReturnAt=0;bar.glanceHover=false;bar.DrawGlance();
+        const auto darkSampleMedia=bar.media;bar.media={};bar.glanceHover=false;bar.Layout();
         bar.glance->VisibleFootprint(initial);
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-dark-idle.png"),"capture dark compact face");
         auto samplePlate=[&](RECT crop,COLORREF& color){
@@ -644,8 +644,9 @@ bool TopBar::CheckCompanion(std::string& report){
                                                std::abs(int(GetGValue(closedColor)) - GetGValue(dockColor)),
                                                std::abs(int(GetBValue(closedColor)) - GetBValue(dockColor))});
             expect(captured && closedColor != CLR_INVALID && dockColor != CLR_INVALID && difference <= 16,
-                   "real pixels: compact capsule and dock plate share the dark tint on the same matte");
+                   "real pixels: idle circular Home and dock share the dark tint on the same matte");
         }
+        bar.media=darkSampleMedia;bar.Layout();
         bar.ShowReferenceHome(true);
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png"),
                "capture dark expanded board");
