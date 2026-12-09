@@ -6,6 +6,7 @@
 #include "ui/QuickLook.h"
 #include "ui/OutputKind.h"
 #include <array>
+#include <vector>
 
 namespace otb::companion_home {
 
@@ -24,17 +25,19 @@ inline const wchar_t* SystemPage(const std::wstring& k){
 }
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
-    float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,alarmTop,stashTop,quickTop,height;
-    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
-        columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
+    float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
+    std::size_t notices;
+    static constexpr float kNoticeRow = 64.f;
+    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,std::size_t noticeRows=0):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
+        columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f),notices(std::min(noticeRows,kNoticeLimit)) {
         gridTop=80;
         gridHeight=(columns==1?2:1)*48;
         audioTop=gridTop+gridHeight+5;
         brightTop=audioTop+(narrow?62:0);
         mediaTop=audioTop+61+(brightness&&narrow?62:0);
         actions=mediaTop+mediaReveal*145;
-        alarmTop=actions+2;
-        stashTop=alarmTop+44;
+        noticeTop=actions+2;
+        stashTop=noticeTop+32.f+std::max(24.f,float(notices)*kNoticeRow);
         quickTop=stashTop+(stash?35:0)+6;
         height=stashTop+(stash?35:0)+10;
     }
@@ -51,7 +54,7 @@ struct Layout {
         case Id::Level:return {pad+32,audioTop+23,brightness&&!narrow?w*.5f-3:w-pad,audioTop+55};
         case Id::Brightness:return brightness?Box{narrow?pad:w*.5f+3,brightTop+23,w-pad,brightTop+55}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
-        case Id::Notices:return {pad,alarmTop,w-pad,alarmTop+42};
+        case Id::Notices:return {pad,noticeTop,w-pad,stashTop};
         case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
         default:return {};
         }
@@ -67,7 +70,7 @@ struct Layout {
         return int(std::lround(100*std::clamp((x-RailStart(id))/std::max(1.f,RailEnd(id)-RailStart(id)),0.f,1.f)));
     }
     Id Hit(float x,float y)const{
-        for(int i=int(Id::Close);i<=int(Id::Notices);++i){
+        for(int i=int(Id::Close);i<int(Id::Notices);++i){
             Id id=Id(i);
             if(id>=Id::Previous&&id<=Id::Next&&mediaReveal<.96f)continue;
             if(Inside(Area(id),x,y))return id;
@@ -84,8 +87,11 @@ inline float Reveal(float ink,int section) {
 }
 struct Readout {
     std::function<void(Box,float)> drawPlayer;
-    std::wstring date,time,title,artist,notices,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
+    std::wstring date,time,title,artist,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,bluetoothKnown=false,bluetoothPresent=false,bluetoothOn=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
+    const std::vector<NoticePreview>* notices=nullptr;
+    std::size_t noticeCount=0;
+    float viewTop=0,viewBottom=0;
     int volume=0,brightness=-1;Id hovered=Id::None,down=Id::None;size_t stash=0;
 };
 inline const wchar_t* Tr(const wchar_t* ko,const wchar_t* en,const wchar_t* ja,const wchar_t* zh){return loc::Say(ko,en,ja,zh);}
@@ -195,13 +201,25 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     });
     section(4,[&](float a){
 
-        {
-            const auto b=l.Area(Id::Notices);const float y=Mid(b.top,b.bottom);
-            film({b.left+1,b.top+2,b.right-1,b.bottom-2},19,a);
-            hover(Id::Notices,a);glyph("notification",b.left+18,y,16,.88f*a);
-            text(loc::T(L"\uC54C\uB9BC"),14,{b.left+34,b.top+2,b.right-8,y+3},a,true);
-            text(d.notices,11,{b.left+34,y,b.right-8,b.bottom-2},.73f*a);
-            nav(b,a);
+        const auto b=l.Area(Id::Notices);
+        glyph("notification",b.left+15,b.top+14,15,.88f*a);
+        text(loc::T(L"\uC54C\uB9BC"),14,{b.left+29,b.top,b.right-42,b.top+28},a,true);
+        if (d.noticeCount)
+            text(std::to_wstring(d.noticeCount),12,{b.right-42,b.top,b.right-6,b.top+28},.75f*a,false,Align::Trailing);
+        if (!d.notices || d.notices->empty())
+            text(Tr(L"\uC0C8 \uC54C\uB9BC \uC5C6\uC74C",L"No notifications",L"\u901A\u77E5\u306A\u3057",L"\u6682\u65E0\u901A\u77E5"),12,{b.left+8,b.top+28,b.right-8,b.bottom},.72f*a);
+        if (d.notices) for (std::size_t i=0;i<l.notices;++i) {
+            const float y=b.top+29.f+float(i)*Layout::kNoticeRow;
+            if (y+Layout::kNoticeRow < d.viewTop-8.f || y > d.viewBottom+8.f) continue;
+            const auto& notice=(*d.notices)[i];
+            film({b.left+1,y,b.right-1,y+59.f},19,a);
+            glyph("notification",b.left+19,y+28.f,15,.72f*a);
+            const float x=b.left+35.f,r=b.right-10.f;
+            const std::wstring& title=notice.title.empty()?notice.app:notice.title;
+            const std::wstring& subject=notice.title.empty()?notice.body:notice.app;
+            text(subject,10.f,{x,y+4.f,r,y+18.f},.72f*a);
+            text(title,13.f,{x,y+17.f,r,y+37.f},a,true);
+            if (!notice.title.empty()) text(notice.body,11.f,{x,y+35.f,r,y+54.f},.77f*a);
         }
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",p+13,y,15,.8f*a);

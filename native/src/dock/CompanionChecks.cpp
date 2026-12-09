@@ -240,14 +240,35 @@ bool TopBar::CheckCompanion(std::string& report){
             using namespace companion_home;
             const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
             std::wstring opened;
-            NotificationFeed::Item notice;notice.app=L"Fixture";bar.SetNotices({notice,notice});
-            expect(bar.homeNoticeCount==2 && bar.homeNoticeApp==L"Fixture","Home reads two real feed entries even with no app icons");
-            bar.SetNotices({});expect(!bar.homeNoticeCount && bar.homeNoticeApp.empty(),"empty feed clears Home notification summary");
-            int homeNotices = 0, bellNotices = 0;
-            RECT homeSource{};
+            NotificationFeed::Item notice;
+            notice.app=L"Fixture";
+            notice.title=L"First sample alert";
+            notice.body=L"Preview below the media card";
+            auto newer=notice;
+            newer.title=L"Changed sample alert";
+            bar.SetNotices({notice,notice});
+            expect(bar.homeNoticeCount==2 && bar.homeNotices.size()==2 && bar.homeNotices.front().body==notice.body,
+                   "Home exposes text from the synthetic notification feed without icons");
+            bar.SetNotices({newer,notice});
+            expect(bar.homeNotices.front().title==newer.title,"same-count revisions update inline Home text");
+            const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNotices.size());
+            const auto inlineBox=noticesFace.Area(Id::Notices);
+            expect(inlineBox.top>=noticesFace.mediaTop+139 && noticesFace.Hit(Mid(inlineBox.left,inlineBox.right),inlineBox.top+50)==Id::None,
+                   "notification previews sit below media and have no redirect target");
+            expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home-notices.png"),
+                   "capture two synthetic Home notification previews below media");
+            bar.SetNotices(std::vector<NotificationFeed::Item>(25,notice));
+            expect(bar.homeNoticeCount==25 && bar.homeNotices.size()==companion_home::kNoticeLimit && bar.referenceOverflow>0,
+                   "a long notification feed is capped and scrolls inside the viewport");
+            LRESULT scrolled{};
+            bar.ReferenceHomeMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,short(-WHEEL_DELTA*100)),0,scrolled);
+            expect(bar.referenceScroll>0 && bar.referenceScroll<=bar.referenceOverflow,"notification wheel scrolling is bounded");
+            bar.SetNotices({});
+            expect(!bar.homeNoticeCount && bar.homeNotices.empty() && bar.referenceScroll<=bar.referenceOverflow,
+                   "empty feed removes Home previews and clamps scrolling");
+            int bellNotices = 0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
             bar.openNotices = [&] { ++bellNotices; };
-            bar.openHomeNotices = [&](const RECT& source) { ++homeNotices; homeSource = source; };
             const auto centerOf=[&](Id target){
                 const auto b=face.Area(target);const auto scale=bar.glance->Scale();
                 return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
@@ -263,26 +284,21 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,centerOf(Id::Wifi),ignored);
             bar.ReferenceHomeMessage(WM_MOUSELEAVE,0,0,ignored);
             bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Notices),ignored);
-            expect(opened.empty()&&!homeNotices&&!bellNotices&&bar.HomeInMotion()&&GetCapture()!=center,
+            expect(opened.empty()&&!bellNotices&&bar.HomeInMotion()&&GetCapture()!=center,
                 "press, leave and release on a different row invokes neither destination");
-            for(Id target:{Id::Wifi,Id::Bluetooth,Id::Notices}){
+            for(Id target:{Id::Wifi,Id::Bluetooth}){
                 if(!bar.HomeInMotion())bar.ReturnToCompanionHome();
                 const auto b=face.Area(target);
                 const float scale=bar.glance->Scale();
                 const auto point=MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
                 LRESULT result{};
                 opened.clear();
-                const RECT expectedHome = bar.CompanionSlotBounds();
-                const RECT bell = bar.CompanionControlBounds(true);
                 bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point,result);
                 bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,result);  // direct call on the fixture; never real input
-                expect(!bar.HomeInMotion() && (target == Id::Notices
-                    ? homeNotices == 1 && bellNotices == 0 && !IsRectEmpty(&homeSource) &&
-                      EqualRect(&homeSource, &expectedHome) && !EqualRect(&homeSource, &bell)
-                    : opened == Page(target)),
+                expect(!bar.HomeInMotion() && opened == Page(target) && !bellNotices,
                     "home shortcut handles its drawn location and closes before navigating");
             }
-            bar.openHomeDetail = {}; bar.openNotices = {}; bar.openHomeNotices = {};
+            bar.openHomeDetail = {}; bar.openNotices = {};
             expect(DetailPanel::CheckHomeReturn(),"native Detail Back/Escape returns to Home only once");
             bar.ReturnToCompanionHome();
         }

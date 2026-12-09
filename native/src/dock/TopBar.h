@@ -162,7 +162,7 @@ private:
     ULONGLONG homeLevelTick=0;
     int homeLegibility=-1;
     size_t homeNoticeCount=0;
-    std::wstring homeNoticeApp;
+    std::vector<companion_home::NoticePreview> homeNotices;
     int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
     size_t referenceStash=0;

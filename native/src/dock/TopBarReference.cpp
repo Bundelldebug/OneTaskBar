@@ -242,7 +242,7 @@ void TopBar::DrawReferenceHome() {
             });
         }else referenceMediaReveal.value=target;
     }
-    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0);
+    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNotices.size());
     MONITORINFO mi{sizeof(mi)};
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
@@ -326,8 +326,10 @@ void TopBar::DrawReferenceHome() {
                 c->SetTransform(old);c->PopLayer();
             };
         }
-        state.notices=homeNoticeCount?std::to_wstring(homeNoticeCount)+(homeNoticeApp.empty()?L"":L"  ·  "+homeNoticeApp):
-            companion_home::Tr(L"알림 센터 열기",L"Open notification center",L"通知センターを開く",L"打开通知中心");
+        state.notices=&homeNotices;
+        state.noticeCount=homeNoticeCount;
+        state.viewTop=referenceScroll;
+        state.viewBottom=referenceScroll+h;
         D2D1_MATRIX_3X2_F original;c->GetTransform(&original);
         c->SetTransform(D2D1::Matrix3x2F::Translation(0,-referenceScroll)*original);
         companion_home::Paint(c,face,state,cx-w/2,ink);
@@ -373,7 +375,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true; // No old button can fire while its card retracts.
     }
     using companion_home::Id;
-    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0);
+    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNotices.size());
     const float scale=glance->Scale(),x=GET_X_LPARAM(l)/scale-14,y=GET_Y_LPARAM(l)/scale+referenceScroll;
     const float mx=(x-referencePlayerLeft)/referencePlayerScale,my=(y-referencePlayerTop)/referencePlayerScale;
     auto hit=layout.Hit(x,y);
@@ -490,13 +492,6 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         case Id::Previous:case Id::Play:case Id::Next:case Id::Shuffle:case Id::Repeat:
             if(!probe&&referencePlayer.Enabled(int(hit),media))referencePlayer.Run(int(hit),session.get());break;
         case Id::Art:if(!probe&&MediaCard::CanOpen(media))MediaCard::OpenApp(media.appId);break;
-        case Id::Notices: {
-            const RECT source = CompanionSlotBounds();
-            ShowReferenceHome(false);
-            if (openHomeNotices) openHomeNotices(source);
-            else if (openNotices) openNotices();
-            break;
-        }
         case Id::Stash:
             if(!probe && activity::oriel::openStash){ShowReferenceHome(false);activity::oriel::openStash();}
             break;
