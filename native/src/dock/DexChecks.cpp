@@ -67,8 +67,8 @@ bool Dock::CheckDex() {
     };
     auto closeTo = [](float a, float b) { return std::abs(a - b) < .1f; };
     const auto planned=dex::Resolve(1920,4,4,0,false);
-    record(L"DeX 1920 DIP: four app slots centered with 20 DIP clear between 28 DIP icons",
-        closeTo((planned.left+planned.right)/2,960) && planned.visible==4&&!planned.more && closeTo(dex::Pitch-28,20));
+    record(L"DeX 1920 DIP: four app slots centered with 15 DIP clear between 28 DIP icons",
+        closeTo((planned.left+planned.right)/2,960) && planned.visible==4&&!planned.more && closeTo(dex::Pitch-28,15));
     bool fits=true;
     for(float dpi:{1.f,1.25f,1.5f,2.f})for(float zoom:{.8f,1.f,1.4f})for(float pixels:{900.f,1280.f,1920.f,2560.f,3840.f}){
         float sw=pixels/(dpi*zoom);for(size_t n:{size_t(0),size_t(4),size_t(23),size_t(75)})for(bool left:{false,true}){
@@ -100,7 +100,7 @@ bool Dock::CheckDex() {
         GetWindowRect(dock.apps.Handle(), &bounds);
         float scale = dock.apps.Scale();
         record(L"Actual full-width dock stays 42 DIP high", closeTo(float(bounds.bottom - bounds.top) / scale, 42));
-        record(L"Pinned-only group has no phantom gap", closeTo(dock.groupGap, 0) && closeTo(dock.ItemX(1) - dock.ItemX(0), dex::Pitch));
+        record(L"Pinned-only DeX apps are 43 DIP center to center without a separator", closeTo(dock.groupGap, 0) && closeTo(dock.ItemX(1) - dock.ItemX(0), 43));
         record(L"Finder and app grid have distinct hit areas", dock.HitDex(dock.dexLeft + 60) == kSearchSlot &&
             dock.HitDex(dock.dexLeft + dock.dexRow.grid + 17) == kDexAppsSlot && dock.HitDex(dock.ItemX(0) + 19) == -1);
         float back = dock.appsWidth - dex::NavEnd - dex::NavKey / 2;
@@ -140,7 +140,7 @@ bool Dock::CheckDex() {
         record(L"Companion selects only the identical full-width lower renderer; upper remains its 48-DIP shell",
             saved && !style::dexStyle&&style::DexLowerBar()&&style::companionBar&&TopBar::Height()==48 &&
             bounds.left==where.rcMonitor.left&&bounds.right==where.rcMonitor.right&&closeTo((bounds.bottom-bounds.top)/scale,42) &&
-            !dock.start.Visible()&&closeTo(dock.ItemX(1)-dock.ItemX(0),dex::Pitch));
+            !dock.start.Visible()&&closeTo(dock.ItemX(1)-dock.ItemX(0),43));
         dock.ReserveLowerWidgets(128);RECT widget{};record(L"Real lower widget lane remains beside Finder and independent of upper status HWND",
             dock.LowerWidgetLane(widget)&&widget.right-widget.left>=MulDiv(126,GetDpiForWindow(dock.apps.Handle()),96)&&
             widget.top>=bounds.top&&widget.bottom<=bounds.bottom&&widget.right<=bounds.left+int(dock.dexLeft*scale));

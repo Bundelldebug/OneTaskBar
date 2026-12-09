@@ -6,7 +6,8 @@
 namespace otb::dex {
 // DIPs. Use one layout for painting, input, overflow, reorder and both lower-bar modes.
 constexpr float Bar=42,Band=36,PillWidth=120,PillHeight=28,ReferenceBand=26;
-constexpr float Pitch=48,GroupGap=20,TrailingPad=4,NavKey=38,NavEnd=12;
+// Midpoint between the old 38 and 48 DIP pitches: 28 DIP icon plus 15 DIP clearance.
+constexpr float Pitch=43,GroupGap=20,TrailingPad=4,NavKey=38,NavEnd=12;
 struct Row {
     float left=0,pill=PillWidth,start=130,grid=166,first=206,key=NavKey,end=NavEnd,gap=0,navLeft=0,right=0;
     size_t visible=0;
