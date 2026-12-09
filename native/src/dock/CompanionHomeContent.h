@@ -26,15 +26,16 @@ inline const wchar_t* SystemPage(const std::wstring& k){
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
     float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
-    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
+    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24,float stackHeight=-1):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
-        gridTop=80;
+        const float stack=stackHeight<0?mediaReveal*147:stackHeight;
+        gridTop=80+stack;
         const float row=Row(),gap=quick_look::kGap;
         gridHeight=(columns==1?2*row+gap:row);
         brightTop=gridTop+gridHeight+gap;
         audioTop=brightTop+(brightness?row+gap:0);
-        mediaTop=audioTop+row+gap;
-        actions=mediaTop+mediaReveal*145;
+        mediaTop=80;
+        actions=audioTop+row+gap;
         noticeTop=actions+2;
         stashTop=noticeTop+32.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
@@ -165,10 +166,9 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         }
     });
     section(3,[&](float a){
-        if(!l.media||l.mediaReveal<.005f)return;
-        a*=l.mediaReveal;
-        c->PushAxisAlignedClip({p,l.mediaTop,w-p,l.actions-1},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        if(d.drawPlayer)d.drawPlayer({p,l.mediaTop,w-p,l.mediaTop+139},a);
+        if(l.gridTop<=l.mediaTop+.01f)return;
+        c->PushAxisAlignedClip({p,l.mediaTop,w-p,l.gridTop},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        if(d.drawPlayer)d.drawPlayer({p,l.mediaTop,w-p,l.gridTop},a);
         c->PopAxisAlignedClip();
     });
     section(4,[&](float a){

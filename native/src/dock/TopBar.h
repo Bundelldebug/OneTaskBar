@@ -23,6 +23,7 @@
 #include "launcher/FluidUnfold.h"
 #include "activity/Activities.h"
 #include "ui/CompanionFeed.h"
+#include "dock/HomeActivityStack.h"
 
 namespace otb {
 
@@ -168,7 +169,14 @@ private:
     bool Light(int side) const { return onBlack || lightText[side]; }
 
     std::unique_ptr<Surface> left, right, glance;
-    Tween referenceMediaReveal;
+    home_stack::Stack homeStack;
+    std::vector<home_stack::Spot> homeActivitySpots;
+    std::wstring homeActivityPressed;
+    int homeActionPressed=0;
+    MediaSession::State homeLastMedia;
+    void SyncHomeStack(bool animate);
+    void DrawHomeStack(ID2D1DeviceContext*,D2D1_RECT_F,float,const std::function<void(D2D1_RECT_F,float,bool)>&);
+    void InvokeHomeActivity(const std::wstring&,int);
     int referenceVolumePreview=-1;
     std::unique_ptr<Radios> homeRadios;
     ULONGLONG homeLevelTick=0;

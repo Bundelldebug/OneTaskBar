@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 namespace otb::companion_home {
-enum class Id { None, Close, Wifi, Bluetooth, Display, Quick, Mute, Level, Sound, Previous, Play, Next, Timer, Focus, Stash, Brightness, Shuffle, Seek, Art, Repeat, Notices, NoticeCard };
+enum class Id { None, Close, Wifi, Bluetooth, Display, Quick, Mute, Level, Sound, Previous, Play, Next, Timer, Focus, Stash, Brightness, Shuffle, Seek, Art, Repeat, Notices, NoticeCard, ActivityAction };
 inline constexpr std::size_t kNoticeLimit = 12;
 
 constexpr MediaCard::Ids PlayerKeys(){

@@ -158,7 +158,7 @@ TopBar::~TopBar() {
     FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
-    FrameClock::Instance().Stop(&referenceMediaReveal);
+    FrameClock::Instance().Stop(&homeStack);
     glance->OnMessage({});
     activity::Unwatch(right->Handle());
     activityDrop.reset();

@@ -76,6 +76,7 @@ void TopBar::LayoutGlance(const RECT& monitor) {
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
        media.duration>0?std::clamp(media.Current()/media.duration,0.,1.):-1.});
     if(glanceRows.empty())glanceRows.push_back({L"@day",date,clock,"calendar"});
+    SyncHomeStack(referenceHome.goal>0 && style::Animations());
     const auto now=GetTickCount64();
     if(glanceReturnAt && now>=glanceReturnAt){glanceReturnAt=0;glanceKey=glanceReturnTo;AnimateGlance();}
     if(!previous.empty()){
