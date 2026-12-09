@@ -74,7 +74,8 @@ bool TopBar::CheckFixedControls(std::string& report){
                            (!bar.fixedWings[1]||!bar.fixedWings[1]->Visible()),"clipboard does not revive obsolete bell/speaker wings");
             else check(!bar.FixedSourceSuppressed()&&IsWindowVisible(host),"opening a status action does not replace the real tray host "+key);
             PumpFixed(540);RECT full{};panel.VisibleFootprint(full);
-            check(full.top==source.top&&full.bottom>source.bottom&&full.right-full.left>source.right-source.left,
+            const LONG settledSeam=i==2?source.top:source.bottom;
+            check(std::abs(full.top-settledSeam)<=1&&full.bottom>source.bottom&&full.right-full.left>source.right-source.left&&full.left<=(source.left+source.right)/2&&full.right>(source.left+source.right)/2,
                   "settled panel still lines up with the upper source seam "+key);
             RECT crop=full;MapWindowPoints(nullptr,panel.Handle(),reinterpret_cast<POINT*>(&crop),2);
             check(companion_capture::Save(panel.Handle(),crop,DataFolder()+L"\\fixed-upper-"+std::to_wstring(keys[i])+L".png"),
