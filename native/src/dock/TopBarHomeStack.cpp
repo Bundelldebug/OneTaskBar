@@ -1,12 +1,22 @@
 #include "dock/TopBar.h"
 #include "dock/CompanionAppearance.h"
 #include "gfx/FrameClock.h"
+#include "shell/DataStore.h"
 #include "ui/LiveActivityView.h"
 #include "ui/Style.h"
 
 namespace otb {
 namespace {
 constexpr int sourceAction=20,clockAction=60,recordStop=2;
+}
+void TopBar::ReloadHomePlayerMode(){
+    const bool next=Json::ReadFile(LegacyDataFolder()+L"\\settings.json")["NowBarLargeCover"].Bool(false);
+    if(next==homeLargeCover)return;
+    homeLargeCover=next;
+    if(HomeInMotion()){
+        if(referencePlayer.Seeking()){referencePlayer.CancelSeek();referenceDownId=0;if(GetCapture()==glance->Handle())ReleaseCapture();}
+        SyncHomeStack(style::Animations());DrawReferenceHome();
+    }
 }
 void TopBar::SyncHomeStack(bool animate) {
     const bool trackChanged=homeLastMedia.active&&(!media.active || media.appId!=homeLastMedia.appId ||
@@ -23,7 +33,14 @@ void TopBar::SyncHomeStack(bool animate) {
     }
     referenceHasMedia=media.active;
     if(media.active)homeLastMedia=media;
-    homeStack.Sync(glanceRows,activities,animate);
+    const float inner=std::max(1.f,referenceLimit-2*(referenceLimit<220?9.f:18.f));
+    const float scale=std::min(1.f,inner/270.f);
+    MONITORINFO mi{sizeof(mi)};
+    float room=now_player::controls+288;
+    if(homeLargeCover && media.cover && GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi))
+        room=((mi.rcWork.bottom-referenceY)/glance->Scale()-90)/scale;
+    const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,room);
+    homeStack.Sync(glanceRows,activities,animate,edge,scale);
     // The expanded Home adopts the chosen compact order at its next opening. An
     // in-flight resize keeps its own slots rather than snapping a departing card.
     if(!animate && (!sourceOrder.manual.empty()||!sourceOrder.playing.empty())){
@@ -46,7 +63,7 @@ void TopBar::SyncHomeStack(bool animate) {
     });
 }
 void TopBar::DrawHomeStack(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacity,
-                            const std::function<void(D2D1_RECT_F,float,bool)>& player) {
+                            const std::function<void(D2D1_RECT_F,float,bool,float)>& player) {
     float y=area.top;
     for(const auto& card:homeStack.cards){
         const float t=std::clamp(card.show.value,0.f,1.f);
@@ -58,7 +75,15 @@ void TopBar::DrawHomeStack(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacity,
         // Clip each expanding slot individually to keep neighboring controls visually separate.
         c->PushAxisAlignedClip({box.left,start,box.right,start+card.body*t},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const bool interactive=card.show.to==1 && t>.96f && referenceHome.goal>0;
-        if(card.media){player(box,opacity*t,interactive&&media.active);c->PopAxisAlignedClip();continue;}
+        if(card.media){
+            const float scale=std::min(1.f,(box.right-box.left)/270.f);
+            const float small=now_player::compact*scale,big=now_player::Body(card.fullPoster)*scale;
+            const float mix=big>small+.5f?std::clamp((card.body-small)/(big-small),0.f,1.f):0.f;
+            const bool keys=interactive&&media.active&&!card.size.Moving();
+            auto draw=[&](float body,float alpha,float edge){auto frame=box;frame.bottom=frame.top+body;if(alpha>.002f)player(frame,opacity*t*alpha,keys,edge);};
+            draw(small,1-mix,0);draw(big,mix,card.fullPoster);
+            c->PopAxisAlignedClip();continue;
+        }
         // Source presenters use DIP-local controls. Preserve their minimum legible layout
         // at narrow widths and put registered hit areas through exactly the same transform.
         D2D1_MATRIX_3X2_F previous;c->GetTransform(&previous);

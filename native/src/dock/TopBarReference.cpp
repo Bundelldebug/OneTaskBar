@@ -143,6 +143,7 @@ void TopBar::PaintCalendarSource(ID2D1DeviceContext* c,float width) const {
 }
 
 void TopBar::ReloadReferenceOptions() {
+    ReloadHomePlayerMode();
     // Widget ownership, per-side placement and the world zone are read by the widget settings owner.
 }
 void TopBar::DrawReferenceRight() {
@@ -203,7 +204,7 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
     }
     if(open){
         HideSatellites();
-        referenceScroll=0;referencePlayer.Reset();homeNoticeMeasured=false;
+        referenceScroll=0;referencePlayer.ringed=true;referencePlayer.EnableRipple(true);referencePlayer.Reset();homeNoticeMeasured=false;
         if (!probe) {
             if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle(),false);
             if (!homeBrightness) homeBrightness=std::make_unique<Brightness>(glance->Handle());
@@ -338,7 +339,7 @@ void TopBar::DrawReferenceHome() {
         referenceMediaSpots.clear();
         homeActivitySpots.clear();
         state.drawPlayer=[&](D2D1_RECT_F stackBox,float stackOpacity){
-            DrawHomeStack(c,stackBox,stackOpacity,[&](D2D1_RECT_F box,float opacity,bool enabled){
+            DrawHomeStack(c,stackBox,stackOpacity,[&](D2D1_RECT_F box,float opacity,bool enabled,float poster){
                 const auto& track=enabled?media:homeLastMedia;
                 const float width=box.right-box.left;
                 referencePlayerScale=std::min(1.f,width/270.f);
@@ -354,7 +355,9 @@ void TopBar::DrawReferenceHome() {
                 auto layer=D2D1::LayerParameters1(box);layer.opacity=opacity;c->PushLayer(layer,nullptr);
                 D2D1_MATRIX_3X2_F old;c->GetTransform(&old);
                 c->SetTransform(D2D1::Matrix3x2F::Scale(sc,sc)*D2D1::Matrix3x2F::Translation(box.left,box.top)*old);
-                referencePlayer.Draw(c,{0,0,width/sc,(box.bottom-box.top)/sc},20,track,companionOutput,s*sc,hooks);
+                referencePlayer.SetPoster(poster);
+                referencePlayer.SetRippleOrigin({-1,-1});
+                referencePlayer.Draw(c,{0,0,width/sc,(box.bottom-box.top)/sc},now_player::radius,track,companionOutput,s*sc,hooks);
                 c->SetTransform(old);c->PopLayer();
             });
         };

@@ -90,6 +90,7 @@ public:
     void Raise();
     // The wallpaper or display changed.
     void Refresh();
+    void ReloadHomePlayerMode();
     // --panel-probe: the sample track in the chip and its card.
     void ProbeMedia();
     void CloseMedia();
@@ -205,9 +206,10 @@ private:
     std::vector<home_stack::Spot> homeActivitySpots;
     std::wstring homeActivityPressed;
     int homeActionPressed=0;
+    bool homeLargeCover=false;
     MediaSession::State homeLastMedia;
     void SyncHomeStack(bool animate);
-    void DrawHomeStack(ID2D1DeviceContext*,D2D1_RECT_F,float,const std::function<void(D2D1_RECT_F,float,bool)>&);
+    void DrawHomeStack(ID2D1DeviceContext*,D2D1_RECT_F,float,const std::function<void(D2D1_RECT_F,float,bool,float)>&);
     void InvokeHomeActivity(const std::wstring&,int);
     int referenceVolumePreview=-1;
     std::unique_ptr<Radios> homeRadios;

@@ -98,7 +98,7 @@ bool TopBar::CheckCompanion(std::string& report){
     }
     Json original; if(!data::Load(L"settings.json",original)) return false;
     Json fixture=original;fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockEdge",Json::Of(1.));fixture.Set("DexDesktop",Json::Of(true));
-    fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));
+    fixture.Set("NowBarLargeCover",Json::Of(false));fixture.Set("Animations",Json::Of(false));fixture.Set("UIVersion",Json::Of(95.));
     fixture.Set("Blur",Json::Of(true));fixture.Set("LightEffects",Json::Of(false));
     // Reproduce the original failure: light dock face, intentionally dark panel preference.
     fixture.Set("UITheme",Json::Of(2.));fixture.Set("SeparateDockTheme",Json::Of(true));fixture.Set("DockTheme",Json::Of(1.));data::Save(L"settings.json",fixture);style::Reload();
@@ -135,6 +135,39 @@ bool TopBar::CheckCompanion(std::string& report){
         const bool player=sample.homeStack.cards.size()==1&&sample.homeStack.cards.front().media&&!sample.referenceMediaSpots.empty();
         expect(player&&sample.referencePlayerTop==80,
             "the real player's controls are registered in the first slot immediately below the Home header");
+        sample.media.appId=L"One TaskBar Fixture";sample.media.title=L"샘플 트랙";sample.media.artist=L"One TaskBar";
+        sample.SyncHomeStack(false);sample.DrawReferenceHome();
+        const auto artSize=[&]{
+            for(const auto& hit:sample.referenceMediaSpots)if(hit.first==int(companion_home::Id::Art))return hit.second.bottom-hit.second.top;
+            return 0.f;
+        };
+        const float small=sample.homeStack.cards.front().body,smallHit=artSize();
+        auto savePlayer=[&](const wchar_t* name){
+            RECT crop=sample.referenceHomeBounds;const HWND win=sample.glance->Handle();
+            MapWindowPoints(nullptr,win,reinterpret_cast<POINT*>(&crop),2);
+            return companion_capture::Save(win,crop,DataFolder()+L"\\"+name,0x17191F,nullptr,true);
+        };
+        expect(!sample.homeLargeCover && small<=131 && smallHit>0 && smallHit<40 && savePlayer(L"home-nowbar-default.png"),
+            "default preference paints real 130-DIP Now Bar player with title artwork action");
+        fixture.Set("NowBarLargeCover",Json::Of(true));data::Save(L"settings.json",fixture);sample.ReloadHomePlayerMode();
+        const float large=sample.homeStack.cards.front().body;
+        expect(sample.homeLargeCover && large>small+100 && artSize()>=120 && sample.referencePlayer.Cover() &&
+            savePlayer(L"home-nowbar-large.png"),"large preference draws a genuine poster with a square artwork action and reflows Home");
+        const auto savedArt=sample.media.cover;sample.media.cover.Reset();
+        sample.SyncHomeStack(false);sample.DrawReferenceHome();
+        expect(sample.homeLargeCover && std::abs(sample.homeStack.cards.front().body-small)<1 && !sample.referencePlayer.Cover() &&
+               now_player::Poster(true,true,168,700)==0,"missing art and insufficient space fall back to normal Now Bar without changing large preference");
+        sample.media.cover=savedArt;sample.SyncHomeStack(false);sample.DrawReferenceHome();
+        fixture.Set("Animations",Json::Of(true));fixture.Set("NowBarLargeCover",Json::Of(false));
+        data::Save(L"settings.json",fixture);style::Reload();sample.ReloadHomePlayerMode();
+        FrameClock::Instance().Stop(&sample.homeStack);sample.homeStack.Step(.075);sample.DrawReferenceHome();
+        const auto midSize=sample.homeStack.cards.front().body;
+        expect(sample.homeStack.Moving() && midSize>small && midSize<large && sample.referenceMediaSpots.empty(),
+            "large to small transition interpolates reserved body without executing displaced controls");
+        sample.homeStack.Step(.4);sample.DrawReferenceHome();
+        expect(!sample.homeStack.Moving() && std::abs(sample.homeStack.cards.front().body-small)<1 && artSize()<40,
+            "resized Home restores small layout and actual transport hit geometry");
+        fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();
         const auto seek=std::find_if(sample.referenceMediaSpots.begin(),sample.referenceMediaSpots.end(),
             [](const auto& target){return target.first==int(companion_home::Id::Seek);});
         if(seek!=sample.referenceMediaSpots.end()){

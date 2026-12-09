@@ -7,6 +7,6 @@ enum class Id { None, Close, Wifi, Bluetooth, Display, Quick, Mute, Level, Sound
 inline constexpr std::size_t kNoticeLimit = 12;
 
 constexpr MediaCard::Ids PlayerKeys(){
-    return {int(Id::Sound),int(Id::Shuffle),int(Id::Previous),int(Id::Play),int(Id::Next),int(Id::Seek),0,int(Id::Art),int(Id::Repeat)};
+    return {int(Id::Sound),int(Id::Shuffle),int(Id::Previous),int(Id::Play),int(Id::Next),int(Id::Seek),int(Id::Close),int(Id::Art),int(Id::Repeat)};
 }
 }
