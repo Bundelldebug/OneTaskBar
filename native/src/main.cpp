@@ -2270,7 +2270,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
             if (dock) dock->lowerLaneChanged = nullptr;
             dockWidgets.reset();
             topWorldWidgets.reset();
-    topWidgets.reset();
+            topWidgets.reset();
             top.reset();
             restoringWindow = nullptr;
             flightHolds = nullptr;

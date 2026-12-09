@@ -214,7 +214,7 @@ float ChartStart(const Descriptor& d,const Json& data,const View& view) {
     if(((d.layout==Layout::Series && !d.chartOnly)||d.layout==Layout::Analytics) && j["periods"].Type()==Json::Kind::Object)y+=34;
     if((d.layout==Layout::Series || d.layout==Layout::Video || d.layout==Layout::Api || d.layout==Layout::Analytics) && !Rows(j["stats"]).empty())y+=62;
     const auto& p=Period(j,view);
-    if(!Values(p["series"]).empty() || !Values(j["series"]).empty())y+=110;
+    if(d.layout!=Layout::Lists && d.layout!=Layout::Revenue && d.layout!=Layout::Quotes && (!Values(p["series"]).empty() || !Values(j["series"]).empty()))y+=110;
     return y;
 }
 } // namespace
@@ -308,7 +308,7 @@ void Paint(ID2D1DeviceContext* c,const Descriptor& d,const Json& data,const View
     const auto& j=Selected(data,view);
     const auto& p=Period(j,view);
     const auto updated=Plain(j["as_of"],23);
-    if(!updated.empty())f.Label(updated,10.5f,{w-152,8,w-Left,35},.50f,false,Align::Trailing);
+    if(!data["fixture"].Bool()&&!updated.empty())f.Label(updated,10.5f,{w-152,8,w-Left,35},.50f,false,Align::Trailing);
     f.Label(Plain(p["value"]),31,{Left,35,w-Left,76},1,true);
     auto subtitle=Plain(p["subtitle"]);
     if(subtitle.empty())subtitle=Plain(j["subtitle"]);
@@ -320,7 +320,7 @@ void Paint(ID2D1DeviceContext* c,const Descriptor& d,const Json& data,const View
     }
     auto samples=Values(p["series"]);
     if(samples.empty())samples=Values(j["series"]);
-    if(!samples.empty()){
+    if(!samples.empty() && d.layout!=Layout::Lists && d.layout!=Layout::Revenue && d.layout!=Layout::Quotes){
         const bool bars=d.layout!=Layout::Video && d.layout!=Layout::Api && d.layout!=Layout::Quotes;
         f.Chart(samples,{Left,y,w-Left,y+81},bars);
         f.Label(Plain(p["chart_label"].IsNull()?j["chart_label"]:p["chart_label"]),11,{Left,y+82,w-Left,y+103},.6f);

@@ -856,18 +856,24 @@ Section Media(const Writer& w) {
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
     rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
     BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+    Block localWidgets{Kind::Expander};
+    localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
     static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
-    for(const auto& [id,title]:localReference)rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
+    for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
         loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
-    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"codex",L"Codex",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
-    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"claude",L"Claude",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
-    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"ai_limits",L"AI 사용량",loc::Say(L"가져온 사용량 모아 보기",L"Combined imported usage",L"読み込んだ利用量をまとめる",L"汇总导入使用量")));
+    rows.push_back(std::move(localWidgets));
+    Block importedWidgets{Kind::Expander};
+    importedWidgets.title=loc::Say(L"외부 데이터 위젯",L"Imported data widgets",L"外部データのウィジェット",L"导入数据小组件");
+    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"codex",L"Codex",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
+    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"claude",L"Claude",loc::Say(L"내보낸 사용량",L"Imported usage",L"読み込んだ利用量",L"导入使用量")));
+    importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"ai_limits",L"AI 사용량",loc::Say(L"가져온 사용량 모아 보기",L"Combined imported usage",L"読み込んだ利用量をまとめる",L"汇总导入使用量")));
     for(const auto& widget:reference_service::Catalog()){
         const std::string id=widget.id;
         const std::wstring name(id.begin(),id.end());
-        rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",name,widget.title,
+        importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",name,widget.title,
             loc::Say(L"가져온 데이터 파일에서 읽습니다",L"Reads an imported data file",L"読み込んだデータファイルで表示",L"读取导入的数据文件")));
     }
+    rows.push_back(std::move(importedWidgets));
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},
