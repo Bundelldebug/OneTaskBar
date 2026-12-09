@@ -101,7 +101,7 @@ bool TopBar::CheckCompanion(std::string& report){
         companion_motion::Spring fast,slow;fast.Target(true,true,true);slow.Target(true,true,true);for(int i=0;i<24;++i)fast.Step(1./120);for(int i=0;i<6;++i)slow.Step(1./30);
         expect(std::abs(fast.value-slow.value)<.000001,"30 and 120 Hz trace the same trajectory");
         spring.Target(true,false);expect(!spring.moving&&spring.value==1&&spring.Ink()==1,"reduced motion shows full ink and geometry immediately");
-        Spring upper;
+        companion_motion::Spring upper;
         upper.Target(true, true, true);
         upper.Step(UpperDelta(.39));
         const bool longerOpen = upper.moving;
