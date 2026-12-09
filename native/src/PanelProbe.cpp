@@ -74,8 +74,45 @@ void Settle(LauncherPanel& panel, const char* name, DWORD minimum = 900) {
     Pump(100);  // let the final composition reach the screen
 }
 
+// A flight plane is transparent around the sheet. Do not persist the user's desktop through those holes.
+// Preserve only complete rows of the six *ordered* fixture colors, recreated on a neutral field.
+bool KeepFixtureBands(HDC dc, HBITMAP bitmap, int w, int h) {
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+    std::vector<DWORD> pixels(size_t(w) * h);
+    if (GetDIBits(dc, bitmap, 0, h, pixels.data(), &info, DIB_RGB_COLORS) != h) return false;
+    constexpr DWORD colors[] = {0xEB5757, 0xF2994A, 0xF2C94C, 0x219653, 0x2F80ED, 0x9B51E0};
+    for (int y = 0; y < h; ++y) {
+        auto* row = pixels.data() + size_t(y) * w;
+        int stage = -1, gap = 0;
+        int left[6]{}, right[6]{};
+        for (int x = 0; x < w; ++x) {
+            const auto p = row[x] & 0xFFFFFF;
+            auto closeColor = [p](DWORD c) {
+                return std::abs(int(p >> 16) - int(c >> 16)) <= 12 &&
+                       std::abs(int((p >> 8) & 255) - int((c >> 8) & 255)) <= 12 &&
+                       std::abs(int(p & 255) - int(c & 255)) <= 12;
+            };
+            if (stage >= 0 && closeColor(colors[stage])) {
+                right[stage] = x + 1;
+                gap = 0;
+            } else if (stage < 5 && closeColor(colors[stage + 1])) {
+                ++stage;
+                left[stage] = x;
+                right[stage] = x + 1;
+                gap = 0;
+            } else if (++gap > 8) {
+                if (stage == 5) break;
+                stage = -1;
+            }
+        }
+        std::fill(row, row + w, 0x171A21);
+        if (stage == 5) for (int i = 0; i < 6; ++i) std::fill(row + left[i], row + right[i], colors[i]);
+    }
+    return SetDIBits(dc, bitmap, 0, h, pixels.data(), &info, DIB_RGB_COLORS) == h;
+}
 // The primary screen as a PNG, for looking at the panels afterwards.
-bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
+bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtureBands = false) {
     // A performance workload exercises the same panels without retaining screen-capture allocations.
     // Keep its scene ledger separate from real PNGs so it cannot satisfy visual coverage checks.
     if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_NO_CAPTURE", nullptr, 0)) {
@@ -98,8 +135,13 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr) {
     HGDIOBJ old = SelectObject(memory, bitmap);
     BitBlt(memory, 0, 0, width, height, screen, region.left, region.top, SRCCOPY | CAPTUREBLT);
     SelectObject(memory, old);
+    const bool prepared = !fixtureBands || KeepFixtureBands(memory, bitmap, width, height);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
+    if (!prepared) {
+        DeleteObject(bitmap);
+        return false;
+    }
     auto* wic = Graphics::Instance().Wic();
     Com<IWICBitmap> source;
     Com<IWICStream> stream;
@@ -269,6 +311,11 @@ void RunDropTest() {
     DestroyWindow(own);
 }
 
+static bool SaveFlightBands(HWND plane, const std::wstring& path) {
+    RECT box{};
+    return GetWindowRect(plane, &box) && SaveScreen(path, &box, true);
+}
+
 bool RunFlightTest() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -293,6 +340,7 @@ bool RunFlightTest() {
     kind.hInstance = GetModuleHandleW(nullptr);
     kind.lpszClassName = L"OneTaskBarFlightTest";
     RegisterClassW(&kind);
+    activity::Probe(false); // Isolate live sources before a view can start their worker.
     style::Reload();
     NowBar bar([] { return 700.f; }, [] {
         MONITORINFO info{sizeof(info)};
@@ -359,7 +407,7 @@ bool RunFlightTest() {
         Pump(60);
         bool left = flight.Flying();
         if (flight.plane)
-            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-fold.png") && passed;
+            passed = SaveFlightBands(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-fold.png") && passed;
         Pump(1500);
         bool landed = !flight.Flying();
         // As a press on the cover does it: the open player starts folding and the window is asked back at once.
@@ -379,11 +427,11 @@ bool RunFlightTest() {
         Log("flight-test", "restore preconditions held=" + std::to_string(flight.Holds(own)) +
             " iconic=" + std::to_string(IsIconic(own) != FALSE) + " target=" + std::to_string(targetReady));
         if (flightIsland)
-            passed = SaveProbeWindow(flightIsland->Handle(), DataFolder() + L"\\flight-island-target.png") && passed;
+            passed = targetReady && SaveScreen(DataFolder() + L"\\flight-island-target.png", &target) && passed;
         bool back = flight.PrepareRestore(own) && flight.Flying() && IsIconic(own);
         Pump(60);
         if (back && flight.plane)
-            passed = SaveProbeWindow(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-restore.png") && passed;
+            passed = SaveFlightBands(flight.plane->Handle(), DataFolder() + L"\\flight-" + std::to_wstring(round) + L"-restore.png") && passed;
         Pump(1740);
         bool done = !flight.Flying() && !IsIconic(own);
         Log("flight-test", std::string("watched ") + (watched ? "1" : "0") + " minimise " + (left ? "1" : "0") + (landed ? "1" : "0") +
@@ -480,13 +528,14 @@ bool RunFlightTest() {
         ShowWindow(own, SW_MINIMIZE);
         Pump(65);
         checkpoint("owned source folds", keyedFlight.Flying() && IsIconic(own));
-        if (keyedFlight.plane) SaveProbeWindow(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-fold.png");
+        Pump(125); // middle of the visible contraction, not its initial still frame
+        if (keyedFlight.plane) passed = SaveFlightBands(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-fold.png") && passed;
         Pump(1200);
         checkpoint("source survives periodic card refresh", keyedFlight.Holds(own) && keyed(item.key, mon, origin, recipient));
         activity::OpenItem(item);
         checkpoint("explicit card activation unfolds", keyedFlight.Flying() && IsIconic(own));
-        Pump(65);
-        if (keyedFlight.plane) SaveProbeWindow(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-restore.png");
+        Pump(190);
+        if (keyedFlight.plane) passed = SaveFlightBands(keyedFlight.plane->Handle(), DataFolder() + L"\\flight-owned-restore.png") && passed;
         Pump(1500);
         checkpoint("restore settled", !keyedFlight.Flying() && !IsIconic(own));
         motion = false;
