@@ -226,14 +226,44 @@ bool TopBar::CheckCompanion(std::string& report){
     }
     LauncherPanel::KeepOnDeactivate(true);
     {
-        TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);bar.Layout();
+        Dock migratedStatus(false);
+        const HWND statusHost=migratedStatus.StatusWindow();
+        TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);
+        RECT moved{};
+        bar.placeCompanionDockStatus=[&](const RECT& lane){return moved=migratedStatus.PlaceCompanionStatus(lane);};
+        bar.companionDockControl=[&](bool notices){return migratedStatus.CompanionStatusControl(notices);};
+        bar.companionDockStatusHit=[&](POINT point){return migratedStatus.CompanionStatusHit(point);};
+        bar.Layout();
         expect(bar.glance->Visible()&&bar.glanceRows.size()>=2,"center surface contains media and an independent activity");
         {
             RECT l{},r{};
             bar.left->VisibleFootprint(l);bar.right->VisibleFootprint(r);
             const RECT board=bar.CompanionButtonBounds(kCompanionClipboard);
-            expect(!IsRectEmpty(&board)&&l.right-l.left==r.right-r.left,
-                "clock/battery and the notification, audio and clipboard group have identical widths");
+            RECT home{};bar.glance->VisibleFootprint(home);
+            expect(!IsRectEmpty(&board)&&!IsRectEmpty(&moved)&&migratedStatus.StatusWindow()==statusHost&&
+                   moved.left>=home.right && moved.right<=r.left && abs(moved.top-home.top)<=4*bar.glance->Scale(),
+                "the actual Dock status HWND moves beside Home and the independent upper clipboard");
+            expect(bar.parts.size()==1&&bar.parts[0].id==kCompanionClipboard,
+                "obsolete standalone upper bell and speaker do not retain any hit targets");
+            int tray=0,quick=0,notices=0,clipboard=0;
+            migratedStatus.SetTrayAction([&]{++tray;});
+            migratedStatus.SetQuickAction([&]{++quick;});
+            migratedStatus.SetNoticeAction([&]{++notices;});
+            bar.openCompanionClipboard=[&](const RECT& box){if(!IsRectEmpty(&box))++clipboard;};
+            const auto click=[&](RECT bounds){
+                POINT p{(bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2};
+                if(IsRectEmpty(&bounds)||!bar.Contains(p))return false;
+                ScreenToClient(statusHost,&p);
+                const LPARAM at=MAKELPARAM(p.x,p.y);
+                SendMessageW(statusHost,WM_LBUTTONDOWN,MK_LBUTTON,at);
+                SendMessageW(statusHost,WM_LBUTTONUP,0,at);
+                return true;
+            };
+            expect(click(migratedStatus.TrayChevron())&&click(bar.CompanionControlBounds(false))&&click(bar.CompanionControlBounds(true))&&
+                   tray==1&&quick==1&&notices==1,"relocated native tray arrow, Quick and clock route their original actions exactly once");
+            bar.Press(kCompanionClipboard);
+            expect(clipboard==1,"existing upper clipboard still opens from its own actual bounds");
+            migratedStatus.SetTrayAction({});migratedStatus.SetQuickAction({});migratedStatus.SetNoticeAction({});bar.openCompanionClipboard={};
             const auto priorRows=bar.glanceRows;
             const auto priorKey=bar.glanceKey;
             bar.glanceRows={{L"@day",L"",L"","home"}};
@@ -306,7 +336,7 @@ bool TopBar::CheckCompanion(std::string& report){
             referenceWidgets.FollowCompanionLane(clockBox,detail);
             rightWidgets.FollowCompanionLane(controlBox,detail);
         };
-        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),rightWidgets.Handle(),bar.glance->Handle()};
+        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.right->Handle(),statusHost,rightWidgets.Handle(),bar.glance->Handle()};
         {
             struct Pose { RECT left,clock,home,controls,right; };
             const auto capture=[&]{
@@ -315,6 +345,7 @@ bool TopBar::CheckCompanion(std::string& report){
                 GetWindowRect(bar.left->Handle(),&pose.clock);
                 bar.glance->VisibleFootprint(pose.home);
                 GetWindowRect(bar.right->Handle(),&pose.controls);
+                if(!IsRectEmpty(&moved))UnionRect(&pose.controls,&pose.controls,&moved);
                 GetWindowRect(rightWidgets.Handle(),&pose.right);
                 return pose;
             };
@@ -356,7 +387,7 @@ bool TopBar::CheckCompanion(std::string& report){
                    "actual clock, fixed controls and both widget wings follow intermediate compact Home spring bounds");
             const RECT bell=bar.CompanionControlBounds(true);
             expect(!IsRectEmpty(&bell) && bell.left>=mid.controls.left && bell.right<=mid.controls.right,
-                   "the moved bell retains its real clickable screen bounds");
+                   "the relocated status clock keeps its Notifications hit bounds");
             bar.glanceAccent.phase=1;
             bar.glanceRows=originalRows;
             bar.glanceKey=L"@media";
@@ -633,7 +664,9 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.Conceal(true);expect(!bar.glance->Visible()&&!bar.HomeInMotion()&&bar.referenceShift==0,
             "concealing during expansion cancels the spring and its input footprint");
         bar.Conceal(false);bar.ShowReferenceHome(true);
-        fixture.Set("CompanionTopBar",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
+        fixture.Set("CompanionTopBar",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();migratedStatus.ApplySettings();
+        RECT restoredStatus{};GetWindowRect(statusHost,&restoredStatus);
+        expect(restoredStatus.top>moved.top&&migratedStatus.StatusWindow()==statusHost,"ordinary mode restores the same status HWND to the saved lower edge");
         expect(!bar.HomeInMotion()&&!bar.glance->Visible(),"switching off companion mode mid-flight clears the timer and spring");
         fixture.Set("CompanionTopBar",Json::Of(true));fixture.Set("DockTheme",Json::Of(2.));
         fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.Layout();
