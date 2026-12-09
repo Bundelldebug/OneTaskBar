@@ -299,8 +299,8 @@ bool TopBar::CheckCompanion(std::string& report){
             return companion_capture::Save(center,crop,L"",0x494E51,&color,false,5);
         };
         {
-            // Both glass layers see the same neutral matte in one compositor frame.
-            // Sample an empty row in the compact face, away from its title and icons.
+            // Compare both glass tints on the same neutral matte. DWM can retain the
+            // real background of a moved HWND, so turn off live backdrop for this comparison only.
             Surface dockReference(L"One TaskBar - owned dock plate comparison", true, true);
             dockReference.UseMonitorDpi(MonitorFromWindow(center, MONITOR_DEFAULTTONEAREST));
             const float scale = dockReference.Scale();
@@ -311,6 +311,8 @@ bool TopBar::CheckCompanion(std::string& report){
             dock_look::ConfigureBackdrop(dockReference);
             dockReference.SetGlassShape(face, 17);
             dockReference.DrawPlate([&](ID2D1DeviceContext* dc) { material::DockPlate(dc, face, 17); });
+            dockReference.SetBackdropHidden(true);
+            bar.glance->SetBackdropHidden(true);
             dockReference.Show();
             auto comparison = pieces;
             comparison.push_back(dockReference.Handle());
@@ -318,13 +320,14 @@ bool TopBar::CheckCompanion(std::string& report){
             POINT dockAt{compactAt.x, compactAt.y + offset};
             COLORREF dockColor = CLR_INVALID;
             const bool captured = Scene(comparison, center, int(90 * scale), L"", &closedColor, compactAt, &dockColor, dockAt);
+            bar.DrawGlance(); // restore the dock's configured live backdrop
             report += "DARK compact/dock green: " + std::to_string(GetGValue(closedColor)) + " / " +
                       std::to_string(GetGValue(dockColor)) + "\n";
             const auto difference = std::max({std::abs(int(GetRValue(closedColor)) - GetRValue(dockColor)),
                                                std::abs(int(GetGValue(closedColor)) - GetGValue(dockColor)),
                                                std::abs(int(GetBValue(closedColor)) - GetBValue(dockColor))});
             expect(captured && closedColor != CLR_INVALID && dockColor != CLR_INVALID && difference <= 16,
-                   "real pixels: compact capsule and dock plate share the dark material on the same matte");
+                   "real pixels: compact capsule and dock plate share the dark tint on the same matte");
         }
         bar.ShowReferenceHome(true);
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-dark-home.png"),
