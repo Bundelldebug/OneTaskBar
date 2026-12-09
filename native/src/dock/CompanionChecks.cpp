@@ -117,6 +117,21 @@ bool TopBar::CheckCompanion(std::string& report){
     {
         TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);bar.Layout();
         expect(bar.glance->Visible()&&bar.glanceRows.size()>=2,"center surface contains media and an independent activity");
+        {
+            RECT l{},r{};
+            bar.left->VisibleFootprint(l);bar.right->VisibleFootprint(r);
+            const RECT board=bar.CompanionButtonBounds(kCompanionClipboard);
+            expect(!IsRectEmpty(&board)&&l.right-l.left==r.right-r.left,
+                "clock/battery and the notification, audio and clipboard group have identical widths");
+            const auto priorRows=bar.glanceRows;
+            const auto priorKey=bar.glanceKey;
+            bar.glanceRows={{L"@day",L"",L"","home"}};
+            bar.glanceKey=L"@day";bar.DrawGlance();
+            RECT idle{};bar.glance->VisibleFootprint(idle);
+            expect(std::abs((idle.right-idle.left)-(idle.bottom-idle.top))<=1 && bar.referenceCompactKeys.empty(),
+                "without an activity Home is one round centered glyph with no transport actions");
+            bar.glanceRows=priorRows;bar.glanceKey=priorKey;bar.DrawGlance();
+        }
         // Deliver the dock sampler's result to only this owned bar. Test independent colors
         // and hysteresis without moving the pointer or capturing the user's desktop.
         LRESULT result = 0;

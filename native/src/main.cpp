@@ -1704,7 +1704,30 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(keep!=TopTarget::Output&&keep!=TopTarget::Detail&&page->Visible())page->Close();
                         if(keep!=TopTarget::Clipboard&&clips&&clips->Visible())clips->Close();
                     };
-                    top->beforeCompanionOpen=dismissTop;
+                    BarWidgets* strip=topWidgets.get();
+                    BarWidgets* world=topWorldWidgets.get();
+                    top->beforeCompanionOpen=[dismissTop,strip,world](TopTarget keep){
+                        dismissTop(keep);
+                        if(keep==TopTarget::Widget)return;
+                        if(strip)strip->CloseForPeer();
+                        if(world)world->CloseForPeer();
+                    };
+                    auto beforeWidget=[&top,dismissTop](BarWidgets* peer) {
+                        if(!top || !style::companionBar)return;
+                        dismissTop(TopTarget::Widget);
+                        if(peer)peer->CloseForPeer();
+                    };
+                    if(strip)strip->beforeStudioOpen=[beforeWidget,world] {beforeWidget(world);};
+                    if(world)world->beforeStudioOpen=[beforeWidget,strip] {beforeWidget(strip);};
+                    auto studioMoved=[&top,statusBar](const RECT& source,const RECT& visible){
+                        if(top.get()==statusBar)statusBar->ReflowFromStudio(source,visible);
+                    };
+                    if(strip)strip->studioFootprintChanged=studioMoved;
+                    if(world)world->studioFootprintChanged=studioMoved;
+                    statusBar->companionExternalFootprint=[strip,world](const RECT& visible) {
+                        if(strip)strip->ReflowFromTopPanel(visible);
+                        if(world)world->ReflowFromTopPanel(visible);
+                    };
                     top->companionPanelOpen=[days,centre,panel,page,clips=clipboardPanel.get()](TopTarget target){
                         switch(target) {
                         case TopTarget::Calendar:return days->Visible();

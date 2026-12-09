@@ -255,7 +255,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if(w==kCompanionHoverTimer)return InvokeCompanionHover(glance->Handle());
         if(w==kRest){
             KillTimer(glance->Handle(),kRest);
-            if(glanceHover && !CardOpen() && !glanceRows.empty()){
+            if(glanceHover && !HoverEnabled(CompanionPanel::Home) && !CardOpen() && !glanceRows.empty()){
                 const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
                 if(row.key==L"@media" || row.key==L"@day")return true;
                 // Never launch apps, copy data, or run a real action on hover.
