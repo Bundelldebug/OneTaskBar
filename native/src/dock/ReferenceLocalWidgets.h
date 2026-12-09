@@ -14,5 +14,6 @@ void Draw(ID2D1DeviceContext* dc,const std::string& kind,float width,float heigh
 bool Press(const std::string& kind,float x,float y,float width,HWND owner);
 bool Wheel(const std::string& kind,int steps);
 bool Check(std::string& report);
+bool CheckImages(std::string& report);
 // Painting and hit-testing are UI-thread only. Only a direct affirmative action may start a usage log.
 }

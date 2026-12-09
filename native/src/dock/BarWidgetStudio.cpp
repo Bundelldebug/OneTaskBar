@@ -78,7 +78,7 @@ bool BarWidgets::StudioPress(float x,float y){
             {L"Romance Standard Time",L"파리"},{L"Eastern Standard Time",L"뉴욕"},{L"Pacific Standard Time",L"LA"}};
         preview=false;awaySince=0;std::vector<GlassMenuItem> entries;
         for(int i=0;i<int(std::size(cities));++i){
-            auto text=WorldCapsule(cities[i][0]);if(text.empty())text=loc::T(cities[i][1]);
+            auto text=loc::T(cities[i][1]); // Resolve only the selected zone, not all nine on the UI thread.
             if(zone==cities[i][0])text=L"✓  "+text;
             entries.push_back({i+1,text,nullptr,true});
         }

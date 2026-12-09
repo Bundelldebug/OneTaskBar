@@ -66,7 +66,7 @@ void Draw(ID2D1DeviceContext* dc,const std::string& k,float w,float h){
         if(!ranked.empty()){for(int i=0;i<std::min(3,int(ranked.size()));++i){float y=193+24*i;v.dot(22,y+10,3,i==0?v.violet:v.soft);
             v.txt(ranked[i].first,32,y,w*.62f,y+21,12,v.white);v.txt(span(ranked[i].second),w*.62f,y,w-18,y+21,12,v.soft,false,Align::Trailing);}}
         else v.txt(on?L"활성 앱 사용량이 쌓이면 표시됩니다":L"동의하기 전에는 사용량을 수집하지 않습니다",18,195,w-18,238,12,v.soft);
-        v.rule(276);v.txt(on?L"기록 중지":L"로컬 기록 시작",18,281,w*.68f,311,13,on?v.soft:v.violet,true);
+        v.rule(276);v.txt(error?uiError:on?L"기록 중지":L"로컬 기록 시작",18,281,w*.68f,311,13,on?v.soft:v.violet,true);
         v.txt(L"삭제",w*.74f,281,w-18,311,12,v.soft,false,Align::Trailing);
     }else if(k=="timeline"){
         int d=chosen();v.head(L"하루 타임라인","calendar");v.txt(fmt(date(d),L"MMM d, ddd"),18,45,w-90,78,21,v.white,true);chev(w-65,60,false);chev(w-29,60,true);
@@ -88,6 +88,15 @@ bool Press(const std::string& k,float x,float y,float w,HWND owner){
     if(k=="calendar"){
         if(y>=38&&y<=74&&x>w-84){selected=shift(chosen(),x>w-47?7:-7);agendaPage=linePage=0;return true;}
         if(y>=75&&y<=142&&x>=16&&x<w-16){auto d=chosen();auto t=date(d);selected=shift(d,-int((t.wDayOfWeek+6)%7)+std::clamp(int((x-16)/((w-32)/7)),0,6));agendaPage=linePage=0;return true;}
+        if(y>=170 && y<254){
+            auto before=ForDay(chosen());int idx=agendaPage+int((y-170)/28);if(idx>=int(before.size()))return true;
+            const Agenda old=*before[idx];DialogValue d{L"로컬 일정 편집",fmt(date(chosen()),nullptr)+L"  ·  일정 제목",old.title,old.all?L"":hh(old.minute),true,true,false,old.all};
+            if(!Prompt(owner,d)||!LoadAgenda())return true;auto next=events;
+            auto found=std::find_if(next.begin(),next.end(),[&](const auto& a){return a.day==old.day&&a.minute==old.minute&&a.all==old.all&&a.title==old.title;});if(found==next.end())return true;
+            if(d.deleted)next.erase(found);else{found->title=d.value;found->all=d.clock.empty();int minute=found->all?0:std::stoi(d.clock.substr(0,2))*60+std::stoi(d.clock.substr(3));
+                if(minute!=found->minute)found->end=-1;found->minute=minute;}
+            if(SaveAgenda(next)){sortAgenda(next);events=std::move(next);}else Note(L"일정을 변경하지 못했습니다");return true;
+        }
         if(y>=262){
             if(x>w*.61f){Import(owner);return true;}if(x>=w*.38f){selected=key(today());agendaPage=linePage=0;return true;}
             auto now=today();DialogValue d{L"로컬 일정 추가",fmt(date(chosen()),nullptr)+L"  ·  일정 제목",L"",hh(now.wHour*60+now.wMinute),true};
@@ -113,8 +122,8 @@ bool Press(const std::string& k,float x,float y,float w,HWND owner){
         if(y>=38&&y<=80&&x>w-86){selected=shift(chosen(),x>w-47?1:-1);agendaPage=linePage=0;}
     }else if(k=="screentime" && y>=276){
         auto& m=meter();m.Load();bool on;{std::lock_guard lock(m.mx);on=m.accept;}
-        if(x>w*.72f){if(MessageBoxW(owner,L"이 기기의 사용 시간 기록을 삭제하고 수집을 중지할까요?",L"스크린 타임",MB_YESNO|MB_ICONQUESTION)==IDYES)m.Enable(false,true);}
-        else if(on)m.Enable(false,false);
+        if(x>w*.72f){if(MessageBoxW(owner,L"이 기기의 사용 시간 기록을 삭제하고 수집을 중지할까요?",L"스크린 타임",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES&&!m.Enable(false,true))Note(L"디스크의 기록을 지우지 못했습니다");}
+        else if(on){if(!m.Enable(false,false))Note(L"지금은 중지했지만 설정 저장에 실패했습니다");}
         else if(MessageBoxW(owner,L"활성 앱의 프로세스 이름과 사용 시간을 이 기기에 7일간 저장합니다. 창 제목, 웹 주소, 입력 내용은 읽지 않습니다. 1분 이상 입력이 없거나 잠겨 있으면 기록하지 않습니다. 기록을 시작할까요?",L"로컬 스크린 타임",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES)
             if(!m.Enable(true,false))Note(L"사용 기록을 저장하지 못했습니다");
     }

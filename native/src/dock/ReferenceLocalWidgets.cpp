@@ -81,6 +81,9 @@ struct Meter{using Hour=std::map<wstring,int>;using Day=std::array<Hour,24>;usin
     bool Enable(bool on,bool clear){Load();{std::lock_guard lock(mx);accept=on;lastWall=0;lastApp.clear();if(clear)time.clear();if(on)Launch();}
         cv.notify_all();bool saved=Save();if(!saved&&on){std::lock_guard lock(mx);accept=false;}return saved;}
     static wstring Foreground(){
+        HDESK desk=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);if(!desk)return {};wchar_t desktopName[96]{};DWORD bytes=0;
+        bool interactive=GetUserObjectInformationW(desk,UOI_NAME,desktopName,sizeof(desktopName),&bytes)&&!_wcsicmp(desktopName,L"Default");CloseDesktop(desk);
+        if(!interactive)return {};
         LASTINPUTINFO li{sizeof(li)};if(!GetLastInputInfo(&li)||DWORD(GetTickCount()-li.dwTime)>60000)return {};
         HWND win=GetForegroundWindow();DWORD pid=0;if(!win||!GetWindowThreadProcessId(win,&pid)||!pid)return {};
         HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);if(!p)return {};wchar_t buf[520]{};DWORD len=520;
@@ -120,7 +123,7 @@ struct Meter{using Hour=std::map<wstring,int>;using Day=std::array<Hour,24>;usin
 };
 Meter& meter(){static Meter value;return value;}
 int total(const Meter::Day& d){int n=0;for(auto& hour:d)for(auto& row:hour)n+=row.second;return n;}
-struct DialogValue{wstring label,title,value,clock;bool event=false;};
+struct DialogValue{wstring label,title,value,clock;bool event=false,existing=false,deleted=false,allDay=false;};
 INT_PTR CALLBACK EditProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     auto* d=reinterpret_cast<DialogValue*>(GetWindowLongPtrW(h,DWLP_USER));
     if(msg==WM_INITDIALOG){d=reinterpret_cast<DialogValue*>(l);SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<LONG_PTR>(d));SetWindowTextW(h,d->label.c_str());
@@ -130,13 +133,20 @@ INT_PTR CALLBACK EditProc(HWND h,UINT msg,WPARAM w,LPARAM l){
         child(L"STATIC",d->title,0,14,13,300,18,0);
         HWND edit=child(L"EDIT",d->value,WS_TABSTOP|ES_AUTOHSCROLL,14,34,308,27,101);SendMessageW(edit,EM_SETLIMITTEXT,120,0);
         if(d->event){child(L"STATIC",L"시작 시각 (HH:MM)",0,14,71,143,18,0);child(L"EDIT",d->clock,WS_TABSTOP|ES_AUTOHSCROLL,162,65,78,27,102);}
-        int y=d->event?103:74;child(L"BUTTON",L"취소",WS_TABSTOP,153,y,80,26,IDCANCEL);child(L"BUTTON",L"저장",WS_TABSTOP|BS_DEFPUSHBUTTON,242,y,80,26,IDOK);
+        int y=d->event?103:74;
+        if(d->existing)child(L"BUTTON",L"삭제",WS_TABSTOP,14,y,66,26,104);
+        child(L"BUTTON",L"취소",WS_TABSTOP,153,y,80,26,IDCANCEL);child(L"BUTTON",L"저장",WS_TABSTOP|BS_DEFPUSHBUTTON,242,y,80,26,IDOK);
         SetFocus(edit);return FALSE;
     }
     if(msg==WM_CLOSE){EndDialog(h,IDCANCEL);return TRUE;}
-    if(msg==WM_COMMAND&&d){if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}if(LOWORD(w)==IDOK){
+    if(msg==WM_COMMAND&&d){
+        if(LOWORD(w)==104 && d->existing){
+            if(MessageBoxW(h,L"이 기기의 목록에서 이 일정을 삭제할까요?",L"로컬 일정",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){d->deleted=true;EndDialog(h,IDOK);}return TRUE;
+        }
+        if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}if(LOWORD(w)==IDOK){
         wchar_t t[128]{},b[28]{};GetDlgItemTextW(h,101,t,128);GetDlgItemTextW(h,102,b,28);wstring val=trim(t),tm=trim(b);if(val.empty())return TRUE;
-        if(d->event && (tm.size()!=5||tm[2]!=L':'||!iswdigit(tm[0])||!iswdigit(tm[1])||!iswdigit(tm[3])||!iswdigit(tm[4])||std::stoi(tm.substr(0,2))>23||std::stoi(tm.substr(3))>59))return TRUE;
+        auto digit=[](wchar_t c){return c>=L'0'&&c<=L'9';};
+        if(d->event && !(d->allDay&&tm.empty()) && (tm.size()!=5||tm[2]!=L':'||!digit(tm[0])||!digit(tm[1])||!digit(tm[3])||!digit(tm[4])||std::stoi(tm.substr(0,2))>23||std::stoi(tm.substr(3))>59))return TRUE;
         d->value=val;d->clock=tm;EndDialog(h,IDOK);return TRUE;}}
     return FALSE;
 }
@@ -226,4 +236,5 @@ bool Prompt(HWND owner,DialogValue& d){
 }
 }
 #include "dock/ReferenceLocalWidgets.views.inc"
+#include "dock/ReferenceLocalWidgets.qa.inc"
 
