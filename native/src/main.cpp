@@ -1314,6 +1314,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 search.reset(new SearchPanel());
                 SearchPanel* finder = search.get();
                 finder->sourceBounds = [owner] { return owner->SearchBounds(); };
+                finder->companionBounds=[&top]{return top?top->CompanionSlotBounds():RECT{};};
                 search->SetOwnedArea([owner](POINT point) { return owner->SearchContains(point) || owner->StartContains(point); });
                 // The Fluid UI: each panel unfolds from its own part of the dock (DockHost.PlanFor).
                 auto budOf = [owner](DockPart part) {
