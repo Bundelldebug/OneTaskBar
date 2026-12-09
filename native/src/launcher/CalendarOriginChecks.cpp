@@ -52,6 +52,10 @@ bool CalendarPanel::CheckTopOrigin(std::string& report){
             RECT client{};GetClientRect(w,&client);const auto p=MAKELPARAM(client.right/2,client.bottom/2);
             SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,p);SendMessageW(w,WM_LBUTTONUP,0,p);
         };
+        auto tapCalendar=[&](POINT at){
+            ScreenToClient(calendar.Handle(),&at);const auto p=MAKELPARAM(at.x,at.y);
+            SendMessageW(calendar.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,p);SendMessageW(calendar.Handle(),WM_LBUTTONUP,0,p);
+        };
         bar.openCalendarFromCapsule=[&](const RECT& capsule){++requested;seen=capsule;calendar.ToggleFromTopCapsule(capsule);};
         GetWindowRect(w,&actual);
         // Displace the actual host as Home does; cached layout slots must not be used.
@@ -71,11 +75,12 @@ bool CalendarPanel::CheckTopOrigin(std::string& report){
             RECT partial=half;MapWindowPoints(nullptr,calendar.Handle(),reinterpret_cast<POINT*>(&partial),2);
             check(companion_capture::Save(calendar.Handle(),partial,DataFolder()+L"\\calendar-status-growing.png"),
                   "capture the single replacement surface during growth");
-            calendar.ToggleFromTopCapsule(actual);
+            const POINT capMid{(actual.left+actual.right)/2,(actual.top+actual.bottom)/2};
+            tapCalendar(capMid);
             calendar.VisibleFootprint(returning);
             check(!calendar.Visible()&&Matches(half,returning),"closing during opening preserves the last drawn frame");
             Advance();
-            calendar.VisibleFootprint(returning);calendar.ToggleFromTopCapsule(actual);calendar.VisibleFootprint(again);
+            calendar.VisibleFootprint(returning);tapCalendar(capMid);calendar.VisibleFootprint(again);
             check(calendar.Visible()&&Matches(returning,again),"reopening during return preserves the live physical rectangle");
         }
         Settle();
@@ -97,7 +102,9 @@ bool CalendarPanel::CheckTopOrigin(std::string& report){
         tap();RECT instant{};calendar.VisibleFootprint(instant);
         check(calendar.Visible()&&instant.bottom-instant.top>actual.bottom-actual.top+80,
               "reduced motion presents the expanded calendar immediately");
-        tap();check(!IsWindowVisible(calendar.Handle()),"reduced motion hides the calendar immediately on second press");
+        const float dpi=GetDpiForWindow(calendar.Handle())/96.f;
+        tapCalendar({instant.right-LONG(std::lround(34*dpi)),instant.top+LONG(std::lround(40*dpi))});
+        check(!IsWindowVisible(calendar.Handle()),"the replacement's own close control returns to the clock immediately in reduced motion");
         tap();calendar.HideNow();check(!bar.CalendarSourceHidden() && IsRectEmpty(&projected),
             "immediate hide cannot strand an invisible clock or stale sibling reservation");
     }
