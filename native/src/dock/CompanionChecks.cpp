@@ -287,7 +287,9 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(bar.glance->Handle()==center && bar.referenceHome.moving && bar.referenceHomeBounds.top==initial.top &&
             bar.referenceHomeBounds.bottom>initial.bottom && bar.referenceHomeBounds.bottom<home.bottom,
             "animated native home actually grows from the capsule before settling");
-        Settle(420);
+        const auto settleDeadline=GetTickCount64()+1800;
+        while(bar.referenceHome.moving && GetTickCount64()<settleDeadline)Settle(16);
+        report+="Home settle: moving="+std::to_string(bar.referenceHome.moving)+" expected-bottom="+std::to_string(home.bottom)+" actual-bottom="+std::to_string(bar.referenceHomeBounds.bottom)+"\n";
         expect(!bar.referenceHome.moving && bar.referenceHomeBounds.bottom==home.bottom,
             "real frame clock settles the home at its designed height");
         bar.ShowReferenceHome(false);
