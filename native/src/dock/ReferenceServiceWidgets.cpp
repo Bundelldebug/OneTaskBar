@@ -1,4 +1,5 @@
 #include "dock/ReferenceServiceWidgets.h"
+#include "dock/ReferenceServiceSync.h"
 
 #include "shell/Pins.h"
 #include "ui/Draw.h"
@@ -11,14 +12,10 @@
 namespace otb::reference_service {
 namespace {
 using Layout=Descriptor::Layout;
-constexpr ULONGLONG MaxBytes=192*1024;
 constexpr size_t MaxRows=80;
 constexpr float Left=18,Foot=53;
 
 const Json empty;
-std::wstring Directory() { return LegacyDataFolder()+L"\\widget-data"; }
-std::wstring Widen(const char* value) {return std::wstring(value,value+std::char_traits<char>::length(value));}
-std::wstring File(const Descriptor& info) {return Directory()+L"\\"+Widen(info.source)+L".json";}
 const wchar_t* Name(const wchar_t* ko,const wchar_t* en,const wchar_t* jp,const wchar_t* cn) { return loc::Say(ko,en,jp,cn); }
 
 std::wstring Plain(const Json& j,size_t cap=96) {
@@ -38,37 +35,6 @@ std::wstring Plain(const Json& j,size_t cap=96) {
 bool Valid(const Json& j) {
     // A version and an actual headline distinguish a proper data export from a blank or unrelated file.
     return j.Type()==Json::Kind::Object && j["version"].Number()==1 && !Plain(j["value"]).empty();
-}
-
-Json Load(const std::wstring& path) {
-    HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
-                           FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-    if(file==INVALID_HANDLE_VALUE)return {};
-    BY_HANDLE_FILE_INFORMATION flags{};
-    LARGE_INTEGER size{};
-    if(!GetFileInformationByHandle(file,&flags) || (flags.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) ||
-       !GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>MaxBytes) {
-        CloseHandle(file);
-        return {};
-    }
-    std::string bytes(size_t(size.QuadPart),'\0');
-    DWORD n=0;
-    const bool read=ReadFile(file,bytes.data(),DWORD(bytes.size()),&n,nullptr)!=FALSE && n==bytes.size();
-    CloseHandle(file);
-    if(!read)return {};
-    if(bytes.starts_with("\xEF\xBB\xBF"))bytes.erase(0,3);
-    // Guard the generic parser: imported data cannot force arbitrarily nested recursion.
-    bool inString=false,escaped=false;
-    int depth=0;
-    for(char c:bytes){
-        if(inString){if(escaped)escaped=false;else if(c=='\\')escaped=true;else if(c=='"')inString=false;continue;}
-        if(c=='"')inString=true;
-        else if(c=='{' || c=='['){if(++depth>24)return {};}
-        else if(c=='}' || c==']'){if(--depth<0)return {};}
-    }
-    if(depth!=0 || inString)return {};
-    auto result=Json::Parse(bytes);
-    return Valid(result)?result:Json{};
 }
 
 const Json& Selected(const Json& j,const View& state) {
@@ -195,7 +161,7 @@ void PaintRows(Face& f,const std::vector<Row>& rows,int scroll,float start,float
 }
 
 float Tabs(Face& f,const Json& j,const View& view,float y){
-    const wchar_t* labels[]={Name(L"오늘",L"Today",L"今日",L"今天"),Name(L"이번 주",L"This week",L"今週",L"本周"),
+    const wchar_t* labels[]={Name(L"오늘",L"Today",L"今日",L"今天"),Name(L"7일",L"7 days",L"7日",L"7 天"),
                              Name(L"30일",L"30 days",L"30日間",L"30 天")};
     const char* keys[]={"today","week","month"};
     if(j["periods"].Type()!=Json::Kind::Object)return y;
@@ -221,22 +187,16 @@ float ChartStart(const Descriptor& d,const Json& data,const View& view) {
 
 const std::vector<Descriptor>& Catalog() {
     static const std::vector<Descriptor> rows={
-        {"github","github",L"GitHub","code",L"https://github.com/pulls",0xE2A698,Layout::Lists},
+        {"github","github",L"GitHub","code",L"https://github.com",0xE2A698,Layout::Lists},
         {"linear","linear",L"Linear","check",L"https://linear.app/",0x9387E8,Layout::Lists},
         {"watchlist","watchlist",L"Watchlist","chart",nullptr,0x6AD19B,Layout::Quotes},
         {"coins","coins",L"Coin prices","chart",nullptr,0x70A7DD,Layout::Quotes},
         {"stripe","stripe",L"Stripe","chart",L"https://dashboard.stripe.com/",0xA496F6,Layout::Series},
-        {"stripe-chart","stripe",L"Stripe chart","chart",L"https://dashboard.stripe.com/",0x7664E8,Layout::Series,true},
+        {"stripe-chart","stripe-chart",L"Stripe chart","chart",L"https://dashboard.stripe.com/",0x7664E8,Layout::Series,true},
         {"polar","polar",L"Polar","chart",L"https://polar.sh/dashboard",0x6C96F2,Layout::Series},
         {"polar-chart","polar",L"Polar chart","chart",L"https://polar.sh/dashboard",0xEFC458,Layout::Series,true},
-        {"shopify","shopify",L"Shopify","store",L"https://admin.shopify.com/",0xC9CE68,Layout::Series},
-        {"dodo","dodo",L"Dodo Payments","chart",L"https://app.dodopayments.com/",0xBED765,Layout::Series},
-        {"dodo-chart","dodo",L"Dodo Payments chart","chart",L"https://app.dodopayments.com/",0xDE986F,Layout::Series,true},
-        {"gumroad","gumroad",L"Gumroad","store",L"https://gumroad.com/dashboard",0xECCB59,Layout::Series},
         {"paddle","paddle",L"Paddle","chart",L"https://vendors.paddle.com/",0x6DB9CE,Layout::Series},
         {"paddle-chart","paddle",L"Paddle chart","chart",L"https://vendors.paddle.com/",0x8895E2,Layout::Series,true},
-        {"lemon","lemon",L"Lemon Squeezy","store",L"https://app.lemonsqueezy.com/",0xD9B967,Layout::Series},
-        {"revenue","revenue",L"Total revenue","chart",nullptr,0x79C6DD,Layout::Revenue},
         {"youtube","youtube",L"YouTube","play",L"https://studio.youtube.com/",0xC6D278,Layout::Video},
         {"supabase","supabase",L"Supabase","bolt",L"https://supabase.com/dashboard",0x54D59E,Layout::Api},
         {"plausible","plausible",L"Plausible","chart",L"https://plausible.io/sites",0x9696E9,Layout::Analytics}
@@ -258,16 +218,9 @@ void Cache::Refresh(const std::vector<std::string>& visible) {
     for(const auto* d:active){
         auto pos=std::find_if(entries.begin(),entries.end(),[&](const auto& c){return c.source==d->source;});
         if(pos==entries.end()){entries.push_back({d->source});pos=entries.end()-1;}
-        if(pos->checked && now-pos->checked<5000)continue;
+        if(pos->checked && now-pos->checked<1000)continue;
         pos->checked=now;
-        const auto path=File(*d);
-        WIN32_FILE_ATTRIBUTE_DATA st{};
-        if(!GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&st) || (st.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))){
-            pos->value={};pos->modified={};continue;
-        }
-        if(CompareFileTime(&st.ftLastWriteTime,&pos->modified)==0)continue;
-        pos->modified=st.ftLastWriteTime;
-        pos->value=Load(path);
+        pos->value=sync::Poll(d->source);
     }
 }
 const Json& Cache::Get(const Descriptor& d) const {
@@ -300,14 +253,16 @@ void Paint(ID2D1DeviceContext* c,const Descriptor& d,const Json& data,const View
     f.Label(d.title,13,{Left,8,w-108,35},.68f,true);
     if(data["fixture"].Bool())f.Label(L"Sample data",11,{w-134,8,w-Left,35},.62f,true,Align::Trailing);
     if(!Valid(data)){
-        f.Label(Name(L"표시할 데이터가 없어요",L"No data yet",L"データがありません",L"暂无数据"),18,{Left,44,w-Left,74},.96f,true);
-        f.Label(Widen(d.source)+L".json",13,{Left,76,w-Left,99},.66f);
-        f.Label(Name(L"데이터 폴더 열기",L"Open data folder",L"データフォルダーを開く",L"打开数据文件夹"),13,{Left,104,w-Left,137},.9f,true);
+        const auto status=Plain(data["sync_error"]);
+        f.Label(status.empty()?Name(L"서비스 연결 필요",L"Not connected",L"未接続",L"未连接"):status,18,{Left,44,w-Left,74},.96f,true);
+        f.Label(Name(L"자동 동기화 · 읽기 전용",L"Automatic sync · read only",L"自動同期 · 読み取り専用",L"自动同步 · 只读"),13,{Left,76,w-Left,99},.66f);
+        f.Label(Name(L"연결 설정",L"Connection settings",L"接続設定",L"连接设置"),13,{Left,104,w-Left,137},.9f,true);
         return;
     }
     const auto& j=Selected(data,view);
     const auto& p=Period(j,view);
-    const auto updated=Plain(j["as_of"],23);
+    auto updated=Plain(j["as_of"],23);
+    if(data["stale"].Bool())updated=Name(L"이전 값 · ",L"Stale · ",L"以前の値 · ",L"旧值 · ")+updated;
     if(!data["fixture"].Bool()&&!updated.empty())f.Label(updated,10.5f,{w-152,8,w-Left,35},.50f,false,Align::Trailing);
     f.Label(Plain(p["value"]),31,{Left,35,w-Left,76},1,true);
     auto subtitle=Plain(p["subtitle"]);
@@ -342,9 +297,6 @@ void Paint(ID2D1DeviceContext* c,const Descriptor& d,const Json& data,const View
     }
     const auto rows=ListRows(p.Has("rows")||p.Has("sections")?p:j);
     PaintRows(f,rows,view.scroll,y,w,h,d.layout==Layout::Analytics);
-    if(d.layout==Layout::Quotes){
-        f.Label(Name(L"가져온 시세 · 실시간 아님",L"Imported quotes · not live",L"取込価格・リアルタイムではありません",L"导入报价 · 非实时"),11,{Left,h-53,w-Left,h-31},.6f);
-    }
     float x=Left;
     if(Valid(data["test"])||Valid(data["sandbox"])){
         const bool test=Valid(data["test"]);
@@ -372,8 +324,7 @@ bool Wheel(const Descriptor& d,const Json& data,View& view,int direction) {
 bool Press(const Descriptor& d,const Json& data,View& view,float x,float y,float w,float h,bool probe) {
     if(!Valid(data)){
         if(y>=101 && x>=Left && x<=w-Left && !probe){
-            CreateDirectoryW(Directory().c_str(),nullptr);
-            shell::Open(Directory());
+            sync::Configure(d.source,nullptr);
         }
         return true;
     }
@@ -403,9 +354,9 @@ bool Check(std::string& report) {
     auto check=[&](bool value,const char* label){
         ok&=value;report+=(value?"PASS ":"FAIL ")+std::string(label)+"\n";
     };
-    check(Catalog().size()==19 && !Find("path/escape"),"coverage and exact known source keys");
-    check(Find("stripe-chart")->chartOnly && std::string_view(Find("stripe-chart")->source)==Find("stripe")->source,
-          "separate chart and full layouts share an actual source");
+    check(Catalog().size()==13 && !Find("path/escape") && !Find("dodo") && !Find("revenue") && !Find("shopify"),"only implemented live integrations are catalogued");
+    check(Find("stripe-chart")->chartOnly && std::string_view(Find("stripe-chart")->source)!=Find("stripe")->source,
+          "separate Stripe scopes supply balance and chart");
     const auto demo=Json::Parse(R"({"version":1,"value":"$61.00","series":[0,4,9,1],"rows":[{"label":"one","status":1}],"test":{"version":1,"value":"$1.00"},"periods":{"week":{"value":"$302"}}})");
     const auto& stripe=*Find("stripe");
     View view;view.id="stripe";
@@ -416,6 +367,6 @@ bool Check(std::string& report) {
     Press(stripe,demo,view,Left+4,400,380,420,true);
     check(view.mode==1&&Plain(Selected(demo,view)["value"])==L"$1.00","test mode uses its own valid data");
     check(Compact(stripe,Json{})==L"Stripe" && Height(stripe,empty)==142,"unconnected widget has no fabricated reading");
-    return ok;
+    return sync::Check(report) && ok;
 }
 } // namespace otb::reference_service

@@ -7,7 +7,7 @@
 
 namespace otb::reference_service {
 
-// Only enabled widgets read bounded files. Readers never start OAuth, open sites, or read credentials.
+// No HTTP until an owner explicitly connects a configured provider and shows its widget.
 struct Descriptor {
     const char* id;
     const char* source;
@@ -21,6 +21,8 @@ struct Descriptor {
 
 const std::vector<Descriptor>& Catalog();
 const Descriptor* Find(const std::string& id);
+bool Configure(const std::string& id, HWND parent);
+bool ConnectionEnabled(const std::string& id);
 
 struct View {
     std::string id;
@@ -31,7 +33,6 @@ struct Cache {
     struct Entry {
         std::string source;
         ULONGLONG checked=0;
-        FILETIME modified{};
         Json value;
     };
     std::vector<Entry> entries;
