@@ -193,12 +193,28 @@ void WindowPreviews::UpdateThumbnails() {
         props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
         props.rcDestination = RECT{LONG(std::lround((tile.image.left + (w-fw)/2) * scale)), LONG(std::lround((tile.image.top + (h-fh)/2) * scale)),
                                    LONG(std::lround((tile.image.left + (w+fw)/2) * scale)), LONG(std::lround((tile.image.top + (h+fh)/2) * scale))};
-        props.opacity = BYTE(255 * std::clamp(TileAlpha(tile) * leaveFade * arrival.Head(), 0.f, 1.f));
+        // DWM paints into the HWND, not the D2D clip. Crop the source proportionally so an
+        // incoming live window reveals across the changing glass edge rather than squeezing.
+        const RECT full = props.rcDestination;
+        const RECT plate{0, 0, LONG(std::lround(width * scale)), LONG(std::lround(kHeight * scale))};
+        RECT part{};
+        const bool inPlate = IntersectRect(&part, &full, &plate) != FALSE;
+        props.dwFlags |= DWM_TNP_RECTSOURCE;
+        props.rcSource = {0, 0, tile.sourceSize.cx, tile.sourceSize.cy};
+        if (inPlate && !EqualRect(&part, &full)) {
+            const LONG span = full.right - full.left;
+            props.rcSource.left = MulDiv(part.left - full.left, tile.sourceSize.cx, span);
+            props.rcSource.right = MulDiv(part.right - full.left, tile.sourceSize.cx, span);
+            props.rcDestination = part;
+        }
+        props.opacity = inPlate ? BYTE(255 * std::clamp(TileAlpha(tile) * leaveFade * arrival.Head(), 0.f, 1.f)) : 0;
         props.fVisible = props.opacity > 0;
         props.fSourceClientAreaOnly = TRUE;
-        if (tile.published && props.opacity == tile.lastOpacity && EqualRect(&tile.lastImage, &props.rcDestination)) return;
+        if (tile.published && props.opacity == tile.lastOpacity && EqualRect(&tile.lastImage, &props.rcDestination) &&
+            EqualRect(&tile.lastCrop, &props.rcSource)) return;
         if (SUCCEEDED(DwmUpdateThumbnailProperties(tile.thumbnail, &props))) {
             tile.lastImage = props.rcDestination;
+            tile.lastCrop = props.rcSource;
             tile.lastOpacity = props.opacity;
             tile.published = true;
         }
@@ -214,6 +230,7 @@ void WindowPreviews::Render() {
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(D2D1::ColorF(0x38 / 255.f, 0x3D / 255.f, 0x3A / 255.f), brush.Put());
         if (!brush) return;
+        context->PushAxisAlignedClip(D2D1::RectF(0, 0, width, kHeight), D2D1_ANTIALIAS_MODE_ALIASED);
         D2D1_COLOR_F text = material::Text();
         // The heading: the app's name (13), cut before the paging keys.
         const auto heading = D2D1::RectF(15, 9, width - 15 - 80, 9 + 22);
@@ -256,6 +273,7 @@ void WindowPreviews::Render() {
         };
         for (const auto& tile : ghosts) drawTile(tile, false);
         for (size_t i = 0; i < tiles.size(); ++i) drawTile(tiles[i], int(i) == hoverTile);
+        context->PopAxisAlignedClip();
         });
     });
 }
@@ -283,7 +301,8 @@ bool WindowPreviews::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
             Open();
         } else if (w == kHideTimer) {
             KillTimer(surface.Handle(), kHideTimer);
-            if (!overPopup) Disappear();
+            POINT cursor{};
+            if (!overPopup && !(GetCursorPos(&cursor) && PtInRect(&anchor, cursor))) Disappear();
         } else if (w == kRefreshTimer) {
             bool gone = std::any_of(sources.begin(), sources.end(), [](HWND window) { return !IsWindow(window); });
             if (gone) Rebuild();

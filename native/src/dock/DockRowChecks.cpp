@@ -1,6 +1,7 @@
 #include "dock/Dock.h"
 
 #include <filesystem>
+#include <cmath>
 #include <fstream>
 #include "core/Json.h"
 #include "core/Log.h"
@@ -133,6 +134,12 @@ bool Dock::CheckRowMotion() {
             check(L"Neighbour hover reuses the open popup without hover delay", p.Visible() && p.drawnName == L"App B" && p.progress < 1 && !p.ghosts.empty());
             pump(65);
             check(L"Incoming and outgoing apps overlap with intermediate opacity", p.progress > 0 && p.progress < 1 && !p.tiles.empty() && p.tiles[0].alpha > 0 && !p.ghosts.empty() && p.ghosts[0].alpha > 0);
+            const auto clipped = [&](const auto& list) {
+                for (const auto& tile : list)
+                    if (tile.lastOpacity && (tile.lastImage.left < 0 || tile.lastImage.right > std::lround(p.width * p.surface.Scale()))) return false;
+                return true;
+            };
+            check(L"Incoming and outgoing DWM content stay inside the moving glass plate", clipped(p.tiles) && clipped(p.ghosts));
             SaveProbeWindow(p.Handle(), DataFolder()+L"\\dock-preview-switch.png");
             p.Enter(L"A",L"App A",{one},a);
             pump(400);

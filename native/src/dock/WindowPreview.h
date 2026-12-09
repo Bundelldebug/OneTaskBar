@@ -49,7 +49,7 @@ private:
         float alpha = 1, fromAlpha = 1;
         SIZE sourceSize{};
         BYTE lastOpacity = 0;
-        RECT lastImage{};
+        RECT lastImage{}, lastCrop{};
         bool published = false;
     };
     friend class Dock;
