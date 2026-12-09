@@ -175,7 +175,7 @@ void TopBar::SettleHomeNotice(bool remove) {
     swipe.age=0;
     FrameClock::Instance().Run(&swipe,[this](double dt){
         auto& s=homeNoticeSwipe;
-        s.age+=dt*style::Pace();
+        s.age += companion_motion::UpperDelta(dt, style::Pace());
         const auto t=std::min(1.0,s.age/(s.remove?.19:.23));
         const float end=s.remove?(s.start<0?-1.f:1.f)*std::max(100.f,s.width+28):0.f;
         s.offset=s.start+(end-s.start)*float(SpringPosition(t,1));

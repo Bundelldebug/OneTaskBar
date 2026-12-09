@@ -180,7 +180,7 @@ void TopBar::RetireHomeIntoDetail(){
     KillTimer(glance->Handle(),kHomeLeave);
     homeDetailFade=.0001;
     FrameClock::Instance().Run(&homeDetailFade,[this](double dt){
-        homeDetailFade=std::min(1.,homeDetailFade+dt*style::Pace()/.17);
+        homeDetailFade=std::min(1.,homeDetailFade+companion_motion::UpperDelta(dt, style::Pace())/.17);
         if(homeDetailFade>=1){ShowReferenceHome(false,true);return false;}
         DrawReferenceHome();return true;
     });
@@ -228,7 +228,7 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
     }
     FrameClock::Instance().Run(&referenceHome,[this](double dt){
         if(concealed || !style::companionBar)return false;
-        const bool moving=referenceHome.Step(dt*style::Pace());
+        const bool moving=referenceHome.Step(companion_motion::UpperDelta(dt, style::Pace()));
         if(HomeInMotion())DrawReferenceHome();
         else {KillTimer(glance->Handle(),kHomeLeave);if(companionExternalFootprint&&IsRectEmpty(&externalFootprint))companionExternalFootprint({});Layout();}
         return moving;
@@ -261,7 +261,7 @@ void TopBar::DrawReferenceHome() {
         homeNoticeSpace.Start(homeNoticeContentHeight,.26,1.);
         FrameClock::Instance().Run(&homeNoticeSpace,[this](double dt){
             if(concealed || referenceHome.goal<=0)return false;
-            homeNoticeSpace.Step(dt*style::Pace());
+            homeNoticeSpace.Step(companion_motion::UpperDelta(dt, style::Pace()));
             DrawReferenceHome();
             return homeNoticeSpace.Moving();
         });

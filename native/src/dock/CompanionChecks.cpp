@@ -101,6 +101,16 @@ bool TopBar::CheckCompanion(std::string& report){
         companion_motion::Spring fast,slow;fast.Target(true,true,true);slow.Target(true,true,true);for(int i=0;i<24;++i)fast.Step(1./120);for(int i=0;i<6;++i)slow.Step(1./30);
         expect(std::abs(fast.value-slow.value)<.000001,"30 and 120 Hz trace the same trajectory");
         spring.Target(true,false);expect(!spring.moving&&spring.value==1&&spring.Ink()==1,"reduced motion shows full ink and geometry immediately");
+        Spring upper;
+        upper.Target(true, true, true);
+        upper.Step(UpperDelta(.39));
+        const bool longerOpen = upper.moving;
+        upper.Step(UpperDelta(.09));
+        expect(longerOpen && !upper.moving && upper.value == 1, "upper spring takes about 22 percent longer at the same speed setting");
+        expect(std::abs(UpperDelta(.12, .7) - UpperDelta(.12) * .7) < .000001,
+               "upper pacing multiplies rather than replacing the saved speed");
+        upper.Target(false, false);
+        expect(!upper.moving && upper.value == 0, "upper pacing never delays reduced motion");
         double minInk=1;
         companion_motion::Spring blend;blend.Target(true,true);
         for(int i=0;i<150;++i){
@@ -718,7 +728,8 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(!bar.referenceHome.moving && bar.referenceHomeBounds.bottom==home.bottom,
             "real frame clock settles the home at its designed height");
         bar.ShowReferenceHome(false);
-        Settle(360);
+        const auto closeDeadline = GetTickCount64() + 1800;
+        while (bar.HomeInMotion() && GetTickCount64() < closeDeadline) Settle(16);
         expect(!bar.HomeInMotion() && bar.referenceShift==0,"animated close restores all capsule lanes");
         bar.ShowReferenceHome(true);
         bar.Conceal(true);expect(!bar.glance->Visible()&&!bar.HomeInMotion()&&bar.referenceShift==0,

@@ -57,7 +57,7 @@ void TopBar::SyncHomeStack(bool animate) {
     if(FrameClock::Instance().Running(&homeStack))return;
     FrameClock::Instance().Run(&homeStack,[this](double dt){
         if(concealed||referenceHome.goal<=0||!style::companionBar)return false;
-        homeStack.Step(dt*style::Pace());
+        homeStack.Step(companion_motion::UpperDelta(dt, style::Pace()));
         if(!media.active&&std::none_of(homeStack.cards.begin(),homeStack.cards.end(),[](const auto& c){return c.media;}))
             homeLastMedia={};
         DrawReferenceHome();

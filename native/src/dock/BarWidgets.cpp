@@ -250,7 +250,7 @@ void BarWidgets::Animate() {
 bool BarWidgets::Glide(double seconds) {
     if (!strip.Visible()) return false;
     inkDark.Step(seconds);
-    arrive.Step(seconds);
+    arrive.Step(Studio() && style::Animations() ? companion_motion::UpperDelta(seconds) : seconds);
     bool moving = inkDark.Moving() || arrive.Moving();
     for (auto& tween : hover) {
         tween.Step(seconds);
@@ -954,7 +954,7 @@ bool BarWidgets::Step(double seconds) {
     const float v = std::clamp(unfold.value, 0.f, 1.f);
     // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
     if (studioCard) {
-        studioSpring.Step(seconds * style::Pace());
+        studioSpring.Step(companion_motion::UpperDelta(seconds, style::Pace()));
         // At the seam, hand the face back to the original capsule. Painting spring
         // undershoot on a second HWND would show its glass over the capsule or crop it.
         const bool handOff = folding && studioSpring.value <= 0 && studioSpring.Ink() <= .01;
@@ -1369,9 +1369,15 @@ bool BarWidgets::Check(std::string& report) {
         SendMessageW(topBar.strip.Handle(),WM_LBUTTONUP,0,xy);expect(!topBar.preview&&topBar.card.Visible(),"a click pins an existing hover preview");
     }else expect(false,"hover fixture present");
     for(int i=0;i<8;i++){pump(160);topBar.Read();}
+    const auto settleUpper = [&] {
+        const auto deadline = GetTickCount64() + 4000;
+        while ((topBar.studioSpring.moving || topBar.arrive.Moving()) && GetTickCount64() < deadline) pump(16);
+        return !topBar.studioSpring.moving && !topBar.arrive.Moving();
+    };
     auto choose=[&](std::string kind){auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[&](const Pill& pill){return pill.kind==kind;});
         if(it==topBar.pills.end())return false;
-        topBar.Open(size_t(it-topBar.pills.begin()));pump(320);return topBar.studioCard && topBar.card.Visible();};
+        topBar.Open(size_t(it-topBar.pills.begin()));
+        return settleUpper() && topBar.studioCard && topBar.card.Visible();};
     expect(choose("weather")&&captured(L"weather"),"three-day forecast is captured from the actual expanded window");
     expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.compactPlaced),"forecast grows from its source without changing the saved compact lane");
     expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
@@ -1404,7 +1410,7 @@ bool BarWidgets::Check(std::string& report) {
         expect(stripSource("world",true) && stripSource("weather",false),
                "retargeting to Weather returns World and transfers the actual source region immediately");
         if(style::Animations()){
-            const double rate=std::max(.01,style::Pace());
+            const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
             topBar.Step(.04/rate);
             expect(topBar.studioCompactOpacity>.85f && topBar.studioCardOpacity<.02f &&
                    stripSource("weather",false) && captured(L"single-weather-leading"),
@@ -1421,14 +1427,14 @@ bool BarWidgets::Check(std::string& report) {
         }
         SendMessageW(topBar.card.Handle(),WM_KEYDOWN,VK_ESCAPE,0);
         FrameClock::Instance().Stop(&topBar);
-        if(style::Animations())topBar.Step(.35/std::max(.01,style::Pace()));
+        if(style::Animations())topBar.Step(.35/std::max(.01, companion_motion::UpperDelta(1, style::Pace())));
         expect(stripSource("weather",true) && !topBar.card.Visible(),
                "direct Escape on the Weather HWND hands the real painted and clickable capsule back to the strip");
     }else expect(false,"the native ownership fixture has a Weather source");
     // Deliberately disagree with the panel theme: the compact and expanded faces
     // must both use the dock color, not a panel that happens to look close in dark mode.
     topBar.Fold();
-    pump(400);
+    expect(settleUpper(), "upper widget finishes folding before palette change");
     const auto savedLook = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     auto solidLook = savedLook;
     solidLook.Set("DockBackgroundKind", Json::Of(1.0));
@@ -1436,7 +1442,7 @@ bool BarWidgets::Check(std::string& report) {
     dock_look::Reload(solidLook);
     topBar.kinds={"world"};
     topBar.Place();
-    pump(400);
+    expect(settleUpper(), "upper widget strip finishes arriving before color capture");
     RECT stripBounds{};
     GetClientRect(topBar.strip.Handle(), &stripBounds);
     COLORREF compactColor=CLR_INVALID, expandedColor=CLR_INVALID;
@@ -1469,7 +1475,7 @@ bool BarWidgets::Check(std::string& report) {
     expect(compactShot && expandedShot && compactColor==RGB(0xB4,0xC7,0xD9) &&
            expandedColor==compactColor, "compact and expanded widget pixels share the configured dock color");
     topBar.Fold();
-    pump(400);
+    expect(settleUpper(), "upper widget finishes folding before resetting palette");
     dock_look::Reload(savedLook);
     topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
     topBar.Place();
@@ -1481,15 +1487,15 @@ bool BarWidgets::Check(std::string& report) {
     topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");
     topBar.RenderCard();pump(100);expect(captured(L"focus"),"focus controls capture from the real card");
     topBar.preview=true;topBar.TrackStudio({topBar.studioBox.left+45,topBar.studioBox.top+81},100);expect(!topBar.awaySince,"hovering within the expanded card never starts dismissal");
-    POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);pump(390);
-    expect(!topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");
+    POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);
+    expect(settleUpper() && !topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");
     if(style::Animations()){
         // Step only our isolated widget window; do not move or click the user's real cursor.
         auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& p){return p.kind=="focus";});
         if(it!=topBar.pills.end()){
             topBar.focusMinutes=15;topBar.Open(size_t(it-topBar.pills.begin()));
             FrameClock::Instance().Stop(&topBar);
-            const double rate=std::max(.01,style::Pace());
+            const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
             RECT compact{},first{},crest{},rest{};topBar.card.VisibleFootprint(compact);
             RECT canvas{};GetClientRect(topBar.card.Handle(),&canvas);
             auto phaseImage=[&](const std::wstring& file){

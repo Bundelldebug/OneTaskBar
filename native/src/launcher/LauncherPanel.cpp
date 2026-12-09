@@ -885,7 +885,9 @@ bool LauncherPanel::StepMotion(double seconds) {
 
 void LauncherPanel::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
-        double paced = seconds * style::Pace();
+        const double userPace = style::Pace();
+        const bool upper = statusSpringActive || seamActive || (style::companionBar && topSide);
+        const double paced = upper ? companion_motion::UpperDelta(seconds, userPace) : seconds * userPace;
         bool moving = StepMotion(paced);
         moving = StepArrival(paced) || moving;
         moving = StepLights(paced) || moving;

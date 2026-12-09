@@ -113,7 +113,7 @@ void TopBar::DrawGlance() {
     if(compactSpace.Moving()&&!FrameClock::Instance().Running(&compactSpace)){
         FrameClock::Instance().Run(&compactSpace,[this](double dt){
             if(concealed||HomeInMotion()||!style::companionBar||!glance->Visible())return false;
-            compactSpace.Step(dt*style::Pace());
+            compactSpace.Step(companion_motion::UpperDelta(dt, style::Pace()));
             DrawGlance();
             return compactSpace.Moving();
         });
@@ -248,7 +248,7 @@ void TopBar::AnimateGlance() {
     glanceAmount=0;
     FrameClock::Instance().Run(&glanceAmount,[this](double dt){
         if(!glance->Visible())return false;
-        bool moving=glanceAccent.Step(dt*style::Pace());
+        bool moving=glanceAccent.Step(companion_motion::UpperDelta(dt, style::Pace()));
         glanceAmount=float(std::clamp((glanceAccent.phase-.13)/.50,0.,1.));
         DrawGlance();return moving;
     });

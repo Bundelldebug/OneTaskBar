@@ -151,7 +151,7 @@ bool TopBar::LayoutSatellites(){
                 sat.face->SetContentMotion(.7f,.7f,.5f,.5f,0);
                 FrameClock::Instance().Run(&sat,[this,i](double dt){
                     auto& s=satellites[i];if(!s.face||!s.face->Visible())return false;
-                    s.arrive.Step(dt*style::Pace());
+                    s.arrive.Step(companion_motion::UpperDelta(dt, style::Pace()));
                     s.face->SetContentMotion(std::min(1.f,s.arrive.value),s.arrive.value,.5f,.5f,0);
                     return s.arrive.Moving();
                 });
