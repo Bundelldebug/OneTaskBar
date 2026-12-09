@@ -592,53 +592,54 @@ void BarWidgets::Place() {
 
 void BarWidgets::Render() {
     strip.Draw([&](ID2D1DeviceContext* context) {
-        for (size_t i = 0; i < pills.size(); ++i) {
-            const auto& pill = pills[i];
-            if (!pill.visible) continue;
-            const auto tone = [&](float alpha) { return Ink(i, alpha); };
-            const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
-            const float radius = (height - 6) / 2;
-            const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
-            if (lit > .01f) Round(context, box, radius, tone((int(i) == opened ? .16f : .1f) * lit));
-            if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, tone(.18f));
-            activity::Item focus;
-            if (!Studio() && pill.kind == "focus" && Focus(focus) && focus.total > 0) {
-                // What has passed of the session, a thin line under the words.
-                const float from = box.left + height * .5f, to = box.right - height * .3f;
-                const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
-                Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, tone(.18f));
-                Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, tone(.85f));
-            }
-            const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
-            if (const char* glyph = PillGlyph(pill.kind)){
-                const auto color = tone(.92f);
-                glyphs::Draw(context,glyph,color,mark,std::min(height*.48f,18.f));
-            }
-            else {
-                WeatherReport report;
-                bool known = ReadForecast(report);
-                if(known) WeatherMark(context,report.code,report.day,mark,std::min(height*.58f,22.f));
-                else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),tone(.65f),false);
-            }
-            const float end=pill.left+pill.width-6, start=pill.left+height+1;
-            const auto text = PillText(pill.kind);
-            const bool system = Studio() && pill.kind == "system";
-            const size_t sep = system ? text.find(L"  \u00B7  ") : std::wstring::npos;
-            if (sep != std::wstring::npos &&
-                draw::TextWidth(text, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) > end - start) {
-                // The overflow page can trim the first pill. Keep both counters present.
-                const float mid = height * .5f;
-                const float font = std::clamp((end-start) * .18f, 8.f, 10.5f);
-                draw::Label(context, text.substr(0, sep), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            Align::Leading, D2D1::RectF(start,2,end,mid+1), tone(.95f), false);
-                draw::Label(context, text.substr(sep+5), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            Align::Leading, D2D1::RectF(start,mid-1,end,height-2), tone(.95f), false);
-            } else {
-                draw::Label(context, text, Studio()?14.f:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            Align::Leading, D2D1::RectF(start,0,end,height), tone(.95f), false);
-            }
-        }
+        for (size_t i=0;i<pills.size();++i)
+            if (StripPaints(pills[i])) DrawCompactFace(context,i,pills[i]);
     });
+}
+
+void BarWidgets::DrawCompactFace(ID2D1DeviceContext* context,size_t i,const Pill& pill,bool highlight) {
+    const auto tone = [&](float alpha) { return Ink(i, alpha); };
+    const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
+    const float radius = (height - 6) / 2;
+    const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
+    if (highlight && lit > .01f) Round(context, box, radius, tone((int(i) == opened ? .16f : .1f) * lit));
+    if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, tone(.18f));
+    activity::Item focus;
+    if (!Studio() && pill.kind == "focus" && Focus(focus) && focus.total > 0) {
+        // What has passed of the session, a thin line under the words.
+        const float from = box.left + height * .5f, to = box.right - height * .3f;
+        const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
+        Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, tone(.18f));
+        Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, tone(.85f));
+    }
+    const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
+    if (const char* glyph = PillGlyph(pill.kind)){
+        const auto color = tone(.92f);
+        glyphs::Draw(context,glyph,color,mark,std::min(height*.48f,18.f));
+    }
+    else {
+        WeatherReport report;
+        bool known = ReadForecast(report);
+        if(known) WeatherMark(context,report.code,report.day,mark,std::min(height*.58f,22.f));
+        else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),tone(.65f),false);
+    }
+    const float end=pill.left+pill.width-6, start=pill.left+height+1;
+    const auto text = PillText(pill.kind);
+    const bool system = Studio() && pill.kind == "system";
+    const size_t sep = system ? text.find(L"  \u00B7  ") : std::wstring::npos;
+    if (sep != std::wstring::npos &&
+        draw::TextWidth(text, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) > end - start) {
+        // The overflow page can trim the first pill. Keep both counters present.
+        const float mid = height * .5f;
+        const float font = std::clamp((end-start) * .18f, 8.f, 10.5f);
+        draw::Label(context, text.substr(0, sep), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    Align::Leading, D2D1::RectF(start,2,end,mid+1), tone(.95f), false);
+        draw::Label(context, text.substr(sep+5), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    Align::Leading, D2D1::RectF(start,mid-1,end,height-2), tone(.95f), false);
+    } else {
+        draw::Label(context, text, Studio()?14.f:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    Align::Leading, D2D1::RectF(start,0,end,height), tone(.95f), false);
+    }
 }
 
 bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
@@ -899,7 +900,10 @@ void BarWidgets::Open(size_t index, const RECT* pressedSource) {
     }else card.SetContentClip(nullptr);
     RenderCard();
     card.Show();
-    if (studioCard) PublishStudioFootprint();
+    if (studioCard) {
+        OwnStudioSource(kind);
+        PublishStudioFootprint();
+    }
     SetTimer(strip.Handle(), kOutside, 80, nullptr);
     Render();
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
@@ -972,8 +976,35 @@ void BarWidgets::RenderCard() {
     if (opened < 0 || opened >= int(pills.size())) return;
     const std::string kind = pills[opened].kind;
     card.Draw([&](ID2D1DeviceContext* context) {
-        if(studioCard){
-            StudioContent(context,kind);
+        if (studioCard) {
+            if (studioCardOpacity>.005f) {
+                const bool fade=studioCardOpacity<.995f;
+                if (fade) {
+                    auto layer=D2D1::LayerParameters1();
+                    layer.opacity=studioCardOpacity;
+                    context->PushLayer(layer,nullptr);
+                }
+                StudioContent(context,kind);
+                if (fade) context->PopLayer();
+            }
+            if (studioCompactOpacity>.005f && studioPose.w>0 && studioPose.h>0) {
+                // This is the original compact text and icon on the card's only
+                // glass face. Cancel the viewport scale so they don't stretch.
+                const float sx=studioPose.w/studioWidth, sy=studioPose.h/studioHeight;
+                const float width=std::min(studioCompactWidth,studioPose.w);
+                const float h=std::min(height,studioPose.h);
+                D2D1_MATRIX_3X2_F base{};
+                context->GetTransform(&base);
+                context->SetTransform(D2D1::Matrix3x2F::Scale(1/sx,h/height/sy)*
+                                      D2D1::Matrix3x2F::Translation((studioPose.w-width)*.5f/sx,0)*base);
+                auto layer=D2D1::LayerParameters1();
+                layer.opacity=studioCompactOpacity;
+                layer.contentBounds={0,0,width,height};
+                context->PushLayer(layer,nullptr);
+                DrawCompactFace(context,size_t(opened),Pill{kind,0,width},false);
+                context->PopLayer();
+                context->SetTransform(base);
+            }
             return;
         }
         const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
@@ -1120,10 +1151,18 @@ void BarWidgets::StudioMotion(float v){
     const float sourceLeft=seam(studioAnchor.left,studioRestAnchor.left);
     const float sourceRight=seam(studioAnchor.right,studioRestAnchor.right);
     const float left=(sourceLeft-studioBox.left)/s,cw=(sourceRight-sourceLeft)/s;
-    auto pose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,(studioBox.right-studioBox.left)/s,studioHeight);
-    card.ElasticPose(studioPad+pose.x,pose.y,pose.w,pose.h,studioWidth,studioHeight,16);
-    card.SetContentMotion(float(studioSpring.Ink()),1,0,0,0);
-    if (card.Visible()) PublishStudioFootprint();
+    studioPose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,(studioBox.right-studioBox.left)/s,studioHeight);
+    studioCompactWidth=cw;
+    card.ElasticPose(studioPad+studioPose.x,studioPose.y,studioPose.w,studioPose.h,studioWidth,studioHeight,16);
+    const bool wasCompact=studioCompactOpacity>.005f;
+    const float previousInk=studioCardOpacity;
+    studioCardOpacity=float(studioSpring.Ink());
+    studioCompactOpacity=companion_motion::CompactInk(v,studioCardOpacity);
+    card.SetContentMotion(1,1,0,0,0);
+    if (card.Visible()) {
+        if (wasCompact || studioCompactOpacity>.005f || previousInk!=studioCardOpacity) RenderCard();
+        PublishStudioFootprint();
+    }
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
@@ -1327,6 +1366,55 @@ bool BarWidgets::Check(std::string& report) {
     expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.compactPlaced),"forecast grows from its source without changing the saved compact lane");
     expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
     expect(choose("world")&&captured(L"world"),"timezone card renders an analog and digital reading");
+    const auto sourceIndex=[&](std::string_view id) {
+        for(size_t i=0;i<topBar.pills.size();++i)if(topBar.pills[i].kind==id)return i;
+        return topBar.pills.size();
+    };
+    // Inspect the actual rounded Win32 regions, not just the renderer's flags.
+    // The popup is a separate native surface and the old pill must have no region.
+    const auto stripSource=[&](std::string_view id,bool owns) {
+        const auto i=sourceIndex(id);
+        if(i==topBar.pills.size())return false;
+        const RECT area=topBar.CompactInkArea(topBar.pills[i]);
+        POINT at{(area.left+area.right)/2,(area.top+area.bottom)/2};
+        ScreenToClient(topBar.strip.Handle(),&at);
+        HRGN region=CreateRectRgn(0,0,0,0);
+        if(!region)return false;
+        const bool valid=GetWindowRgn(topBar.strip.Handle(),region)!=ERROR;
+        const bool actual=PtInRegion(region,at.x,at.y)!=FALSE;
+        DeleteObject(region);
+        return valid && actual==owns && topBar.StripPaints(topBar.pills[i])==owns;
+    };
+    expect(stripSource("world",false) && stripSource("weather",true),
+           "settled World alone owns the native plate, old compact World has no strip region");
+    const auto weatherSource=sourceIndex("weather");
+    if(weatherSource<topBar.pills.size()){
+        topBar.Open(weatherSource);
+        FrameClock::Instance().Stop(&topBar);
+        expect(stripSource("world",true) && stripSource("weather",false),
+               "retargeting to Weather returns World and transfers the actual source region immediately");
+        if(style::Animations()){
+            const double rate=std::max(.01,style::Pace());
+            topBar.Step(.04/rate);
+            expect(topBar.studioCompactOpacity>.85f && topBar.studioCardOpacity<.02f &&
+                   stripSource("weather",false) && captured(L"single-weather-leading"),
+                   "Weather leading face carries the original icon and label on the card, not an extra capsule");
+            topBar.Step(.43/rate);
+            topBar.Fold();
+            FrameClock::Instance().Stop(&topBar);
+            topBar.Step(.06/rate);
+            topBar.Open(weatherSource);
+            FrameClock::Instance().Stop(&topBar);
+            expect(stripSource("weather",false) && topBar.card.Visible(),
+                   "a rapid close reversal does not briefly restore the second Weather HWND region");
+            topBar.Step(.43/rate);
+        }
+        topBar.Fold();
+        FrameClock::Instance().Stop(&topBar);
+        if(style::Animations())topBar.Step(.35/std::max(.01,style::Pace()));
+        expect(stripSource("weather",true) && !topBar.card.Visible(),
+               "the retracting Weather hands the real painted and clickable capsule back to the strip");
+    }else expect(false,"the native ownership fixture has a Weather source");
     // Deliberately disagree with the panel theme: the compact and expanded faces
     // must both use the dock color, not a panel that happens to look close in dark mode.
     topBar.Fold();

@@ -46,7 +46,21 @@ void BarWidgets::PublishStudioFootprint() {
     if (studioFootprintChanged) studioFootprintChanged(studioAnchor, footprint);
 }
 
+bool BarWidgets::StripPaints(const Pill& pill) const {
+    return pill.visible && (!Studio() || pill.kind!=studioSourceOwner);
+}
+
+void BarWidgets::OwnStudioSource(const std::string& kind) {
+    if (studioSourceOwner==kind) return;
+    studioSourceOwner=kind;
+    if (Studio() && strip.Visible()) {
+        DrawStudioPlate();
+        Render();
+    }
+}
+
 void BarWidgets::ClearStudioFootprint() {
+    OwnStudioSource({});
     if (IsRectEmpty(&studioFootprint)) return;
     studioFootprint = {};
     ApplyStudioReflow();
@@ -211,19 +225,19 @@ void BarWidgets::DrawStudioPlate() {
     ShapeCompactGlass();
     strip.DrawPlate([&](ID2D1DeviceContext* c) {
         for (const auto& p : pills)
-            if (p.visible) material::DockPlate(c, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
+            if (StripPaints(p)) material::DockPlate(c, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
     });
 }
 
 void BarWidgets::ShapeCompactGlass() {
     std::vector<float> geometry{height,strip.Scale(),float(placed.right-placed.left)};
-    for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.visible?p.width:0); }
+    for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(StripPaints(p)?p.width:0); }
     if (geometry == clipLayout && studioRegion) return;
     if (HRGN region = CreateRectRgn(0, 0, 0, 0)) {
         const float scale = strip.Scale();
         const int h = int(std::ceil(height * scale));
         for (const auto& p : pills) {
-            if (!p.visible) continue;
+            if (!StripPaints(p)) continue;
             const int l = int(std::lround(p.left * scale));
             const int r = int(std::lround((p.left + p.width) * scale));
             const int corner = std::min(h, r-l);
@@ -244,12 +258,17 @@ void BarWidgets::ShapeCompactGlass() {
     std::vector<ID2D1Geometry*> raw;
     auto* factory = Graphics::Instance().D2DFactory();
     for (const auto& p : pills) {
-        if (!p.visible) continue;
+        if (!StripPaints(p)) continue;
         const float r = std::min(height,p.width)/2;
         const auto rect = D2D1::RoundedRect({p.left,0,p.left+p.width,height},r,r);
         Com<ID2D1RoundedRectangleGeometry> path;
         if (FAILED(factory->CreateRoundedRectangleGeometry(rect,path.Put()))) return;
         raw.push_back(path.Get()); paths.push_back(std::move(path));
+    }
+    if (raw.empty()) {
+        // The physical region is empty as well, so no stale blur can show.
+        clipLayout=std::move(geometry);
+        return;
     }
     Com<ID2D1GeometryGroup> group;
     if (!raw.empty() && SUCCEEDED(factory->CreateGeometryGroup(D2D1_FILL_MODE_WINDING,raw.data(),UINT(raw.size()),group.Put()))) {

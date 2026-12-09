@@ -71,6 +71,9 @@ private:
     const char* PillGlyph(const std::string& kind) const;
     void Measure();
     void Render();
+    void DrawCompactFace(ID2D1DeviceContext*, size_t index, const Pill&, bool highlight = true);
+    bool StripPaints(const Pill&) const;
+    void OwnStudioSource(const std::string& kind);
     void Open(size_t index, const RECT* pressedSource = nullptr);
     void Fold();
     void RenderCard();
@@ -94,7 +97,9 @@ private:
     float StudioHeight(const std::string&) const;
     RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
     double studioSeamProgress=0;
-    std::string studioKind;
+    std::string studioKind, studioSourceOwner;
+    companion_motion::Pose studioPose{};
+    float studioCompactOpacity=0, studioCardOpacity=0, studioCompactWidth=0;
     RECT RestAnchor(const Pill& pill) const;
     RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, peerSource{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
     bool studioRegion=false;
