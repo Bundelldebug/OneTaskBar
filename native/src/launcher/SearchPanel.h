@@ -46,9 +46,8 @@ private:
     D2D1_SIZE_F Preferred() override;
     D2D1_POINT_2F Position(float w, float h, float sw, float sh, const D2D1_RECT_F& work) override;
     bool SolidPlate(D2D1_COLOR_F& color) const override;
-    bool TunedPlate(ID2D1DeviceContext*, const D2D1_RECT_F&, float) const override;
     bool ReferenceSearch() const;
-    bool CompanionSearch() const;
+    bool FromCompanionHome() const;
     float CompanionAnchorWidth() const override;
     RECT companionSlot{};
     float ViewHeight() const;
