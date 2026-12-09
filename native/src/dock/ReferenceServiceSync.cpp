@@ -83,7 +83,15 @@ Json Project(std::string_view id,const Json& j){
     auto bill=BillingProject(id,j);return !bill.IsNull()?bill:AnalyticsProject(id,j);
 }
 bool Isolated(){
-    return GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0)||GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)
+    // Some native QA modes do not set a data folder. Never read live provider credentials in those runs.
+    static const bool probe=[]{
+        const std::wstring cmd=GetCommandLineW();
+        const auto flags=cmd.find(L" --");if(flags==cmd.npos)return false;
+        const auto args=cmd.substr(flags);
+        return args.find(L"-test")!=args.npos||args.find(L"-probe")!=args.npos||args.find(L"--probe")!=args.npos
+            ||args.find(L"-shot")!=args.npos||args.find(L"--shot")!=args.npos;
+    }();
+    return probe||GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0)||GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)
         ||GetEnvironmentVariableW(L"ONETASKBAR_TEST",nullptr,0)||GetEnvironmentVariableW(L"ONETASKBAR_SHOT",nullptr,0)
         ||GetEnvironmentVariableW(L"ONETASKBAR_PROBE",nullptr,0);
 }
@@ -138,6 +146,23 @@ Outcome Fetch(const std::string& id,const Request& q){
     if(code!=200){
         DWORD retry=0;size=sizeof(retry);
         if(WinHttpQueryHeaders(req.h,WINHTTP_QUERY_RETRY_AFTER|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&retry,&size,nullptr))result.retrySeconds=retry;
+        else{
+            SYSTEMTIME target{};size=sizeof(target);
+            if(WinHttpQueryHeaders(req.h,WINHTTP_QUERY_RETRY_AFTER|WINHTTP_QUERY_FLAG_SYSTEMTIME,nullptr,&target,&size,nullptr)){
+                FILETIME due{},now{};GetSystemTimeAsFileTime(&now);
+                auto ticks=[](const FILETIME& v){return (ULONGLONG(v.dwHighDateTime)<<32)|v.dwLowDateTime;};
+                if(SystemTimeToFileTime(&target,&due)&&ticks(due)>ticks(now))
+                    result.retrySeconds=unsigned(std::min<ULONGLONG>((ticks(due)-ticks(now)+9999999)/10000000,0xffffffffULL));
+            }
+        }
+        if(id=="github"&&code==403&&!result.retrySeconds){
+            DWORD left=1,until=0;size=sizeof(left);
+            if(WinHttpQueryHeaders(req.h,WINHTTP_QUERY_CUSTOM|WINHTTP_QUERY_FLAG_NUMBER,L"X-RateLimit-Remaining",&left,&size,nullptr)&&!left){
+                size=sizeof(until);const auto now=std::time(nullptr);
+                if(WinHttpQueryHeaders(req.h,WINHTTP_QUERY_CUSTOM|WINHTTP_QUERY_FLAG_NUMBER,L"X-RateLimit-Reset",&until,&size,nullptr)&&now>=0&&until>now)
+                    result.retrySeconds=unsigned(until-now);
+            }
+        }
         return result;
     }
     std::string bytes;char block[16384];DWORD got=0;const auto start=GetTickCount64();
@@ -166,6 +191,14 @@ bool Check(std::string& report){
     test(github["compact"].String()==L"PR #42" && Project("github",Json::Array())["value"].String()==L"0 open PRs","GitHub PR and empty list are distinct from errors");
     test(Project("coins",Json::Parse(R"([{"name":"Bitcoin","current_price":120.45,"price_change_percentage_24h":0}])"))["compact"].String()==L"Bitcoin $120.45","CoinGecko real prices; zero change retained");
     test(Backoff(1,0)>=60000&&Backoff(3,0)>Backoff(1,0)&&Backoff(1,900)>=900000,"Backoff grows; provider Retry-After honored");
+    Slot flow;constexpr ULONGLONG at=1000000;
+    Apply(flow,{Card(L"Observed",L"Test") ,200,0},at,"github");
+    test(flow.goodAt==at && flow.due==at+120000 && !flow.view["as_of"].String().empty(),"First-party success schedules normal refresh");
+    Apply(flow,{{},429,600},at+120000,"github");
+    test(flow.view["stale"].Bool()&&flow.goodAt==at&&flow.due>=at+720000,"Quota cooldown shows stale last success");
+    Apply(flow,{{},401,0},at+180000,"github");
+    test(!flow.goodAt&&flow.view["value"].IsNull(),"Revoking provider access clears last private value");
+    test(!ServiceKey("stripe",L"sk_test_mock")&&ServiceKey("stripe",L"rk_test_mock"),"Reject unrestricted Stripe keys");
     bool b=BillingCheck(report);bool a=AnalyticsCheck(report);return good&&b&&a;
 }
 }

@@ -31,7 +31,7 @@ void Apply(Slot& slot,Outcome result,ULONGLONG now,const std::string& id){
     }
     ++slot.failures;
     const bool auth=result.status==401||(result.status==403&&!result.retrySeconds);
-    const wchar_t* note=auth?Local(L"권한을 확인하세요",L"Check account access"):result.status==429?Local(L"요청 제한 · 재시도 예정",L"Rate limited · retry pending"):
+    const wchar_t* note=auth?Local(L"권한을 확인하세요",L"Check account access"):(result.status==429||(result.status==403&&result.retrySeconds))?Local(L"요청 제한 · 재시도 예정",L"Rate limited · retry pending"):
        result.status==404?Local(L"대상을 찾을 수 없습니다",L"Resource not found"):
        result.status==200?Local(L"사용할 수 있는 데이터 없음",L"No usable provider data"):
        Local(L"연결 실패 · 재시도 예정",L"Unavailable · retry pending");

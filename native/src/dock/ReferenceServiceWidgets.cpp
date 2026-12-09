@@ -229,9 +229,9 @@ const Json& Cache::Get(const Descriptor& d) const {
 }
 std::wstring Compact(const Descriptor& d,const Json& data) {
     const auto headline=Plain(data["compact"],36);
-    if(!headline.empty())return headline;
-    const auto value=Plain(data["value"],36);
-    return value.empty()?d.title:value;
+    const auto value=headline.empty()?Plain(data["value"],36):headline;
+    if(value.empty())return d.title;
+    return data["stale"].Bool()?Name(L"이전 · ",L"Stale · ",L"以前 · ",L"旧值 · ")+value:value;
 }
 float Width(const Descriptor& d){return d.layout==Layout::Lists || d.layout==Layout::Analytics?406.f:368.f;}
 float Height(const Descriptor& d,const Json& data) {
