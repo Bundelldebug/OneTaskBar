@@ -1439,7 +1439,7 @@ bool BarWidgets::Check(std::string& report) {
     RECT stripBounds{};
     GetClientRect(topBar.strip.Handle(), &stripBounds);
     COLORREF compactColor=CLR_INVALID, expandedColor=CLR_INVALID;
-    const auto pngColor=[](const std::wstring& path,int y) {
+    const auto pngColor=[](const std::wstring& path,int y) -> COLORREF {
         Com<IWICBitmapDecoder> decoder;Com<IWICBitmapFrameDecode> frame;Com<IWICFormatConverter> rgb;
         auto* wic=Graphics::Instance().Wic();
         UINT w=0,h=0;BYTE color[4]{};
