@@ -1,5 +1,5 @@
 #include "dock/TopBar.h"
-#include "core/Json.h"
+#include "dock/CompanionAppearance.h"
 
 #include "activity/OrielActivities.h"
 #include "dock/BarWidgets.h"
@@ -17,11 +17,11 @@
 
 namespace otb {
 namespace {
-constexpr float kTop = 8, kHeight = 34, kGap = 8, kHomeWidth = 396;
+constexpr float kTop = 8, kHeight = 34;
 constexpr int kReferenceClock = 1;
 constexpr UINT_PTR kHomeLeave = 83;
 
-D2D1_COLOR_F White(float a = 1) { return D2D1::ColorF(0xFFFFFF, a); }
+D2D1_COLOR_F PanelInk(float a = 1) { return material::Text(a); }
 
 void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink) {
     if (r.right <= r.left || r.bottom <= r.top) return;
@@ -32,12 +32,14 @@ void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink)
 
 void Label(ID2D1DeviceContext* c, const std::wstring& s, float size, D2D1_RECT_F r, float opacity = 1,
           Align alignment = Align::Leading, DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_SEMI_BOLD) {
-    draw::Label(c,s,size,weight,alignment,r,White(opacity),false);
+    if(r.right<=r.left || s.empty()) return;
+    draw::Label(c,s,size,weight,alignment,r,material::Text(opacity),false);
 }
 
 std::wstring Time(const SYSTEMTIME& now, bool suffix = false) {
     wchar_t result[64]{};
-    GetTimeFormatEx(loc::Locale(),0,&now,suffix ? L"h:mm tt" : L"h:mm",result,64);
+    GetTimeFormatEx(loc::Locale(),TIME_NOSECONDS,&now,nullptr,result,64);
+    (void)suffix;
     return result;
 }
 
@@ -51,23 +53,6 @@ const wchar_t* Name(const wchar_t* ko, const wchar_t* en, const wchar_t* ja, con
     return loc::Say(ko,en,ja,zh);
 }
 
-D2D1_COLOR_F Film(bool hovered = false) {
-    return D2D1::ColorF(hovered ? 0x29292B : 0x121214,hovered ? .95f : .88f);
-}
-
-void Gradient(ID2D1DeviceContext* c,D2D1_RECT_F r,float corner) {
-    D2D1_GRADIENT_STOP stops[] = {
-        {0,D2D1::ColorF(0x242428,.99f)}, {.35f,D2D1::ColorF(0x202025,.99f)},
-        {.64f,D2D1::ColorF(0x1D1D22,.99f)}, {1,D2D1::ColorF(0x18181C,.99f)}
-    };
-    Com<ID2D1GradientStopCollection> colors;
-    Com<ID2D1LinearGradientBrush> brush;
-    if(SUCCEEDED(c->CreateGradientStopCollection(stops,4,colors.Put())) &&
-       SUCCEEDED(c->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties({r.left,r.top},{r.right,r.bottom}),colors.Get(),brush.Put())))
-        c->FillRoundedRectangle(D2D1::RoundedRect(r,corner,corner),brush.Get());
-}
-
 void Mark(ID2D1DeviceContext* c,const char* kind,float x,float y,float size,D2D1_COLOR_F color) {
     glyphs::Draw(c,kind,color,D2D1::Point2F(x,y),size);
 }
@@ -78,57 +63,43 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     for(auto* item:{left.get(),right.get(),glance.get()}) item->UseMonitorDpi(display);
     const float s=right->Scale();
     const float available=(monitor.right-monitor.left)/s;
-    const float half=available/2;
-    const float compact=std::clamp(available*.15f,124.f,282.f);
-    const float outer=std::clamp(available*.045f,8.f,104.f);
-    const float safe=std::min(available*.265f,kHomeWidth/2+6);
-    const float seam=compact/2;
     referenceCenter=(monitor.left+monitor.right)/2;
     referenceY=monitor.top+int(std::lround(kTop*s));
-    referenceLimit=std::max(124.f,std::min(kHomeWidth,available-148));
-    referenceCompact=compact;
     referenceDay=Day(now,L"ddd");
     referenceTime=Time(now);
     WeatherReport weather;
-    referenceWeather=Weather::Instance().Current(weather) ? std::to_wstring(int(std::lround(weather.temperature)))+L"\u00B0" : L"";
-    float status=21+draw::TextWidth(referenceTime,14.f,DWRITE_FONT_WEIGHT_BOLD)+
-        draw::TextWidth(referenceDay,13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+12;
-    if(!referenceWeather.empty()) status+=45;
-    if(batteryLevel>=0) status+=57;
-    status=std::clamp(status,72.f,std::max(72.f,half-seam-8));
-    leftParts={{kReferenceClock,0,status}};
+    referenceWeather=Weather::Instance().Current(weather) ?
+        std::to_wstring(int(std::lround(weather.temperature)))+L"°" : L"";
+    const float status=24+draw::TextWidth(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)+
+        draw::TextWidth(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL)+8+
+        (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL))+
+        (batteryLevel<0?0:44);
+    const auto slots=companion_look::Arrange(available,status);
+    referenceLimit=slots.home;
+    referenceCompact=slots.compact;
+    leftParts={{kReferenceClock,0,slots.status}};
     const auto place=[&](Surface& item,float x,float width){
         RECT desired{monitor.left+LONG(std::lround(x*s)),referenceY,0,referenceY+LONG(std::lround(kHeight*s))},old{};
         desired.right=desired.left+LONG(std::lround(width*s));
         if(!GetWindowRect(item.Handle(),&old) || !EqualRect(&old,&desired))
             item.Place(desired.left,desired.top,desired.right-desired.left,desired.bottom-desired.top);
     };
-    // At rest the capsules sit just off the center; the home panel pushes only these adjacent lanes.
-    const float leftAt=std::max(0.f,half-seam-kGap-status);
-    place(*left,leftAt,status);
-    const float quickAt=half+seam+kGap;
-    const float rightBudget=std::max(0.f,available-outer-(half+safe+kGap));
+    const auto physical=[&](float x){return monitor.left+LONG(std::lround(x*s));};
+    const auto band=[&](float x,float end) {
+        return RECT{physical(x),referenceY,physical(end),referenceY+LONG(std::lround(kHeight*s))};
+    };
+    referenceLeftBase=band(slots.clockX,slots.clockX+slots.status);
+    referenceRightBase=band(slots.quickX,slots.quickX+std::max(1.f,slots.quickWidth));
+    if(!HomeInMotion()) referenceShift=0;
+    place(*left,slots.clockX-referenceShift/s,slots.status);
+    left->SetInputArea({0,0,slots.status,kHeight});
+    referenceShowQuick=slots.quickWidth>0;
     parts.clear();
-    referenceShowQuick=rightBudget>=72;
-    referenceWorldLane={};
-    if(referenceShowQuick){
-        parts={{5,0,36},{7,36,36}};
-        place(*right,quickAt,72);
-        right->SetInputArea(D2D1::RectF(0,0,72,kHeight));
-        if(!referenceZone.empty() && rightBudget>175){
-            const int start=monitor.left+LONG(std::lround((quickAt+72+kGap)*s));
-            referenceWorldLane={start,referenceY,start+LONG(std::lround((rightBudget-72-kGap)*s)),referenceY+LONG(std::lround(kHeight*s))};
-        }
-    }else{
-        place(*right,quickAt,1);
-        right->SetInputArea(D2D1::RectF(0,0,0,0));
-    }
-    const int start=monitor.left+int(std::lround(outer*s));
-    const int end=monitor.left+int(std::lround((leftAt-kGap)*s));
-    referenceWidgetLane=RECT{start,referenceY,end,referenceY+LONG(std::lround(kHeight*s))};
-    GetWindowRect(left->Handle(),&referenceLeftBase);
-    GetWindowRect(right->Handle(),&referenceRightBase);
-    if(!HomeInMotion())ShiftReferenceLanes(0);
+    if(referenceShowQuick) parts={{5,0,36},{7,36,36}};
+    place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
+    right->SetInputArea({0,0,slots.quickWidth,kHeight});
+    referenceWidgetLane=band(slots.leftBegin,slots.leftEnd);
+    referenceWorldLane=band(slots.rightBegin,slots.rightEnd);
     DrawReferenceStatus();
     LayoutGlance(monitor);
     DrawReferenceRight();
@@ -139,57 +110,46 @@ void TopBar::DrawReferenceStatus() {
     const float width=leftParts.front().width;
     left->Draw([&](ID2D1DeviceContext* c){
         const float mid=kHeight/2;
-        Round(c,{0,0,width,kHeight},mid,Film(hover==kReferenceClock));
+        companion_look::Strip(c,{0,0,width,kHeight},mid,hover==kReferenceClock);
         float x=12;
-        float dw=draw::TextWidth(referenceDay,13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        Label(c,referenceDay,13,{x,0,x+dw+1,kHeight},.57f);
-        x+=dw+7;
-        float tw=draw::TextWidth(referenceTime,14,DWRITE_FONT_WEIGHT_BOLD);
-        Label(c,referenceTime,14,{x,0,x+tw+2,kHeight},1,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
-        x+=tw+10;
-        if(!referenceWeather.empty() && x+36<width){
-            Round(c,{x,mid-1,x+15,mid+5},3,White(.88f));
-            Round(c,{x+3,mid-5,x+11,mid+4},4,White(.88f));
-            x+=18;
-            Label(c,referenceWeather,13,{x,0,x+26,kHeight});x+=25;
-        }
-        if(batteryLevel>=0 && x+44<=width){
-            Label(c,std::to_wstring(batteryLevel),13,{x,0,x+24,kHeight});
-            Round(c,{x+24,mid-6,x+45,mid+6},4,White(.36f));
-            Round(c,{x+26,mid-4,x+43,mid+4},3,Film());
-            if(batteryLevel>0)Round(c,{x+26,mid-4,x+26+17*batteryLevel/100.f,mid+4},3,White());
-            Round(c,{x+46,mid-2,x+48,mid+2},1,White(.55f));
-        }
+        const auto text=[&](const std::wstring& value,float size,DWRITE_FONT_WEIGHT weight,float opacity){
+            const float length=draw::TextWidth(value,size,weight);
+            if(x+length>width-8)return false;
+            draw::Label(c,value,size,weight,Align::Leading,{x,0,x+length+1,kHeight},companion_look::StripInk(opacity),false);
+            x+=length+8;
+            return true;
+        };
+        // The time is never elided in favor of a secondary metric.
+        text(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,1);
+        text(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
+        if(!referenceWeather.empty()) text(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
+        if(batteryLevel>=0 && x+34<=width-6)
+            DrawBatteryPill(c,{x,mid-7.5f,x+34,mid+7.5f},batteryLevel,batteryConnected);
     });
 }
 
 void TopBar::ReloadReferenceOptions() {
-    if(!style::companionBar) return;
-    const auto settings=Json::ReadFile(LegacyDataFolder()+L"\\settings.json");
-    auto list=L","+settings["TopBarWidgets"].String(L"system,weather,world")+L",";
-    list.erase(std::remove(list.begin(),list.end(),L' '),list.end());
-    referenceZone=list.find(L",world,")!=std::wstring::npos?settings["BarWidgetZone"].String(L"UTC"):L"";
+    // Widget ownership, per-side placement and the world zone are read by the widget settings owner.
 }
 void TopBar::DrawReferenceRight() {
     if(concealed || !referenceShowQuick) return;
     right->Draw([&](ID2D1DeviceContext* c){
         constexpr float mid=kHeight/2;
-        Round(c,{0,0,72,kHeight},mid,Film());
-        if(hover==5 || hover==7){
-            const float x=hover==5?1.f:36.f;
-            Round(c,{x,1,x+35,kHeight-1},16,White(.095f));
+        companion_look::Strip(c,{0,0,72,kHeight},mid);
+        if(hover==5 || hover==7) {
+            const float x=hover==5?2.f:36.f;
+            Round(c,{x,2,x+34,kHeight-2},15,companion_look::StripInk(.1f));
         }
-        Mark(c,"notification",18,mid,17,White(hover==5?1.f:.83f));
-        if(!noticeIcons.empty())Round(c,{24,9,30,15},3,D2D1::ColorF(0xE58D78));
-        Mark(c,muted?"mute":"volume",54,mid,17,White(hover==7?1.f:.83f));
+        Mark(c,"notification",18,mid,17,companion_look::StripInk(hover==5?1.f:.85f));
+        if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,companion_look::StripInk());
+        Mark(c,"native-quick",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
     });
 }
 
 bool TopBar::CompanionWorldLane(RECT& lane) const {
     if(!style::companionBar || concealed || IsRectEmpty(&referenceWorldLane))return false;
     lane=referenceWorldLane;
-    OffsetRect(&lane,referenceShift,0);
-    return true;
+    return right && right->Visible() && lane.right-lane.left>=int(std::ceil(40*right->Scale()));
 }
 
 void TopBar::ShiftReferenceLanes(float delta) {
@@ -201,8 +161,6 @@ void TopBar::ShiftReferenceLanes(float delta) {
     };
     shiftWindow(*left,referenceLeftBase,-shift);
     shiftWindow(*right,referenceRightBase,shift);
-    const int movement=shift-referenceShift;
-    if(movement && slideCompanionWidgets)slideCompanionWidgets(-movement);
     referenceShift=shift;
 }
 
@@ -217,7 +175,8 @@ void TopBar::ShowReferenceHome(bool open) {
         referenceHasMedia=media.active;
         referencePressed=false;
         SetTimer(glance->Handle(),kHomeLeave,65,nullptr);
-    }    referenceHome.Target(open,style::Animations());
+    }
+    referenceHome.Target(open,style::Animations());
     if(!referenceHome.moving){
         if(open)DrawReferenceHome();
         else {KillTimer(glance->Handle(),kHomeLeave);Layout();}
@@ -237,7 +196,8 @@ void TopBar::DrawReferenceHome() {
     const float s=glance->Scale();
     const float w=referenceLimit;
     const float h=referenceHasMedia ? (referenceStash?309.f:255.f) : (referenceStash?212.f:158.f);
-    referenceHeight=h;    const float hostW=w+28,hostH=h+58;
+    referenceHeight=h;
+    const float hostW=w+28,hostH=h+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
     const int pw=int(std::lround(hostW*s)),ph=int(std::lround(hostH*s));
     RECT current{};GetWindowRect(glance->Handle(),&current);
@@ -257,43 +217,49 @@ void TopBar::DrawReferenceHome() {
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
     if(!glance->Visible())glance->Show();
     glance->Draw([&](ID2D1DeviceContext* c){
-        if(ink<.01f && height<kHeight+5)Round(c,shape,corner,Film());
-        else Gradient(c,shape,corner);
+        if(ink<.01f && height<kHeight+5) companion_look::Strip(c,shape,corner);
+        else companion_look::Panel(c,shape,corner);
         if(ink<.005f)return;
         c->PushAxisAlignedClip({shape.left+8,0,shape.right-8,shape.bottom-7},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         // Design coordinates stay fixed during the spring. Clip reveals them instead of stretching type and album art.
         const float left=cx-w/2+18,right=cx+w/2-18,mid=(left+right)/2;
         SYSTEMTIME now{};GetLocalTime(&now);
-        Label(c,loc::Date(now,L"M월 d일 dddd"),20,{left,13,right-123,54},.94f*ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
-        Label(c,Time(now,true),19,{right-120,13,right-24,54},.83f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        Mark(c,"close",right-6,34,12,White(.67f*ink));
-        if(referenceHasMedia){        const float mediaTop=75;
+        Label(c,loc::Date(now,L"M월 d일 dddd"),21,{left,13,right-117,54},ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
+        Label(c,Time(now,true),14,{right-113,13,right-29,54},.75f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_NORMAL);
+        Round(c,{right-24,21,right+2,47},13,material::Wash(.08f*ink));
+        Mark(c,"close",right-11,34,12,PanelInk(.78f*ink));
+        if(referenceHasMedia){
+        const float mediaTop=69;
         const auto art=D2D1::RectF(left,mediaTop,left+62,mediaTop+62);
         if(media.cover && glanceArtSource.Get()!=media.cover.Get()) {
             glanceArt.Reset();glanceArtSource=media.cover;
             c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
         }
         if(glanceArt && media.cover && glanceArtSource.Get()==media.cover.Get())draw::Cover(c,glanceArt.Get(),art,12);
-        else {Round(c,art,12,White(.085f*ink));Mark(c,"headphones",left+31,mediaTop+31,24,White(.62f*ink));}
+        else {Round(c,art,12,material::Wash(.09f*ink));Mark(c,"headphones",left+31,mediaTop+31,24,PanelInk(.66f*ink));}
         Label(c,media.active?media.title:Name(L"재생 중인 미디어 없음",L"Nothing playing",L"再生中のメディアなし",L"没有正在播放的媒体"),
             16,{left+76,mediaTop,right-116,mediaTop+24},ink);
-        Label(c,media.artist,14,{left+76,mediaTop+22,right-116,mediaTop+44},.63f*ink);
+        Label(c,media.artist,13,{left+76,mediaTop+22,right-114,mediaTop+44},.73f*ink,Align::Leading,DWRITE_FONT_WEIGHT_NORMAL);
         for(int i=0;i<3;++i){
             const bool active=i==0?media.canPrevious:i==1?media.canPlay:media.canNext;
-            Mark(c,i==0?"previous":i==1?(media.playing?"pause":"play"):"next",right-100+i*42,mediaTop+30,20,White((active?1.f:.28f)*ink));
+            if(i==1) Round(c,{right-74,mediaTop+14,right-42,mediaTop+46},16,material::Wash(.12f*ink));
+            Mark(c,i==0?"previous":i==1?(media.playing?"pause":"play"):"next",right-100+i*42,mediaTop+30,i==1?18:15,PanelInk((active?1.f:.28f)*ink));
         }
         if(media.active && media.duration>0){
             const float start=left+76,end=right-120,y=mediaTop+53;
-            Round(c,{start,y,end,y+5},2.5f,White(.18f*ink));
-            Round(c,{start,y,start+(end-start)*float(std::clamp(media.Current()/media.duration,0.,1.)),y+5},2.5f,White(.83f*ink));
+            Round(c,{start,y,end,y+5},2.5f,material::Wash(.16f*ink));
+            Round(c,{start,y,start+(end-start)*float(std::clamp(media.Current()/media.duration,0.,1.)),y+5},2.5f,PanelInk(.81f*ink));
         }
         }
         const float controls=referenceHasMedia?161.f:67.f;
+        // One grouped action well, not a collection of duplicate rounded cards.
+        const float wellEnd=controls+(referenceStash?116.f:62.f);
+        material::Card(c,{left,controls,right,wellEnd},19,ink);
+        Round(c,{mid-.5f,controls+14,mid+.5f,controls+48},.5f,material::Wash(.11f*ink));
         auto action=[&](float x,float end,float y,const char* icon,const std::wstring& title,const std::wstring& detail){
-            Round(c,{x,y,end,y+62},13,White(.07f*ink));
-            Mark(c,icon,x+19,y+21,15,White(.75f*ink));
-            Label(c,title,15,{x+35,y+7,end-9,y+35},.96f*ink);
-            Label(c,detail,12,{x+35,y+34,end-9,y+56},.64f*ink);
+            Mark(c,icon,x+22,y+29,19,PanelInk(.91f*ink));
+            Label(c,title,15,{x+42,y+6,end-6,y+34},ink,Align::Leading,DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            Label(c,detail,12,{x+42,y+31,end-6,y+55},.72f*ink,Align::Leading,DWRITE_FONT_WEIGHT_NORMAL);
         };
         activity::Item timer;
         const bool countdown=activity::oriel::CurrentCountdown(timer);
@@ -303,11 +269,12 @@ void TopBar::DrawReferenceHome() {
             countdown&&timer.kind==activity::Kind::Focus ? activity::Text(timer) : Name(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟"));
         if(referenceStash){
             const float y=controls+70;
-            Round(c,{left,y,right,y+46},12,White(.07f*ink));
-            Mark(c,"folder",left+20,y+23,15,White(.75f*ink));
+            Round(c,{left+14,y-4,right-14,y-3},.5f,material::Wash(.11f*ink));
+            Mark(c,"folder",left+22,y+23,17,PanelInk(.82f*ink));
             Label(c,Name(L"보관함",L"Stash",L"保管庫",L"暂存"),14,{left+35,y,right-75,y+46},.94f*ink);
             Label(c,std::to_wstring(referenceStash),13,{right-58,y,right-13,y+46},.64f*ink,Align::Trailing);
-        }        c->PopAxisAlignedClip();
+        }
+        c->PopAxisAlignedClip();
     });
 }
 
@@ -332,8 +299,11 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_LBUTTONUP:{
         if(referenceHome.Ink()<.8)return true;
         const float s=glance->Scale(),x=GET_X_LPARAM(l)/s-14,y=GET_Y_LPARAM(l)/s,w=referenceLimit;
-        if(y<63){ShowReferenceHome(false);return true;}
-        if(referenceHasMedia && y>=75 && y<137 && x>w-137 && !probe){
+        if(y<63){
+            if(x>w-56 && y>=13 && y<=54) ShowReferenceHome(false);
+            return true;
+        }
+        if(referenceHasMedia && y>=69 && y<131 && x>w-137 && !probe){
             if(x<w-96 && media.canPrevious)session->Previous();
             else if(x<w-54 && media.canPlay)session->PlayPause();
             else if(x>=w-54 && media.canNext)session->Next();

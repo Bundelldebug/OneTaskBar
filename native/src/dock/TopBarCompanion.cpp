@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "dock/CompanionAppearance.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
 #include "gfx/FrameClock.h"
@@ -36,9 +37,20 @@ std::wstring TopBar::ForegroundName() {
 bool TopBar::CompanionWidgetLane(RECT& lane) const {
     if(!style::companionBar || concealed || !glance || !right || !IsWindowVisible(right->Handle()))return false;
     lane=referenceWidgetLane;
-    OffsetRect(&lane,-referenceShift,0);
     return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
 }
+RECT TopBar::CompanionControlBounds(bool notifications) const {
+    if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
+    RECT visible{};
+    if(!right->VisibleFootprint(visible) || IsRectEmpty(&visible) || parts.empty()) return {};
+    const float design=parts.back().left+parts.back().width;
+    if(design<=0) return {};
+    const int wanted=notifications?5:7;
+    const auto edge=[&](float dip){return visible.left+LONG(std::lround((visible.right-visible.left)*dip/design));};
+    for(const auto& p:parts) if(p.id==wanted) return {edge(p.left),visible.top,edge(p.left+p.width),visible.bottom};
+    return {};
+}
+
 RECT TopBar::CompanionSlotBounds() const {
     RECT rect{};
     if(!style::companionBar || concealed || !glance || !glance->Visible())return rect;
@@ -62,7 +74,11 @@ void TopBar::LayoutGlance(const RECT& monitor) {
         for(const auto& row:glanceRows){
             if(row.key==L"@media"||row.key==L"@day"||row.key==glanceKey)continue;
             if(std::none_of(previous.begin(),previous.end(),[&](const auto& old){return old.key==row.key;})){
-                if(!glanceReturnAt)glanceReturnTo=glanceKey;glanceReturnAt=now+5500;glanceKey=row.key;AnimateGlance();break;
+                if(!glanceReturnAt) glanceReturnTo=glanceKey;
+                glanceReturnAt=now+5500;
+                glanceKey=row.key;
+                AnimateGlance();
+                break;
             }
         }
     }
@@ -102,23 +118,26 @@ void TopBar::DrawGlance() {
     glance->Draw([&](ID2D1DeviceContext* c){
         if(w<1)return;
         const auto box=D2D1::RectF(0,0,w,h);
-        Com<ID2D1SolidColorBrush> brush;c->CreateSolidColorBrush(D2D1::ColorF(glanceHover?0x22191A:0x100B0A,.87f),brush.Put());
-        if(!brush)return;
-        c->FillRoundedRectangle(D2D1::RoundedRect(box,mid,mid),brush.Get());
-
+        companion_look::Strip(c,box,mid,glanceHover);
         const float a=.4f+.6f*glanceAmount;
-        auto ink=D2D1::ColorF(0xFFFFFF,a);
+        const auto ink=companion_look::StripInk(a);
+        const bool home=row.key==L"@day";
+        const float glyphX=home?std::max(19.f,(w-draw::TextWidth(caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)-22)*.5f+7):19;
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
             if(glanceArt)draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
-        }else if(row.source>=0 && size_t(row.source)<activities.size() && activities[row.source].kind!=activity::Kind::LoginCode)
-            live_view::Icon(c,activities[row.source],D2D1::RectF(11,mid-8,27,mid+8));
-        else glyphs::Draw(c,row.key==L"@media"?(media.playing?"pause":"play"):row.key==L"@day"?"home":row.glyph.c_str(),ink,D2D1::Point2F(19,mid),15);
-        draw::Label(c,caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(36,1,w-34,h-1),ink,false);
-        if(glanceRows.size()>1)glyphs::Draw(c,"chevron",ink,D2D1::Point2F(w-14,mid),10);
+        } else {
+            const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
+            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:16.f);
+        }
+        const D2D1_RECT_F title={home?glyphX+14:36,1,home?w-10:(glanceRows.size()>1?w-27:w-10),h-1};
+        draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
+        if(glanceRows.size()>1 && !home)
+            glyphs::Draw(c,"chevron",companion_look::StripInk(.62f*a),{w-14,mid},10);
         if(row.progress>=0 && row.key!=L"@media"){
-            brush->SetColor(D2D1::ColorF(0x9FC8FF,a));const float edge=27+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-57);
-            c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(27,h-5,edge,h-3.5f),1,1),brush.Get());
+            const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);
+            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,companion_look::StripInk(.12f*a));
+            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,companion_look::StripInk(.7f*a));
         }
     });
 }

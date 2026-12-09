@@ -1,0 +1,51 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include "ui/Material.h"
+#include "ui/Style.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+
+namespace otb::companion_look {
+// Compact status follows the dock's theme; opening the board follows the panel theme, like Quick settings.
+inline bool DarkStrip() { return style::Fluid() ? !style::Day() : style::DockDark(); }
+inline D2D1_COLOR_F StripInk(float alpha=1) {
+    return DarkStrip() ? D2D1::ColorF(0xF5F7FA,alpha) : D2D1::ColorF(0x19221E,alpha);
+}
+inline void Solid(ID2D1DeviceContext* c, D2D1_RECT_F box, float radius, D2D1_COLOR_F color) {
+    if(box.right<=box.left || box.bottom<=box.top) return;
+    Com<ID2D1SolidColorBrush> b;
+    if(SUCCEEDED(c->CreateSolidColorBrush(color,b.Put())))
+        c->FillRoundedRectangle(D2D1::RoundedRect(box,radius,radius),b.Get());
+}
+inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,bool hovered=false) {
+    // These three input-shaped hosts have no backdrop layer. Keep the dock's glass treatment,
+    // but give text a readable neutral underlay even against a white window, not a second colored rim.
+    Solid(c,box,corner,DarkStrip()?D2D1::ColorF(0x121720,.81f):D2D1::ColorF(0xDEE7ED,.88f));
+    material::DockPlate(c,box,corner);
+    if(hovered) Solid(c,box,corner,StripInk(.065f));
+}
+inline void Panel(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner) {
+    Solid(c,box,corner,style::Day()?D2D1::ColorF(0xDEE7ED,.96f):D2D1::ColorF(0x121720,.89f));
+    material::GlassPlate(c,box,corner);
+}
+// Rectangles are in design DIPs until placement into an identified monitor.
+struct Lanes {float gutter,compact,home,status,clockX,quickX,quickWidth,leftBegin,leftEnd,rightBegin,rightEnd;};
+inline Lanes Arrange(float available,float statusWidth) {
+    const float half=available*.5f;
+    const float gutter=std::clamp(available*.013f,6.f,18.f);
+    const float compact=std::clamp(available*.15f,124.f,282.f);
+    const float home=std::clamp(available-2*(gutter+40+8+72+8+14),124.f,396.f);
+    const float seam=compact*.5f;
+    const float reach=std::max(0.f,(home+std::max(0.f,home-42.f)*.034f-compact)*.5f);
+    const float outboard=half-gutter-seam-16-reach;
+    const float status=std::min(statusWidth,std::max(64.f,outboard-40));
+    const float quick=half>=seam+80?72.f:0.f;
+    const float clockX=std::max(0.f,half-seam-8-status);
+    const float quickX=half+seam+8;
+    // Reserve the maximum elastic extension of HOME once. The two outer strips never
+    // jump under the pointer when Home opens, when a lane is empty or when an activity changes.
+    return {gutter,compact,home,status,clockX,quickX,quick,gutter,clockX-8-reach,
+            quickX+quick+8+reach,available-gutter};
+}
+}

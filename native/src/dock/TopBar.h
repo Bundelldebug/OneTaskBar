@@ -58,6 +58,8 @@ public:
     HWND LeftWindow() const;
     bool CompanionWidgetLane(RECT& lane) const;
     RECT CompanionSlotBounds() const;
+    // Visible physical screen coordinates for a panel's launch animation. Empty outside companion mode.
+    RECT CompanionControlBounds(bool notifications) const;
     bool CompanionWorldLane(RECT& lane) const;
     std::function<void(int)> slideCompanionWidgets;
     bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;
