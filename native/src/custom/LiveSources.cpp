@@ -952,6 +952,7 @@ void Work() {
         }
 
         if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") ||
+            Wanted(settings, "LiveStrata") || Wanted(settings, "LiveLMStudio") || Wanted(settings, "LiveOpenCode") ||
             Wanted(settings, "LiveGalaxyConnect") || Wanted(settings, "LiveQuickShare") || Wanted(settings, "LiveInternetHelper")) {
             if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
         }
@@ -1617,7 +1618,8 @@ bool AppAlert(const std::wstring& appId) {
 double AppProgress(const std::wstring& program) {
     std::lock_guard<std::mutex> lock(gate);
     auto found = appProgress.find(program);
-    return found == appProgress.end() ? -1 : found->second;
+    if (found != appProgress.end()) return found->second;
+    return AssistantIndeterminate(program) ? -2 : -1;
 }
 
 void StartFocus(int minutes) {

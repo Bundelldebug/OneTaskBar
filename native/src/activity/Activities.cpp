@@ -570,6 +570,9 @@ std::wstring Title(Kind kind) {
     case Kind::Antigravity: return L"Antigravity";
     case Kind::ChatGPT: return L"ChatGPT";
     case Kind::Gemini: return L"Gemini";
+    case Kind::Strata: return L"Strata";
+    case Kind::LMStudio: return L"LM Studio";
+    case Kind::OpenCode: return L"OpenCode";
     case Kind::GalaxyConnect: return L"갤럭시 커넥트";
     case Kind::QuickShare: return L"퀵 쉐어";
     case Kind::InternetHelper: return L"Samsung Browser Helper";
@@ -600,7 +603,10 @@ const char* Glyph(Kind kind) {
     case Kind::Claude: return "message";
     case Kind::Antigravity:
     case Kind::ChatGPT:
-    case Kind::Gemini: return "message";
+    case Kind::Gemini:
+    case Kind::Strata:
+    case Kind::LMStudio:
+    case Kind::OpenCode: return "message";
     case Kind::Transfer: return "storage-share";
     case Kind::Privacy: return "microphone";
     case Kind::Focus: return "focus";
@@ -632,6 +638,9 @@ UINT Colour(Kind kind) {
     case Kind::Antigravity: return 0x25354C;
     case Kind::ChatGPT: return 0x10A37F;
     case Kind::Gemini: return 0x4285F4;
+    case Kind::Strata: return 0x408388;
+    case Kind::LMStudio: return 0x8062BD;
+    case Kind::OpenCode: return 0x586574;
     case Kind::Transfer: return 0x2F7FE0;
     case Kind::Privacy: return 0xE0A100;
     case Kind::Focus: return 0x1FA37A;

@@ -27,7 +27,8 @@ enum class Kind {
     Bixby,
     // Oriel's pill (activity/OrielActivities): a sign-in code from a notification, the stash of dropped files, and a
     // countdown or focus session started from search.
-    LoginCode, Stash, Countdown
+    LoginCode, Stash, Countdown,
+    Strata = 26, LMStudio, OpenCode
 };
 
 struct Item {

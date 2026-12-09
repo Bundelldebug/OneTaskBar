@@ -4,6 +4,10 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"Strata 응답 중", L"Strata response", L"Strata の応答", L"Strata 回复"},
+    {L"LM Studio 응답 중", L"LM Studio response", L"LM Studio の応答", L"LM Studio 回复"},
+    {L"OpenCode 응답 중", L"OpenCode response", L"OpenCode の応答", L"OpenCode 回复"},
+    {L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", L"Show elapsed time while the desktop app responds", L"デスクトップアプリの応答中に経過時間を表示します", L"桌面应用回复时显示用时"},
     {L"설정 항목", L"Settings", L"設定項目", L"设置项"},
     {L"카테고리", L"Categories", L"カテゴリ", L"类别"},
     {L"설정 검색 (Ctrl+F)", L"Search settings (Ctrl+F)", L"設定を検索 (Ctrl+F)", L"搜索设置 (Ctrl+F)"},

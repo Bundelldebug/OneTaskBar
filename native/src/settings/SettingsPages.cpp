@@ -911,6 +911,9 @@ Section Media(const Writer& w) {
     rows.push_back(Pref(w, L"ChatGPT 답변 중", L"ChatGPT 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveChatGPT", true));
     rows.push_back(Pref(w, L"빅스비", L"Windows용 빅스비가 열려 있거나 음성을 듣는 동안 라이브 액티비티로 표시합니다. 누르면 빅스비가 열립니다", "LiveBixby", true));
     rows.push_back(Pref(w, L"Gemini 답변 중", L"Gemini 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveGemini", true));
+    rows.push_back(Pref(w, L"Strata 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveStrata", true));
+    rows.push_back(Pref(w, L"LM Studio 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveLMStudio", true));
+    rows.push_back(Pref(w, L"OpenCode 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveOpenCode", true));
     rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
     rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
     rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
@@ -1256,7 +1259,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
         {L"일반", "settings", L"자동 시작, 언어와 색 모드", L"일반 로그인 자동 시작 언어 다크 라이트 색 모드 general startup language dark light theme"},
         {L"작업표시줄", "desktops", L"독 위치, 크기, 버튼과 시계", L"독 작업표시줄 바탕화면 데스크톱 스타일 위치 크기 여백 정렬 시계 버튼 배경 위젯 dock taskbar desktop style clock"},
         {L"상단바와 아일랜드", "notification", L"Dynamic Island와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 상단 상태 표시줄 검은 띠 dynamic island topbar status bar"},
-        {L"라이브 액티비티", "play", L"Now Bar와 진행 중인 활동", L"나우바 라이브 액티비티 디스코드 Claude Antigravity ChatGPT Gemini 빅스비 다운로드 방해 금지 스팀 통화 퀵쉐어 로그인 코드 now bar live activity"},
+        {L"라이브 액티비티", "play", L"Now Bar와 진행 중인 활동", L"나우바 라이브 액티비티 디스코드 Claude Antigravity ChatGPT Gemini Strata LM Studio OpenCode 빅스비 다운로드 방해 금지 스팀 통화 퀵쉐어 로그인 코드 now bar live activity"},
         {L"미디어와 전체화면", "headphones", L"전체화면 미디어와 YouTube 커버", L"미디어 음악 전체화면 접힌 화면 빠른 실행 유튜브 YouTube 커버 media music fullscreen cover"},
         {L"알림", "notification", L"알림센터, 팝업과 알림음", L"알림 알림센터 팝업 알림음 표시 점 글로우 notification popup sound badge"},
         {L"빠른 설정과 패널", "edit", L"빠른 설정, 트레이와 입력", L"빠른 설정 패널 트레이 데스크톱 전환 슬라이더 윤곽선 quick settings panel tray"},
