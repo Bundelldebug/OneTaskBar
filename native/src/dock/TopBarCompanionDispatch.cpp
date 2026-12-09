@@ -103,6 +103,7 @@ void TopBar::UpdateCompanionOffsets() {
         const LONG half=LONG(std::lround((referenceChipWidth>0?referenceChipWidth:referenceCompact)*scale*.5f));
         center={referenceCenter-half,referenceY,referenceCenter+half,referenceLeftBase.bottom};
     }
+    const RECT detail=FixedObstacle();
     const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
         const LONG width=base.right-base.left;
         if(width<=1)return RECT{};
@@ -126,6 +127,7 @@ void TopBar::UpdateCompanionOffsets() {
         };
         if (!(leftSide && calendarSourceHidden)) avoid(externalFootprint);
         avoid(studioFootprint);
+        avoid(detail);
         LONG x=preferred;
         LONG distance=LONG_MAX;
         for (auto [a,b]:free) {
@@ -141,13 +143,13 @@ void TopBar::UpdateCompanionOffsets() {
         return RECT{x,base.top,x+width,base.bottom};
     };
     const RECT clock=band(*left,referenceLeftBase,true);
-    const RECT controls=band(*right,referenceRightBase,false);
+    const RECT controls=fixedSourceSuppressed?RECT{}:band(*right,referenceRightBase,false);
     // Lane anchors follow the desired Home edge continuously. The actual control
     // positions are separate obstacles, so an outward jump does not discard a lane.
     const LONG clockW=referenceLeftBase.right-referenceLeftBase.left;
     const LONG controlsW=referenceRightBase.right-referenceRightBase.left;
     referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,center.left-2*gap-clockW),referenceLeftBase.bottom};
     referenceWorldLane={std::min(mon.right-gutter,center.right+2*gap+controlsW),referenceY,mon.right-gutter,referenceRightBase.bottom};
-    if(companionLaneGeometry)companionLaneGeometry(clock,controls,{});
+    if(companionLaneGeometry)companionLaneGeometry(clock,controls,detail);
 }
 } // namespace otb
