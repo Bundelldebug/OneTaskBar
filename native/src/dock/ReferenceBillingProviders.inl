@@ -239,4 +239,3 @@ bool BillingCheck(std::string& report) {
           !BillingRequest("lemon",L"",q),"Malformed, unauthorized and unimplemented providers never project fabricated data");
     return valid;
 }
-
