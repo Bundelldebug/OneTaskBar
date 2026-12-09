@@ -1687,7 +1687,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return;
                     }
                     const auto showPinnedBesideDock=[tray=trayPanel.get(),source=pinnedTray](const RECT& anchor){
-                        if(tray)tray->TogglePinned(anchor,style::DockAtTop(),source);
+                        if(tray)tray->TogglePinned(anchor,style::companionBar||style::DockAtTop(),source);
                     };
                     owner->SetPinnedTray(style::companionBar?pinnedTray:nullptr,showPinnedBesideDock);
                     if (top) {
@@ -1700,6 +1700,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top = std::make_unique<TopBar>(replace);
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
+                    top->placeCompanionDockStatus=[owner](const RECT& lane){return owner->PlaceCompanionStatus(lane);};
+                    top->companionDockControl=[owner](bool notices){return owner->CompanionStatusControl(notices);};
+                    top->companionDockStatusHit=[owner](POINT point){return owner->CompanionStatusHit(point);};
                     top->companionLaneGeometry=[strip=topWidgets.get(),world=topWorldWidgets.get()](const RECT& clock,const RECT& controls,const RECT& detail){
                         if(strip)strip->FollowCompanionLane(clock,detail);
                         if(world)world->FollowCompanionLane(controls,detail);
@@ -1795,7 +1798,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             panel->Close();page->Close();
-                            centre->FromFixedCapsule(*statusBar,5,source);
+                            centre->FromStatusCapsule(source);
                         }else{
                             only(centre);
                             centre->FromTop(2);
@@ -1823,7 +1826,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             centre->Close();
                             panel->openWithoutFocus=statusBar->CompanionOpeningFromHover();
-                            panel->FromFixedCapsule(*statusBar,7,statusBar->CompanionControlBounds(false));
+                            panel->FromStatusCapsule(statusBar->CompanionControlBounds(false));
                         }else{
                             only(panel);
                             panel->FromTop(2);
@@ -1916,7 +1919,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             panel->HideNow();
                             page->HideNow();
                             centre->HideNow();
-                            tray->Toggle(owner->TrayChevron(), style::DockAtTop());
+                            tray->Toggle(owner->TrayChevron(), style::companionBar||style::DockAtTop());
                         });
                     }
                     control->trayShown = [owner, bar, &top, &dockWidgets, &topWidgets, &topWorldWidgets](bool shown) {
@@ -2238,7 +2241,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     FindWeatherPlace(*options, name, std::move(done));
                 };
                 if (arguments.find(L"--settings") != std::wstring::npos) showSettings();
-                dock->SetNoticeAction([menu, apps, finder, panel, page, centre, windowsOwn] {
+                dock->SetNoticeAction([menu, apps, finder, panel, page, centre, windowsOwn, &top] {
+                    if(style::companionBar&&top&&top->openNotices){top->openNotices();return;}
                     if (status_route::UsesWindows(status_route::Action::Notifications,windowsOwn)) {
                         menu->HideNow();
                         apps->HideNow();
@@ -2266,7 +2270,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     else if (key == L"calendar") days->ToggleBeside(owner->StatusWindow());
                     else if (key == L"settings") showSettings();
                 };
-                dock->SetQuickAction([menu, apps, finder, panel, page, centre, windowsOwn] {
+                dock->SetQuickAction([menu, apps, finder, panel, page, centre, windowsOwn, &top] {
+                    if(style::companionBar&&top&&top->openQuick){top->openQuick();return;}
                     if (status_route::UsesWindows(status_route::Action::QuickSettings,windowsOwn)) {
                         menu->HideNow();
                         apps->HideNow();

@@ -80,18 +80,16 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
         return RECT{physical(x),referenceY,physical(end),referenceY+LONG(std::lround(kHeight*s))};
     };
     referenceLeftBase=band(slots.clockX,slots.clockX+slots.status);
-    referenceRightBase=band(slots.quickX,slots.quickX+std::max(1.f,slots.quickWidth));
+    const float clipboardWidth=slots.quickWidth>0?38.f:0.f;
+    referenceRightBase=band(slots.quickX,slots.quickX+std::max(1.f,clipboardWidth));
     if(!HomeInMotion()) referenceShift=0;
     place(*left,slots.clockX-referenceShift/s,slots.status);
     left->SetInputArea({0,0,slots.status,kHeight},kHeight/2);
-    referenceShowQuick=slots.quickWidth>0;
+    referenceShowQuick=clipboardWidth>0;
     parts.clear();
-    if(referenceShowQuick) {
-        const float unit=slots.quickWidth/3;
-        parts={{5,0,unit},{7,unit,unit},{kCompanionClipboard,2*unit,unit}};
-    }
-    place(*right,slots.quickX+referenceShift/s,std::max(1.f,slots.quickWidth));
-    right->SetInputArea({0,0,slots.quickWidth,kHeight},kHeight/2);
+    if(referenceShowQuick)parts={{kCompanionClipboard,0,clipboardWidth}};
+    place(*right,slots.quickX+referenceShift/s,std::max(1.f,clipboardWidth));
+    right->SetInputArea({0,0,clipboardWidth,kHeight},kHeight/2);
     compactMaterial = true;
     const auto paintPlate = [](Surface& surface, float width) {
         const D2D1_RECT_F shape{0, 0, width, kHeight};
@@ -102,7 +100,7 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
         });
     };
     paintPlate(*left, slots.status);
-    paintPlate(*right, slots.quickWidth);
+    paintPlate(*right, clipboardWidth);
 
     DrawReferenceStatus();
     LayoutGlance(monitor);

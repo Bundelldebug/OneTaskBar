@@ -106,6 +106,9 @@ public:
     RECT CompanionSlotBounds() const;
     // Visible physical screen coordinates for a panel's launch animation. Empty outside companion mode.
     RECT CompanionControlBounds(bool notifications) const;
+    std::function<RECT(const RECT&)> placeCompanionDockStatus;
+    std::function<RECT(bool)> companionDockControl;
+    std::function<bool(POINT)> companionDockStatusHit;
     bool CompanionWorldLane(RECT& lane) const;
     std::function<void(const RECT& clock, const RECT& controls, const RECT& detail)> companionLaneGeometry;
     bool ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const;

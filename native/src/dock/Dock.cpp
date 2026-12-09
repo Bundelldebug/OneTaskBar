@@ -2203,6 +2203,64 @@ void Dock::SetNoticeCount(int count) {
     if (noticeMirror) noticeMirror(count);
 }
 
+
+RECT Dock::PlaceCompanionStatus(const RECT& lane) {
+    if (!EqualRect(&lane,&companionStatusLane)) {
+        companionStatusLane=lane;
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(MonitorFromRect(&lane,MONITOR_DEFAULTTOPRIMARY),&info);
+        LayoutCompanionTopStatus(info);
+    }
+    RECT box{};
+    if(style::companionBar && !IsRectEmpty(&companionStatusLane))status.VisibleFootprint(box);
+    return box;
+}
+
+void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
+    if(!style::companionBar)return;
+    const auto lane=companionStatusLane;
+    if(!displayStatus||concealedFull||concealedTray||IsRectEmpty(&lane)||statusWidth<=0) {
+        status.Hide();
+        return;
+    }
+    const HMONITOR monitor=MonitorFromRect(&lane,MONITOR_DEFAULTTOPRIMARY);
+    const float pixels=std::min(float(lane.bottom-lane.top)/kHeight,
+                                float(lane.right-lane.left)/statusWidth);
+    const float density=float(GetDpiForWindow(status.Handle()))/96.f;
+    const float zoom=pixels/std::max(.5f,density);
+    status.SetZoom(zoom);
+    status.UseMonitorDpi(monitor);
+    const int w=std::min(int(lane.right-lane.left),int(std::lround(statusWidth*status.Scale())));
+    const int h=std::min(int(lane.bottom-lane.top),int(std::lround(kHeight*status.Scale())));
+    if(w<1||h<1){status.Hide();return;}
+    const LONG y=lane.top+(lane.bottom-lane.top-h)/2;
+    const RECT desired{lane.left,y,lane.left+w,y+h};
+    RECT old{};
+    GetWindowRect(status.Handle(),&old);
+    if(!EqualRect(&old,&desired))status.Place(desired.left,y,w,h);
+    status.SetGlassShape({0,0,statusWidth,kHeight},kRadius);
+    status.SetInputArea({0,0,statusWidth,kHeight},kRadius);
+    status.SetContentMotion(1.f,1.f,.5f,.5f,0);
+    status.SetPlateOpacity(1.f);
+    status.SetBackdropOpacity(1.f);
+    DrawStatus();
+    status.Show();
+}
+
+bool Dock::CompanionStatusHit(POINT screen) const {
+    return style::companionBar&&!IsRectEmpty(&companionStatusLane)&&status.ElasticContains(screen);
+}
+
+RECT Dock::CompanionStatusControl(bool notifications) const {
+    RECT box{};
+    if(!style::companionBar||IsRectEmpty(&companionStatusLane)||!status.VisibleFootprint(box))return {};
+    const LONG origin=box.left;
+    const float scale=status.Scale();
+    box.left=origin+LONG(std::lround((notifications?clockX:quickX)*scale));
+    box.right=origin+LONG(std::lround((notifications?clockX+clockWidth:inputX)*scale));
+    return box;
+}
+
 RECT Dock::TrayChevron() const {
     if (Origin() != this) return Origin()->TrayChevron();
     RECT box{};

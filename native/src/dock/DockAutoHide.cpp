@@ -94,7 +94,9 @@ bool Dock::InUse() {
     RECT left, right;
     if (!GetWindowRect(start.Handle(), &left) || !GetWindowRect(status.Handle(), &right)) return false;
     float s = apps.Scale();
-    RECT area{left.left - LONG(12 * s), right.top - LONG(12 * s), right.right + LONG(12 * s), right.top + LONG(56 * s)};
+    const LONG y=style::companionBar?left.top:right.top;
+    if(style::companionBar)GetWindowRect(apps.Handle(),&right);
+    RECT area{left.left - LONG(12 * s),y-LONG(12*s),right.right+LONG(12*s),y+LONG(56*s)};
     POINT pointer;
     return GetCursorPos(&pointer) && PtInRect(&area, pointer);
 }
@@ -132,7 +134,7 @@ void Dock::Present(bool show) {
         if (!away) return;
         start.Hide();
         apps.Hide();
-        status.Hide();
+        if(!style::companionBar)status.Hide();
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
     };
     if (!presenceTween.Moving()) {
@@ -159,6 +161,7 @@ void Dock::ApplyPresence() {
         int top;
     } pieces[] = {{&start, startTop}, {&apps, pillTop}, {&status, pillTop}};
     for (const auto& piece : pieces) {
+        if(style::companionBar&&piece.surface==&status)continue;
         RECT box;
         if (!GetWindowRect(piece.surface->Handle(), &box)) continue;
         if (style::DockVertical()) {

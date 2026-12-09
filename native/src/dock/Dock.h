@@ -95,6 +95,9 @@ public:
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
+    RECT PlaceCompanionStatus(const RECT& lane);
+    RECT CompanionStatusControl(bool notifications) const;
+    bool CompanionStatusHit(POINT screen) const;
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
     // The desktops button; without one it sends Win+Tab.
     std::function<void()> desktopsAction;
@@ -197,6 +200,8 @@ private:
     void DrawDexBar(ID2D1DeviceContext* context);
     int HitDex(float dip) const;
     D2D1_RECT_F DexSlot(int slot) const;
+    void LayoutCompanionTopStatus(const MONITORINFO&);
+    RECT companionStatusLane{};
     void ShowSides();  // the start and status pieces, which the Dex bar does without
     float dexLeft = 0, pitch = kAppPitch, groupGap = kAppGroupGap;
     static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);

@@ -519,6 +519,7 @@ void TopBar::Conceal(bool away) {
     concealed = away;
     if (away) {
         RetireFixedFaces();
+        if(placeCompanionDockStatus)placeCompanionDockStatus({});
         if(calendarSourceHidden && retireCalendarFace)retireCalendarFace();
         StopCharge();
         ClearArtwork();
@@ -537,6 +538,7 @@ void TopBar::Conceal(bool away) {
 }
 
 bool TopBar::Contains(POINT screen) const {
+    if(style::companionBar&&companionDockStatusHit&&companionDockStatusHit(screen))return true;
     RECT box{};
     for(const auto& w:fixedWings)if(w&&w->Visible()&&w->ElasticContains(screen))return true;
     for (const Surface* piece : {left.get(), right.get(), glance.get()})

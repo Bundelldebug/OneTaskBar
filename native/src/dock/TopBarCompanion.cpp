@@ -45,7 +45,8 @@ bool TopBar::CompanionWidgetLane(RECT& lane) const {
     return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
 }
 RECT TopBar::CompanionControlBounds(bool notifications) const {
-    return CompanionButtonBounds(notifications?5:7);
+    if(style::companionBar&&companionDockControl&&!concealed)return companionDockControl(notifications);
+    return {};
 }
 RECT TopBar::CompanionButtonBounds(int id) const {
     if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
