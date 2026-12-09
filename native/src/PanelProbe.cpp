@@ -458,7 +458,11 @@ bool RunFlightTest() {
     {
         MediaFlight keyedFlight(std::move(routes));
         restoringWindow = [&](HWND window) { return keyedFlight.PrepareRestore(window); };
-        auto clicked = [&](const activity::Item& row) { return clock_flight::OpenBound(row, keyed, motion); };
+        auto clicked = [&](const activity::Item& row) {
+            return clock_flight::OpenBound(row, keyed, motion, [&](HWND w, const RECT& r, HWND owner) {
+                return keyedFlight.PrepareRestoreFrom(w, r, owner);
+            });
+        };
         activity::openSourceWindow = clicked;
         SetForegroundWindow(own);
         keyedFlight.Refresh();

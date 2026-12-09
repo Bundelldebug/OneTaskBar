@@ -1,5 +1,6 @@
 #include "activity/ClockFlight.h"
 #include "activity/ClockControls.h"
+#include <algorithm>
 #include "launcher/ActivityChips.h"
 #include "island/Island.h"
 #include "dock/Dock.h"
@@ -20,21 +21,34 @@ struct Sources {
     std::vector<activity::Item> windows;
 };
 }
-KeyTarget Targets(std::function<std::vector<ActivityChips*>()> chips, std::function<Island*()> island, KeyTarget top) {
-    return [chips, island, top](const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) {
+KeyTarget Targets(std::function<std::vector<ActivityChips*>()> chips, std::function<Island*()> island, KeyTarget top, bool nearestPress) {
+    return [chips, island, top, nearestPress](const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) {
         if (key.empty()) return false;
-        if (auto* view = island(); view && PreferIsland() && view->ActivityFlightTarget(on, rect, key)) {
-            owner = view->Handle();
-            return true;
-        }
-        if (top && top(key, on, rect, owner)) return true;
-        for (auto* each : chips()) {
-            if (each && each->FlightTarget(on, rect, key)) {
-                owner = each->Handle();
-                return true;
+        // For an explicit press, choose the visible instance nearest that press, not a duplicate on the opposite bar.
+        // For a minimize, honor the configured island/top/dock order without reading the pointer.
+        POINT press{};
+        if (nearestPress) input::PointerPosition(&press);
+        double best = -1;
+        auto consider = [&](HWND window, const RECT& b) {
+            const double dx = (std::max)({0L, b.left - press.x, press.x - b.right});
+            const double dy = (std::max)({0L, b.top - press.y, press.y - b.bottom});
+            const double distance = dx * dx + dy * dy;
+            if (best < 0 || distance < best) {
+                rect = b;
+                owner = window;
+                best = distance;
             }
+            return !nearestPress || best == 0;
+        };
+        RECT bounds{};
+        HWND surface = nullptr;
+        if (auto* view = island(); view && (nearestPress || PreferIsland()) && view->ActivityFlightTarget(on, bounds, key) &&
+            consider(view->Handle(), bounds)) return true;
+        if (top && top(key, on, bounds, surface) && consider(surface, bounds)) return true;
+        for (auto* each : chips()) {
+            if (each && each->FlightTarget(on, bounds, key) && consider(each->Handle(), bounds)) return true;
         }
-        return false;
+        return best >= 0;
     };
 }
 void Extend(MediaFlight::Hooks& hooks, std::function<std::vector<ActivityChips*>()> chips, std::function<Island*()> island,
@@ -96,22 +110,24 @@ void Extend(MediaFlight::Hooks& hooks, std::function<std::vector<ActivityChips*>
         if (progress < 0) *recipient = nullptr;
     };
 }
-bool OpenBound(const activity::Item& item, const KeyTarget& target, bool motion) {
+bool OpenBound(const activity::Item& item, const KeyTarget& target, bool motion, const RestoreFrom& restoreFrom) {
     if (!item.sourceStarted || !item.sourceWindow || item.notice) return false;
     if (!Bound(item, item.sourceWindow)) return true; // Closed or reused HWND. Never choose another window.
     HWND window = item.sourceWindow;
-    if (motion && IsIconic(window) && restoringWindow && restoringWindow(window)) return true;
     auto activate = [window, path = item.launchTarget, born = item.sourceStarted] {
         if (SameWindowInstance(window, path, born)) ActivateWindow(window);
     };
-    if (motion && openingApp && GetForegroundWindow() != window) {
+    if (motion && (IsIconic(window) || GetForegroundWindow() != window)) {
         POINT at{};
         input::PointerPosition(&at);
         RECT from{};
         HWND owner = nullptr;
         if (target(activity::Key(item), MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), from, owner)) {
-            Pin pin{activity::Key(item), item.title, item.appId, item.launchTarget, item.launchTarget};
-            if (openingApp(pin, from, window, activate)) return true;
+            if (IsIconic(window) && restoreFrom && restoreFrom(window, from, owner)) return true;
+            if (openingApp && !(IsIconic(window) && flightHolds && flightHolds(window))) {
+                Pin pin{activity::Key(item), item.title, item.appId, item.launchTarget, item.launchTarget};
+                if (openingApp(pin, from, window, activate)) return true;
+            }
         }
     }
     activate();

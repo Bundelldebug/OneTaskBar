@@ -2154,13 +2154,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         return list;
                     };
                     auto currentIsland = [&island] { return island.get(); };
-                    auto keyedTarget = clock_flight::Targets(clockChips, currentIsland, [&top](const auto& key, HMONITOR on, RECT& rect, HWND& owner) {
+                    clock_flight::KeyTarget topTarget = [&top](const auto& key, HMONITOR on, RECT& rect, HWND& owner) {
                         return top && top->ActivityFlightTarget(key, on, rect, owner);
-                    });
-                    activity::openSourceWindow = [target = keyedTarget, motion = hooks.enabled](const activity::Item& item) {
-                        return item.sourceStarted && clock_flight::OpenBound(item, target, motion());
                     };
-                    clock_flight::Extend(hooks, clockChips, currentIsland, keyedTarget, [bar] { return !bar->PlayingApp().empty(); });
+                    auto clickedTarget = clock_flight::Targets(clockChips, currentIsland, topTarget, true);
+                    activity::openSourceWindow = [target = clickedTarget, motion = hooks.enabled, &flight](const activity::Item& item) {
+                        return item.sourceStarted && clock_flight::OpenBound(item, target, motion(), [&flight](HWND w, const RECT& r, HWND owner) {
+                            return flight && flight->PrepareRestoreFrom(w, r, owner);
+                        });
+                    };
+                    clock_flight::Extend(hooks, clockChips, currentIsland, clock_flight::Targets(clockChips, currentIsland, topTarget), [bar] { return !bar->PlayingApp().empty(); });
                     mediaArrivalFrom = [target = hooks.target, clockChips, &island](const std::wstring& appId, HMONITOR on, RECT& from) {
                         if (!Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["MediaWindowAnimation"].Bool(true)) return false;
                         HWND owner = nullptr;

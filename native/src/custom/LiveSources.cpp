@@ -639,8 +639,12 @@ std::wstring DummyIcon(Kind kind) {
 bool DiscordDeafenName(const std::wstring& text);
 bool DiscordMuteName(const std::wstring& text);
 
-void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deafened) {
-    muted = deafened = false;
+bool DisconnectControl(const std::wstring& text) {
+    return text == L"disconnect" || text == L"leave call" || text == L"disconnect call" ||
+           text == L"\uc5f0\uacb0 \uc885\ub8cc" || text == L"\ud1b5\ud654 \uc885\ub8cc";
+}
+void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deafened, bool& canLeave) {
+    muted = deafened = canLeave = false;
     if (!automation || !window) return;
     Com<IUIAutomationElement> root;
     if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return;
@@ -673,6 +677,7 @@ void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deaf
         VariantInit(&state);
         bool on = SUCCEEDED(element->GetCachedPropertyValue(UIA_ToggleToggleStatePropertyId, &state)) && state.vt == VT_I4 && state.lVal == 1;
         VariantClear(&state);
+        if (DisconnectControl(text)) canLeave = true;
         bool deafen = DiscordDeafenName(text);
         bool mute = DiscordMuteName(text);
         bool undo = text.find(L"해제") != std::wstring::npos || text.rfind(L"un", 0) == 0;
@@ -888,15 +893,28 @@ void Work() {
         // Discord's mute and deafen, read every 2 s during a call.
         {
             static ULONGLONG discordRead = 0;
+            static AppWindow discordOwner;
             if (call && now - discordRead >= 2000) {
                 discordRead = now;
                 if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
-                bool muted = false, deafened = false;
-                ReadDiscord(automation.Get(), DiscordWindow(), muted, deafened);
+                bool muted = false, deafened = false, canLeave = false;
+                const HWND source = DiscordWindow();
+                ReadDiscord(automation.Get(), source, muted, deafened, canLeave);
+                discordOwner = canLeave ? WindowIdentity(source) : AppWindow{};
                 discordMuted = muted;
                 discordDeafened = deafened;
             } else if (!call) {
                 discordMuted = discordDeafened = false;
+                discordOwner = {};
+                discordRead = 0;
+            }
+            if (call && discordOwner.handle) {
+                for (auto& item : items) if (item.kind == Kind::Call) {
+                    item.sourceWindow = discordOwner.handle;
+                    item.launchTarget = discordOwner.executable;
+                    item.sourceStarted = discordOwner.started;
+                    break;
+                }
             }
         }
         {

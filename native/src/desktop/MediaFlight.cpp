@@ -256,7 +256,14 @@ bool MediaFlight::PrepareRestore(HWND window) {
     RECT capsule{};
     HWND recipient = nullptr;
     if (!FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return false;
-    return Begin(true, capsule, recipient);
+    return PrepareRestoreFrom(window, capsule, recipient);
+}
+
+bool MediaFlight::PrepareRestoreFrom(HWND window, const RECT& source, HWND recipient) {
+    if (opening || held != window || armed != window || !IsIconic(window) || !hooks.enabled() ||
+        !hooks.media(window) || IsRectEmpty(&source) || !IsWindowVisible(recipient)) return false;
+    if (flying && restore) return true;
+    return Begin(true, source, recipient);
 }
 
 bool MediaFlight::FindTarget(HWND window, HMONITOR on, RECT& rect, HWND& owner) {
