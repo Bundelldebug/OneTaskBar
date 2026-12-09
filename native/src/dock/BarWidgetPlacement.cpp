@@ -40,6 +40,7 @@ void BarWidgets::PublishStudioFootprint() {
     ApplyStudioReflow();
     if (peer) {
         peer->peerFootprint = footprint;
+        peer->peerSource = studioRestAnchor;
         peer->ApplyStudioReflow();
     }
     if (studioFootprintChanged) studioFootprintChanged(studioAnchor, footprint);
@@ -51,6 +52,7 @@ void BarWidgets::ClearStudioFootprint() {
     ApplyStudioReflow();
     if (peer) {
         peer->peerFootprint = {};
+        peer->peerSource = {};
         peer->ApplyStudioReflow();
     }
     if (studioFootprintChanged) studioFootprintChanged({}, {});
@@ -66,30 +68,32 @@ bool BarWidgets::LayoutStudioStrip() {
     const bool own = !IsRectEmpty(&ownLaneHit) && opened >= 0 && size_t(opened) < pills.size();
     const RECT obstacle = own ? studioFootprint : !IsRectEmpty(&panelLaneHit) ? panelFootprint : !IsRectEmpty(&peerLaneHit) ? peerFootprint : RECT{};
     const auto isSource=[&](size_t i) {return own && i==size_t(opened);};
+    const bool fromPeer=!own && !IsRectEmpty(&peerLaneHit) && EqualRect(&obstacle,&peerFootprint);
+    const RECT origin=fromPeer && !IsRectEmpty(&peerSource)?peerSource:obstacle;
+    const float originX=(origin.left+origin.right)*.5f;
+    const auto onLeft=[&](size_t i) {
+        const float center=compactPlaced.left+(pills[i].restLeft+pills[i].width*.5f)*scale;
+        return own ? i<size_t(opened) : center<originX;
+    };
     std::vector<float> positions;
     positions.reserve(pills.size());
     for (const auto& p : pills) positions.push_back(compactPlaced.left + p.restLeft * scale);
     if (!IsRectEmpty(&obstacle)) {
-        const float center = (obstacle.left + obstacle.right) * .5f;
+
         const float gap = 8.f * scale;
         // An overflow page may deliberately pack without the normal eight-DIP gaps.
         // Carry its actual spacing through the handoff so the first frame does not jump.
         const auto spacing = [&](size_t left, size_t right) {
             return std::clamp((pills[right].restLeft-pills[left].restLeft-pills[left].width)*scale, 0.f, gap);
         };
-        const auto leftSide = [&](size_t i) {
-            return own ? i < size_t(opened) : positions[i] + pills[i].width * scale * .5f < center;
-        };
-        const auto rightSide = [&](size_t i) {
-            return own ? i > size_t(opened) : !leftSide(i);
-        };
+        const auto rightSide=[&](size_t i) {return !isSource(i) && !onLeft(i);};
         // Walk out from the panel, retaining the original positions until contacted.
         // At the monitor or fixed-control edge, clip the displaced overflow, never
         // move a pill onto the panel or change the user's saved order.
         float edge = float(obstacle.left);
         size_t next = own ? size_t(opened) : pills.size();
         for (size_t i = pills.size(); i-- > 0;) {
-            if (!leftSide(i)) continue;
+            if (!onLeft(i)) continue;
             const float width = pills[i].width * scale;
             const float pad = next == pills.size() ? gap : spacing(i, next);
             positions[i] = std::min(positions[i], edge - pad - width);
@@ -152,32 +156,22 @@ bool BarWidgets::LayoutStudioStrip() {
                 if(isSource(i)){out.shown[i]=true;continue;}
                 const float width=pills[i].width*scale;
                 const float rest=compactPlaced.left+pills[i].restLeft*scale;
-                const auto test=[&](Span s, bool preferOpeningSide){
+                float best=0,distance=1e9f;
+                for (const auto& s:allowed) {
+                    if(!IsRectEmpty(&obstacle) && (onLeft(i)?s.second>obstacle.left:s.first<obstacle.right))continue;
                     const float a=backward?s.first:std::max(s.first,edge);
                     const float b=backward?std::min(s.second,edge):s.second;
-                    if(b-a+.01f<width)return false;
-                    if(preferOpeningSide && !IsRectEmpty(&obstacle)){
-                        const float mid=(obstacle.left+obstacle.right)*.5f;
-                        if((rest+width*.5f<mid)!=(s.second<=mid))return false;
-                    }
+                    if(b-a+.01f<width)continue;
                     const float xx=std::clamp(positions[i],a,std::max(a,b-width));
-                    out.x[i]=xx;
-                    out.shown[i]=true;
-                    out.travel+=std::abs(xx-rest);
-                    ++out.count;
-                    edge=backward?xx-margin:xx+width+margin;
-                    return true;
-                };
-                // First prefer the original side, then use the other free stretch to
-                // preserve an otherwise clipped pill. No overlapping hit targets.
-                for(bool same:{true,false}){
-                    if(backward){
-                        for(auto s=allowed.rbegin();s!=allowed.rend();++s) if(test(*s,same))break;
-                    }else{
-                        for(const auto& s:allowed) if(test(s,same))break;
-                    }
-                    if(out.shown[i])break;
+                    const float d=std::abs(xx-rest);
+                    if(d<distance){best=xx;distance=d;}
                 }
+                if(distance>=1e9f)continue;
+                out.x[i]=best;
+                out.shown[i]=true;
+                out.travel+=distance;
+                ++out.count;
+                edge=backward?best-margin:best+width+margin;
             }
             return out;
         };
@@ -402,10 +396,18 @@ void BarWidgets::EndDrag(POINT p, bool commit) {
         for (auto* bar : {this,peer})
             if (bar && bar->DropPosition(p,before,marker)) { dest = bar; break; }
     const int selected = HitWidget(p);
+    const RECT source = pressedCapsule;
     CancelDrag();
     if (!commit) return;
     if (!moved) {
-        if (selected >= 0 && Wide(pills[selected].kind) == id) WidgetClick(size_t(selected));
+        if (selected >= 0 && Wide(pills[selected].kind) == id) {
+            WidgetClick(size_t(selected),Studio()?&source:nullptr);
+        } else if (Studio() && PtInRect(&source,p)) {
+            // A neighbouring animation may have moved the target between down
+            // and up. Deliver a stationary click to the original identity.
+            const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return Wide(pill.kind)==id;});
+            if(target!=pills.end())WidgetClick(size_t(target-pills.begin()),&source);
+        }
         return;
     }
     if (!dest) return;
@@ -435,6 +437,7 @@ bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
         if (hit < 0) return true;
         CancelDrag();
         pressedId = Wide(pills[hit].kind);
+        pressedCapsule = CompactInkArea(pills[hit]);
         pressScreen = p;
         KillTimer(strip.Handle(),kHover);  // hover preview must not open underneath the gesture
         physicalPress = GetAsyncKeyState(VK_LBUTTON)<0;

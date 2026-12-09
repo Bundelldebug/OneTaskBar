@@ -71,7 +71,7 @@ private:
     const char* PillGlyph(const std::string& kind) const;
     void Measure();
     void Render();
-    void Open(size_t index);
+    void Open(size_t index, const RECT* pressedSource = nullptr);
     void Fold();
     void RenderCard();
     void PressCard();
@@ -93,7 +93,10 @@ private:
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
     RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
-    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
+    double studioSeamProgress=0;
+    std::string studioKind;
+    RECT RestAnchor(const Pill& pill) const;
+    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, peerSource{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
     bool studioRegion=false;
     void PublishStudioFootprint();
     void ApplyStudioReflow();
@@ -126,6 +129,7 @@ private:
     BarWidgets* peer = nullptr;  // linked only for the optional two-sided companion strip
     std::wstring pressedId;
     POINT pressScreen{}, lastDrag{};
+    RECT pressedCapsule{};
     bool haveDragPoint = false;
     bool dragging = false, physicalPress = false;
     std::unique_ptr<Surface> guide, dragGhost;
@@ -135,7 +139,7 @@ private:
     static constexpr UINT_PTR kHover = 4;
     int guideMark = -3;
     int HitWidget(POINT screen) const;
-    void WidgetClick(size_t index);
+    void WidgetClick(size_t index, const RECT* pressedSource = nullptr);
     bool DragMessage(UINT message, WPARAM w, LPARAM l);
     void TrackDrag(POINT screen);
     void EndDrag(POINT screen, bool commit);

@@ -1745,11 +1745,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     };
                     if(strip)strip->beforeStudioOpen=[beforeWidget,world] {beforeWidget(world);};
                     if(world)world->beforeStudioOpen=[beforeWidget,strip] {beforeWidget(strip);};
-                    auto studioMoved=[&top,statusBar](const RECT& source,const RECT& visible){
-                        if(top.get()==statusBar)statusBar->ReflowFromStudio(source,visible);
+                    if (strip) strip->studioFootprintChanged=[&top,statusBar](const RECT&,const RECT& visible) {
+                        if(top.get()==statusBar)statusBar->ReflowFromStudio(false,visible);
                     };
-                    if(strip)strip->studioFootprintChanged=studioMoved;
-                    if(world)world->studioFootprintChanged=studioMoved;
+                    if (world) world->studioFootprintChanged=[&top,statusBar](const RECT&,const RECT& visible) {
+                        if(top.get()==statusBar)statusBar->ReflowFromStudio(true,visible);
+                    };
                     statusBar->companionExternalFootprint=[strip,world](const RECT& visible) {
                         if(strip)strip->ReflowFromTopPanel(visible);
                         if(world)world->ReflowFromTopPanel(visible);

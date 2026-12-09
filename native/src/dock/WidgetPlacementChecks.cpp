@@ -231,6 +231,72 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                   "finished World close restores the exact right-lane capsule positions");
         }
         world.Hide();
+
+        // NT960 configuration: World and Weather on the left, CPU/RAM on the right.
+        const auto nt=WidgetPlacement::Parse(L"world,weather,system",L"system");
+        nt.Save(fixture);
+        if(data::Save(L"settings.json",fixture))style::Reload();
+        left.kinds={"world","weather"};
+        right.kinds={"system"};
+        left.Place();
+        right.Place();
+        if(left.pills.size()==2 && right.pills.size()==1){
+            const double pace=std::max(.01,style::Pace());
+            const auto stableWeather=left.RestAnchor(left.pills[1]);
+            const auto stableSystem=right.CompactInkArea(right.pills[0]);
+            const auto click=[&](BarWidgets& strip,const RECT& box){
+                const POINT p{(box.left+box.right)/2,(box.top+box.bottom)/2};
+                send(strip,WM_LBUTTONDOWN,p,MK_LBUTTON);
+                send(strip,WM_LBUTTONUP,p);
+                FrameClock::Instance().Stop(&strip);
+            };
+            click(left,left.CompactInkArea(left.pills[0]));
+            left.Step(.42/pace);
+            check(left.studioKind=="world" && left.card.Visible() && left.pills[1].visible,
+                  "NT layout: expanded World leaves the next Weather capsule directly clickable");
+
+            // Simulate a live displacement retained between two spring frames.
+            // The click arrives at the real shifted HWND point, then the callback
+            // settles the strip before B prepares its backing and endpoint.
+            left.pills[1].left-=10.f/left.strip.Scale();
+            left.DrawStudioPlate();
+            left.Render();
+            const auto shifted=left.CompactInkArea(left.pills[1]);
+            left.beforeStudioOpen=[&]{left.ApplyStudioReflow();};
+            click(left,shifted);
+            left.beforeStudioOpen={};
+            const auto entered=left.studioFootprint;
+            check(left.studioKind=="weather" && EqualRect(&left.studioAnchor,&shifted) &&
+                  EqualRect(&left.studioRestAnchor,&stableWeather) &&
+                  std::abs(entered.left-shifted.left)<=1 && std::abs(entered.right-shifted.right)<=1,
+                  "rapid native switch starts at the clicked visible Weather seam but stores its canonical endpoint");
+            left.Step(.42/pace);
+            const RECT settled=left.studioFootprint;
+            const RECT leftWorld=left.CompactInkArea(left.pills[0]);
+            const auto stillSystem=right.CompactInkArea(right.pills[0]);
+            check(settled.right<=left.studioLane.right && leftWorld.right<=settled.left &&
+                  EqualRect(&stableSystem,&stillSystem),
+                  "settled Weather stays in its left wing and does not move or cover right System");
+
+            click(right,stableSystem);
+            FrameClock::Instance().Stop(&left);
+            right.Step(.15/pace);
+            const RECT systemOpening=right.studioFootprint;
+            left.Step(.35/pace);
+            check(right.studioKind=="system" && right.card.Visible() &&
+                  !IsRectEmpty(&systemOpening) && EqualRect(&systemOpening,&left.peerFootprint) &&
+                  IsRectEmpty(&right.peerFootprint),
+                  "retiring Weather releases only its own reservation while System opens");
+            right.Fold();
+            FrameClock::Instance().Stop(&right);
+            right.Step(.45/pace);
+            const auto resetWeather=left.CompactInkArea(left.pills[1]);
+            check(EqualRect(&stableWeather,&resetWeather) && current(false)==IDs{L"world",L"weather"} &&
+                  current(true)==IDs{L"system"},
+                  "rapid switches end at the exact saved positions without altering side or order");
+        }else check(false,"NT rapid-switch fixture exposes both left and right widgets");
+        left.Hide();
+        right.Hide();
     }
     data::Save(L"settings.json",original.IsNull()?Json::Object():original);
     style::Reload();

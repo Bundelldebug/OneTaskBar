@@ -83,9 +83,10 @@ void TopBar::ReflowFromCalendar(const RECT& source,const RECT& visible) {
     if(companionExternalFootprint)companionExternalFootprint(visible);
     UpdateCompanionOffsets();
 }
-void TopBar::ReflowFromStudio(const RECT& source,const RECT& visible) {
-    studioSource=source;
-    studioFootprint=visible;
+void TopBar::ReflowFromStudio(bool rightWing, const RECT& visible) {
+    auto& current=studioFootprints[rightWing?1:0];
+    if (EqualRect(&current,&visible)) return;
+    current=visible;
     UpdateCompanionOffsets();
 }
 void TopBar::UpdateCompanionOffsets() {
@@ -126,7 +127,7 @@ void TopBar::UpdateCompanionOffsets() {
             free=std::move(next);
         };
         if (!(leftSide && calendarSourceHidden)) avoid(externalFootprint);
-        avoid(studioFootprint);
+        for (const auto& widget:studioFootprints) avoid(widget);
         avoid(detail);
         LONG x=preferred;
         LONG distance=LONG_MAX;

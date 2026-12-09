@@ -525,7 +525,7 @@ void BarWidgets::Place() {
         Hide();
         return;
     }
-    if (opened >= int(pills.size())) Fold();
+    if (!Studio() && opened >= int(pills.size())) Fold();
     const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
     const int x = !top && style::companionBar ? free.left+(free.right-free.left-w)/2 :
         top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
@@ -577,12 +577,15 @@ void BarWidgets::Place() {
     } else {
         Render();
     }
-    if(studioCard && opened>=0 && size_t(opened)<pills.size() && !folding && card.Visible()){
-        const auto& selected=pills[opened];
-        RECT anchor={compactPlaced.left+LONG(selected.restLeft*scale),compactPlaced.top,compactPlaced.left+LONG((selected.restLeft+selected.width)*scale),compactPlaced.bottom};
-        if(studioRestAnchor.top!=anchor.top || studioRestAnchor.bottom!=anchor.bottom || studioHeight!=StudioHeight(selected.kind)){
-            const bool wasPreview=preview;Open(size_t(opened));preview=wasPreview;
-        }
+    if (studioCard && card.Visible() && !studioKind.empty()) {
+        const auto selected=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==studioKind;});
+        if (selected!=pills.end()) {
+            opened=int(selected-pills.begin());
+            const RECT anchor=RestAnchor(*selected);
+            if(!folding && (studioRestAnchor.top!=anchor.top || studioRestAnchor.bottom!=anchor.bottom || studioHeight!=StudioHeight(selected->kind))){
+                const bool wasPreview=preview;Open(size_t(opened));preview=wasPreview;
+            }
+        } else Fold();
     }
     SetTimer(strip.Handle(), kRead, probe ? 60000 : 2000, nullptr);
 }
@@ -760,13 +763,13 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
 }
 
-void BarWidgets::WidgetClick(size_t i) {
+void BarWidgets::WidgetClick(size_t i, const RECT* pressedSource) {
     if (i >= pills.size()) return;
     KillTimer(strip.Handle(), kHover);
     if (int(i) == opened && folding) Open(i);
     else if (int(i) == opened && preview) { preview = false; awaySince = 0; }
     else if (int(i) == opened) Fold();
-    else Open(i);
+    else Open(i,pressedSource);
 }
 
 void BarWidgets::ChangePage(int direction) {
@@ -782,31 +785,49 @@ void BarWidgets::ChangePage(int direction) {
     Place();
     if(style::Animations()){arrive.value=.67f;arrive.Start(1,.2,.86);Animate();}
 }
-void BarWidgets::Open(size_t index) {
+RECT BarWidgets::RestAnchor(const Pill& pill) const {
+    const float scale=strip.Scale();
+    return {compactPlaced.left+LONG(std::lround(pill.restLeft*scale)),compactPlaced.top,
+            compactPlaced.left+LONG(std::lround((pill.restLeft+pill.width)*scale)),compactPlaced.bottom};
+}
+
+void BarWidgets::Open(size_t index, const RECT* pressedSource) {
     if (index >= pills.size()) return;
     if(pills[index].kind=="more"){ChangePage(1);return;}
-    const bool same = opened==int(index) && card.Visible();
-    const bool reverse=studioCard && folding && same;
-    if (Studio() && !same) {
+    const auto kind=pills[index].kind;
+    const bool studio=Studio();
+    const bool same=card.Visible() && (studio ? studioKind==kind : opened==int(index));
+    const bool reverse=studio && folding && same;
+    // Preserve the press seam before close callbacks can repack the strip. The
+    // endpoint is always based on the saved compact lane, never on that seam.
+    const RECT pressed=pressedSource?*pressedSource:CompactInkArea(pills[index]);
+    if (studio && !same) {
         if (peer) peer->CloseForPeer();
         if (beforeStudioOpen) beforeStudioOpen();
+        const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==kind;});
+        if (target==pills.end()) return;
+        index=size_t(target-pills.begin());
+        if (card.Visible()) card.Hide(); // retire the old HWND pose, keep its reservation until B publishes
+        studioKind=kind;
+        studioAnchor=pressed;
+        studioRestAnchor=RestAnchor(*target);
+        studioSeamProgress=0;
     }
-    studioCard=Studio();preview=false;awayRetraction=false;awaySince=0;
+    if (studio && same) {
+        const auto rest=RestAnchor(pills[index]);
+        if (rest.top!=studioRestAnchor.top || rest.bottom!=studioRestAnchor.bottom) {
+            studioAnchor=studioRestAnchor=rest;
+            studioSeamProgress=1;
+        }
+    }
+    studioCard=studio;preview=false;awayRetraction=false;awaySince=0;
     opened = int(index);
     folding = false;
     const float scale = strip.Scale();
-    studioHeight=StudioHeight(pills[index].kind);
+    studioHeight=StudioHeight(kind);
     const int w = int(std::ceil((studioCard?studioWidth:kCardWidth) * scale)), h = int(std::ceil((studioCard?studioHeight:kCardHeight) * scale));
-    const RECT original = studioCard ? compactPlaced : placed;
-    const float originalLeft = studioCard ? pills[index].restLeft : pills[index].left;
-    const RECT anchor{original.left+LONG(originalLeft*scale), original.top,
-                      original.left+LONG((originalLeft+pills[index].width)*scale), original.bottom};
-    // A displaced pill opens from where the person actually pressed it, not its
-    // saved position; refresh/reversal keeps the same seam until the lane moves.
-    if (studioCard && !same) studioAnchor = CompactInkArea(pills[index]);
-    else if (!studioCard || !EqualRect(&studioRestAnchor, &anchor)) studioAnchor = anchor;
-    studioRestAnchor = anchor;
-    const int pillCentre = (studioAnchor.left + studioAnchor.right) / 2;
+    if (!studioCard) studioAnchor=studioRestAnchor=pressed;
+    const int pillCentre = (studioRestAnchor.left + studioRestAnchor.right) / 2;
     HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -816,17 +837,44 @@ void BarWidgets::Open(size_t index) {
     // A bottom-dock widget can also sit at the top. Pick the side that actually has room.
     cardBelow = below >= h + gap && (top || above < h + gap);
     if (below < h + gap && above < h + gap) cardBelow = below > above;
-    const int x = std::clamp(pillCentre - w / 2, int(bounds.left), std::max(int(bounds.left), int(bounds.right) - w));
+    int shownWidth=w;
+    int x=std::clamp(pillCentre-shownWidth/2,int(bounds.left),std::max(int(bounds.left),int(bounds.right)-shownWidth));
+    if (studioCard) {
+        // Keep the chosen widget on its original wing without covering the next
+        // target. First reserve the natural neighbours on both sides; only narrow
+        // the visible card in a tight lane (the backing retains its design width).
+        const int room=studioLane.right-studioLane.left;
+        const int rim=int(std::ceil(9.f*scale));
+        float leftNeed=0,rightNeed=0;
+        for(size_t i=0;i<pills.size();++i){
+            if(i==index)continue;
+            const float used=pills[i].width*scale+float(gap);
+            if(i<index)leftNeed+=used;else rightNeed+=used;
+        }
+        const int reserve=int(std::ceil(leftNeed))+int(std::ceil(rightNeed))+2*rim;
+        const int available=room-reserve;
+        if(available>=int(206.f*scale)){
+            shownWidth=std::min(w,available);
+            const int lo=int(studioLane.left)+int(std::ceil(leftNeed))+rim;
+            const int hi=int(studioLane.right)-int(std::ceil(rightNeed))-shownWidth-rim;
+            if(lo<=hi)x=std::clamp(pillCentre-shownWidth/2,lo,hi);
+        }else if(room>=w){
+            const int safeRim=std::min((room-w)/2,rim);
+            x=std::clamp(x,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
+        }
+    }
     // On an appbar monitor the work area excludes the actual bar; the expanded face must start AT its source.
     const int y = studioCard ? std::clamp(int(cardBelow ? placed.top : placed.bottom-h),int(info.rcMonitor.top),std::max(int(info.rcMonitor.top),int(info.rcMonitor.bottom)-h))
         : std::clamp(int(cardBelow ? placed.bottom+gap : placed.top-h-gap),int(bounds.top),std::max(int(bounds.top),int(bounds.bottom)-h));
 
-    studioBox={x,y,x+w,y+h};
+    studioBox={x,y,x+shownWidth,y+h};
     card.UseMonitorDpi(monitor);
     const int padding=studioCard?int(std::ceil(8*scale)):0;
-    studioPad=padding/scale;
+    const int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
+    const int hostRight=studioCard ? std::max({x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
+    studioPad=(x-hostLeft)/scale;
     card.ResetElasticPose();
-    card.Place(x-padding,y,w+2*padding,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
+    card.Place(hostLeft,y,hostRight-hostLeft,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
     if (!top) PlaceCard(index);
     const auto cardShape = D2D1::RectF(0,0,studioCard ? studioWidth : kCardWidth,studioCard ? studioHeight : kCardHeight);
     const float corner = studioCard ? 21.f : kCardRadius;
@@ -1065,8 +1113,14 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     return 144;
 }
 void BarWidgets::StudioMotion(float v){
-    const float s=card.Scale(),left=(studioAnchor.left-studioBox.left)/s,cw=(studioAnchor.right-studioAnchor.left)/s;
-    auto pose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,studioWidth,studioHeight);
+    const float s=card.Scale();
+    studioSeamProgress=std::max(studioSeamProgress,
+        folding ? std::clamp(1.-std::abs(v)*4.,0.,1.) : std::clamp(double(v)*1.4,0.,1.));
+    const auto seam=[&](LONG a,LONG b){return float(a+(b-a)*studioSeamProgress);};
+    const float sourceLeft=seam(studioAnchor.left,studioRestAnchor.left);
+    const float sourceRight=seam(studioAnchor.right,studioRestAnchor.right);
+    const float left=(sourceLeft-studioBox.left)/s,cw=(sourceRight-sourceLeft)/s;
+    auto pose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,(studioBox.right-studioBox.left)/s,studioHeight);
     card.ElasticPose(studioPad+pose.x,pose.y,pose.w,pose.h,studioWidth,studioHeight,16);
     card.SetContentMotion(float(studioSpring.Ink()),1,0,0,0);
     if (card.Visible()) PublishStudioFootprint();
