@@ -107,7 +107,10 @@ void TopBar::UpdateFixedWings(){
     }
     const LONG room=mon.rcMonitor.right-mon.rcMonitor.left;
     const int gap=MulDiv(4,GetDpiForWindow(right->Handle()),96);
-    const auto edge=[&](int i){return fixedGroupBase.left+MulDiv(fixedGroupBase.right-fixedGroupBase.left,i,n);};
+    const float span=parts.empty()?0.f:parts.back().left+parts.back().width;
+    const auto edge=[&](float dip){
+        return fixedGroupBase.left+LONG(std::lround((fixedGroupBase.right-fixedGroupBase.left)*dip/std::max(1.f,span)));
+    };
     // Preserve the order on either side of the replaced control. First pack the nearest
     // neighbor; the outer one is pushed by its neighbor instead of swapping places with it.
     int active=0;for(int i=0;i<n;i++)if(borrowed[i]){active=i;break;}
@@ -115,11 +118,12 @@ void TopBar::UpdateFixedWings(){
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return std::abs(a-active)<std::abs(b-active);});
     for(int i:order){
         auto& w=fixedWings[i];
-        if(borrowed[i]){
+        const auto part=std::find_if(parts.begin(),parts.end(),[&](const auto& item){return item.id==keys[i];});
+        if(borrowed[i]||part==parts.end()){
             if(w&&w->Visible()){CancelCompanionHover(w->Handle());w->Hide();}
             continue;
         }
-        const LONG preferred=edge(i),width=std::clamp<LONG>(edge(i+1)-preferred,1,room);
+        const LONG preferred=edge(part->left),width=std::clamp<LONG>(edge(part->left+part->width)-preferred,1,room);
         const LONG lo=mon.rcMonitor.left,hi=mon.rcMonitor.right-width;
         std::vector<LONG> candidates{preferred,lo,hi};
         for(const auto& b:block){candidates.push_back(b.left-width-gap);candidates.push_back(b.right+gap);}
