@@ -205,21 +205,12 @@ bool TopBar::CheckCompanion(std::string& report){
             "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
         const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
-        const auto quickButton=quickLayout.Area(companion_home::Id::Quick);
-        const auto quickScale=bar.glance->Scale();
-        // Sample the intersection of the '+' strokes in the pref-native-quick glyph, not its text label.
-        POINT quickPixel{LONG(std::lround((14+quickButton.left+16+4.25f)*quickScale)),
-                         LONG(std::lround((companion_home::Mid(quickButton.top,quickButton.bottom)+4.25f)*quickScale))};
-        ClientToScreen(center,&quickPixel);
-        COLORREF quickInk=CLR_INVALID;
         expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",
-                     &openColor,sample,&quickInk,quickPixel),
-             "capture the entire open board with the neighboring capsules");
-        expect(quickInk!=CLR_INVALID && GetGValue(quickInk)<145,"the Quick Settings button paints its own visible glyph");
+                     &openColor,sample),"capture the entire open board with the neighboring capsules");
         expect(captureHome(L"one-ui-home-light.png"),"isolated light Home face over an owned synthetic colored matte");
         expect(closedColor != CLR_INVALID && openColor != CLR_INVALID &&
-               GetGValue(closedColor) > 0x4E && GetGValue(openColor) > 130,
-               "real pixels: dock tint lifts the compact matte; expanded Home retains its own light surface");
+               GetGValue(closedColor) > 0x4E,
+               "real pixels: dock tint lifts the compact matte; expanded Home paints without a forced pale tint");
         HRGN region=CreateRectRgn(0,0,0,0);RECT relative=home;
         MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&relative),2);
         expect(GetWindowRgn(center,region)!=ERROR && !PtInRegion(region,relative.left+1,relative.top+1) &&
@@ -230,9 +221,12 @@ bool TopBar::CheckCompanion(std::string& report){
             using namespace companion_home;
             const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
             std::wstring opened;
+            NotificationFeed::Item notice;notice.app=L"Fixture";bar.SetNotices({notice,notice});
+            expect(bar.homeNoticeCount==2 && bar.homeNoticeApp==L"Fixture","Home reads two real feed entries even with no app icons");
+            bar.SetNotices({});expect(!bar.homeNoticeCount && bar.homeNoticeApp.empty(),"empty feed clears Home notification summary");
             int quicks=0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
-            bar.openQuick=[&]{++quicks;};
+            bar.openNotices=[&]{++quicks;};
             const auto centerOf=[&](Id target){
                 const auto b=face.Area(target);const auto scale=bar.glance->Scale();
                 return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
@@ -247,10 +241,10 @@ bool TopBar::CheckCompanion(std::string& report){
                    "fixture release clears brightness preview without changing the physical display");
             bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,centerOf(Id::Wifi),ignored);
             bar.ReferenceHomeMessage(WM_MOUSELEAVE,0,0,ignored);
-            bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Quick),ignored);
+            bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Notices),ignored);
             expect(opened.empty()&&!quicks&&bar.HomeInMotion()&&GetCapture()!=center,
                 "press, leave and release on a different row invokes neither destination");
-            for(Id target:{Id::Wifi,Id::Bluetooth,Id::Display,Id::Sound,Id::Quick}){
+            for(Id target:{Id::Wifi,Id::Bluetooth,Id::Notices}){
                 if(!bar.HomeInMotion())bar.ReturnToCompanionHome();
                 const auto b=face.Area(target);
                 const float scale=bar.glance->Scale();
@@ -259,10 +253,10 @@ bool TopBar::CheckCompanion(std::string& report){
                 opened.clear();
                 bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point,result);
                 bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,result);  // direct call on the fixture; never real input
-                expect(!bar.HomeInMotion() && (target==Id::Quick?quicks==1:opened==Page(target)),
+                expect(!bar.HomeInMotion() && (target==Id::Notices?quicks==1:opened==Page(target)),
                     "home shortcut handles its drawn location and closes before navigating");
             }
-            bar.openHomeDetail={};bar.openQuick={};
+            bar.openHomeDetail={};bar.openNotices={};
             expect(DetailPanel::CheckHomeReturn(),"native Detail Back/Escape returns to Home only once");
             bar.ReturnToCompanionHome();
         }
@@ -355,6 +349,29 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(samplePlate(bar.referenceHomeBounds, openColor) && openColor != CLR_INVALID &&
                GetGValue(openColor) < 120,
                "the expanded dark Home retains its own contrast on the isolated matte");
+        {
+            // Compare the Quick panel plate and Home against the very same stand-in wallpaper,
+            // including identical no-live-blur capture conditions; no unrelated HWND pixels.
+            RECT hr=bar.referenceHomeBounds;
+            Surface quickPlate(L"One TaskBar - Quick/Home material probe",true,true);
+            quickPlate.UseMonitorDpi(MonitorFromWindow(center,MONITOR_DEFAULTTONEAREST));
+            const float scale=quickPlate.Scale();
+            const int dx=int(68*scale),dy=int(74*scale);
+            quickPlate.Place(hr.right+8,hr.top,dx,dy);
+            D2D1_RECT_F box{0,0,float(dx)/scale,float(dy)/scale};
+            quickPlate.SetGlassShape(box,16);quickPlate.SetBackdropHidden(true);
+            quickPlate.DrawPlate([&](ID2D1DeviceContext* c){material::GlassPlate(c,box,16,true,bar.homeLegibility);});
+            quickPlate.Show();
+            bar.glance->SetBackdropHidden(true);
+            bar.glance->Draw([](ID2D1DeviceContext*){});
+            auto comparison=pieces;comparison.push_back(quickPlate.Handle());
+            COLORREF h=CLR_INVALID,q=CLR_INVALID;
+            bool ok=Scene(comparison,center,dy+48,L"",&h,{(hr.left+hr.right)/2,hr.top+dy/2},&q,{hr.right+8+dx/2,hr.top+dy/2});
+            int diff=std::max({std::abs(int(GetRValue(h))-int(GetRValue(q))),std::abs(int(GetGValue(h))-int(GetGValue(q))),std::abs(int(GetBValue(h))-int(GetBValue(q)))});
+            report+="Home/Quick matched matte RGB max delta: "+std::to_string(diff)+"\n";
+            expect(ok && h!=CLR_INVALID && q!=CLR_INVALID && diff<=10,"expanded Home and Quick have the same material over the same wallpaper");
+            bar.DrawReferenceHome();
+        }
         expect(captureHome(L"one-ui-home-dark.png"),"isolated dark Home face over an owned synthetic colored matte");
         COLORREF span[2]{CLR_INVALID,CLR_INVALID};
         const auto getMatteSpan=[&](const wchar_t* name) {

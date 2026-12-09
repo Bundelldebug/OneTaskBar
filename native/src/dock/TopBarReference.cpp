@@ -1,6 +1,7 @@
 #include "dock/TopBar.h"
 #include "system/Brightness.h"
 #include "ui/QuickLook.h"
+#include "ui/Readability.h"
 #include "dock/CompanionHomeContent.h"
 #include "system/AudioWatcher.h"
 #include "dock/CompanionAppearance.h"
@@ -171,6 +172,7 @@ bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.m
 
 void TopBar::ShowReferenceHome(bool open) {
     if(!style::companionBar || concealed) return;
+    if(!open)homeLegibility=-1;
     if(!open && (referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId)){
         referenceVolumePreview=referenceBrightnessPreview=-1;
         if(GetCapture()==glance->Handle()) ReleaseCapture();
@@ -181,6 +183,7 @@ void TopBar::ShowReferenceHome(bool open) {
     if(open){
         referenceScroll=0;referencePlayer.Reset();
         if (!probe) {
+            if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle());
             if (!homeBrightness) homeBrightness=std::make_unique<Brightness>(glance->Handle());
             homeBrightness->Refresh();
         }
@@ -211,14 +214,15 @@ void TopBar::ShowReferenceHome(bool open) {
 }
 
 void TopBar::PaintReferenceGlass(const D2D1_RECT_F& shape, float corner) {
-    const bool live = style::PanelBackdrop() && glance->HasBackdrop();
     glance->SetDockGlass(false);
     glance->SetBackdropBlur(-1);
     // Use the default Quick/LauncherPanel backdrop, clipped to the same moving rounded outline as input.
     glance->SetGlassShape(shape, corner);
+    const bool live=style::PanelBackdrop() && glance->HasBackdrop();
     glance->SetBackdropHidden(!live);
     glance->DrawPlate([&](ID2D1DeviceContext* c) {
-        companion_look::RibbonGlass(c, shape, corner, live);
+        if(!live)companion_look::Solid(c,shape,corner,style::Day()?D2D1::ColorF(0xDFE3E8):D2D1::ColorF(0x171B21));
+        material::GlassPlate(c,shape,corner,true,homeLegibility);
     });
 }
 
@@ -263,6 +267,7 @@ void TopBar::DrawReferenceHome() {
     const float corner=quick_look::PanelCorner(width,height);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
+    if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=style::Fluid()?readability::Level(readability::Around(referenceHomeBounds,s)):0;
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
     glance->Draw([&](ID2D1DeviceContext* c){
@@ -295,6 +300,7 @@ void TopBar::DrawReferenceHome() {
         state.muted=muted;
         state.volume=referenceVolumePreview>=0?referenceVolumePreview:volume;
         state.brightness=referenceBrightnessPreview>=0?referenceBrightnessPreview:referenceBrightness;
+        if(homeRadios){const auto radios=homeRadios->Read();state.bluetoothKnown=radios.known;state.bluetoothPresent=radios.bluetoothPresent;state.bluetoothOn=radios.known && radios.bluetoothPresent && radios.bluetoothOn;}
         state.wifiConnected=network.present&&network.connected;
         state.stash=referenceStash;
         state.hovered=companion_home::Id(referenceHoveredId);
@@ -320,15 +326,8 @@ void TopBar::DrawReferenceHome() {
                 c->SetTransform(old);c->PopLayer();
             };
         }
-        activity::Item timer;
-        const bool countdown=activity::oriel::CurrentCountdown(timer);
-        using companion_home::Tr;
-        const bool isFocus=countdown&&(timer.kind==activity::Kind::Focus||timer.label==L"focus");
-        state.timer=countdown&&!isFocus?activity::Text(timer):
-            Tr(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟");
-        state.alarm=activity::AlarmSummary();
-        state.focus=isFocus?activity::Text(timer):
-            Tr(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟");
+        state.notices=homeNoticeCount?std::to_wstring(homeNoticeCount)+(homeNoticeApp.empty()?L"":L"  ·  "+homeNoticeApp):
+            companion_home::Tr(L"알림 센터 열기",L"Open notification center",L"通知センターを開く",L"打开通知中心");
         D2D1_MATRIX_3X2_F original;c->GetTransform(&original);
         c->SetTransform(D2D1::Matrix3x2F::Translation(0,-referenceScroll)*original);
         companion_home::Paint(c,face,state,cx-w/2,ink);
@@ -355,6 +354,7 @@ void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
 }
 
 bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
+    if(m==Radios::kRadioMessage){if(HomeInMotion())DrawReferenceHome();return true;}
     if(m==WM_TIMER&&w==referencePlayer.Timer()){if(referencePlayer.Tick(glance->Handle(),referenceHome.goal>0,media))DrawReferenceHome();return true;}
     if(m==WM_TIMER && w==kHomeLeave){
         POINT at{};GetCursorPos(&at);
@@ -385,6 +385,14 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if(level>0 && muted)audio->SetMuted(false);
         audio->Read(volume,muted);
     };
+    auto liveLevel=[&](Id id,int level,bool force){
+        const auto now=GetTickCount64();
+        if(!force && now-homeLevelTick<45)return;
+        homeLevelTick=now;
+        if(referenceHome.goal<=0)return;
+        if(id==Id::Level)commitVolume(level);
+        else if(homeBrightness && referenceBrightness>=0 && !probe){homeBrightness->Set(level);referenceBrightness=level;}
+    };
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
     case WM_MOUSEWHEEL:
@@ -397,12 +405,13 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             DrawReferenceHome(); // Repaint on crossing a hit region, not on every mouse move.
         }
         if (GetCapture()==glance->Handle()) {
+            if(referenceDownId==int(Id::Mute) && hit==Id::Level && !companionOutput.empty()){referenceDownId=int(Id::Level);referenceVolumePreview=layout.LevelAt(x);liveLevel(Id::Level,referenceVolumePreview,true);DrawReferenceHome();}
             if (referenceVolumePreview>=0) {
                 const int level=layout.LevelAt(x);
-                if(level!=referenceVolumePreview){referenceVolumePreview=level;DrawReferenceHome();}
+                if(level!=referenceVolumePreview){referenceVolumePreview=level;liveLevel(Id::Level,level,false);DrawReferenceHome();}
             } else if (referenceBrightnessPreview>=0) {
                 const int level=layout.LevelAt(x,Id::Brightness);
-                if(level!=referenceBrightnessPreview){referenceBrightnessPreview=level;DrawReferenceHome();}
+                if(level!=referenceBrightnessPreview){referenceBrightnessPreview=level;liveLevel(Id::Brightness,level,false);DrawReferenceHome();}
             }
         }
         return true;
@@ -427,6 +436,8 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if (!referenceHome.moving && referenceHome.goal>0) {
             if (hit==Id::Level && !companionOutput.empty()) referenceVolumePreview=layout.LevelAt(x);
             if (hit==Id::Brightness && referenceBrightness>=0) referenceBrightnessPreview=layout.LevelAt(x,Id::Brightness);
+            if(referenceVolumePreview>=0)liveLevel(Id::Level,referenceVolumePreview,true);
+            if(referenceBrightnessPreview>=0)liveLevel(Id::Brightness,referenceBrightnessPreview,true);
             if (referenceVolumePreview>=0 || referenceBrightnessPreview>=0) DrawReferenceHome();
         }
         return true;
@@ -479,15 +490,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         case Id::Previous:case Id::Play:case Id::Next:case Id::Shuffle:case Id::Repeat:
             if(!probe&&referencePlayer.Enabled(int(hit),media))referencePlayer.Run(int(hit),session.get());break;
         case Id::Art:if(!probe&&MediaCard::CanOpen(media))MediaCard::OpenApp(media.appId);break;
-        case Id::Alarm:
-        case Id::Timer:ShowReferenceHome(false);if(!probe)activity::OpenClock();break;
-        case Id::Focus:{
-            if(probe)break;
-            activity::Item timer;
-            if(activity::oriel::CurrentCountdown(timer)&&(timer.kind==activity::Kind::Focus||timer.label==L"focus"))activity::oriel::Open(timer);
-            else activity::oriel::StartCountdown(25*60,true);
-            DrawReferenceHome();break;
-        }
+        case Id::Notices:ShowReferenceHome(false);if(openNotices)openNotices();break;
         case Id::Stash:
             if(!probe && activity::oriel::openStash){ShowReferenceHome(false);activity::oriel::openStash();}
             break;

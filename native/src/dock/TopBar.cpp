@@ -420,6 +420,10 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
         apps.push_back(app);
         icons.push_back(item.logo);
     }
+    const std::wstring source=items.empty()?std::wstring{}:items.front().app;
+    const bool homeChanged=homeNoticeCount!=items.size() || homeNoticeApp!=source;
+    homeNoticeCount=items.size(); homeNoticeApp=source;
+    if(homeChanged && !concealed && HomeInMotion())DrawReferenceHome();
     bool same = apps == noticeApps && more == moreNotices && icons.size() == noticeIcons.size();
     for (size_t i = 0; same && i < icons.size(); ++i)
         same = icons[i].Get() == noticeIcons[i].Get();

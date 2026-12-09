@@ -7,18 +7,11 @@ int main(){
     for(float w:{124.f,183.f,240.f,304.f,305.f,396.f})
     for(bool media:{false,true})for(bool stash:{false,true})for(bool brightness:{false,true}){
         Layout l(w,media,stash,-1,brightness);
-        if(!(l.Area(Id::Level).bottom<=l.Area(Id::Sound).top &&
-             l.Area(Id::Display).bottom<=l.Area(Id::Level).top &&
-             l.Area(Id::Display).bottom<=l.Area(Id::Timer).top &&
-             l.Area(Id::Focus).bottom<l.Area(Id::Quick).top))return 8;
-        const auto alarm=l.Area(Id::Alarm);
-        if(alarm.top<l.Area(Id::Focus).bottom || alarm.bottom>=l.Area(Id::Quick).top ||
-           l.Hit(Mid(alarm.left,alarm.right),Mid(alarm.top,alarm.bottom))!=Id::Alarm)return 13;
+        if(l.Area(Id::Bluetooth).bottom>l.Area(Id::Level).top || l.Area(Id::Level).bottom>l.mediaTop || l.Area(Id::Notices).top<l.actions)return 13;
+        for(auto gone:{Id::Display,Id::Quick,Id::Focus,Id::Timer,Id::Sound})if(l.Area(gone).right)return 14;
         if(w>=248 && l.Area(Id::Wifi).right!=l.Area(Id::Bluetooth).left)return 9;
         if(w<248 && l.Area(Id::Wifi).bottom!=l.Area(Id::Bluetooth).top)return 10;
-        for(int n=int(Id::Close);n<=int(Id::Brightness);++n){
-            Id id=Id(n);
-            if(id>=Id::Previous&&id<=Id::Next)continue; // MediaCard registers actual live hit regions.
+        for(Id id:{Id::Close,Id::Wifi,Id::Bluetooth,Id::Mute,Id::Level,Id::Notices,Id::Stash,Id::Brightness}){
             if(!stash&&id==Id::Stash)continue;
             if(!brightness&&id==Id::Brightness)continue;
             const Box b=l.Area(id);
@@ -28,7 +21,7 @@ int main(){
         }
         if(brightness){
             const auto k=Id::Brightness;
-            if(l.Area(Id::Display).bottom>l.Area(k).top || l.Area(k).bottom>l.Area(Id::Sound).top ||
+            if(l.Area(Id::Bluetooth).bottom>l.Area(k).top || l.Area(k).bottom>l.mediaTop ||
                l.LevelAt(l.RailStart(k)-5,k)!=0 || l.LevelAt(l.RailEnd(k)+5,k)!=100 ||
                l.LevelAt(Mid(l.RailStart(k),l.RailEnd(k)),k)!=50)return 11;
         }else if(l.Area(Id::Brightness).right!=0)return 12;
@@ -40,7 +33,7 @@ int main(){
         Layout l(396,true,true,1,true);
         const float available=std::max(100.f,(1080-90-8*scale)/scale-10);
         const float view=std::min(l.height,available),overflow=l.height-view;
-        if(otb::quick_look::HeaderStart(12,64,38,18)<8 || l.Area(Id::Quick).bottom-overflow>view ||
+        if(otb::quick_look::HeaderStart(12,64,38,18)<8 || l.Area(Id::Stash).bottom-overflow>view ||
            l.Area(Id::Close).top*scale<8*scale)return 13;
     }
     std::set<std::wstring> names;

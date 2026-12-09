@@ -14,6 +14,7 @@
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
 #include "system/WifiWatcher.h"
+#include "system/Radios.h"
 #include "ui/BatteryPill.h"
 #include "dock/CompanionHomeId.h"
 #include "dock/PinnedTrayView.h"
@@ -136,6 +137,11 @@ private:
     std::unique_ptr<Surface> left, right, glance;
     Tween referenceMediaReveal;
     int referenceVolumePreview=-1;
+    std::unique_ptr<Radios> homeRadios;
+    ULONGLONG homeLevelTick=0;
+    int homeLegibility=-1;
+    size_t homeNoticeCount=0;
+    std::wstring homeNoticeApp;
     int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
     size_t referenceStash=0;

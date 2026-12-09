@@ -28,37 +28,30 @@ struct Layout {
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         gridTop=80;
-        gridHeight=(columns==1?3:2)*48;
+        gridHeight=(columns==1?2:1)*48;
         audioTop=gridTop+gridHeight+5;
         brightTop=audioTop+(narrow?62:0);
-        mediaTop=audioTop+92+(brightness&&narrow?62:0);
+        mediaTop=audioTop+61+(brightness&&narrow?62:0);
         actions=mediaTop+mediaReveal*145;
-        alarmTop=actions+(narrow?76:46)+2;
+        alarmTop=actions+2;
         stashTop=alarmTop+44;
         quickTop=stashTop+(stash?35:0)+6;
-        height=quickTop+42+10;
+        height=stashTop+(stash?35:0)+10;
     }
     Box Area(Id k)const{
         switch(k){
         case Id::Close:return {w-pad-30,18,w-pad+2,50};
-        case Id::Wifi:case Id::Bluetooth:case Id::Display:{
+        case Id::Wifi:case Id::Bluetooth:{
             int i=int(k)-int(Id::Wifi);
             const float cell=(w-2*pad)/columns;
             const float y=gridTop+(i/columns)*48;
             return {pad+(i%columns)*cell,y,(i==2?w-pad:pad+(i%columns+1)*cell),y+48};
         }
-        case Id::Quick:return {pad,quickTop,w-pad,quickTop+42};
         case Id::Mute:return {pad,audioTop+23,pad+32,audioTop+55};
         case Id::Level:return {pad+32,audioTop+23,brightness&&!narrow?w*.5f-3:w-pad,audioTop+55};
-        case Id::Sound:{float y=audioTop+56+(brightness&&narrow?62:0);return {pad,y,w-pad,y+34};}
         case Id::Brightness:return brightness?Box{narrow?pad:w*.5f+3,brightTop+23,w-pad,brightTop+55}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
-        case Id::Timer:case Id::Focus:{
-            bool second=k==Id::Focus;
-            if(narrow)return {pad,actions+(second?38:0),w-pad,actions+(second?76:38)};
-            return {second?w*.5f:pad,actions,second?w-pad:w*.5f,actions+46};
-        }
-        case Id::Alarm:return {pad,alarmTop,w-pad,alarmTop+42};
+        case Id::Notices:return {pad,alarmTop,w-pad,alarmTop+42};
         case Id::Stash:return stash?Box{pad,stashTop,w-pad,stashTop+34}:Box{};
         default:return {};
         }
@@ -74,7 +67,7 @@ struct Layout {
         return int(std::lround(100*std::clamp((x-RailStart(id))/std::max(1.f,RailEnd(id)-RailStart(id)),0.f,1.f)));
     }
     Id Hit(float x,float y)const{
-        for(int i=int(Id::Close);i<=int(Id::Alarm);++i){
+        for(int i=int(Id::Close);i<=int(Id::Notices);++i){
             Id id=Id(i);
             if(id>=Id::Previous&&id<=Id::Next&&mediaReveal<.96f)continue;
             if(Inside(Area(id),x,y))return id;
@@ -91,13 +84,13 @@ inline float Reveal(float ink,int section) {
 }
 struct Readout {
     std::function<void(Box,float)> drawPlayer;
-    std::wstring date,time,title,artist,timer,focus,alarm,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
-    bool audio=false,muted=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
+    std::wstring date,time,title,artist,notices,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
+    bool audio=false,muted=false,bluetoothKnown=false,bluetoothPresent=false,bluetoothOn=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
     int volume=0,brightness=-1;Id hovered=Id::None,down=Id::None;size_t stash=0;
 };
 inline const wchar_t* Tr(const wchar_t* ko,const wchar_t* en,const wchar_t* ja,const wchar_t* zh){return loc::Say(ko,en,ja,zh);}
 inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float offset,float ink){
-    const auto fg=[](float a){return companion_look::StripInk(a);};
+    const auto fg=[](float a){auto color=material::Text();color.a*=a;return color;};
     const auto fill=[&](Box b,float r,float a){companion_look::Solid(c,b,r,fg(a));};
     const auto film=[&](Box b,float r,float a){
         if (style::Light()) fill(b,r,.08f*a);
@@ -116,9 +109,9 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     };
     const float p=l.pad,w=l.w;
     const auto hover=[&](Id id,float a){
-        if(d.hovered!=id)return;
+        if(d.hovered!=id || id==Id::Level || id==Id::Brightness || id==Id::Mute)return;
         const auto b=l.Area(id);
-        fill({b.left+1,b.top+1,b.right-1,b.bottom-1},10,(d.down==id?.15f:.085f)*a);
+        fill({b.left+1,b.top+1,b.right-1,b.bottom-1},(b.bottom-b.top-2)*.5f,(d.down==id?.15f:.085f)*a);
     };
     const auto nav=[&](const Box& b,float a){
         if(b.right-b.left>=112)glyph("chevron",b.right-12,Mid(b.top,b.bottom),10,.58f*a);
@@ -145,7 +138,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         text(loc::T(L"음량"),14,{p+4,y-1,audioRight-42,y+22},a,true);
         if (!style::ValueNumbers() || !d.audio)
             text(d.audio?std::to_wstring(level)+L"%":L"—",14,{audioRight-44,y-1,audioRight-4,y+22},.88f*a,true,Align::Trailing);
-        const auto inverse=companion_look::DarkStrip()?D2D1::ColorF(0x19221E):D2D1::ColorF(0xFFFFFF);
+        const auto inverse=!style::Day()?D2D1::ColorF(0x19221E):D2D1::ColorF(0xFFFFFF);
         const SliderTone tone{fg(.13f),fg(1),fg(.9f),inverse};
         const auto drawSlider=[&](Id id,int level,const char* mark,bool available,const std::wstring& endpoint={}){
             auto layer=D2D1::LayerParameters1();
@@ -166,29 +159,30 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             drawSlider(Id::Brightness,d.brightness,"brightness",true);
             hover(Id::Brightness,a);
         }
-        const auto o=l.Area(Id::Sound);hover(Id::Sound,a);
-
-        glyph("headphones",p+17,Mid(o.top,o.bottom),15,.77f*a);
-        text(d.endpoint.empty()?loc::T(L"오디오 출력"):d.endpoint,12,
-             {p+32,o.top+1,w-p-(w>=160?24:4),o.bottom},.82f*a);
-        nav(o,a);
     });
     section(2,[&](float a){
 
         const char* icons[]={d.wifiConnected?"wifi":"wifi-disconnected","bluetooth","brightness"};
         const wchar_t* labels[]={L"Wi-Fi",Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"),Tr(L"디스플레이",L"Display",L"ディスプレイ",L"显示")};
-        for(int i=0;i<3;++i){
+        for(int i=0;i<2;++i){
             const auto b=l.Area(Id(int(Id::Wifi)+i));
             const float cy=Mid(b.top,b.bottom);
             film({b.left+1,b.top+1,b.right-1,b.bottom-1},23,a);
             const auto t=quick_look::Tile(b,false,false);const float x=t.cx,r=t.size*.5f;
-            if(i==0&&d.wifiConnected){
+            if(i==0?d.wifiConnected:d.bluetoothOn){
                 quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(a),a>.95f&&!style::Light());
-                auto on=companion_look::DarkStrip()?D2D1::ColorF(0x19221E,a):D2D1::ColorF(0xFFFFFF,a);
+                auto on=!style::Day()?D2D1::ColorF(0x19221E,a):D2D1::ColorF(0xFFFFFF,a);
                 glyphs::Draw(c,icons[i],on,{x,cy},19);
             }else{quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(.11f*a),a>.95f&&!style::Light());glyph(icons[i],x,cy,14,.86f*a);}
             hover(Id(int(Id::Wifi)+i),a);
-            text(labels[i],13,{b.left+t.size+15,b.top,b.right-(b.right-b.left>=112?23:3),b.bottom},a);
+            const float left=b.left+t.size+15,right=b.right-(b.right-b.left>=112?23:3);
+            if(i==1){
+                text(labels[i],13,{left,b.top+3,right,cy+2},a);
+                const auto status=!d.bluetoothKnown?Tr(L"확인 중",L"Checking",L"確認中",L"正在检查"):
+                    !d.bluetoothPresent?Tr(L"사용할 수 없음",L"Unavailable",L"利用不可",L"不可用"):
+                    d.bluetoothOn?Tr(L"켜짐",L"On",L"オン",L"开启"):Tr(L"꺼짐",L"Off",L"オフ",L"关闭");
+                text(status,10.5f,{left,cy-1,right,b.bottom-3},.75f*a);
+            }else text(labels[i],13,{left,b.top,right,b.bottom},a);
             nav(b,a);
         }
     });
@@ -201,20 +195,12 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     });
     section(4,[&](float a){
 
-        for(int i=0;i<2;++i){auto b=l.Area(i?Id::Focus:Id::Timer);float y=Mid(b.top,b.bottom);
-            hover(i?Id::Focus:Id::Timer,a);
-            fill({b.left+1,b.top+2,b.right-1,b.bottom-2},19,.065f*a);
-            glyph(i?"focus":"timer",b.left+18,y,16,.88f*a);
-            const auto title=i?Tr(L"집중",L"Focus",L"集中",L"专注"):Tr(L"타이머",L"Timer",L"タイマー",L"计时器");
-            text(title,14,{b.left+34,b.top+2,b.right-5,y+3},a,true);
-            text(i?d.focus:d.timer,11,{b.left+34,y,b.right-5,b.bottom-2},.68f*a);
-        }
         {
-            const auto b=l.Area(Id::Alarm);const float y=Mid(b.top,b.bottom);
+            const auto b=l.Area(Id::Notices);const float y=Mid(b.top,b.bottom);
             film({b.left+1,b.top+2,b.right-1,b.bottom-2},19,a);
-            hover(Id::Alarm,a);glyph("notification",b.left+18,y,16,.88f*a);
-            text(Tr(L"알람",L"Alarms",L"アラーム",L"闹钟"),14,{b.left+34,b.top+2,b.right-8,y+3},a,true);
-            text(d.alarm,11,{b.left+34,y,b.right-8,b.bottom-2},.73f*a);
+            hover(Id::Notices,a);glyph("notification",b.left+18,y,16,.88f*a);
+            text(loc::T(L"\uC54C\uB9BC"),14,{b.left+34,b.top+2,b.right-8,y+3},a,true);
+            text(d.notices,11,{b.left+34,y,b.right-8,b.bottom-2},.73f*a);
             nav(b,a);
         }
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
@@ -222,12 +208,6 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{p+29,b.top,w-62,b.bottom},a);
             text(std::to_wstring(d.stash),13,{w-63,b.top,w-p-6,b.bottom},.7f*a,false,Align::Trailing);
         }
-        const auto q=l.Area(Id::Quick);
-        const float cy=Mid(q.top,q.bottom);
-        fill({q.left,q.top+4,q.right,q.bottom-4},17,.075f*a);
-        hover(Id::Quick,a);glyph("pref-native-quick",p+16,cy,19,a);
-        text(loc::T(L"빠른 설정"),13,{p+32,q.top,w-p-18,q.bottom},a,true);
-        nav(q,a);
     });
 }
 }
