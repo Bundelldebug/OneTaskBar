@@ -6,6 +6,6 @@ The notification and speaker controls open the app panels under the button that 
 
 ## Data and privacy
 
-The bar supports local calendar and tasks, system readings, opt-in screen-time and timeline, clock and timer, media, and the built-in weather forecast. Screen-time recording remains off unless you enable it.
+The bar supports local calendar and tasks, system readings, opt-in screen-time and timeline, clock and timer, media, and the built-in weather forecast. Screen-time recording remains off unless you enable it. The built-in forecast uses Open-Meteo without an account or API key. Automatic location shows “현재 위치” without sending coordinates to another service just to look up a name.
 
 There is no external account widget, provider connection, quota hook or automatic account sync. An older saved placement containing a removed widget is ignored; it does not occupy space on either side. Updating does not delete old widget exports, saved credentials, or another app’s settings. If you previously configured a Claude Code status line for One TaskBar, you can remove that command from Claude Code or restore your previous one. The retired command exits without reading its input or starting the bar.
