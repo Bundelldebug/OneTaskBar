@@ -5,23 +5,30 @@ using namespace otb::companion_home;
 int main(){
     int checked=0;
     for(float w:{124.f,183.f,240.f,304.f,305.f,396.f})
-    for(bool media:{false,true})for(bool stash:{false,true}){
-        Layout l(w,media,stash);
+    for(bool media:{false,true})for(bool stash:{false,true})for(bool brightness:{false,true}){
+        Layout l(w,media,stash,-1,brightness);
         if(!(l.Area(Id::Level).bottom<=l.Area(Id::Sound).top &&
              l.Area(Id::Sound).bottom<=l.Area(Id::Wifi).top &&
              l.Area(Id::Display).bottom<=l.Area(Id::Timer).top &&
              l.Area(Id::Focus).bottom<l.Area(Id::Quick).top))return 8;
         if(w>=248 && l.Area(Id::Wifi).right!=l.Area(Id::Bluetooth).left)return 9;
         if(w<248 && l.Area(Id::Wifi).bottom!=l.Area(Id::Bluetooth).top)return 10;
-        for(int n=int(Id::Close);n<=int(Id::Stash);++n){
+        for(int n=int(Id::Close);n<=int(Id::Brightness);++n){
             Id id=Id(n);
             if(!media&&id>=Id::Previous&&id<=Id::Next)continue;
             if(!stash&&id==Id::Stash)continue;
+            if(!brightness&&id==Id::Brightness)continue;
             const Box b=l.Area(id);
             if(!(b.left>=0&&b.top>=0&&b.right<=w&&b.bottom<=l.height&&b.right>b.left&&
                 l.Hit(Mid(b.left,b.right),Mid(b.top,b.bottom))==id))return 1;
             ++checked;
         }
+        if(brightness){
+            const auto k=Id::Brightness;
+            if(l.Area(Id::Sound).bottom>l.Area(k).top || l.Area(k).bottom>=l.Area(Id::Wifi).top ||
+               l.LevelAt(l.RailStart(k)-5,k)!=0 || l.LevelAt(l.RailEnd(k)+5,k)!=100 ||
+               l.LevelAt(Mid(l.RailStart(k),l.RailEnd(k)),k)!=50)return 11;
+        }else if(l.Area(Id::Brightness).right!=0)return 12;
         if(l.LevelAt(l.RailStart()-50)!=0||l.LevelAt(l.RailEnd()+50)!=100||
            l.LevelAt(Mid(l.RailStart(),l.RailEnd()))!=50 ||l.Hit(-2,50)!=Id::None)return 2;
     }
@@ -36,5 +43,5 @@ int main(){
         if(Reveal(0,n)!=0||Reveal(1,n)!=1)return 6;
     }
     if(Reveal(.42f,1)<=Reveal(.42f,4))return 7;
-    std::printf("PASS %d located controls across 24 responsive states; four real routes, volume clamping, stagger and reduced-motion endpoints\n",checked);
+    std::printf("PASS %d located controls across 48 responsive states; four real routes, volume/brightness clamping, stagger and reduced-motion endpoints\n",checked);
 }

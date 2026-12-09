@@ -38,6 +38,7 @@
 #include "ui/Material.h"
 #include "ui/OutputKind.h"
 #include "ui/PillSlider.h"
+#include "ui/QuickLook.h"
 #include "ui/TileOptics.h"
 #include "ui/Style.h"
 
@@ -50,7 +51,7 @@ namespace {
 
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
-constexpr float kWidth = 380, kHeight = 713, kRadius = 30;
+constexpr float kWidth = 380, kHeight = 713, kRadius = quick_look::kPanelRadius;
 constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
 constexpr float kFooter = 31, kFooterGap = 9;
 constexpr float kGap = 10, kControl = 60;
@@ -242,17 +243,17 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
     const std::wstring date = loc::Date(now, L"M월 d일 dddd");
     float headerTop = 22, headerLeft = 25, headerRight = right - 2;
-    float clockHeight = draw::TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
-    float dateHeight = draw::TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float clockHeight = draw::TextHeight(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+    float dateHeight = draw::TextHeight(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
     float blockTop = headerTop + (kHeader - clockHeight - dateHeight) / 2;
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
     float clockRight = headerRight - actionsWidth - 4;
-    float clockWidth = std::max(TextWidth(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, 12, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
+    float clockWidth = std::max(TextWidth(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
     D2D1_RECT_F clock = D2D1::RectF(headerLeft, blockTop, std::min(clockRight, headerLeft + clockWidth), blockTop + clockHeight + dateHeight);
     Press(context, kClock, clock, [&] {
-        Label(context, time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+        Label(context, time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
               D2D1::RectF(headerLeft, blockTop, clockRight, blockTop + clockHeight), material::Text(), false, true);
-        Label(context, date, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+        Label(context, date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(headerLeft, blockTop + clockHeight, clockRight, blockTop + clockHeight + dateHeight), material::Muted(), false, true);
     });
     std::vector<std::pair<int, const char*>> tools;
@@ -461,10 +462,7 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
     }
     D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
     Press(context, (solo ? kTiles : kCircles) + index, circle, [&] {
-        Com<ID2D1SolidColorBrush> fill;
-        context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
-        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
-        material::GlassEdge(context, circle, size / 2);
+        quick_look::Medallion(context,circle,on ? material::OnFace() : FlatInactive());
         if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
         if (slot.key == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
@@ -550,10 +548,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
         }
         D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
         auto plain = [&] {
-            Com<ID2D1SolidColorBrush> fill;
-            context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
-            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
-        material::GlassEdge(context, circle, size / 2);
+            quick_look::Medallion(context,circle,on ? material::OnFace() : FlatInactive());
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
             if (!DrawBuds(context, members[i], on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))

@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include "system/Brightness.h"
 #include "dock/CompanionAppearance.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
@@ -190,6 +191,16 @@ void TopBar::OpenGlance() {
 }
 bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(!style::companionBar || !glance)return false;
+    if (m==Brightness::kBrightnessMessage) {
+        const int value=int(w);
+        const int next=value>=0 && value<=100 ? value : -1;
+        if (referenceBrightness!=next) {
+            referenceBrightness=next;
+            if (HomeInMotion() && !referenceDownId) DrawReferenceHome();
+        }
+        r=0;
+        return true;
+    }
     if(ReferenceHomeMessage(m,w,l,r))return true;
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;

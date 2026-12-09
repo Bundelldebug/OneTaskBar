@@ -24,6 +24,7 @@
 namespace otb {
 
 class AudioWatcher;
+class Brightness;
 class MediaDrop;
 class LiveActivityDrop;
 
@@ -133,6 +134,7 @@ private:
     std::unique_ptr<Surface> left, right, glance;
     Tween referenceMediaReveal;
     int referenceVolumePreview=-1;
+    int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
     size_t referenceStash=0;
     bool referenceShowQuick=false,referencePressed=false,referenceHasMedia=false;
@@ -160,6 +162,7 @@ private:
     std::wstring glanceReturnTo;
     PinnedTrayView pinnedTray;
     std::unique_ptr<AudioWatcher> audio;
+    std::unique_ptr<Brightness> homeBrightness;
     std::unique_ptr<WifiWatcher> wifi;
     std::unique_ptr<MediaSession> session;
     std::unique_ptr<MediaDrop> drop;

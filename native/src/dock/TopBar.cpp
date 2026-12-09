@@ -16,6 +16,7 @@
 #include "launcher/LauncherPanel.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
+#include "system/Brightness.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"

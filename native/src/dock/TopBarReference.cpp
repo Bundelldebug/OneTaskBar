@@ -1,4 +1,6 @@
 #include "dock/TopBar.h"
+#include "system/Brightness.h"
+#include "ui/QuickLook.h"
 #include "dock/CompanionHomeContent.h"
 #include "system/AudioWatcher.h"
 #include "dock/CompanionAppearance.h"
@@ -159,13 +161,17 @@ bool TopBar::HomeInMotion()const {return referenceHome.goal>0 || referenceHome.m
 
 void TopBar::ShowReferenceHome(bool open) {
     if(!style::companionBar || concealed) return;
-    if(!open && (referenceVolumePreview>=0||referenceDownId)){
-        referenceVolumePreview=-1;
+    if(!open && (referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId)){
+        referenceVolumePreview=referenceBrightnessPreview=-1;
         if(GetCapture()==glance->Handle()) ReleaseCapture();
     }
     if(referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
     referenceHoveredId=referenceDownId=0;
     if(open){
+        if (!probe) {
+            if (!homeBrightness) homeBrightness=std::make_unique<Brightness>(glance->Handle());
+            homeBrightness->Refresh();
+        }
         if(!referenceHome.moving) referenceCompactHovered=glanceHover;
         if(drop && drop->Visible())drop->HideNow();
         HideActivities();
@@ -218,7 +224,7 @@ void TopBar::DrawReferenceHome() {
             });
         }else referenceMediaReveal.value=target;
     }
-    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value);
+    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0);
     const float h=face.height;
     referenceHeight=h;
     const float hostW=w+28,hostH=h+58;
@@ -236,7 +242,7 @@ void TopBar::DrawReferenceHome() {
     const D2D1_RECT_F shape{cx-width/2,0,cx+width/2,height};
     ShiftReferenceLanes((width-referenceCompact)*.50f);
     const float ink=float(referenceHome.Ink());
-    const float corner=std::min(29.f,height*.5f);
+    const float corner=quick_look::PanelCorner(width,height);
     glance->SetInputArea(shape,corner);
     referenceHomeBounds={x+LONG(std::floor(shape.left*s)),referenceY,x+LONG(std::ceil(shape.right*s)),referenceY+LONG(std::ceil(height*s))};
     PaintReferenceGlass(shape, corner);
@@ -270,6 +276,7 @@ void TopBar::DrawReferenceHome() {
         state.audio=!companionOutput.empty();
         state.muted=muted;
         state.volume=referenceVolumePreview>=0?referenceVolumePreview:volume;
+        state.brightness=referenceBrightnessPreview>=0?referenceBrightnessPreview:referenceBrightness;
         state.wifiConnected=network.present&&network.connected;
         state.stash=referenceStash;
         state.hovered=companion_home::Id(referenceHoveredId);
@@ -307,7 +314,7 @@ void TopBar::ResetReferenceInteraction(){
     glancePreview=glanceHover=referencePressed=false;
     referenceHome.Rest(0);glanceAmount=1;glanceAccent.Kick(false);
     referenceShift=0;glanceAway=0;glanceReturnAt=0;
-    referenceDownId=referenceHoveredId=0;referenceVolumePreview=-1;
+    referenceDownId=referenceHoveredId=0;referenceVolumePreview=referenceBrightnessPreview=-1;
     if(GetCapture()==glance->Handle())ReleaseCapture();
 }
 void TopBar::DismissReferenceHome(bool escape,bool clicked,POINT pointer) {
@@ -333,7 +340,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true; // No old button can fire while its card retracts.
     }
     using companion_home::Id;
-    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value);
+    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0);
     const float scale=glance->Scale(),x=GET_X_LPARAM(l)/scale-14,y=GET_Y_LPARAM(l)/scale;
     const auto hit=layout.Hit(x,y);
     const auto commitVolume=[&](int level){
@@ -345,19 +352,24 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
     case WM_MOUSEMOVE:
-        if(!referenceHome.moving && referenceVolumePreview<0 && referenceHoveredId!=int(hit)){
+        if(!referenceHome.moving && referenceVolumePreview<0 && referenceBrightnessPreview<0 && referenceHoveredId!=int(hit)){
             referenceHoveredId=int(hit);
             TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&track);
             DrawReferenceHome(); // Repaint on crossing a hit region, not on every mouse move.
         }
-        if(referenceVolumePreview>=0 && GetCapture()==glance->Handle()){
-            const int level=layout.LevelAt(x);
-            if(level!=referenceVolumePreview){referenceVolumePreview=level;DrawReferenceHome();}
+        if (GetCapture()==glance->Handle()) {
+            if (referenceVolumePreview>=0) {
+                const int level=layout.LevelAt(x);
+                if(level!=referenceVolumePreview){referenceVolumePreview=level;DrawReferenceHome();}
+            } else if (referenceBrightnessPreview>=0) {
+                const int level=layout.LevelAt(x,Id::Brightness);
+                if(level!=referenceBrightnessPreview){referenceBrightnessPreview=level;DrawReferenceHome();}
+            }
         }
         return true;
     case WM_CAPTURECHANGED:
-        if(referenceVolumePreview>=0||referenceDownId){
-            referenceDownId=0;referenceVolumePreview=-1;DrawReferenceHome();
+        if(referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId){
+            referenceDownId=0;referenceVolumePreview=referenceBrightnessPreview=-1;DrawReferenceHome();
         }
         return true;
     case WM_MOUSELEAVE:
@@ -371,10 +383,10 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             SetCapture(glance->Handle());
             DrawReferenceHome();
         }
-        if(!referenceHome.moving && referenceHome.goal>0 && hit==Id::Level && !companionOutput.empty()){
-            referenceVolumePreview=layout.LevelAt(x);
-            SetCapture(glance->Handle());
-            DrawReferenceHome();
+        if (!referenceHome.moving && referenceHome.goal>0) {
+            if (hit==Id::Level && !companionOutput.empty()) referenceVolumePreview=layout.LevelAt(x);
+            if (hit==Id::Brightness && referenceBrightness>=0) referenceBrightnessPreview=layout.LevelAt(x,Id::Brightness);
+            if (referenceVolumePreview>=0 || referenceBrightnessPreview>=0) DrawReferenceHome();
         }
         return true;
     case WM_LBUTTONUP:{
@@ -386,6 +398,17 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             referenceVolumePreview=-1;
             if(GetCapture()==glance->Handle()) ReleaseCapture();
             if(referenceHome.goal>0)commitVolume(level);
+            DrawReferenceHome();
+            return true;
+        }
+        if (referenceBrightnessPreview>=0) {
+            const int level=layout.LevelAt(x,Id::Brightness);
+            referenceBrightnessPreview=-1;
+            if(GetCapture()==glance->Handle())ReleaseCapture();
+            if (referenceHome.goal>0 && referenceBrightness>=0 && homeBrightness && !probe) {
+                homeBrightness->Set(level);
+                referenceBrightness=level;
+            }
             DrawReferenceHome();
             return true;
         }

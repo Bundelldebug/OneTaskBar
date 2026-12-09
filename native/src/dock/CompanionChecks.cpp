@@ -147,6 +147,7 @@ bool TopBar::CheckCompanion(std::string& report){
         COLORREF closedColor=CLR_INVALID,openColor=CLR_INVALID;
         const POINT sample{(initial.left+initial.right)/2,initial.top+LONG(std::lround(5*bar.glance->Scale()))};
         expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png",&closedColor,sample),"capture the entire collapsed band and its groups");
+        bar.referenceBrightness=62; // Exercise the shared slider without calling physical display controls.
         bar.ShowReferenceHome(true);
         expect(bar.glance->Handle()==center && bar.HomeInMotion(),"home and compact are the same native surface");
         expect(std::none_of(bar.parts.begin(),bar.parts.end(),[](const auto& part){return part.id==6;}),
@@ -169,7 +170,7 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
             "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
-        const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0);
+        const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
         const auto quickButton=quickLayout.Area(companion_home::Id::Quick);
         const auto quickScale=bar.glance->Scale();
         // Sample the intersection of the '+' strokes in the pref-native-quick glyph, not its text label.
@@ -195,7 +196,7 @@ bool TopBar::CheckCompanion(std::string& report){
         DeleteObject(region);
         {
             using namespace companion_home;
-            const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0);
+            const companion_home::Layout face(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0);
             std::wstring opened;
             int quicks=0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
@@ -205,6 +206,13 @@ bool TopBar::CheckCompanion(std::string& report){
                 return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
             };
             LRESULT ignored{};
+            const auto brightPoint=centerOf(Id::Brightness);
+            bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,brightPoint,ignored);
+            expect(bar.referenceBrightnessPreview>=49 && bar.referenceBrightnessPreview<=51 &&
+                   !bar.homeBrightness,"brightness uses its live slider geometry and never opens hardware in the fixture");
+            bar.ReferenceHomeMessage(WM_LBUTTONUP,0,brightPoint,ignored);
+            expect(bar.referenceBrightness==62 && bar.referenceBrightnessPreview<0,
+                   "fixture release clears brightness preview without changing the physical display");
             bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,centerOf(Id::Wifi),ignored);
             bar.ReferenceHomeMessage(WM_MOUSELEAVE,0,0,ignored);
             bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Quick),ignored);
