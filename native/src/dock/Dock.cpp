@@ -352,6 +352,7 @@ void Dock::Refresh() {
 }
 
 void Dock::Layout() {
+    status.SetSmoothViewport(style::companionBar);
     HMONITOR monitor = Monitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -2219,7 +2220,10 @@ RECT Dock::PlaceCompanionStatus(const RECT& lane) {
         LayoutCompanionTopStatus(info);
     }
     RECT box{};
-    if(style::companionBar && !IsRectEmpty(&companionStatusLane))status.VisibleFootprint(box);
+    if(style::companionBar && !IsRectEmpty(&companionStatusLane) && status.VisibleFootprint(box)) {
+        box.right=box.left+LONG(std::lround(statusWidth*status.Scale()));
+        box.bottom=box.top+LONG(std::lround(kHeight*status.Scale()));
+    }
     return box;
 }
 
@@ -2230,6 +2234,7 @@ void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
         status.Hide();
         return;
     }
+    status.SetSmoothViewport(true);
     const HMONITOR monitor=MonitorFromRect(&lane,MONITOR_DEFAULTTOPRIMARY);
     const float pixels=std::min(float(lane.bottom-lane.top)/kHeight,
                                 float(lane.right-lane.left)/statusWidth);
@@ -2241,10 +2246,11 @@ void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
     const int h=std::min(int(lane.bottom-lane.top),int(std::lround(kHeight*status.Scale())));
     if(w<1||h<1){status.Hide();return;}
     const LONG y=lane.top+(lane.bottom-lane.top-h)/2;
-    const RECT desired{lane.left,y,lane.left+w,y+h};
+    const int fringe=status.ViewportFringe();
+    const RECT desired{lane.left,y,lane.left+w+fringe,y+h+fringe};
     RECT old{};
     GetWindowRect(status.Handle(),&old);
-    if(!EqualRect(&old,&desired))status.Place(desired.left,y,w,h);
+    if(!EqualRect(&old,&desired))status.Place(desired.left,y,w+fringe,h+fringe);
     status.SetGlassShape({0,0,statusWidth,kHeight},kRadius);
     status.SetInputArea({0,0,statusWidth,kHeight},kRadius);
     status.SetContentMotion(1.f,1.f,.5f,.5f,0);
@@ -2265,6 +2271,7 @@ RECT Dock::CompanionStatusControl(bool notifications) const {
     const float scale=status.Scale();
     box.left=origin+LONG(std::lround((notifications?clockX:quickX)*scale));
     box.right=origin+LONG(std::lround((notifications?clockX+clockWidth:inputX)*scale));
+    box.bottom=box.top+LONG(std::lround(kHeight*scale));
     return box;
 }
 
