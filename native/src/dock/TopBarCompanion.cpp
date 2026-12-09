@@ -160,7 +160,13 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             }return true;
         }
         if(w==kBridge){
-            if(!glancePreview||!CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);return true;}
+            if(!glancePreview){KillTimer(glance->Handle(),kBridge);return true;}
+            if(!CardOpen()){
+                // The visual remains interactive for 265 ms while retracting. The panel can reverse
+                // itself when the pointer re-enters; continue watching so the next leave still closes it.
+                if(glanceAway && GetTickCount64()-glanceAway<740)return true;
+                glancePreview=false;KillTimer(glance->Handle(),kBridge);return true;
+            }
             RECT g{},p{};glance->VisibleFootprint(g);
             HWND panel=drop && drop->Visible()?drop->Handle():activityDrop && activityDrop->Visible()?activityDrop->Handle():nullptr;
             POINT at{};GetCursorPos(&at);
@@ -173,12 +179,12 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
                 if(drop&&drop->Visible())drop->CloseHoverPreview();
                 if(activityDrop&&activityDrop->Visible())activityDrop->CloseHoverPreview();
-                glancePreview=false;KillTimer(glance->Handle(),kBridge);
+                // Keep the bridge alive through the reversible closing frames.
             }return true;
         }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_LBUTTONUP:{KillTimer(glance->Handle(),kRest);RECT b{};GetClientRect(glance->Handle(),&b);
-        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale()) PickGlance(1); else if(glancePreview){glancePreview=false;KillTimer(glance->Handle(),kBridge);}else OpenGlance();return true;}
+        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale()) PickGlance(1); else if(glancePreview && CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);}else OpenGlance();return true;}
     default:return false;
     }
 }

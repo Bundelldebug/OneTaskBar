@@ -7,6 +7,7 @@
 #include "ui/Style.h"
 #include "ui/MediaCard.h"
 #include "PanelProbe.h"
+#include "dock/CompanionCapture.h"
 #include <algorithm>
 namespace otb {
 namespace {
@@ -64,8 +65,9 @@ bool TopBar::CheckCompanion(std::string& report){
             RECT settled{},seam{};GetWindowRect(bar.glance->Handle(),&settled);bar.glance->VisibleFootprint(seam);
             expect(got && abs(visual.top-seam.top)<=int(5*bar.glance->Scale()),"expanded media and compact face share the live top seam");
             MapWindowPoints(nullptr,bar.drop->Handle(),reinterpret_cast<POINT*>(&visual),2);
-            expect(got&&SaveProbePart(bar.drop->Handle(),visual,DataFolder()+L"\\companion-top-player.png"),"capture the new top player");}
-        expect(SaveProbeWindow(bar.glance->Handle(),DataFolder()+L"\\companion-center.png"),"capture the centered pill");
+            expect(got&&companion_capture::Save(bar.drop->Handle(),visual,DataFolder()+L"\\companion-top-player.png"),"capture the new top player");}
+        RECT chip{};bar.glance->VisibleFootprint(chip);MapWindowPoints(nullptr,bar.glance->Handle(),reinterpret_cast<POINT*>(&chip),2);
+        expect(companion_capture::Save(bar.glance->Handle(),chip,DataFolder()+L"\\companion-center.png"),"capture the centered pill");
         if(bar.drop)bar.drop->HideNow();
         bar.Conceal(true);expect(!bar.glance->Visible(),"concealment hides the extra surface");
     }

@@ -12,6 +12,7 @@
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
 #include "PanelProbe.h"
+#include "dock/CompanionCapture.h"
 #include "shell/Pins.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
@@ -1001,7 +1002,7 @@ bool BarWidgets::Check(std::string& report) {
     auto captured=[&](const std::wstring& file){
         RECT bounds{};if(!topBar.card.VisibleFootprint(bounds))return false;
         MapWindowPoints(nullptr,topBar.card.Handle(),reinterpret_cast<POINT*>(&bounds),2);
-        return SaveProbePart(topBar.card.Handle(),bounds,DataFolder()+L"\\studio-"+file+L".png");
+        return companion_capture::Save(topBar.card.Handle(),bounds,DataFolder()+L"\\studio-"+file+L".png");
     };
     WeatherReport forecast;SYSTEMTIME today{};GetLocalTime(&today);
     const std::string wf=R"({"current":{"temperature_2m":11,"weather_code":0,"is_day":1},"daily":{"time":["2026-12-09","2026-12-10","2026-12-11"],"temperature_2m_min":[3,5,4],"temperature_2m_max":[12,10,9],"precipitation_probability_max":[10,null,65]}})";
@@ -1042,9 +1043,14 @@ bool BarWidgets::Check(std::string& report) {
             FrameClock::Instance().Stop(&topBar);
             const double rate=std::max(.01,style::Pace());
             RECT compact{},first{},crest{},rest{};topBar.card.VisibleFootprint(compact);
+            RECT canvas{};GetClientRect(topBar.card.Handle(),&canvas);
+            auto phaseImage=[&](const std::wstring& file){
+                return companion_capture::Save(topBar.card.Handle(),canvas,DataFolder()+L"\\studio-phase-"+file+L".png");};
             topBar.Step(.06/rate);topBar.card.VisibleFootprint(first);
+            expect(phaseImage(L"060"),"capture the leading surface before its controls");
             expect(first.top==compact.top && first.bottom>compact.bottom && topBar.studioSpring.Ink()<.02,"first live popover frame grows from the anchored edge without exposing controls");
             topBar.Step(.10/rate);topBar.card.VisibleFootprint(crest);
+            expect(phaseImage(L"160"),"capture the stretch crest with a fixed seam");
             expect(crest.bottom>topBar.studioBox.bottom && topBar.studioSpring.Ink()>.65,"actual widget HWND footprint overshoots its resting edge");
             RECT hwnd{};GetWindowRect(topBar.card.Handle(),&hwnd);
             int xx=int(crest.left-hwnd.left+131*(crest.right-crest.left)/topBar.studioWidth);
@@ -1052,6 +1058,7 @@ bool BarWidgets::Check(std::string& report) {
             SendMessageW(topBar.card.Handle(),WM_LBUTTONUP,0,MAKELPARAM(xx,yy));
             expect(topBar.focusMinutes==50,"input targets the visible 50-minute control even during stretch");
             topBar.Step(.28/rate);topBar.card.VisibleFootprint(rest);
+            expect(phaseImage(L"400"),"capture the settled face on the same matte");
             expect(std::abs(rest.bottom-topBar.studioBox.bottom)<=1 && rest.bottom<crest.bottom,"unfold settles exactly on the design size");
             topBar.Fold();FrameClock::Instance().Stop(&topBar);topBar.Step(.065/rate);
             double v=topBar.studioSpring.value;topBar.awayRetraction=true;SendMessageW(topBar.card.Handle(),WM_MOUSEMOVE,0,MAKELPARAM(30,14));
