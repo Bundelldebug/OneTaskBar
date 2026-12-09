@@ -19,6 +19,11 @@ bool Dock::LowerWidgetLane(RECT& lane) const {
         RECT box{};if(away||concealedFull||concealedTray||!displayApps||!apps.VisibleFootprint(box))return false;
         const auto gap=LONG(std::lround(8*apps.Scale()));
         lane={box.left+gap,box.top+2,box.left+LONG(std::lround(dexLeft*apps.Scale()))-gap,box.bottom-2};
+        if(lowerWidgetDips>0 && lane.right-lane.left<MulDiv(82,GetDpiForWindow(apps.Handle()),96)){
+            // With high interface zoom, keep the paging key clickable above the row
+            // instead of covering Finder/nav or losing saved widgets.
+            lane.right=box.right-gap;OffsetRect(&lane,0,-(box.bottom-box.top+gap));
+        }
         return !IsRectEmpty(&lane);
     }
     if (style::dexStyle || style::DockVertical() || away || concealedFull || concealedTray ||
@@ -29,19 +34,6 @@ bool Dock::LowerWidgetLane(RECT& lane) const {
     // to THIS dock: mixing a secondary monitor's status with our apps can cover the tray.
     if (!GetMonitorInfoW(Monitor(), &info) || !GetWindowRect(apps.Handle(), &appBox) ||
         !GetWindowRect(status.Handle(), &statusBox)) return false;
-    if (style::companionBar && !appsLeft && !style::DockAtTop()) {
-        RECT startBox{};
-        if (start.Visible() && GetWindowRect(start.Handle(),&startBox)) {
-            const LONG gap=MulDiv(12,GetDpiForWindow(status.Handle()),96);
-            // Left of the start/apps cluster: this was the OS-screen lane for folded activities.
-            // Exclude the old and new edges while the cluster slides.
-            LONG boundary=std::min(startBox.left,appBox.left);
-            if (rowMotion.known) boundary=std::min(boundary,std::min(rowMotion.start.left,rowMotion.apps.left));
-            if (lowerMoving && !IsRectEmpty(&lowerStartRow)) boundary=std::min(boundary,lowerStartRow.left);
-            lane={info.rcMonitor.left+gap,statusBox.top,boundary-gap,statusBox.bottom};
-            if (lane.right-lane.left>=MulDiv(82,GetDpiForWindow(status.Handle()),96)) return true;
-        }
-    }
     return lower_widgets::Resolve(info.rcMonitor, appBox, statusBox, rowMotion.apps, lowerTarget,
         lowerStartRow, lowerMoving, style::DockAtTop(), GetDpiForWindow(status.Handle()), lane);
 }
