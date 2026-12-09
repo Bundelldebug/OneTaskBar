@@ -134,31 +134,47 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         BarWidgets recreated(true,[&](RECT& v){v=r;return true;},Slot::Right);
         check(recreated.kinds==std::vector<std::string>{"world"}, "a newly created right strip loads the saved side, not a transient drag model");
         left.Fold();
-        left.kinds={"focus","uptime","storage"};
+        left.kinds={"focus","uptime"};
         left.Place();
-        if (left.pills.size()==3 && left.pills[1].kind=="uptime") {
+        if (left.pills.size()==2 && left.pills[1].kind=="uptime") {
+            // Normal left lanes are right-aligned: their last capsule has no
+            // outward space on the right. Give this synthetic bilateral test
+            // enough genuine width on each side, distinct from the constrained
+            // World probe below, which checks using every feasible free span.
+            const LONG inset=48;
+            check(left.compactPlaced.left-left.studioLane.left>=inset,
+                  "bilateral fixture has room to move on both sides of the obstacle");
+            OffsetRect(&left.compactPlaced,-inset,0);
+            left.ApplyStudioReflow();
             const RECT base=left.compactPlaced;
             const RECT first=left.CompactInkArea(left.pills[0]);
-            const RECT focus=left.CompactInkArea(left.pills[1]);
-            const RECT third=left.CompactInkArea(left.pills[2]);
+            const RECT last=left.CompactInkArea(left.pills[1]);
             auto x=[&](size_t i){ return left.CompactInkArea(left.pills[i]).left; };
-            RECT thin=focus;
+            const LONG seam=(first.right+last.left)/2;
+            RECT thin{seam,first.top,seam+1,first.bottom};
             InflateRect(&thin, 14, 0);
             left.ReflowFromTopPanel(thin);
-            const LONG fromLeft=x(0), fromRight=x(2);
+            const LONG fromLeft=x(0), fromRight=x(1);
             RECT wide=thin;
             InflateRect(&wide, 14, 0);
             left.ReflowFromTopPanel(wide);
-            check(fromLeft<first.left && fromRight>third.left && x(0)<fromLeft && x(2)>fromRight,
+            const RECT movedLeft=left.CompactInkArea(left.pills.front());
+            const RECT movedRight=left.CompactInkArea(left.pills.back());
+            report+="Bilateral packing: "+std::to_string(first.left)+","+std::to_string(last.left)+" -> "+
+                    std::to_string(fromLeft)+","+std::to_string(fromRight)+" -> "+
+                    std::to_string(x(0))+","+std::to_string(x(1))+"\n";
+            check(fromLeft<first.left && fromRight>last.left && x(0)<fromLeft && x(1)>fromRight &&
+                  left.pills.front().visible && left.pills.back().visible &&
+                   movedLeft.right<=wide.left && movedRight.left>=wide.right,
                   "external footprint moves actual left and right neighbours farther as it grows");
             left.ReflowFromTopPanel(thin);
-            check(x(0)==fromLeft && x(2)==fromRight,
+            check(x(0)==fromLeft && x(1)==fromRight,
                   "a reversing footprint follows the same geometry without snapping");
             left.ReflowFromTopPanel({});
-            check(EqualRect(&base,&left.placed) && x(0)==first.left && x(2)==third.left &&
+            check(EqualRect(&base,&left.placed) && x(0)==first.left && x(1)==last.left &&
                   current(false)==IDs{L"focus",L"uptime"} && saves==4,
                   "clear restores exact visible offsets and writes no widget order");
-        } else check(false, "reflow fixture includes three adjacent widget capsules");
+        } else check(false, "reflow fixture includes two adjacent widget capsules");
         left.Hide();right.Hide();recreated.Hide();
 
         // Recreate the laptop's 500-DIP right lane at 150%, independent of the

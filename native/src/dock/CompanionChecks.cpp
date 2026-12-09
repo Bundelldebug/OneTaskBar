@@ -287,6 +287,13 @@ bool TopBar::CheckCompanion(std::string& report){
             };
             const auto wide=capture();
             const float old=bar.glanceDrawWidth;
+            // The production feed adds @day only when the last active card goes
+            // away. Seed that real idle row here so this manually stepped spring
+            // has both valid endpoints, without losing the preview media fixture.
+            const auto originalRows=bar.glanceRows;
+            if (std::none_of(bar.glanceRows.begin(),bar.glanceRows.end(),
+                             [](const auto& row){return row.key==L"@day";}))
+                bar.glanceRows.push_back({L"@day",L"Home",L"","home"});
             bar.glanceKey=L"@day";
             bar.DrawGlance();
             const auto round=capture();
@@ -298,7 +305,17 @@ bool TopBar::CheckCompanion(std::string& report){
                 return p.left.right<=p.clock.left && p.clock.right<=p.home.left &&
                        p.home.right<=p.controls.left && p.controls.right<=p.right.left;
             };
+            const auto width=[](const RECT& rect){return rect.right-rect.left;};
+            const auto describe=[&](const Pose& p) {
+                return std::to_string(width(p.home))+"/"+std::to_string(p.left.right)+"/"+
+                       std::to_string(p.clock.right)+"/"+std::to_string(p.controls.left)+"/"+
+                       std::to_string(p.right.left);
+            };
+            report+="Compact packing (width / left wing / clock / controls / right wing): "+
+                    describe(wide)+" -> "+describe(mid)+" -> "+describe(round)+"\n";
             expect(ordered(wide)&&ordered(mid)&&ordered(round) &&
+                   width(wide.home)>width(mid.home) && width(mid.home)>width(round.home) &&
+                   std::abs(width(round.home)-std::lround(34*bar.glance->Scale()))<=1 &&
                    wide.clock.right<mid.clock.right && mid.clock.right<round.clock.right &&
                    wide.controls.left>mid.controls.left && mid.controls.left>round.controls.left &&
                    wide.left.right<mid.left.right && mid.left.right<round.left.right &&
@@ -308,6 +325,7 @@ bool TopBar::CheckCompanion(std::string& report){
             expect(!IsRectEmpty(&bell) && bell.left>=mid.controls.left && bell.right<=mid.controls.right,
                    "the moved bell retains its real clickable screen bounds");
             bar.glanceAccent.phase=1;
+            bar.glanceRows=originalRows;
             bar.glanceKey=L"@media";
             bar.DrawGlance();
             const auto returned=capture();
