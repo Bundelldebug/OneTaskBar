@@ -1,29 +1,15 @@
-# Reference widgets
+# Upper widgets and connections
 
-In companion mode, Settings > top bar widgets lists the optional provider and local cards. The shortcut row stays on the bottom taskbar.
+In companion mode, Settings > Live activities > Upper status bar widgets places each widget on the Left or Right, or turns it Off. Drag a capsule to rearrange it or move it to the other side. The lower application launcher does not move and the top does not duplicate it.
 
-## External source cards
+The notification and speaker controls open the app panels under the button that was pressed. Settings that explicitly use the built-in Windows panels still do that. The upper widgets, activity capsule and framing use shared One UI material and type roles instead of the reference prototype palette.
 
-These cards render snapshots you explicitly install. One TaskBar does not sign in, read credentials or send them on your behalf. Until a snapshot is provided the card shows an empty state. Open data folder opens the app's Data\widget-data folder. Synthetic test screenshots say Sample data and are never loaded by default.
+## Data and privacy
 
-| File | Widget variants |
-| --- | --- |
-| github.json, linear.json | Repositories, reviews and issue lists |
-| watchlist.json, coins.json | Imported quotes, marked not live |
-| stripe.json, polar.json, dodo.json, paddle.json | Full and chart variants |
-| shopify.json, gumroad.json, lemon.json | Sales/revenue |
-| revenue.json | Total revenue and goal |
-| youtube.json, supabase.json, plausible.json | Channel, request and site metrics |
+The connection section lists only working automatic adapters. Each provider has a connection screen; configuration is opt-in. Private service adapters need that provider's official read-only API credential; credentials belong in Windows Credential Manager, not the repo, ChatGPT, widget files or logs. Public data may only require an identifier. Updates are periodic, not a tick-by-tick stream. An unavailable or stale source is shown as such instead of inventing or recycling a measurement without warning.
 
-Each file is UTF-8 JSON (version 1, max 192 KiB). Example, with synthetic values:
+Claude Code can feed its quota when running through its official status line. Set it up once from the guide in settings; keep any existing custom status line. The widget neither reads chats nor copies a sign-in token. Codex and the combined AI dashboard previously took manually prepared files; those switches are omitted without a verified automatic source.
 
-    {"version":1,"value":"$120","compact":"$120 · 8 orders","subtitle":"Today's sales","as_of":"2026-12-09 12:00","series":[10,30,18,41,21],"chart_label":"Daily sales","stats":[{"label":"This week","value":"$412"}],"rows":[{"label":"Refunds","value":"-$12","detail":"Last 30 days"}]}
+Legacy imported service snapshots are not deleted from the user's data folder, but are not used as a fallback for the removed widgets. Local calendar, to-dos, forecast, processor, world time, timer and other local readings remain. Screen-time recording still needs explicit consent in the widget.
 
-- Optional periods.today, periods.week or periods.month have their own value and may include subtitle, series, rows, and chart_label. Sections group rows by title. A row may include a status (-1 issue, 1 healthy) or fraction (0 to 1) for ranked bars.
-- test, sandbox and eur are optional complete version-1 alternatives. Switches appear only if those datasets exist. Amounts are read as entered; the app never converts or silently combines currencies. For revenue progress give fraction (0 to 1) and goal.
-- Label delays in as_of or subtitle. Never include passwords, access tokens, personal email contents or payment details.
-- The dashboard button opens a provider only when clicked. There is no automatic sign-in, provider download, or market data feed in the snapshot reader.
-
-## Scope
-
-The visual checklist includes Calendar, To-dos, GitHub, weather, Claude and Codex, Stripe/Polar/Dodo/Paddle (both versions), Shopify, Linear, watchlist, Pomodoro, Lemon Squeezy, top processor apps, YouTube, screen time, day timeline, total revenue, world time, Supabase, coin prices, AI limits and Plausible. The motion checklist covers Demo, Look, Home, Day, Music, Switch, Search, Code, Timer, File, Words and Buds. A local capture is not evidence that an external account was connected.
+A provider parser fixture is not evidence that the user's account was linked. Test public endpoints separately from secured provider flows and never put credentials in screenshots.
