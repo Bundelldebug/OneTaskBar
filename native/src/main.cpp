@@ -648,6 +648,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--source-satellites-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0)||!GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
+        std::string report;const bool ok=TopBar::CheckSourceSatellites(report);
+        std::ofstream(std::filesystem::path(DataFolder())/L"source-satellites.txt")<<report;
+        Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
+    }
     if (arguments.find(L"--companion-toast-route-test") != std::wstring::npos) {
         if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)) return 2;
         RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();

@@ -116,6 +116,7 @@ public:
     static bool CheckFixedControls(std::string& report);
     static bool CheckPower();
     static bool CheckArtwork();
+    static bool CheckSourceSatellites(std::string&);
     static bool CheckCompanion(std::string& report);
     static bool CheckOutput();
     static bool CheckLiveCards();
