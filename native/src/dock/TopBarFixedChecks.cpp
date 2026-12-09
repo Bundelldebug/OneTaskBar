@@ -43,6 +43,7 @@ bool TopBar::CheckFixedControls(std::string& report){
         bar.placeCompanionDockStatus=[&](const RECT& lane){return status.PlaceCompanionStatus(lane);};
         bar.companionDockControl=[&](bool notices){return status.CompanionStatusControl(notices);};
         bar.companionDockStatusHit=[&](POINT point){return status.CompanionStatusHit(point);};
+        status.companionStatusFootprintChanged=[&]{bar.RefreshCompanionOffsets();};
         bar.Layout();
         QuickPanel quick;quick.ProbeMedia();
         NoticePanel notices;notices.ProbeSample(false);
@@ -86,9 +87,16 @@ bool TopBar::CheckFixedControls(std::string& report){
                 check(trayPress==0,"a hidden source cannot dispatch an overflow click "+key);
             }
             PumpFixed(540);RECT full{};panel.VisibleFootprint(full);
-            const LONG settledSeam=i==2?source.top:source.bottom;
+            const LONG settledSeam=source.top;
             check(std::abs(full.top-settledSeam)<=1&&full.bottom>source.bottom&&full.right-full.left>source.right-source.left&&full.left<=(source.left+source.right)/2&&full.right>(source.left+source.right)/2,
                   "settled panel still lines up with the upper source seam "+key);
+            if(i!=2){
+                RECT neighbour{},intersection{};
+                const bool visible=bar.right->VisibleFootprint(neighbour);
+                check(!visible||!IntersectRect(&intersection,&neighbour,&full)||
+                          !bar.right->ElasticContains({(intersection.left+intersection.right)/2,(intersection.top+intersection.bottom)/2}),
+                      "clipboard moves out of the expanding Dock panel's painted and input bounds "+key);
+            }
             RECT crop=full;MapWindowPoints(nullptr,panel.Handle(),reinterpret_cast<POINT*>(&crop),2);
             check(companion_capture::Save(panel.Handle(),crop,DataFolder()+L"\\fixed-upper-"+std::to_wstring(keys[i])+L".png"),
                 "capture the real fixture panel "+key);
@@ -106,6 +114,7 @@ bool TopBar::CheckFixedControls(std::string& report){
         const LONG grip=(instant.left+instant.right)/2,y=instant.top+MulDiv(8,GetDpiForWindow(clip.Handle()),96);
         ClickFixed(clip.Handle(),{grip-1,y-1,grip+1,y+1});
         check(!clip.Visible()&&!bar.FixedSourceSuppressed(),"reduced-motion clipboard handback is immediate");
+        status.companionStatusFootprintChanged={};
 
     }
     LauncherPanel::KeepOnDeactivate(false);check(data::Save(L"settings.json",saved),"restored isolated preferences");style::Reload();return ok;

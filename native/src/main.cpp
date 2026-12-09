@@ -1701,6 +1701,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
                     top->placeCompanionDockStatus=[owner](const RECT& lane){return owner->PlaceCompanionStatus(lane);};
+                    owner->companionStatusFootprintChanged=[&top,statusBar=top.get()]{
+                        if(top.get()==statusBar)statusBar->RefreshCompanionOffsets();
+                    };
                     top->companionDockControl=[owner](bool notices){return owner->CompanionStatusControl(notices);};
                     top->companionDockStatusHit=[owner](POINT point){return owner->CompanionStatusHit(point);};
                     top->companionLaneGeometry=[strip=topWidgets.get(),world=topWorldWidgets.get()](const RECT& clock,const RECT& controls,const RECT& detail){

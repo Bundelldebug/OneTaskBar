@@ -352,7 +352,7 @@ void Dock::Refresh() {
 }
 
 void Dock::Layout() {
-    if(!style::companionBar&&statusFaceOwner){statusFaceOwner=nullptr;status.SetPresentation(1,true);}
+    if(!style::companionBar&&statusFaceOwner){statusFaceOwner=nullptr;companionStatusPanel={};status.SetPresentation(1,true);}
     status.SetSmoothViewport(style::companionBar);
     HMONITOR monitor = Monitor();
     MONITORINFO info{sizeof(info)};
@@ -2232,6 +2232,7 @@ RECT Dock::PlaceCompanionStatus(const RECT& lane) {
         GetMonitorInfoW(MonitorFromRect(&lane,MONITOR_DEFAULTTOPRIMARY),&info);
         LayoutCompanionTopStatus(info);
     }
+    if(style::companionBar&&statusFaceOwner&&!IsRectEmpty(&companionStatusPanel))return companionStatusPanel;
     RECT box{};
     if(style::companionBar && !IsRectEmpty(&companionStatusLane) && status.VisibleFootprint(box)) {
         box.right=box.left+LONG(std::lround(statusWidth*status.Scale()));
@@ -2289,16 +2290,25 @@ RECT Dock::CompanionStatusSource() const {
 void Dock::ClaimStatusFace(const void* owner) {
     if(!style::companionBar||!owner)return;
     statusFaceOwner=owner;
+    companionStatusPanel={};
     status.SetPresentation(0,false);
+}
+
+void Dock::ReflowStatusFace(const void* owner,const RECT& visible) {
+    if(statusFaceOwner!=owner||EqualRect(&companionStatusPanel,&visible))return;
+    companionStatusPanel=visible;
+    if(companionStatusFootprintChanged)companionStatusFootprintChanged();
 }
 
 void Dock::ReleaseStatusFace(const void* owner) {
     if(statusFaceOwner!=owner)return;
     statusFaceOwner=nullptr;
+    companionStatusPanel={};
     status.SetPresentation(1,true);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(Monitor(),&info);
     LayoutCompanionTopStatus(info);
+    if(companionStatusFootprintChanged)companionStatusFootprintChanged();
 }
 
 void Dock::PaintStatusSource(ID2D1DeviceContext* context,const D2D1_RECT_F& frame,float alpha) {

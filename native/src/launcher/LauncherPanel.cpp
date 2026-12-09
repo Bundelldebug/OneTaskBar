@@ -51,6 +51,7 @@ void LauncherPanel::FromDockStatus(Dock& dock){
 void LauncherPanel::PresentStatusFace(const RECT& box){
     if(dockStatus.Live()){
         if(IsRectEmpty(&box))dockStatus.dock->ReleaseStatusFace(this);
+        else dockStatus.dock->ReflowStatusFace(this,box);
     }else if(fixed.Live())fixed.bar->ReflowFromFixed(this,fixed.id,statusButton,box);
     else StatusFaceVisible(statusButton,box);
 }

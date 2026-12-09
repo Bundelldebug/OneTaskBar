@@ -97,6 +97,8 @@ public:
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
     RECT PlaceCompanionStatus(const RECT& lane);
+    void ReflowStatusFace(const void* owner,const RECT& visible);
+    std::function<void()> companionStatusFootprintChanged;
     RECT CompanionStatusControl(bool notifications) const;
     bool CompanionStatusHit(POINT screen) const;
     RECT CompanionStatusSource() const;
@@ -208,7 +210,7 @@ private:
     int HitDex(float dip) const;
     D2D1_RECT_F DexSlot(int slot) const;
     void LayoutCompanionTopStatus(const MONITORINFO&);
-    RECT companionStatusLane{};
+    RECT companionStatusLane{}, companionStatusPanel{};
     std::shared_ptr<int> statusFaceLife=std::make_shared<int>(0);
     const void* statusFaceOwner=nullptr;
     void PaintStatusInk(ID2D1DeviceContext*);

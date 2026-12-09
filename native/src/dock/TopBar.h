@@ -101,6 +101,7 @@ public:
     std::function<void(const std::wstring&)> invokeHomeQuickAction;
     void HoldCompactForDetail(bool owned){homeDetailOwnsSource=owned;if(!HomeInMotion() && !concealed)Layout();}
     RECT ExpandedHomeBounds()const{return HomeInMotion()?referenceHomeBounds:RECT{};}
+    void RefreshCompanionOffsets(){UpdateCompanionOffsets();}
     void ReturnToCompanionHome(bool fromDetail=false){
         referenceIgnoreEscape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
         ShowReferenceHome(true,fromDetail);
