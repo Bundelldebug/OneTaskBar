@@ -244,7 +244,7 @@ void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, c
                             L"누르면 사용량 기록과 작업 관리자가 열립니다"));
     rows.push_back(BarWidget(w, key, fallback, L"weather", L"날씨", L"날씨 위젯에 위치가 설정되어 있을 때만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"battery", L"배터리", L"배터리가 있는 PC에서만 표시합니다"));
-    rows.push_back(BarWidget(w, key, fallback, L"world", L"세계 시각", L"아래에서 고른 도시의 시각을 표시합니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"world", L"세계 시각", L"선택한 도시의 현지 시각을 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"storage", L"시스템 드라이브", L"Windows 드라이브의 사용률과 여유 공간을 봅니다"));
     rows.push_back(BarWidget(w, key, fallback, L"uptime", L"시스템 가동 시간", L"부팅 후 경과 시간을 확인합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"media", L"미디어", L"재생 중인 곡을 보고 재생하거나 일시정지합니다"));
@@ -895,31 +895,16 @@ Section Media(const Writer& w) {
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},
                              {L"UTC", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
-    rows.push_back(Heading(L"라이브 액티비티 표시 방식"));
+    rows.push_back(Heading(L"Now Bar 표시 방식"));
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
                          [w] { return w.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
                          [w](int value) { w.Set("NowBarStyle", value == 0 ? 1 : 0); }));
     rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
     rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
-    rows.push_back(Toggle(
-        L"YouTube 고화질 커버",
-        std::wstring(w.prefs().Text("YouTubeArtworkTrack").empty() ? L"" : L"현재 영상만 허용됨 · ") +
-            L"삼성 브라우저의 재생 제목과 일치하는 기록에서 영상 ID만 읽어 YouTube 이미지 서버에서 커버를 가져옵니다",
-        [w] { return w.prefs().Flag("YouTubeHighResArtwork", false) ? 1 : 0; },
-        [w](int value) {
-            w.Write(
-                [value](Json& data) {
-                    data.Set("YouTubeHighResArtwork", Json::Of(value != 0));
-                    data.Set("YouTubeArtworkTrack", Json());
-                },
-                "YouTubeHighResArtwork");
-        }));
     rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
     rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
     rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
-    // the live sources beside the media.
-    rows.push_back(Heading(L"Now Bar 표시 방식"));
     rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
                          [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
     rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "

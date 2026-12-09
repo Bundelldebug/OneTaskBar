@@ -4,6 +4,7 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"선택한 도시의 현지 시각을 표시합니다", L"Show local time in the selected city", L"選んだ都市の現地時刻を表示", L"显示所选城市的当地时间"},
     {L"화면 구성", L"Desktop layout", L"画面構成", L"桌面布局"},
     {L"알림 및 빠른 설정", L"Notifications and quick settings", L"通知とクイック設定", L"通知和快捷设置"},
     {L"활동 및 미디어", L"Activities and media", L"アクティビティとメディア", L"活动和媒体"},
