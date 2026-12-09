@@ -13,6 +13,7 @@
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
+#include "launcher/NoticeCardLook.h"
 #include "system/WifiWatcher.h"
 #include "system/Radios.h"
 #include "ui/BatteryPill.h"
@@ -173,7 +174,24 @@ private:
     ULONGLONG homeLevelTick=0;
     int homeLegibility=-1;
     size_t homeNoticeCount=0;
-    std::vector<companion_home::NoticePreview> homeNotices;
+    std::vector<NotificationFeed::Item> homeNotices;
+    std::vector<notice_card::Group> homeNoticeGroups;
+    struct HomeNoticeRow {
+        std::size_t item=0,count=1;
+        std::wstring action;
+        bool full=false;
+        notice_card::Capsule card;
+    };
+    std::vector<HomeNoticeRow> homeNoticeRows;
+    std::vector<std::pair<D2D1_RECT_F,std::wstring>> homeNoticeSpots;
+    notice_card::Assets homeNoticeArt;
+    std::wstring homeNoticeOpen,homeNoticePressed;
+    float homeNoticeLayoutWidth=-1,homeNoticeContentHeight=24;
+    Tween homeNoticeSpace;
+    bool homeNoticeMeasured=false;
+    void UpdateHomeNotices(const std::vector<NotificationFeed::Item>&);
+    void MeasureHomeNotices(float width);
+    void DrawHomeNotices(ID2D1DeviceContext*,D2D1_RECT_F,float opacity);
     int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
     bool calendarSourceHidden=false;

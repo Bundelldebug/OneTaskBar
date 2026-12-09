@@ -26,10 +26,8 @@ inline const wchar_t* SystemPage(const std::wstring& k){
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
     float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
-    std::size_t notices;
-    static constexpr float kNoticeRow = 64.f;
-    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,std::size_t noticeRows=0):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
-        columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f),notices(std::min(noticeRows,kNoticeLimit)) {
+    explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
+        columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         gridTop=80;
         gridHeight=(columns==1?2:1)*48;
         audioTop=gridTop+gridHeight+5;
@@ -37,7 +35,7 @@ struct Layout {
         mediaTop=audioTop+61+(brightness&&narrow?62:0);
         actions=mediaTop+mediaReveal*145;
         noticeTop=actions+2;
-        stashTop=noticeTop+32.f+std::max(24.f,float(notices)*kNoticeRow);
+        stashTop=noticeTop+32.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
         height=stashTop+(stash?35:0)+10;
     }
@@ -86,10 +84,10 @@ inline float Reveal(float ink,int section) {
     return t*t*(3-2*t);
 }
 struct Readout {
-    std::function<void(Box,float)> drawPlayer;
+    std::function<void(Box,float)> drawPlayer, drawNotices;
     std::wstring date,time,title,artist,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,bluetoothKnown=false,bluetoothPresent=false,bluetoothOn=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
-    const std::vector<NoticePreview>* notices=nullptr;
+
     std::size_t noticeCount=0;
     float viewTop=0,viewBottom=0;
     int volume=0,brightness=-1;Id hovered=Id::None,down=Id::None;size_t stash=0;
@@ -206,21 +204,11 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         text(loc::T(L"\uC54C\uB9BC"),14,{b.left+29,b.top,b.right-42,b.top+28},a,true);
         if (d.noticeCount)
             text(std::to_wstring(d.noticeCount),12,{b.right-42,b.top,b.right-6,b.top+28},.75f*a,false,Align::Trailing);
-        if (!d.notices || d.notices->empty())
-            text(Tr(L"\uC0C8 \uC54C\uB9BC \uC5C6\uC74C",L"No notifications",L"\u901A\u77E5\u306A\u3057",L"\u6682\u65E0\u901A\u77E5"),12,{b.left+8,b.top+28,b.right-8,b.bottom},.72f*a);
-        if (d.notices) for (std::size_t i=0;i<l.notices;++i) {
-            const float y=b.top+29.f+float(i)*Layout::kNoticeRow;
-            if (y+Layout::kNoticeRow < d.viewTop-8.f || y > d.viewBottom+8.f) continue;
-            const auto& notice=(*d.notices)[i];
-            film({b.left+1,y,b.right-1,y+59.f},19,a);
-            glyph("notification",b.left+19,y+28.f,15,.72f*a);
-            const float x=b.left+35.f,r=b.right-10.f;
-            const std::wstring& title=notice.title.empty()?notice.app:notice.title;
-            const std::wstring& subject=notice.title.empty()?notice.body:notice.app;
-            text(subject,10.f,{x,y+4.f,r,y+18.f},.72f*a);
-            text(title,13.f,{x,y+17.f,r,y+37.f},a,true);
-            if (!notice.title.empty()) text(notice.body,11.f,{x,y+35.f,r,y+54.f},.77f*a);
-        }
+        if(d.drawNotices)
+            d.drawNotices({b.left,b.top+29.f,b.right,b.bottom},a);
+        else
+            text(Tr(L"\uC54C\uB9BC\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",L"No notifications",L"\u901A\u77E5\u306A\u3057",L"\u6682\u65E0\u901A\u77E5"),13,
+                 {b.left+8,b.top+28,b.right-8,b.bottom},.72f*a,false,Align::Center);
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",p+13,y,15,.8f*a);
             text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{p+29,b.top,w-62,b.bottom},a);

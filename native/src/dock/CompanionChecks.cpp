@@ -258,30 +258,75 @@ bool TopBar::CheckCompanion(std::string& report){
             std::wstring opened;
             NotificationFeed::Item notice;
             notice.app=L"Fixture";
+            notice.id=1;
             notice.title=L"First sample alert";
-            notice.body=L"Preview below the media card";
+            notice.body=L"Native card under the media player";
+            notice.logo=MediaCard::Sample().cover;
             auto newer=notice;
+            newer.id=2;
             newer.title=L"Changed sample alert";
-            bar.SetNotices({notice,notice});
-            expect(bar.homeNoticeCount==2 && bar.homeNotices.size()==2 && bar.homeNotices.front().body==notice.body,
-                   "Home exposes text from the synthetic notification feed without icons");
+            auto other=notice;
+            other.id=3;
+            other.app=L"A different app";
+            bar.SetNotices({notice,newer});
+            expect(bar.homeNoticeCount==2 && bar.homeNoticeRows.size()==1 && bar.homeNoticeRows[0].card.layers==1 &&
+                   bar.homeNotices[bar.homeNoticeRows[0].item].title==newer.title,
+                   "Home uses the actual app-key grouping, newest first and exposed lower stack edges");
+            const float groupedHeight=bar.referenceHeight;
+            newer.title=L"Same-count change";
             bar.SetNotices({newer,notice});
-            expect(bar.homeNotices.front().title==newer.title,"same-count revisions update inline Home text");
-            const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNotices.size());
+            expect(bar.homeNotices[bar.homeNoticeRows[0].item].title==newer.title && bar.referenceHeight==groupedHeight,
+                   "same-size content revisions repaint without resizing Home");
+            const companion_home::Layout noticesFace(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0,-1,bar.referenceBrightness>=0,bar.homeNoticeSpace.value);
             const auto inlineBox=noticesFace.Area(Id::Notices);
-            expect(inlineBox.top>=noticesFace.mediaTop+139 && noticesFace.Hit(Mid(inlineBox.left,inlineBox.right),inlineBox.top+50)==Id::None,
-                   "notification previews sit below media and have no redirect target");
+            expect(inlineBox.top>=noticesFace.mediaTop+139 && !bar.homeNoticeSpots.empty(),
+                   "shared cards appear and register their inline targets under the player");
+            {
+                const auto box=bar.homeNoticeSpots[0].first;
+                const float s=bar.glance->Scale();
+                const LPARAM p=MAKELPARAM(int(std::lround((14+Mid(box.left,box.right))*s)),int(std::lround(Mid(box.top,box.bottom)*s)));
+                LRESULT ignored{};
+                bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,p,ignored);bar.ReferenceHomeMessage(WM_LBUTTONUP,0,p,ignored);
+                expect(bar.HomeInMotion()&&bar.homeNoticeRows.size()==3&&bar.referenceHeight>groupedHeight,
+                       "pressing a grouped card expands its items in Home without navigating elsewhere");
+                bar.homeNoticeOpen.clear();bar.homeNoticeLayoutWidth=-1;bar.DrawReferenceHome();
+            }
+            bar.SetNotices({newer,notice,other});
             expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home-notices.png"),
-                   "capture two synthetic Home notification previews below media");
-            bar.SetNotices(std::vector<NotificationFeed::Item>(25,notice));
-            expect(bar.homeNoticeCount==25 && bar.homeNotices.size()==companion_home::kNoticeLimit && bar.referenceOverflow>0,
-                   "a long notification feed is capped and scrolls inside the viewport");
+                   "capture the shared visual card with a two-notification stack and a different app below media");
+            bar.SetNotices({});
+            fixture.Set("Animations",Json::Of(true));data::Save(L"settings.json",fixture);style::Reload();
+            const auto first=bar.referenceHomeBounds;
+            const float small=bar.referenceHeight;
+            bar.SetNotices({notice,other});
+            expect(bar.homeNoticeSpace.Moving()&&bar.referenceHomeBounds.bottom==first.bottom&&bar.referenceHomeBounds.top==first.top,
+                   "arrival begins at the previous height instead of jumping to the larger end state");
+            FrameClock::Instance().Stop(&bar.homeNoticeSpace);
+            bar.homeNoticeSpace.Step(.05);bar.DrawReferenceHome();
+            expect(bar.referenceHeight>small&&bar.homeNoticeSpace.value<bar.homeNoticeContentHeight&&
+                   bar.referenceHomeBounds.top==first.top&&bar.referenceHomeBounds.left==first.left,
+                   "first arrival frame grows only the bottom and does not move the player or seam");
+            bar.homeNoticeSpace.Step(.4);bar.DrawReferenceHome();
+            const float tall=bar.referenceHeight;
+            bar.SetNotices({});
+            expect(bar.homeNoticeSpace.Moving()&&bar.referenceHeight==tall,"removing a group starts from the current drawn height");
+            FrameClock::Instance().Stop(&bar.homeNoticeSpace);
+            bar.homeNoticeSpace.Step(.05);bar.DrawReferenceHome();
+            expect(bar.referenceHeight<tall&&bar.referenceHeight>small,"removal has a genuinely intermediate shrinking frame");
+            bar.homeNoticeSpace.Step(.4);bar.DrawReferenceHome();
+            expect(bar.referenceHeight==small&&bar.referenceHomeBounds.top==first.top,"removal settles exactly at the original bottom with the top anchored");
+            fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.DrawReferenceHome();
+            std::vector<NotificationFeed::Item> many;
+            for(UINT32 i=1;i<=25;++i){auto sample=notice;sample.id=i;sample.app=L"sample-"+std::to_wstring(i);many.push_back(std::move(sample));}
+            bar.SetNotices(many);
+            expect(bar.homeNoticeCount==25 && bar.homeNoticeGroups.size()==companion_home::kNoticeLimit && bar.referenceOverflow>0,
+                   "many independent app groups are capped and scroll inside the viewport");
             LRESULT scrolled{};
             bar.ReferenceHomeMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,short(-WHEEL_DELTA*100)),0,scrolled);
             expect(bar.referenceScroll>0 && bar.referenceScroll<=bar.referenceOverflow,"notification wheel scrolling is bounded");
             bar.SetNotices({});
             expect(!bar.homeNoticeCount && bar.homeNotices.empty() && bar.referenceScroll<=bar.referenceOverflow,
-                   "empty feed removes Home previews and clamps scrolling");
+                   "empty feed removes Home cards and clamps scrolling");
             int bellNotices = 0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
             bar.openNotices = [&] { ++bellNotices; };

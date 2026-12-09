@@ -202,9 +202,13 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
     if(!immediate && referenceHome.goal==(open?1.:0.) && (referenceHome.moving || referenceHome.value==referenceHome.goal))return;
     if(open&&beforeCompanionOpen)beforeCompanionOpen(CompanionPanel::Home);
     referenceHoveredId=referenceDownId=0;
-    if(!open){referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();}
+    if(!open){
+        referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();
+        FrameClock::Instance().Stop(&homeNoticeSpace);
+        homeNoticePressed.clear();
+    }
     if(open){
-        referenceScroll=0;referencePlayer.Reset();
+        referenceScroll=0;referencePlayer.Reset();homeNoticeMeasured=false;
         if (!probe) {
             if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle(),false);
             if (!homeBrightness) homeBrightness=std::make_unique<Brightness>(glance->Handle());
@@ -265,12 +269,26 @@ void TopBar::DrawReferenceHome() {
             });
         }else referenceMediaReveal.value=target;
     }
-    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNotices.size());
+    MeasureHomeNotices(w);
+    if(!homeNoticeMeasured || !style::Animations()) {
+        homeNoticeMeasured=true;
+        homeNoticeSpace=Tween{};
+        homeNoticeSpace.value=homeNoticeSpace.to=homeNoticeContentHeight;
+    } else if(referenceHome.goal>0 && std::abs(homeNoticeSpace.to-homeNoticeContentHeight)>.01f) {
+        homeNoticeSpace.Start(homeNoticeContentHeight,.26,1.);
+        FrameClock::Instance().Run(&homeNoticeSpace,[this](double dt){
+            if(concealed || referenceHome.goal<=0)return false;
+            homeNoticeSpace.Step(dt*style::Pace());
+            DrawReferenceHome();
+            return homeNoticeSpace.Moving();
+        });
+    }
+    const companion_home::Layout face(w,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNoticeSpace.value);
     MONITORINFO mi{sizeof(mi)};
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
     const float h=std::min({face.height,available,620.f});
-    referenceOverflow=face.height-h;referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
+    referenceOverflow=std::max(0.f,face.height-h);referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;
     const float hostW=w+28,hostH=h+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
@@ -294,6 +312,7 @@ void TopBar::DrawReferenceHome() {
     if(referenceHome.goal>0 && homeLegibility<0)homeLegibility=style::Fluid()?readability::Level(readability::Around(referenceHomeBounds,s)):0;
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
+    homeNoticeSpots.clear();
     glance->Draw([&](ID2D1DeviceContext* c){
         const float compactInk=homeDetailFade?0.f:companion_motion::CompactInk(float(referenceHome.value),ink);
         if (referenceCompactHovered && compactInk > 0)
@@ -350,7 +369,7 @@ void TopBar::DrawReferenceHome() {
                 c->SetTransform(old);c->PopLayer();
             };
         }
-        state.notices=&homeNotices;
+        if(!homeNoticeRows.empty())state.drawNotices=[&](D2D1_RECT_F area,float opacity){DrawHomeNotices(c,area,opacity);};
         state.noticeCount=homeNoticeCount;
         state.viewTop=referenceScroll;
         state.viewBottom=referenceScroll+h;
@@ -365,6 +384,7 @@ void TopBar::DrawReferenceHome() {
 
 void TopBar::ResetReferenceInteraction(){
     FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;
+    FrameClock::Instance().Stop(&homeNoticeSpace);homeNoticeMeasured=false;homeNoticePressed.clear();
     referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();referenceMediaSpots.clear();
     FrameClock::Instance().Stop(&referenceHome);
     FrameClock::Instance().Stop(&glanceAmount);
@@ -401,12 +421,16 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true; // No old button can fire while its card retracts.
     }
     using companion_home::Id;
-    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNotices.size());
+    const companion_home::Layout layout(referenceLimit,referenceHasMedia,referenceStash!=0,referenceMediaReveal.value,referenceBrightness>=0,homeNoticeSpace.value);
     const float scale=glance->Scale(),x=GET_X_LPARAM(l)/scale-14,y=GET_Y_LPARAM(l)/scale+referenceScroll;
     const float mx=(x-referencePlayerLeft)/referencePlayerScale,my=(y-referencePlayerTop)/referencePlayerScale;
     auto hit=layout.Hit(x,y);
     for(auto it=referenceMediaSpots.rbegin();it!=referenceMediaSpots.rend();++it)
         if(companion_home::Inside(it->second,x,y)){hit=Id(it->first);break;}
+    std::wstring noticeAction;
+    if(hit==Id::None)for(const auto& [area,key]:homeNoticeSpots) {
+        if(companion_home::Inside(area,x,y)){hit=Id::NoticeCard;noticeAction=key;break;}
+    }
     const auto commitVolume=[&](int level){
         if(!audio || companionOutput.empty() || probe) return;
         audio->SetVolume(level);
@@ -445,6 +469,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         return true;
     case WM_CAPTURECHANGED:
         referencePlayer.CancelSeek();
+        homeNoticePressed.clear();
         if(referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId){
             referenceDownId=0;referenceVolumePreview=referenceBrightnessPreview=-1;DrawReferenceHome();
         }
@@ -457,6 +482,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_LBUTTONDOWN:
         if(!referenceHome.moving && referenceHome.goal>0 && hit!=Id::None){
             referenceDownId=int(hit);referenceHoveredId=int(hit);
+            homeNoticePressed=noticeAction;
             SetCapture(glance->Handle());
             if(hit==Id::Seek)referencePlayer.Down(mx,my,media);
             DrawReferenceHome();
@@ -472,6 +498,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_LBUTTONUP:{
         if(referencePlayer.Seeking()){referencePlayer.Up(mx,probe?nullptr:session.get());referenceDownId=0;if(GetCapture()==glance->Handle())ReleaseCapture();DrawReferenceHome();return true;}
         const int down=referenceDownId;
+        const auto noticePressed=std::exchange(homeNoticePressed,std::wstring{});
         referenceDownId=0;
         if(down||referenceHoveredId)DrawReferenceHome();
         if(referenceVolumePreview>=0){
@@ -505,6 +532,13 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             return true;
         }
         switch(hit){
+        case Id::NoticeCard:
+            if(!noticeAction.empty() && noticePressed==noticeAction) {
+                homeNoticeOpen=homeNoticeOpen==noticeAction?L"":noticeAction;
+                homeNoticeLayoutWidth=-1;
+                DrawReferenceHome();
+            }
+            break;
         case Id::Close:ShowReferenceHome(false);break;
         case Id::Mute:
             if(!companionOutput.empty() && audio && !probe){

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "launcher/NoticeCardLook.h"
 #include "system/AudioWatcher.h"
 #include "system/DoNotDisturb.h"
 #include "system/MediaSession.h"
@@ -55,10 +56,7 @@ public:
 
 private:
     enum Hot : int { kDisturb = 1, kClear, kAccess, kQuick, kClock, kOutput, kShuffle, kPrevious, kPlay, kNext, kSeek, kArt, kGroups = 100, kHeaders = 400, kItems = 1000, kMore = 100000 };
-    struct Group {
-        std::wstring key;
-        std::vector<int> items;  // indices into feed items, newest first
-    };
+    using Group=notice_card::Group;
 
     void Load() override;
     D2D1_SIZE_F Preferred() override;

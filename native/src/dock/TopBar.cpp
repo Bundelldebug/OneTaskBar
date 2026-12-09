@@ -154,6 +154,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    FrameClock::Instance().Stop(&homeNoticeSpace);
     FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
@@ -421,29 +422,7 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
         apps.push_back(app);
         icons.push_back(item.logo);
     }
-    // Home keeps bounded text snapshots only; images and history remain owned by the bell panel.
-    const auto brief = [](const std::wstring& raw, std::size_t limit) {
-        auto text = raw.substr(0, limit);
-        if (!text.empty() && text.back() >= 0xD800 && text.back() <= 0xDBFF) text.pop_back();
-        if (raw.size() > text.size()) text += L"\u2026";
-        for (auto& ch : text) if (ch == L'\r' || ch == L'\n' || ch == L'\t') ch = L' ';
-        return text;
-    };
-    std::vector<companion_home::NoticePreview> previews;
-    if (style::companionBar) {
-        previews.reserve(std::min(items.size(), companion_home::kNoticeLimit));
-        for (const auto& item : items) {
-            if (previews.size() == companion_home::kNoticeLimit) break;
-            if (item.app.empty() && item.title.empty() && item.body.empty()) continue;
-            previews.push_back({brief(item.app, 80), brief(item.title, 144), brief(item.body, 220)});
-        }
-    }
-    const std::size_t count = style::companionBar ? items.size() : 0;
-    if (homeNoticeCount != count || homeNotices != previews) {
-        homeNoticeCount = count;
-        homeNotices = std::move(previews);
-        if (!concealed && HomeInMotion()) DrawReferenceHome();
-    }
+    UpdateHomeNotices(items);
     bool same = apps == noticeApps && more == moreNotices && icons.size() == noticeIcons.size();
     for (size_t i = 0; same && i < icons.size(); ++i)
         same = icons[i].Get() == noticeIcons[i].Get();
