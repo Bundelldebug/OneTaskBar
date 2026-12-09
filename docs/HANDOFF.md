@@ -1672,3 +1672,16 @@ Native 10.0.4 A1A1 beta, follow-up to the preceding rollout. Built on GalaxySFF 
 6. Use the existing SearchPanel's standard layout and keyboard behavior from the Home seam, without the separate upper search look.
 
 Final exe SHA256: 58530EF66DB76E7BE4C5BF4CD66103B2D4536824C6EE8C5ADEFDF7F28FD8084A. Final Oriel/Search, Companion and Work Area checks passed; previous step also checked Reference Motion and grouped Notifications. All six installed exe hashes, app/guard startup, package identity and 14 existing preference-file hashes were verified. Owned display fixtures ran on GalaxySFF. Same-matte Home/Quick RGB max delta was zero and the read-only Galaxy radio probe saw Bluetooth On; no physical volume or brightness setting was changed. The first stage-3 deployment timed out stopping the previous processes before touching the installed exe; retry through the verified old binary's stop command worked. An initial stage-2 animation fixture missed the wall-clock settle wait under concurrent build load; the tested build passed and the fixture now also waits for measured spring settlement. Evidence: native/out/beta-10.0.4-A1A1.
+
+
+## In-place companion surfaces and settings readability, 2026-12-10
+
+Requested changes 1–8 are integrated. Item 9 in the request had no text. Source and build remain under F:/AI/One Taskbar on GalaxySFF.
+
+- Home contains up to 12 recent notification previews after the player, and scrolls within a capped viewport. Bell still opens the full centre. There is no duplicate playback status next to the clock.
+- Calendar replaces the actual clock capsule from its top seam. Wi-Fi/Bluetooth detail takes the current Home center, width and top; Back restores Home rather than a second independent window. A different top widget dismisses existing panels.
+- Left/right compact widgets move around the native animated footprint; slots are unchanged on disk. Tight monitor edges can clip overflow. The idle center is a single circular Home glyph, and clipboard joins the balanced bell/audio group.
+- Settings has six drawn preview motifs and clearer headings. Off by default: independent hover opening for Home, Calendar, Notifications, Clipboard and Sound output, without stealing focus.
+- Companion toasts share Home's center, the former lower activity space houses compact dock widgets, and the active Home applies the original activity palette rules.
+
+Final 10.0.4 A1A1 beta source aac0b22f49a010dde917ca980d9aff8150d8de1d; SHA256 F4023FCFD4B7CE22AF35948BC30A1DA94B0527CF3DFF1FFA49EFE5883F3CFB99, installed on NT960UJG at 2026-12-10T15:45:33.8202815+09:00. Prior binary 58530EF66DB76E7BE4C5BF4CD66103B2D4536824C6EE8C5ADEFDF7F28FD8084A backed up; app and guard running, package identity and 14 preference files verified. No install on GalaxySFF, no public publication. Seven final owned checks passed (Options, Calendar Origin, Companion including real synthetic toast windows, Drag Placement, Bar Widgets, Reference Motion and Work Area). Earlier fixture failures were recorded under native/out/beta-10.0.4-A1A1; settings selectors were updated to the actual System row and settled navigation, and calendar reads now verify the composited pixel. Visual/input fixtures ran on GalaxySFF; NT960UJG was not operated interactively.
