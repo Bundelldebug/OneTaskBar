@@ -1627,3 +1627,25 @@ Owner request after A1A8 (do not upload without permission): 1 Internet Helper o
 - Maximize fix compares actual mapped client rows, not the outer resize-frame overhang, before correcting only shell-approved edges of the relevant monitor. The OS maximize/restore state and focus are unchanged. True fullscreen, normal/snapped windows, intentionally overlapping and unowned edges are excluded. One attempt per foreground maximized window and work area prevents async snap-back loops.
 - Final source passed 87 standalone maximize/ownership checks, 18 native work-area checks, and four UI95 regression suites including 72 companion assertions. Owned full-client HWND recreated eight clipped pixels at each edge and verified fit. A physical mixed-DPI setup and maximized actual ChatGPT app were not verified; ChatGPT on NT960UJG was not maximized during the read-only check.
 - Installed and verified on NT960UJG: executable digest exactly matches built bytes, app and guard responding, package identity kept, 14 existing settings/layout files byte-identical. Prior executable saved for rollback under the device's OneTaskBar Updates directory. UI95 and off state of CompanionTopBar are preserved. NT960UJG reports an active brightness interface. The GalaxySFF installed app was not replaced.
+
+
+
+## NT960UJG staged companion beta, 2026-12-10
+
+Native 10.0.4 A1A1 beta was built on GalaxySFF within F:/AI/One Taskbar. Each cumulative step was installed and checked separately on NT960UJG; no public release or GalaxySFF install.
+
+| Step | Source | Installed (KST) |
+|---|---|---|
+| 1 | f40bc58 | 14:36:33 |
+| 2 | 5cbb69d | 14:43:06 |
+| 3 | e392221 | 14:48:14 |
+| 4 | 7ce5b8a | 14:51:15 |
+| 5 | a19ad03 | 14:52:57 |
+
+1. Remove secondary faces behind collapsed same-app notifications; keep grouping/count.
+2. Use dock material and per-capsule immediate-backdrop text contrast.
+3. Share the native Quick Settings player and the Now Bar face; constrain Home to the monitor work area.
+4. Read enabled Windows Clock alarms without editing its settings; share compact and expanded widget material.
+5. Retire the expanding window at the closing seam so its black backing cannot remain for a frame; restore the rounded viewport on reopen.
+
+Final executable SHA256: 6CC953FF0856F22F205260291D42B1F0C70B338168DC7B0BB49BCBF925529C7D. Passes widget close/reopen, companion Home, drag placement, notifications, Now Bar and work-area checks. Stage 4 verified the alarm parser with a private fixture hive. NT960UJG executable, package identity, startup of app and guard, and all 14 preference file hashes were verified after each install. NT visual checks used only the app-owned fixtures on GalaxySFF; the NT desktop was not replayed by automation. Reports and per-stage digests are in native/out/beta-10.0.4-A1A1.
