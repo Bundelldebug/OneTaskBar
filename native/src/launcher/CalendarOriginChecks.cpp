@@ -14,6 +14,19 @@ bool Matches(const RECT& a,const RECT& b){
     return std::max({std::abs(a.left-b.left),std::abs(a.top-b.top),
         std::abs(a.right-b.right),std::abs(a.bottom-b.bottom)})<=1;
 }
+// Read from the same composited image we save as evidence. GetPixel on the display DC
+// can omit a DirectComposition overlay even when CAPTUREBLT records the actual surface.
+COLORREF SamplePlate(const std::wstring& file){
+    auto* wic=Graphics::Instance().Wic();
+    Com<IWICBitmapDecoder> decoder;Com<IWICBitmapFrameDecode> frame;Com<IWICFormatConverter> image;
+    UINT w=0,h=0;
+    if(FAILED(wic->CreateDecoderFromFilename(file.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,decoder.Put())) ||
+       FAILED(decoder->GetFrame(0,frame.Put())) || FAILED(frame->GetSize(&w,&h)) || !w || h<=5 ||
+       FAILED(wic->CreateFormatConverter(image.Put())) ||
+       FAILED(image->Initialize(frame.Get(),GUID_WICPixelFormat32bppBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return CLR_INVALID;
+    WICRect point{int(w/2),5,1,1};BYTE pixel[4]{};
+    return SUCCEEDED(image->CopyPixels(&point,4,sizeof(pixel),pixel))?RGB(pixel[2],pixel[1],pixel[0]):CLR_INVALID;
+}
 void Advance(){
     MSG msg{};
     while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
@@ -44,8 +57,9 @@ bool CalendarPanel::CheckTopOrigin(std::string& report){
         HWND w=bar.LeftWindow();
         auto ownsPixels=[&]{HRGN r=CreateRectRgn(0,0,0,0);const int kind=GetWindowRgn(w,r);DeleteObject(r);
             return bar.CalendarSourceHidden() && kind==NULLREGION;};
-        RECT chip{};GetClientRect(w,&chip);COLORREF originalTone=CLR_INVALID,expandedTone=CLR_INVALID;
-        check(companion_capture::Save(w,chip,DataFolder()+L"\\calendar-status-clock.png",0x15181D,&originalTone,false,5),
+        RECT chip{};GetClientRect(w,&chip);
+        const auto clockImage=DataFolder()+L"\\calendar-status-clock.png", calendarImage=DataFolder()+L"\\calendar-status-open.png";
+        check(companion_capture::Save(w,chip,clockImage),
               "capture the real clock and its customized dock material");
         RECT actual{},seen{},start{},half{},returning{},again{},end{};
         auto tap=[&]{
@@ -88,11 +102,11 @@ bool CalendarPanel::CheckTopOrigin(std::string& report){
         check(end.bottom-end.top>actual.bottom-actual.top && end.left<seen.right && end.right>seen.left,
               "settled calendar remains aligned with the invoking capsule, not a fixed screen corner");
         RECT crop=end;MapWindowPoints(nullptr,calendar.Handle(),reinterpret_cast<POINT*>(&crop),2);
-        check(companion_capture::Save(calendar.Handle(),crop,DataFolder()+L"\\calendar-status-open.png",0x15181D,&expandedTone,false,5),
+        check(companion_capture::Save(calendar.Handle(),crop,calendarImage),
               "capture the settled calendar widget over the probe's own matte");
         check(end.top==actual.top && ownsPixels() && broadcasts>=2 && Matches(projected,end),
               "settled calendar replaces the clock completely instead of opening beneath an intact capsule");
-        check(originalTone!=CLR_INVALID && originalTone==expandedTone,
+        check(SamplePlate(clockImage)==RGB(0x67,0x78,0x90) && SamplePlate(calendarImage)==RGB(0x67,0x78,0x90),
               "actual opened calendar pixels retain the invoking clock's custom dock color");
         SendMessageW(calendar.Handle(),WM_KEYDOWN,VK_ESCAPE,0);Settle();
         check(!IsWindowVisible(calendar.Handle()),"Escape retracts and retires the native calendar window");
