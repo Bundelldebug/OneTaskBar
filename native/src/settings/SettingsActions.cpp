@@ -117,6 +117,10 @@ std::wstring LinkNotifications(NoticePanel* notices) {
 std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value) {
     DesktopWidgets* widgets = app.widgets ? app.widgets() : nullptr;
     if (name == "replace") return (value != 0) == app.replacing ? L"" : RestartApp(value != 0, L" --settings");
+    if (name == "quit") {
+        PostQuitMessage(0);
+        return L"";
+    }
     if (name == "autohide") {
         takeover::SetAutoHide(value != 0);
         if (app.dock && app.replacing) app.dock->SetAutoHide(value != 0);

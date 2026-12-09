@@ -59,6 +59,14 @@ private:
     bool SectionShown(int index) const;
     int SectionIndex(const std::wstring& name) const;
     void Choose(int index);
+    void Navigate(int index);
+    void Back();
+    int RootOf(int index) const;
+    std::wstring PathFor(int index, bool includeSelf) const;
+    float Destinations(ID2D1DeviceContext* context, const settings::Section& section, float y, float right,
+                       std::vector<settings::Spot>& into);
+    float VersionPicker(ID2D1DeviceContext* context, float y, float right, std::vector<settings::Spot>& into);
+    void FinishSearch();
     void Search();
     void Animate();
     void Dismiss();
@@ -102,6 +110,7 @@ private:
     bool versionPreview = false;
 
     int page = 0, previous = -1;
+    std::vector<float> sectionScroll;
     double turning = 0;      // seconds into the page change
     float previousScroll = 0;
     bool forward = true;

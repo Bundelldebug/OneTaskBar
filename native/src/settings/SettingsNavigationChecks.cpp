@@ -45,7 +45,7 @@ Json SettingsWindow::ProbeNavigation() {
     auto find = [&](const std::wstring& text, int expected) {
         search.SetText(text);
         Search();
-        bool found = !matching.empty() && matching.front() == expected && page == expected;
+        bool found = !matching.empty() && matching.front() == expected;
         return found && click({&kEntryKey, expected + 1}) && page == expected;
     };
     Json korean = original;
@@ -63,7 +63,7 @@ Json SettingsWindow::ProbeNavigation() {
         // A single setting: found by its own words, listed under its page, and a press shows it lit.
         search.SetText(L"시계 초 표시");
         Search();
-        const int taskbar = SectionIndex(L"작업표시줄");
+        const int taskbar = SectionIndex(L"작업표시줄 버튼과 시계");
         bool listed = !settingMatches.empty() && settingIndex[size_t(settingMatches.front())].section == taskbar;
         const Block* wanted = listed ? settingIndex[size_t(settingMatches.front())].block : nullptr;
         bool shown = listed && click({&kEntryKey, 1000}) && page == taskbar && view.flash == wanted && view.locate == wanted;
@@ -77,7 +77,7 @@ Json SettingsWindow::ProbeNavigation() {
            std::none_of(spots.begin(), spots.end(), [](const Spot& spot) { return spot.key.first == &kEntryKey; }));
     search.SetText(L"");
     Search();
-    ProbePage(0, 0);
+    ProbePage(SectionIndex(L"UI 버전"), 0);
     versionPreview = false;
     listScroll = Tween{};
     Render();
@@ -90,6 +90,33 @@ Json SettingsWindow::ProbeNavigation() {
         categories = find(sections[size_t(index)].name, index) && categories;
     }
     record(L"Every visible category can be found and opened", categories);
+    const int layout = SectionIndex(L"화면 구성");
+    const int top = SectionIndex(L"상단바와 아일랜드");
+    const int widgetsTop = SectionIndex(L"상단 상태 표시줄 위젯");
+    const int local = SectionIndex(L"일정 · 할 일 · 시스템");
+    ProbePage(layout, 0);
+    const bool root = matching.size() == 7 && click({&kDestinationKey, top + 1}) && page == top;
+    const bool next = root && click({&kDestinationKey, widgetsTop + 1}) && page == widgetsTop;
+    const bool deep = next && click({&kDestinationKey, local + 1}) && page == local;
+    record(L"Three nested destinations open from the root without a second sidebar", deep &&
+           RootOf(local) == layout && PathFor(local, false).find(L"상단 상태 표시줄 위젯") != std::wstring::npos);
+    const bool returned = deep && click({&kBackKey, 1}) && page == widgetsTop;
+    SendMessageW(Handle(), WM_KEYDOWN, VK_ESCAPE, 0);
+    const bool escape = returned && page == top;
+    SendMessageW(Handle(), WM_SYSKEYDOWN, VK_LEFT, 1L << 29);
+    record(L"Back button, Escape and Alt+Left each return one level", escape && page == layout);
+    search.SetText(L"시계 초 표시");
+    Search();
+    const int oldPage = page;
+    const bool searchStayed = oldPage == layout;
+    if (!settingMatches.empty()) click({&kEntryKey, 1000});
+    record(L"Search results retain context until chosen, and then restore the root navigation",
+           searchStayed && page != oldPage && query.empty() && matching.size() == 7);
+    search.SetText(L"외부 서비스");
+    Search();
+    record(L"Removed service setup is not indexed", matching.empty() && settingMatches.empty());
+    search.SetText(L"");
+    Search();
     for (const wchar_t* language : {L"en", L"ja", L"zh"}) {
         Json translated = original;
         translated.Set("Language", Json::Of(std::wstring(language)));
@@ -107,7 +134,10 @@ Json SettingsWindow::ProbeNavigation() {
     bool shortcut = focused == &search;
     for (wchar_t letter : std::wstring(L"phone"))
         SendMessageW(Handle(), WM_CHAR, letter, 0);
-    record(L"F3 and actual own-window text input open phone settings", shortcut && page == launcher && query == L"phone");
+    const bool phoneResult = !matching.empty() && matching.front() == launcher && query == L"phone";
+    record(L"F3 and actual own-window text input find phone settings", shortcut && phoneResult);
+    if (phoneResult) click({&kEntryKey, launcher + 1});
+    record(L"Selecting the result opens its actual page", phoneResult && page == launcher && query.empty());
     Focus(nullptr);
     search.SetText(L"");
     Search();

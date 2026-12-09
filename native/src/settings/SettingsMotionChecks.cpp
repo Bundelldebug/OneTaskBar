@@ -144,7 +144,7 @@ bool SettingsWindow::CheckMotion() {
         Advance(60);
         capture(L"settings-classic-95");
         // The Fluid groups live on the 모양 page now and keep the Fluid-only visibility.
-        const int lookIndex = window.SectionIndex(L"모양");
+        const int lookIndex = window.SectionIndex(L"뒤쪽 글로우");
         bool glowHidden = false;
         if (lookIndex >= 0)
             for (const auto& block : window.sections[size_t(lookIndex)].blocks)

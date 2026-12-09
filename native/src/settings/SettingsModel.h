@@ -65,6 +65,9 @@ struct Section {
     std::vector<Block> blocks;
     std::function<bool()> visible;  // the Fluid page only with the Fluid UI
     std::wstring summary, keywords;
+    int parent = -1;
+    std::vector<int> destinations;
+    bool versionPicker = false;
 };
 
 // settings.json as the window shows it: read on opening and after every change.

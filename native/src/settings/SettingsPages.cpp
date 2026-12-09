@@ -13,8 +13,6 @@
 #include "desktop/WidgetDisplay.h"
 #include "ui/Loc.h"
 #include "settings/SettingsModel.h"
-#include "dock/ReferenceServiceWidgets.h"
-#include "dock/ReferenceAiWidgets.h"
 #include "dock/WidgetPlacement.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/Maintenance.h"
@@ -889,30 +887,12 @@ Section Media(const Writer& w) {
     for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
         loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
     rows.push_back(std::move(localWidgets));
-    Block importedWidgets{Kind::Expander};
-    std::set<std::string> shownConnections;
-    importedWidgets.title=loc::Say(L"외부 서비스 · 자동 갱신",L"Connected services",L"外部サービス・自動更新",L"外部服务与自动更新");
-    if(reference_ai::Handles("claude")){
-        importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"claude",L"Claude",
-            loc::Say(L"Claude Code 상태줄에서 한도를 받아옵니다",L"Updates from the Claude Code status line",L"Claude Codeのステータスラインから更新",L"从 Claude Code 状态行更新")));
-        importedWidgets.children.push_back(Buttons({loc::Say(L"Claude Code 상태줄 설정",L"Set up Claude Code status line",L"Claude Codeの設定",L"配置 Claude Code 状态行")},
-            [](int){reference_ai::OpenSetup();}));
-    }
-    for(const auto& widget:reference_service::Catalog()){
-        const std::string id=widget.id;
-        const std::wstring name(id.begin(),id.end());
-        importedWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",name,widget.title,
-            loc::Say(L"연결하면 데이터를 자동으로 갱신합니다",L"Refreshes automatically when connected",L"接続すると自動更新します",L"连接后自动更新")));
-        if(shownConnections.insert(widget.source).second){
-            const std::wstring label=std::wstring(widget.title)+L" · "+loc::Say(L"연결 설정",L"Connection",L"接続設定",L"连接设置");
-            importedWidgets.children.push_back(Buttons({label},[id](int){reference_service::Configure(id,GetActiveWindow());}));
-        }
-    }
-    rows.push_back(std::move(importedWidgets));
+    rows.push_back(Heading(L"세계 시각"));
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},
                              {L"UTC", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
+    rows.push_back(Heading(L"라이브 액티비티 표시 방식"));
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
                          [w] { return w.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
                          [w](int value) { w.Set("NowBarStyle", value == 0 ? 1 : 0); }));
@@ -1107,18 +1087,6 @@ Section Media(const Writer& w) {
     Block found = Note(L"", 15, 4, 15, 4);
     found.text = [line] { return *line; };
     rows.push_back(found);
-    Block channel = Note(L"The Weather Channel API 키", 15, 10, 15, 2);
-    channel.muted = false;
-    rows.push_back(channel);
-    rows.push_back(Note(L"The Weather Company에서 발급받은 키가 있어야 합니다. 키가 없거나 조회에 실패하면 Open-Meteo를 사용합니다. 키는 이 PC의 설정 파일에 그대로 저장됩니다.",
-                        15, 0, 15, 6));
-    Block key{Kind::Input};
-    key.title = L"저장";
-    key.masked = true;
-    key.text = [w] { return w.prefs().Text("WeatherChannelKey"); };
-    key.submit = [w](const std::wstring& value) { w.Set("WeatherChannelKey", value); };
-    key.bottom = 12;
-    rows.push_back(key);
     return {L"라이브 액티비티", "play", std::move(rows)};
 }
 
@@ -1183,6 +1151,7 @@ Section Recovery(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"긴급 종료"));
     rows.push_back(Pref(w, L"긴급 종료 단축키", L"Ctrl + Shift + Tab + 1 · One TaskBar 종료 및 Windows 작업표시줄 복원", "EmergencyExit", true));
+    rows.push_back(Buttons({L"One TaskBar 종료"}, [w](int) { w.Action("quit", 0); }));
     return {L"복구", "shield", std::move(rows)};
 }
 
@@ -1341,6 +1310,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
         {L"라이브 액티비티", L"접힌 화면 위젯", Media},
         {L"라이브 액티비티", L"빠른 실행 버튼", Media},
         {L"라이브 액티비티", L"YouTube 커버", Media},
+        {L"라이브 액티비티", L"세계 시각", Top},
         {L"라이브 액티비티", L"시계", Widgets},
         {L"라이브 액티비티", L"날씨 위치", Widgets},
         {L"라이브 액티비티", L"테스트", Live},
@@ -1412,6 +1382,107 @@ std::vector<Section> Regroup(std::vector<Section> old) {
     return sections;
 }
 
+// Move the existing controls, without changing their saved keys or callbacks.
+std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
+    std::vector<Section> tree;
+    auto append = [&](Section section, int parent) {
+        int index = int(tree.size());
+        section.parent = parent;
+        tree.push_back(std::move(section));
+        if (parent >= 0) tree[size_t(parent)].destinations.push_back(index);
+        return index;
+    };
+    auto menu = [&](const wchar_t* name, const char* icon, const wchar_t* summary, int parent = -1) {
+        Section section{name, icon, {}};
+        section.summary = summary;
+        return append(std::move(section), parent);
+    };
+    const int general = menu(L"일반", "settings", L"자동 시작, 언어, 고급 설정");
+    const int layout = menu(L"화면 구성", "desktops", L"작업표시줄, 상단바, 시작 화면");
+    const int panels = menu(L"알림 및 빠른 설정", "notification", L"알림센터, 팝업, 패널");
+    const int events = menu(L"활동 및 미디어", "play", L"라이브 액티비티, 전체화면");
+    const int look = menu(L"모양 및 움직임", "photo", L"테마, 유리 효과, 전환");
+    const int devices = menu(L"배터리 및 기기", "battery", L"충전, Galaxy Buds, 모니터");
+    const int about = menu(L"소프트웨어 정보", "settings", L"버전, 업데이트");
+
+    auto group = [&](const wchar_t* name, int parent, bool split = true) {
+        auto it = std::find_if(pages.begin(), pages.end(), [name](const Section& s) { return s.name == name; });
+        if (it == pages.end()) return parent;
+        Section source = std::move(*it);
+        int page = parent;
+        if (tree[size_t(parent)].name != source.name) {
+            Section destination{source.name, source.icon, {}};
+            destination.summary = std::move(source.summary);
+            page = append(std::move(destination), parent);
+        }
+        tree[size_t(page)].keywords = std::move(source.keywords);
+        if (!split) {
+            tree[size_t(page)].blocks = std::move(source.blocks);
+            return page;
+        }
+        for (size_t first = 0; first < source.blocks.size();) {
+            size_t end = first + 1;
+            while (end < source.blocks.size() && source.blocks[end].kind != Kind::Heading) ++end;
+            const Block& heading = source.blocks[first];
+            int child = page;
+            if (heading.kind == Kind::Heading && heading.title != source.name && end > first + 1) {
+                for (int entry : tree[size_t(page)].destinations)
+                    if (tree[size_t(entry)].name == heading.title) child = entry;
+                if (child == page) {
+                    Section section{heading.title, source.icon, {}};
+                    section.visible = heading.visible;
+                    for (size_t n = first + 1; n < end; ++n) {
+                        const auto& row = source.blocks[n];
+                        if (row.kind == Kind::Note || row.title.empty() || row.title == heading.title) continue;
+                        if (!section.summary.empty()) section.summary += L", ";
+                        section.summary += row.title;
+                        if (section.summary.size() >= 23) break;
+                    }
+                    child = append(std::move(section), page);
+                }
+                ++first;
+            }
+            for (; first < end; ++first)
+                tree[size_t(child)].blocks.push_back(std::move(source.blocks[first]));
+        }
+        return page;
+    };
+
+    group(L"일반", general, false);
+    group(L"고급", general);
+    group(L"작업표시줄", layout);
+    const int top = group(L"상단바와 아일랜드", layout);
+    group(L"시작과 검색", layout);
+    group(L"바탕화면 위젯", layout);
+    group(L"알림", panels);
+    group(L"빠른 설정과 패널", panels);
+    group(L"라이브 액티비티", events);
+    group(L"미디어와 전체화면", events);
+    group(L"모양", look);
+    group(L"움직임", look);
+    group(L"배터리와 기기", devices);
+    group(L"정보", about, false);
+    const int version = menu(L"UI 버전", "motion", L"인터페이스 선택 및 미리보기", look);
+    tree[size_t(version)].versionPicker = true;
+    if (missing.blocks.size() > 1) {
+        missing.summary = L"이 버전에서 지원하지 않는 설정";
+        append(std::move(missing), about);
+    }
+
+    for (int section : tree[size_t(top)].destinations) {
+        if (tree[size_t(section)].name != L"상단 상태 표시줄 위젯") continue;
+        auto& blocks = tree[size_t(section)].blocks;
+        auto nested = std::find_if(blocks.begin(), blocks.end(), [](const Block& b) { return b.kind == Kind::Expander; });
+        if (nested == blocks.end()) continue;
+        Section child{L"일정 · 할 일 · 시스템", "apps", std::move(nested->children)};
+        child.summary = L"일정, 할 일, 화면 사용 시간";
+        blocks.erase(nested);
+        append(std::move(child), section);
+        break;
+    }
+    return tree;
+}
+
 }  // namespace
 
 std::vector<Section> BuildSections(const Context& context) {
@@ -1432,13 +1503,7 @@ std::vector<Section> BuildSections(const Context& context) {
     old.push_back(About(w));
     // Settings the native app does not act on are gathered first, under their old page's name.
     Section missing = Gather(old);
-    std::vector<Section> sections = Regroup(std::move(old));
-    // Just above the software information, only while something is left.
-    if (missing.blocks.size() > 1) {
-        missing.summary = L"아직 동작하지 않는 설정";
-        sections.insert(sections.end() - 1, std::move(missing));
-    }
-    return sections;
+    return Organize(Regroup(std::move(old)), std::move(missing));
 }
 
 }  // namespace otb::settings

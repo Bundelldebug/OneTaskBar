@@ -14,8 +14,6 @@ using namespace settings;
 using namespace settings::layout;
 namespace {
 
-constexpr UINT32 colors[] = {0x3478FD, 0x7868CF, 0x36956E, 0xC67729};
-
 void AddWords(const std::wstring& source, std::wstring& text) {
     text += L'\n' + source + L'\n' + loc::T(source);
 }
@@ -39,6 +37,7 @@ void SettingsWindow::RebuildSearchIndex() {
         AddWords(section.name, words);
         AddWords(section.summary, words);
 
+        AddWords(PathFor(int(searchIndex.size()), false), words);
         BlockWords(section.blocks, words);
         searchIndex.push_back({searchtext::Fold(loc::T(section.name)), searchtext::Fold(section.name),
                                searchtext::Fold(section.keywords), searchtext::Fold(words), searchtext::Initials(words)});
@@ -50,7 +49,8 @@ void SettingsWindow::RebuildSearchIndex() {
         auto add = [&](const Block& block, const Block* expander, const std::wstring& title) {
             if (title.empty()) return;
             std::wstring shown = loc::T(title);
-            std::wstring place = loc::T(section.name) + (group.empty() || group == title ? L"" : L"  ›  " + loc::T(group));
+            std::wstring place = PathFor(index, true);
+            if (!group.empty() && group != section.name && group != title) place += L"  ›  " + loc::T(group);
             std::wstring words = title + L" " + shown;
             settingIndex.push_back({index, &block, expander, shown, place, searchtext::Fold(words),
                                     searchtext::Fold(place + L" " + section.name + L" " + group + L" " + block.detail + L" " + loc::T(block.detail)),
@@ -75,7 +75,7 @@ void SettingsWindow::RefreshMatches() {
     settingMatches.clear();
     if (query.empty()) {
         for (int index = 0; index < int(sections.size()); ++index)
-            if (SectionShown(index))
+            if (SectionShown(index) && sections[size_t(index)].parent < 0)
                 matching.push_back(index);
         return;
     }
@@ -145,8 +145,8 @@ void SettingsWindow::RefreshMatches() {
 
 void SettingsWindow::Jump(const SettingHit& hit) {
     if (hit.expander) view.expanded.insert(hit.expander);
-    const Block* target = hit.expander && !hit.block->title.empty() ? hit.block : hit.block;
-    Choose(hit.section);
+    const Block* target = hit.block;
+    Navigate(hit.section);
     view.locate = target;
     view.locatedTop = view.locatedBottom = -1;
     view.flash = target;
@@ -170,10 +170,7 @@ void SettingsWindow::Search() {
         query = std::move(next);
         listScroll = Tween{};
         RefreshMatches();
-        if (!query.empty() && !matching.empty() && page != matching.front()) {
-            Choose(matching.front());
-            return;
-        }
+
     }
     Render();
 }
@@ -189,65 +186,31 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
         Words(context, L"카테고리", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
         y += 24;
     }
-    if (query.empty()) {
-    Words(context, L"UI 버전", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(43, y, right, y + 19), palette.muted);
-    y += 26;
-    int version = update::EffectiveUi(prefs.Int("UIVersion", 85));
-    int chosen = VersionIndex(version);
-    float note = versionPreview ? Paragraph(nullptr, kVersionNotes[chosen], 12, 0, 0, right - 195, palette.text) : 0;
-    float tall = 68 + (versionPreview ? std::max(132.f, note + 24) + 14 : 0);
-    Fill(context, D2D1::RectF(kLeft, y, right, y + tall), 24, palette.card);
-    D2D1_RECT_F combo = D2D1::RectF(47, y + 12, right - 74, y + 56);
-    std::vector<std::wstring> names(std::begin(kVersionNames), std::begin(kVersionNames) + (update::FluidAvailable() ? 4 : 3));
-    painter.ComboBox(combo, &kVersionKey, names, chosen, [this](int index) {
-        if (index < 0 || index >= (update::FluidAvailable() ? 4 : 3) || VersionIndex(prefs.Int("UIVersion", 85)) == index)
-            return;
-        int next = kVersions[index];
-        if (!prefs.Edit([next](Json& data) { data.Set("UIVersion", Json::Of(double(next))); })) {
-            status = L"설정을 저장하지 못했습니다";
-            Render();
-            return;
-        }
-        host.changed("UIVersion");
-    });
-    D2D1_RECT_F preview = D2D1::RectF(right - 62, y + 12, right - 18, y + 56);
-    painter.Button(preview, {&kPreviewKey, 1}, [&] {
-        Fill(context, preview, 16, versionPreview || hover == Key{&kPreviewKey, 1} ? palette.accentLight : palette.surface);
-        Words(context, versionPreview ? L"접기" : L"보기", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, preview, palette.text);
-    }, [this] {
-        versionPreview = !versionPreview;
-        listScroll = Tween{};
-        Animate();
-    });
-    if (versionPreview) {
-        VersionPreview(context, version, D2D1::RectF(47, y + 68, 177, 0));
-        Words(context, L"미리보기", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(195, y + 68, right - 18, y + 87), palette.muted);
-        Paragraph(context, kVersionNotes[chosen], 12, 195, y + 92, right - 195, palette.text);
-    }
-    y += tall + 12;
-    }
 
     auto entry = [&](int index, float top) {
         const Section& section = sections[size_t(index)];
-        int color = index % 4;
-        D2D1_RECT_F shade = D2D1::RectF(kLeft + 8, top + 2, right - 6, top + kEntry - 2);
-        Key key{&kEntryKey, index + 1};
-        painter.Button(D2D1::RectF(kLeft + 4, top, right - 4, top + kEntry), key, [&] {
-            if (index == page || hover == key)
-                Fill(context, shade, 17, palette.accentLight);
-            float cx = shade.left + 19, cy = top + kEntry / 2;
-            Disc(context, cx, cy, 14, Rgb(colors[color]));
-            glyphs::Draw(context, section.icon, palette.white, D2D1::Point2F(cx, cy), 17);
-            Words(context, section.name, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(shade.left + 43, top + 4, right - 12, top + 24), palette.text);
-            Words(context, section.summary, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(shade.left + 43, top + 25, right - 12, top + 39), palette.muted);
-        }, [this, index] { Choose(index); });
+        const bool active = query.empty() && RootOf(page) == index;
+        const auto row = D2D1::RectF(kLeft + 5, top, right - 5, top + kEntry);
+        const Key key{&kEntryKey, index + 1};
+        painter.Button(row, key, [&] {
+            if (active || hover == key)
+                Fill(context, D2D1::RectF(row.left, row.top + 2, row.right, row.bottom - 2), 15, palette.accentLight);
+            const float cx = row.left + 24, cy = top + kEntry / 2;
+            glyphs::Draw(context, section.icon, active ? palette.accent : palette.muted, D2D1::Point2F(cx, cy), 19);
+            Words(context, section.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(row.left + 44, top + 6, row.right - 10, top + 29), palette.text);
+            const auto subtitle = query.empty() ? loc::T(section.summary)
+                : section.parent < 0 ? loc::T(section.summary) : PathFor(index, false);
+            Words(context, subtitle, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(row.left + 44, top + 30, row.right - 10, top + 48), palette.muted);
+        }, [this, index] { Navigate(index); });
     };
     if (!matching.empty()) {
-        Fill(context, D2D1::RectF(kLeft, y, right, y + matching.size() * kEntry + 8), 24, palette.card);
+        const size_t count = std::min(matching.size(), query.empty() ? size_t(8) : size_t(3));
+        Fill(context, D2D1::RectF(kLeft, y, right, y + count * kEntry + 8), 22, palette.card);
         y += 4;
-        for (int index : matching) {
+        for (size_t slot = 0; slot < count; ++slot) {
+            const int index = matching[slot];
             entry(index, y);
             y += kEntry;
         }
@@ -268,27 +231,15 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
             Key key{&kEntryKey, 1000 + slot};
             D2D1_RECT_F shade = D2D1::RectF(kLeft + 8, top + 2, right - 6, top + kEntry - 2);
             painter.Button(D2D1::RectF(kLeft + 4, top, right - 4, top + kEntry), key, [&] {
-                if (hover == key || slot == 0) Fill(context, shade, 17, palette.accentLight);
+                if (hover == key) Fill(context, shade, 17, palette.accentLight);
                 Words(context, hit.title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                       D2D1::RectF(shade.left + 14, top + 5, right - 12, top + 24), palette.text);
                 Words(context, hit.place, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(shade.left + 14, top + 25, right - 12, top + 39), palette.muted);
+                      D2D1::RectF(shade.left + 14, top + 29, right - 12, top + 48), palette.muted);
             }, [this, hit] { Jump(hit); });
             y += kEntry;
         }
         y += 16;
-    }
-    if (query.empty()) {
-        D2D1_RECT_F exit = D2D1::RectF(kLeft, y + 8, right, y + 64);
-        painter.Button(exit, {&kExitKey, 2}, [&] {
-            Fill(context, exit, 20, hover == Key{&kExitKey, 2} ? palette.accentLight : palette.card);
-            glyphs::Draw(context, "power", palette.red, D2D1::Point2F(exit.left + 29, exit.top + 28), 21);
-            Words(context, L"One TaskBar 종료", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(exit.left + 51, exit.top + 8, exit.right - 10, exit.top + 29), palette.red);
-            Words(context, L"Windows 작업표시줄을 복원합니다", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(exit.left + 51, exit.top + 30, exit.right - 10, exit.bottom - 5), palette.muted);
-        }, [] { PostQuitMessage(0); });
-        y += 64;
     }
     listExtent = y + listScroll.value - kListTop;
     context->PopAxisAlignedClip();
@@ -314,6 +265,88 @@ void SettingsWindow::Left(ID2D1DeviceContext* context) {
             Search();
         });
     }
+}
+
+float SettingsWindow::Destinations(ID2D1DeviceContext* context, const Section& section, float y, float right,
+                                   std::vector<Spot>& into) {
+    if (section.destinations.empty()) return y;
+    constexpr float rowHeight = 66;
+    const auto visible = [this](int item) { return SectionShown(item); };
+    const auto count = std::count_if(section.destinations.begin(), section.destinations.end(), visible);
+    if (!count) return y;
+    const auto area = D2D1::RectF(kPageLeft, kBody, right, kBodyBottom);
+    const auto box = D2D1::RectF(kPageLeft, y, right, y + float(count) * rowHeight + 12);
+    const auto end = box.bottom + 16;
+    if (box.bottom < area.top || box.top > area.bottom) return end;
+    BlockPainter painter(context, palette, view, into, area);
+    Fill(context, box, 24, palette.card);
+    y += 6;
+    bool first = true;
+    for (int index : section.destinations) {
+        if (!visible(index)) continue;
+        const Section& child = sections[size_t(index)];
+        const auto row = D2D1::RectF(box.left + 8, y, box.right - 8, y + rowHeight);
+        if (!first) Fill(context, D2D1::RectF(row.left + 14, y, row.right - 14, y + 1), 0, palette.stroke);
+        const Key key{&kDestinationKey, index + 1};
+        const float mid = y + rowHeight / 2;
+        painter.Button(row, key, [&] {
+            if (hover == key)
+                Fill(context, D2D1::RectF(row.left, row.top + 3, row.right, row.bottom - 3), 14, palette.accentLight);
+            const auto left = row.left + 16;
+            const auto textRight = row.right - 42;
+            if (child.summary.empty()) {
+                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                      D2D1::RectF(left, y, textRight, row.bottom), palette.text);
+            } else {
+                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                      D2D1::RectF(left, y + 11, textRight, y + 35), palette.text);
+                Words(context, child.summary, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(left, y + 36, textRight, y + 54), palette.muted);
+            }
+            glyphs::Draw(context, "chevron", palette.muted, D2D1::Point2F(row.right - 20, mid), 16);
+        }, [this, index] { Navigate(index); });
+        y += rowHeight;
+        first = false;
+    }
+    return end;
+}
+
+float SettingsWindow::VersionPicker(ID2D1DeviceContext* context, float y, float right, std::vector<Spot>& into) {
+    const auto area = D2D1::RectF(kPageLeft, kBody, right, kBodyBottom);
+    BlockPainter painter(context, palette, view, into, area);
+    int version = update::EffectiveUi(prefs.Int("UIVersion", 85));
+    int chosen = VersionIndex(version);
+    float note = versionPreview ? Paragraph(nullptr, kVersionNotes[chosen], 12, 0, 0, right - kPageLeft - 168, palette.text) : 0;
+    float tall = 68 + (versionPreview ? std::max(132.f, note + 24) + 14 : 0);
+    Fill(context, D2D1::RectF(kPageLeft, y, right, y + tall), 24, palette.card);
+    D2D1_RECT_F combo = D2D1::RectF(kPageLeft + 20, y + 12, right - 74, y + 56);
+    std::vector<std::wstring> names(std::begin(kVersionNames), std::begin(kVersionNames) + (update::FluidAvailable() ? 4 : 3));
+    painter.ComboBox(combo, &kVersionKey, names, chosen, [this](int index) {
+        if (index < 0 || index >= (update::FluidAvailable() ? 4 : 3) || VersionIndex(prefs.Int("UIVersion", 85)) == index)
+            return;
+        int next = kVersions[index];
+        if (!prefs.Edit([next](Json& data) { data.Set("UIVersion", Json::Of(double(next))); })) {
+            status = L"설정을 저장하지 못했습니다";
+            Render();
+            return;
+        }
+        host.changed("UIVersion");
+    });
+    D2D1_RECT_F preview = D2D1::RectF(right - 62, y + 12, right - 18, y + 56);
+    painter.Button(preview, {&kPreviewKey, 1}, [&] {
+        Fill(context, preview, 16, versionPreview || hover == Key{&kPreviewKey, 1} ? palette.accentLight : palette.surface);
+        Words(context, versionPreview ? L"접기" : L"보기", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, preview, palette.text);
+    }, [this] {
+        versionPreview = !versionPreview;
+        listScroll = Tween{};
+        Animate();
+    });
+    if (versionPreview) {
+        VersionPreview(context, version, D2D1::RectF(kPageLeft + 20, y + 68, kPageLeft + 150, 0));
+        Words(context, L"미리보기", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kPageLeft + 168, y + 68, right - 18, y + 87), palette.muted);
+        Paragraph(context, kVersionNotes[chosen], 12, kPageLeft + 168, y + 92, right - kPageLeft - 168, palette.text);
+    }
+    return y + tall + 16;
 }
 
 }  // namespace otb

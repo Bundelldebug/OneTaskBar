@@ -4,6 +4,22 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"화면 구성", L"Desktop layout", L"画面構成", L"桌面布局"},
+    {L"알림 및 빠른 설정", L"Notifications and quick settings", L"通知とクイック設定", L"通知和快捷设置"},
+    {L"활동 및 미디어", L"Activities and media", L"アクティビティとメディア", L"活动和媒体"},
+    {L"모양 및 움직임", L"Appearance and motion", L"外観と動き", L"外观和动效"},
+    {L"배터리 및 기기", L"Battery and devices", L"バッテリーとデバイス", L"电池和设备"},
+    {L"자동 시작, 언어, 고급 설정", L"Startup, language, advanced", L"自動起動、言語、詳細設定", L"自动启动、语言、高级设置"},
+    {L"작업표시줄, 상단바, 시작 화면", L"Taskbar, top bar, Start", L"タスクバー、上部バー、スタート", L"任务栏、顶栏、开始屏幕"},
+    {L"알림센터, 팝업, 패널", L"Notification center, pop-ups, panels", L"通知センター、ポップアップ、パネル", L"通知中心、弹窗、面板"},
+    {L"라이브 액티비티, 전체화면", L"Live activities, full screen", L"ライブアクティビティ、全画面", L"实时活动、全屏"},
+    {L"테마, 유리 효과, 전환", L"Theme, glass, transitions", L"テーマ、ガラス効果、切り替え", L"主题、玻璃效果、过渡"},
+    {L"충전, Galaxy Buds, 모니터", L"Charging, Galaxy Buds, displays", L"充電、Galaxy Buds、モニター", L"充电、Galaxy Buds、显示器"},
+    {L"버전, 업데이트", L"Version, updates", L"バージョン、更新", L"版本、更新"},
+    {L"인터페이스 선택 및 미리보기", L"Choose and preview the interface", L"画面デザインの選択とプレビュー", L"选择并预览界面"},
+    {L"이 버전에서 지원하지 않는 설정", L"Settings unavailable in this version", L"このバージョンでは未対応の設定", L"此版本不支持的设置"},
+    {L"일정 · 할 일 · 시스템", L"Calendar, tasks and system", L"予定・タスク・システム", L"日程、待办和系统"},
+    {L"일정, 할 일, 화면 사용 시간", L"Calendar, tasks, screen time", L"予定、タスク、スクリーンタイム", L"日程、待办、屏幕使用时间"},
     {L"로컬 시간 대비",L"Local offset",L"現地との差",L"与本地时差"},
     {L"일별 예보",L"Daily",L"週間予報",L"逐日预报"},
     {L"강수 확률",L"Rain chance",L"降水確率",L"降水概率"},
