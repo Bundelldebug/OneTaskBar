@@ -183,7 +183,7 @@ void TopBar::ShowReferenceHome(bool open) {
     if(open){
         referenceScroll=0;referencePlayer.Reset();
         if (!probe) {
-            if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle());
+            if (!homeRadios) homeRadios=std::make_unique<Radios>(glance->Handle(),false);
             if (!homeBrightness) homeBrightness=std::make_unique<Brightness>(glance->Handle());
             homeBrightness->Refresh();
         }
@@ -300,7 +300,7 @@ void TopBar::DrawReferenceHome() {
         state.muted=muted;
         state.volume=referenceVolumePreview>=0?referenceVolumePreview:volume;
         state.brightness=referenceBrightnessPreview>=0?referenceBrightnessPreview:referenceBrightness;
-        if(homeRadios){const auto radios=homeRadios->Read();state.bluetoothKnown=radios.known;state.bluetoothPresent=radios.bluetoothPresent;state.bluetoothOn=radios.known && radios.bluetoothPresent && radios.bluetoothOn;}
+        if(homeRadios){const auto radios=homeRadios->Read();state.bluetoothKnown=radios.known&&(!radios.bluetoothPresent||radios.bluetoothStateKnown);state.bluetoothPresent=radios.bluetoothPresent;state.bluetoothOn=radios.known && radios.bluetoothPresent && radios.bluetoothOn;}
         state.wifiConnected=network.present&&network.connected;
         state.stash=referenceStash;
         state.hovered=companion_home::Id(referenceHoveredId);

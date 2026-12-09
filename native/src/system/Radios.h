@@ -14,10 +14,11 @@ public:
 
     struct State {
         bool known = false;  // false until the radio list has been read
+        bool bluetoothStateKnown = false; // Windows can report Unknown or fail a state read.
         bool wifiPresent = false, wifiOn = false, bluetoothPresent = false, bluetoothOn = false;
     };
 
-    explicit Radios(HWND target);
+    explicit Radios(HWND target,bool requestSwitchAccess=true);
     ~Radios();
     State Read() const;
     // Flips the radio (wifi when `wifi`, else Bluetooth). Windows may refuse; the state message tells.
