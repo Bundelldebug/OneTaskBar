@@ -22,7 +22,13 @@ struct SourceOrder {
         for(auto it=input.rbegin();it!=input.rend();++it)if(!Contains(recent,*it))recent.insert(recent.begin(),*it);
         shown=manual.empty()?recent:manual;
         for(const auto& id:recent)if(!Contains(shown,id))shown.push_back(id);
-        if(manual.empty()&&!playing.empty()&&Contains(input,L"@media"))Front(shown,L"@media");
+        if(manual.empty()){
+            if(!playing.empty()&&Contains(input,L"@media"))Front(shown,L"@media");
+            else if(shown.front()==L"@media"&&shown.size()>1){
+                const auto active=shown[1];
+                Front(shown,active);
+            }
+        }
     }
     bool Swap(const std::wstring& a,const std::wstring& b){
         auto i=std::find(shown.begin(),shown.end(),a),j=std::find(shown.begin(),shown.end(),b);

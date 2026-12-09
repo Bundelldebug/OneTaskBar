@@ -70,7 +70,9 @@ bool TopBar::CheckSourceSatellites(std::string& log){
         refresh();
         verify(!sample.sourcePressWindow&&GetCapture()!=a.face->Handle()&&!sample.FindSource(losing),"expiry during a press cancels capture and removes the actual hit target");
     }
-    sample.media.playing=false;activity::Item latest;latest.kind=activity::Kind::Charging;latest.key=L"newest";latest.title=L"Fixture";
+    sample.media.playing=false;refresh();
+    verify(sample.glanceKey!=L"@media","paused media yields primary to an already-present live activity without requiring a new event");
+    activity::Item latest;latest.kind=activity::Kind::Charging;latest.key=L"newest";latest.title=L"Fixture";
     sample.activities.push_back(latest);refresh();
     verify(sample.glanceKey==L"newest","with no playing media the latest observed activity wins");
     sample.ShowReferenceHome(true,true);
