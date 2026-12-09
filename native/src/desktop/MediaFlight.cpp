@@ -140,8 +140,8 @@ void CALLBACK MediaFlight::Event(HWINEVENTHOOK, DWORD event, HWND window, LONG o
     if (self->held != window || self->armed != window) return;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!self->hooks.enabled() || !self->FindTarget(window, MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return;
-    self->Begin(false, capsule, recipient);
+    if (!self->hooks.enabled() || !self->FindTarget(window, MonitorFromRect(&self->seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient) ||
+        !self->Begin(false, capsule, recipient)) self->Let(); // No target or capture: release the DWM override immediately.
 }
 
 void MediaFlight::Refresh() {
@@ -150,7 +150,13 @@ void MediaFlight::Refresh() {
         if (!flying) Let();
         return;
     }
-    if (!flying) Observe(GetForegroundWindow());
+    if (!flying) {
+        RECT rect{};
+        HWND owner = nullptr;
+        if (held && hooks.targetForWindow &&
+            !FindTarget(held, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), rect, owner)) Let();
+        Observe(GetForegroundWindow());
+    }
 }
 
 void MediaFlight::Observe(HWND window) {
@@ -159,12 +165,8 @@ void MediaFlight::Observe(HWND window) {
         Let();
         return;
     }
-    if (held) {
-        RECT rect{};
-        HWND owner = nullptr;
-        if (!IsWindow(held) || !hooks.media(held) || !FindTarget(held, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), rect, owner)) Let();
-    }
-    if (!window || IsIconic(window) || !hooks.media(window)) {
+    if (held && (!IsWindow(held) || !hooks.media(held))) Let();
+    if (!window || IsIconic(window) || (window != held && !hooks.media(window))) {
         // Another window is in front: the held one stays for the minimise that may follow, the pulse stops.
         KillTimer(messages, kPulseTimer);
         return;
@@ -246,7 +248,9 @@ void MediaFlight::Let() {
 
 bool MediaFlight::Watch(HWND window) { return Hold(window); }
 
-bool MediaFlight::Holds(HWND window) const { return held == window && armed == window && hooks.enabled(); }
+bool MediaFlight::Holds(HWND window) const {
+    return held == window && armed == window && hooks.enabled() && (!IsIconic(window) || !pictures[0].pixels.empty());
+}
 
 bool MediaFlight::PrepareRestore(HWND window) {
     // The flight's own restore passes through.
@@ -255,8 +259,10 @@ bool MediaFlight::PrepareRestore(HWND window) {
     if (held != window || armed != window || !IsIconic(window) || !hooks.enabled()) return false;
     RECT capsule{};
     HWND recipient = nullptr;
-    if (!FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient)) return false;
-    return PrepareRestoreFrom(window, capsule, recipient);
+    if (FindTarget(window, MonitorFromRect(&seen.bounds, MONITOR_DEFAULTTONEAREST), capsule, recipient) && PrepareRestoreFrom(window, capsule, recipient))
+        return true;
+    Let();
+    return false;
 }
 
 bool MediaFlight::PrepareRestoreFrom(HWND window, const RECT& source, HWND recipient) {
