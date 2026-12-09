@@ -45,7 +45,8 @@ std::wstring StashFile() { return DataFolder() + L"\\stash.json"; }
 void LoadStash() {
     if (stashLoaded) return;
     stashLoaded = true;
-    const auto document = Json::ReadFile(StashFile());\r\n    for (const auto& row : document["files"].Items()) {
+    const auto document = Json::ReadFile(StashFile());
+    for (const auto& row : document["files"].Items()) {
         auto path = row.String();
         if (!path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) stash.push_back(path);
     }
