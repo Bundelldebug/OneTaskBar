@@ -1035,7 +1035,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Create();
         wc::Compositor::Instance().Create();
         std::string report;
-        const bool passed = BarWidgets::Check(report);
+        const bool passed = arguments.find(L"--placement-only") != std::wstring::npos ? BarWidgets::CheckPlacement(report) : BarWidgets::Check(report);
         wc::Compositor::Instance().Release();
         Graphics::Instance().Release();
         std::ofstream((std::filesystem::path(DataFolder()) / L"native-bar-widgets-test.txt"), std::ios::binary) << report;
@@ -1621,19 +1621,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     // Up to the middle, clear of the island.
                     lane = RECT{left.right + MulDiv(8, dpi, 96), left.top, (info.rcMonitor.left + info.rcMonitor.right) / 2 - MulDiv(150, dpi, 96), left.bottom};
                     return lane.right - lane.left > 40;
-                });
-                topWidgets->worldAtRight=true;
-                topWorldWidgets=std::make_unique<BarWidgets>(true,[&top](RECT& lane){return top && top->CompanionWorldLane(lane);});
-                topWorldWidgets->worldOnly=true;
-                topWorldWidgets->Reload();
+                }, BarWidgets::Slot::Left);
+                topWorldWidgets = std::make_unique<BarWidgets>(true, [&top](RECT& lane) {
+                    return top && top->CompanionWorldLane(lane);
+                }, BarWidgets::Slot::Right);
+                topWidgets->PairWith(*topWorldWidgets);
                 topWidgets->openCalendar = [days] { days->ToggleTop(); };
-                for (auto* bar : {dockWidgets.get(), topWidgets.get()}) {
+                topWorldWidgets->openCalendar = topWidgets->openCalendar;
+                for (auto* bar : {dockWidgets.get(), topWidgets.get(), topWorldWidgets.get()}) {
                     bar->readMedia = [source = nowBar.get()]() -> const MediaSession::State& { return source->WidgetMedia(); };
                     bar->toggleMedia = [source = nowBar.get()] { source->WidgetPlayPause(); };
                 }
-                nowBar->widgetMediaChanged = [&dockWidgets, &topWidgets] {
+                nowBar->widgetMediaChanged = [&dockWidgets, &topWidgets, &topWorldWidgets] {
                     if (dockWidgets) dockWidgets->MediaChanged();
                     if (topWidgets) topWidgets->MediaChanged();
+                    if (topWorldWidgets) topWorldWidgets->MediaChanged();
                 };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
                 auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &topWorldWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
@@ -1914,6 +1916,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The settings window (the quick settings home key, --settings); what changes applies at once.
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
+                for (auto* upper : {topWidgets.get(), topWorldWidgets.get()})
+                    if (upper) upper->layoutEdited = [options] { options->Reload(); };
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top, &dockWidgets, &topWidgets, &topWorldWidgets](const std::string& key) {
                     if (top && (key == "ChargeAnimation" || key == "Animations"))
@@ -1940,12 +1944,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         startKeys();
                         return;
                     }
-                    if (key == "BarWidgets" || key == "TopBarWidgets" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
+                    if (key == "BarWidgets" || key == "TopBarWidgets" || key == "TopBarWidgetsRight" || key == "TopBarWidgetMemoryExplicit" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
                         if (dockWidgets) {
                             dockWidgets->Reload();
                             owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
                         }
-                        if(top && (key=="TopBarWidgets"||key=="BarWidgetZone"))top->Refresh();
+                        if(top && (key=="TopBarWidgets" || key=="TopBarWidgetsRight" || key=="BarWidgetZone"))top->Refresh();
                         if (topWidgets) topWidgets->Reload();
                         if(topWorldWidgets)topWorldWidgets->Reload();
                         return;

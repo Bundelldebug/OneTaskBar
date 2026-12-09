@@ -113,9 +113,8 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(companion_capture::Save(bar.glance->Handle(),chip,DataFolder()+L"\\companion-center.png"),"capture the centered pill");
         if(bar.drop)bar.drop->HideNow();
         bar.Layout();
-        BarWidgets referenceWidgets(true,[&bar](RECT& free){return bar.CompanionWidgetLane(free);});
+        BarWidgets referenceWidgets(true,[&bar](RECT& free){return bar.CompanionWidgetLane(free);},BarWidgets::Slot::Left);
         referenceWidgets.readMedia=[&bar]()->const MediaSession::State&{return bar.media;};
-        referenceWidgets.worldAtRight=true;
         referenceWidgets.Reload();
         bar.slideCompanionWidgets=[&](int dx){referenceWidgets.SlideTopBy(dx);};
         Settle(2250);

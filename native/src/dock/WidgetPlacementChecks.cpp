@@ -1,0 +1,133 @@
+#include "dock/BarWidgets.h"
+#include "dock/WidgetPlacement.h"
+#include "gfx/FrameClock.h"
+#include "shell/DataStore.h"
+#include "ui/Style.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace otb {
+bool BarWidgets::CheckPlacement(std::string& report) {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    bool ok = true;
+    auto check = [&](bool pass, const char* why) {
+        report += std::string(pass ? "PASS " : "FAIL ") + why + "\n";
+        ok &= pass;
+    };
+    using IDs = std::vector<std::wstring>;
+    auto migrated = WidgetPlacement::Parse(L"SYSTEM, Focus, world, plugin_v2, WORLD");
+    check(migrated.Lane(false)==IDs{L"memory",L"system",L"focus",L"plugin_v2"} && migrated.Lane(true)==IDs{L"world"},
+          "legacy migration splits CPU and RAM, keeps world right and folds duplicate IDs case-insensitively");
+    check(migrated.Move(L"MeMoRy",true,L"WORLD") && migrated.Lane(true)==IDs{L"memory",L"world"} && !migrated.IsRight(L"system"),
+          "RAM moves independently of CPU");
+    migrated.SetEnabled(L"studio",true,true);
+    migrated.SetEnabled(L"memory",false,false);
+    Json written=Json::Object(); written.Set("BarWidgets",Json::Of(std::wstring(L"stay")));
+    migrated.Save(written);
+    auto back=WidgetPlacement::Read(written);
+    check(back.Lane(true)==IDs{L"world",L"studio"} && !back.Enabled(L"memory") && back.Enabled(L"plugin_v2") &&
+          written["BarWidgets"].String()==L"stay","explicit RAM removal, add-on-right and unknown IDs survive serialization without changing the dock");
+    check(!back.Move(L"studio",true,L"focus") && !back.Move(L"studio",true,L"studio") && !back.Move(L"world",true,L"studio"),
+          "stale and duplicate-position drops do not change the layout");
+
+    Json original;
+    if (!data::Load(L"settings.json",original)) return false;
+    Json fixture=original;
+    auto model=WidgetPlacement::Parse(L"focus,world,uptime",L"",true);
+    model.Save(fixture);
+    fixture.Set("CompanionTopBar",Json::Of(true));
+    fixture.Set("Animations",Json::Of(false));
+    if (!data::Save(L"settings.json",fixture)) return false;
+    style::Reload();
+    MONITORINFO display{sizeof(display)};
+    GetMonitorInfoW(style::DockMonitor(),&display);
+    const LONG center=(display.rcMonitor.left+display.rcMonitor.right)/2;
+    const LONG top=display.rcMonitor.top+64;
+    RECT l{display.rcMonitor.left+18,top,center-40,top+42},r{center+40,top,display.rcMonitor.right-18,top+42};
+    {
+        BarWidgets left(true,[&](RECT& v){v=l;return true;},Slot::Left);
+        BarWidgets right(true,[&](RECT& v){v=r;return true;},Slot::Right);
+        left.PairWith(right);
+        left.probe=right.probe=true;
+        left.Reload(); right.Reload();
+        check(left.strip.Visible() && !right.strip.Visible(),"empty destination is absent at rest, without a placeholder HWND");
+        int saves=0;
+        left.layoutEdited=right.layoutEdited=[&]{++saves;};
+        auto point=[](const BarWidgets& bar,const std::string& kind,double fraction) {
+            for (const auto& p:bar.pills) if (p.kind==kind)
+                return POINT{bar.placed.left+LONG((p.left+p.width*fraction)*bar.strip.Scale()),(bar.placed.top+bar.placed.bottom)/2};
+            return POINT{-32000,-32000};
+        };
+        auto send=[](BarWidgets& source,UINT m,POINT at,WPARAM w=0) {
+            ScreenToClient(source.Handle(),&at);
+            SendMessageW(source.Handle(),m,w,MAKELPARAM(at.x,at.y));
+        };
+        auto current=[](bool rightSide) {
+            Json j;data::Load(L"settings.json",j);return WidgetPlacement::Read(j).Lane(rightSide);
+        };
+        const POINT from=point(left,"focus",.5);
+        const POINT vacant{r.left+40,(r.top+r.bottom)/2};
+        send(left,WM_LBUTTONDOWN,from,MK_LBUTTON);
+        send(left,WM_MOUSEMOVE,{from.x+1,from.y},MK_LBUTTON);
+        check(!left.dragging && GetCapture()==left.Handle(),"normal press captures its own HWND but click jitter cannot start a drag");
+        send(left,WM_MOUSEMOVE,vacant,MK_LBUTTON);
+        check(left.dragging && right.guide && right.guide->Visible() && right.guideMark>=0 && left.dragGhost && left.dragGhost->Visible(),
+              "crossing real Win32 drag slop shows a pointer ghost and a real insertion guide on the vacant side");
+        send(left,WM_LBUTTONUP,vacant);
+        check(current(true)==IDs{L"focus"} && current(false)==IDs{L"world",L"uptime"} && saves==1 && !left.card.Visible() &&
+              left.dragGhost && !left.dragGhost->Visible() && right.guide && !right.guide->Visible() && GetCapture()!=left.Handle(),
+              "drop into a formerly empty right side persists once and opens no actions");
+        auto move=[&](BarWidgets& source,const std::string& id,POINT destination, bool cancel=false) {
+            const POINT start=point(source,id,.5);send(source,WM_LBUTTONDOWN,start,MK_LBUTTON);
+            send(source,WM_MOUSEMOVE,destination,MK_LBUTTON);
+            if (cancel) SendMessageW(source.Handle(),WM_CANCELMODE,0,0);
+            send(source,WM_LBUTTONUP,destination);
+        };
+        move(left,"world",point(right,"focus",.1));
+        check(current(true)==IDs{L"world",L"focus"} && saves==2,"drop before another right-hand capsule uses its left half");
+        move(right,"world",point(right,"focus",.9));
+        check(current(true)==IDs{L"focus",L"world"} && saves==3,"same-side drag swaps order without changing the left lane");
+        move(right,"world",point(left,"uptime",.1),true);
+        move(right,"world",{center,top+100});
+        check(current(true)==IDs{L"focus",L"world"} && saves==3 && !right.card.Visible(),
+              "cancel, capture loss or release outside both bands never writes or opens");
+        move(right,"focus",point(left,"uptime",.1));
+        check(current(false)==IDs{L"focus",L"uptime"} && current(true)==IDs{L"world"} && saves==4,
+              "right-to-left reorder can target a partially occupied left lane");
+        const auto origin=point(right,"world",.5);
+        send(right,WM_LBUTTONDOWN,origin,MK_LBUTTON);
+        send(right,WM_MOUSEMOVE,point(left,"focus",.1),MK_LBUTTON);
+        SetCapture(left.Handle());  // causes WM_CAPTURECHANGED on the originating HWND
+        if (GetCapture() == left.Handle()) ReleaseCapture();
+        send(right,WM_LBUTTONUP,point(left,"focus",.1));
+        check(right.pressedId.empty() && !right.dragging && current(true)==IDs{L"world"} && saves==4,
+              "capture transfer aborts the gesture; a stale button-up cannot commit it");
+        for (float zoom : {1.f,1.5f}) {
+            left.strip.SetZoom(zoom);
+            left.Place();
+            const auto a=std::find_if(left.pills.begin(),left.pills.end(),[](const Pill& pill){return pill.kind=="focus";});
+            const auto b=std::find_if(left.pills.begin(),left.pills.end(),[](const Pill& pill){return pill.kind=="uptime";});
+            if (a==left.pills.end() || b==left.pills.end()) {
+                check(false,"DPI fixture has two neighboring physical capsules"); continue;
+            }
+            const LONG x=left.placed.left+LONG((a->left+a->width+b->left)*.5f*left.strip.Scale());
+            std::wstring before;int mark=0;
+            check(left.DropPosition({x,(l.top+l.bottom)/2},before,mark) && before==L"uptime" && std::abs(mark-x)<=4*left.strip.Scale() &&
+                  !left.DropPosition({center,(l.top+l.bottom)/2},before,mark),
+                  zoom==1? "100%: a gap inserts between capsules; center controls are not a target" :
+                           "150%: physical drop gap and preview caret stay aligned, no overlap with center controls");
+        }
+        left.strip.SetZoom(1);left.Place();
+        auto click=point(left,"focus",.5);
+        send(left,WM_LBUTTONDOWN,click,MK_LBUTTON);send(left,WM_LBUTTONUP,{click.x+1,click.y});
+        check(left.opened>=0 && left.card.Visible() && saves==4,"a stationary release still opens its widget card, never reorders it");
+        BarWidgets recreated(true,[&](RECT& v){v=r;return true;},Slot::Right);
+        check(recreated.kinds==std::vector<std::string>{"world"}, "a newly created right strip loads the saved side, not a transient drag model");
+        left.Hide();right.Hide();recreated.Hide();
+    }
+    data::Save(L"settings.json",original.IsNull()?Json::Object():original);
+    style::Reload();
+    return ok;
+}
+} // namespace otb

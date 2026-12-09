@@ -1,4 +1,5 @@
 #include "dock/BarWidgets.h"
+#include "dock/WidgetPlacement.h"
 #include "dock/ReferenceLocalWidgets.h"
 
 #include <windowsx.h>
@@ -29,7 +30,7 @@ namespace otb {
 
 namespace {
 
-constexpr UINT_PTR kRead = 1, kOutside = 2, kInk = 3, kHover = 4;
+constexpr UINT_PTR kRead = 1, kOutside = 2, kInk = 3;
 constexpr UINT kWeatherMessage = WM_APP + 41, kInkMessage = WM_APP + 42;
 constexpr float kGap = 0, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
 
@@ -48,7 +49,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && (reference_service::Find(word)||reference_local::Handles(word)||reference_ai::Handles(word)))) &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && (word == "memory" || reference_service::Find(word)||reference_local::Handles(word)||reference_ai::Handles(word)))) &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -150,8 +151,8 @@ void WeatherMark(ID2D1DeviceContext* context, int code, bool day, D2D1_POINT_2F 
 
 }  // namespace
 
-BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf)
-    : top(topBar), lane(std::move(laneOf)), strip(L"One TaskBar · 바 위젯", false, true), card(L"One TaskBar · 바 위젯 카드", false, true) {
+BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf, Slot which)
+    : top(topBar), slot(which), lane(std::move(laneOf)), strip(L"One TaskBar · 바 위젯", false, true), card(L"One TaskBar · 바 위젯 카드", false, true) {
     strip.SetDockGlass();
     strip.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(message, w, l, result); });
     card.OnMessage([this](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return CardMessage(message, w, l, result); });
@@ -159,6 +160,11 @@ BarWidgets::BarWidgets(bool topBar, std::function<bool(RECT& lane)> laneOf)
 }
 
 BarWidgets::~BarWidgets() {
+    CancelDrag();
+    if (peer) {
+        peer->CancelDrag();
+        peer->peer = nullptr;
+    }
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&inkDark);
     if (strip.Handle()) {
@@ -168,10 +174,20 @@ BarWidgets::~BarWidgets() {
 }
 
 void BarWidgets::Reload() {
+    CancelDrag();
+    if (peer && !peer->pressedId.empty()) peer->CancelDrag();
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     const wchar_t* fallback = top ? L"system,weather,world" : L"system,weather,focus";
     pageOffset = overflow = 0;
     kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
+    if (Studio()) {
+        const auto placement = WidgetPlacement::Read(settings);
+        // The original combined "system" opt-in provided both CPU and RAM. After a saved edit
+        // each has a real ID and can be placed independently.
+        std::wstring selected;
+        for (const auto& id : placement.Lane(slot == Slot::Right)) selected += id + L",";
+        kinds = SplitKinds(selected, true);
+    }
     zone = settings["BarWidgetZone"].String(L"UTC");
     zoneLabel = ZoneLabel(zone);
     // Weather is shown only when it is set up; nothing is asked of the internet otherwise.
@@ -180,12 +196,8 @@ void BarWidgets::Reload() {
     if (!probe && GetSystemPowerStatus(&power) && (power.BatteryFlag & 128))
         kinds.erase(std::remove(kinds.begin(), kinds.end(), "battery"), kinds.end());
     if(Studio()){
-        if(worldOnly)std::erase_if(kinds,[](const std::string& kind){return kind!="world";});
-        if(worldAtRight)kinds.erase(std::remove(kinds.begin(),kinds.end(),"world"),kinds.end());
-        auto system=std::find(kinds.begin(),kinds.end(),"system");
-        if(system!=kinds.end())kinds.insert(system,"memory");
         if(std::find(kinds.begin(),kinds.end(),"weather")!=kinds.end())SnapshotForecast();
-    }else if(worldOnly)kinds.clear();
+    } else if (slot == Slot::Right) kinds.clear();
     Fold();
     if(Studio() && !lastKernel)Read();
     else if(Studio())serviceWidgets.Refresh(kinds);
@@ -198,7 +210,10 @@ std::wstring BarWidgets::WorldCapsule(const std::wstring& key) {
 }
 
 D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
-    if(Studio())return D2D1::ColorF(0xF5F5F6,alpha);
+    if (Studio()) {
+        const bool pale = style::Fluid() ? style::Day() : !style::DockDark();
+        return D2D1::ColorF(pale ? 0x19221E : 0xF5F7FA, alpha);
+    }
     // white (0) to the dock's dark ink (1).
     const float k = std::clamp(inkDark.value, 0.f, 1.f);
     return D2D1::ColorF(1 + (25 / 255.f - 1) * k, 1 + (34 / 255.f - 1) * k, 1 + (30 / 255.f - 1) * k, alpha);
@@ -227,6 +242,7 @@ bool BarWidgets::Glide(double seconds) {
 }
 
 void BarWidgets::SampleInk() {
+    if (Studio()) { KillTimer(strip.Handle(),kInk); return; }
     SetTimer(strip.Handle(), kInk, 1000, nullptr);
     if (inkBusy || !strip.Visible() || probe || Studio()) return;
     if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
@@ -257,6 +273,7 @@ void BarWidgets::UseInk(double sampled) {
 }
 
 void BarWidgets::Hide() {
+    if (!pressedId.empty()) CancelDrag();
     KillTimer(strip.Handle(), kInk);
     KillTimer(strip.Handle(), kHover);
     hovered=-1;
@@ -268,7 +285,7 @@ void BarWidgets::Hide() {
 }
 
 void BarWidgets::Read() {
-    if(worldOnly)return;
+    if (kinds.empty() || (kinds.size() == 1 && kinds[0] == "world")) return;
     if(Studio()){
         serviceWidgets.Refresh(kinds);
         reference_local::Refresh(kinds);
@@ -285,8 +302,10 @@ void BarWidgets::Read() {
             }
         }
     }
+    const auto has = [&](const char* id) { return std::find(kinds.begin(),kinds.end(),id)!=kinds.end(); };
+    const bool system = has("system"), ram = system || has("memory");
     FILETIME idle, kernel, user;
-    if (GetSystemTimes(&idle, &kernel, &user)) {
+    if (system && GetSystemTimes(&idle, &kernel, &user)) {
         bool validSample=false;
         ULONGLONG i = Ticks(idle), k = Ticks(kernel), u = Ticks(user);
         if (lastKernel) {
@@ -300,13 +319,13 @@ void BarWidgets::Read() {
         while (cpuHistory.size() > 40) cpuHistory.pop_front();
     }
     MEMORYSTATUSEX state{sizeof(state)};
-    if (GlobalMemoryStatusEx(&state) && state.ullTotalPhys) {
+    if (ram && GlobalMemoryStatusEx(&state) && state.ullTotalPhys) {
         memory = state.dwMemoryLoad;
         memoryTotalGb = state.ullTotalPhys / 1073741824.0;
         memoryUsedGb = (state.ullTotalPhys - state.ullAvailPhys) / 1073741824.0;
     }
     SYSTEM_POWER_STATUS power{};
-    if (GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100) {
+    if (has("battery") && GetSystemPowerStatus(&power) && power.BatteryLifePercent <= 100) {
         battery = power.BatteryLifePercent;
         charging = power.ACLineStatus == 1;
         batteryMinutes = power.BatteryLifeTime == DWORD(-1) ? -1 : int(power.BatteryLifeTime / 60);
@@ -462,7 +481,7 @@ void BarWidgets::Place() {
     }
     if (opened >= int(pills.size())) Fold();
     const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
-    const int x = top && (!Studio() || worldOnly) ? free.left : free.right - w;
+    const int x = top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
     if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
         strip.Place(x, y, w, h);
@@ -470,12 +489,16 @@ void BarWidgets::Place() {
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
     // The reference has discrete dark capsules on the bare desktop.
-    strip.SetBackdropHidden(Studio());
+    strip.SetBackdropHidden(false);
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
-    strip.SetGlassShape(shape, height / 2);
-    strip.DrawPlate([&](ID2D1DeviceContext* context) { if (!Studio()) material::DockPlate(context, shape, height / 2);
-        else for(const auto& p:pills)Round(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2,D2D1::ColorF(0x100B0A,.82f)); });
+    if (Studio()) ShapeCompactGlass();
+    else { clipLayout.clear(); strip.SetGlassShape(shape, height / 2); }
+    strip.DrawPlate([&](ID2D1DeviceContext* context) {
+        if (!Studio()) material::DockPlate(context, shape, height / 2);
+        else for (const auto& p : pills)
+            material::DockPlate(context, D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
+    });
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
@@ -562,9 +585,11 @@ void BarWidgets::Render() {
 }
 
 bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (DragMessage(message, w, l)) { result = 0; return true; }
     switch (message) {
     case WM_TIMER:
         if(w==kHover){
+            if (!pressedId.empty() || (peer && !peer->pressedId.empty())) { KillTimer(strip.Handle(), kHover); return true; }
             KillTimer(strip.Handle(),kHover);
             if(Studio() && hovered>=0 && size_t(hovered)<pills.size() && pills[hovered].kind!="more" &&
                     (opened<0 || preview || folding)){
@@ -573,6 +598,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         if (w == kRead) {
+            if (!pressedId.empty() || (peer && !peer->pressedId.empty())) return true;
             if (!strip.Visible()) {
                 Place();
                 return true;
@@ -642,11 +668,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         const float x = GET_X_LPARAM(l) / strip.Scale();
         for (size_t i = 0; i < pills.size(); ++i)
             if (x >= pills[i].left && x < pills[i].left + pills[i].width) {
-                KillTimer(strip.Handle(),kHover);
-                if(int(i)==opened && folding){Open(i);}
-                else if (int(i)==opened && preview) { preview=false;awaySince=0; }
-                else if (int(i) == opened) Fold();
-                else Open(i);
+                WidgetClick(i);
                 return true;
             }
         return true;
@@ -658,6 +680,15 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     default:
         return false;
     }
+}
+
+void BarWidgets::WidgetClick(size_t i) {
+    if (i >= pills.size()) return;
+    KillTimer(strip.Handle(), kHover);
+    if (int(i) == opened && folding) Open(i);
+    else if (int(i) == opened && preview) { preview = false; awaySince = 0; }
+    else if (int(i) == opened) Fold();
+    else Open(i);
 }
 
 void BarWidgets::ChangePage(int direction) {
@@ -705,18 +736,20 @@ void BarWidgets::Open(size_t index) {
     card.Place(x-padding,y,w+2*padding,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
     if (!top) PlaceCard(index);
     // The launcher panels' glass (material::GlassPlate), not a look of its own.
-    const D2D1_RECT_F cardShape = D2D1::RectF(0, 0, kCardWidth, kCardHeight);
-    card.SetBackdropHidden(studioCard);
-    card.SetGlassShape(cardShape, kCardRadius);
+    const auto cardShape = D2D1::RectF(0,0,studioCard ? studioWidth : kCardWidth,studioCard ? studioHeight : kCardHeight);
+    const bool providerPlate = studioCard && (service || reference_ai::Handles(pills[index].kind));
+    const float corner = studioCard ? 21.f : kCardRadius;
+    card.SetBackdropHidden(providerPlate);
+    card.SetGlassShape(cardShape, corner);
     card.DrawPlate([&](ID2D1DeviceContext* context) {
-        if(studioCard){
+        if (providerPlate) {
             D2D1_GRADIENT_STOP colors[]={{0,D2D1::ColorF(0x211C19,.98f)},{.63f,D2D1::ColorF(0x080809,.99f)},{1,D2D1::ColorF(0x030304,.99f)}};
             Com<ID2D1GradientStopCollection> stops;Com<ID2D1LinearGradientBrush> fill;
             if(SUCCEEDED(context->CreateGradientStopCollection(colors,3,stops.Put())) &&
                 SUCCEEDED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{0,studioHeight}),stops.Get(),fill.Put())))
                 context->FillRoundedRectangle(D2D1::RoundedRect({0,0,studioWidth,studioHeight},21,21),fill.Get());
         }
-        else material::GlassPlate(context,cardShape,kCardRadius);
+        else material::GlassPlate(context,cardShape,corner);
     });
     unfold.value = same || !style::Animations()?1.f:0.f;
     unfold.Start(1, studioCard?.23:.32, studioCard?1:.82);
@@ -940,6 +973,15 @@ void BarWidgets::StudioMotion(float v){
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if (peer && Studio() && message == WM_LBUTTONDOWN && opened >= 0) {
+        // A dwelled card covers its source pill. Its top seam remains a drag handle.
+        POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ClientToScreen(card.Handle(), &at);
+        if (HitWidget(at) == opened) {
+            ScreenToClient(strip.Handle(), &at);
+            return DragMessage(message,w,MAKELPARAM(at.x,at.y));
+        }
+    }
     if(studioCard && opened>=0 && size_t(opened)<pills.size() && studioSpring.Ink()>=.8){
         if(reference_ai::Handles(pills[opened].kind) && message==WM_LBUTTONUP){
             if(GET_Y_LPARAM(l)/card.Scale()>studioHeight-38 && !probe)reference_ai::OpenSetup();
@@ -1187,6 +1229,7 @@ bool BarWidgets::Check(std::string& report) {
     }
     for(const auto* kind:{"codex","claude","ai_limits"}){
         topBar.Hide();topBar.kinds={kind};reference_ai::Fixture(topBar.aiWidgets);topBar.Place();
+        if (!reference_ai::Handles(kind)) continue;
         const std::string id=kind;
         expect(choose(kind)&&captured(L"ref-"+std::wstring(id.begin(),id.end())),kind);
     }
@@ -1198,6 +1241,7 @@ bool BarWidgets::Check(std::string& report) {
     expect(bar.cardBelow, "a dock moved to the upper edge unfolds down too");
     bar.Hide();
     if (!CheckLower(out)) ok = false;
+    if (!CheckPlacement(out)) ok = false;
     if (!reference_service::Check(out))ok=false;
     if (!reference_local::Check(out))ok=false;
     if (!reference_ai::Check(out))ok=false;

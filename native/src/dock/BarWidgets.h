@@ -3,6 +3,7 @@
 
 #include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,7 +29,10 @@ class BarWidgets {
 public:
     // `lane` gives the free part of the bar in screen pixels (left/right) and the band it sits in (top/bottom), and
     // whether this is the top bar (pills go from the left) or the dock (pills end at the right); false hides the strip.
-    BarWidgets(bool topBar, std::function<bool(RECT& lane)> lane);
+    enum class Slot { Single, Left, Right };
+    BarWidgets(bool topBar, std::function<bool(RECT& lane)> lane, Slot slot = Slot::Single);
+    void PairWith(BarWidgets& other);
+    std::function<void()> layoutEdited;  // persistent top placement changed (refresh visible settings, if any)
     ~BarWidgets();
     BarWidgets(const BarWidgets&) = delete;
     BarWidgets& operator=(const BarWidgets&) = delete;
@@ -42,7 +46,6 @@ public:
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
     void SlideTopBy(int dx);
-    bool worldAtRight=false,worldOnly=false;
     static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
     void Place();
@@ -50,6 +53,7 @@ public:
     HWND Handle() const { return strip.Handle(); }
     // --bar-widgets-test: a fixed reading for each kind and pictures of the strip and every card.
     static bool Check(std::string& report);
+    static bool CheckPlacement(std::string& report);
 
 private:
     struct Pill {
@@ -105,6 +109,27 @@ private:
     D2D1_COLOR_F Ink(float alpha) const;
 
     bool top;
+    Slot slot;
+    BarWidgets* peer = nullptr;  // linked only for the optional two-sided companion strip
+    std::wstring pressedId;
+    POINT pressScreen{}, lastDrag{};
+    bool haveDragPoint = false;
+    bool dragging = false, physicalPress = false;
+    std::unique_ptr<Surface> guide, dragGhost;
+    RECT guideArea{};
+    std::vector<float> clipLayout;
+    void ShapeCompactGlass();
+    static constexpr UINT_PTR kHover = 4;
+    int guideMark = -3;
+    int HitWidget(POINT screen) const;
+    void WidgetClick(size_t index);
+    bool DragMessage(UINT message, WPARAM w, LPARAM l);
+    void TrackDrag(POINT screen);
+    void EndDrag(POINT screen, bool commit);
+    void CancelDrag();
+    void ShowGuide(const RECT& area, int mark);
+    void ClearGuide();
+    bool DropPosition(POINT screen, std::wstring& before, int& marker) const;
     size_t pageOffset = 0, shownOnPage = 0, overflow = 0;
     void ChangePage(int direction);
     std::function<bool(RECT&)> lane;
