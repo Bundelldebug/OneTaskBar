@@ -1924,8 +1924,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 // The settings window (the quick settings home key, --settings); what changes applies at once.
                 settings.reset(new SettingsWindow());
                 SettingsWindow* options = settings.get();
-                for (auto* upper : {topWidgets.get(), topWorldWidgets.get()})
-                    if (upper) upper->layoutEdited = [options] { options->Reload(); };
+                for (auto* bar : {dockWidgets.get(), topWidgets.get(), topWorldWidgets.get()})
+                    if (bar) bar->layoutEdited = [options] { options->Reload(); };
                 NowBar* media = nowBar.get();
                 options->changed = [owner, media, openSearch, makeTop, mutePopups, startKeys, &widgets, &island, &toasts, &installed, &displays, &top, &dockWidgets, &topWidgets, &topWorldWidgets](const std::string& key) {
                     if (top && (key == "ChargeAnimation" || key == "Animations"))
@@ -1952,7 +1952,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         startKeys();
                         return;
                     }
-                    if (key == "BarWidgets" || key == "TopBarWidgets" || key == "TopBarWidgetsRight" || key == "TopBarWidgetMemoryExplicit" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
+                    if (key == "ShowLowerBarWidgets" || key == "BarWidgets") {
+                        if (dockWidgets) {
+                            dockWidgets->Reload();
+                            owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
+                        }
+                        return;  // Do not interrupt an unrelated upper-bar gesture or expanded card.
+                    }
+                    if (key == "TopBarWidgets" || key == "TopBarWidgetsRight" || key == "TopBarWidgetMemoryExplicit" || key == "BarWidgetZone" || key == "WeatherPlace" || key == "WeatherAutoLocation") {
                         if (dockWidgets) {
                             dockWidgets->Reload();
                             owner->ReserveLowerWidgets(dockWidgets->MinimumLane());

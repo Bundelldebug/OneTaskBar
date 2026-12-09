@@ -180,6 +180,17 @@ void BarWidgets::Reload() {
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     const wchar_t* fallback = top ? L"system,weather,world" : L"system,weather,focus";
     pageOffset = overflow = 0;
+    if (!top && !settings["ShowLowerBarWidgets"].Bool(true)) {
+        // Leave BarWidgets (including order and individually hidden choices) untouched.
+        kinds.clear();
+        pills.clear();
+        FrameClock::Instance().Stop(this);
+        if (card.Visible()) card.Hide();
+        opened = -1;
+        folding = false;
+        Hide();
+        return;
+    }
     kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
     if (Studio()) {
         const auto placement = WidgetPlacement::Read(settings);

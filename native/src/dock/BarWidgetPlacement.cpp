@@ -58,12 +58,12 @@ int BarWidgets::HitWidget(POINT p) const {
 
 bool BarWidgets::DropPosition(POINT p, std::wstring& before, int& marker) const {
     RECT area{};
-    if (!Studio() || !lane || !lane(area) || !PtInRect(&area, p)) return false;
+    if ((top && !Studio()) || !lane || !lane(area) || !PtInRect(&area, p)) return false;
     before.clear();
     const float s = strip.Scale();
     marker = slot == Slot::Right ? area.left + int(8*s) : area.right - int(8*s);
     if (!strip.Visible() || pills.empty()) return true;  // a vacant lane remains a drop target
-    const auto& moving = !pressedId.empty() ? pressedId : peer->pressedId;
+    const auto& moving = pressedId.empty() && peer ? peer->pressedId : pressedId;
     std::string last;
     for (const auto& item : pills) {
         if (item.kind == "more" || Wide(item.kind) == moving) continue;
@@ -114,14 +114,15 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
 }
 
 void BarWidgets::TrackDrag(POINT p) {
-    if (pressedId.empty() || !peer) return;
+    if (pressedId.empty() || (top && !peer)) return;
     if (!dragging) {
         const UINT dpi = GetDpiForWindow(strip.Handle());
         const int dx = std::max(4,GetSystemMetricsForDpi(SM_CXDRAG,dpi));
         const int dy = std::max(4,GetSystemMetricsForDpi(SM_CYDRAG,dpi));
         if (std::abs(p.x-pressScreen.x)<dx && std::abs(p.y-pressScreen.y)<dy) return;
         dragging = true;
-        Fold(); peer->Fold();
+        Fold();
+        if (peer) peer->Fold();
         RegisterHotKey(strip.Handle(),kEscapeDrag,MOD_NOREPEAT,VK_ESCAPE);
         if (!dragGhost) dragGhost = std::make_unique<Surface>(L"One TaskBar moving widget",true);
         dragGhost->UseMonitorDpi(MonitorFromPoint(pressScreen, MONITOR_DEFAULTTONEAREST));
@@ -143,6 +144,7 @@ void BarWidgets::TrackDrag(POINT p) {
     haveDragPoint = true;
     lastDrag = p;
     for (auto* bar : {this,peer}) {
+        if (!bar) continue;
         RECT area{};
         if (!bar->lane || !bar->lane(area) || IsRectEmpty(&area)) { bar->ClearGuide(); continue; }
         std::wstring before;
@@ -185,16 +187,17 @@ void BarWidgets::EndDrag(POINT p, bool commit) {
         return;
     }
     if (!dest) return;
-    Json snapshot;
-    if (!data::Load(L"settings.json",snapshot) || !WidgetPlacement::Read(snapshot).Move(id,dest->slot == Slot::Right,before))
-        return;  // dropping at the original position performs no filesystem write
-
-    bool changed = false;
-    const bool wrote = data::EditPreferences([&](Json& settings) {
+    const auto move = [&](Json& settings) {
+        if (!top) return WidgetPlacement::ReorderLower(settings, id, before);
         auto model = WidgetPlacement::Read(settings);
-        changed = model.Move(id, dest->slot == Slot::Right, before);
-        if (changed) model.Save(settings);
-    });
+        if (!model.Move(id, dest->slot == Slot::Right, before)) return false;
+        model.Save(settings);
+        return true;
+    };
+    Json snapshot;
+    if (!data::Load(L"settings.json",snapshot) || !move(snapshot)) return;
+    bool changed = false;
+    const bool wrote = data::EditPreferences([&](Json& settings) { changed = move(settings); });
     if (wrote && changed) {
         Reload();
         if (peer) peer->Reload();
@@ -203,7 +206,7 @@ void BarWidgets::EndDrag(POINT p, bool commit) {
 }
 
 bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
-    if (!Studio() || !peer) return false;
+    if (top && (!Studio() || !peer)) return false;
     if (msg == WM_LBUTTONDOWN) {
         const POINT p = ScreenPoint(strip.Handle(),l);
         const int hit = HitWidget(p);
@@ -246,7 +249,7 @@ bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
         const POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
         for (auto* bar : {this,peer}) {
             RECT band{};
-            if (bar->lane && bar->lane(band) && PtInRect(&band,p)) bar->ChangePage(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
+            if (bar && bar->lane && bar->lane(band) && PtInRect(&band,p)) bar->ChangePage(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
         }
         haveDragPoint = false;
         TrackDrag(p);

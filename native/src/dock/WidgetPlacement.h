@@ -52,6 +52,15 @@ public:
         return Parse(j["TopBarWidgets"].String(L"system,weather,world"),
                      j["TopBarWidgetsRight"].String(L"world"), j["TopBarWidgetMemoryExplicit"].Bool(false));
     }
+    // The lower dock has one ordered list. Reorder the entire saved list (including
+    // temporarily hidden or unknown kinds), but never migrate or write upper preferences.
+    static bool ReorderLower(Json& value, const Id& id, const Id& before) {
+        if (!value["ShowLowerBarWidgets"].Bool(true)) return false;
+        auto model = Parse(value["BarWidgets"].String(L"system,weather,focus"), L"", true);
+        if (!model.Move(id, false, before)) return false;
+        value.Set("BarWidgets", Json::Of(Join(model.enabled)));
+        return true;
+    }
     bool Enabled(const Id& id) const { return std::find(enabled.begin(), enabled.end(), Canon(id)) != enabled.end(); }
     bool IsRight(const Id& id) const { return std::find(right.begin(), right.end(), Canon(id)) != right.end(); }
     List Lane(bool side) const {
