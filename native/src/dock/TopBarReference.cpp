@@ -142,7 +142,7 @@ void TopBar::DrawReferenceRight() {
         }
         Mark(c,"notification",18,mid,17,companion_look::StripInk(hover==5?1.f:.85f));
         if(!noticeIcons.empty()) Round(c,{24,8,29,13},2.5f,companion_look::StripInk());
-        Mark(c,"native-quick",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
+        Mark(c,muted?"mute":"volume",54,mid,17,companion_look::StripInk(hover==7?1.f:.85f));
     });
 }
 

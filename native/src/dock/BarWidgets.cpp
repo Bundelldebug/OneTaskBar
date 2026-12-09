@@ -15,6 +15,7 @@
 #include "gfx/FrameClock.h"
 #include "PanelProbe.h"
 #include "dock/CompanionCapture.h"
+#include "dock/CompanionAppearance.h"
 #include "shell/Pins.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
@@ -488,7 +489,7 @@ void BarWidgets::Place() {
         placed = RECT{x, y, x + w, y + h};
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
-    // The reference has discrete dark capsules on the bare desktop.
+    // Each upper capsule has its own One UI-style outline and readable underlay.
     strip.SetBackdropHidden(false);
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
@@ -497,7 +498,7 @@ void BarWidgets::Place() {
     strip.DrawPlate([&](ID2D1DeviceContext* context) {
         if (!Studio()) material::DockPlate(context, shape, height / 2);
         else for (const auto& p : pills)
-            material::DockPlate(context, D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
+            companion_look::Strip(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
     });
     Tween off;
     off.from = off.to = off.value = 0;
@@ -743,12 +744,13 @@ void BarWidgets::Open(size_t index) {
     card.SetGlassShape(cardShape, corner);
     card.DrawPlate([&](ID2D1DeviceContext* context) {
         if (providerPlate) {
-            D2D1_GRADIENT_STOP colors[]={{0,D2D1::ColorF(0x211C19,.98f)},{.63f,D2D1::ColorF(0x080809,.99f)},{1,D2D1::ColorF(0x030304,.99f)}};
+            D2D1_GRADIENT_STOP colors[]={{0,D2D1::ColorF(0x1E252F,.98f)},{.63f,D2D1::ColorF(0x151B24,.99f)},{1,D2D1::ColorF(0x10151C,.99f)}};
             Com<ID2D1GradientStopCollection> stops;Com<ID2D1LinearGradientBrush> fill;
             if(SUCCEEDED(context->CreateGradientStopCollection(colors,3,stops.Put())) &&
                 SUCCEEDED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{0,studioHeight}),stops.Get(),fill.Put())))
                 context->FillRoundedRectangle(D2D1::RoundedRect({0,0,studioWidth,studioHeight},21,21),fill.Get());
         }
+        else if(studioCard)companion_look::Panel(context,cardShape,corner);
         else material::GlassPlate(context,cardShape,corner);
     });
     unfold.value = same || !style::Animations()?1.f:0.f;
