@@ -262,9 +262,11 @@ bool BarWidgets::CheckPlacement(std::string& report) {
             left.DrawStudioPlate();
             left.Render();
             const auto shifted=left.CompactInkArea(left.pills[1]);
-            left.beforeStudioOpen=[&]{left.ApplyStudioReflow();};
-            click(left,shifted);
-            left.beforeStudioOpen={};
+            const POINT down{(shifted.left+shifted.right)/2,(shifted.top+shifted.bottom)/2};
+            send(left,WM_LBUTTONDOWN,down,MK_LBUTTON);
+            left.ApplyStudioReflow();
+            send(left,WM_LBUTTONUP,down);
+            FrameClock::Instance().Stop(&left);
             const auto entered=left.studioFootprint;
             check(left.studioKind=="weather" && EqualRect(&left.studioAnchor,&shifted) &&
                   EqualRect(&left.studioRestAnchor,&stableWeather) &&
@@ -291,6 +293,13 @@ bool BarWidgets::CheckPlacement(std::string& report) {
             FrameClock::Instance().Stop(&right);
             right.Step(.45/pace);
             const auto resetWeather=left.CompactInkArea(left.pills[1]);
+            click(left,resetWeather);
+            left.Step(.42/pace);
+            check(EqualRect(&settled,&left.studioFootprint),
+                  "Weather clicked from rest and from a displaced World neighbour settles on the exact same screen pixels");
+            left.Fold();
+            FrameClock::Instance().Stop(&left);
+            left.Step(.45/pace);
             check(EqualRect(&stableWeather,&resetWeather) && current(false)==IDs{L"world",L"weather"} &&
                   current(true)==IDs{L"system"},
                   "rapid switches end at the exact saved positions without altering side or order");
