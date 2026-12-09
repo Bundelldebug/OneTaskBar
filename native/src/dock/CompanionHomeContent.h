@@ -25,7 +25,7 @@ inline const wchar_t* SystemPage(const std::wstring& k){
 }
 // Wide is an expanded-player composition, never a generic dashboard breakpoint.
 inline float HomeWidth(float normal,float monitor,bool poster){
-    const float available=std::min(672.f,monitor-320.f);
+    const float available=std::min(672.f,monitor-2*248.f);
     return poster && available>=610.f?available:normal;
 }
 inline float PlayerWidth(float w){return w>=610?std::round(w*.42f):w-2*(w<220?9.f:18.f);}

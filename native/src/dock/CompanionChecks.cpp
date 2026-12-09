@@ -179,7 +179,7 @@ bool TopBar::CheckCompanion(std::string& report){
             inbox.left==wifi.left && landscape.height<525 && landscape.height>=landscape.stackBottom &&
             landscape.Hit(wifi.left+20,wifi.top+20)==companion_home::Id::Wifi,
             "landscape Home: poster at left, live controls and inbox at right with distinct hits");
-        expect(companion_home::HomeWidth(396,850,true)==396 && companion_home::HomeWidth(396,1920,false)==396,
+        expect(companion_home::HomeWidth(396,1080,true)==396 && companion_home::HomeWidth(396,1150,true)==654 && companion_home::HomeWidth(396,1920,false)==396,
             "narrow monitor and no-poster keep compact single-column Home width");
         const auto savedArt=sample.media.cover;sample.media.cover.Reset();
         sample.SyncHomeStack(false);sample.DrawReferenceHome();
