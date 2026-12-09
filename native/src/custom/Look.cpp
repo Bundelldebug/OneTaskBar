@@ -1,4 +1,5 @@
 #include "custom/Look.h"
+#include "custom/MaximizedArea.h"
 
 #include <dwmapi.h>
 #include <oleauto.h>
@@ -102,7 +103,22 @@ void UpdateBrowser(HWND foreground) {
     }
 }
 
+// Invoked by the existing coalesced foreground/location hook in replace mode only.
+void FitMaximizedClient(HWND h) {
+    static HWND previous=nullptr;static RECT source{},target{};static DWORD pid=0;
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    MONITORINFO info{sizeof(info)};maxarea::View view;RECT next{};
+    HMONITOR monitor=MonitorFromWindow(h,MONITOR_DEFAULTTONULL);
+    if(!h||!owner||owner==GetCurrentProcessId()||
+       !monitor||!GetMonitorInfoW(monitor,&info)||!maxarea::Scope(monitor,info)||
+       !maxarea::Read(h,info,view)||!maxarea::Plan(view,next)){previous=nullptr;return;}
+    // A client that enforces its own preferred geometry must not create a move-event loop.
+    if(previous==h&&pid==owner&&EqualRect(&source,&view.outer)&&EqualRect(&target,&next))return;
+    previous=h;pid=owner;source=view.outer;target=next;maxarea::Position(h,next);
+}
+
 void Update() {
+    FitMaximizedClient(GetForegroundWindow());
     UpdateBrowser(GetForegroundWindow());
     if (!look.roundMaximized) {
         RestoreWindowCorners();

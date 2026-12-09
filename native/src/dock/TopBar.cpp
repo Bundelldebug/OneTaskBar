@@ -1,3 +1,4 @@
+#include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
@@ -173,6 +174,7 @@ void TopBar::Reserve(bool on) {
     data.hWnd = right->Handle();
     if (!on) {
         if (reserved) SHAppBarMessage(ABM_REMOVE, &data);
+        custom::maxarea::Released(data.hWnd);
         reserved = false;
         return;
     }
@@ -187,7 +189,7 @@ void TopBar::Reserve(bool on) {
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
-    SHAppBarMessage(ABM_SETPOS, &data);
+    if (SHAppBarMessage(ABM_SETPOS,&data)) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
