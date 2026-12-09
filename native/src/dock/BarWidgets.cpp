@@ -673,6 +673,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         if (w == kOutside) {
+            if(probe)return true; // Owned fixtures never follow desktop buttons or Escape.
             // A press anywhere but on the strip or the card folds the card.
             const bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
             if(preview && studioCard){POINT p{};GetCursorPos(&p);TrackStudio(p,GetTickCount64());}
