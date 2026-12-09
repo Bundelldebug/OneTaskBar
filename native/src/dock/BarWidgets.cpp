@@ -178,9 +178,20 @@ void BarWidgets::Reload() {
     SYSTEM_POWER_STATUS power{};
     if (!probe && GetSystemPowerStatus(&power) && (power.BatteryFlag & 128))
         kinds.erase(std::remove(kinds.begin(), kinds.end(), "battery"), kinds.end());
-    if(Studio() && std::find(kinds.begin(),kinds.end(),"weather")!=kinds.end())SnapshotForecast();
+    if(Studio()){
+        if(worldAtRight)kinds.erase(std::remove(kinds.begin(),kinds.end(),"world"),kinds.end());
+        auto system=std::find(kinds.begin(),kinds.end(),"system");
+        if(system!=kinds.end())kinds.insert(system,"memory");
+        if(std::find(kinds.begin(),kinds.end(),"weather")!=kinds.end())SnapshotForecast();
+    }
     Fold();
+    if(Studio() && !lastKernel)Read();
     Place();
+}
+
+std::wstring BarWidgets::WorldCapsule(const std::wstring& key) {
+    SYSTEMTIME there{};double offset=0;
+    return TimeIn(key,there,offset) ? ZoneLabel(key)+L" "+Clock(there) : L"";
 }
 
 D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
@@ -321,6 +332,11 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
         return media.active && !media.title.empty() ? media.title : loc::T(L"미디어");
     }
     wchar_t text[64];
+    if (kind == "memory") {
+        if(!memoryTotalGb)return L"—";
+        swprintf(text,64,L"%d%%",int(memory+.5));
+        return text;
+    }
     if (kind == "system") {
         if(Studio() && cpuHistory.empty()) return L"—";
         if(Studio()) swprintf(text,64,L"%d%%",int(cpu+.5));
@@ -353,6 +369,7 @@ const char* BarWidgets::PillGlyph(const std::string& kind) const {
     if (kind == "uptime") return "timer";
     if (kind == "media") return Media().playing ? "pause" : "play";
     if (kind == "system") return "task-manager";
+    if (kind == "memory") return "storage-share";
     if (kind == "battery") return charging ? "bolt" : "battery-plain";
     if (kind == "world") return "internet";
     if (kind == "focus") return "focus";
@@ -363,12 +380,21 @@ void BarWidgets::Measure() {
     pills.clear();
     total = 0;
     for (const auto& kind : kinds) {
-        float width = draw::TextWidth(PillText(kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 10;
+        float width = draw::TextWidth(PillText(kind), Studio()?14.f:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + (Studio()?13.f:10.f);
         if (kind == "media") width = std::min(width, height + 112.f);
+        if(Studio() && kind=="system")width=std::max(104.f,width+25.f);
+        if(Studio() && kind=="memory")width=std::max(170.f,width+92.f);
         pills.push_back(Pill{kind, total, width});
-        total += width + kGap;
+        total += width + (Studio() ? 8.f : kGap);
     }
-    if (!pills.empty()) total -= kGap;
+    if (!pills.empty()) total -= Studio() ? 8.f : kGap;
+}
+
+void BarWidgets::SlideTopBy(int dx) {
+    if(!Studio() || !strip.Visible() || dx==0)return;
+    OffsetRect(&placed,dx,0);
+    SetWindowPos(strip.Handle(),nullptr,placed.left,placed.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    if(opened>=0)Fold();
 }
 
 void BarWidgets::LowerLaneChanged() {
@@ -391,7 +417,7 @@ void BarWidgets::Place() {
     strip.UseMonitorDpi(monitor);
     const float scale = strip.Scale();
     // As tall as the dock piece beside it (the status capsule), a little less in the thin top bar.
-    height = std::clamp((free.bottom - free.top) / scale - (top ? 4.f : 0.f), 20.f, 48.f);
+    height = std::clamp((free.bottom - free.top) / scale - (top && !Studio() ? 4.f : 0.f), 20.f, 48.f);
     Measure();
     // Drop pills from the far end until they fit the free part.
     const float room = (free.right - free.left) / scale;
@@ -412,7 +438,7 @@ void BarWidgets::Place() {
         }else{pills=all;total=0;for(auto& p:pills)total+=p.width;}
     } else pageOffset=0;
     while (!pills.empty() && total > room+.01f) {
-        total -= pills.back().width + (pills.size() > 1 ? kGap : 0);
+        total -= pills.back().width + (pills.size() > 1 ? (Studio() ? 8.f : kGap) : 0);
         pills.pop_back();
     }
     if (pills.empty()) {
@@ -421,20 +447,20 @@ void BarWidgets::Place() {
     }
     if (opened >= int(pills.size())) Fold();
     const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
-    const int x = top ? free.left : free.right - w;
+    const int x = top && !Studio() ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
     if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
         strip.Place(x, y, w, h);
         placed = RECT{x, y, x + w, y + h};
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
-    // The companion strip reads as a single menu band, not a row of little floating buttons.
+    // The reference has discrete dark capsules on the bare desktop.
     strip.SetBackdropHidden(Studio());
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     strip.SetGlassShape(shape, height / 2);
     strip.DrawPlate([&](ID2D1DeviceContext* context) { if (!Studio()) material::DockPlate(context, shape, height / 2);
-        else for(const auto& p:pills)Round(context,D2D1::RectF(p.left+1,2,p.left+p.width-1,height-2),height/2,D2D1::ColorF(0x111216,.95f)); });
+        else for(const auto& p:pills)Round(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2,D2D1::ColorF(0x100B0A,.82f)); });
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
@@ -481,15 +507,37 @@ void BarWidgets::Render() {
                 Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, Ink(.85f));
             }
             const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
-            if (const char* glyph = PillGlyph(pill.kind)) glyphs::Draw(context, glyph, Ink(.92f), mark, std::min(height * .48f, 18.f));
+            if (const char* glyph = PillGlyph(pill.kind)){
+                const auto color=Studio()&&pill.kind=="system"?D2D1::ColorF(0x75B6FF):
+                    Studio()&&pill.kind=="memory"?D2D1::ColorF(0xB7A2F5):
+                    Studio()&&pill.kind=="world"?D2D1::ColorF(0x40A4FF):Ink(.92f);
+                glyphs::Draw(context,glyph,color,mark,std::min(height*.48f,18.f));
+            }
             else {
                 WeatherReport report;
                 bool known = ReadForecast(report);
                 if(known) WeatherMark(context,report.code,report.day,mark,std::min(height*.58f,22.f));
                 else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),Ink(.65f),false);
             }
-            draw::Label(context, PillText(pill.kind), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                        D2D1::RectF(pill.left + height + 1, 0, pill.left + pill.width - 6, height), Ink(.95f), false);
+            const bool system=Studio()&&pill.kind=="system", mem=Studio()&&pill.kind=="memory";
+            const float end=pill.left+pill.width-6, start=pill.left+height+1;
+            draw::Label(context,PillText(pill.kind),Studio()?14.f:12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
+                        D2D1::RectF(start,0,system?end-29:mem?start+37:end,height),Ink(.95f),false);
+            if(mem && memoryTotalGb>0 && end-start>=116){
+                wchar_t used[40]{};swprintf(used,40,L"%.1f GB",memoryUsedGb);
+                draw::Label(context,used,12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
+                    D2D1::RectF(start+37,0,end-35,height),Ink(.54f),false);
+                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-4,height/2+2.5f),2.5f,Ink(.16f));
+                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-33+29*float(memory/100),height/2+2.5f),2.5f,D2D1::ColorF(0xE3A694));
+            }
+            if(system && cpuHistory.size()>1 && end-start>=57){
+                Com<ID2D1SolidColorBrush> line;
+                context->CreateSolidColorBrush(D2D1::ColorF(0xE7A893,.91f),line.Put());
+                const float dx=29.f/float(cpuHistory.size()-1);
+                for(size_t n=1;line && n<cpuHistory.size();++n)
+                    context->DrawLine({end-32+dx*(n-1),height*.65f-float(cpuHistory[n-1])*.11f},
+                        {end-32+dx*n,height*.65f-float(cpuHistory[n])*.11f},line.Get(),1.5f);
+            }
         }
     });
 }
@@ -639,7 +687,13 @@ void BarWidgets::Open(size_t index) {
     card.SetBackdropHidden(studioCard);
     card.SetGlassShape(cardShape, kCardRadius);
     card.DrawPlate([&](ID2D1DeviceContext* context) {
-        if(studioCard)Round(context,D2D1::RectF(0,0,studioWidth,studioHeight),16,D2D1::ColorF(0x191B20));
+        if(studioCard){
+            D2D1_GRADIENT_STOP colors[]={{0,D2D1::ColorF(0x211C19,.98f)},{.63f,D2D1::ColorF(0x080809,.99f)},{1,D2D1::ColorF(0x030304,.99f)}};
+            Com<ID2D1GradientStopCollection> stops;Com<ID2D1LinearGradientBrush> fill;
+            if(SUCCEEDED(context->CreateGradientStopCollection(colors,3,stops.Put())) &&
+                SUCCEEDED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{0,studioHeight}),stops.Get(),fill.Put())))
+                context->FillRoundedRectangle(D2D1::RoundedRect({0,0,studioWidth,studioHeight},21,21),fill.Get());
+        }
         else material::GlassPlate(context,cardShape,kCardRadius);
     });
     unfold.value = same || !style::Animations()?1.f:0.f;
@@ -841,10 +895,10 @@ void BarWidgets::TrackStudio(POINT p,ULONGLONG now){
     if(!awaySince)awaySince=now;else if(now-awaySince>240){Fold();awayRetraction=true;}
 }
 float BarWidgets::StudioHeight(const std::string& kind) const {
-    if(kind=="system")return 192;
+    if(kind=="system" || kind=="memory")return 192;
     if(kind=="weather"){WeatherReport r;if(ReadForecast(r))return 114.f+27*r.days.size()+20;return 102;}
     if(kind=="focus")return 178;
-    if(kind=="world")return 134;
+    if(kind=="world")return 296;
     if(kind=="media")return 126;
     return 144;
 }
@@ -877,7 +931,8 @@ void BarWidgets::PressCard() {
         return;
     }
     Fold();
-    if (kind == "storage") shell::Open(L"ms-settings:storagesense");
+    if (kind == "memory") shell::Open(L"taskmgr.exe");
+    else if (kind == "storage") shell::Open(L"ms-settings:storagesense");
     else if (kind == "system" || kind == "uptime") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
     else if (kind == "battery") shell::Open(L"ms-settings:batterysaver");

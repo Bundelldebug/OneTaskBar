@@ -1617,6 +1617,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     lane = RECT{left.right + MulDiv(8, dpi, 96), left.top, (info.rcMonitor.left + info.rcMonitor.right) / 2 - MulDiv(150, dpi, 96), left.bottom};
                     return lane.right - lane.left > 40;
                 });
+                topWidgets->worldAtRight=true;
                 topWidgets->openCalendar = [days] { days->ToggleTop(); };
                 for (auto* bar : {dockWidgets.get(), topWidgets.get()}) {
                     bar->readMedia = [source = nowBar.get()]() -> const MediaSession::State& { return source->WidgetMedia(); };
@@ -1627,7 +1628,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     if (topWidgets) topWidgets->MediaChanged();
                 };
                 // The top status bar (TopStatusBar): its parts open the same panels under it.
-                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
+                auto makeTop = [menu, apps, finder, panel, page, centre, days, replace, owner, &topWidgets, &pinnedTray, &trayPanel, &top, &latest, &screenMedia, showApps, windowsOwn] {
                     if (!style::companionBar && !style::dexStyle && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
                         LauncherPanel::barArea = nullptr;
                         top.reset();
@@ -1642,6 +1643,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     top = std::make_unique<TopBar>(replace);
                     top->openFullscreen = [&screenMedia] { screenMedia.Open(GetForegroundWindow()); };
                     top->openApps = showApps;
+                    top->slideCompanionWidgets=[strip=topWidgets.get()](int delta){if(strip)strip->SlideTopBy(delta);};
                     top->SetPinnedTray(pinnedTray, [tray = trayPanel.get(), source = pinnedTray](const RECT& anchor) {
                         if (tray)
                             tray->TogglePinned(anchor, true, source);
@@ -1893,6 +1895,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         owner->ApplySettings();
                         media->Reload();
                         makeTop();
+                        if(topWidgets)topWidgets->Reload();
                         // A style also turns the island on or off.
                         if (island) island->Refresh();
                         bool wanted = !style::companionBar && Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DynamicIsland"].Bool(false);
@@ -1909,6 +1912,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             dockWidgets->Reload();
                             owner->ReserveLowerWidgets(dockWidgets->MinimumLane());
                         }
+                        if(top && (key=="TopBarWidgets"||key=="BarWidgetZone"))top->Refresh();
                         if (topWidgets) topWidgets->Reload();
                         return;
                     }

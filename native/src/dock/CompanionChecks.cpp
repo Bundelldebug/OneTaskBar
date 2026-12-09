@@ -8,9 +8,52 @@
 #include "ui/MediaCard.h"
 #include "PanelProbe.h"
 #include "dock/CompanionCapture.h"
+#include "dock/BarWidgets.h"
+#include <dwmapi.h>
 #include <algorithm>
 namespace otb {
 namespace {
+void Settle(DWORD ms);
+
+// A composite of only this probe's own top-level surfaces over an opaque test wallpaper.
+bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path){
+    RECT monitorArea{};MONITORINFO monitor{sizeof(monitor)};
+    if(!GetMonitorInfoW(MonitorFromWindow(central,MONITOR_DEFAULTTONEAREST),&monitor))return false;
+    monitorArea=monitor.rcMonitor;
+    const int width=monitorArea.right-monitorArea.left,height=std::min(depth,int(monitorArea.bottom-monitorArea.top-123));
+    if(height<=0)return false;
+    constexpr int offset=104;
+    Surface matte(L"One TaskBar - reference comparison",true,false);
+    matte.Place(monitorArea.left,monitorArea.top+offset,width,height);
+    matte.Draw([](ID2D1DeviceContext* dc){dc->Clear(D2D1::ColorF(0x494E51));});
+    matte.Show();
+    std::vector<std::pair<HWND,RECT>> placed;
+    for(const auto window:windows){
+        DWORD pid=0;GetWindowThreadProcessId(window,&pid);RECT p{};
+        if(pid!=GetCurrentProcessId()||!IsWindowVisible(window)||!GetWindowRect(window,&p))continue;
+        placed.push_back({window,p});
+        SetWindowPos(window,HWND_TOPMOST,p.left,p.top+offset,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+    }
+    // Windows.UI.Composition submits the resized visual on the queue, not just DwmFlush.
+    const auto deadline=GetTickCount64()+180;
+    do {
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+            if(msg.message==WM_TIMER)continue;
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        DwmFlush();Sleep(8);
+    }while(GetTickCount64()<deadline);
+    HDC dc=GetDC(nullptr);
+    const COLORREF pixel=dc?GetPixel(dc,monitorArea.left+4,monitorArea.top+offset+height-4):CLR_INVALID;
+    if(dc)ReleaseDC(nullptr,dc);
+    // If the opaque fixture did not present, don't save a single pixel of the real desktop.
+    const bool ok=pixel==RGB(0x49,0x4E,0x51) && SaveProbePart(matte.Handle(),{0,0,width,height},path);
+    for(const auto& [window,p]:placed)SetWindowPos(window,HWND_TOPMOST,p.left,p.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+    matte.Hide();
+    return ok;
+}
+
 void Settle(DWORD ms){
     auto end=GetTickCount64()+ms;
     while(GetTickCount64()<end){MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}
@@ -55,9 +98,9 @@ bool TopBar::CheckCompanion(std::string& report){
     {
         TopBar bar(false);bar.probe=true;bar.media=MediaCard::Sample();bar.activities={};activity::Item timer;timer.kind=activity::Kind::Timer;timer.seconds=42;timer.total=100;bar.activities.push_back(timer);bar.Layout();
         expect(bar.glance->Visible()&&bar.glanceRows.size()>=2,"center surface contains media and an independent activity");
-        RECT ctr{},left{},right{},lane{};GetWindowRect(bar.glance->Handle(),&ctr);GetWindowRect(bar.left->Handle(),&left);GetWindowRect(bar.right->Handle(),&right);
+        RECT ctr{},left{},right{},lane{};bar.glance->VisibleFootprint(ctr);GetWindowRect(bar.left->Handle(),&left);GetWindowRect(bar.right->Handle(),&right);
         expect(left.right<=ctr.left&&ctr.right<=right.left,"foreground app, centered activity and status do not overlap");
-        expect(!bar.CompanionWidgetLane(lane)||(lane.left>=ctr.right&&lane.right<=right.left),"top widgets occupy only the right-hand free lane");
+        expect(bar.CompanionWidgetLane(lane)&&lane.right<=left.left,"metric capsules sit to the left of date and system status");
         bar.glanceKey=L"@media";bar.PickGlance(1);expect(bar.glanceKey!=L"@media"&&bar.glanceAmount==1,"cycle and reduced-motion rendering");
         bar.glanceKey=L"@media";bar.OpenGlance();Settle(280);
         expect(bar.drop&&bar.drop->Visible()&&bar.drop->companion,"central media opens the new companion player");
@@ -69,6 +112,51 @@ bool TopBar::CheckCompanion(std::string& report){
         RECT chip{};bar.glance->VisibleFootprint(chip);MapWindowPoints(nullptr,bar.glance->Handle(),reinterpret_cast<POINT*>(&chip),2);
         expect(companion_capture::Save(bar.glance->Handle(),chip,DataFolder()+L"\\companion-center.png"),"capture the centered pill");
         if(bar.drop)bar.drop->HideNow();
+        using ChecksPin=Pin;
+        wchar_t system[MAX_PATH]{};GetSystemDirectoryW(system,MAX_PATH);
+        const std::wstring sys=std::wstring(system)+L"\\";
+        bar.referencePins={ChecksPin{L"cmd",L"Terminal",L"",sys+L"cmd.exe"},ChecksPin{L"explorer",L"Explorer",L"",L"C:\\Windows\\explorer.exe"},
+            ChecksPin{L"paint",L"Paint",L"",sys+L"mspaint.exe"},ChecksPin{L"notepad",L"Notepad",L"",sys+L"notepad.exe"},
+            ChecksPin{L"calc",L"Calculator",L"",sys+L"calc.exe"}};
+        bar.Layout();
+        BarWidgets referenceWidgets(true,[&bar](RECT& free){return bar.CompanionWidgetLane(free);});
+        referenceWidgets.readMedia=[&bar]()->const MediaSession::State&{return bar.media;};
+        referenceWidgets.worldAtRight=true;
+        referenceWidgets.Reload();
+        bar.slideCompanionWidgets=[&](int dx){referenceWidgets.SlideTopBy(dx);};
+        Settle(2250);
+        const std::vector<HWND> pieces={referenceWidgets.Handle(),bar.left->Handle(),bar.referenceApps->Handle(),bar.right->Handle(),bar.glance->Handle()};
+        RECT initial{};bar.glance->VisibleFootprint(initial);
+        auto center=bar.glance->Handle();
+        expect(Scene(pieces,center,85,DataFolder()+L"\\reference-bar-idle.png"),"capture the entire collapsed band and its groups");
+        bar.ShowReferenceHome(true,true);
+        expect(bar.glance->Handle()==center && bar.HomeInMotion(),"home and compact are the same native surface");
+        RECT home=bar.referenceHomeBounds, apps{};GetWindowRect(bar.referenceApps->Handle(),&apps);
+        RECT shiftedWidget{},shiftedClock{};
+        GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);
+        expect(shiftedWidget.right<=shiftedClock.left,"metric capsules move with the date group without overlapping");
+        expect(home.top==initial.top && home.right<=apps.left && home.bottom-initial.bottom>200,
+            "home expands from the fixed top edge while making room for the adjacent apps");
+        Settle(130);
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png"),
+            "capture the entire open board with the neighboring capsules");
+        bar.ShowReferenceHome(false);
+        expect(!bar.HomeInMotion()&&bar.referenceShift==0&&bar.glance->Handle()==center,
+            "closing returns the same capsule and neighboring lanes to their initial position");
+        fixture.Set("Animations",Json::Of(true));
+        data::Save(L"settings.json",fixture);
+        style::Reload();
+        bar.ShowReferenceHome(true,true);
+        Settle(75);
+        expect(bar.glance->Handle()==center && bar.referenceHome.moving && bar.referenceHomeBounds.top==initial.top &&
+            bar.referenceHomeBounds.bottom>initial.bottom && bar.referenceHomeBounds.bottom<home.bottom,
+            "animated native home actually grows from the capsule before settling");
+        Settle(420);
+        expect(!bar.referenceHome.moving && bar.referenceHomeBounds.bottom==home.bottom,
+            "real frame clock settles the home at its designed height");
+        bar.ShowReferenceHome(false);
+        Settle(360);
+        expect(!bar.HomeInMotion() && bar.referenceShift==0,"animated close restores all capsule lanes");
         bar.Conceal(true);expect(!bar.glance->Visible(),"concealment hides the extra surface");
     }
     LauncherPanel::KeepOnDeactivate(false);

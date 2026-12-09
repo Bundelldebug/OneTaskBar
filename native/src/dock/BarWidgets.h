@@ -39,6 +39,9 @@ public:
     void MediaChanged();
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
+    void SlideTopBy(int dx);
+    bool worldAtRight=false;
+    static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
     void Place();
     void Hide();

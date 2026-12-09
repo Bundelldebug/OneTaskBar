@@ -88,12 +88,12 @@ bool BarWidgets::StudioPress(float x,float y){
 void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
     Canvas v(ctx,studioWidth);if(!v.b)return;
     const auto w=studioWidth,h=studioHeight;
-    v.b->SetColor(v.hair);ctx->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f,.5f,w-.5f,h-.5f),16,16),v.b.Get(),1);
+    (void)h;
     const auto tr=[](const wchar_t* k){return loc::T(k);};
     auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};
     auto row=[&](std::wstring a,std::wstring b,float y){v.text(a,19,y,w*.50f,y+23,12.5f,v.muted);v.text(b,w*.42f,y,w-19,y+23,13,v.ink,true,Align::Trailing);};
     if(kind!="media" && kind!="focus")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
-    if(kind=="system"){
+    if(kind=="system" || kind=="memory"){
         v.head("task-manager",tr(L"시스템")); hero(cpuHistory.empty()?L"—":percent(cpu));
         v.text(L"CPU",19,76,125,95,12,v.muted);
         if(cpuHistory.size()>1){
@@ -133,13 +133,15 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
         SYSTEMTIME st{};double diff=0;auto known=ReadWorld(st,diff);v.head("internet",zoneLabel);if(!known){hero(L"—");return;}
         wchar_t time[24]{},off[48]{};swprintf(time,24,L"%d:%02d",st.wHour,st.wMinute);
         const int mins=int(std::round(std::abs(diff)*60));swprintf(off,48,L"%lc%02d:%02d",diff<0?L'−':L'+',mins/60,mins%60);
-        hero(time);v.text(date(st,nullptr),19,80,168,100,13,v.muted);
-        v.text(tr(L"로컬 시간 대비")+L"  "+off,19,101,188,126,11.5f,v.muted);
-        const float x=w-65,y=78,r=35;for(int i=0;i<12;++i){double a=i*pi/6;
-            float co=float(std::cos(a)),si=float(std::sin(a));v.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?v.hair:v.muted,i%3?1:1.7f);}
+        v.text(time,19,198,w-19,228,21,v.ink,true,Align::Center);
+        v.text(date(st,nullptr),19,231,w-19,255,13,v.muted,false,Align::Center);
+        v.text(tr(L"로컬 시간 대비")+L"  "+off,19,256,w-19,282,12,v.muted,false,Align::Center);
+        const float x=w/2,y=112,r=66;
+        v.b->SetColor(D2D1::ColorF(0xEEEEEF));ctx->FillEllipse(D2D1::Ellipse({x,y},r+10,r+10),v.b.Get());for(int i=0;i<12;++i){double a=i*pi/6;
+            float co=float(std::cos(a)),si=float(std::sin(a));v.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?D2D1::ColorF(0xB1B1B4):D2D1::ColorF(0x323235),i%3?2.3f:4.f);}
         auto hand=[&](double t,float length,float thick,D2D1_COLOR_F col){double a=t*2*pi-pi/2;v.line(x,y,x+length*float(std::cos(a)),y+length*float(std::sin(a)),col,thick);};
-        hand((st.wHour%12+st.wMinute/60.)/12.,17,3,v.ink);hand(st.wMinute/60.,26,2,v.accent);
-        v.b->SetColor(v.ink);ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),2,2),v.b.Get());
+        hand((st.wHour%12+st.wMinute/60.)/12.,30,7,D2D1::ColorF(0x171719));hand(st.wMinute/60.,52,4.5f,D2D1::ColorF(0x56AAC5));
+        v.b->SetColor(D2D1::ColorF(0x55ABC8));ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),4,4),v.b.Get());
     }else if(kind=="focus"){
         activity::Item f;bool active=activity::oriel::CurrentCountdown(f);
         v.head("focus",active?loc::T(f.title):tr(L"집중"));

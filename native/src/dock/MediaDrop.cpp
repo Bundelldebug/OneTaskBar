@@ -53,7 +53,7 @@ D2D1_POINT_2F MediaDrop::Position(float w, float, float screenWidth, float, cons
     GetMonitorInfoW(PlacementMonitor(), &monitor);
     const bool centered = (companion || Reference95()) && anchorCenter != 0;
     float x = ((centered ? anchorCenter : anchorRight) - monitor.rcMonitor.left) / surface.Scale() - w * (centered ? .5f : 1.f);
-    return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), (companion?TopBar::Height()*.075f:TopBar::PanelTop()) / Density());
+    return D2D1::Point2F(std::clamp(x, 8.f, std::max(8.f, screenWidth - w - 8)), (companion?8.f:TopBar::PanelTop()) / Density());
 }
 
 void MediaDrop::Content(ID2D1DeviceContext* context) {

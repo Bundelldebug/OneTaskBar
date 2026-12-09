@@ -41,7 +41,7 @@ D2D1_SIZE_F LiveActivityDrop::Preferred() {
 D2D1_POINT_2F LiveActivityDrop::Position(float w, float, float screenWidth, float, const D2D1_RECT_F&) {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(PlacementMonitor(), &info);
-    return D2D1::Point2F(std::clamp((anchor - info.rcMonitor.left) / surface.Scale() - w / 2, 8.f, std::max(8.f, screenWidth - w - 8)), companionPixels>0?TopBar::Height()*.075f:TopBar::PanelTop());
+    return D2D1::Point2F(std::clamp((anchor - info.rcMonitor.left) / surface.Scale() - w / 2, 8.f, std::max(8.f, screenWidth - w - 8)), companionPixels>0?8.f:TopBar::PanelTop());
 }
 void LiveActivityDrop::Content(ID2D1DeviceContext* context) {
     const auto box = D2D1::RectF(0, 0, width, height);

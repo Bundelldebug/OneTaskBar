@@ -30,7 +30,7 @@ void TopBar::ReadActivities() {
         if (!activeKeys.count(*it)) it = autoExpandedBuds.erase(it);
         else ++it;
     }
-    if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !concealed && (!drop || !drop->Visible()) &&
+    if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !HomeInMotion() && !concealed && (!drop || !drop->Visible()) &&
         (!activityDrop || !activityDrop->Visible())) {
         autoExpandedBuds.insert(autoExpandKey);
         const auto item = activities[size_t(autoExpandIndex)];
@@ -139,7 +139,7 @@ bool TopBar::PressActivity(int id) {
 bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const {
     if (concealed || key.empty()) return false;
     auto visible = [&](HWND w) { return w && IsWindowVisible(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == on; };
-    if (style::companionBar && glance && glanceKey == key && visible(glance->Handle())) {
+    if (style::companionBar && !HomeInMotion() && glance && glanceKey == key && visible(glance->Handle())) {
         owner = glance->Handle();
         return glance->VisibleFootprint(rect) && !IsRectEmpty(&rect);
     }
