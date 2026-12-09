@@ -25,6 +25,8 @@ void ConfigureBackdrop(Surface& surface);
 bool AdaptiveInkEnabled();
 bool DefaultDarkInk();
 bool SampleDarkInk(double sampled, bool known, bool dark);
+// Mean luminance of a screen area, or -1 if unavailable. Read off the UI thread.
+double SampleLuminance(RECT area);
 D2D1_COLOR_F Ink(float dark, float alpha = 1.f);
 // The chosen background or tuned tint of a dock piece; false when the piece keeps the ordinary glass.
 bool PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);

@@ -1000,7 +1000,7 @@ D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
 }
 
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
-double SampleLuminance(RECT area) {
+double dock_look::SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
     HDC screen = GetDC(nullptr);
@@ -1040,7 +1040,7 @@ void Dock::SampleInk() {
     HWND target = status.Handle();
     std::thread([areas, target] {
         auto* values = new std::array<double, 3>;
-        for (int i = 0; i < 3; ++i) (*values)[i] = SampleLuminance(areas[i]);
+        for (int i = 0; i < 3; ++i) (*values)[i] = dock_look::SampleLuminance(areas[i]);
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(values))) delete values;
     }).detach();
 }

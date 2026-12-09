@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include "dock/Dock.h"
 #include "ui/DockLook.h"
 #include <cwchar>
 #include <thread>
@@ -449,7 +448,7 @@ void TopBar::SampleInk() {
         const HWND target = right->Handle();
         std::thread([areas, target] {
             for (size_t piece = 0; piece < areas.size(); ++piece) {
-                const double value = SampleLuminance(areas[piece]);
+                const double value = dock_look::SampleLuminance(areas[piece]);
                 PostMessageW(target, kInkMessage, WPARAM(piece + 2), value < 0 ? -1 : LPARAM(value * 10000));
             }
         }).detach();

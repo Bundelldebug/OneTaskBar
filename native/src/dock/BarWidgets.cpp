@@ -276,7 +276,7 @@ void BarWidgets::SampleInk() {
         inkBusy = true;
         const HWND target = strip.Handle();
         std::thread([target, samples = std::move(samples)]() mutable {
-            for (auto& sample : *samples) sample.value = SampleLuminance(sample.area);
+            for (auto& sample : *samples) sample.value = dock_look::SampleLuminance(sample.area);
             if (PostMessageW(target, kInkMessage, 1, reinterpret_cast<LPARAM>(samples.get())))
                 samples.release();
         }).detach();
@@ -286,7 +286,7 @@ void BarWidgets::SampleInk() {
     inkBusy = true;
     HWND target = strip.Handle();
     std::thread([area, target] {
-        auto* value = new double(SampleLuminance(area));
+        auto* value = new double(dock_look::SampleLuminance(area));
         if (!PostMessageW(target, kInkMessage, 0, reinterpret_cast<LPARAM>(value))) delete value;
     }).detach();
 }
