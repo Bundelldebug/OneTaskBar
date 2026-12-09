@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/Com.h"
+#include "ui/CompanionMotion.h"
 #include "gfx/Surface.h"
 #include "system/MediaSession.h"
 #include "system/NotificationFeed.h"
@@ -107,6 +108,9 @@ private:
     DWORD foregroundPid = 0;
     std::wstring foregroundName, glanceKey, companionOutput;
     std::vector<companion::Row> glanceRows;
+    companion_motion::Accent glanceAccent;
+    float glanceOldWidth=0,glanceDrawWidth=0,glanceNatural=0;
+    std::wstring glanceWidthToken;
     bool glanceHover = false, glancePreview=false;
     ULONGLONG glanceAway=0;
     Com<IWICBitmapSource> glanceArtSource;

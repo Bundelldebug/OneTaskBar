@@ -24,7 +24,7 @@ struct Canvas {
     ID2D1DeviceContext* c; Com<ID2D1SolidColorBrush> b;
     D2D1_COLOR_F field,ink,muted,hair,accent; float width;
     Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
-        bool light=style::Day();
+        constexpr bool light=false; // The reference companion stays ink-dark above either wallpaper theme.
         field=D2D1::ColorF(light?0xF6F7FA:0x191C22);
         ink=D2D1::ColorF(light?0x171B22:0xF4F5F7);
         muted=D2D1::ColorF(light?0x495363:0xAFB6C2);
@@ -63,6 +63,7 @@ struct Canvas {
 }
 bool BarWidgets::StudioPress(float x,float y){
     if(!studioCard || opened<0 || size_t(opened)>=pills.size())return false;
+    if(studioSpring.Ink()<.36) return true;
     const auto& kind=pills[opened].kind;
     if(y<35){
         if(x>studioWidth-44 && kind!="focus" && kind!="media")PressCard();else Fold();
@@ -86,7 +87,7 @@ bool BarWidgets::StudioPress(float x,float y){
 }
 void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
     Canvas v(ctx,studioWidth);if(!v.b)return;
-    const auto w=studioWidth,h=studioHeight;v.rect(0,0,w,h,16,v.field);
+    const auto w=studioWidth,h=studioHeight;
     v.b->SetColor(v.hair);ctx->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f,.5f,w-.5f,h-.5f),16,16),v.b.Get(),1);
     const auto tr=[](const wchar_t* k){return loc::T(k);};
     auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};

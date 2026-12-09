@@ -183,6 +183,7 @@ void BarWidgets::Reload() {
 }
 
 D2D1_COLOR_F BarWidgets::Ink(float alpha) const {
+    if(Studio())return D2D1::ColorF(0xF5F5F6,alpha);
     // white (0) to the dock's dark ink (1).
     const float k = std::clamp(inkDark.value, 0.f, 1.f);
     return D2D1::ColorF(1 + (25 / 255.f - 1) * k, 1 + (34 / 255.f - 1) * k, 1 + (30 / 255.f - 1) * k, alpha);
@@ -212,7 +213,7 @@ bool BarWidgets::Glide(double seconds) {
 
 void BarWidgets::SampleInk() {
     SetTimer(strip.Handle(), kInk, 1000, nullptr);
-    if (inkBusy || !strip.Visible() || probe) return;
+    if (inkBusy || !strip.Visible() || probe || Studio()) return;
     if (dock_look::Mode() == dock_look::Solid || dock_look::Mode() == dock_look::Picture) return;
     RECT area = placed;
     inkBusy = true;
@@ -431,7 +432,8 @@ void BarWidgets::Place() {
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     strip.SetGlassShape(shape, height / 2);
-    strip.DrawPlate([&](ID2D1DeviceContext* context) { if (!Studio()) material::DockPlate(context, shape, height / 2); });
+    strip.DrawPlate([&](ID2D1DeviceContext* context) { if (!Studio()) material::DockPlate(context, shape, height / 2);
+        else for(const auto& p:pills)Round(context,D2D1::RectF(p.left+1,2,p.left+p.width-1,height-2),height/2,D2D1::ColorF(0x111216,.95f)); });
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
@@ -600,7 +602,8 @@ void BarWidgets::ChangePage(int direction) {
 void BarWidgets::Open(size_t index) {
     if (index >= pills.size()) return;
     if(pills[index].kind=="more"){ChangePage(1);return;}
-    const bool same = opened==int(index) && card.Visible() && !folding;
+    const bool same = opened==int(index) && card.Visible();
+    const bool reverse=studioCard && folding && same;
     studioCard=Studio();preview=false;awaySince=0;
     opened = int(index);
     folding = false;
@@ -624,16 +627,26 @@ void BarWidgets::Open(size_t index) {
     studioAnchor={placed.left+LONG(pills[index].left*scale),placed.top,placed.left+LONG((pills[index].left+pills[index].width)*scale),placed.bottom};
     studioBox={x,y,x+w,y+h};
     card.UseMonitorDpi(monitor);
-    card.Place(x, y, w, h);
+    const int padding=studioCard?int(std::ceil(8*scale)):0;
+    studioPad=padding/scale;
+    card.ResetElasticPose();
+    card.Place(x-padding,y,w+2*padding,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
     if (!top) PlaceCard(index);
     // The launcher panels' glass (material::GlassPlate), not a look of its own.
     const D2D1_RECT_F cardShape = D2D1::RectF(0, 0, kCardWidth, kCardHeight);
     card.SetBackdropHidden(studioCard);
     card.SetGlassShape(cardShape, kCardRadius);
-    card.DrawPlate([&](ID2D1DeviceContext* context) { if(!studioCard) material::GlassPlate(context, cardShape, kCardRadius); });
+    card.DrawPlate([&](ID2D1DeviceContext* context) {
+        if(studioCard)Round(context,D2D1::RectF(0,0,studioWidth,studioHeight),16,D2D1::ColorF(0x191B20));
+        else material::GlassPlate(context,cardShape,kCardRadius);
+    });
     unfold.value = same || !style::Animations()?1.f:0.f;
     unfold.Start(1, studioCard?.23:.32, studioCard?1:.82);
-    if(studioCard){card.SetContentMotion(1,1,.5f,.5f,0);StudioMotion(unfold.value);}else card.SetContentClip(nullptr);
+    if(studioCard){
+        card.SetContentClip(nullptr);
+        if(!same || reverse)studioSpring.Target(true,style::Animations(),!same);
+        StudioMotion(float(studioSpring.value));
+    }else card.SetContentClip(nullptr);
     RenderCard();
     card.Show();
     SetTimer(strip.Handle(), kOutside, 80, nullptr);
@@ -670,7 +683,9 @@ void BarWidgets::Fold() {
         Render();
         return;
     }
+    if(folding)return;
     folding = true;
+    if(studioCard)studioSpring.Target(false,style::Animations());
     unfold.Start(0, .2, 1);
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
 }
@@ -679,9 +694,9 @@ bool BarWidgets::Step(double seconds) {
     unfold.Step(seconds);
     const float v = std::clamp(unfold.value, 0.f, 1.f);
     // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
-    if(studioCard) {StudioMotion(v);RenderCard();}
+    if(studioCard){studioSpring.Step(seconds*style::Pace());StudioMotion(float(studioSpring.value));}
     else card.SetContentMotion(v, .86f + .14f * v, .5f, cardBelow ? 0.f : 1.f, (1 - v) * (cardBelow ? -10.f : 10.f));
-    if (unfold.Moving()) return true;
+    if (studioCard?studioSpring.moving:unfold.Moving()) return true;
     if (folding) {
         folding = false;
         opened = -1;
@@ -695,21 +710,7 @@ void BarWidgets::RenderCard() {
     if (opened < 0 || opened >= int(pills.size())) return;
     const std::string kind = pills[opened].kind;
     card.Draw([&](ID2D1DeviceContext* context) {
-        if(studioCard) {
-            StudioContent(context,kind);
-            // Carry the actual collapsed glyph/readout through the attachment seam before the full heading takes over.
-            const float mix=std::clamp((.60f-unfold.value)/.6f,0.f,1.f);
-            if(mix>.005f){
-                const float sx=(studioAnchor.left-studioBox.left)/card.Scale(),sy=(studioAnchor.top-studioBox.top)/card.Scale();
-                const float chip=(studioAnchor.right-studioAnchor.left)/card.Scale();
-                Round(context,D2D1::RectF(0,0,studioWidth,studioHeight),16,D2D1::ColorF(style::Day()?0xF6F7FA:0x191C22,mix));
-                const auto fg=D2D1::ColorF(style::Day()?0x1B1E26:0xF5F7FC,mix);
-                if(const auto* g=PillGlyph(kind))glyphs::Draw(context,g,fg,D2D1::Point2F(sx+height/2+1,sy+height/2),std::min(height*.48f,18.f));
-                draw::Label(context,PillText(kind),12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
-                      D2D1::RectF(sx+height+1,sy,sx+chip-4,sy+height),fg,false);
-            }
-            return;
-        }
+        if(studioCard){StudioContent(context,kind);return;}
         const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
         const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
         const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
@@ -829,8 +830,8 @@ bool BarWidgets::ReadForecast(WeatherReport& r) const {
     return Weather::Instance().Current(r);
 }
 bool BarWidgets::WithinStudio(POINT p) const {
-    RECT a=studioAnchor,b=studioBox;InflateRect(&a,3,3);InflateRect(&b,3,3);
-    return PtInRect(&a,p)||PtInRect(&b,p);
+    RECT a=studioAnchor;InflateRect(&a,2,3);
+    return PtInRect(&a,p)||card.ElasticContains(p);
 }
 void BarWidgets::TrackStudio(POINT p,ULONGLONG now){
     if(!preview || folding)return;
@@ -846,15 +847,10 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     return 144;
 }
 void BarWidgets::StudioMotion(float v){
-    if(v>=.999f){card.SetContentClip(nullptr);return;}
-    const auto s=card.Scale();
-    const auto mix=[&](float from,float to){return from+(to-from)*v;};
-    const float l=mix((studioAnchor.left-studioBox.left)/s,0),r=mix((studioAnchor.right-studioBox.left)/s,studioWidth);
-    const float t=mix((studioAnchor.top-studioBox.top)/s,0),b=mix((studioAnchor.bottom-studioBox.top)/s,studioHeight);
-    Com<ID2D1RoundedRectangleGeometry> outline;
-    const float radius=std::min(16.f,std::max(2.f,(b-t)/2));
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(l,t,r,b),radius,radius),outline.Put());
-    if(outline)card.SetContentClip(outline.Get());
+    const float s=card.Scale(),left=(studioAnchor.left-studioBox.left)/s,cw=(studioAnchor.right-studioAnchor.left)/s;
+    auto pose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,studioWidth,studioHeight);
+    card.ElasticPose(studioPad+pose.x,pose.y,pose.w,pose.h,studioWidth,studioHeight,16);
+    card.SetContentMotion(float(studioSpring.Ink()),1,0,0,0);
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM, LPARAM l, LRESULT&) {

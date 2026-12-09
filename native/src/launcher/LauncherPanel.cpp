@@ -113,8 +113,11 @@ void LauncherPanel::Place() {
             replacing = true;
         }
     }
-    frameHeight = tall;
-    surface.Place(info.rcMonitor.left + int(at.x * s + .5f), info.rcMonitor.top + int(windowTop * s + .5f), int(width * s + .5f), int(tall * s + .5f));
+    frameHeight=tall;
+    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*s)):0;
+    seamPadding=guard/s;surface.ResetElasticPose();
+    surface.Place(info.rcMonitor.left + int(at.x*s+.5f)-guard,info.rcMonitor.top+int(windowTop*s+.5f),
+                  int(width*s+.5f)+guard*2,int(tall*s+.5f)+(guard?int(std::ceil(height*s*.10f)):0));
     surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
     panelScreen.left = info.rcMonitor.left + int(at.x * s + .5f);
     panelScreen.top = info.rcMonitor.top + int(at.y * s + .5f);
@@ -404,7 +407,8 @@ void LauncherPanel::Open() {
     keepOnce = false;
     topSide = topNext;
     topNext = 0;
-    bool unfolds = (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
+    const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
+    bool unfolds = !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;
@@ -431,7 +435,11 @@ void LauncherPanel::Open() {
             appear = rising || !style::Animations() ? 1 : 0;
         }
     }
-    BeginReference(reopening);
+    if(elastic){
+        reference=false;rising=false;rise=-1;appear=1;seamActive=true;
+        seamMotion.Target(true,style::Animations(),!reopening);
+        surface.SetContentClip(nullptr);
+    }else BeginReference(reopening);
     if (budded || (unfolds && !reopening)) {
         // The unfold moves the content itself.
     } else if (style == Style::Launcher) {
@@ -445,13 +453,13 @@ void LauncherPanel::Open() {
     }
     // The lights of liquid glass, from where the pointer is along the panel.
     float blur = 0, saturation = 1;
-    lit = !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
+    lit = !elastic && !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
     POINT pointer{};
     GetCursorPos(&pointer);
     LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
     litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
     ULONGLONG stillFrom = GetTickCount64();
-    if (!reopening) {
+    if (!reopening && !elastic) {
         // The band behind the edge is read while the panel is not on the screen yet.
         D2D1_COLOR_F solid{};
         rimStill.Reset();
@@ -493,8 +501,9 @@ void LauncherPanel::Close() {
         return;
     }
     Leaving();
-    closing = true;
-    KillTimer(surface.Handle(), kReadTimer);
+    closing=true;
+    KillTimer(surface.Handle(),kReadTimer);
+    if(seamActive){seamMotion.Target(false,style::Animations());Animate();return;}
     if (budded) {
         // The same steps backwards from where they stand, faster.
         foldFrom = bloom < 0 ? FluidUnfold::kBack : std::min(bloom, FluidUnfold::kBack);
@@ -540,6 +549,7 @@ void LauncherPanel::Close() {
 }
 
 void LauncherPanel::HideNow() {
+    if(seamActive){seamActive=false;seamMotion.Rest(0);surface.ResetElasticPose();}
     ringActive = orbTucked = false;
     if (!surface.Visible()) {
         ReleaseActivity();
@@ -572,6 +582,15 @@ void LauncherPanel::HideNow() {
 
 // One frame of the panel's own motion; true while it moves.
 bool LauncherPanel::StepMotion(double seconds) {
+    if(seamActive){
+        if(seconds>0)seamMotion.Step(seconds);
+        float cw=std::clamp(CompanionAnchorWidth(),30.f,width),ch=std::clamp(TopBar::Height()*.76f,13.f,26.f);
+        auto p=companion_motion::Panel(float(seamMotion.value),(width-cw)/2,cw,ch,width,height);
+        surface.ElasticPose(seamPadding+p.x,p.y,p.w,p.h,width,height,16);
+        surface.SetContentMotion(float(seamMotion.Ink()),1,0,0,0);
+        if(closing&&!seamMotion.moving){HideNow();return false;}
+        return seamMotion.moving;
+    }
     if (budded && (bloom >= 0 || closing)) return bloom >= 0 && StepUnfold(seconds);
     if (fade >= 0) {
         fade = std::min(1.0, fade + seconds / kReplaceSeconds);

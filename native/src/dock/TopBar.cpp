@@ -185,6 +185,7 @@ void TopBar::Reserve(bool on) {
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
+    if(style::companionBar)return D2D1::ColorF(0xF4F5F7,alpha);
     return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
 }
 
@@ -245,6 +246,7 @@ void TopBar::DrawLeft() {
         // A nearly clear fill so the whole piece takes the pointer.
         Capsule(context, capsule, hover == kClock ? (Light(0) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f)) : D2D1::ColorF(0, .012f));
         if (style::companionBar) {
+            Capsule(context,capsule,D2D1::ColorF(hover==kClock?0x24262C:0x101216,.96f));
             glyphs::Draw(context, "apps", Ink(0, .8f), D2D1::Point2F(13, cy), 14);
             draw::Label(context, foregroundName, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                         D2D1::RectF(27, cy - half, capsule.right, cy + half), Ink(0), false);
@@ -271,6 +273,10 @@ void TopBar::DrawRight() {
         float cy = Height() / 2, half = Height() > 26 ? 12.f : 10.f;
         D2D1_COLOR_F tint = Light(1) ? D2D1::ColorF(0xFFFFFF, .2f) : D2D1::ColorF(0x121C26, .14f);
         D2D1_COLOR_F lit = Light(1) ? D2D1::ColorF(0xFFFFFF, .32f) : D2D1::ColorF(0x121C26, .22f);
+        if(style::companionBar && !parts.empty()){
+            const auto& last=parts.back();Capsule(context,D2D1::RectF(2,cy-half,last.left+last.width+2,cy+half),D2D1::ColorF(0x101216,.96f));
+            tint=D2D1::ColorF(0xFFFFFF,.055f);lit=D2D1::ColorF(0xFFFFFF,.13f);
+        }
         pinnedTray.Draw(context, Ink(1));
         for (const Part& part : parts) {
             if (DrawActivityPart(context, part, cy)) continue;
@@ -518,7 +524,8 @@ void TopBar::Press(int id) {
             }
         }
         if (style::companionBar && glance->Visible()) {
-            GetWindowRect(glance->Handle(), &box);
+            glance->VisibleFootprint(box);
+            drop->anchorPixels=float(box.right-box.left);
             drop->anchorCenter = (box.left + box.right) * .5f;
             drop->anchorRight = float(box.right);
         }

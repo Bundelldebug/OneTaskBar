@@ -12,6 +12,8 @@ public:
     std::function<void()> openSound;
     std::function<void(const Bud&)> openOutput;
     bool companion = false;
+    float anchorPixels=112;
+    float CompanionAnchorWidth()const override{return companion?anchorPixels/surface.Scale():0;}
     std::function<void()> openFullscreen;
     float anchorRight = 0;
     float anchorCenter = 0;

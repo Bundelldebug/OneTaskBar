@@ -7,6 +7,7 @@
 #include "gfx/Surface.h"
 #include "launcher/FluidUnfold.h"
 #include "ui/Motion.h"
+#include "ui/CompanionMotion.h"
 
 namespace otb {
 
@@ -46,6 +47,8 @@ public:
     void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
+    bool VisibleFootprint(RECT& rect)const{return surface.VisibleFootprint(rect);}
+    bool VisibleAt(POINT at) const{return surface.ElasticContains(at);}
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
     // a button the panel lines up with (its left edge) instead of the centre — the start button when the apps sit
@@ -63,6 +66,8 @@ public:
     static void KeepOnDeactivate(bool keep) { keepOnDeactivate = keep; }
 
 protected:
+    // Nonzero only for the opt-in companion upper panels; every legacy shell surface retains its usual motion.
+    virtual float CompanionAnchorWidth()const{return 0;}
     bool FromActivity() const { return activitySource; }
     HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;
@@ -213,6 +218,9 @@ private:
     std::map<int, ButtonPress> presses;
     int hover = kNone, down = kNone;
     bool tracking = false, closing = false;
+    companion_motion::Spring seamMotion;
+    float seamPadding=0;
+    bool seamActive=false;
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)

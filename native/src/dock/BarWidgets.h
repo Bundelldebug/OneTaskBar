@@ -8,6 +8,7 @@
 
 #include "gfx/Surface.h"
 #include "ui/Motion.h"
+#include "ui/CompanionMotion.h"
 #include "system/MediaSession.h"
 #include "system/Weather.h"
 
@@ -82,6 +83,8 @@ private:
     float studioWidth=292, studioHeight=200;
     int focusMinutes=25;
     bool preview=false, studioCard=false;
+    companion_motion::Spring studioSpring;
+    float studioPad=0;
     ULONGLONG awaySince=0;
     const WeatherReport* probeWeather=nullptr;
     bool cardBelow = false;

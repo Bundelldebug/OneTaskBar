@@ -121,12 +121,14 @@ bool TopBar::PressActivity(int id) {
         if (!previousActivityDrop) previousActivityDrop = std::make_unique<LiveActivityDrop>();
         previousActivityDrop->HideNow();
         previousActivityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        previousActivityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         previousActivityDrop->Show(item, center, activityDrop.get());
         activityDrop.swap(previousActivityDrop);
     } else {
         if (previousActivityDrop) previousActivityDrop->HideNow();
         if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
         activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+        activityDrop->companionPixels=style::companionBar && glance->VisibleFootprint(bounds)?float(bounds.right-bounds.left):0;
         activityDrop->Show(item, center);
     }
     return true;
@@ -137,7 +139,7 @@ bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& re
     auto visible = [&](HWND w) { return w && IsWindowVisible(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == on; };
     if (style::companionBar && glance && glanceKey == key && visible(glance->Handle())) {
         owner = glance->Handle();
-        return GetWindowRect(owner, &rect) && !IsRectEmpty(&rect);
+        return glance->VisibleFootprint(rect) && !IsRectEmpty(&rect);
     }
     if (!right || !visible(right->Handle())) return false;
     for (const auto& part : parts) {

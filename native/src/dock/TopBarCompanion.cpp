@@ -74,11 +74,25 @@ void TopBar::DrawGlance() {
     if(!glance || concealed || !style::companionBar || glanceRows.empty())return;
     const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
     RECT area{};GetClientRect(glance->Handle(),&area);
-    const float w=area.right/glance->Scale(),h=Height(),mid=h*.5f;
+    const float slot=area.right/glance->Scale(),h=Height(),mid=h*.5f;
+    std::wstring caption=row.title;
+    bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
+    if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
+    const auto token=row.key==L"@media"?row.key+row.title:row.key;
+    if(token!=glanceWidthToken || !glanceNatural){
+        if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
+        glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,11.8f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+56;
+    }
+    const float target=std::clamp(glanceNatural,68.f,std::max(68.f,slot*.89f));
+    float progress=float(SpringPosition(glanceAccent.phase,.67));
+    float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
+    glanceDrawWidth=w;
+    float drawn=std::clamp(w*glanceAccent.x,42.f,slot),tall=h*.9f*glanceAccent.y;
+    glance->ElasticPose((slot-drawn)/2,(h-tall)*.5f,drawn,tall,w,h,h/2);
     glance->Draw([&](ID2D1DeviceContext* c){
         if(w<1)return;
         const auto box=D2D1::RectF(1,2,w-1,h-2);
-        Com<ID2D1SolidColorBrush> brush;c->CreateSolidColorBrush(D2D1::ColorF(0x1C2531,glanceHover?.92f:.82f),brush.Put());
+        Com<ID2D1SolidColorBrush> brush;c->CreateSolidColorBrush(D2D1::ColorF(glanceHover?0x212329:0x101216,.97f),brush.Put());
         if(!brush)return;
         c->FillRoundedRectangle(D2D1::RoundedRect(box,mid,mid),brush.Get());
         const float a=.4f+.6f*glanceAmount;
@@ -89,10 +103,6 @@ void TopBar::DrawGlance() {
         }else if(row.source>=0 && size_t(row.source)<activities.size() && activities[row.source].kind!=activity::Kind::LoginCode)
             live_view::Icon(c,activities[row.source],D2D1::RectF(8,mid-7,22,mid+7));
         else glyphs::Draw(c,row.key==L"@media"?(media.playing?"pause":"play"):row.glyph.c_str(),ink,D2D1::Point2F(15,mid),13);
-        std::wstring caption=row.title;
-        // A single glanceable readout, never a sentence concatenated to a title.
-        bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
-        if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
         draw::Label(c,caption,11.8f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(27,2,w-30,h-2),ink,false);
         if(glanceRows.size()>1)glyphs::Draw(c,"chevron",ink,D2D1::Point2F(w-14,mid),10);
         if(row.progress>=0 && row.key!=L"@media"){
@@ -102,9 +112,16 @@ void TopBar::DrawGlance() {
     });
 }
 void TopBar::AnimateGlance() {
-    glanceAmount=1; if(!style::Animations() || !glance->Visible())return;
-    glanceStart=GetTickCount64();glanceAmount=0;
-    FrameClock::Instance().Run(&glanceAmount,[this](double){glanceAmount=std::clamp(float(GetTickCount64()-glanceStart)/170.f,0.f,1.f);DrawGlance();return glanceAmount<1 && glance->Visible();});
+    glanceOldWidth=glanceDrawWidth;glanceAmount=1;
+    const bool animate=style::Animations() && glance->Visible();
+    glanceAccent.Kick(animate);if(!animate)return;
+    glanceAmount=0;
+    FrameClock::Instance().Run(&glanceAmount,[this](double dt){
+        if(!glance->Visible())return false;
+        bool moving=glanceAccent.Step(dt*style::Pace());
+        glanceAmount=float(std::clamp((glanceAccent.phase-.13)/.50,0.,1.));
+        DrawGlance();return moving;
+    });
 }
 void TopBar::PickGlance(int step) {
     if(glanceRows.size()<2)return;
@@ -142,11 +159,15 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }
         if(w==kBridge){
             if(!glancePreview||!CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);return true;}
-            RECT g{},p{};GetWindowRect(glance->Handle(),&g);
+            RECT g{},p{};glance->VisibleFootprint(g);
             HWND panel=drop && drop->Visible()?drop->Handle():activityDrop && activityDrop->Visible()?activityDrop->Handle():nullptr;
-            POINT at{};GetCursorPos(&at);if(panel)GetWindowRect(panel,&p);
+            POINT at{};GetCursorPos(&at);
+            bool inCard=false;if(panel){
+                LauncherPanel* visible=drop&&drop->Visible()?static_cast<LauncherPanel*>(drop.get()):static_cast<LauncherPanel*>(activityDrop.get());
+                visible->VisibleFootprint(p);inCard=visible->VisibleAt(at);
+            }
             RECT bridge={g.left,std::min(g.bottom,p.top),g.right,std::max(g.bottom,p.top)+1};InflateRect(&bridge,4,3);
-            if(panel && (PtInRect(&p,at)||PtInRect(&bridge,at)||PtInRect(&g,at)||GetCapture()==panel)){glanceAway=0;return true;}
+            if(panel && (inCard||PtInRect(&bridge,at)||glance->ElasticContains(at)||GetCapture()==panel)){glanceAway=0;return true;}
             auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
                 if(drop&&drop->Visible())drop->Close();
                 if(activityDrop&&activityDrop->Visible())activityDrop->Close();
@@ -155,7 +176,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_LBUTTONUP:{KillTimer(glance->Handle(),kRest);RECT b{};GetClientRect(glance->Handle(),&b);
-        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=b.right-int(26*glance->Scale())) PickGlance(1); else if(glancePreview){glancePreview=false;KillTimer(glance->Handle(),kBridge);}else OpenGlance();return true;}
+        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale()) PickGlance(1); else if(glancePreview){glancePreview=false;KillTimer(glance->Handle(),kBridge);}else OpenGlance();return true;}
     default:return false;
     }
 }
