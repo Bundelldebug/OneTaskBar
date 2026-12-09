@@ -1,0 +1,171 @@
+#include "dock/BarWidgets.h"
+#include "activity/OrielActivities.h"
+#include "ui/Draw.h"
+#include "ui/Glyphs.h"
+#include "ui/Loc.h"
+#include "ui/Style.h"
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+
+namespace otb {
+namespace {
+constexpr double pi = 3.141592653589793;
+constexpr int presets[] = {15,25,50};
+std::wstring percent(double value){return std::to_wstring(int(std::lround(value)))+L"%";}
+std::wstring degree(double value){return std::to_wstring(int(std::lround(value)))+L"°";}
+std::wstring gib(double n){wchar_t t[48]{};swprintf(t,48,L"%.1f GiB",n);return t;}
+std::wstring duration(double sec){int s=std::max(0,int(std::ceil(sec)));wchar_t t[32]{};swprintf(t,32,L"%d:%02d",s/60,s%60);return t;}
+std::wstring date(const SYSTEMTIME& st,const wchar_t* fmt){
+    wchar_t t[80]{};if(GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,0,&st,fmt,t,80,nullptr))return t;return {};
+}
+// Fixed hierarchy: one plate, an identifying line, then only facts this source can actually provide.
+struct Canvas {
+    ID2D1DeviceContext* c; Com<ID2D1SolidColorBrush> b;
+    D2D1_COLOR_F field,ink,muted,hair,accent; float width;
+    Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
+        bool light=style::Day();
+        field=D2D1::ColorF(light?0xF6F7FA:0x191C22,.985f);
+        ink=D2D1::ColorF(light?0x171B22:0xF4F5F7);
+        muted=D2D1::ColorF(light?0x495363:0xAFB6C2);
+        hair=D2D1::ColorF(light?0x151C28:0xD1DAE6,light?.13f:.14f);
+        accent=D2D1::ColorF(light?0x1A65BF:0x8FBAF7);
+        c->CreateSolidColorBrush(ink,b.Put());
+    }
+    void rect(float x,float y,float w,float h,float r,D2D1_COLOR_F col){
+        if(!b||w<=0||h<=0)return;b->SetColor(col);c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x,y,x+w,y+h),r,r),b.Get());
+    }
+    void line(float x,float y,float x2,float y2,D2D1_COLOR_F col,float thickness=1){
+        if(!b)return;b->SetColor(col);c->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(x2,y2),b.Get(),thickness);
+    }
+    void text(const std::wstring& val,float x,float y,float x2,float y2,float size,D2D1_COLOR_F col,bool heavy=false,Align align=Align::Leading){
+        if(val.empty()||x>=x2)return;
+        draw::Label(c,val,size,heavy?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,align,D2D1::RectF(x,y,x2,y2),col,false);
+    }
+    void ring(float x,float y,float r,float value,D2D1_COLOR_F col){
+        if(!b)return;b->SetColor(hair);c->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),r,r),b.Get(),2.5f);
+        int n=int(std::ceil(std::clamp(value,0.f,1.f)*64));
+        for(int i=0;i<n;++i){double a=i*2*pi/64-pi/2,z=std::min((i+1)/64.,double(value))*2*pi-pi/2;
+            line(x+r*float(std::cos(a)),y+r*float(std::sin(a)),x+r*float(std::cos(z)),y+r*float(std::sin(z)),col,2.5f);}
+    }
+    void head(const char* glyph,const std::wstring& name){
+        glyphs::Draw(c,glyph,muted,D2D1::Point2F(24,22),14);
+        text(name,40,10,width-42,34,12,ink,true);
+    }
+    void rule(float y){line(19,y,width-19,y,hair);}
+    void meter(float x,float y,float w,double ratio,D2D1_COLOR_F col){
+        rect(x,y,w,4,2,hair);rect(x,y,w*float(std::clamp(ratio,0.,1.)),4,2,col);
+    }
+};
+}
+bool BarWidgets::StudioPress(float x,float y){
+    if(!studioCard || opened<0 || size_t(opened)>=pills.size())return false;
+    const auto& kind=pills[opened].kind;
+    if(y<35){
+        if(x>studioWidth-44 && kind!="focus" && kind!="media")PressCard();else Fold();
+        return true;
+    }
+    if(kind=="focus"){
+        activity::Item f;const bool exists=activity::oriel::CurrentCountdown(f);
+        if(!exists && y>=98 && y<133){
+            if(x>=18 && x<177)focusMinutes=presets[std::clamp(int((x-18)/53),0,2)];
+            RenderCard();return true;
+        }
+        if(y>=135 && x>=15 && x<=studioWidth-15){
+            if(!probe){if(exists)activity::oriel::Open(f);else activity::oriel::StartCountdown(focusMinutes*60,true);}
+            preview=false;RenderCard();Render();
+        }
+        return true;
+    }
+    if(kind=="media"){if(y>=76)PressCard();return true;}
+    // Information and charts do not turn into a giant accidental launch target.
+    return true;
+}
+void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
+    Canvas v(ctx,studioWidth);if(!v.b)return;
+    const auto w=studioWidth,h=studioHeight;v.rect(0,0,w,h,16,v.field);
+    v.b->SetColor(v.hair);ctx->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(.5f,.5f,w-.5f,h-.5f),16,16),v.b.Get(),1);
+    const auto tr=[](const wchar_t* k){return loc::T(k);};
+    auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};
+    auto row=[&](std::wstring a,std::wstring b,float y){v.text(a,19,y,w*.50f,y+23,12.5f,v.muted);v.text(b,w*.42f,y,w-19,y+23,13,v.ink,true,Align::Trailing);};
+    if(kind!="media" && kind!="focus")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
+    if(kind=="system"){
+        v.head("task-manager",tr(L"시스템")); hero(cpuHistory.empty()?L"—":percent(cpu));
+        v.text(L"CPU",19,76,125,95,12,v.muted);
+        if(cpuHistory.size()>1){
+            const float left=123,right=w-20,top=42,bottom=97;
+            v.line(left,bottom,right,bottom,v.hair);
+            for(size_t i=1;i<cpuHistory.size();++i){
+                // Only the actual samples are plotted; the latest reading is always at the right.
+                float x1=right-(cpuHistory.size()-i)*(right-left)/39,x2=right-(cpuHistory.size()-1-i)*(right-left)/39;
+                v.line(x1,bottom-(bottom-top)*float(cpuHistory[i-1]/100),x2,bottom-(bottom-top)*float(cpuHistory[i]/100),v.accent,1.8f);
+            }
+        }
+        v.rule(109);row(tr(L"메모리"),memoryTotalGb?gib(memoryUsedGb)+L" / "+gib(memoryTotalGb):L"—",123);
+        if(memoryTotalGb){v.meter(19,155,w-38,memory/100,v.accent);v.text(percent(memory),19,160,w-19,183,11.5f,v.muted,false,Align::Trailing);}
+    }else if(kind=="weather"){
+        WeatherReport r;bool known=ReadForecast(r);const auto& place=studioPlace;
+        v.head("internet",place.empty()?tr(L"날씨"):place);
+        if(!known){const auto& issue=studioIssue;v.text(issue.empty()?tr(L"날씨를 읽는 중"):issue,19,42,w-19,88,14,v.muted);return;}
+        hero(degree(r.temperature),35,109);v.text(r.summary,110,38,w-18,81,13,v.ink);
+        if(r.rainKnown)v.text(tr(L"비")+L"  "+std::to_wstring(r.rainPercent)+L"%",19,81,w-19,105,12,v.muted);
+        if(!r.days.empty()){
+            v.rule(111);double low=r.days.front().low,high=r.days.front().high;
+            for(const auto& day:r.days){low=std::min(low,day.low);high=std::max(high,day.high);}
+            float y=120;for(const auto& day:r.days){
+                v.text(date(day.date,L"ddd"),19,y,68,y+23,12,v.ink,true);
+                if(day.rain>=0)v.text(percent(day.rain),59,y,107,y+23,11.5f,v.muted,false,Align::Trailing);
+                v.text(degree(day.low),113,y,151,y+23,12,v.muted,false,Align::Trailing);
+                const double span=std::max(1.,high-low);float x=159+float((day.low-low)/span)*69,xx=159+float((day.high-low)/span)*69;
+                v.rect(159,y+10,69,4,2,v.hair);v.rect(x,y+10,std::max(3.f,xx-x),4,2,v.accent);
+                v.text(degree(day.high),231,y,w-19,y+23,12,v.ink,true,Align::Trailing);y+=27;
+            }
+        }
+    }else if(kind=="world"){
+        SYSTEMTIME st{};double diff=0;auto known=ReadWorld(st,diff);v.head("internet",zoneLabel);if(!known){hero(L"—");return;}
+        wchar_t time[24]{},off[48]{};swprintf(time,24,L"%d:%02d",st.wHour,st.wMinute);
+        const int mins=int(std::round(std::abs(diff)*60));swprintf(off,48,L"%lc%02d:%02d",diff<0?L'−':L'+',mins/60,mins%60);
+        hero(time);v.text(date(st,L"MMM d, ddd"),19,80,168,100,13,v.muted);
+        v.text(tr(L"여기와 ")+off,19,101,188,126,11.5f,v.muted);
+        const float x=w-65,y=78,r=35;for(int i=0;i<12;++i){double a=i*pi/6;
+            float co=float(std::cos(a)),si=float(std::sin(a));v.line(x+(r-3)*co,y+(r-3)*si,x+r*co,y+r*si,i%3?v.hair:v.muted,i%3?1:1.7f);}
+        auto hand=[&](double t,float length,float thick,D2D1_COLOR_F col){double a=t*2*pi-pi/2;v.line(x,y,x+length*float(std::cos(a)),y+length*float(std::sin(a)),col,thick);};
+        hand((st.wHour%12+st.wMinute/60.)/12.,17,3,v.ink);hand(st.wMinute/60.,26,2,v.accent);
+        v.b->SetColor(v.ink);ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x,y),2,2),v.b.Get());
+    }else if(kind=="focus"){
+        activity::Item f;bool active=activity::oriel::CurrentCountdown(f);
+        v.head("focus",active?loc::T(f.title):tr(L"집중"));
+        hero(duration(active?f.seconds:focusMinutes*60),39);
+        double fraction=active&&f.total>0?std::clamp(1.-f.seconds/f.total,0.,1.):0.;
+        v.ring(w-46,64,22,float(fraction),v.accent);
+        glyphs::Draw(ctx,"focus",v.muted,D2D1::Point2F(w-46,64),16);
+        if(!active){for(int i=0;i<3;++i){
+            float x=18+53*i;bool selected=presets[i]==focusMinutes;
+            v.text(std::to_wstring(presets[i])+tr(L"분"),x,97,x+47,129,13,selected?v.ink:v.muted,selected,Align::Center);
+            if(selected)v.rect(x+11,125,25,2,1,v.accent);
+        }}else v.text(f.running?tr(L"진행 중"):tr(L"일시정지"),19,99,w-19,126,13,v.muted);
+        v.rule(135);glyphs::Draw(ctx,active&&f.running?"pause":"play",v.ink,D2D1::Point2F(28,155),13);
+        v.text(active?(f.running?tr(L"일시정지"):tr(L"재개")):tr(L"시작"),46,139,w-19,171,14,v.ink,true);
+    }else if(kind=="media"){
+        const auto& m=Media(); v.head("play",tr(L"미디어"));if(!m.active){v.text(tr(L"재생 중인 미디어 없음"),19,48,w-19,91,16,v.muted);return;}
+        float x=19;Com<ID2D1Bitmap> art;if(m.cover)ctx->CreateBitmapFromWicBitmap(m.cover.Get(),nullptr,art.Put());
+        if(art){draw::Cover(ctx,art.Get(),D2D1::RectF(19,42,75,98),9);x=88;}
+        v.text(m.title,x,41,w-19,68,17,v.ink,true);v.text(m.artist,x,69,w-44,93,12,v.muted);
+        if(m.canPlay)glyphs::Draw(ctx,m.playing?"pause":"play",v.ink,D2D1::Point2F(w-28,93),15);
+        if(m.duration>0)v.meter(19,110,w-38,m.Current()/m.duration,v.accent);
+    }else if(kind=="battery"||kind=="storage"){
+        bool disk=kind=="storage",valid=disk?diskTotal!=0:battery>=0;double n=disk?(diskTotal?100.*(diskTotal-diskFree)/diskTotal:0.):battery;
+        v.head(disk?"folder":"battery-plain",disk?tr(L"시스템 드라이브"):tr(L"배터리"));hero(valid?percent(n):L"—");
+        if(!valid)return;v.meter(19,91,w-38,n/100,v.accent);
+        if(disk)row(tr(L"사용 가능한 공간"),gib(diskFree/1073741824.),105);
+        else if(charging)v.text(tr(L"전원 연결됨"),19,105,w-19,130,13,v.muted);
+        else if(batteryMinutes>0)row(tr(L"남은 시간"),std::to_wstring(batteryMinutes)+tr(L"분"),105);
+    }else{
+        const auto minutes=GetTickCount64()/60000; v.head("timer",tr(L"시스템 가동 시간"));
+        hero(std::to_wstring(minutes/60)+L"h  "+std::to_wstring(minutes%60)+L"m",39,w-20);
+        FILETIME now{};GetSystemTimeAsFileTime(&now);ULARGE_INTEGER n{};n.LowPart=now.dwLowDateTime;n.HighPart=now.dwHighDateTime;
+        n.QuadPart-=GetTickCount64()*10000ull;FILETIME boot{n.LowPart,n.HighPart},local{};SYSTEMTIME st{};
+        if(FileTimeToLocalFileTime(&boot,&local)&&FileTimeToSystemTime(&local,&st)){v.rule(92);wchar_t t[20]{};swprintf(t,20,L"%02d:%02d",st.wHour,st.wMinute);row(tr(L"부팅 시각"),date(st,L"MMM d")+L"  "+t,103);}
+    }
+}
+} // namespace otb

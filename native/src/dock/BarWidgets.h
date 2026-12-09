@@ -9,6 +9,7 @@
 #include "gfx/Surface.h"
 #include "ui/Motion.h"
 #include "system/MediaSession.h"
+#include "system/Weather.h"
 
 namespace otb {
 
@@ -64,6 +65,25 @@ private:
     static bool CheckLower(std::string& report);
     void PlaceCard(size_t index);
     RECT lastLowerLane{};
+    bool Studio() const;
+    bool WithinStudio(POINT screen) const;
+    void TrackStudio(POINT screen, ULONGLONG now);
+    void StudioMotion(float value);
+    void StudioContent(ID2D1DeviceContext*, const std::string& kind);
+    bool StudioPress(float x, float y);
+    bool ReadForecast(WeatherReport&) const;
+    void SnapshotForecast();
+    WeatherReport studioForecast{};
+    std::wstring studioPlace,studioIssue;
+    bool studioHasForecast=false;
+    bool ReadWorld(SYSTEMTIME& local, double& difference) const;
+    float StudioHeight(const std::string&) const;
+    RECT studioAnchor{}, studioBox{};
+    float studioWidth=292, studioHeight=200;
+    int focusMinutes=25;
+    bool preview=false, studioCard=false;
+    ULONGLONG awaySince=0;
+    const WeatherReport* probeWeather=nullptr;
     bool cardBelow = false;
     bool Step(double seconds);
     // The ink and the small motions (arrival, hover): stepped by one frame clock entry while any moves.

@@ -1,5 +1,6 @@
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
+#include "dock/LiveActivityDrop.h"
 #include "gfx/FrameClock.h"
 #include "ui/CompanionFeed.h"
 #include "ui/Draw.h"
@@ -11,7 +12,7 @@
 
 namespace otb {
 namespace {
-constexpr UINT_PTR kRest = 81;
+constexpr UINT_PTR kRest = 81, kBridge=82;
 constexpr int kMediaChip = 2, kActivityBase = 1000;
 std::wstring Pretty(std::wstring path) {
     const auto cut = path.find_last_of(L"\\/");
@@ -42,7 +43,7 @@ bool TopBar::CompanionWidgetLane(RECT& lane) const {
 }
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
-    if(!style::companionBar || concealed){if(glance->Visible())glance->Hide();return;}
+    if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);glancePreview=false;glanceHover=false;if(glance->Visible())glance->Hide();return;}
     const auto previous=std::move(glanceRows);
     glanceRows=companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
@@ -82,14 +83,19 @@ void TopBar::DrawGlance() {
         c->FillRoundedRectangle(D2D1::RoundedRect(box,mid,mid),brush.Get());
         const float a=.4f+.6f*glanceAmount;
         auto ink=D2D1::ColorF(0xFFFFFF,a);
-        if(row.source>=0 && size_t(row.source)<activities.size() && activities[row.source].kind!=activity::Kind::LoginCode)
+        if(row.key==L"@media" && media.cover){
+            if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
+            if(glanceArt)draw::Cover(c,glanceArt.Get(),D2D1::RectF(6,mid-8,22,mid+8),4);
+        }else if(row.source>=0 && size_t(row.source)<activities.size() && activities[row.source].kind!=activity::Kind::LoginCode)
             live_view::Icon(c,activities[row.source],D2D1::RectF(8,mid-7,22,mid+7));
         else glyphs::Draw(c,row.key==L"@media"?(media.playing?"pause":"play"):row.glyph.c_str(),ink,D2D1::Point2F(15,mid),13);
         std::wstring caption=row.title;
-        if(row.key!=L"@day" && !row.detail.empty() && row.detail!=row.title && (row.source>=0 || row.key==L"power:low"))caption+=L"  ·  "+row.detail;
+        // A single glanceable readout, never a sentence concatenated to a title.
+        bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
+        if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
         draw::Label(c,caption,11.8f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(27,2,w-30,h-2),ink,false);
         if(glanceRows.size()>1)glyphs::Draw(c,"chevron",ink,D2D1::Point2F(w-14,mid),10);
-        if(row.progress>=0){
+        if(row.progress>=0 && row.key!=L"@media"){
             brush->SetColor(D2D1::ColorF(0x9FC8FF,a));const float edge=27+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-57);
             c->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(27,h-5,edge,h-3.5f),1,1),brush.Get());
         }
@@ -120,12 +126,35 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
     case WM_MOUSEMOVE:if(!glanceHover){glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
-        if(glanceKey==L"@media")SetTimer(glance->Handle(),kRest,500,nullptr);DrawGlance();}return true;
+        SetTimer(glance->Handle(),kRest,300,nullptr);DrawGlance();}return true;
     case WM_MOUSELEAVE:glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
-    case WM_TIMER:if(w==kRest){KillTimer(glance->Handle(),kRest);if(glanceHover && glanceKey==L"@media" && !CardOpen())OpenGlance();return true;}return false;
+    case WM_TIMER:
+        if(w==kRest){
+            KillTimer(glance->Handle(),kRest);
+            if(glanceHover && !CardOpen() && !glanceRows.empty()){
+                const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+                // Never launch apps, copy data, or run a real action on hover.
+                if(row.key==L"@media" || (row.source>=0 && size_t(row.source)<activities.size() &&
+                   !activity::DirectPress(activities[row.source].kind) && !activities[row.source].notice)){
+                    OpenGlance();glancePreview=CardOpen();glanceAway=0;if(glancePreview)SetTimer(glance->Handle(),kBridge,100,nullptr);
+                }
+            }return true;
+        }
+        if(w==kBridge){
+            if(!glancePreview||!CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);return true;}
+            RECT g{},p{};GetWindowRect(glance->Handle(),&g);
+            HWND panel=drop && drop->Visible()?drop->Handle():activityDrop && activityDrop->Visible()?activityDrop->Handle():nullptr;
+            POINT at{};GetCursorPos(&at);if(panel)GetWindowRect(panel,&p);
+            RECT bridge={g.left,std::min(g.bottom,p.top),g.right,std::max(g.bottom,p.top)+1};InflateRect(&bridge,4,3);
+            if(panel && (PtInRect(&p,at)||PtInRect(&bridge,at)||PtInRect(&g,at)||GetCapture()==panel)){glanceAway=0;return true;}
+            auto now=GetTickCount64();if(!glanceAway)glanceAway=now;else if(now-glanceAway>280){
+                if(drop&&drop->Visible())drop->Close();if(activityDrop&&activityDrop->Visible())activityDrop->Close();
+                glancePreview=false;KillTimer(glance->Handle(),kBridge);
+            }return true;
+        }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_LBUTTONUP:{KillTimer(glance->Handle(),kRest);RECT b{};GetClientRect(glance->Handle(),&b);
-        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=b.right-int(26*glance->Scale())) PickGlance(1); else OpenGlance();return true;}
+        if(glanceRows.size()>1 && GET_X_LPARAM(l)>=b.right-int(26*glance->Scale())) PickGlance(1); else if(glancePreview){glancePreview=false;KillTimer(glance->Handle(),kBridge);}else OpenGlance();return true;}
     default:return false;
     }
 }

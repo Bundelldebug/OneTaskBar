@@ -107,7 +107,10 @@ private:
     DWORD foregroundPid = 0;
     std::wstring foregroundName, glanceKey, companionOutput;
     std::vector<companion::Row> glanceRows;
-    bool glanceHover = false;
+    bool glanceHover = false, glancePreview=false;
+    ULONGLONG glanceAway=0;
+    Com<IWICBitmapSource> glanceArtSource;
+    Com<ID2D1Bitmap> glanceArt;
     float glanceAmount = 1;
     ULONGLONG glanceStart = 0, glanceReturnAt = 0;
     std::wstring glanceReturnTo;
