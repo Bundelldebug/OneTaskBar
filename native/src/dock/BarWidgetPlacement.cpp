@@ -3,6 +3,7 @@
 
 #include "shell/DataStore.h"
 #include "ui/Draw.h"
+
 #include "ui/Material.h"
 #include "ui/Style.h"
 #include <algorithm>
@@ -21,10 +22,136 @@ POINT ScreenPoint(HWND hwnd, LPARAM l) {
 }
 }
 
+void BarWidgets::CloseForPeer() {
+    KillTimer(strip.Handle(), kHover);
+    Fold();
+}
+
+void BarWidgets::ReflowFromTopPanel(const RECT& visible) {
+    if (EqualRect(&panelFootprint, &visible)) return;
+    panelFootprint = visible;
+    ApplyStudioReflow();
+}
+
+void BarWidgets::PublishStudioFootprint() {
+    RECT footprint{};
+    if (!card.VisibleFootprint(footprint) || EqualRect(&studioFootprint, &footprint)) return;
+    studioFootprint = footprint;
+    ApplyStudioReflow();
+    if (peer) {
+        peer->peerFootprint = footprint;
+        peer->ApplyStudioReflow();
+    }
+    if (studioFootprintChanged) studioFootprintChanged(studioAnchor, footprint);
+}
+
+void BarWidgets::ClearStudioFootprint() {
+    if (IsRectEmpty(&studioFootprint)) return;
+    studioFootprint = {};
+    ApplyStudioReflow();
+    if (peer) {
+        peer->peerFootprint = {};
+        peer->ApplyStudioReflow();
+    }
+    if (studioFootprintChanged) studioFootprintChanged({}, {});
+}
+
+bool BarWidgets::LayoutStudioStrip() {
+    if (pills.empty() || IsRectEmpty(&compactPlaced)) return false;
+    const float scale = strip.Scale();
+    RECT ownLaneHit{}, peerLaneHit{}, panelLaneHit{};
+    IntersectRect(&ownLaneHit, &studioLane, &studioFootprint);
+    IntersectRect(&peerLaneHit, &studioLane, &peerFootprint);
+    IntersectRect(&panelLaneHit, &studioLane, &panelFootprint);
+    const bool own = !IsRectEmpty(&ownLaneHit) && opened >= 0 && size_t(opened) < pills.size();
+    const RECT obstacle = own ? studioFootprint : !IsRectEmpty(&panelLaneHit) ? panelFootprint : !IsRectEmpty(&peerLaneHit) ? peerFootprint : RECT{};
+    std::vector<float> positions;
+    positions.reserve(pills.size());
+    for (const auto& p : pills) positions.push_back(compactPlaced.left + p.restLeft * scale);
+    if (!IsRectEmpty(&obstacle)) {
+        const float center = (obstacle.left + obstacle.right) * .5f;
+        const float gap = 8.f * scale;
+        const auto leftSide = [&](size_t i) {
+            return own ? i < size_t(opened) : positions[i] + pills[i].width * scale * .5f < center;
+        };
+        const auto rightSide = [&](size_t i) {
+            return own ? i > size_t(opened) : !leftSide(i);
+        };
+        // Walk out from the panel, retaining the original positions until contacted.
+        // At the monitor or fixed-control edge, clip the displaced overflow, never
+        // move a pill onto the panel or change the user's saved order.
+        float edge = float(obstacle.left) - gap;
+        for (size_t i = pills.size(); i-- > 0;) {
+            if (!leftSide(i)) continue;
+            const float width = pills[i].width * scale;
+            positions[i] = std::min(positions[i], edge - width);
+            edge = positions[i] - gap;
+        }
+        edge = float(obstacle.right) + gap;
+        for (size_t i = 0; i < pills.size(); ++i) {
+            if (!rightSide(i)) continue;
+            positions[i] = std::max(positions[i], edge);
+            edge = positions[i] + pills[i].width * scale + gap;
+        }
+    }
+    bool displaced = false;
+    for (size_t i = 0; i < positions.size(); ++i) {
+        positions[i] = std::round(positions[i]);
+        displaced |= std::abs(positions[i] - (compactPlaced.left + pills[i].restLeft*scale)) > .51f;
+    }
+    const RECT viewport = displaced ? studioLane : compactPlaced;
+    bool changed = !EqualRect(&viewport, &placed) || !studioRegion;
+    for (size_t i = 0; i < pills.size(); ++i) {
+        const float x = displaced ? (positions[i]-viewport.left)/scale : pills[i].restLeft;
+        changed |= pills[i].left != x;
+        pills[i].left = x;
+    }
+    if (!EqualRect(&viewport, &placed) || !strip.Visible()) {
+        strip.Place(viewport.left, viewport.top, viewport.right-viewport.left, viewport.bottom-viewport.top);
+        placed = viewport;
+        if (card.Visible()) SetWindowPos(card.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    }
+    return changed;
+}
+
+void BarWidgets::ApplyStudioReflow() {
+    if (!Studio() || !strip.Visible() || !LayoutStudioStrip()) return;
+    DrawStudioPlate();
+    Render();
+}
+
+void BarWidgets::DrawStudioPlate() {
+    ShapeCompactGlass();
+    strip.DrawPlate([&](ID2D1DeviceContext* c) {
+        for (const auto& p : pills)
+            material::DockPlate(c, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
+    });
+}
+
 void BarWidgets::ShapeCompactGlass() {
-    std::vector<float> geometry{height,strip.Scale()};
+    std::vector<float> geometry{height,strip.Scale(),float(placed.right-placed.left)};
     for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.width); }
-    if (geometry == clipLayout) return;
+    if (geometry == clipLayout && studioRegion) return;
+    if (HRGN region = CreateRectRgn(0, 0, 0, 0)) {
+        const float scale = strip.Scale();
+        const int h = int(std::ceil(height * scale));
+        for (const auto& p : pills) {
+            const int l = int(std::lround(p.left * scale));
+            const int r = int(std::lround((p.left + p.width) * scale));
+            const int corner = std::min(h, r-l);
+            if (corner <= 0) continue;
+            if (HRGN capsule = CreateRoundRectRgn(l, 0, r+1, h+1, corner, corner)) {
+                CombineRgn(region, region, capsule, RGN_OR);
+                DeleteObject(capsule);
+            }
+        }
+        if (HRGN viewport = CreateRectRgn(0, 0, placed.right-placed.left, h)) {
+            CombineRgn(region, region, viewport, RGN_AND);
+            DeleteObject(viewport);
+        }
+        if (SetWindowRgn(strip.Handle(), region, FALSE)) studioRegion = true;
+        else DeleteObject(region);
+    }
     std::vector<Com<ID2D1RoundedRectangleGeometry>> paths;
     std::vector<ID2D1Geometry*> raw;
     auto* factory = Graphics::Instance().D2DFactory();

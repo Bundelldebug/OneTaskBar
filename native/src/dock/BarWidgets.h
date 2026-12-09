@@ -45,6 +45,10 @@ public:
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
     void SlideTopBy(int dx);
+    void CloseForPeer();
+    void ReflowFromTopPanel(const RECT& visible);
+    std::function<void()> beforeStudioOpen;
+    std::function<void(const RECT& source, const RECT& visible)> studioFootprintChanged;
     static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
     void Place();
@@ -57,7 +61,7 @@ public:
 private:
     struct Pill {
         std::string kind;
-        float left = 0, width = 0;
+        float left = 0, width = 0, restLeft = 0;
     };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -87,7 +91,14 @@ private:
     bool studioHasForecast=false;
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
-    RECT studioAnchor{}, studioBox{};
+    RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
+    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, panelFootprint{};
+    bool studioRegion=false;
+    void PublishStudioFootprint();
+    void ApplyStudioReflow();
+    bool LayoutStudioStrip();
+    void DrawStudioPlate();
+    void ClearStudioFootprint();
     static constexpr float studioWidth = 292.f;
     float studioHeight = 200.f;
     int focusMinutes=25;

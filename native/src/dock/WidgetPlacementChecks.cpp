@@ -133,6 +133,32 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         check(left.opened>=0 && left.card.Visible() && saves==4,"a stationary release still opens its widget card, never reorders it");
         BarWidgets recreated(true,[&](RECT& v){v=r;return true;},Slot::Right);
         check(recreated.kinds==std::vector<std::string>{"world"}, "a newly created right strip loads the saved side, not a transient drag model");
+        left.Fold();
+        left.kinds={"focus","uptime","storage"};
+        left.Place();
+        if (left.pills.size()==3 && left.pills[1].kind=="uptime") {
+            const RECT base=left.compactPlaced;
+            const RECT first=left.CompactInkArea(left.pills[0]);
+            const RECT focus=left.CompactInkArea(left.pills[1]);
+            const RECT third=left.CompactInkArea(left.pills[2]);
+            auto x=[&](size_t i){ return left.CompactInkArea(left.pills[i]).left; };
+            RECT thin=focus;
+            InflateRect(&thin, 14, 0);
+            left.ReflowFromTopPanel(thin);
+            const LONG fromLeft=x(0), fromRight=x(2);
+            RECT wide=thin;
+            InflateRect(&wide, 14, 0);
+            left.ReflowFromTopPanel(wide);
+            check(fromLeft<first.left && fromRight>third.left && x(0)<fromLeft && x(2)>fromRight,
+                  "external footprint moves actual left and right neighbours farther as it grows");
+            left.ReflowFromTopPanel(thin);
+            check(x(0)==fromLeft && x(2)==fromRight,
+                  "a reversing footprint follows the same geometry without snapping");
+            left.ReflowFromTopPanel({});
+            check(EqualRect(&base,&left.placed) && x(0)==first.left && x(2)==third.left &&
+                  current(false)==IDs{L"focus",L"uptime"} && saves==4,
+                  "clear restores exact visible offsets and writes no widget order");
+        } else check(false, "reflow fixture includes three adjacent widget capsules");
         left.Hide();right.Hide();recreated.Hide();
     }
     data::Save(L"settings.json",original.IsNull()?Json::Object():original);

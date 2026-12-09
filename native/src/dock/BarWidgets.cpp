@@ -165,6 +165,8 @@ BarWidgets::~BarWidgets() {
     if (peer) {
         peer->CancelDrag();
         peer->peer = nullptr;
+        peer->peerFootprint = {};
+        peer->ApplyStudioReflow();
     }
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&inkDark);
@@ -310,6 +312,14 @@ void BarWidgets::Hide() {
     KillTimer(strip.Handle(), kHover);
     hovered=-1;
     Fold();
+    if (studioCard && card.Visible()) {
+        card.Hide();
+        studioSpring.Rest(0);
+        opened = -1;
+        folding = false;
+        FrameClock::Instance().Stop(this);
+        ClearStudioFootprint();
+    }
     if (strip.Visible()) {strip.Hide();lastIdle=lastKernel=lastUser=0;cpuHistory.clear();}
     // While hidden the timer only asks whether the bar is back (no readings); with nothing to show it stops.
     if (kinds.empty()) KillTimer(strip.Handle(), kRead);
@@ -507,9 +517,20 @@ void BarWidgets::Place() {
     const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
     const int x = top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
     const int y = (free.top + free.bottom - h) / 2;
-    if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
-        strip.Place(x, y, w, h);
-        placed = RECT{x, y, x + w, y + h};
+    if (Studio()) {
+        compactPlaced = {x, y, x+w, y+h};
+        studioLane = {free.left, y, free.right, y+h};
+        for (auto& p : pills) p.restLeft = p.left;
+        LayoutStudioStrip();
+    } else {
+        if (studioRegion) {
+            SetWindowRgn(strip.Handle(), nullptr, FALSE);
+            studioRegion = false;
+        }
+        if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
+            strip.Place(x, y, w, h);
+            placed = {x, y, x+w, y+h};
+        }
     }
     if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
     if (Studio()) dock_look::ConfigureBackdrop(strip);
@@ -519,13 +540,12 @@ void BarWidgets::Place() {
     }
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
-    if (Studio()) ShapeCompactGlass();
-    else { clipLayout.clear(); strip.SetGlassShape(shape, height / 2); }
-    strip.DrawPlate([&](ID2D1DeviceContext* context) {
-        if (!Studio()) material::DockPlate(context, shape, height / 2);
-        else for (const auto& p : pills)
-            material::DockPlate(context, D2D1::RectF(p.left, 0, p.left+p.width, height), height/2);
-    });
+    if (Studio()) DrawStudioPlate();
+    else {
+        clipLayout.clear();
+        strip.SetGlassShape(shape, height / 2);
+        strip.DrawPlate([&](ID2D1DeviceContext* context) { material::DockPlate(context, shape, height / 2); });
+    }
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
@@ -546,8 +566,8 @@ void BarWidgets::Place() {
     }
     if(studioCard && opened>=0 && size_t(opened)<pills.size() && !folding && card.Visible()){
         const auto& selected=pills[opened];
-        RECT anchor={placed.left+LONG(selected.left*scale),placed.top,placed.left+LONG((selected.left+selected.width)*scale),placed.bottom};
-        if(!EqualRect(&studioAnchor,&anchor) || studioHeight!=StudioHeight(selected.kind)){
+        RECT anchor={compactPlaced.left+LONG(selected.restLeft*scale),compactPlaced.top,compactPlaced.left+LONG((selected.restLeft+selected.width)*scale),compactPlaced.bottom};
+        if(!EqualRect(&studioRestAnchor,&anchor) || studioHeight!=StudioHeight(selected.kind)){
             const bool wasPreview=preview;Open(size_t(opened));preview=wasPreview;
         }
     }
@@ -739,7 +759,12 @@ void BarWidgets::ChangePage(int direction) {
     if((top && !style::companionBar) || !overflow || !shownOnPage || kinds.empty())return;
     const auto step=std::max<size_t>(1,shownOnPage);
     pageOffset=(pageOffset+(direction>0?step:kinds.size()-step))%kinds.size();
-    if(opened>=0){card.Hide();opened=-1;folding=false;FrameClock::Instance().Stop(this);KillTimer(strip.Handle(),kOutside);}
+    if (opened >= 0) {
+        card.Hide(); opened=-1; folding=false;
+        FrameClock::Instance().Stop(this);
+        KillTimer(strip.Handle(),kOutside);
+        ClearStudioFootprint();
+    }
     Place();
     if(style::Animations()){arrive.value=.67f;arrive.Start(1,.2,.86);Animate();}
 }
@@ -748,13 +773,26 @@ void BarWidgets::Open(size_t index) {
     if(pills[index].kind=="more"){ChangePage(1);return;}
     const bool same = opened==int(index) && card.Visible();
     const bool reverse=studioCard && folding && same;
+    if (Studio() && !same) {
+        if (peer) peer->CloseForPeer();
+        if (beforeStudioOpen) beforeStudioOpen();
+    }
     studioCard=Studio();preview=false;awayRetraction=false;awaySince=0;
     opened = int(index);
     folding = false;
     const float scale = strip.Scale();
     studioHeight=StudioHeight(pills[index].kind);
     const int w = int(std::ceil((studioCard?studioWidth:kCardWidth) * scale)), h = int(std::ceil((studioCard?studioHeight:kCardHeight) * scale));
-    const int pillCentre = placed.left + int((pills[index].left + pills[index].width / 2) * scale);
+    const RECT original = studioCard ? compactPlaced : placed;
+    const float originalLeft = studioCard ? pills[index].restLeft : pills[index].left;
+    const RECT anchor{original.left+LONG(originalLeft*scale), original.top,
+                      original.left+LONG((originalLeft+pills[index].width)*scale), original.bottom};
+    // A displaced pill opens from where the person actually pressed it, not its
+    // saved position; refresh/reversal keeps the same seam until the lane moves.
+    if (studioCard && !same) studioAnchor = CompactInkArea(pills[index]);
+    else if (!studioCard || !EqualRect(&studioRestAnchor, &anchor)) studioAnchor = anchor;
+    studioRestAnchor = anchor;
+    const int pillCentre = (studioAnchor.left + studioAnchor.right) / 2;
     HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -768,7 +806,7 @@ void BarWidgets::Open(size_t index) {
     // On an appbar monitor the work area excludes the actual bar; the expanded face must start AT its source.
     const int y = studioCard ? std::clamp(int(cardBelow ? placed.top : placed.bottom-h),int(info.rcMonitor.top),std::max(int(info.rcMonitor.top),int(info.rcMonitor.bottom)-h))
         : std::clamp(int(cardBelow ? placed.bottom+gap : placed.top-h-gap),int(bounds.top),std::max(int(bounds.top),int(bounds.bottom)-h));
-    studioAnchor={placed.left+LONG(pills[index].left*scale),placed.top,placed.left+LONG((pills[index].left+pills[index].width)*scale),placed.bottom};
+
     studioBox={x,y,x+w,y+h};
     card.UseMonitorDpi(monitor);
     const int padding=studioCard?int(std::ceil(8*scale)):0;
@@ -799,6 +837,7 @@ void BarWidgets::Open(size_t index) {
     }else card.SetContentClip(nullptr);
     RenderCard();
     card.Show();
+    if (studioCard) PublishStudioFootprint();
     SetTimer(strip.Handle(), kOutside, 80, nullptr);
     Render();
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
@@ -830,6 +869,7 @@ void BarWidgets::Fold() {
         opened = -1;
         folding = false;
         if (card.Visible()) card.Hide();
+        ClearStudioFootprint();
         Render();
         return;
     }
@@ -860,6 +900,7 @@ bool BarWidgets::Step(double seconds) {
         folding = false;
         opened = -1;
         card.Hide();
+        ClearStudioFootprint();
         Render();
     }
     return false;
@@ -1014,6 +1055,7 @@ void BarWidgets::StudioMotion(float v){
     auto pose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,studioWidth,studioHeight);
     card.ElasticPose(studioPad+pose.x,pose.y,pose.w,pose.h,studioWidth,studioHeight,16);
     card.SetContentMotion(float(studioSpring.Ink()),1,0,0,0);
+    if (card.Visible()) PublishStudioFootprint();
 }
 
 bool BarWidgets::CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
@@ -1198,7 +1240,7 @@ bool BarWidgets::Check(std::string& report) {
     expect(Weather::Parse(wf,today,forecast)&&forecast.days.size()==3 && forecast.days[1].rain==-1 && !forecast.rainKnown,"optional daily data is real and missing probabilities stay unknown");
     WeatherReport malformed;expect(Weather::Parse(R"({"current":{"temperature_2m":2},"daily":{"time":["2026-12-09"],"temperature_2m_min":[11],"temperature_2m_max":[2]}})",today,malformed)&&malformed.days.empty(),"invalid ranges are not shown");
     topBar.probeWeather=&forecast;topBar.Read();topBar.Place();
-    const auto region=topBar.placed;
+    const auto region=topBar.compactPlaced;
     auto wx=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& pill){return pill.kind=="weather";});
     if(wx!=topBar.pills.end()){
         const int weatherIndex=int(wx-topBar.pills.begin());
@@ -1214,7 +1256,7 @@ bool BarWidgets::Check(std::string& report) {
         if(it==topBar.pills.end())return false;
         topBar.Open(size_t(it-topBar.pills.begin()));pump(320);return topBar.studioCard && topBar.card.Visible();};
     expect(choose("weather")&&captured(L"weather"),"three-day forecast is captured from the actual expanded window");
-    expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.placed),"upper lane stays still; forecast grows out of its source");
+    expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.compactPlaced),"forecast grows from its source without changing the saved compact lane");
     expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
     expect(choose("world")&&captured(L"world"),"timezone card renders an analog and digital reading");
     // Deliberately disagree with the panel theme: the compact and expanded faces
@@ -1275,6 +1317,14 @@ bool BarWidgets::Check(std::string& report) {
             topBar.Step(.10/rate);topBar.card.VisibleFootprint(crest);
             expect(phaseImage(L"160"),"capture the stretch crest with a fixed seam");
             expect(crest.bottom>topBar.studioBox.bottom && topBar.studioSpring.Ink()>.65,"actual widget HWND footprint overshoots its resting edge");
+            bool neighboursClear = true;
+            for (size_t j=0; j<topBar.pills.size(); ++j) {
+                if (int(j)==topBar.opened) continue;
+                const RECT pill=topBar.CompactInkArea(topBar.pills[j]);
+                RECT overlap{};
+                neighboursClear &= !IntersectRect(&overlap, &pill, &crest);
+            }
+            expect(neighboursClear, "the outward spring moves real sibling capsules clear of the expanded footprint");
             RECT hwnd{};GetWindowRect(topBar.card.Handle(),&hwnd);
             int xx=int(crest.left-hwnd.left+131*(crest.right-crest.left)/topBar.studioWidth);
             int yy=int(crest.top-hwnd.top+112*(crest.bottom-crest.top)/topBar.studioHeight);
