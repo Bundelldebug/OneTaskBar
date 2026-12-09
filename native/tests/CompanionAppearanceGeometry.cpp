@@ -24,6 +24,14 @@ int main() {
                         ++cases;
                     }
             }
+    for(float w:{183.f,275.f,305.f,396.f})for(bool media:{false,true})for(bool stash:{false,true}){
+        otb::companion_look::HomeFace h(w,media,stash);
+        for(int i=0;i<3;++i) if(h.HitMedia(h.MediaX(i),h.MediaY())!=(media?i:-1))return 3;
+        const float fx=h.stacked?w*.5f:w*.75f,fy=h.controls+(h.stacked?90:30);
+        if(h.HitAction(fx,fy)!=1 || h.HitAction(w*.25f,h.controls+30)!=0 ||
+           h.HitAction(w*.25f,h.StashY())!=-1 || (stash && h.StashY()+46>h.height))return 4;
+    }
+    std::puts("PASS 16 narrow and wide home faces use their drawn transport, timer and focus targets");
     std::printf("PASS %d motion, empty drop lane, scale and negative-origin geometry cases\n",cases);
     return 0;
 }

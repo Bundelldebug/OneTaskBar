@@ -29,6 +29,25 @@ inline void Panel(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner) {
     Solid(c,box,corner,style::Day()?D2D1::ColorF(0xDEE7ED,.96f):D2D1::ColorF(0x121720,.89f));
     material::GlassPlate(c,box,corner);
 }
+// The home face becomes a single property list on narrow or magnified displays.
+struct HomeFace {
+    float w;bool media,stacked;float controls,actions,height;
+    HomeFace(float width,bool hasMedia,bool stash):w(width),media(hasMedia),stacked(width<305),
+        controls(media?(stacked?185.f:161.f):67.f),actions(stacked?124.f:62.f),
+        height(controls+actions+(stash?54.f:0.f)+(media?32.f:29.f)){}
+    float StashY()const{return controls+actions+8.f;}
+    float MediaX(int i)const{return (stacked?w*.5f-41:w-118)+i*(stacked?41:42);}
+    float MediaY()const{return stacked?151:99;}
+    int HitMedia(float x,float y)const {
+        if(!media || std::abs(y-MediaY())>20)return -1;
+        for(int i=0;i<3;++i) if(std::abs(x-MediaX(i))<=20)return i;
+        return -1;
+    }
+    int HitAction(float x,float y)const{
+        if(x<18 || x>w-18 || y<controls || y>=controls+actions)return -1;
+        return stacked?(y>=controls+62):(x>=w*.5f);
+    }
+};
 // Rectangles are in design DIPs until placement into an identified monitor.
 struct Lanes {float gutter,compact,home,status,clockX,quickX,quickWidth,leftBegin,leftEnd,rightBegin,rightEnd;};
 inline Lanes Arrange(float available,float statusWidth) {

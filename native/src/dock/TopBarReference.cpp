@@ -195,7 +195,8 @@ void TopBar::ShowReferenceHome(bool open) {
 void TopBar::DrawReferenceHome() {
     const float s=glance->Scale();
     const float w=referenceLimit;
-    const float h=referenceHasMedia ? (referenceStash?309.f:255.f) : (referenceStash?212.f:158.f);
+    const companion_look::HomeFace face(w,referenceHasMedia,referenceStash!=0);
+    const float h=face.height;
     referenceHeight=h;
     const float hostW=w+28,hostH=h+58;
     const int x=referenceCenter-int(std::lround(hostW*s/2));
@@ -224,38 +225,57 @@ void TopBar::DrawReferenceHome() {
         // Design coordinates stay fixed during the spring. Clip reveals them instead of stretching type and album art.
         const float left=cx-w/2+18,right=cx+w/2-18,mid=(left+right)/2;
         SYSTEMTIME now{};GetLocalTime(&now);
-        Label(c,loc::Date(now,L"M월 d일 dddd"),21,{left,13,right-117,54},ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
-        Label(c,Time(now,true),14,{right-113,13,right-29,54},.75f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_NORMAL);
+        const auto date=loc::Date(now,face.stacked?L"M월 d일":L"M월 d일 dddd");
+        Label(c,date,face.stacked?18:21,{left,13,right-(face.stacked?29:117),54},ink,Align::Leading,DWRITE_FONT_WEIGHT_BOLD);
+        if(!face.stacked)
+            Label(c,Time(now,true),14,{right-113,13,right-29,54},.75f*ink,Align::Trailing,DWRITE_FONT_WEIGHT_NORMAL);
         Round(c,{right-24,21,right+2,47},13,material::Wash(.08f*ink));
         Mark(c,"close",right-11,34,12,PanelInk(.78f*ink));
         if(referenceHasMedia){
-        const float mediaTop=69;
-        const auto art=D2D1::RectF(left,mediaTop,left+62,mediaTop+62);
-        if(media.cover && glanceArtSource.Get()!=media.cover.Get()) {
-            glanceArt.Reset();glanceArtSource=media.cover;
-            c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            const float artSize=face.stacked?40.f:62.f,mediaTop=69;
+            const auto art=D2D1::RectF(left,mediaTop,left+artSize,mediaTop+artSize);
+            if(media.cover && glanceArtSource.Get()!=media.cover.Get()) {
+                glanceArt.Reset();
+                glanceArtSource=media.cover;
+                c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            }
+            if(glanceArt && media.cover && glanceArtSource.Get()==media.cover.Get()){
+                const bool fade=ink<.995f;
+                if(fade){
+                    auto params=D2D1::LayerParameters1(art);
+                    params.opacity=ink;
+                    c->PushLayer(params,nullptr);
+                }
+                draw::Cover(c,glanceArt.Get(),art,face.stacked?9.f:12.f);
+                if(fade)c->PopLayer();
+            }else{
+                Round(c,art,face.stacked?9:12,material::Wash(.09f*ink));
+                Mark(c,"headphones",left+artSize/2,mediaTop+artSize/2,artSize*.4f,PanelInk(.66f*ink));
+            }
+            const float textX=left+artSize+(face.stacked?8:14),textEnd=face.stacked?right:right-116;
+            Label(c,media.title,face.stacked?14:16,{textX,mediaTop,textEnd,mediaTop+23},ink);
+            Label(c,media.artist,face.stacked?12:13,{textX,mediaTop+21,textEnd,mediaTop+43},
+                .73f*ink,Align::Leading,DWRITE_FONT_WEIGHT_NORMAL);
+            const float cy=face.MediaY(),designLeft=cx-w/2;
+            for(int i=0;i<3;++i){
+                const bool active=i==0?media.canPrevious:i==1?media.canPlay:media.canNext;
+                const float glyphX=designLeft+face.MediaX(i);
+                if(i==1) Round(c,{glyphX-16,cy-16,glyphX+16,cy+16},16,material::Wash(.12f*ink));
+                Mark(c,i==0?"previous":i==1?(media.playing?"pause":"play"):"next",glyphX,cy,
+                    i==1?18:15,PanelInk((active?1.f:.28f)*ink));
+            }
+            if(media.duration>0){
+                const float start=face.stacked?left:textX,end=face.stacked?right:right-120,y=face.stacked?119.f:mediaTop+53;
+                Round(c,{start,y,end,y+4},2,material::Wash(.16f*ink));
+                Round(c,{start,y,start+(end-start)*float(std::clamp(media.Current()/media.duration,0.,1.)),y+4},2,PanelInk(.81f*ink));
+            }
         }
-        if(glanceArt && media.cover && glanceArtSource.Get()==media.cover.Get())draw::Cover(c,glanceArt.Get(),art,12);
-        else {Round(c,art,12,material::Wash(.09f*ink));Mark(c,"headphones",left+31,mediaTop+31,24,PanelInk(.66f*ink));}
-        Label(c,media.active?media.title:Name(L"재생 중인 미디어 없음",L"Nothing playing",L"再生中のメディアなし",L"没有正在播放的媒体"),
-            16,{left+76,mediaTop,right-116,mediaTop+24},ink);
-        Label(c,media.artist,13,{left+76,mediaTop+22,right-114,mediaTop+44},.73f*ink,Align::Leading,DWRITE_FONT_WEIGHT_NORMAL);
-        for(int i=0;i<3;++i){
-            const bool active=i==0?media.canPrevious:i==1?media.canPlay:media.canNext;
-            if(i==1) Round(c,{right-74,mediaTop+14,right-42,mediaTop+46},16,material::Wash(.12f*ink));
-            Mark(c,i==0?"previous":i==1?(media.playing?"pause":"play"):"next",right-100+i*42,mediaTop+30,i==1?18:15,PanelInk((active?1.f:.28f)*ink));
-        }
-        if(media.active && media.duration>0){
-            const float start=left+76,end=right-120,y=mediaTop+53;
-            Round(c,{start,y,end,y+5},2.5f,material::Wash(.16f*ink));
-            Round(c,{start,y,start+(end-start)*float(std::clamp(media.Current()/media.duration,0.,1.)),y+5},2.5f,PanelInk(.81f*ink));
-        }
-        }
-        const float controls=referenceHasMedia?161.f:67.f;
+        const float controls=face.controls;
         // One grouped action well, not a collection of duplicate rounded cards.
-        const float wellEnd=controls+(referenceStash?116.f:62.f);
+        const float wellEnd=face.controls+face.actions+(referenceStash?54.f:0.f);
         material::Card(c,{left,controls,right,wellEnd},19,ink);
-        Round(c,{mid-.5f,controls+14,mid+.5f,controls+48},.5f,material::Wash(.11f*ink));
+        if(face.stacked) Round(c,{left+12,controls+61,right-12,controls+62},.5f,material::Wash(.11f*ink));
+        else Round(c,{mid-.5f,controls+14,mid+.5f,controls+48},.5f,material::Wash(.11f*ink));
         auto action=[&](float x,float end,float y,const char* icon,const std::wstring& title,const std::wstring& detail){
             Mark(c,icon,x+22,y+29,19,PanelInk(.91f*ink));
             Label(c,title,15,{x+42,y+6,end-6,y+34},ink,Align::Leading,DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -263,12 +283,12 @@ void TopBar::DrawReferenceHome() {
         };
         activity::Item timer;
         const bool countdown=activity::oriel::CurrentCountdown(timer);
-        action(left,mid-4,controls,"timer",Name(L"타이머",L"Timer",L"タイマー",L"计时器"),
+        action(left,face.stacked?right:mid-4,controls,"timer",Name(L"타이머",L"Timer",L"タイマー",L"计时器"),
             countdown&&timer.kind!=activity::Kind::Focus ? activity::Text(timer) : Name(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟"));
-        action(mid+4,right,controls,"focus",Name(L"집중",L"Focus",L"集中",L"专注"),
+        action(face.stacked?left:mid+4,right,controls+(face.stacked?62.f:0.f),"focus",Name(L"집중",L"Focus",L"集中",L"专注"),
             countdown&&timer.kind==activity::Kind::Focus ? activity::Text(timer) : Name(L"25분 시작",L"Start 25 min",L"25分を開始",L"开始 25 分钟"));
         if(referenceStash){
-            const float y=controls+70;
+            const float y=face.StashY();
             Round(c,{left+14,y-4,right-14,y-3},.5f,material::Wash(.11f*ink));
             Mark(c,"folder",left+22,y+23,17,PanelInk(.82f*ink));
             Label(c,Name(L"보관함",L"Stash",L"保管庫",L"暂存"),14,{left+35,y,right-75,y+46},.94f*ink);
@@ -299,18 +319,21 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_LBUTTONUP:{
         if(referenceHome.Ink()<.8)return true;
         const float s=glance->Scale(),x=GET_X_LPARAM(l)/s-14,y=GET_Y_LPARAM(l)/s,w=referenceLimit;
+        const companion_look::HomeFace face(w,referenceHasMedia,referenceStash!=0);
         if(y<63){
             if(x>w-56 && y>=13 && y<=54) ShowReferenceHome(false);
             return true;
         }
-        if(referenceHasMedia && y>=69 && y<131 && x>w-137 && !probe){
-            if(x<w-96 && media.canPrevious)session->Previous();
-            else if(x<w-54 && media.canPlay)session->PlayPause();
-            else if(x>=w-54 && media.canNext)session->Next();
+        const int transport=face.HitMedia(x,y);
+        if(transport>=0 && !probe){
+            if(transport==0 && media.canPrevious)session->Previous();
+            else if(transport==1 && media.canPlay)session->PlayPause();
+            else if(transport==2 && media.canNext)session->Next();
+            return true;
         }
-        const float controls=referenceHasMedia?161.f:67.f;
-        if(y>=controls && y<controls+62){
-            if(x<w/2){ShowReferenceHome(false);activity::OpenClock();}
+        const int action=face.HitAction(x,y);
+        if(action>=0){
+            if(action==0){ShowReferenceHome(false);activity::OpenClock();}
             else {
                 activity::Item timer;
                 if(activity::oriel::CurrentCountdown(timer) && timer.kind==activity::Kind::Focus)
@@ -318,7 +341,7 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
                 else activity::oriel::StartCountdown(25*60,true);
                 DrawReferenceHome();
             }
-        } else if(referenceStash && y>=controls+70 && y<controls+116 && activity::oriel::openStash){
+        } else if(referenceStash && y>=face.StashY() && y<face.StashY()+46 && activity::oriel::openStash){
             ShowReferenceHome(false);activity::oriel::openStash();
         }
         return true;
