@@ -490,7 +490,13 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         case Id::Previous:case Id::Play:case Id::Next:case Id::Shuffle:case Id::Repeat:
             if(!probe&&referencePlayer.Enabled(int(hit),media))referencePlayer.Run(int(hit),session.get());break;
         case Id::Art:if(!probe&&MediaCard::CanOpen(media))MediaCard::OpenApp(media.appId);break;
-        case Id::Notices:ShowReferenceHome(false);if(openNotices)openNotices();break;
+        case Id::Notices: {
+            const RECT source = CompanionSlotBounds();
+            ShowReferenceHome(false);
+            if (openHomeNotices) openHomeNotices(source);
+            else if (openNotices) openNotices();
+            break;
+        }
         case Id::Stash:
             if(!probe && activity::oriel::openStash){ShowReferenceHome(false);activity::oriel::openStash();}
             break;

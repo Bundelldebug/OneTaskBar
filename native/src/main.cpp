@@ -1506,7 +1506,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                 notice->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 quick->openCalendar = [days](HWND beside) { days->ToggleBeside(beside); };
                 // The island pill's day: its notification and week tiles open these, and it sums up the notifications.
-                Island::openNotices = [centre] { centre->Open(); };
+                Island::openNotices = [centre] { centre->FromTop(0); centre->Open(); };
                 Island::openCalendar = [days] { days->ToggleTop(); };
                 Island::recentNotices = [&latest] { return latest; };
                 // the clipboard panel from the quick settings header.
@@ -1694,7 +1694,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         days->ToggleFromTopCapsule(capsule);
                     };
                     TopBar* statusBar=top.get();
-                    top->openNotices = [centre, panel, page, only, windowsOwn, statusBar, menu, apps, finder] {
+                    const auto openTopNotices = [centre, panel, page, only, windowsOwn, menu, apps, finder](const RECT& source) {
                         if (windowsOwn("NativeNotifications")) {
                             only(nullptr);
                             StartKey::SystemChord('N');
@@ -1707,13 +1707,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             panel->Close();page->Close();
-                            centre->FromStatusButton(statusBar->CompanionControlBounds(true));
+                            centre->FromStatusCapsule(source);
                         }else{
                             only(centre);
                             centre->FromTop(2);
                         }
                         centre->Open();
                     };
+                    top->openNotices = [statusBar, openTopNotices] {
+                        openTopNotices(statusBar->CompanionControlBounds(true));
+                    };
+                    top->openHomeNotices = openTopNotices;
                     top->openQuick = [panel, page, centre, menu, apps, finder, only, windowsOwn, statusBar] {
                         if (windowsOwn("NativeQuickSettings")) {
                             only(nullptr);
@@ -1728,7 +1732,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(style::companionBar){
                             menu->HideNow();apps->HideNow();finder->HideNow();
                             centre->Close();
-                            panel->FromStatusButton(statusBar->CompanionControlBounds(false));
+                            panel->FromStatusCapsule(statusBar->CompanionControlBounds(false));
                         }else{
                             only(panel);
                             panel->FromTop(2);
@@ -1748,9 +1752,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                             if(style::companionBar && top.get()==statusBar) top->ReturnToCompanionHome();
                         });
                     };
-                    top->openSound = [page, only] {
+                    top->openSound = [page, only, statusBar] {
                         only(page);
-                        page->FromTop(2);
+                        if (style::companionBar) page->FromStatusCapsule(statusBar->CompanionSlotBounds());
+                        else page->FromTop(2);
                         page->OpenPage(L"sound");
                     };
                     top->openOutput = [page, only](const Bud& source) {
@@ -2158,6 +2163,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     finder->HideNow();
                     panel->HideNow();
                     page->HideNow();
+                    centre->FromTop(0);
                     centre->Open();
                 });
                 dock->shortcut = [owner, page, days, showSettings](const std::wstring& key) {
@@ -2185,6 +2191,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     menu->HideNow();
                     apps->HideNow();
                     finder->HideNow();
+                    panel->FromTop(0);
                     panel->Open();
                 });
                 displays = std::make_unique<DockDisplays>(*dock, *nowBar, replace, [&screenMedia](HWND from) { screenMedia.Open(from); });

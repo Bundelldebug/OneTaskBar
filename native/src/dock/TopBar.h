@@ -46,6 +46,7 @@ public:
     // The painted companion clock/battery can move while Home opens. Send its current physical rectangle, not its configured lane.
     std::function<void(const RECT&)> openCalendarFromCapsule;
     std::function<void(const Bud&)> openOutput;
+    std::function<void(const RECT&)> openHomeNotices;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
     void SetNotices(const std::vector<NotificationFeed::Item>& items);

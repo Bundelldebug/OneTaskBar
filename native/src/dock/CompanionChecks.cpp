@@ -243,9 +243,11 @@ bool TopBar::CheckCompanion(std::string& report){
             NotificationFeed::Item notice;notice.app=L"Fixture";bar.SetNotices({notice,notice});
             expect(bar.homeNoticeCount==2 && bar.homeNoticeApp==L"Fixture","Home reads two real feed entries even with no app icons");
             bar.SetNotices({});expect(!bar.homeNoticeCount && bar.homeNoticeApp.empty(),"empty feed clears Home notification summary");
-            int quicks=0;
+            int homeNotices = 0, bellNotices = 0;
+            RECT homeSource{};
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
-            bar.openNotices=[&]{++quicks;};
+            bar.openNotices = [&] { ++bellNotices; };
+            bar.openHomeNotices = [&](const RECT& source) { ++homeNotices; homeSource = source; };
             const auto centerOf=[&](Id target){
                 const auto b=face.Area(target);const auto scale=bar.glance->Scale();
                 return MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
@@ -261,7 +263,7 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,centerOf(Id::Wifi),ignored);
             bar.ReferenceHomeMessage(WM_MOUSELEAVE,0,0,ignored);
             bar.ReferenceHomeMessage(WM_LBUTTONUP,0,centerOf(Id::Notices),ignored);
-            expect(opened.empty()&&!quicks&&bar.HomeInMotion()&&GetCapture()!=center,
+            expect(opened.empty()&&!homeNotices&&!bellNotices&&bar.HomeInMotion()&&GetCapture()!=center,
                 "press, leave and release on a different row invokes neither destination");
             for(Id target:{Id::Wifi,Id::Bluetooth,Id::Notices}){
                 if(!bar.HomeInMotion())bar.ReturnToCompanionHome();
@@ -270,12 +272,17 @@ bool TopBar::CheckCompanion(std::string& report){
                 const auto point=MAKELPARAM(int(std::lround((14+Mid(b.left,b.right))*scale)),int(std::lround(Mid(b.top,b.bottom)*scale)));
                 LRESULT result{};
                 opened.clear();
+                const RECT expectedHome = bar.CompanionSlotBounds();
+                const RECT bell = bar.CompanionControlBounds(true);
                 bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point,result);
                 bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point,result);  // direct call on the fixture; never real input
-                expect(!bar.HomeInMotion() && (target==Id::Notices?quicks==1:opened==Page(target)),
+                expect(!bar.HomeInMotion() && (target == Id::Notices
+                    ? homeNotices == 1 && bellNotices == 0 && !IsRectEmpty(&homeSource) &&
+                      EqualRect(&homeSource, &expectedHome) && !EqualRect(&homeSource, &bell)
+                    : opened == Page(target)),
                     "home shortcut handles its drawn location and closes before navigating");
             }
-            bar.openHomeDetail={};bar.openNotices={};
+            bar.openHomeDetail = {}; bar.openNotices = {}; bar.openHomeNotices = {};
             expect(DetailPanel::CheckHomeReturn(),"native Detail Back/Escape returns to Home only once");
             bar.ReturnToCompanionHome();
         }

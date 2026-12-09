@@ -107,7 +107,7 @@ void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::
     HideNow(); // clears any prior status anchor before setting the Home seam
     page=name;
     homeReturn=std::move(returnHome);
-    if(!IsRectEmpty(&anchor))FromStatusButton(anchor);
+    if(!IsRectEmpty(&anchor))FromStatusCapsule(anchor);
     else FromTop(2);
     Open();
 }
