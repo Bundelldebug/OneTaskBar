@@ -211,9 +211,10 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
         block.compact = true;
         return block;
     }
-    auto read = [w, key, fallback] {
+    auto read = [key, fallback](const Json& data) {
         std::vector<std::wstring> kinds;
-        std::wstring text = w.prefs().Text(key, fallback) + L",", word;
+        const std::wstring text = data[key].String(fallback) + L",";
+        std::wstring word;
         for (wchar_t c : text) {
             if (c == L',' || c == L' ') {
                 if (!word.empty()) kinds.push_back(word);
@@ -224,17 +225,22 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
         }
         return kinds;
     };
-    return Toggle(title, detail, [read, kind] {
-        auto kinds = read();
+    return Toggle(title, detail, [w, read, kind] {
+        const auto kinds = read(w.prefs().Snapshot());
         return std::find(kinds.begin(), kinds.end(), kind) != kinds.end() ? 1 : 0;
     }, [w, key, read, kind](int value) {
-        auto kinds = read();
-        kinds.erase(std::remove(kinds.begin(), kinds.end(), kind), kinds.end());
-        if (value) kinds.push_back(kind);
-        std::wstring joined;
-        for (const auto& selected:kinds)
-            joined+=(joined.empty()?L"":L",")+selected;
-        w.Set(key, joined);
+        w.Write([&](Json& data) {
+            auto kinds = read(data);
+            if (value) {
+                if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) kinds.push_back(kind);
+            } else {
+                std::erase(kinds, kind);
+            }
+            std::wstring joined;
+            for (const auto& selected : kinds) joined += (joined.empty() ? L"" : L",") + selected;
+            // An explicit empty list is different from no saved preference (which uses the default widgets).
+            data.Set(key, Json::Of(joined));
+        }, key);
     });
 }
 
@@ -877,6 +883,13 @@ Section Media(const Writer& w) {
     rows.push_back(Note(L"검색에 \"타이머 10분\", \"집중 25\", \"18% of 240\"처럼 입력하면 바로 시작하거나 계산합니다. 파일을 라이브 액티비티나 아일랜드에 끌어다 놓으면 보관함에 담깁니다.",
                         17, 6, 17, 10));
     rows.push_back(Heading(L"작업표시줄 위젯"));
+    rows.push_back(Pref(w, loc::Say(L"하단바 위젯 표시", L"Show lower bar widgets", L"下部バーのウィジェットを表示", L"显示底栏小组件"),
+        loc::Say(L"꺼도 선택한 위젯과 순서는 유지됩니다.", L"Turning this off keeps your widgets and their order.",
+                 L"オフにしてもウィジェットと並び順は保持されます。", L"关闭后保留小组件及其顺序。"),
+        "ShowLowerBarWidgets", true));
+    rows.push_back(Note(loc::Say(L"하단바의 위젯을 왼쪽이나 오른쪽으로 끌어 순서를 바꿀 수 있습니다.",
+        L"Drag a widget left or right on the lower bar to reorder it.",
+        L"下部バーのウィジェットを左右にドラッグすると並び替えられます。", L"在底栏左右拖动小组件即可重新排序。"),14,4,14,8));
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
     rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
     rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
@@ -1271,7 +1284,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
     enum { General, Taskbar, Top, Live, Media, Notices, Panels, Start, Widgets, Look, Motion, Power, Advanced, About, Count };
     static const NewPage pages[Count] = {
         {L"일반", "settings", L"자동 시작, 언어와 색 모드", L"일반 로그인 자동 시작 언어 다크 라이트 색 모드 general startup language dark light theme"},
-        {L"작업표시줄", "desktops", L"독 위치, 크기, 버튼과 시계", L"독 작업표시줄 바탕화면 데스크톱 스타일 위치 크기 여백 정렬 시계 버튼 배경 위젯 dock taskbar desktop style clock"},
+        {L"작업표시줄", "desktops", L"독 위치, 크기, 버튼과 시계", L"독 작업표시줄 바탕화면 데스크톱 스타일 위치 크기 여백 정렬 시계 버튼 배경 위젯 하단바 순서 재정렬 dock taskbar desktop style clock lower bar widgets reorder"},
         {L"상단바와 아일랜드", "notification", L"Dynamic Island와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 상단 상태 표시줄 검은 띠 dynamic island topbar status bar"},
         {L"라이브 액티비티", "play", L"Now Bar와 진행 중인 활동", L"나우바 라이브 액티비티 디스코드 Claude Antigravity ChatGPT Gemini Strata LM Studio OpenCode 빅스비 다운로드 방해 금지 스팀 통화 퀵쉐어 로그인 코드 now bar live activity"},
         {L"미디어와 전체화면", "headphones", L"전체화면 미디어와 YouTube 커버", L"미디어 음악 전체화면 접힌 화면 빠른 실행 유튜브 YouTube 커버 media music fullscreen cover"},
