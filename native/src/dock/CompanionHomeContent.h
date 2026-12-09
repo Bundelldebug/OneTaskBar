@@ -103,7 +103,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         auto b=l.Area(Id::Close);glyph("close",Mid(b.left,b.right),Mid(b.top,b.bottom),14,a*.8f);
     });
     section(1,[&](float a){
-        const char* icons[]={d.wifiConnected?"wifi":"wifi-disconnected","bluetooth","brightness","native-quick"};
+        const char* icons[]={d.wifiConnected?"wifi":"wifi-disconnected","bluetooth","brightness","pref-native-quick"};
         const wchar_t* labels[]={L"Wi-Fi",Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"),Tr(L"화면",L"Display",L"画面",L"显示"),Tr(L"빠른 설정",L"Quick panel",L"クイック設定",L"快捷设置")};
         for(int i=0;i<4;++i){
             auto b=l.Area(Id(int(Id::Wifi)+i));

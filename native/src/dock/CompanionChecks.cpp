@@ -18,7 +18,7 @@ namespace {
 void Settle(DWORD ms);
 
 // A composite of only this probe's own top-level surfaces over an opaque test wallpaper.
-bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path,COLORREF* palette=nullptr,POINT sample={}){
+bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::wstring& path,COLORREF* palette=nullptr,POINT sample={},COLORREF* glyph=nullptr,POINT glyphAt={}){
     RECT monitorArea{};MONITORINFO monitor{sizeof(monitor)};
     if(!GetMonitorInfoW(MonitorFromWindow(central,MONITOR_DEFAULTTONEAREST),&monitor))return false;
     monitorArea=monitor.rcMonitor;
@@ -49,6 +49,7 @@ bool Scene(const std::vector<HWND>& windows,HWND central,int depth,const std::ws
     HDC dc=GetDC(nullptr);
     const COLORREF pixel=dc?GetPixel(dc,monitorArea.left+4,monitorArea.top+offset+height-4):CLR_INVALID;
     if(palette && dc)*palette=GetPixel(dc,sample.x,sample.y+offset);
+    if(glyph && dc)*glyph=GetPixel(dc,glyphAt.x,glyphAt.y+offset);
     if(dc)ReleaseDC(nullptr,dc);
     // If the opaque fixture did not present, don't save a single pixel of the real desktop.
     const bool ok=pixel==RGB(0x49,0x4E,0x51) && SaveProbePart(matte.Handle(),{0,0,width,height},path);
@@ -156,8 +157,18 @@ bool TopBar::CheckCompanion(std::string& report){
         expect(home.top==initial.top && home.right<=status.left && home.bottom-initial.bottom>200,
             "home expands from the fixed top edge without clipping the status controls");
         Settle(130);
-        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",&openColor,sample),
-            "capture the entire open board with the neighboring capsules");
+        const companion_home::Layout quickLayout(bar.referenceLimit,bar.referenceHasMedia,bar.referenceStash!=0);
+        const auto quickButton=quickLayout.Area(companion_home::Id::Quick);
+        const auto quickScale=bar.glance->Scale();
+        // Sample the intersection of the '+' strokes in the pref-native-quick glyph, not its text label.
+        POINT quickPixel{LONG(std::lround((14+companion_home::Mid(quickButton.left,quickButton.right)+4.25f)*quickScale)),
+                         LONG(std::lround((quickButton.top+13+4.25f)*quickScale))};
+        ClientToScreen(center,&quickPixel);
+        COLORREF quickInk=CLR_INVALID;
+        expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home.png",
+                     &openColor,sample,&quickInk,quickPixel),
+             "capture the entire open board with the neighboring capsules");
+        expect(quickInk!=CLR_INVALID && GetGValue(quickInk)<145,"the Quick Settings button paints its own visible glyph");
         auto ribbonMatch=[](COLORREF a,COLORREF b){return a!=CLR_INVALID && b!=CLR_INVALID &&
             std::max({std::abs(int(GetRValue(a))-GetRValue(b)),std::abs(int(GetGValue(a))-GetGValue(b)),
                 std::abs(int(GetBValue(a))-GetBValue(b))})<=16;};
