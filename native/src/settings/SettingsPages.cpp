@@ -245,8 +245,7 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
 }
 
 void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, const wchar_t* fallback) {
-    const bool top = std::string_view(key) == "TopBarWidgets";
-    rows.push_back(BarWidget(w, key, fallback, L"system", top ? L"CPU 사용량" : L"CPU와 메모리",
+    rows.push_back(BarWidget(w, key, fallback, L"system", L"CPU와 메모리",
                             L"누르면 사용량 기록과 작업 관리자가 열립니다"));
     rows.push_back(BarWidget(w, key, fallback, L"weather", L"날씨", L"날씨 위젯에 위치가 설정되어 있을 때만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"battery", L"배터리", L"배터리가 있는 PC에서만 표시합니다"));
@@ -895,8 +894,6 @@ Section Media(const Writer& w) {
     rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
         L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
     BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
-    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"memory",
-        loc::Say(L"메모리",L"Memory",L"メモリ",L"内存"),L""));
     Block localWidgets{Kind::Expander};
     localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
     static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};

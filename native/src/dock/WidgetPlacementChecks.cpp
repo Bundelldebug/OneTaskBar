@@ -17,24 +17,33 @@ bool BarWidgets::CheckPlacement(std::string& report) {
     };
     using IDs = std::vector<std::wstring>;
     auto migrated = WidgetPlacement::Parse(L"SYSTEM, Focus, world, plugin_v2, WORLD");
-    check(migrated.Lane(false)==IDs{L"memory",L"system",L"focus",L"plugin_v2"} && migrated.Lane(true)==IDs{L"world"},
-          "legacy migration splits CPU and RAM, keeps world right and folds duplicate IDs case-insensitively");
-    check(migrated.Move(L"MeMoRy",true,L"WORLD") && migrated.Lane(true)==IDs{L"memory",L"world"} && !migrated.IsRight(L"system"),
-          "RAM moves independently of CPU");
+    check(migrated.Lane(false)==IDs{L"system",L"focus",L"plugin_v2"} && migrated.Lane(true)==IDs{L"world"},
+          "legacy System appears once; the world side and unknown widget order survive");
+    auto split = WidgetPlacement::Parse(L"focus,MEMORY,world,System,uptime",L"world,system");
+    check(split.Lane(false)==IDs{L"focus",L"uptime"} && split.Lane(true)==IDs{L"world",L"system"},
+          "when both existed, System keeps its right slot and other widgets do not move");
+    auto ramOnly = WidgetPlacement::Parse(L"focus,MEMORY,world,uptime",L"memory,world");
+    check(ramOnly.Lane(false)==IDs{L"focus",L"uptime"} && ramOnly.Lane(true)==IDs{L"system",L"world"},
+          "Memory-only keeps the exact right-side slot as System");
+    auto staleSide = WidgetPlacement::Parse(L"focus,MEMORY,world,uptime",L"system,world");
+    check(staleSide.Lane(false)==IDs{L"focus",L"system",L"uptime"} && staleSide.Lane(true)==IDs{L"world"},
+          "a stale System-side setting does not override Memory's actual left slot");
+    auto off = WidgetPlacement::Parse(L"focus,world");
+    check(!off.Enabled(L"system"), "neither widget selected never adds System");
     migrated.SetEnabled(L"studio",true,true);
-    migrated.SetEnabled(L"memory",false,false);
+    migrated.SetEnabled(L"memory",true,false);
     Json written=Json::Object(); written.Set("BarWidgets",Json::Of(std::wstring(L"stay")));
     migrated.Save(written);
     auto back=WidgetPlacement::Read(written);
     check(back.Lane(true)==IDs{L"world",L"studio"} && !back.Enabled(L"memory") && back.Enabled(L"plugin_v2") &&
-          written["BarWidgets"].String()==L"stay","explicit RAM removal, add-on-right and unknown IDs survive serialization without changing the dock");
+          written["BarWidgets"].String()==L"stay","retired Memory cannot be reenabled; serialization leaves dock and other widgets untouched");
     check(!back.Move(L"studio",true,L"focus") && !back.Move(L"studio",true,L"studio") && !back.Move(L"world",true,L"studio"),
           "stale and duplicate-position drops do not change the layout");
 
     Json original;
     if (!data::Load(L"settings.json",original)) return false;
     Json fixture=original;
-    auto model=WidgetPlacement::Parse(L"focus,world,uptime",L"",true);
+    auto model=WidgetPlacement::Parse(L"focus,world,uptime",L"");
     model.Save(fixture);
     fixture.Set("CompanionTopBar",Json::Of(true));
     fixture.Set("Animations",Json::Of(false));

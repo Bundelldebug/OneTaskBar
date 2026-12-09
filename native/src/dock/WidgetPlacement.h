@@ -36,27 +36,35 @@ class WidgetPlacement {
         return result;
     }
 public:
-    static WidgetPlacement Parse(const Id& csv, const Id& rightCsv = L"world", bool memoryExplicit = false) {
+    static WidgetPlacement Parse(const Id& csv, const Id& rightCsv = L"world") {
         WidgetPlacement p;
         p.enabled = Split(csv);
         p.right = Split(rightCsv);
-        auto system = std::find(p.enabled.begin(), p.enabled.end(), L"system");
-        if (!memoryExplicit && system != p.enabled.end() && !p.Enabled(L"memory")) {
-            p.enabled.insert(system, L"memory");
-            if (p.IsRight(L"system") && !p.IsRight(L"memory")) p.right.push_back(L"memory");
+        auto memory = std::find(p.enabled.begin(), p.enabled.end(), L"memory");
+        if (memory != p.enabled.end()) {
+            // Keep the existing System slot when both were present; otherwise use
+            // Memory's exact position and side. Unrelated entries stay where they were.
+            if (p.Enabled(L"system")) {
+                p.enabled.erase(memory);
+            } else {
+                *memory = L"system";
+                std::erase(p.right, L"system");
+                if (p.IsRight(L"memory")) p.right.push_back(L"system");
+            }
         }
         std::erase_if(p.right, [&](const auto& id) { return !p.Enabled(id); });
         return p;
     }
     static WidgetPlacement Read(const Json& j) {
         return Parse(j["TopBarWidgets"].String(L"system,weather,world"),
-                     j["TopBarWidgetsRight"].String(L"world"), j["TopBarWidgetMemoryExplicit"].Bool(false));
+                     j["TopBarWidgetsRight"].String(L"world"));
     }
     // The lower dock has one ordered list. Reorder the entire saved list (including
     // temporarily hidden or unknown kinds), but never migrate or write upper preferences.
     static bool ReorderLower(Json& value, const Id& id, const Id& before) {
         if (!value["ShowLowerBarWidgets"].Bool(true)) return false;
-        auto model = Parse(value["BarWidgets"].String(L"system,weather,focus"), L"", true);
+        WidgetPlacement model;
+        model.enabled = Split(value["BarWidgets"].String(L"system,weather,focus"));
         if (!model.Move(id, false, before)) return false;
         value.Set("BarWidgets", Json::Of(Join(model.enabled)));
         return true;
@@ -91,7 +99,7 @@ public:
     }
     void SetEnabled(const Id& idArg, bool on, bool side) {
         const Id id = Canon(idArg);
-        if (id.empty()) return;
+        if (id.empty() || id == L"memory") return;
         if (!on) { std::erase(enabled, id); std::erase(right, id); return; }
         if (Enabled(id)) { if (IsRight(id) != side) Move(id, side); return; }
         enabled.push_back(id);
@@ -100,7 +108,7 @@ public:
     void Save(Json& j) const {
         j.Set("TopBarWidgets", Json::Of(Join(enabled)));
         j.Set("TopBarWidgetsRight", Json::Of(Join(Lane(true))));
-        j.Set("TopBarWidgetMemoryExplicit", Json::Of(true));
+
     }
 };
 }  // namespace otb

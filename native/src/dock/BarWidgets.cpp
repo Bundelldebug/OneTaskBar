@@ -50,7 +50,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && (word == "memory" || reference_local::Handles(word)))) &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && reference_local::Handles(word))) &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -331,7 +331,7 @@ void BarWidgets::Read() {
         }
     }
     const auto has = [&](const char* id) { return std::find(kinds.begin(),kinds.end(),id)!=kinds.end(); };
-    const bool system = has("system"), ram = system || has("memory");
+    const bool system = has("system");
     FILETIME idle, kernel, user;
     if (system && GetSystemTimes(&idle, &kernel, &user)) {
         bool validSample=false;
@@ -347,7 +347,7 @@ void BarWidgets::Read() {
         while (cpuHistory.size() > 40) cpuHistory.pop_front();
     }
     MEMORYSTATUSEX state{sizeof(state)};
-    if (ram && GlobalMemoryStatusEx(&state) && state.ullTotalPhys) {
+    if (system && GlobalMemoryStatusEx(&state) && state.ullTotalPhys) {
         memory = state.dwMemoryLoad;
         memoryTotalGb = state.ullTotalPhys / 1073741824.0;
         memoryUsedGb = (state.ullTotalPhys - state.ullAvailPhys) / 1073741824.0;
@@ -389,15 +389,14 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
         return media.active && !media.title.empty() ? media.title : loc::T(L"미디어");
     }
     wchar_t text[64];
-    if (kind == "memory") {
-        if(!memoryTotalGb)return L"—";
-        swprintf(text,64,L"%d%%",int(memory+.5));
-        return text;
-    }
     if (kind == "system") {
-        if(Studio() && cpuHistory.empty()) return L"—";
-        if(Studio()) swprintf(text,64,L"%d%%",int(cpu+.5));
-        else swprintf(text, 64, L"%d%%  ·  %d%%", int(cpu + .5), int(memory + .5));
+        if (Studio()) {
+            const auto reading = [](bool known, double load) {
+                return known ? std::to_wstring(int(load + .5)) + L"%" : std::wstring(L"\u2014");
+            };
+            return L"CPU " + reading(!cpuHistory.empty(), cpu) + L"  \u00B7  RAM " + reading(memoryTotalGb > 0, memory);
+        }
+        swprintf(text, 64, L"%d%%  \u00B7  %d%%", int(cpu + .5), int(memory + .5));
         return text;
     }
     if (kind == "weather") {
@@ -427,7 +426,6 @@ const char* BarWidgets::PillGlyph(const std::string& kind) const {
     if (kind == "uptime") return "timer";
     if (kind == "media") return Media().playing ? "pause" : "play";
     if (kind == "system") return "task-manager";
-    if (kind == "memory") return "storage-share";
     if (kind == "battery") return charging ? "bolt" : "battery-plain";
     if (kind == "world") return "internet";
     if (kind == "focus") return "focus";
@@ -440,8 +438,10 @@ void BarWidgets::Measure() {
     for (const auto& kind : kinds) {
         float width = draw::TextWidth(PillText(kind), Studio()?14.f:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + (Studio()?13.f:10.f);
         if (kind == "media") width = std::min(width, height + 112.f);
-        if(Studio() && kind=="system")width=std::max(104.f,width+25.f);
-        if(Studio() && kind=="memory")width=std::max(170.f,width+92.f);
+        if (Studio() && kind == "system") {
+            // Changing number of digits should not push neighbouring capsules.
+            width = draw::TextWidth(L"CPU 100%  \u00B7  RAM 100%", 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + height + 13.f;
+        }
         pills.push_back(Pill{kind, total, width});
         total += width + (Studio() ? 8.f : kGap);
     }
@@ -583,24 +583,22 @@ void BarWidgets::Render() {
                 if(known) WeatherMark(context,report.code,report.day,mark,std::min(height*.58f,22.f));
                 else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),tone(.65f),false);
             }
-            const bool system=Studio()&&pill.kind=="system", mem=Studio()&&pill.kind=="memory";
             const float end=pill.left+pill.width-6, start=pill.left+height+1;
-            draw::Label(context,PillText(pill.kind),Studio()?14.f:12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
-                        D2D1::RectF(start,0,system?end-29:mem?start+37:end,height),tone(.95f),false);
-            if(mem && memoryTotalGb>0 && end-start>=116){
-                wchar_t used[40]{};swprintf(used,40,L"%.1f GB",memoryUsedGb);
-                draw::Label(context,used,12.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
-                    D2D1::RectF(start+37,0,end-35,height),tone(.54f),false);
-                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-4,height/2+2.5f),2.5f,tone(.16f));
-                Round(context,D2D1::RectF(end-33,height/2-2.5f,end-33+29*float(memory/100),height/2+2.5f),2.5f,D2D1::ColorF(0xE3A694));
-            }
-            if(system && cpuHistory.size()>1 && end-start>=57){
-                Com<ID2D1SolidColorBrush> line;
-                context->CreateSolidColorBrush(D2D1::ColorF(0xE7A893,.91f),line.Put());
-                const float dx=29.f/float(cpuHistory.size()-1);
-                for(size_t n=1;line && n<cpuHistory.size();++n)
-                    context->DrawLine({end-32+dx*(n-1),height*.65f-float(cpuHistory[n-1])*.11f},
-                        {end-32+dx*n,height*.65f-float(cpuHistory[n])*.11f},line.Get(),1.5f);
+            const auto text = PillText(pill.kind);
+            const bool system = Studio() && pill.kind == "system";
+            const size_t sep = system ? text.find(L"  \u00B7  ") : std::wstring::npos;
+            if (sep != std::wstring::npos &&
+                draw::TextWidth(text, 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) > end - start) {
+                // The overflow page can trim the first pill. Keep both counters present.
+                const float mid = height * .5f;
+                const float font = std::clamp((end-start) * .18f, 8.f, 10.5f);
+                draw::Label(context, text.substr(0, sep), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                            Align::Leading, D2D1::RectF(start,2,end,mid+1), tone(.95f), false);
+                draw::Label(context, text.substr(sep+5), font, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                            Align::Leading, D2D1::RectF(start,mid-1,end,height-2), tone(.95f), false);
+            } else {
+                draw::Label(context, text, Studio()?14.f:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                            Align::Leading, D2D1::RectF(start,0,end,height), tone(.95f), false);
             }
         }
     });
@@ -1004,7 +1002,7 @@ void BarWidgets::TrackStudio(POINT p,ULONGLONG now){
 }
 float BarWidgets::StudioHeight(const std::string& kind) const {
     if(reference_local::Handles(kind))return reference_local::Height(kind);
-    if(kind=="system" || kind=="memory")return 192;
+    if (kind == "system") return 248;
     if(kind=="weather"){WeatherReport r;if(ReadForecast(r))return 114.f+27*r.days.size()+20;return 102;}
     if(kind=="focus")return 255;
     if(kind=="world")return 296;
@@ -1055,8 +1053,7 @@ void BarWidgets::PressCard() {
         return;
     }
     Fold();
-    if (kind == "memory") shell::Open(L"taskmgr.exe");
-    else if (kind == "storage") shell::Open(L"ms-settings:storagesense");
+    if (kind == "storage") shell::Open(L"ms-settings:storagesense");
     else if (kind == "system" || kind == "uptime") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
     else if (kind == "battery") shell::Open(L"ms-settings:batterysaver");
@@ -1251,7 +1248,10 @@ bool BarWidgets::Check(std::string& report) {
     dock_look::Reload(savedLook);
     topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
     topBar.Place();
-    expect(choose("system")&&captured(L"system"),"sampled CPU and physical memory share one surface");
+    expect(topBar.PillText("system").find(L"CPU ") == 0 &&
+           topBar.PillText("system").find(L"RAM ") != std::wstring::npos &&
+           topBar.memoryTotalGb > 0, "the compact System face labels real CPU and RAM on a single widget");
+    expect(choose("system")&&captured(L"system"),"the expanded System face includes CPU history and physical memory");
     expect(choose("focus"),"focus uses a dedicated session controller");
     topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");
     topBar.RenderCard();pump(100);expect(captured(L"focus"),"focus controls capture from the real card");
