@@ -147,7 +147,7 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             source=&activities[row.source];
         live_view::CompactFace face{};
         if(source){
-            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(0x101018,.96f));
+            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(0x000000,.94f));
             auto bg=face.background;bg.a*=a;
             companion_look::Solid(c,{0,0,w,h},mid,bg);
             if(face.clock&&!face.pill)live_view::ClockSurface(c,{0,0,w,h},mid,a);

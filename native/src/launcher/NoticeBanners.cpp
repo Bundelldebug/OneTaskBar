@@ -207,8 +207,8 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
     Layout();
 }
 
-void NoticeBanners::Show(const NotificationFeed::Item& item) {
-    Cue(item);
+void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
+    if(audible)Cue(item);
     if (activity::OwnsNotification(item)) return;
     bool connect = IsGalaxyConnect(item);
     const RECT anchor = companionHome ? companionHome() : RECT{};
@@ -436,7 +436,10 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
         banner->progress = 0;
         // The small popup slides up; it does not unfold from the bar.
         const bool fromHome=banner->atHome();
-        if (fromHome) banner->source.source=banner->home;
+        if (fromHome) {
+            banner->source.source=banner->home;
+            banner->source.attachment=Bud::Attachment::Top;
+        }
         if (style::Animations() && (fromHome || (!banner->compact && style::FluidMotion() && bar && bar(banner->source.source)))) {
             banner->unfold = std::make_unique<FluidUnfold>();
             banner->surface.SetPlateOpacity(0);
@@ -580,10 +583,39 @@ void NoticeBanners::Close(Banner* banner, bool animate) {
 
 namespace otb {
 
+bool NoticeBanners::CheckHomeRoute(std::string& report) {
+    if(!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)) return false;
+    bool ok=true;
+    const auto expect=[&](bool value,const char* label){report+=(value?"PASS ":"FAIL ")+std::string(label)+"\n";ok &= value;};
+    const auto work=Primary().rcWork;
+    const LONG middle=(work.right+work.left)/2;
+    RECT seam{middle-76,work.top+6,middle+76,work.top+40};
+    NoticeBanners feed;feed.companionHome=[&]{return seam;};
+    NotificationFeed::Item a,b;a.id=1;a.app=L"Fixture A";a.title=L"Local test";a.body=L"Synthetic";
+    b.id=2;b.app=L"Fixture B";b.title=L"Another local test";b.body=L"Synthetic";
+    feed.Probe(a);feed.Probe(b);
+    if(feed.visible.size()!=2){expect(false,"two synthetic app popups");return false;}
+    RECT older{},newer{};
+    GetWindowRect(feed.visible[0]->surface.Handle(),&older);GetWindowRect(feed.visible[1]->surface.Handle(),&newer);
+    const auto closeToCentre=[&](const RECT& r){return std::abs((r.left+r.right)/2-middle)<=3;};
+    expect(feed.visible[0]->atHome()&&feed.visible[1]->atHome()&&closeToCentre(older)&&closeToCentre(newer),
+           "actual toast windows are horizontally centered on visible Home");
+    // Unfold leaves the actual card at its final bounds. In reduced motion, directly settle before sampling.
+    for(auto& banner:feed.visible){banner->progress=1;banner->Move();}
+    GetWindowRect(feed.visible[0]->surface.Handle(),&older);GetWindowRect(feed.visible[1]->surface.Handle(),&newer);
+    expect(newer.top>=seam.bottom && older.top>newer.bottom && older.bottom<=work.bottom,"different senders stack down from Home without overlap");
+    a.id=3;feed.Probe(a);
+    expect(feed.visible.size()==2 && feed.visible[0]->entries.size()==2,"same-app grouping does not duplicate a Home toast");
+    seam={};feed.Layout();for(auto& banner:feed.visible){banner->progress=1;banner->Move();}
+    GetWindowRect(feed.visible.back()->surface.Handle(),&newer);
+    expect(!feed.visible[1]->atHome()&&newer.right>=work.right-50&&newer.top>(work.bottom+work.top)/2,"unavailable Home returns the popup to its ordinary bottom-right route");
+    return ok;
+}
+
 void NoticeBanners::Probe(const NotificationFeed::Item& item) {
     Purge();
     baseline = true;
-    Show(item);
+    Show(item,false);
     Layout();
 }
 

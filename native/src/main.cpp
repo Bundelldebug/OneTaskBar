@@ -647,6 +647,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         RoUninitialize();
         return passed ? 0 : 1;
     }
+    if (arguments.find(L"--companion-toast-route-test") != std::wstring::npos) {
+        if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)) return 2;
+        RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
+        std::string report;const bool ok=NoticeBanners::CheckHomeRoute(report);
+        std::ofstream(std::filesystem::path(DataFolder())/L"companion-toast-route.txt")<<report;
+        Icons::Clear();wc::Compositor::Instance().Release();Graphics::Instance().Release();RoUninitialize();return ok?0:1;
+    }
     if (arguments.find(L"--companion-test") != std::wstring::npos || arguments.find(L"--calendar-origin-test") != std::wstring::npos) {
         if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
         RoInitialize(RO_INIT_SINGLETHREADED);Graphics::Instance().Create();wc::Compositor::Instance().Create();
@@ -654,6 +661,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         std::string report; bool ok=CalendarPanel::CheckTopOrigin(report);
         if(!calendarOnly){
             ok=TopBar::CheckCompanion(report)&&ok;
+            ok=NoticeBanners::CheckHomeRoute(report)&&ok;
             ok=FullscreenMedia::CheckActivityHub(report)&&ok;
         }
         std::ofstream(std::filesystem::path(DataFolder())/(calendarOnly?L"calendar-origin-check.txt":L"companion-check.txt"))<<report;
@@ -2027,6 +2035,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         style::Reload();
                         owner->ApplySettings();
                         media->Reload();
+                        if(dockWidgets){dockWidgets->Reload();owner->ReserveLowerWidgets(dockWidgets->MinimumLane());}
                         makeTop();
                         if(topWidgets)topWidgets->Reload();
                         if(topWorldWidgets)topWorldWidgets->Reload();

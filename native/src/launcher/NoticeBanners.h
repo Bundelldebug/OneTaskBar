@@ -43,10 +43,11 @@ public:
     // --panel-probe: shows `item` as a new popup without the freshness, app and C# checks.
     void Probe(const NotificationFeed::Item& item);
 
+    static bool CheckHomeRoute(std::string& report);
     struct Banner;
 
 private:
-    void Show(const NotificationFeed::Item& item);
+    void Show(const NotificationFeed::Item& item,bool audible=true);
     void Layout();
     void Paint(Banner* banner);
     void PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID2D1Bitmap* picture);
