@@ -36,6 +36,7 @@ public:
 
     MediaCard(Ids ids, UINT_PTR timer) : ids(ids), timer(timer) {}
 
+    void SetExtraKeys(int art,int repeat){ids.art=art;ids.repeat=repeat;}
     void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, const std::wstring& output, float dpiScale,
               const Hooks& hooks);
     // PillSlider.UpdateWaveClock: grows the wave in over .26 s while the card shows a playing track and lets it settle

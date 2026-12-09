@@ -1,3 +1,5 @@
+#include "ui/NowPlayingFace.h"
+#include "ui/ArtworkPalette.h"
 #include "dock/TopBar.h"
 #include "system/Brightness.h"
 #include "dock/CompanionAppearance.h"
@@ -136,6 +138,28 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
             return dockFace ? CompactDockInk(2, opacity) : companion_look::StripInk(opacity);
         };
         const auto ink=tone(a);
+        referenceCompactKeys.clear();
+        if(row.key==L"@media" && media.playing){
+            if(media.cover.Get()!=glanceArtSource.Get()){
+                glanceArt.Reset();glanceArtSource=media.cover;
+                if(media.cover)c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            }
+            const float end=glanceRows.size()>1?w-17:w;
+            const float zoom=h/44.f;
+            D2D1_MATRIX_3X2_F orig;c->GetTransform(&orig);
+            c->SetTransform(D2D1::Matrix3x2F::Scale(zoom,zoom)*orig);
+            if(media.cover.Get()!=referenceWaveSource.Get()){
+                referenceWaveSource=media.cover;referenceWaveTone=ArtworkPalette::Read(media.cover.Get()).progress;
+            }
+            Com<ID2D1SolidColorBrush> brushes[3];
+            now_playing::Wave(c,{0,0,end/zoom,44},media.cover?referenceWaveTone:ink,.72f*a,style::Animations()?GetTickCount64()*.001:0.,brushes);
+            now_playing::Face(c,{0,0,end/zoom,44},ink,glanceArt.Get(),media,referenceCompactTitle,[&](D2D1_RECT_F area,int key){
+                if(key)referenceCompactKeys.emplace_back(key,D2D1::RectF(area.left*zoom,area.top*zoom,area.right*zoom,area.bottom*zoom));
+            });
+            c->SetTransform(orig);
+            if(glanceRows.size()>1)glyphs::Draw(c,"chevron",ink,{w-11,mid},9);
+            return;
+        }
         const bool home=row.key==L"@day";
         const float glyphX=19;
         // One recognizable badge remains at the leading edge of every glance.
@@ -195,6 +219,13 @@ void TopBar::OpenGlance() {
     else if(row.source>=0)PressActivity(kActivityBase+row.source);
     else shell::Open(L"ms-settings:powersleep");
 }
+int TopBar::CompactMediaKey(float x,float y)const{
+    if(glanceKey!=L"@media"||!media.playing||referenceChipWidth<=0||HomeInMotion())return 0;
+    RECT host{};GetClientRect(glance->Handle(),&host);
+    x=(x-(host.right/glance->Scale()-referenceChipWidth)*.5f)*glanceDrawWidth/referenceChipWidth;
+    for(const auto& [id,b]:referenceCompactKeys)if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom)return id;
+    return 0;
+}
 bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(!style::companionBar || !glance)return false;
     if (m==Brightness::kBrightnessMessage) {
@@ -251,7 +282,17 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true);return true;
+    case WM_LBUTTONDOWN:
+        compactDownKey=CompactMediaKey(GET_X_LPARAM(l)/glance->Scale(),GET_Y_LPARAM(l)/glance->Scale());
+        if(compactDownKey){SetCapture(glance->Handle());return true;}return false;
+    case WM_CAPTURECHANGED:compactDownKey=0;return false;
     case WM_LBUTTONUP:
+        if(compactDownKey){
+            const int down=compactDownKey,up=CompactMediaKey(GET_X_LPARAM(l)/glance->Scale(),GET_Y_LPARAM(l)/glance->Scale());
+            compactDownKey=0;if(GetCapture()==glance->Handle())ReleaseCapture();
+            if(up==down&&!probe&&session){if(up==1)session->Previous();else if(up==2)session->PlayPause();else session->Next();}
+            return true;
+        }
         KillTimer(glance->Handle(),kRest);
         if(glanceRows.size()>1 && glanceKey!=L"@day" && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale())PickGlance(1);
         else if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);

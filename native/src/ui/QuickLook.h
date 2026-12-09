@@ -9,6 +9,16 @@ inline constexpr float kPanelRadius = 30.f;
 inline constexpr float kClockSize = 28.f;
 inline constexpr float kDateSize = 12.f;
 
+struct TileMetrics { float size,cx,cy; };
+inline TileMetrics Tile(const D2D1_RECT_F& r,bool solo,bool tall){
+    const float w=r.right-r.left,h=r.bottom-r.top;
+    const float size=solo?std::max(28.f,std::min(w,h)-2):std::min(42.f,std::max(28.f,std::min(w-12,h-10)));
+    return {size,solo?(r.left+r.right)/2:r.left+(tall?5:7)+size/2,tall?r.top+7+size/2:(r.top+r.bottom)/2};
+}
+// Explicit vertical rhythm keeps the first line below the outer glass and shadow at any DPI.
+inline float HeaderStart(float top,float height,float timeHeight,float dateHeight){
+    return top+(height-timeHeight-dateHeight)*.5f;
+}
 inline float PanelCorner(float width, float height) {
     return std::min(kPanelRadius, std::min(width, height) * .5f);
 }

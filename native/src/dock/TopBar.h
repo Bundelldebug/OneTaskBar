@@ -15,6 +15,7 @@
 #include "system/NotificationFeed.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
+#include "dock/CompanionHomeId.h"
 #include "dock/PinnedTrayView.h"
 #include "shell/Pins.h"
 #include "launcher/FluidUnfold.h"
@@ -146,6 +147,15 @@ private:
     RECT referenceWidgetLane{},referenceHomeBounds{},referenceWorldLane{};
     RECT referenceLeftBase{},referenceRightBase{};
     int referenceShift=0,referenceHoveredId=0,referenceDownId=0;
+    MediaCard referencePlayer{companion_home::PlayerKeys(),365};
+    std::vector<std::pair<int,D2D1_RECT_F>> referenceMediaSpots;
+    float referenceScroll=0,referenceOverflow=0,referencePlayerScale=1,referencePlayerLeft=0,referencePlayerTop=0;
+    Marquee referenceCompactTitle;
+    D2D1_COLOR_F referenceWaveTone{};
+    Com<IWICBitmapSource> referenceWaveSource;
+    std::vector<std::pair<int,D2D1_RECT_F>> referenceCompactKeys;
+    int compactDownKey=0;
+    int CompactMediaKey(float x,float y)const;
     companion_motion::Spring referenceHome;
     std::wstring referenceDay,referenceTime,referenceWeather,referenceWorld,referenceZone;
     DWORD foregroundPid = 0;

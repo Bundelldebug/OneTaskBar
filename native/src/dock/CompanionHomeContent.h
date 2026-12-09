@@ -1,5 +1,6 @@
 #pragma once
 #include "dock/CompanionAppearance.h"
+#include "dock/CompanionHomeId.h"
 #include "ui/Loc.h"
 #include "ui/PillSlider.h"
 #include "ui/QuickLook.h"
@@ -7,7 +8,7 @@
 #include <array>
 
 namespace otb::companion_home {
-enum class Id { None, Close, Wifi, Bluetooth, Display, Quick, Mute, Level, Sound, Previous, Play, Next, Timer, Focus, Stash, Brightness };
+
 using Box=D2D1_RECT_F;
 inline bool Inside(Box b,float x,float y){return x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom;}
 inline float Mid(float a,float b){return (a+b)*.5f;}
@@ -26,12 +27,12 @@ struct Layout {
     float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,stashTop,quickTop,height;
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
-        audioTop=75;
-        brightTop=audioTop+108;
-        gridTop=audioTop+111+(brightness?58.f:0.f);
-        gridHeight=(columns==1?3:2)*36;
-        mediaTop=gridTop+gridHeight+8;
-        actions=mediaTop+mediaReveal*(narrow?92:55);
+        gridTop=80;
+        gridHeight=(columns==1?3:2)*48;
+        audioTop=gridTop+gridHeight+5;
+        brightTop=audioTop+(narrow?62:0);
+        mediaTop=audioTop+92+(brightness&&narrow?62:0);
+        actions=mediaTop+mediaReveal*145;
         stashTop=actions+(narrow?76:46);
         quickTop=stashTop+(stash?35:0)+6;
         height=quickTop+42+10;
@@ -42,22 +43,15 @@ struct Layout {
         case Id::Wifi:case Id::Bluetooth:case Id::Display:{
             int i=int(k)-int(Id::Wifi);
             const float cell=(w-2*pad)/columns;
-            const float y=gridTop+(i/columns)*36;
-            return {pad+(i%columns)*cell,y,(i==2?w-pad:pad+(i%columns+1)*cell),y+36};
+            const float y=gridTop+(i/columns)*48;
+            return {pad+(i%columns)*cell,y,(i==2?w-pad:pad+(i%columns+1)*cell),y+48};
         }
         case Id::Quick:return {pad,quickTop,w-pad,quickTop+42};
-        case Id::Mute:return {pad,audioTop+27,pad+36,audioTop+63};
-        case Id::Level:return {pad+36,audioTop+27,w-pad-5,audioTop+63};
-        case Id::Sound:return {pad,audioTop+64,w-pad,audioTop+100};
-        case Id::Brightness:return brightness?Box{pad,brightTop+23,w-pad,brightTop+55}:Box{};
-        case Id::Previous:case Id::Play:case Id::Next:{
-            if(!media)return {};
-            int i=int(k)-int(Id::Previous);
-            float step=narrow?std::min(38.f,(w-2*pad)/3):31.f;
-            float base=narrow?w*.5f-1.5f*step:w-pad-3*step;
-            float top=mediaTop+(narrow?46:1);
-            return {base+i*step,top,base+(i+1)*step,top+36};
-        }
+        case Id::Mute:return {pad,audioTop+23,pad+32,audioTop+55};
+        case Id::Level:return {pad+32,audioTop+23,brightness&&!narrow?w*.5f-3:w-pad,audioTop+55};
+        case Id::Sound:{float y=audioTop+56+(brightness&&narrow?62:0);return {pad,y,w-pad,y+34};}
+        case Id::Brightness:return brightness?Box{narrow?pad:w*.5f+3,brightTop+23,w-pad,brightTop+55}:Box{};
+        // The shared MediaCard registers its own precise spots during drawing.
         case Id::Timer:case Id::Focus:{
             bool second=k==Id::Focus;
             if(narrow)return {pad,actions+(second?38:0),w-pad,actions+(second?76:38)};
@@ -70,7 +64,7 @@ struct Layout {
     Box SliderBox(Id id=Id::Level)const{
         if(id==Id::Brightness)return Area(id);
         const float cy=Mid(Area(Id::Level).top,Area(Id::Level).bottom);
-        return {pad,cy-16,w-pad,cy+16};
+        return {pad,cy-16,Area(Id::Level).right,cy+16};
     }
     float RailStart(Id id=Id::Level)const{return SliderBox(id).left;}
     float RailEnd(Id id=Id::Level)const{return SliderBox(id).right;}
@@ -94,6 +88,7 @@ inline float Reveal(float ink,int section) {
     return t*t*(3-2*t);
 }
 struct Readout {
+    std::function<void(Box,float)> drawPlayer;
     std::wstring date,time,title,artist,timer,focus,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
     int volume=0,brightness=-1;Id hovered=Id::None,down=Id::None;size_t stash=0;
@@ -128,8 +123,12 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     };
     section(0,[&](float a){
         const auto close=l.Area(Id::Close);
-        text(d.time,w<220?22:quick_look::kClockSize,{p,12,close.left-2,46},a,true);
-        text(d.date,quick_look::kDateSize,{p,44,w-p,67},.73f*a);
+        const float font=w<220?22.f:quick_look::kClockSize;
+        const float th=draw::TextHeight(d.time,font,DWRITE_FONT_WEIGHT_SEMI_BOLD,300,60);
+        const float dh=draw::TextHeight(d.date,quick_look::kDateSize,DWRITE_FONT_WEIGHT_NORMAL,300,40);
+        const float y=quick_look::HeaderStart(12,64,th,dh);
+        text(d.time,font,{p,y,close.left-2,y+th},a,true);
+        text(d.date,quick_look::kDateSize,{p,y+th,w-p,y+th+dh},.73f*a);
         if(w>=305){
             glyph(d.identityGlyph,close.left-101,32,14,a*.8f);
             text(d.identity,12,{close.left-90,17,close.left-5,46},.76f*a,true);
@@ -139,11 +138,11 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
     });
     section(1,[&](float a){
         const float y=l.audioTop;
-        film({p,y,w-p,y+103},20,a);
+        const float audioRight=l.Area(Id::Level).right;
         const int level = d.muted ? 0 : d.volume;
-        text(loc::T(L"음량"),14,{p+4,y+2,w-p-45,y+30},a,true);
+        text(loc::T(L"음량"),14,{p+4,y-1,audioRight-42,y+22},a,true);
         if (!style::ValueNumbers() || !d.audio)
-            text(d.audio?std::to_wstring(level)+L"%":L"—",14,{w-p-48,y+2,w-p-10,y+30},.88f*a,true,Align::Trailing);
+            text(d.audio?std::to_wstring(level)+L"%":L"—",14,{audioRight-44,y-1,audioRight-4,y+22},.88f*a,true,Align::Trailing);
         const auto inverse=companion_look::DarkStrip()?D2D1::ColorF(0x19221E):D2D1::ColorF(0xFFFFFF);
         const SliderTone tone{fg(.13f),fg(1),fg(.9f),inverse};
         const auto drawSlider=[&](Id id,int level,const char* mark,bool available,const std::wstring& endpoint={}){
@@ -159,7 +158,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         if (d.audio){hover(Id::Mute,a);hover(Id::Level,a);}
         if (l.brightness && d.brightness>=0) {
             const float top=l.brightTop;
-            text(loc::T(L"밝기"),14,{p+4,top,w-p-48,top+21},a,true);
+            text(loc::T(L"밝기"),14,{l.Area(Id::Brightness).left+4,top-1,w-p-44,top+22},a,true);
             if (!style::ValueNumbers())
                 text(std::to_wstring(d.brightness)+L"%",14,{w-p-48,top,w-p-10,top+21},.88f*a,true,Align::Trailing);
             drawSlider(Id::Brightness,d.brightness,"brightness",true);
@@ -179,15 +178,15 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         for(int i=0;i<3;++i){
             const auto b=l.Area(Id(int(Id::Wifi)+i));
             const float cy=Mid(b.top,b.bottom);
-            film({b.left+1,b.top+1,b.right-1,b.bottom-1},17,a);
-            const float x=b.left+19;
+            film({b.left+1,b.top+1,b.right-1,b.bottom-1},23,a);
+            const auto t=quick_look::Tile(b,false,false);const float x=t.cx,r=t.size*.5f;
             if(i==0&&d.wifiConnected){
-                quick_look::Medallion(c,{x-13,cy-13,x+13,cy+13},fg(a),a>.95f&&!style::Light());
+                quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(a),a>.95f&&!style::Light());
                 auto on=companion_look::DarkStrip()?D2D1::ColorF(0x19221E,a):D2D1::ColorF(0xFFFFFF,a);
-                glyphs::Draw(c,icons[i],on,{x,cy},14);
-            }else{quick_look::Medallion(c,{x-13,cy-13,x+13,cy+13},fg(.11f*a),a>.95f&&!style::Light());glyph(icons[i],x,cy,14,.86f*a);}
+                glyphs::Draw(c,icons[i],on,{x,cy},19);
+            }else{quick_look::Medallion(c,{x-r,cy-r,x+r,cy+r},fg(.11f*a),a>.95f&&!style::Light());glyph(icons[i],x,cy,14,.86f*a);}
             hover(Id(int(Id::Wifi)+i),a);
-            text(labels[i],13,{b.left+37,b.top,b.right-(b.right-b.left>=112?23:3),b.bottom},a);
+            text(labels[i],13,{b.left+t.size+15,b.top,b.right-(b.right-b.left>=112?23:3),b.bottom},a);
             nav(b,a);
         }
     });
@@ -195,22 +194,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         if(!l.media||l.mediaReveal<.005f)return;
         a*=l.mediaReveal;
         c->PushAxisAlignedClip({p,l.mediaTop,w-p,l.actions-1},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        const float y=l.mediaTop,art=40;
-        film({p,y-3,w-p,l.actions-4},17,a);
-        Box cover{p,y,p+art,y+art};
-        if(d.art){
-            if(a<.99f){auto layer=D2D1::LayerParameters1(cover);layer.opacity=a;c->PushLayer(layer,nullptr);}
-            draw::Cover(c,d.art,cover,10);
-            if(a<.99f)c->PopLayer();
-        }else{fill(cover,10,.08f*a);glyph("headphones",p+20,y+20,21,a*.72f);}
-        const float end=l.narrow?w-p:l.Area(Id::Previous).left-7;
-        text(d.title,15,{p+48,y,end,y+22},a,true);text(d.artist,12,{p+48,y+20,end,y+42},.68f*a);
-        const char* icons[]={"previous",d.playing?"pause":"play","next"};const bool active[]={d.previous,d.play,d.next};
-        for(int i=0;i<3;++i){auto b=l.Area(Id(int(Id::Previous)+i));float x=Mid(b.left,b.right),cy=Mid(b.top,b.bottom);
-            if(active[i])hover(Id(int(Id::Previous)+i),a);
-            if(i==1)fill({x-14,cy-14,x+14,cy+14},14,.12f*a);
-            glyph(icons[i],x,cy,i==1?16.f:14.f,a*(active[i]?1:.30f));
-        }
+        if(d.drawPlayer)d.drawPlayer({p,l.mediaTop,w-p,l.mediaTop+139},a);
         c->PopAxisAlignedClip();
     });
     section(4,[&](float a){

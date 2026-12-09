@@ -173,13 +173,30 @@ bool TopBar::CheckCompanion(std::string& report){
         bar.companionOutput=L"Desktop audio";bar.volume=54;bar.muted=false;bar.DrawReferenceHome();
         const auto captureHome=[&](const wchar_t* name){
             const auto savedMedia=bar.media;
-            bar.media.title=L"샘플 트랙";bar.media.artist=L"One TaskBar";bar.media.cover.Reset();
+            bar.media.title=L"샘플 트랙";bar.media.artist=L"One TaskBar";
             bar.DrawReferenceHome();Settle(45);
             RECT crop=bar.referenceHomeBounds;
             MapWindowPoints(nullptr,center,reinterpret_cast<POINT*>(&crop),2);
             const bool captured=companion_capture::Save(center,crop,DataFolder()+L"\\"+name,0x15181D,nullptr,true);
             bar.media=savedMedia;bar.DrawReferenceHome();return captured;
         };
+        expect(bar.referencePlayer.Cover()!=nullptr,"Home mounts the real album-backed MediaCard");
+        for(const auto id:{companion_home::Id::Previous,companion_home::Id::Play,companion_home::Id::Next,companion_home::Id::Shuffle,companion_home::Id::Repeat,companion_home::Id::Seek})
+            expect(std::any_of(bar.referenceMediaSpots.begin(),bar.referenceMediaSpots.end(),[=](const auto& e){return e.first==int(id)&&e.second.right>e.second.left;}),
+                   "enabled native player action has its actual layout hit area");
+        {
+            const auto seek=std::find_if(bar.referenceMediaSpots.begin(),bar.referenceMediaSpots.end(),[](const auto& e){return e.first==int(companion_home::Id::Seek);});
+            if(seek!=bar.referenceMediaSpots.end()){
+                const auto area=seek->second;const float dpi=bar.glance->Scale();
+                const auto point=[&](float fraction){return MAKELPARAM(int(std::lround((14+area.left+(area.right-area.left)*fraction)*dpi)),
+                    int(std::lround((area.top+area.bottom)*.5f*dpi)));};
+                LRESULT ignored=0;bar.ReferenceHomeMessage(WM_LBUTTONDOWN,MK_LBUTTON,point(.2f),ignored);
+                expect(bar.referencePlayer.Seeking(),"pressing the drawn timeline starts a real MediaCard seek");
+                bar.ReferenceHomeMessage(WM_MOUSEMOVE,MK_LBUTTON,point(.7f),ignored);
+                bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point(.7f),ignored);
+                expect(!bar.referencePlayer.Seeking()&&GetCapture()!=center,"seek release clears capture without sending a hardware media command in this fixture");
+            }
+        }
         RECT home=bar.referenceHomeBounds, status{};GetWindowRect(bar.right->Handle(),&status);
         RECT shiftedWidget{},shiftedClock{};
         GetWindowRect(referenceWidgets.Handle(),&shiftedWidget);GetWindowRect(bar.left->Handle(),&shiftedClock);

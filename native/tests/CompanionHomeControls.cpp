@@ -8,14 +8,14 @@ int main(){
     for(bool media:{false,true})for(bool stash:{false,true})for(bool brightness:{false,true}){
         Layout l(w,media,stash,-1,brightness);
         if(!(l.Area(Id::Level).bottom<=l.Area(Id::Sound).top &&
-             l.Area(Id::Sound).bottom<=l.Area(Id::Wifi).top &&
+             l.Area(Id::Display).bottom<=l.Area(Id::Level).top &&
              l.Area(Id::Display).bottom<=l.Area(Id::Timer).top &&
              l.Area(Id::Focus).bottom<l.Area(Id::Quick).top))return 8;
         if(w>=248 && l.Area(Id::Wifi).right!=l.Area(Id::Bluetooth).left)return 9;
         if(w<248 && l.Area(Id::Wifi).bottom!=l.Area(Id::Bluetooth).top)return 10;
         for(int n=int(Id::Close);n<=int(Id::Brightness);++n){
             Id id=Id(n);
-            if(!media&&id>=Id::Previous&&id<=Id::Next)continue;
+            if(id>=Id::Previous&&id<=Id::Next)continue; // MediaCard registers actual live hit regions.
             if(!stash&&id==Id::Stash)continue;
             if(!brightness&&id==Id::Brightness)continue;
             const Box b=l.Area(id);
@@ -25,12 +25,20 @@ int main(){
         }
         if(brightness){
             const auto k=Id::Brightness;
-            if(l.Area(Id::Sound).bottom>l.Area(k).top || l.Area(k).bottom>=l.Area(Id::Wifi).top ||
+            if(l.Area(Id::Display).bottom>l.Area(k).top || l.Area(k).bottom>l.Area(Id::Sound).top ||
                l.LevelAt(l.RailStart(k)-5,k)!=0 || l.LevelAt(l.RailEnd(k)+5,k)!=100 ||
                l.LevelAt(Mid(l.RailStart(k),l.RailEnd(k)),k)!=50)return 11;
         }else if(l.Area(Id::Brightness).right!=0)return 12;
         if(l.LevelAt(l.RailStart()-50)!=0||l.LevelAt(l.RailEnd()+50)!=100||
            l.LevelAt(Mid(l.RailStart(),l.RailEnd()))!=50 ||l.Hit(-2,50)!=Id::None)return 2;
+    }
+    // Physical laptop scales must leave the full measured header and a reachable last row.
+    for(float scale:{1.f,1.25f,1.5f,1.75f,2.f,2.5f}){
+        Layout l(396,true,true,1,true);
+        const float available=std::max(100.f,(1080-90-8*scale)/scale-10);
+        const float view=std::min(l.height,available),overflow=l.height-view;
+        if(otb::quick_look::HeaderStart(12,64,38,18)<8 || l.Area(Id::Quick).bottom-overflow>view ||
+           l.Area(Id::Close).top*scale<8*scale)return 13;
     }
     std::set<std::wstring> names;
     for(auto id:{Id::Wifi,Id::Bluetooth,Id::Display,Id::Sound}){

@@ -245,7 +245,7 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     float headerTop = 22, headerLeft = 25, headerRight = right - 2;
     float clockHeight = draw::TextHeight(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
     float dateHeight = draw::TextHeight(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-    float blockTop = headerTop + (kHeader - clockHeight - dateHeight) / 2;
+    float blockTop = quick_look::HeaderStart(headerTop,kHeader,clockHeight,dateHeight);
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
     float clockRight = headerRight - actionsWidth - 4;
     float clockWidth = std::max(TextWidth(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
@@ -435,13 +435,10 @@ void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, 
 void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect) {
     const toggles::Spec* spec = toggles::Find(slot.key);
     if (!spec) return;
-    float w = rect.right - rect.left, h = rect.bottom - rect.top;
     bool solo = slot.columns == 1 && slot.rows == 1, tall = slot.rows > 1;
     // QuickWidgetTile.Place: a solo tile is all toggle (min(w, h) - 2, glyph 25); a wide one has a 42 toggle 7 in from
     // the left (glyph 22) and the words 18 after it.
-    float size = solo ? std::max(28.f, std::min(w, h) - 2) : std::min(42.f, std::max(28.f, std::min(w - 12, h - 10)));
-    float cx = solo ? (rect.left + rect.right) / 2 : rect.left + (tall ? 5 : 7) + size / 2;
-    float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
+    const auto [size,cx,cy]=quick_look::Tile(rect,solo,tall);
     bool on = On(slot.key);
     // A Samsung feature or devices app that is not installed.
     bool available = on || !toggles::Handles(slot.key) || toggles::Available(slot.key);
