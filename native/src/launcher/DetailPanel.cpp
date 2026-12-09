@@ -1,6 +1,5 @@
 #include "launcher/DetailPanel.h"
 #include "gfx/FrameClock.h"
-#include "gfx/FrameClock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,7 +112,7 @@ void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::
     Open();
 }
 
-bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name){
+bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report){
     // Use the real popup path but no radio requests, scans, input, activation, or live contents.
     struct OwnPage final:DetailPanel{void Load() override{} void Content(ID2D1DeviceContext*) override{}};
     OwnPage page;page.openWithoutFocus=true;int backs=0;
@@ -122,14 +121,19 @@ bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name)
         return std::abs(r.left-source.left)<=1 && std::abs(r.right-source.right)<=1 && std::abs(r.top-source.top)<=1;
     };
     RECT first{},frame{};
-    if(!page.VisibleFootprint(first) || !aligned(first) || (style::Animations() && std::abs(first.bottom-source.bottom)>1))return false;
-    bool grew=false,ok=true;
+    const bool opening=page.VisibleFootprint(first)&&aligned(first)&&(!style::Animations()||std::abs(first.bottom-source.bottom)<=1);
+    const LONG goal=source.top+LONG(std::lround(page.height*page.surface.Scale()));
+    bool ok=opening;
     const auto end=GetTickCount64()+(style::Animations()?1100:1);
     do{
         if(FrameClock::Instance().Active())FrameClock::Instance().Tick();
-        ok&=page.VisibleFootprint(frame)&&aligned(frame);grew|=frame.bottom>source.bottom+2;
+        ok&=page.VisibleFootprint(frame)&&aligned(frame);
         Sleep(8);
     }while(GetTickCount64()<end);
+    ok&=std::abs(frame.bottom-goal)<=1;
+    report+="Detail rect x/top/width/height source="+std::to_string(source.left)+","+std::to_string(source.top)+","+std::to_string(source.right-source.left)+","+std::to_string(source.bottom-source.top)
+        +" start="+std::to_string(first.left)+","+std::to_string(first.top)+","+std::to_string(first.right-first.left)+","+std::to_string(first.bottom-first.top)
+        +" final="+std::to_string(frame.left)+","+std::to_string(frame.top)+","+std::to_string(frame.right-frame.left)+","+std::to_string(frame.bottom-frame.top)+"\n";
     ok&=page.Back() && backs==1;
     if(style::Animations()){
         const auto deadline=GetTickCount64()+1000;
@@ -140,7 +144,7 @@ bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name)
         }
     }
     ok&=!IsWindowVisible(page.Handle())&&!page.Back();
-    return grew&&ok;
+    return ok;
 }
 bool DetailPanel::CheckHomeReturn() {
     // A private probe handle, with no live radio scan, no settings changes and no system inputs.

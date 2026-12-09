@@ -44,7 +44,7 @@ public:
     void OpenOutput(const Bud& source);
     static bool CheckActivityOutput();
     static bool CheckHomeReturn();
-    static bool CheckHomeGeometry(const RECT& source,const std::wstring& name);
+    static bool CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report);
     // The back key: quick settings comes back (taking this page's outline over).
     std::function<void()> back;
     // The sound page's per-app volume list; back returns to the outputs.
