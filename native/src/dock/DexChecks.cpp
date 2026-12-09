@@ -23,9 +23,25 @@ bool CaptureOwned(HWND window,const std::wstring& file) {
     LONG w=old.right-old.left,h=old.bottom-old.top,x=mi.rcMonitor.left+(mi.rcMonitor.right-mi.rcMonitor.left-w)/2,y=mi.rcWork.top+100;
     Surface matte(L"One TaskBar - isolated DeX surface",true);matte.Place(x,y-12,w,h+24);
     matte.Draw([](auto* c){c->Clear(D2D1::ColorF(0x405768));});matte.Show();
-    SetWindowPos(window,HWND_TOPMOST,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE);DwmFlush();Sleep(60);DwmFlush();
-    HDC dc=GetDC(nullptr);const auto swatch=dc?GetPixel(dc,x+w/2,y-5):CLR_INVALID;if(dc)ReleaseDC(nullptr,dc);
-    const bool ok=swatch==RGB(0x40,0x57,0x68)&&SaveProbeWindow(window,file);
+    if(!SetWindowPos(window,HWND_TOPMOST,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE))return false;
+    // Submit the owned color through the compositor queue before inspecting its pixels.
+    const auto deadline=GetTickCount64()+185;
+    do{
+        MSG m{};
+        while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){
+            if(m.message==WM_TIMER)continue;
+            TranslateMessage(&m);DispatchMessageW(&m);
+        }
+        DwmFlush();Sleep(7);
+    }while(GetTickCount64()<deadline);
+    HDC dc=GetDC(nullptr);
+    bool own=dc!=nullptr;
+    if(dc){
+        for(int i:{1,2,3}) for(int j:{-5,int(h)+5})
+            own=own&&GetPixel(dc,x+(w*i)/4,y+j)==RGB(0x40,0x57,0x68);
+        ReleaseDC(nullptr,dc);
+    }
+    const bool ok=own&&SaveProbeWindow(window,file);
     SetWindowPos(window,HWND_TOPMOST,old.left,old.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);return ok;
 }
 }
