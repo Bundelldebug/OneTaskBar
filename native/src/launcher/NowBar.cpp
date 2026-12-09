@@ -456,7 +456,7 @@ void NowBar::UpdateActivity() {
         return;
     }
     if (FrameClock::Instance().Running(&activity)) return;
-    FrameClock::Instance().Run(&activity, [this](double seconds) {
+    FrameClock::Instance().RunPassive(&activity, [this](double seconds) {
         seconds *= style::Pace();
         const float target = media.playing ? 1.f : 0.f;
         waveAmount += (target - waveAmount) * float(1 - std::exp(-seconds * 12));

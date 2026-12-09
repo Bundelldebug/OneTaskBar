@@ -223,7 +223,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     status.OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return StatusMessage(m, w, l, r); });
     shellHook = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(apps.Handle());
-    // the attention glow, badges and progress are looked at again on this clock (fast while one glows).
+    // Poll app badges/progress cheaply; repaint only when a signal changes or attention pulses.
     SetTimer(apps.Handle(), 41, 700, nullptr);
     audio.reset(new AudioWatcher(status.Handle()));
     audio->Read(volume, muted);
@@ -734,6 +734,27 @@ void Dock::AnimateStatus() {
     });
 }
 
+Dock::AppSignal Dock::ReadAppSignal(const Item& item) const {
+    int count = 0;
+    for (HWND window : item.windows) {
+        wchar_t title[64] = L"";
+        GetWindowTextW(window, title, 64);
+        if (title[0] != L'(' && title[0] != L'[') continue;
+        int number = _wtoi(title + 1);
+        const wchar_t* end = title + 1;
+        while (iswdigit(*end)) ++end;
+        if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
+    }
+    return {count, !item.pin.appId.empty() && custom::AppAlert(item.pin.appId), custom::AppProgress(ProgramOf(item))};
+}
+
+bool Dock::AppSignalsChanged() const {
+    if (paintedAppSignals.size() != items.size()) return true;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (!(paintedAppSignals[i] == ReadAppSignal(items[i]))) return true;
+    return false;
+}
+
 void Dock::DrawApps() {
     if (!displayApps) return;
     const auto now = GetTickCount64();
@@ -741,6 +762,9 @@ void Dock::DrawApps() {
         if (!i->second.Active(now)) i = launching.erase(i);
         else ++i;
     }
+    paintedAppSignals.clear();
+    paintedAppSignals.reserve(items.size());
+    for (const auto& item : items) paintedAppSignals.push_back(ReadAppSignal(item));
     bool animateLoading = false;
     float scale = apps.Scale();
     apps.Draw([&](ID2D1DeviceContext* context) {
@@ -830,17 +854,7 @@ void Dock::DrawApps() {
             }
             // a count in its window title ("(3) ...") as a red badge at the icon's corner.
             {
-                int count = 0;
-                for (HWND window : item.windows) {
-                    wchar_t title[64] = L"";
-                    GetWindowTextW(window, title, 64);
-                    if (title[0] == L'(' || title[0] == L'[') {
-                        int number = _wtoi(title + 1);
-                        const wchar_t* end = title + 1;
-                        while (iswdigit(*end)) ++end;
-                        if (number > 0 && (*end == L')' || *end == L']')) count = std::max(count, number);
-                    }
-                }
+                int count = paintedAppSignals[i].titleCount;
                 // seen once its window is in front — hidden until the count grows again (or goes and comes
                 // back); the badge Windows' own taskbar button carries (Discord's unread dot) as a red dot with a
                 // white one inside, seen the same way.
@@ -864,7 +878,7 @@ void Dock::DrawApps() {
                 }
                 auto seenCount = badgeSeen.find(key);
                 bool fresh = count > 0 && (seenCount == badgeSeen.end() || count > seenCount->second);
-                bool alert = !item.pin.appId.empty() && custom::AppAlert(item.pin.appId);
+                bool alert = paintedAppSignals[i].alert;
                 if (!alert) alertSeen.erase(key);
                 else if (front) alertSeen.insert(key);
                 bool dot = alert && !alertSeen.count(key) && !fresh;
@@ -887,7 +901,7 @@ void Dock::DrawApps() {
                 }
             }
             // a download or copy of it in progress (the Now Bar's) as a thin bar under it.
-            double progress = custom::AppProgress(ProgramOf(item));
+            double progress = paintedAppSignals[i].progress;
             if (progress >= 0) {
                 float dotY = 22 + 17 * cell, half = 1.5f * cell, wide = 26 * cell;
                 D2D1_RECT_F track = AppRect(D2D1::RectF(centre - wide / 2, dotY - half, centre + wide / 2, dotY + half));
@@ -1628,7 +1642,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 SetTimer(apps.Handle(), 41, 50, nullptr);
             }
         } else if (w == HSHELL_WINDOWACTIVATED || w == 0x8004 || w == HSHELL_WINDOWDESTROYED) {
-            flashing.erase(about);
+            if (flashing.erase(about) && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
             programs.erase(about);
         }
         // Window created, destroyed, activated or retitled: refresh once, after the burst.
@@ -1658,10 +1672,13 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             return true;
         }
         if (w == 41) {
+            const bool hadAttention = !flashing.empty();
             HWND front = GetForegroundWindow();
             for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
-            if (flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
-            if (apps.Visible()) DrawApps();
+            if (hadAttention && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
+            if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
+                (hadAttention || !launching.empty() || AppSignalsChanged()))
+                DrawApps();
             return true;
         }
         if (w == 7) {

@@ -15,6 +15,7 @@
 
 namespace otb {
 namespace {
+constexpr double kPassiveInterval = 1.0 / 66.0;
 struct ProfileRow { unsigned calls = 0; double totalMs = 0, maxMs = 0; };
 std::map<std::string, ProfileRow> frameProfile;
 bool ProfileFrames() {
@@ -48,15 +49,22 @@ FrameClock& FrameClock::Instance() {
 }
 
 void FrameClock::Run(const void* key, Step step) {
+    Register(key, std::move(step), false);
+}
+
+void FrameClock::RunPassive(const void* key, Step step) {
+    Register(key, std::move(step), true);
+}
+
+void FrameClock::Register(const void* key, Step step, bool passive) {
     for (auto& entry : steps) {
         if (entry.key == key) {
-            entry.step = std::move(step);
-            entry.serial = ++serials;
+            entry = {key, std::move(step), ++serials, passive};
             return;
         }
     }
     if (steps.empty()) last = 0;
-    steps.push_back({key, std::move(step), ++serials});
+    steps.push_back({key, std::move(step), ++serials, passive});
 }
 
 void FrameClock::Stop(const void* key) {
@@ -65,12 +73,13 @@ void FrameClock::Stop(const void* key) {
 }
 
 bool FrameClock::Early() const {
-    if (!limited || last == 0) return false;
+    if (last == 0 || steps.empty()) return false;
+    if (!limited && !std::all_of(steps.begin(), steps.end(), [](const Entry& e) { return e.passive; })) return false;
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
     // A little under 1/60 s, so a 60 Hz display never skips and a 120 Hz one takes every other frame.
-    return double(now.QuadPart - last) / double(frequency.QuadPart) < 1.0 / 66;
+    return double(now.QuadPart - last) / double(frequency.QuadPart) < kPassiveInterval;
 }
 
 namespace {
@@ -108,7 +117,7 @@ void FrameClock::Tick() {
     // The first frame of a fresh animation advances one nominal frame, not the time spent setting it up.
     double seconds = last == 0 ? 1.0 / 120 : double(now.QuadPart - last) / double(frequency.QuadPart);
     last = now.QuadPart;
-    seconds = std::min(seconds, 0.1) * pace;
+    seconds = std::min(seconds, 0.1);
     ++frames;
     // Steps may start or stop other steps, so run over a copy. One stopped or replaced meanwhile is not run, and only
     // the registration that finished is removed: a step started again from inside this frame stays.
@@ -118,19 +127,28 @@ void FrameClock::Tick() {
     };
     ticking = true;
     for (auto& entry : current) {
-        if (registered(entry) == steps.end()) continue;
+        auto active = registered(entry);
+        if (active == steps.end()) continue;
+        double advance = seconds;
+        if (active->passive) {
+            active->passiveTime += seconds;
+            if (active->started && active->passiveTime < kPassiveInterval) continue;
+            advance = active->passiveTime;
+            active->passiveTime = 0;
+            active->started = true;
+        }
         bool keep;
         if (ProfileFrames()) {
             LARGE_INTEGER before{}, after{};
             QueryPerformanceCounter(&before);
-            keep = entry.step(seconds);
+            keep = entry.step(advance * pace);
             QueryPerformanceCounter(&after);
             auto& row = frameProfile[entry.step.target_type().name()];
             const double ms = (after.QuadPart - before.QuadPart) * 1000.0 / frequency.QuadPart;
             ++row.calls;
             row.totalMs += ms;
             row.maxMs = std::max(row.maxMs, ms);
-        } else keep = entry.step(seconds);
+        } else keep = entry.step(advance * pace);
         if (keep) continue;
         auto done = registered(entry);
         if (done != steps.end()) steps.erase(done);

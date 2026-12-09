@@ -15,6 +15,8 @@ public:
     static FrameClock& Instance();
     // A key replaces an earlier step with the same key, so a retargeted animation never runs twice.
     void Run(const void* key, Step step);
+    // Continuous decorative motion is bounded; interactive geometry stays on the display clock.
+    void RunPassive(const void* key, Step step);
     void Stop(const void* key);
     bool Running(const void* key) const {
         for (const auto& entry : steps)
@@ -41,7 +43,15 @@ public:
     static unsigned long long PacedTicks() { return (unsigned long long)(Paced() * 1000); }
 
 private:
-    struct Entry { const void* key; Step step; unsigned serial; };
+    void Register(const void* key, Step step, bool passive);
+    struct Entry {
+        const void* key;
+        Step step;
+        unsigned serial;
+        bool passive;
+        bool started = false;
+        double passiveTime = 0;
+    };
     struct Deferred { const void* key; std::function<void()> work; };
     std::vector<Deferred> later;
     bool ticking = false;

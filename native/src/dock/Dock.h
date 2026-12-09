@@ -320,6 +320,15 @@ private:
     UINT shellHook = 0;
     // windows asking for attention (HSHELL_FLASH), until they are brought forward; a program per window.
     std::set<HWND> flashing;
+    struct AppSignal {
+        int titleCount;
+        bool alert;
+        double progress;
+        bool operator==(const AppSignal&) const = default;
+    };
+    AppSignal ReadAppSignal(const Item& item) const;
+    bool AppSignalsChanged() const;
+    std::vector<AppSignal> paintedAppSignals;
     std::map<std::wstring, int> badgeSeen;  // the title count last seen with its window in front
     std::set<std::wstring> alertSeen;       // taskbar badges seen with the window in front
     bool badgeLoaded = false;

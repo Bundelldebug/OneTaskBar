@@ -49,6 +49,21 @@ bool NowBar::CheckReference() {
     check(L"Copied reference settings saved", data::Save(L"settings.json", fixture));
     style::Reload();
     {
+        auto& clock = FrameClock::Instance();
+        int passive = 0, interactive = 0;
+        double elapsed = 0;
+        clock.RunPassive(&passive, [&](double seconds) { ++passive; elapsed += seconds; return true; });
+        clock.Tick();
+        clock.Run(&interactive, [&](double) { ++interactive; return true; });
+        clock.Tick();
+        check(L"Interactive animation advances without a redundant passive redraw", passive == 1 && interactive == 1);
+        Sleep(23);
+        clock.Tick();
+        check(L"Passive motion advances with accumulated elapsed time", passive == 2 && interactive == 2 && elapsed > .020);
+        clock.Stop(&interactive);
+        clock.Stop(&passive);
+    }
+    {
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(style::DockMonitor(), &info);
         NowBar bar([] { return 700.f; }, [] { return 650.f; });

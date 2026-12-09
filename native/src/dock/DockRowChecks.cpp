@@ -120,6 +120,19 @@ bool Dock::CheckRowMotion() {
         };
         HWND one = fixture(L"One TaskBar preview test A"), two = fixture(L"One TaskBar preview test B"), three = fixture(L"One TaskBar preview test C");
         check(L"Three owned preview sources created", one && two && three);
+        if (one && !dock.items.empty()) {
+            auto& windows = dock.items.front().windows;
+            windows.push_back(one);
+            SetWindowTextW(one, L"(7) One TaskBar fixture");
+            dock.DrawApps();
+            check(L"An unchanged badge and progress snapshot needs no redraw", !dock.AppSignalsChanged());
+            SetWindowTextW(one, L"(8) One TaskBar fixture");
+            check(L"A changed title badge wakes the app row", dock.AppSignalsChanged());
+            dock.DrawApps();
+            check(L"Badge redraw stores the newly painted snapshot", !dock.AppSignalsChanged());
+            windows.pop_back();
+            dock.DrawApps();
+        }
         if (one && two && three) {
             auto& p = dock.previews;
             MONITORINFO info{sizeof(info)};
