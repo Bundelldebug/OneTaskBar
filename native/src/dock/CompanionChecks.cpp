@@ -428,13 +428,44 @@ bool TopBar::CheckCompanion(std::string& report){
             expect(inlineBox.top>=noticesFace.mediaTop+139 && !bar.homeNoticeSpots.empty(),
                    "shared cards appear and register their inline targets under the player");
             {
-                const auto box=bar.homeNoticeSpots[0].first;
+                const auto box=bar.homeNoticeSpots[0].box;
                 const float s=bar.glance->Scale();
                 const LPARAM p=MAKELPARAM(int(std::lround((14+Mid(box.left,box.right))*s)),int(std::lround(Mid(box.top,box.bottom)*s)));
                 LRESULT ignored{};
                 bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,p,ignored);bar.ReferenceHomeMessage(WM_LBUTTONUP,0,p,ignored);
-                expect(bar.HomeInMotion()&&bar.homeNoticeRows.size()==3&&bar.referenceHeight>groupedHeight,
-                       "pressing a grouped card expands its items in Home without navigating elsewhere");
+                expect(bar.HomeInMotion()&&bar.homeNoticeRows.size()==3&&bar.referenceHeight>groupedHeight&&
+                       bar.homeNoticeRows[0].kind==TopBar::HomeNoticeRow::Group&&bar.homeNoticeRows[0].card.layers==0&&
+                       bar.homeNoticeRows[1].targets==std::vector<UINT32>{2}&&bar.homeNoticeRows[2].targets==std::vector<UINT32>{1},
+                       "expanded group replaces its collapsed stack with a heading and every item exactly once");
+                expect(Scene(pieces,center,int(bar.referenceHeight*bar.glance->Scale())+38,DataFolder()+L"\\reference-bar-home-notices-expanded.png"),
+                       "capture the dedicated shared header and entries in the expanded group");
+                const auto point=[&](D2D1_RECT_F area,float dx,float dy){
+                    const float scale=bar.glance->Scale();
+                    return MAKELPARAM(int(std::lround((14+Mid(area.left,area.right)+dx)*scale)),
+                        int(std::lround((Mid(area.top,area.bottom)-bar.referenceScroll+dy)*scale)));
+                };
+                const auto drag=[&](D2D1_RECT_F area,float dx,float dy){
+                    bar.ReferenceHomeMessage(WM_LBUTTONDOWN,0,point(area,0,0),ignored);
+                    bar.ReferenceHomeMessage(WM_MOUSEMOVE,MK_LBUTTON,point(area,dx,dy),ignored);
+                    bar.ReferenceHomeMessage(WM_LBUTTONUP,0,point(area,dx,dy),ignored);
+                };
+                const auto item=std::find_if(bar.homeNoticeSpots.begin(),bar.homeNoticeSpots.end(),[](const auto& spot){
+                    return spot.targets&&*spot.targets==std::vector<UINT32>{2};
+                });
+                expect(item!=bar.homeNoticeSpots.end(),"expanded item owns a single notification swipe target");
+                if(item!=bar.homeNoticeSpots.end()){
+                    const auto swipeBox=item->box;
+                    std::vector<UINT32> dismissed;
+                    bar.dismissHomeNotices=[&](const auto& ids){dismissed=ids;};
+                    drag(swipeBox,8,23);
+                    expect(dismissed.empty()&&bar.homeNoticeRows.size()==3,"vertical gesture cannot dismiss or collapse a notice");
+                    drag(swipeBox,-145,0);
+                    expect(dismissed==std::vector<UINT32>{2},"expanded horizontal swipe routes one synthetic notification ID");
+                    bar.SetNotices({notice});
+                    expect(bar.homeNoticeRows.size()==1&&bar.homeNoticeRows[0].card.layers==0&&bar.homeNoticeOpen.empty(),
+                           "snapshot after dismissal retires old stack, group heading, and count");
+                    bar.dismissHomeNotices={};
+                }
                 bar.homeNoticeOpen.clear();bar.homeNoticeLayoutWidth=-1;bar.DrawReferenceHome();
             }
             bar.SetNotices({newer,notice,other});

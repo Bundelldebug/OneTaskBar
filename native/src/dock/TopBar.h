@@ -57,6 +57,8 @@ public:
     D2D1_COLOR_F CalendarSourceInk()const { return CompactDockInk(0); }
     void PaintCalendarSource(ID2D1DeviceContext*,float width) const;
     std::function<void(const Bud&)> openOutput;
+    std::function<void(const std::vector<UINT32>&)> dismissHomeNotices;
+    std::function<void()> clearHomeNotices;
     enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
     static constexpr int kCompanionClipboard = 9;
     std::weak_ptr<int> FixedLifetime()const{return fixedLife;}
@@ -206,21 +208,43 @@ private:
     std::vector<NotificationFeed::Item> homeNotices;
     std::vector<notice_card::Group> homeNoticeGroups;
     struct HomeNoticeRow {
+        enum Kind { Capsule, Group, Entry } kind=Capsule;
         std::size_t item=0,count=1;
         std::wstring action;
+        std::vector<UINT32> targets;
+        D2D1_RECT_F box{};
         bool full=false;
         notice_card::Capsule card;
+        notice_card::Entry entry;
     };
+    struct HomeNoticeSpot {
+        D2D1_RECT_F box{};
+        std::wstring action;
+        const std::vector<UINT32>* targets=nullptr;
+    };
+    struct HomeNoticeSwipe {
+        std::vector<UINT32> targets;
+        float x=0,y=0,width=0,offset=0,velocity=0,start=0;
+        double age=0;
+        ULONGLONG last=0;
+        bool drag=false,settle=false,remove=false;
+    } homeNoticeSwipe;
     std::vector<HomeNoticeRow> homeNoticeRows;
-    std::vector<std::pair<D2D1_RECT_F,std::wstring>> homeNoticeSpots;
+    std::vector<HomeNoticeSpot> homeNoticeSpots;
+    D2D1_RECT_F homeNoticeClear{};
     notice_card::Assets homeNoticeArt;
-    std::wstring homeNoticeOpen,homeNoticePressed;
+    std::set<std::wstring> homeNoticeOpen;
+    std::set<UINT32> homeNoticeFull;
+    std::wstring homeNoticePressed;
     float homeNoticeLayoutWidth=-1,homeNoticeContentHeight=24;
     Tween homeNoticeSpace;
     bool homeNoticeMeasured=false;
     void UpdateHomeNotices(const std::vector<NotificationFeed::Item>&);
     void MeasureHomeNotices(float width);
     void DrawHomeNotices(ID2D1DeviceContext*,D2D1_RECT_F,float opacity);
+    void ToggleHomeNotice(const std::wstring&);
+    void SettleHomeNotice(bool remove);
+    void ResetHomeNoticeSwipe();
     int referenceBrightness=-1, referenceBrightnessPreview=-1;
     bool referenceIgnoreEscape=false;
     bool calendarSourceHidden=false;

@@ -37,7 +37,7 @@ struct Layout {
         mediaTop=80;
         actions=audioTop+row+gap;
         noticeTop=actions+2;
-        stashTop=noticeTop+32.f+std::max(24.f,noticeSpace);
+        stashTop=noticeTop+49.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
         height=stashTop+(stash?35:0)+10;
     }
@@ -87,6 +87,7 @@ inline float Reveal(float ink,int section) {
 }
 struct Readout {
     std::function<void(Box,float)> drawPlayer, drawNotices;
+    std::function<void(Box)> clearBox;
     std::wstring date,time,title,artist,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,bluetoothKnown=false,bluetoothPresent=false,bluetoothOn=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
 
@@ -176,12 +177,20 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         const auto b=l.Area(Id::Notices);
         auto title=loc::T(L"\uC54C\uB9BC");
         if(d.noticeCount)title+=L"  "+std::to_wstring(d.noticeCount);
-        text(title,17,{b.left+6,b.top,b.right-6,b.top+28},a,true);
+        const auto clearText=loc::T(L"\uBAA8\uB450 \uC9C0\uC6B0\uAE30");
+        const float clearWidth=draw::TextWidth(clearText,13,DWRITE_FONT_WEIGHT_NORMAL)+25.3f;
+        const Box clear{b.right-3-clearWidth,b.top,b.right-3,b.top+39};
+        text(title,17,{b.left+6,b.top,clear.left-6,b.top+39},a,true);
+        if (d.noticeCount) {
+            material::Card(c,clear,19.5f,a);
+            text(clearText,13,clear,a,false,Align::Center);
+            if(d.clearBox&&a>.97f)d.clearBox(clear);
+        }
         if(d.drawNotices)
-            d.drawNotices({b.left,b.top+29.f,b.right,b.bottom},a);
+            d.drawNotices({b.left,b.top+46.f,b.right,b.bottom},a);
         else
             text(Tr(L"\uC54C\uB9BC\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.",L"No notifications",L"\u901A\u77E5\u306A\u3057",L"\u6682\u65E0\u901A\u77E5"),13,
-                 {b.left+8,b.top+28,b.right-8,b.bottom},.72f*a,false,Align::Center);
+                 {b.left+8,b.top+46.f,b.right-8,b.bottom},.72f*a,false,Align::Center);
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",p+13,y,15,.8f*a);
             text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{p+29,b.top,w-62,b.bottom},a);

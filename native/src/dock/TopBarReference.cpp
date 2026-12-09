@@ -201,6 +201,7 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
         referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();
         FrameClock::Instance().Stop(&homeNoticeSpace);
         homeNoticePressed.clear();
+        ResetHomeNoticeSwipe();
     }
     if(open){
         referenceScroll=0;referencePlayer.Reset();homeNoticeMeasured=false;
@@ -299,6 +300,7 @@ void TopBar::DrawReferenceHome() {
     PaintReferenceGlass(shape, corner);
     if(!glance->Visible())glance->Show();
     homeNoticeSpots.clear();
+    homeNoticeClear={};
     glance->Draw([&](ID2D1DeviceContext* c){
         const float compactInk=homeDetailFade?0.f:companion_motion::CompactInk(float(referenceHome.value),ink);
         if (referenceCompactHovered && compactInk > 0)
@@ -359,6 +361,11 @@ void TopBar::DrawReferenceHome() {
         };
         if(!homeNoticeRows.empty())state.drawNotices=[&](D2D1_RECT_F area,float opacity){DrawHomeNotices(c,area,opacity);};
         state.noticeCount=homeNoticeCount;
+        state.clearBox=[&](D2D1_RECT_F box){
+            box.top=std::max(box.top,referenceScroll);
+            box.bottom=std::min(box.bottom,referenceScroll+h);
+            if(box.bottom>box.top)homeNoticeClear=box;
+        };
         state.viewTop=referenceScroll;
         state.viewBottom=referenceScroll+h;
         D2D1_MATRIX_3X2_F original;c->GetTransform(&original);
@@ -373,7 +380,7 @@ void TopBar::DrawReferenceHome() {
 void TopBar::ResetReferenceInteraction(){
     FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;
     FrameClock::Instance().Stop(&homeStack);homeStack.cards.clear();homeLastMedia={};homeActivitySpots.clear();homeActivityPressed.clear();
-    FrameClock::Instance().Stop(&homeNoticeSpace);homeNoticeMeasured=false;homeNoticePressed.clear();
+    FrameClock::Instance().Stop(&homeNoticeSpace);homeNoticeMeasured=false;homeNoticePressed.clear();ResetHomeNoticeSwipe();
     referencePlayer.Stop(glance->Handle());referencePlayer.CancelSeek();referenceMediaSpots.clear();
     FrameClock::Instance().Stop(&referenceHome);
     FrameClock::Instance().Stop(&glanceAmount);
@@ -421,8 +428,10 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if(companion_home::Inside(spot.box,x,y)){hit=Id::ActivityAction;liveKey=spot.key;liveAction=spot.code;break;}
     }
     std::wstring noticeAction;
-    if(hit==Id::None)for(const auto& [area,key]:homeNoticeSpots) {
-        if(companion_home::Inside(area,x,y)){hit=Id::NoticeCard;noticeAction=key;break;}
+    const HomeNoticeSpot* noticeSpot=nullptr;
+    if(hit==Id::None&&companion_home::Inside(homeNoticeClear,x,y)){hit=Id::NoticeCard;noticeAction=L"#clear";}
+    if(hit==Id::None)for(const auto& spot:homeNoticeSpots) {
+        if(companion_home::Inside(spot.box,x,y)){hit=Id::NoticeCard;noticeAction=spot.action;noticeSpot=&spot;break;}
     }
     const auto commitVolume=[&](int level){
         if(!audio || companionOutput.empty() || probe) return;
@@ -443,6 +452,20 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_MOUSEWHEEL:
         if(!referenceHome.moving&&referenceOverflow>0){referenceScroll=std::clamp(referenceScroll-GET_WHEEL_DELTA_WPARAM(w)*.42f,0.f,referenceOverflow);DrawReferenceHome();}return true;
     case WM_MOUSEMOVE:
+        if(!homeNoticeSwipe.targets.empty()&&!homeNoticeSwipe.settle){
+            auto& swipe=homeNoticeSwipe;
+            const float dx=x-swipe.x,dy=y-swipe.y;
+            if(!swipe.drag&&std::abs(dy)>12&&std::abs(dy)>std::abs(dx)){
+                homeNoticePressed.clear();referenceDownId=0;ResetHomeNoticeSwipe();
+            }else if(swipe.drag||(std::abs(dx)>=12&&std::abs(dx)>=std::abs(dy)*1.2f)){
+                swipe.drag=true;
+                const auto now=GetTickCount64();
+                if(now>swipe.last){swipe.velocity=(dx-swipe.offset)/float(now-swipe.last);swipe.last=now;}
+                swipe.offset=dx;
+                DrawReferenceHome();
+                return true;
+            }
+        }
         if(referencePlayer.Seeking()){referencePlayer.Move(mx);DrawReferenceHome();return true;}
         if(!referenceHome.moving && referenceVolumePreview<0 && referenceBrightnessPreview<0 && referenceHoveredId!=int(hit)){
             referenceHoveredId=int(hit);
@@ -461,6 +484,8 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }
         return true;
     case WM_CAPTURECHANGED:
+        if(homeNoticeSwipe.drag)SettleHomeNotice(false);
+        else if(!homeNoticeSwipe.settle)ResetHomeNoticeSwipe();
         referencePlayer.CancelSeek();
         homeNoticePressed.clear();
         if(referenceVolumePreview>=0||referenceBrightnessPreview>=0||referenceDownId){
@@ -473,9 +498,16 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     case WM_KEYDOWN:if(w==VK_ESCAPE&&!referenceIgnoreEscape){ShowReferenceHome(false);return true;}return false;
     case WM_RBUTTONUP:ShowReferenceHome(referenceHome.goal==0);return true;
     case WM_LBUTTONDOWN:
+        if(hit==Id::NoticeCard&&homeNoticeSwipe.settle)return true;
         if(!referenceHome.moving && referenceHome.goal>0 && hit!=Id::None){
             referenceDownId=int(hit);referenceHoveredId=int(hit);
             homeNoticePressed=noticeAction;homeActivityPressed=liveKey;homeActionPressed=liveAction;
+            if(noticeSpot&&noticeSpot->targets){
+                auto& swipe=homeNoticeSwipe;
+                swipe.targets=*noticeSpot->targets;
+                swipe.width=noticeSpot->box.right-noticeSpot->box.left;
+                swipe.x=x;swipe.y=y;swipe.last=GetTickCount64();
+            }
             SetCapture(glance->Handle());
             if(hit==Id::Seek)referencePlayer.Down(mx,my,media);
             DrawReferenceHome();
@@ -489,6 +521,16 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }
         return true;
     case WM_LBUTTONUP:{
+        if(homeNoticeSwipe.drag){
+            const auto& swipe=homeNoticeSwipe;
+            const float velocity=GetTickCount64()-swipe.last>100?0:swipe.velocity;
+            const bool remove=notice_card::SwipeCommits(swipe.offset,velocity,swipe.width);
+            homeNoticePressed.clear();referenceDownId=0;
+            SettleHomeNotice(remove);
+            if(GetCapture()==glance->Handle())ReleaseCapture();
+            return true;
+        }
+        if(!homeNoticeSwipe.settle)ResetHomeNoticeSwipe();
         if(referencePlayer.Seeking()){referencePlayer.Up(mx,probe?nullptr:session.get());referenceDownId=0;if(GetCapture()==glance->Handle())ReleaseCapture();DrawReferenceHome();return true;}
         const int down=referenceDownId;
         const auto pressedLive=std::exchange(homeActivityPressed,std::wstring{});
@@ -532,9 +574,8 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
             break;
         case Id::NoticeCard:
             if(!noticeAction.empty() && noticePressed==noticeAction) {
-                homeNoticeOpen=homeNoticeOpen==noticeAction?L"":noticeAction;
-                homeNoticeLayoutWidth=-1;
-                DrawReferenceHome();
+                if(noticeAction==L"#clear"){if(clearHomeNotices)clearHomeNotices();}
+                else ToggleHomeNotice(noticeAction);
             }
             break;
         case Id::Close:ShowReferenceHome(false);break;

@@ -157,6 +157,7 @@ TopBar::~TopBar() {
     RetireFixedFaces();fixedLife.reset();
     for(auto& w:fixedWings)if(w)w->OnMessage({});
     FrameClock::Instance().Stop(&homeNoticeSpace);
+    ResetHomeNoticeSwipe();
     FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);

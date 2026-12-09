@@ -264,14 +264,6 @@ ID2D1Bitmap* NoticePanel::Hero(ID2D1DeviceContext* context, const NotificationFe
     return raw;
 }
 
-float NoticePanel::HeroHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, float width) {
-    ID2D1Bitmap* image = Hero(context, item);
-    if (!image) return 0;
-    const auto size = image->GetSize();
-    if (size.width <= 0 || size.height <= 0) return 0;
-    return std::min(220.f, std::max(40.f, width * size.height / size.width));
-}
-
 float NoticePanel::DrawCapsule(ID2D1DeviceContext* context, const Group& group, int index, float top, bool draw) {
     // NotificationStackView.Capsule (non-Dex): padding 16 17 (17 or 39) 17, at least 80 high; the icon (42) in a 53
     // column, the title (14 semibold) with the time (10) at its right, two lines of body (12), the group's count (18)
@@ -320,47 +312,17 @@ void NoticePanel::ArriveCard(ID2D1DeviceContext* context, const D2D1_RECT_F& car
 }
 
 float NoticePanel::EntryHeight(ID2D1DeviceContext* context, const NotificationFeed::Item& item, bool grouped) {
-    float textLeft = kLeft + 13 + (Logo(context, item, true) ? 40.f : 0.f), textRight = width - kRight - 38, w = std::max(1.f, textRight - textLeft);
-    bool whole = full.count(item.id) > 0;
-    float title = TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000);
-    float body = item.body.empty() ? 0 : TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
-    const float picture = whole ? HeroHeight(context, item, width - kLeft - kRight - 26) : 0.f;
-    return (grouped ? 8.f : 13.f) + TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40) + 7 + (whole ? title : std::min(44.f, title)) + 4 +
-           (whole ? body : std::min(90.f, body)) + (picture > 0 ? picture + 8 : 0.f) + 31;
+    const bool whole=full.count(item.id)>0;
+    return notice_card::Entry(item,{kLeft,0,width-kRight,0},Logo(context,item,true)!=nullptr,grouped,whole,
+        whole?notice_card::ArtworkHeight(item,width-kLeft-kRight-26):0).height;
 }
 
-void NoticePanel::DrawEntry(ID2D1DeviceContext* context, const NotificationFeed::Item& item, const D2D1_RECT_F& row, bool grouped) {
-    float left = kLeft, right = width - kRight;
-    ID2D1Bitmap* logo = Logo(context, item, true);
-    float textLeft = left + 13 + (logo ? 40.f : 0.f), textRight = right - 38, w = std::max(1.f, textRight - textLeft);
-    bool whole = full.count(item.id) > 0;
-    float cy = row.top + (grouped ? 8 : 13);
-    if (logo) context->DrawBitmap(logo, D2D1::RectF(left + 13, cy + 3, left + 13 + 32, cy + 35), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-    float timeHeight = TextHeight(L"가", 10, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-    std::wstring when = grouped ? Time(item.created) : item.app + L"  ·  " + Time(item.created);
-    Label(context, when, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + timeHeight), CardMuted(), false, true);
-    cy += timeHeight + 7;
-    float titleHeight = TextHeight(item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, w, 2000);
-    if (!whole) titleHeight = std::min(44.f, titleHeight);
-    Label(context, item.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + titleHeight), CardInk(), true, true);
-    cy += titleHeight + 4;
-    float bodyHeight = item.body.empty() ? 0.f : TextHeight(item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, w, 2000);
-    if (!whole) bodyHeight = std::min(90.f, bodyHeight);
-    if (!item.body.empty())
-        Label(context, item.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, cy, textRight, cy + bodyHeight), CardInk(), true, true);
-    if (whole) {
-        const float pictureWidth = right - left - 26, pictureHeight = HeroHeight(context, item, pictureWidth);
-        if (pictureHeight > 0) {
-            const auto box = D2D1::RectF(left + 13, cy + bodyHeight + 8, left + 13 + pictureWidth, cy + bodyHeight + 8 + pictureHeight);
-            Com<ID2D1RoundedRectangleGeometry> clip;
-            Com<ID2D1Factory> factory;
-            context->GetFactory(factory.Put());
-            if (factory) factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, 14, 14), clip.Put());
-            if (clip) context->PushLayer(D2D1::LayerParameters1(box, clip.Get()), nullptr);
-            context->DrawBitmap(Hero(context, item), box, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            if (clip) context->PopLayer();
-        }
-    }
+void NoticePanel::DrawEntry(ID2D1DeviceContext* context,const NotificationFeed::Item& item,const D2D1_RECT_F& row,bool grouped) {
+    auto* logo=Logo(context,item,true);
+    const bool whole=full.count(item.id)>0;
+    const notice_card::Entry entry(item,row,logo!=nullptr,grouped,whole,
+        whole?notice_card::ArtworkHeight(item,row.right-row.left-26):0);
+    notice_card::DrawEntry(context,item,entry,grouped,logo,whole?Hero(context,item):nullptr);
 }
 
 void NoticePanel::DrawMore(ID2D1DeviceContext* context, int item, const D2D1_RECT_F& box) {
@@ -390,18 +352,8 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
     if (!draw) return 4 + total + 7;
     D2D1_RECT_F card = D2D1::RectF(left, top + 4, right, top + 4 + total);
     PaintCard(context, card, 28, CardFace());
-    std::wstring heading = first.app + L"  ·  " + std::to_wstring(group.items.size()) + (loc::Korean() ? L"개" : L"");
-    D2D1_RECT_F header = D2D1::RectF(left + 13, card.top + 8, right - 38, card.top + 36);
-    Press(context, kHeaders + index, header, [&] {
-        float w = TextWidth(heading, 11, DWRITE_FONT_WEIGHT_NORMAL);
-        Label(context, heading, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, header, CardMuted(), false);
-        D2D1_MATRIX_3X2_F before;
-        context->GetTransform(&before);
-        D2D1_POINT_2F at = D2D1::Point2F(header.left + w + 7 + 6.5f, (header.top + header.bottom) / 2);
-        context->SetTransform(D2D1::Matrix3x2F::Rotation(-90, at) * before);
-        glyphs::Draw(context, "chevron", CardMuted(), at, 13);
-        context->SetTransform(before);
-    });
+    const auto header=D2D1::RectF(left+13,card.top+8,right-38,card.top+36);
+    Press(context,kHeaders+index,header,[&]{notice_card::DrawGroupHeading(context,first,group.items.size(),header);});
     float y = card.top + 36;
     for (size_t i = 0; i < group.items.size(); ++i) {
         const auto& item = notices.items[group.items[i]];

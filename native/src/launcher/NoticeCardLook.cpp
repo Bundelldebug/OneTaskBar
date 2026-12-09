@@ -1,5 +1,6 @@
 #include "launcher/NoticeCardLook.h"
 #include "ui/Draw.h"
+#include "ui/Loc.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/FluidLook.h"
@@ -162,4 +163,54 @@ ID2D1Bitmap* Assets::Logo(ID2D1DeviceContext* target,const NotificationFeed::Ite
     if(!image)return item.appId.empty()?nullptr:Icons::Get(target,L"shell:AppsFolder\\"+item.appId,int(42*scale+.5f));
     return Bitmap(target,image);
 }
+
+float ArtworkHeight(const NotificationFeed::Item& item,float w) {
+    UINT x=0,y=0;
+    if(!item.artwork || FAILED(item.artwork->GetSize(&x,&y)) || !x || !y || w<=0)return 0.f;
+    return std::clamp(w*float(y)/float(x),40.f,220.f);
+}
+Entry::Entry(const NotificationFeed::Item& item,D2D1_RECT_F row,bool icon,bool grouped,bool full,float artworkHeight) {
+    left=row.left+13+(icon?40.f:0.f);
+    right=row.right-38;
+    const float w=std::max(1.f,right-left);
+    timeHeight=TextHeight(L"\uAC00",10,DWRITE_FONT_WEIGHT_NORMAL,300,40);
+    const float title=TextHeight(item.title,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,w,2000);
+    const float body=item.body.empty()?0:TextHeight(item.body,12,DWRITE_FONT_WEIGHT_NORMAL,w,2000);
+    titleHeight=full?title:std::min(44.f,title);
+    bodyHeight=full?body:std::min(90.f,body);
+    top=row.top+(grouped?8.f:13.f);
+    height=(top-row.top)+timeHeight+7+titleHeight+4+bodyHeight+31+(full&&artworkHeight>0?artworkHeight+8:0);
+    box={row.left,row.top,row.right,row.top+height};
+    more={row.right-34,box.bottom-32,row.right-7,box.bottom-5};
+    disclosure=full||title>44||body>90||bool(item.artwork);
+    const float pictureTop=top+timeHeight+7+titleHeight+4+bodyHeight+8;
+    if(full&&artworkHeight>0)image={row.left+13,pictureTop,row.right-13,pictureTop+artworkHeight};
+}
+void DrawEntry(ID2D1DeviceContext* c,const NotificationFeed::Item& item,const Entry& entry,bool grouped,ID2D1Bitmap* logo,ID2D1Bitmap* art) {
+    float y=entry.top;
+    if(logo)c->DrawBitmap(logo,D2D1::RectF(entry.box.left+13,y+3,entry.box.left+45,y+35),1,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    std::wstring when=Time(item.created);
+    if(!grouped)when=item.app+L"  \u00B7  "+when;
+    Label(c,when,10,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{entry.left,y,entry.right,y+entry.timeHeight},CardMuted(),false,true);
+    y+=entry.timeHeight+7;
+    Label(c,item.title,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{entry.left,y,entry.right,y+entry.titleHeight},CardInk(),true,true);
+    y+=entry.titleHeight+4;
+    if(!item.body.empty())Label(c,item.body,12,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{entry.left,y,entry.right,y+entry.bodyHeight},CardInk(),true,true);
+    if(art&&entry.image.bottom>entry.image.top){
+        Com<ID2D1RoundedRectangleGeometry> clip;
+        Com<ID2D1Factory> factory;
+        c->GetFactory(factory.Put());
+        if(factory)factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(entry.image,14,14),clip.Put());
+        if(clip)c->PushLayer(D2D1::LayerParameters1(entry.image,clip.Get()),nullptr);
+        c->DrawBitmap(art,entry.image,1,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        if(clip)c->PopLayer();
+    }
+}
+void DrawGroupHeading(ID2D1DeviceContext* c,const NotificationFeed::Item& item,std::size_t count,const D2D1_RECT_F& box) {
+    const auto heading=item.app+L"  \u00B7  "+std::to_wstring(count)+(loc::Korean()?L"\uAC1C":L"");
+    const float span=std::min(TextWidth(heading,11,DWRITE_FONT_WEIGHT_NORMAL),std::max(0.f,box.right-box.left-20));
+    Label(c,heading,11,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{box.left,box.top,box.left+span,box.bottom},CardMuted(),false);
+    Disclosure(c,{box.left+span+7,box.top,box.left+span+20,box.bottom},true);
+}
+
 } // namespace otb::notice_card

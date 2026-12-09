@@ -1794,6 +1794,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         }
                         centre->Open();
                     };
+                    top->dismissHomeNotices = [centre](const auto& ids) { centre->Dismiss(ids); };
+                    top->clearHomeNotices = [centre] { centre->ClearNotices(); };
                     top->openNotices = [statusBar, centre, openTopNotices] {
                         centre->openWithoutFocus=statusBar->CompanionOpeningFromHover();
                         openTopNotices(statusBar->CompanionControlBounds(true));
