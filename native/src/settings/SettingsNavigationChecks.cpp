@@ -3,6 +3,7 @@
 #include "shell/DataStore.h"
 #include "ui/Loc.h"
 #include "ui/Style.h"
+#include "gfx/FrameClock.h"
 
 #include <algorithm>
 
@@ -14,6 +15,15 @@ Json SettingsWindow::ProbeNavigation() {
     Json checks = Json::Array();
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return checks;
+    // The pointer probes below run synchronously; pump the opening frames that a real user sees
+    // before Fluid allows pointer input.
+    if (style::Fluid() && style::Animations()) {
+        const auto deadline = GetTickCount64() + 400;
+        while (opening < .2 && GetTickCount64() < deadline) {
+            Sleep(10);
+            FrameClock::Instance().Tick();
+        }
+    }
     Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     auto record = [&](const wchar_t* name, bool passed) {
         Json check = Json::Object();
