@@ -414,7 +414,7 @@ void TopBar::ReadMedia() {
         if (!style::companionBar && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
     }
     if (drop) drop->Update(media);
-    ReadActivities();
+    if(!probe)ReadActivities();
 }
 
 void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
@@ -716,7 +716,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};
             GetLocalTime(&now);
-            if (!activities.empty()) ReadActivities();
+            if (!probe&&!activities.empty()) ReadActivities();
             const DWORD previous = foregroundPid;
             if (!concealed && style::companionBar) ForegroundName();
             if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||
@@ -791,6 +791,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         if(style::companionBar && !concealed && HomeInMotion()) DrawReferenceHome();
         return true;
     case AudioWatcher::kDeviceMessage:
+        if(probe)return true;
         audio->Rebind();
         audio->Read(volume, muted);
         if(style::companionBar){auto endpoint=audio->DeviceName();companion::OutputChanged(companionOutput,endpoint,GetTickCount64());companionOutput=endpoint;if(!concealed)Layout();}
@@ -800,6 +801,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         DrawRight();
         return true;
     case WifiWatcher::kWifiMessage:
+        if(probe)return true;
         network = wifi->Read();
         DrawRight();
         return true;
@@ -808,6 +810,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         if (!concealed) Layout();
         return true;
     case activity::kChangedMessage:
+        if(probe)return true;
         ReadActivities();
         if (!concealed) Layout();
         return true;

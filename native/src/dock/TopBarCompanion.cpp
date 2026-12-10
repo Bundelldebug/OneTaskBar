@@ -80,7 +80,7 @@ void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
     if(!style::companionBar || concealed){HideSatellites();KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
     if(homeDetailOwnsSource && !HomeInMotion()){HideSatellites();if(glance->Visible())glance->Hide();return;}
-    glanceRows=companion::Current(activities);
+    glanceRows=probe?companion::Rows(activities,nullptr):companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
        media.duration>0?std::clamp(media.Current()/media.duration,0.,1.):-1.});
     if(glanceRows.empty())glanceRows.push_back({L"@day",date,clock,"calendar"});
