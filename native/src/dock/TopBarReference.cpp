@@ -1,3 +1,4 @@
+#include "dock/CompanionClock.h"
 #include "dock/TopBar.h"
 #include "system/Brightness.h"
 #include "ui/QuickLook.h"
@@ -40,12 +41,6 @@ std::wstring Time(const SYSTEMTIME& now, bool suffix = false) {
     return result;
 }
 
-std::wstring Day(const SYSTEMTIME& now, const wchar_t* format) {
-    wchar_t result[64]{};
-    GetDateFormatEx(loc::Locale(),0,&now,format,result,64,nullptr);
-    return result;
-}
-
 }
 
 void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
@@ -58,13 +53,11 @@ void TopBar::LayoutReference(const RECT& monitor,const SYSTEMTIME& now) {
     const float available=(monitor.right-monitor.left)/s;
     referenceCenter=(monitor.left+monitor.right)/2;
     referenceY=monitor.top+int(std::lround(kTop*s));
-    referenceDay=Day(now,L"ddd");
-    referenceTime=Time(now);
+    referenceTime=companion_clock::Time(now);
     WeatherReport weather;
     referenceWeather=Weather::Instance().Current(weather) ?
         std::to_wstring(int(std::lround(weather.temperature)))+L"°" : L"";
-    const float status=24+draw::TextWidth(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)+
-        draw::TextWidth(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL)+8+
+    const float status=24+companion_clock::TimeWidth()+
         (referenceWeather.empty()?0:10+draw::TextWidth(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL));
     const auto slots=companion_look::Arrange(available,status);
     referenceNormalWidth=slots.home; referenceMonitorWidth=available;
@@ -138,8 +131,7 @@ void TopBar::PaintCalendarSource(ID2D1DeviceContext* c,float width) const {
             return true;
         };
         // The time is never elided in favor of a secondary metric.
-        text(referenceTime,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,1);
-        text(referenceDay,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
+        text(referenceTime,companion_clock::kTimeSize,DWRITE_FONT_WEIGHT_SEMI_BOLD,1);
         if(!referenceWeather.empty()) text(referenceWeather,13,DWRITE_FONT_WEIGHT_NORMAL,.78f);
 }
 

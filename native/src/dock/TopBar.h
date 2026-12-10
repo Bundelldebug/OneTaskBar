@@ -286,7 +286,7 @@ private:
     int compactDownKey=0;
     int CompactMediaKey(float x,float y)const;
     companion_motion::Spring referenceHome;
-    std::wstring referenceDay,referenceTime,referenceWeather,referenceWorld,referenceZone;
+    std::wstring referenceTime,referenceWeather,referenceWorld,referenceZone;
     DWORD foregroundPid = 0;
     std::wstring foregroundName, glanceKey, companionOutput;
     std::vector<companion::Row> glanceRows;

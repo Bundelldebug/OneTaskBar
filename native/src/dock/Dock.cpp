@@ -1,3 +1,4 @@
+#include "dock/CompanionClock.h"
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
@@ -390,6 +391,7 @@ void Dock::Layout() {
                                 clockMode == 1 ? 0.f : draw::TextWidth(L"2026-12-31", clockMode == 2 ? 12.5f : 10.5f, DWRITE_FONT_WEIGHT_NORMAL));
         clockWidth -= std::clamp(clockWidth - (widest + 8), 0.f, 15.f);
     }
+    if(style::companionBar)clockWidth=companion_clock::DateWidth();
     inputWidth = duoStatus || !showInputLanguage ? 0.f : custom::InputSlot();
     stripWidth = desktopStrip ? 12.f : 0.f;
     lead = mediaInside > 0 && appsLeft ? mediaInside + 10 : 0.f;
@@ -1182,15 +1184,15 @@ void Dock::PaintStatusInk(ID2D1DeviceContext* context) {
         SYSTEMTIME now;
         GetLocalTime(&now);
         wchar_t time[32] = L"", date[32] = L"";
-        GetTimeFormatEx(loc::Locale(), 0, &now, this->seconds ? L"tt h:mm:ss" : L"tt h:mm", time, ARRAYSIZE(time));
-        GetDateFormatEx(loc::Locale(), 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
+        if(!style::companionBar)GetTimeFormatEx(loc::Locale(), 0, &now, this->seconds ? L"tt h:mm:ss" : L"tt h:mm", time, ARRAYSIZE(time));
+        if(!style::companionBar)GetDateFormatEx(loc::Locale(), 0, &now, L"yyyy-MM-dd", date, ARRAYSIZE(date), nullptr);
         // DockClockMode: time over date, the time alone or the date alone.
-        std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
+        std::wstring text = style::companionBar ? companion_clock::Date(now) : clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
         Com<IDWriteTextLayout> layout;
-        auto* base = Text::Message(12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
+        auto* base = Text::Message(style::companionBar?companion_clock::kDateSize:12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center);
         if (base && SUCCEEDED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), base, clockWidth,
                                                                              kHeight, layout.Put()))) {
-            if (clockMode != 1) {
+            if (!style::companionBar && clockMode != 1) {
                 DWRITE_TEXT_RANGE second{clockMode == 2 ? 0u : UINT32(wcslen(time) + 1), UINT32(wcslen(date))};
                 layout->SetFontSize(10.5f, second);
                 layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, second);
@@ -1255,7 +1257,7 @@ void Dock::ScheduleClock() {
     SYSTEMTIME now;
     GetLocalTime(&now);
     // Without them it wakes just after each minute.
-    UINT wait = 1000 - now.wMilliseconds + 15 + (seconds ? 0 : (59 - std::min<int>(now.wSecond, 59)) * 1000);
+    UINT wait = 1000 - now.wMilliseconds + 15 + (seconds && !style::companionBar ? 0 : (59 - std::min<int>(now.wSecond, 59)) * 1000);
     // live watts are redrawn every second even without the seconds hand.
     if (custom::power.dockWatts || (desktopWatts > 0 && custom::power.desktopLive)) wait = std::min<UINT>(wait, 1000 - now.wMilliseconds + 15);
     SetTimer(status.Handle(), kClockTimer, wait, nullptr);

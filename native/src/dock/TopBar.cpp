@@ -1,3 +1,4 @@
+#include "dock/CompanionClock.h"
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
@@ -718,7 +719,16 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             if (!activities.empty()) ReadActivities();
             const DWORD previous = foregroundPid;
             if (!concealed && style::companionBar) ForegroundName();
-            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid || style::companionBar)) Layout();
+            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||
+                (style::companionBar && HomeInMotion()))) {
+                Layout();
+            } else if(!concealed && style::companionBar) {
+                const auto shown=companion_clock::Time(now);
+                if(referenceTime!=shown) {
+                    referenceTime=shown;
+                    DrawReferenceStatus();
+                }
+            }
         } else if (w == kLanguageTimer) {
             std::wstring next = InputLanguageName();
             if (!concealed && next != language) {
