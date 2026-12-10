@@ -10,14 +10,21 @@
 
 namespace otb {
 namespace {
-void Present() {
+bool FixtureHasForeground() {
+    DWORD process=0;
+    const HWND front=GetForegroundWindow();
+    return front && GetWindowThreadProcessId(front,&process) && process==GetCurrentProcessId();
+}
+void Present(bool& stoleFocus) {
     ULONGLONG end = GetTickCount64() + 180;
     while (GetTickCount64() < end) {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        stoleFocus |= FixtureHasForeground();
         Sleep(6);
     }
     DwmFlush();
+    stoleFocus |= FixtureHasForeground();
 }
 unsigned Coverage(const std::wstring& file, int corner) {
     Com<IWICBitmapDecoder> decoder;
@@ -54,7 +61,7 @@ bool Surface::CheckQuality() {
         checks.Push(std::move(row));
         passed = passed && ok;
     };
-    HWND foreground = GetForegroundWindow();
+    bool stoleFocus=false;
     Surface ground(L"One TaskBar edge test background", false, false);
     ground.Place(220, 120, 700, 400);
     ground.Draw([](ID2D1DeviceContext* context) { context->Clear(D2D1::ColorF(0x12202B)); });
@@ -102,11 +109,11 @@ bool Surface::CheckQuality() {
             card.Show();
             std::wstring prefix = DataFolder() + L"\\edge-" + std::to_wstring(int(scale * 100));
             visual->put_BorderMode(wc::C::CompositionBorderMode_Hard);
-            Present();
+            Present(stoleFocus);
             bool hardSaved = SaveProbeWindow(card.window, prefix + L"-hard.png");
             unsigned hard = hardSaved ? Coverage(prefix + L"-hard.png", int(30 * scale)) : 0;
             visual->put_BorderMode(wc::C::CompositionBorderMode_Soft);
-            Present();
+            Present(stoleFocus);
             bool saved = SaveProbeWindow(card.window, prefix + L"-soft.png");
             unsigned soft = saved ? Coverage(prefix + L"-soft.png", int(30 * scale)) : 0;
             record(L"Actual compositor corner contains antialiased coverage pixels", saved && soft >= 3);
@@ -132,7 +139,7 @@ bool Surface::CheckQuality() {
                 if (brush) context->FillRectangle(D2D1::RectF(60, 30, 110, 80), brush.Get());
             });
             card.Show();
-            Present();
+            Present(stoleFocus);
         };
         auto colour = [&](float x, float y) {
             RECT box{};
@@ -171,7 +178,7 @@ bool Surface::CheckQuality() {
         pane.SetInputArea(bounds, radius);
         pane.Draw([](auto* context) { context->Clear(D2D1::ColorF(0xE2EEF8)); });
         pane.Show();
-        Present();
+        Present(stoleFocus);
         const bool oldSaved = SaveProbePart(pane.window, crop, prefix + L"-old.png");
         const unsigned oldCoverage = oldSaved ? Coverage(prefix + L"-old.png", int(30 * scale)) : 0;
 
@@ -179,7 +186,7 @@ bool Surface::CheckQuality() {
         pane.SetContentClip(nullptr);
         pane.SetGlassShape(bounds, radius);
         pane.SetInputArea(bounds, radius);
-        Present();
+        Present(stoleFocus);
         const bool saved = SaveProbePart(pane.window, crop, prefix + L"-smooth.png");
         const unsigned softCoverage = saved ? Coverage(prefix + L"-smooth.png", int(30 * scale)) : 0;
         record(L"Upper pane keeps antialiased corner coverage at fractional DPI", oldSaved && saved && softCoverage >= 3 &&
@@ -215,7 +222,7 @@ bool Surface::CheckQuality() {
         // Exercise the moving viewport, not just a paint call on a static bitmap.
         const float width = pane.pixelWidth / scale, height = pane.pixelHeight / scale;
         pane.ElasticPose(.75f, .35f, width * .91f, height * .84f, width, height, radius);
-        Present();
+        Present(stoleFocus);
         record(L"Intermediate elastic window keeps a soft clipped edge",
                SaveProbePart(pane.window, crop, prefix + L"-spring.png") &&
                Coverage(prefix + L"-spring.png", int(32 * scale)) >= 3);
@@ -230,7 +237,8 @@ bool Surface::CheckQuality() {
         samples.Push(std::move(sample));
     }
     ground.Hide();
-    record(L"Rendering fixture preserves foreground", foreground == GetForegroundWindow());
+    // Other applications can receive foreground while this check runs; the fixture itself must never take it.
+    record(L"Rendering fixture never takes foreground", !stoleFocus && !FixtureHasForeground());
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
