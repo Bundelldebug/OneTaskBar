@@ -185,7 +185,7 @@ bool TopBar::CheckCompanion(std::string& report){
         const float large=sample.homeStack.cards.front().body;
         sample.network.present=sample.network.connected=true;sample.network.network=L"Fixture Wi-Fi";
         sample.homeQuickSnapshot=[]{
-            1};
+            return companion_home::QuickSnapshot{L"Fixture Bluetooth / 2 devices"};
         };
         sample.DrawReferenceHome();
         expect(sample.homeLargeCover && large>small+100 && artSize()>=120 && sample.referencePlayer.Cover() &&
