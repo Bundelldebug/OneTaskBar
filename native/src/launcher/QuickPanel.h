@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include \"launcher/LauncherPanel.h\"
-#include \"dock/CompanionHomeId.h\"
+#include "launcher/LauncherPanel.h"
+#include "dock/CompanionHomeId.h"
 #include "launcher/QuickModel.h"
 #include "system/DoNotDisturb.h"
 #include "system/MediaSession.h"
