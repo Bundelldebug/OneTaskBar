@@ -81,6 +81,7 @@ protected:
     virtual void CompanionResumed(){}
     // Only an in-place replacement (the upper clock/calendar) owns its invoking face.
     // Other toolbar popovers remain separate surfaces hanging below their triggers.
+    virtual bool EndsAtStatusRight()const{return false;}
     virtual bool OwnsStatusFace() const { return false; }
     bool IsOwnedStatusFace() const { return statusSpringActive && (OwnsStatusFace() || fixed.Live() || dockStatus.Live()); }
     bool TracksStatusFootprint() const { return IsOwnedStatusFace() || (statusSpringActive && FromExpandedHome()); }

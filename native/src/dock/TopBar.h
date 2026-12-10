@@ -62,7 +62,7 @@ public:
     std::function<void(const Bud&)> openOutput;
     std::function<void(const std::vector<UINT32>&)> dismissHomeNotices;
     std::function<void()> clearHomeNotices;
-    enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget };
+    enum class CompanionPanel { Home, Calendar, Notifications, Quick, Clipboard, Output, Detail, Media, Widget, Finder };
     static constexpr int kCompanionClipboard = 9;
     std::weak_ptr<int> FixedLifetime()const{return fixedLife;}
     void ReflowFromFixed(LauncherPanel*,int,const RECT& source,const RECT& drawn);
@@ -76,6 +76,13 @@ public:
     std::function<bool(CompanionPanel)> companionPanelOpen;
     std::function<void(const RECT&)> companionExternalFootprint;
     void YieldCompanionPanels(CompanionPanel keep);
+    std::function<void(const RECT&)> openUpperFinder;
+    std::function<void()> retireUpperFinder;
+    RECT UpperFinderBounds() const;
+    HWND UpperFinderWindowForCheck()const{return finderWing?finderWing->Handle():nullptr;}
+    void ReflowFromFinder(const RECT& drawn);
+    void SetFinderPresence(float alpha,bool interactive);
+    void PaintFinderInk(ID2D1DeviceContext*,D2D1_RECT_F,float alpha,float scale=1)const;
     void ReflowFromCalendar(const RECT& source,const RECT& visible);
     void ReflowFromHomeDetail(const RECT& visible);
     void ReflowFromStudio(bool rightWing, const RECT& visible);
@@ -149,6 +156,15 @@ private:
     void CancelCompanionHover(HWND owner);
     bool InvokeCompanionHover(HWND owner);
     void UpdateCompanionOffsets();
+    void ReserveFinder(RECT& center,const RECT& monitor,LONG gap,LONG gutter);
+    void DrawFinderWing();
+    void ResetFinderWing();
+    void AnimateFinder(bool down,bool hot);
+    std::unique_ptr<Surface> finderWing;
+    RECT finderSlot{},finderDrawn{};
+    Tween finderZoom;
+    bool finderHot=false,finderDown=false,finderInteractive=true;
+    float finderPresence=1.f;
     void UpdateFixedWings();
     void RetireFixedFaces();
     void DrawFixedWing(size_t);

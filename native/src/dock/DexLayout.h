@@ -13,12 +13,14 @@ struct Row {
     size_t visible=0;
     bool more=false;
 };
-inline Row Resolve(float screen,size_t count,size_t pins,float widgets,bool leftAlign,size_t forced=0){
+inline Row Resolve(float screen,size_t count,size_t pins,float widgets,bool leftAlign,size_t forced=0,bool finderAtTop=false){
     Row r;screen=std::max(1.f,screen);
     // At high DPI or on narrower panels, keep Finder as an icon, the two launcher actions,
     // and three separate navigation keys rather than letting apps hide the last controls.
     if(screen < 470){r.pill=34;r.start=40;r.grid=76;r.first=114;r.key=30;r.end=4;}
     if(screen < 260){r.pill=26;r.start=27;r.grid=54;r.first=81;r.key=22;r.end=2;}
+    // Companion owns Finder as a real upper widget. Reclaim its whole cell and gap below.
+    if(finderAtTop){r.grid-=r.start;r.first-=r.start;r.start=0;r.pill=0;}
     r.navLeft=std::max(0.f,screen-r.end-3*r.key);
     const float pad=std::min(8.f,screen*.02f);
     const float limit=r.navLeft-pad;

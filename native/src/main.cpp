@@ -1733,10 +1733,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     statusBar->calendarFootprintChanged=[statusBar](const RECT& source,const RECT& visible) {
                         statusBar->ReflowFromCalendar(source,visible);
                     };
+                    top->retireUpperFinder=[finder]{finder->HideNow();};
+                    const auto finderLifetime=statusBar->FixedLifetime();
+                    finder->finderFootprint=[finderLifetime,statusBar](const RECT& drawn){
+                        if(!finderLifetime.expired())statusBar->ReflowFromFinder(drawn);
+                    };
+                    finder->paintFinder=[finderLifetime,statusBar](auto*c,D2D1_RECT_F box,float a){
+                        if(!finderLifetime.expired())statusBar->PaintFinderInk(c,box,a);
+                    };
+                    top->openUpperFinder=[finder,menu,apps,windowsOwn](const RECT& source){
+                        menu->HideNow();apps->HideNow();
+                        if(windowsOwn("NativeSearch")){finder->HideNow();StartKey::SystemChord('S');}
+                        else finder->OpenFromUpperFinder(source);
+                    };
                     using TopTarget=TopBar::CompanionPanel;
-                    auto dismissTop=[statusBar,days,centre,panel,page,clips=clipboardPanel.get()](TopTarget keep){
+                    auto dismissTop=[statusBar,days,centre,panel,page,finder,clips=clipboardPanel.get()](TopTarget keep){
                         if(!style::companionBar)return;
                         statusBar->YieldCompanionPanels(keep);
+                        if(keep!=TopTarget::Finder&&finder->Visible())finder->Close();
                         if(keep!=TopTarget::Calendar&&days->Visible())days->Close();
                         if(keep!=TopTarget::Notifications&&centre->Visible())centre->Close();
                         if(keep!=TopTarget::Quick&&panel->Visible())panel->Close();

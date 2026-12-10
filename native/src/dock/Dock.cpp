@@ -498,7 +498,7 @@ RECT Dock::SearchBounds() const {
         return Origin()->SearchBounds();
     }
     RECT box{};
-    if (!(searchButton || style::DexLowerBar()) || !apps.Visible() || !GetWindowRect(apps.Handle(), &box)) {
+    if (style::companionBar || !(searchButton || style::DexLowerBar()) || !apps.Visible() || !GetWindowRect(apps.Handle(), &box)) {
         return {};
     }
     float s = apps.Scale();

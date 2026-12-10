@@ -137,7 +137,7 @@ void LauncherPanel::Place() {
         const float sourceRight = (statusButton.right - info.rcMonitor.left) / s;
         const float lo = std::max(left, std::min(work.left, sourceLeft));
         const float hi = std::max(lo, std::min(right, std::max(work.right, sourceRight)) - width);
-        at.x = std::clamp((fixed.Live()||dockStatus.Live())?sourceLeft:cx-width*.72f,lo,hi);
+        at.x = std::clamp(EndsAtStatusRight()?sourceRight-width:(fixed.Live()||dockStatus.Live())?sourceLeft:cx-width*.72f,lo,hi);
         at.y = std::clamp(cy, 0.f, std::max(0.f, bottom - 1));
         availableHeight = std::max(1.f, bottom - at.y);
         height = std::min(height, availableHeight);

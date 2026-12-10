@@ -141,6 +141,9 @@ bool Dock::CheckDex() {
             saved && !style::dexStyle&&style::DexLowerBar()&&style::companionBar&&TopBar::Height()==48 &&
             bounds.left==where.rcMonitor.left&&bounds.right==where.rcMonitor.right&&closeTo((bounds.bottom-bounds.top)/scale,42) &&
             !dock.start.Visible()&&closeTo(dock.ItemX(1)-dock.ItemX(0),43));
+        record(L"Companion lower rail reclaims the entire Finder cell for Start with no bottom search hit",
+            dock.dexRow.pill==0&&dock.dexRow.start==0&&dock.HitDex(dock.dexLeft+1)==kDexStartSlot&&
+            [&]{const auto source=dock.SearchBounds();return IsRectEmpty(&source)!=FALSE;}());
         dock.ReserveLowerWidgets(128);RECT widget{};record(L"Real lower widget lane remains beside Finder and independent of upper status HWND",
             dock.LowerWidgetLane(widget)&&widget.right-widget.left>=MulDiv(126,GetDpiForWindow(dock.apps.Handle()),96)&&
             widget.top>=bounds.top&&widget.bottom<=bounds.bottom&&widget.right<=bounds.left+int(dock.dexLeft*scale));

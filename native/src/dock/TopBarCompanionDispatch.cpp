@@ -116,6 +116,7 @@ void TopBar::UpdateCompanionOffsets() {
         if(HomeInMotion())UnionRect(&center,&center,&homeDetailFootprint);
         else center=homeDetailFootprint;
     } else if(!HomeInMotion() && !homeDetailOwnsSource)ExpandForSatellites(center);
+    ReserveFinder(center,mon,gap,gutter);
     const RECT detail=FixedObstacle();
     const LONG clipboardW=referenceRightBase.right-referenceRightBase.left;
     const LONG rightEdge=mon.right-gutter;

@@ -155,6 +155,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    ResetFinderWing();if(finderWing)finderWing->OnMessage({});
     HideSatellites();
     for(auto& s:satellites)if(s.face)s.face->OnMessage({});
     RetireFixedFaces();fixedLife.reset();
@@ -222,6 +223,7 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+    ResetFinderWing();
     if(companionClockClipped){left->SetPresentation(1,true);companionClockClipped=false;}
     if(companionControlsClipped){right->SetPresentation(1,true);companionControlsClipped=false;}
 
@@ -502,7 +504,10 @@ void TopBar::Refresh() {
         StopCharge();
     RefreshPower(false);
     if (reserved) Reserve(true);
-    if (!concealed) Layout();
+    if (!concealed) {
+        Layout();
+        if(finderWing && finderWing->Visible())DrawFinderWing();
+    }
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
 }
 
@@ -515,7 +520,7 @@ void TopBar::OnBlack(bool black) {
 }
 
 void TopBar::Raise() {
-    for (Surface* piece : {left.get(), right.get(), glance.get()})
+    for (Surface* piece : {left.get(), right.get(), glance.get(), finderWing.get()})
         if(piece && piece->Visible()) SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
@@ -523,6 +528,7 @@ void TopBar::Conceal(bool away) {
     if (concealed == away) return;
     concealed = away;
     if (away) {
+        ResetFinderWing();
         RetireFixedFaces();
         if(placeCompanionDockStatus)placeCompanionDockStatus({});
         if(calendarSourceHidden && retireCalendarFace)retireCalendarFace();
@@ -543,6 +549,7 @@ void TopBar::Conceal(bool away) {
 }
 
 bool TopBar::Contains(POINT screen) const {
+    if(finderWing && finderWing->Visible() && finderWing->ElasticContains(screen))return true;
     if(style::companionBar&&companionDockStatusHit&&companionDockStatusHit(screen))return true;
     RECT box{};
     for(const auto& w:fixedWings)if(w&&w->Visible()&&w->ElasticContains(screen))return true;

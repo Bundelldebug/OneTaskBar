@@ -1,4 +1,5 @@
 #include "launcher/SearchPanel.h"
+#include "dock/TopBar.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,6 +101,40 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
               "timer handoff returns the search surface to the bar and retires the resize clock");
         activity::oriel::StopCountdown();
         panel.HideNow();
+        TopBar bar(false);
+        const auto upper=bar.UpperFinderBounds(), home=bar.CompanionSlotBounds();
+        check(!IsRectEmpty(&upper)&&upper.right<home.left, "real Finder widget is on the left of Home");
+        int invokes=0,handbacks=0;bool held=false;
+        bar.openUpperFinder=[&](const RECT& source){
+            ++invokes;panel.openWithoutFocus=true;panel.OpenFromUpperFinder(source);
+        };
+        panel.finderFootprint=[&](const RECT& drawn){
+            if(held&&IsRectEmpty(&drawn))++handbacks;
+            held=!IsRectEmpty(&drawn);bar.ReflowFromFinder(drawn);
+        };
+        panel.paintFinder=[&](auto*c,D2D1_RECT_F box,float a){bar.PaintFinderInk(c,box,a);};
+        // Use this fixture's exact source surface, never send input to the real desktop.
+        HWND key=bar.UpperFinderWindowForCheck();
+        auto click=[&]{if(key){RECT local{};GetClientRect(key,&local);auto at=MAKELPARAM(local.right/2,local.bottom/2);
+            SendMessageW(key,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(key,WM_LBUTTONUP,0,at);}};
+        click();RECT from{};bool seen=panel.VisibleFootprint(from);
+        check(invokes==1&&held&&seen&&std::abs(from.left-upper.left)<=2&&std::abs(from.right-upper.right)<=2&&
+              std::abs(from.top-upper.top)<=2&&std::abs(from.bottom-upper.bottom)<=2&&!IsWindowVisible(key),
+              "owned upper Finder click morphs from the pressed physical face without duplicate icon");
+        pump(650);panel.field.SetText(L"2+2");pump(650);
+        check(panel.field.Focused()&&panel.command.type==search::Command::Sum&&panel.command.value==4,
+              "moved upper shortcut uses the actual editable native search and calculator");
+        panel.Close();pump(700);
+        RECT returned=bar.UpperFinderBounds();
+        check(!panel.Visible()&&!held&&handbacks==1&&IsWindowVisible(key)&&EqualRect(&upper,&returned),
+              "Finder close hands the original compact surface back once");
+        fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();
+        click();RECT snap{};
+        check(held&&panel.VisibleFootprint(snap)&&snap.right-snap.left>upper.right-upper.left&&!IsWindowVisible(key),
+              "reduced-motion Finder takes ownership immediately");
+        panel.Close();
+        check(!held&&handbacks==2&&IsWindowVisible(key)&&!panel.Visible(),"reduced-motion Finder restores its key synchronously");
+        panel.finderFootprint={};panel.paintFinder={};bar.openUpperFinder={};
         KeepOnDeactivate(false);
     }
     data::Save(L"settings.json", saved.IsNull() ? Json::Object() : saved);

@@ -23,7 +23,7 @@ void Dock::LayoutDex(const MONITORINFO& info) {
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
     size_t pins=std::count_if(all.begin(),all.end(),[](const Item& item){return item.pinned;});
     dexRow=dex::Resolve(screenWidth,all.size(),pins,style::companionBar?lowerWidgetDips/style::DockZoom():0.f,
-                        appsLeft||style::dockAlignLeft,forcedCapacity);
+                        appsLeft||style::dockAlignLeft,forcedCapacity,style::companionBar);
     items.assign(all.begin(),all.begin()+dexRow.visible);
     hidden.assign(all.begin()+dexRow.visible,all.end());
     if(overflow)overflow->Update(OverflowEntries());
@@ -100,6 +100,7 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
                      D2D1::Point2F(centre, kBar / 2 + (motion ? motion->lift : 0) * cell), size * cell * (motion ? motion->Scale() : 1.f));
     };
     // The finder pill keeps its own colours on any wallpaper.
+    if(dexRow.pill>0){
     const float kPillWidth=dexRow.pill;
     const DockPress* search = PressOf(kSearchSlot);
     float grow = search ? search->cell.scale.value * search->Scale() : 1.f;
@@ -114,6 +115,7 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     if(kPillWidth>60)draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
                 D2D1::ColorF(0x4E5A66), false);
     context->SetTransform(outer);
+    }
     const auto startBox=DexSlot(kDexStartSlot),gridBox=DexSlot(kDexAppsSlot);
     key(kDexStartSlot,"windows-start",(startBox.left+startBox.right)/2,19);
     key(kDexAppsSlot,"apps",(gridBox.left+gridBox.right)/2,23);

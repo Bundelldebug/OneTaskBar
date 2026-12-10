@@ -1,6 +1,7 @@
 #include "launcher/SearchPanel.h"
 #include "search/RecentApps.h"
 #include "ui/FluidLook.h"
+#include "ui/DockLook.h"
 #include "ui/Style.h"
 
 #include <windowsx.h>
@@ -76,6 +77,22 @@ void SearchPanel::Leaving() {
     ++fileGeneration;
 }
 
+bool SearchPanel::TunedPlate(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float radius)const{
+    if(!IsOwnedStatusFace())return false;
+    material::DockPlate(c,box,radius);return true;
+}
+bool SearchPanel::Blurred()const{return !IsOwnedStatusFace()||dock_look::Blurred();}
+float SearchPanel::BackdropBlur()const{return IsOwnedStatusFace()?dock_look::Blur():-1;}
+void SearchPanel::PaintBorrowedStatusInk(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float compact,float alpha)const{
+    if(paintFinder){const float x=(box.left+box.right-compact)*.5f;paintFinder(c,{x,box.top,x+compact,box.top+compact},alpha);}
+}
+void SearchPanel::OpenFromUpperFinder(const RECT& source){
+    if(IsRectEmpty(&source))return;
+    if(Visible()){Close();return;}
+    companionSlot=source;FromStatusCapsule(source);Open();
+    // Leaving() releases the editable field. A quick reversal does not reload the catalog.
+    if(!field.Focused()){field.Focus(surface.Handle(),true);SetTimer(surface.Handle(),kBlinkTimer,TextField::BlinkMilliseconds(),nullptr);}
+}
 void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
     if (Visible()) {
         field.SetText(text);
