@@ -188,7 +188,7 @@ bool TopBar::CheckCompanion(std::string& report){
         sample.DrawReferenceHome();
         expect(sample.homeLargeCover && large>small+100 && artSize()>=120 && sample.referencePlayer.Cover() &&
             savePlayer(L"home-nowbar-large.png"),"large preference draws a genuine poster with a square artwork action and reflows Home");
-        const auto landscape=companion_home::Layout(sample.referenceLimit,true,false,-1,true,24,sample.homeStack.Space());
+        const auto landscape=companion_home::Layout(sample.referenceLimit,true,false,-1,sample.referenceBrightness>=0,24,sample.homeStack.Space());
         const auto wifi=landscape.Area(companion_home::Id::Wifi),inbox=landscape.Area(companion_home::Id::Notices);
         expect(sample.referenceLimit>=610 && wifi.top==landscape.mediaTop && wifi.left>=landscape.pad+companion_home::PlayerWidth(landscape.w)+10 &&
             inbox.left==landscape.pad && inbox.top>=landscape.stackBottom && landscape.height<540 &&
