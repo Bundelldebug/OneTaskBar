@@ -23,10 +23,11 @@ bool TopBar::CheckFullscreenScene(std::string& report) {
         source.Show();
         expect(companion_fullscreen::CoversMonitor(source.Handle(), monitor),
                "real owned full-monitor client and frame are recognized without changing foreground");
-        SetWindowLongPtrW(source.Handle(), GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_MAXIMIZE);
+        SetWindowLongPtrW(source.Handle(), GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | WS_VISIBLE);
         SetWindowPos(source.Handle(), nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE |
                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        expect(IsZoomed(source.Handle()) && !companion_fullscreen::CoversMonitor(source.Handle(), monitor),
+        expect(IsWindowVisible(source.Handle()) && IsZoomed(source.Handle()) &&
+               !companion_fullscreen::CoversMonitor(source.Handle(), monitor),
                "monitor-sized maximized outer frame alone does not obscure the companion");
         source.Hide();
         expect(!companion_fullscreen::CoversMonitor(source.Handle(), monitor), "a hidden window is not fullscreen");
@@ -65,7 +66,13 @@ bool TopBar::CheckFullscreenScene(std::string& report) {
             return bool(IsWindowVisible(bar.LeftWindow())) == shown && bool(IsWindowVisible(bar.glance->Handle())) == shown &&
                    bool(IsWindowVisible(left.Handle())) == shown && bool(IsWindowVisible(right.Handle())) == shown;
         };
-        expect(all(true), "companion and both real upper shelf HWNDs start visible");
+        const auto hit = [](HWND window) {
+            RECT r{};
+            GetWindowRect(window, &r);
+            return SendMessageW(window, WM_NCHITTEST, 0, MAKELPARAM((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+        };
+        expect(all(true) && hit(left.Handle()) == HTCLIENT && hit(right.Handle()) == HTCLIENT,
+               "companion and both real upper shelf HWNDs start visible and interactive");
         bar.ShowReferenceHome(true, true);
         bar.SetFullscreenScene(true);
         FrameClock::Instance().Stop(&bar.fullscreenMotion);
@@ -74,7 +81,8 @@ bool TopBar::CheckFullscreenScene(std::string& report) {
         bar.glance->VisibleFootprint(footprint);
         POINT centre{(footprint.left + footprint.right) / 2, (footprint.top + footprint.bottom) / 2};
         expect(!input && !parked && opacity > 0 && opacity < 1 && all(true) &&
-               SendMessageW(bar.glance->Handle(), WM_NCHITTEST, 0, MAKELPARAM(centre.x, centre.y)) == HTTRANSPARENT,
+               SendMessageW(bar.glance->Handle(), WM_NCHITTEST, 0, MAKELPARAM(centre.x, centre.y)) == HTTRANSPARENT &&
+               hit(left.Handle()) == HTTRANSPARENT && hit(right.Handle()) == HTTRANSPARENT,
                "fullscreen in-flight scene fades all faces and immediately disables input");
 
         const auto outgoing = bar.fullscreenMotion;
