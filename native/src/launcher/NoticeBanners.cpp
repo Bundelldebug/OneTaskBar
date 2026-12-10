@@ -562,14 +562,23 @@ bool NoticeBanners::CheckHomeRoute(std::string& report) {
     const HWND center=host.glance->Handle();const auto order=host.sourceOrder.shown;
     NoticeBanners feed;feed.inlineHome=[&](const auto& n){return host.ShowInlineNotice(n);};
     NotificationFeed::Item a;a.id=1;a.app=L"Fixture A";a.appId=L"fixture.A";a.title=L"private 924613";a.body=L"Never shown message text";a.picture=MediaCard::Sample().cover;
-    auto b=a;b.id=2;b.app=L"Fixture B";b.appId=L"fixture.B";
+    auto b=a;b.id=2;b.app=L"Fixture B";b.appId=L"fixture.B";b.title=L"Build ready";b.body=L"Tap to see\nthe changelog";
+    auto c=b;c.id=4;c.title=std::wstring(90,L'T');c.body=std::wstring(180,L'B');
     feed.Probe(a);RECT area{};
     expect(feed.visible.empty()&&host.glance->Handle()==center&&host.glance->VisibleFootprint(area)&&!IsRectEmpty(&area)&&
            host.inlineRow.key==L"@incoming-notice"&&host.referenceCompactKeys.empty(),"the actual main Home displays the incoming face with no toast HWND or stale transport control");
     expect(host.inlineRow.title.find(a.app)!=std::wstring::npos&&host.inlineRow.title.find(L"924613")==std::wstring::npos&&
-           host.inlineRow.title.find(a.body)==std::wstring::npos&&!host.inlineLogoSource,"only the sender is present; message, code and contact photo are never mirrored");
+           host.inlineRow.title.find(a.body)==std::wstring::npos&&!host.inlineLogoSource,"a sensitive notification shows only its app identity, never the code, body or contact photo");
     feed.Probe(a);feed.Probe(b);expect(host.inlineNotice.live.size()==2&&host.inlineNotice.live.front().id==2&&
            host.sourceOrder.shown==order&&feed.visible.empty(),"duplicate delivery is ignored and a new sender takes the same face without mutating the live order");
+    expect(host.inlineRow.title==b.title&&host.inlineRow.detail==L"Tap to see the changelog"&&host.inlineLogoSource.Get()==b.picture.Get()&&
+        host.glanceWidthToken.find(b.title)==std::wstring::npos,"normal notification uses the actual title, body and supplied local image without caching the text as a layout key");
+    auto updated=b;updated.picture.Reset();updated.logo=a.picture;updated.body=L"New detail";
+    host.SetNotices({a,updated});
+    expect(host.inlineRow.detail==updated.body&&host.inlineLogoSource.Get()==updated.logo.Get(),"a live edit and late app logo update the existing notice, without a second popup");
+    feed.Probe(c);
+    expect(host.inlineRow.title.size()==72&&host.inlineRow.detail.size()==144,"island has bounded single-line text even for oversized incoming messages");
+    host.SetNotices({a,b});
     auto a2=a;a2.id=3;feed.Probe(a2);
     expect(host.inlineRow.title.find(L"2")!=std::wstring::npos,"same-sender notices share one counted face");
     host.SetNotices({a,b});expect(host.inlineNotice.live.size()==2&&host.inlineNotice.live.front().id==b.id,"withdrawn notice immediately yields to the next valid lease");
@@ -580,11 +589,19 @@ bool NoticeBanners::CheckHomeRoute(std::string& report) {
     activity::Item owner;owner.kind=activity::Kind::External;owner.key=L"synthetic-live";owner.notice=std::make_shared<NotificationFeed::Item>(a);
     host.activities={owner};feed.Probe(a);
     expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"notification already owned by a live activity produces no second face or popup");
-    host.activities.clear();feed.Probe(b);
+    host.activities.clear();
+    host.probeInlineAllowed=false;feed.Probe(b);
+    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"blocked notification policy has no island or duplicate fallback");
+    host.probeInlineAllowed=true;feed.Probe(b);host.probeInlineAllowed=false;
+    host.CheckInlineLeaseExpiry(GetTickCount64());
+    expect(host.inlineRow.title.empty()&&host.inlineRow.detail.empty()&&!host.inlineLogoSource&&host.inlineNotice.live.empty(),"a policy change drops preview text and artwork rather than replaying after unlock");
+    host.probeInlineAllowed=true;feed.Probe(b);
     std::wstring opened;UINT32 id=0;host.openInlineNotice=[&](const auto& app,auto n){opened=app;id=n;};
     host.glance->VisibleFootprint(area);POINT pt{(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
     const LPARAM at=MAKELPARAM(pt.x,pt.y);SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(center,WM_LBUTTONUP,0,at);
     expect(opened==b.appId&&id==b.id&&host.inlineNotice.live.empty(),"clicking the drawn center notification identifies only the pressed sender and id");
+    feed.Probe(b);SendMessageW(center,WM_KEYDOWN,VK_ESCAPE,0);
+    expect(host.inlineNotice.live.empty()&&id==b.id,"Escape dismisses the transient notice without activating it");
     feed.Probe(a);host.glance->VisibleFootprint(area);pt={(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
     SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(pt.x,pt.y));host.SetNotices({});
     SendMessageW(center,WM_LBUTTONUP,0,MAKELPARAM(pt.x,pt.y));

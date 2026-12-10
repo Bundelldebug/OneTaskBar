@@ -425,9 +425,13 @@ void TopBar::ReadMedia() {
 
 void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
     if(!inlineNotice.live.empty()){
-        const auto n=inlineNotice.live.size();
         inlineNotice.Retain(items);
-        if(n!=inlineNotice.live.size())UpdateInlineFace();
+        if(inlineNotice.live.empty())UpdateInlineFace();
+        else {
+            const auto& id=inlineNotice.live.front();
+            const auto current=std::find_if(items.begin(),items.end(),[&](const auto& item){return item.id==id.id&&item.appId==id.appId;});
+            if(current!=items.end())UpdateInlineFace(&*current); // Includes late app logos and replacement text.
+        }
     }
     std::vector<Com<IWICBitmapSource>> icons;
     std::vector<std::wstring> apps;

@@ -327,11 +327,15 @@ private:
     Com<IWICBitmapSource> inlineLogoSource;
     Com<ID2D1Bitmap> inlineLogo;
     companion::Row inlineRow;
-    std::wstring inlinePressApp;
+    std::wstring inlinePressApp,inlinePaintApp;
+    UINT32 inlinePaintId=0;
     UINT32 inlinePressId=0;
     bool inlinePressed=false,inlineHover=false,inlineEatRelease=false;
     D2D1_COLOR_F inlineTone{};
-    void UpdateInlineFace();
+    void UpdateInlineFace(const NotificationFeed::Item* current=nullptr);
+    bool InlineAllowed(const std::wstring&) const;
+    bool probeInlineAllowed=true;
+    int inlineSenderCount=0;
     void ClearInlineNotice();
     bool InlineMessage(UINT,WPARAM,LPARAM,LRESULT&);
     static constexpr UINT_PTR inlineExpiryTimer=0xA73;

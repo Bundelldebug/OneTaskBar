@@ -3,6 +3,7 @@
 #include "ui/NowPlayingFace.h"
 #include "ui/ArtworkPalette.h"
 #include "dock/TopBar.h"
+#include "shell/Icons.h"
 #include "system/Brightness.h"
 #include "dock/CompanionAppearance.h"
 #include "dock/MediaDrop.h"
@@ -103,10 +104,12 @@ void TopBar::DrawGlance() {
     RECT area{};GetClientRect(glance->Handle(),&area);
     const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
     const auto caption=GlanceCaption(row);
-    const auto token=row.key==L"@media"||incoming?row.key+row.title:row.key;
+    const auto token=incoming?row.key+inlineNotice.live.front().appId+L":"+std::to_wstring(inlineNotice.live.front().id):
+                     row.key==L"@media"?row.key+row.title:row.key;
     if(token!=glanceWidthToken || !glanceNatural){
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
-        glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
+        glanceWidthToken=token;
+        glanceNatural=incoming?referenceCompact:draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
     const auto occupied=std::min<size_t>(4,std::count_if(glanceRows.begin(),glanceRows.end(),[&](const auto& r){return r.key!=glanceKey&&r.key!=L"@day";}));
     const bool player=row.key==L"@media"&&media.active;
@@ -148,6 +151,7 @@ void TopBar::DrawGlance() {
     });
 }
 std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
+    if(row.key==L"@incoming-notice")return row.title;
     std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
     bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
     if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
@@ -175,9 +179,25 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         referenceCompactKeys.clear();
         if(row.key==L"@incoming-notice"){
             if(inlineLogoSource&&!inlineLogo)c->CreateBitmapFromWicBitmap(inlineLogoSource.Get(),nullptr,inlineLogo.Put());
-            if(inlineLogo)draw::Cover(c,inlineLogo.Get(),{7,5,31,29},9);
+            ID2D1Bitmap* icon=inlineLogo.Get();
+            if(!icon&&!inlineNotice.live.empty()){
+                const auto& id=inlineNotice.live.front().appId;
+                if(!probe&&!id.empty()&&id.size()<=512&&id.find_first_of(L"\\/:")==std::wstring::npos)
+                    icon=Icons::Get(c,L"shell:AppsFolder\\"+id,32);
+            }
+            if(icon)draw::Cover(c,icon,{5,3,33,31},9);
             else glyphs::Draw(c,"notification",ink,{19,mid},17);
-            draw::Label(c,caption,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{38,0,w-10,h},ink,false);
+            if(w<72)return; // While growing from the artwork-only face, publish the icon first.
+            const bool badge=inlineSenderCount>1 && w>152;
+            const float end=w-(badge?28.f:9.f);
+            const bool two=!row.detail.empty();
+            auto sub=ink;sub.a*=.83f;
+            draw::VerbatimLabel(c,caption,two?12.f:13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{39,two?1.f:0.f,end,two?17.f:h},ink);
+            if(two)draw::VerbatimLabel(c,row.detail,11.5f,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{39,16,end,33},sub);
+            if(badge){
+                companion_look::Solid(c,{w-23,8,w-5,26},9,D2D1::ColorF(1,1,1,.13f*a));
+                draw::VerbatimLabel(c,std::to_wstring(inlineSenderCount),10,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{w-23,8,w-5,26},ink);
+            }
             return;
         }
         if(row.key==L"@day") {

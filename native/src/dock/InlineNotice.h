@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <cwctype>
 namespace otb::compact_notice {
-// Deliberately not NotificationFeed::Item: there is nowhere to store notification
-// titles, bodies, contact photos, inline artwork, or the contents of a login code.
+// The queue contains identity and app logo only, not a second notification history.
+// Only the currently painted island can own a bounded preview or an inline image.
 struct Entry {
     std::wstring appId,sender;
     UINT32 id=0;

@@ -15,6 +15,8 @@ namespace draw {
 // fit the box, and clipped to it. `top` puts the first line at the top instead of centring the block.
 void Label(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align, const D2D1_RECT_F& box,
            D2D1_COLOR_F color, bool wrap, bool top = false);
+// As Label, but never translated or retained by a UI localization cache. For transient user data.
+void VerbatimLabel(ID2D1DeviceContext*, const std::wstring&, float, DWRITE_FONT_WEIGHT, Align, const D2D1_RECT_F&, D2D1_COLOR_F);
 float TextWidth(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight);
 // The height of the text wrapped to `width`, at most `maxHeight`.
 float TextHeight(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, float maxHeight);
