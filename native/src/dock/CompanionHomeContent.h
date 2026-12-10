@@ -181,9 +181,9 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             quick_look::Medallion(c,circle,on?material::OnFace():quick_look::FlatInactive());
             if(style::Fluid())fluid_look::Rim(c,circle,r,1,t.cx*.004f+t.cy*.002f,.6f);
             glyphs::Draw(c,i?"bluetooth":on?"wifi":"wifi-disconnected",on?material::OnInk():material::Text(),{t.cx,t.cy},22);
-            const auto caption=!i?(on?Tr(L"?곌껐??,L"Connected",L"?η텥歷덀겳",L"藥꿱퓹??):Tr(L"?곌껐 ????,L"Not connected",L"?ゆ렏泳?,L"?よ퓹??)):
-                !d.bluetoothKnown?Tr(L"?뺤씤 以?,L"Checking",L"閻븃첀訝?,L"閭ｅ쑉汝??):!d.bluetoothPresent?Tr(L"?ъ슜?????놁쓬",L"Unavailable",L"?⑴뵪訝띶룾",L"訝띶룾??):
-                on?Tr(L"耳쒖쭚",L"On",L"?ゃ꺍",L"凉??):Tr(L"爰쇱쭚",L"Off",L"?ゃ깢",L"?녜뿭");
+            const auto caption=!i?(on?Tr(L"연결됨",L"Connected",L"接続済み",L"已连接"):Tr(L"연결 안 됨",L"Not connected",L"未接続",L"未连接")):
+                !d.bluetoothKnown?Tr(L"확인 중",L"Checking",L"確認中",L"正在检查"):!d.bluetoothPresent?Tr(L"사용할 수 없음",L"Unavailable",L"利用不可",L"不可用"):
+                on?Tr(L"켜짐",L"On",L"オン",L"开启"):Tr(L"꺼짐",L"Off",L"オフ",L"关闭");
             const auto& actual=i?d.bluetoothCaption:d.wifiCaption; quick_look::Words(c,b,t.size,i?Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"):L"Wi-Fi",actual.empty()?std::wstring(caption):actual);
             hover(id,1);c->PopLayer();
         }
@@ -216,7 +216,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
                  {b.left+8,b.top+46.f,b.right-8,b.bottom},.72f*a,false,Align::Center);
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",b.left+13,y,15,.8f*a);
-            text(Tr(L"蹂닿???,L"Stash",L"岳앯?佯?,L"?귛춼"),13,{b.left+29,b.top,w-62,b.bottom},a);
+            text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{b.left+29,b.top,w-62,b.bottom},a);
             text(std::to_wstring(d.stash),13,{w-63,b.top,w-p-6,b.bottom},.7f*a,false,Align::Trailing);
         }
     });
