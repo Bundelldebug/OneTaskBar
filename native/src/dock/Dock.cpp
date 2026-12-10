@@ -355,6 +355,7 @@ void Dock::Refresh() {
 
 void Dock::Layout() {
     if(!style::companionBar&&statusFaceOwner){statusFaceOwner=nullptr;companionStatusPanel={};status.SetPresentation(1,true);}
+    if (!style::companionBar && companionStatusScene) SetCompanionStatusScene(1, true);
     status.SetSmoothViewport(style::companionBar);
     HMONITOR monitor = Monitor();
     MONITORINFO info{sizeof(info)};
