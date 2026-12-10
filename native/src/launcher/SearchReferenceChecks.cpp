@@ -124,7 +124,17 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
         check(invokes==1&&held&&seen&&std::abs(from.left-upper.left)<=2&&std::abs(from.right-upper.right)<=2&&
               std::abs(from.top-upper.top)<=2&&std::abs(from.bottom-upper.bottom)<=2&&!IsWindowVisible(key),
               "owned upper Finder click morphs from the pressed physical face without duplicate icon");
-        pump(650);panel.field.SetText(L"2+2");pump(650);
+        pump(650);
+        // Ask the actual presentation route which plate and blur it will draw. A dock override
+        // can turn gray panels transparent in Icons Only mode; Quick uses the normal panel pass.
+        Surface plateProbe(L"One TaskBar upper Finder material check",true,false);
+        plateProbe.Place(0,0,40,40);
+        bool sampled=false,overridePlate=true;
+        plateProbe.Draw([&](auto* dc){sampled=true;overridePlate=panel.TunedPlate(dc,{0,0,40,40},12);});
+        D2D1_COLOR_F solid{};
+        check(panel.IsOwnedStatusFace()&&sampled&&!overridePlate&&!panel.SolidPlate(solid)&&panel.Blurred()&&panel.BackdropBlur()==-1,
+              "upper Finder uses Quick Settings panel gray and panel blur, independent of dock tint and icon-only mode");
+        panel.field.SetText(L"2+2");pump(650);
         check(panel.field.Focused()&&panel.command.type==search::Command::Sum&&panel.command.value==4,
               "moved upper shortcut uses the actual editable native search and calculator");
         panel.Close();pump(30);panel.OpenFromUpperFinder(upper);pump(650);

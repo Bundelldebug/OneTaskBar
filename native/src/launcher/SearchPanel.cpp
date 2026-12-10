@@ -1,7 +1,7 @@
 #include "launcher/SearchPanel.h"
 #include "search/RecentApps.h"
 #include "ui/FluidLook.h"
-#include "ui/DockLook.h"
+#include "ui/QuickLook.h"
 #include "ui/Style.h"
 
 #include <windowsx.h>
@@ -39,8 +39,6 @@ constexpr UINT kFilesMessage = WM_APP + 61, kThumbMessage = WM_APP + 62;
 constexpr int kAnswerId = 9500;
 constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000;
 
-D2D1_COLOR_F Inactive() { return D2D1::ColorF(0, 0, 0, 0x2A / 255.f); }
-
 struct FileResult {
     unsigned generation;
     std::vector<FoundFile> files;
@@ -77,12 +75,6 @@ void SearchPanel::Leaving() {
     ++fileGeneration;
 }
 
-bool SearchPanel::TunedPlate(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float radius)const{
-    if(!IsOwnedStatusFace())return false;
-    material::DockPlate(c,box,radius);return true;
-}
-bool SearchPanel::Blurred()const{return !IsOwnedStatusFace()||dock_look::Blurred();}
-float SearchPanel::BackdropBlur()const{return IsOwnedStatusFace()?dock_look::Blur():-1;}
 void SearchPanel::PaintBorrowedStatusInk(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float compact,float alpha)const{
     if(paintFinder){const float x=(box.left+box.right-compact)*.5f;paintFinder(c,{x,box.top,x+compact,box.top+compact},alpha);}
 }
@@ -333,11 +325,14 @@ void SearchPanel::LayoutCards(float width) {
 
 void SearchPanel::Content(ID2D1DeviceContext* context) {
     const bool reference = ReferenceSearch();
-    const auto ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
-    auto soft = reference ? ink : material::Muted();
-    if (reference) {
+    const bool upperFinder=IsOwnedStatusFace();
+    // Upper Finder borrows Quick's text and tiles; standalone DeX keeps its reference palette.
+    const auto ink = reference && !upperFinder && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    auto soft = reference && !upperFinder ? ink : material::Muted();
+    if (reference && !upperFinder) {
         soft.a = .58f;
     }
+    const auto inactive=upperFinder?quick_look::FlatInactive():D2D1::ColorF(0,0,0,0x2A/255.f);
     const float fieldHeight = reference ? 38.f : kFieldHeight;
     float right = width - kLeft;
     if (!reference) {
@@ -367,7 +362,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + fieldHeight);
     fieldBox = box;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
         D2D1_RECT_F shown = !FromCompanionHome() && Arrived() < .5 ? fluid_look::Typing(box, Arrived()) : box;
@@ -415,7 +410,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         if (r.bottom < top - 4 || r.top > bottom + 4) continue;
         bool chosen = item.id && item.id == selected;
         bool over = item.id && item.id == Hovered();
-        const bool lightRef = reference && !style::Dark();
+        const bool lightRef = upperFinder ? style::Day() : reference && !style::Dark();
         auto highlight = [&](float radius) {
             if (!chosen && !over) return;
             Com<ID2D1SolidColorBrush> mark;
@@ -433,7 +428,11 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         };
         switch (item.kind) {
         case kCard:
-            if (reference) {
+            if(upperFinder){
+                brush->SetColor(quick_look::FlatCard());
+                context->FillRoundedRectangle(D2D1::RoundedRect(r,kCardRadius,kCardRadius),brush.Get());
+                material::GlassEdge(context,r,kCardRadius);
+            } else if (reference) {
                 brush->SetColor(style::Dark() ? D2D1::ColorF(0x343943, .7f) : D2D1::ColorF(0xFFFFFF, .65f));
                 context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), brush.Get());
             } else {
@@ -468,7 +467,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         case kSetting:
             Press(context, item.id, r, [&] {
                 Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(Inactive(), chip.Put());
+                context->CreateSolidColorBrush(inactive, chip.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
                 highlight(18);
                 glyphs::Draw(context, Narrow(settings[item.index]->icon), ink, D2D1::Point2F(r.left + 13 + 9, (r.top + r.bottom) / 2), 18);
@@ -479,7 +478,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         case kRecent:
             Press(context, item.id, r, [&] {
                 Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(Inactive(), chip.Put());
+                context->CreateSolidColorBrush(inactive, chip.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(r, 17, 17), chip.Get());
                 highlight(17);
                 Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 12, r.top, r.right - 24 - 5 - 4, r.bottom),
@@ -500,7 +499,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         case kAnswer:
             Press(context, item.id, r, [&] {
                 Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(Inactive(), chip.Put());
+                context->CreateSolidColorBrush(inactive, chip.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
                 highlight(18);
                 const char* glyph = command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
@@ -513,7 +512,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         case kWeb:
             Press(context, item.id, r, [&] {
                 Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(Inactive(), chip.Put());
+                context->CreateSolidColorBrush(inactive, chip.Put());
                 context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
                 highlight(18);
                 glyphs::Draw(context, "search", ink, D2D1::Point2F(r.left + 15 + 9, (r.top + r.bottom) / 2), 18);

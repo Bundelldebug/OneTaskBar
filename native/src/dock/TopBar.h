@@ -179,7 +179,7 @@ private:
     bool InvokeCompanionHover(HWND owner);
     void UpdateCompanionOffsets();
     void ReserveFinder(RECT& center,const RECT& monitor,LONG gap,LONG gutter);
-    void DrawFinderWing();
+    void DrawFinderWing(bool repaintGlass=true);
     void ResetFinderWing();
     void AnimateFinder(bool down,bool hot);
     std::unique_ptr<Surface> finderWing;

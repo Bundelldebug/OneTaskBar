@@ -47,9 +47,6 @@ private:
     void CompanionResumed()override;
     bool EndsAtStatusRight()const override{return true;}
     bool OwnsStatusFace()const override{return true;}
-    bool TunedPlate(ID2D1DeviceContext*,const D2D1_RECT_F&,float)const override;
-    bool Blurred()const override;
-    float BackdropBlur()const override;
     void PaintBorrowedStatusInk(ID2D1DeviceContext*,const D2D1_RECT_F&,float,float)const override;
     void StatusFaceVisible(const RECT&,const RECT& drawn)override{if(finderFootprint)finderFootprint(drawn);}
     void Load() override;

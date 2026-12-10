@@ -1,6 +1,6 @@
 #include "dock/TopBar.h"
 #include "gfx/FrameClock.h"
-#include "ui/DockLook.h"
+#include "ui/Readability.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
@@ -14,26 +14,32 @@ RECT TopBar::UpperFinderBounds()const{
     return !IsRectEmpty(&finderDrawn)||finderWing->Visible()?finderSlot:RECT{};
 }
 void TopBar::PaintFinderInk(ID2D1DeviceContext* c,D2D1_RECT_F box,float alpha,float scale)const{
-    glyphs::Draw(c,"search",CompactDockInk(0,alpha),
+    glyphs::Draw(c,"search",material::Text(alpha),
         {(box.left+box.right)*.5f,(box.top+box.bottom)*.5f},17.f*scale);
 }
-void TopBar::DrawFinderWing(){
+void TopBar::DrawFinderWing(bool repaintGlass){
     if(!finderWing)return;
     auto& w=*finderWing;const float h=w.PixelHeight()/w.Scale(),width=w.PixelWidth()/w.Scale();
     const D2D1_RECT_F box{0,0,width,h};
-    dock_look::ConfigureBackdrop(w);w.SetGlassShape(box,h*.5f);w.SetInputArea(box,h*.5f);
-    w.DrawPlate([&](auto*c){material::DockPlate(c,box,h*.5f);});
+    if(repaintGlass){
+        // Use Quick Settings' panel blur/gray from the compact glyph through the open panel;
+        // custom dock tint and wallpaper ink belong only to the lower dock.
+        w.SetDockGlass(false);w.SetBackdropBlur(-1);w.SetBackdropHidden(false);
+        w.SetGlassShape(box,h*.5f);w.SetInputArea(box,h*.5f);
+        const int level=readability::At(w.Handle(),w.Scale());
+        w.DrawPlate([&](auto*c){material::GlassPlate(c,box,h*.5f,true,level);});
+    }
     w.Draw([&](auto*c){PaintFinderInk(c,box,1.f,finderZoom.value>0?float(finderZoom.value):1.f);});
 }
 void TopBar::AnimateFinder(bool down,bool hot){
     finderDown=down;finderHot=hot;
     const float goal=down?.89f:hot?1.075f:1.f;
     if(finderZoom.value<=0)finderZoom.value=1;
-    if(!style::Animations()){finderZoom.value=goal;DrawFinderWing();return;}
+    if(!style::Animations()){finderZoom.value=goal;DrawFinderWing(false);return;}
     finderZoom.Start(goal,.14,1);
     FrameClock::Instance().Run(&finderZoom,[this](double sec){
         if(!finderWing||!finderWing->Visible())return false;
-        finderZoom.Step(companion_motion::UpperDelta(sec,style::Pace()));DrawFinderWing();
+        finderZoom.Step(companion_motion::UpperDelta(sec,style::Pace()));DrawFinderWing(false);
         return finderZoom.Moving();
     });
 }
