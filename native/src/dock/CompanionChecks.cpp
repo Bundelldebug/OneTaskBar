@@ -1,3 +1,4 @@
+#include "dock/CompanionClock.h"
 #include "dock/TopBar.h"
 #include "dock/CompanionHomeContent.h"
 #include "launcher/DetailPanel.h"
@@ -312,6 +313,26 @@ bool TopBar::CheckCompanion(std::string& report){
             RECT l{},r{};
             bar.left->VisibleFootprint(l);bar.right->VisibleFootprint(r);
             const RECT board=bar.CompanionButtonBounds(kCompanionClipboard);
+            SYSTEMTIME first{};
+            first.wYear=2026;first.wMonth=12;first.wDay=10;first.wHour=23;first.wMinute=58;first.wSecond=7;
+            auto second=first;second.wSecond=58;
+            wchar_t weekday[64]{};
+            GetDateFormatEx(loc::Locale(),0,&first,L"ddd",weekday,64,nullptr);
+            const auto rightDate=companion_clock::Date(first);
+            const auto leftTime=companion_clock::Time(first);
+            expect(leftTime==L"23:58:07"&&companion_clock::Time(second)==L"23:58:58",
+                   "the left clock has seconds and no weekday");
+            expect(!rightDate.empty()&&weekday[0]&&rightDate.find(weekday)!=std::wstring::npos&&
+                   rightDate.find(L':')==std::wstring::npos&&rightDate==companion_clock::Date(second),
+                   "the right tray date has its localized weekday but no time");
+            bool fits=true;
+            for(WORD day=1;day<=7;++day) {
+                auto sample=first;sample.wDay=day;
+                fits &= draw::TextWidth(companion_clock::Date(sample),companion_clock::kDateSize,DWRITE_FONT_WEIGHT_SEMI_BOLD)
+                        <=companion_clock::DateWidth();
+            }
+            expect(fits&&draw::TextWidth(leftTime,companion_clock::kTimeSize,DWRITE_FONT_WEIGHT_SEMI_BOLD)<=companion_clock::TimeWidth(),
+                   "weekly date strings and ticking numbers fit fixed status columns");
             RECT home{};bar.glance->VisibleFootprint(home);
             expect(!IsRectEmpty(&board)&&!IsRectEmpty(&moved)&&migratedStatus.StatusWindow()==statusHost&&
                    moved.left>=home.right && moved.right<=r.left && abs(moved.top-home.top)<=4*bar.glance->Scale(),
