@@ -88,6 +88,10 @@ bool BarWidgets::CheckPlacement(std::string& report) {
               saves==0 && !left.card.Visible(),
               "an attempted cross-wing drag does not open a card or rewrite dormant preferences");
         send(left,WM_LBUTTONDOWN,from,MK_LBUTTON);
+        send(left,WM_MOUSEMOVE,distant,MK_LBUTTON);
+        send(left,WM_LBUTTONUP,from);
+        check(!left.card.Visible() && left.pressedId.empty(),"a sweep returning to its source does not become a click");
+        send(left,WM_LBUTTONDOWN,from,MK_LBUTTON);
         send(left,WM_LBUTTONUP,from);
         check(left.card.Visible() && left.studioKind=="world","fixed capsules still open through their native HWND");
         left.Fold();

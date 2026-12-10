@@ -383,12 +383,16 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
 }
 
 void BarWidgets::TrackDrag(POINT p) {
-    if (Curated() || pressedId.empty() || (top && !peer)) return;
+    if (pressedId.empty() || (top && !peer)) return;
     if (!dragging) {
         const UINT dpi = GetDpiForWindow(strip.Handle());
         const int dx = std::max(4,GetSystemMetricsForDpi(SM_CXDRAG,dpi));
         const int dy = std::max(4,GetSystemMetricsForDpi(SM_CYDRAG,dpi));
         if (std::abs(p.x-pressScreen.x)<dx && std::abs(p.y-pressScreen.y)<dy) return;
+        if(Curated()){
+            CancelDrag(); // a sweep back over the original pill isn't a click
+            return;
+        }
         dragging = true;
         Fold();
         if (peer) peer->Fold();
