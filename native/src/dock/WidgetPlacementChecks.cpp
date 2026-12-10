@@ -60,7 +60,9 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         left.PairWith(right);
         left.probe=right.probe=true;
         left.Reload(); right.Reload();
-        check(left.strip.Visible() && !right.strip.Visible(),"empty destination is absent at rest, without a placeholder HWND");
+        check(left.strip.Visible() && right.strip.Visible() &&
+              left.kinds==std::vector<std::string>{"weather","world"} && right.kinds==std::vector<std::string>{"system"},
+              "companion ignores stored sides and shows the curated Weather, World and System");
         int saves=0;
         left.layoutEdited=right.layoutEdited=[&]{++saves;};
         auto point=[](const BarWidgets& bar,const std::string& kind,double fraction) {
@@ -75,64 +77,29 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         auto current=[](bool rightSide) {
             Json j;data::Load(L"settings.json",j);return WidgetPlacement::Read(j).Lane(rightSide);
         };
-        const POINT from=point(left,"focus",.5);
-        const POINT vacant{r.left+40,(r.top+r.bottom)/2};
+        const POINT from=point(left,"world",.5);
+        const POINT distant{r.left+40,(r.top+r.bottom)/2};
         send(left,WM_LBUTTONDOWN,from,MK_LBUTTON);
-        send(left,WM_MOUSEMOVE,{from.x+1,from.y},MK_LBUTTON);
-        check(!left.dragging && GetCapture()==left.Handle(),"normal press captures its own HWND but click jitter cannot start a drag");
-        send(left,WM_MOUSEMOVE,vacant,MK_LBUTTON);
-        check(left.dragging && right.guide && right.guide->Visible() && right.guideMark>=0 && left.dragGhost && left.dragGhost->Visible(),
-              "crossing real Win32 drag slop shows a pointer ghost and a real insertion guide on the vacant side");
-        send(left,WM_LBUTTONUP,vacant);
-        check(current(true)==IDs{L"focus"} && current(false)==IDs{L"world",L"uptime"} && saves==1 && !left.card.Visible() &&
-              left.dragGhost && !left.dragGhost->Visible() && right.guide && !right.guide->Visible() && GetCapture()!=left.Handle(),
-              "drop into a formerly empty right side persists once and opens no actions");
-        auto move=[&](BarWidgets& source,const std::string& id,POINT destination, bool cancel=false) {
-            const POINT start=point(source,id,.5);send(source,WM_LBUTTONDOWN,start,MK_LBUTTON);
-            send(source,WM_MOUSEMOVE,destination,MK_LBUTTON);
-            if (cancel) SendMessageW(source.Handle(),WM_CANCELMODE,0,0);
-            send(source,WM_LBUTTONUP,destination);
-        };
-        move(left,"world",point(right,"focus",.1));
-        check(current(true)==IDs{L"world",L"focus"} && saves==2,"drop before another right-hand capsule uses its left half");
-        move(right,"world",point(right,"focus",.9));
-        check(current(true)==IDs{L"focus",L"world"} && saves==3,"same-side drag swaps order without changing the left lane");
-        move(right,"world",point(left,"uptime",.1),true);
-        move(right,"world",{center,top+100});
-        check(current(true)==IDs{L"focus",L"world"} && saves==3 && !right.card.Visible(),
-              "cancel, capture loss or release outside both bands never writes or opens");
-        move(right,"focus",point(left,"uptime",.1));
-        check(current(false)==IDs{L"focus",L"uptime"} && current(true)==IDs{L"world"} && saves==4,
-              "right-to-left reorder can target a partially occupied left lane");
-        const auto origin=point(right,"world",.5);
-        send(right,WM_LBUTTONDOWN,origin,MK_LBUTTON);
-        send(right,WM_MOUSEMOVE,point(left,"focus",.1),MK_LBUTTON);
-        SetCapture(left.Handle());  // causes WM_CAPTURECHANGED on the originating HWND
-        if (GetCapture() == left.Handle()) ReleaseCapture();
-        send(right,WM_LBUTTONUP,point(left,"focus",.1));
-        check(right.pressedId.empty() && !right.dragging && current(true)==IDs{L"world"} && saves==4,
-              "capture transfer aborts the gesture; a stale button-up cannot commit it");
-        for (float zoom : {1.f,1.5f}) {
-            left.strip.SetZoom(zoom);
-            left.Place();
-            const auto a=std::find_if(left.pills.begin(),left.pills.end(),[](const Pill& pill){return pill.kind=="focus";});
-            const auto b=std::find_if(left.pills.begin(),left.pills.end(),[](const Pill& pill){return pill.kind=="uptime";});
-            if (a==left.pills.end() || b==left.pills.end()) {
-                check(false,"DPI fixture has two neighboring physical capsules"); continue;
-            }
-            const LONG x=left.placed.left+LONG((a->left+a->width+b->left)*.5f*left.strip.Scale());
-            std::wstring before;int mark=0;
-            check(left.DropPosition({x,(l.top+l.bottom)/2},before,mark) && before==L"uptime" && std::abs(mark-x)<=4*left.strip.Scale() &&
-                  !left.DropPosition({center,(l.top+l.bottom)/2},before,mark),
-                  zoom==1? "100%: a gap inserts between capsules; center controls are not a target" :
-                           "150%: physical drop gap and preview caret stay aligned, no overlap with center controls");
-        }
-        left.strip.SetZoom(1);left.Place();
-        auto click=point(left,"focus",.5);
-        send(left,WM_LBUTTONDOWN,click,MK_LBUTTON);send(left,WM_LBUTTONUP,{click.x+1,click.y});
-        check(left.opened>=0 && left.card.Visible() && saves==4,"a stationary release still opens its widget card, never reorders it");
-        BarWidgets recreated(true,[&](RECT& v){v=r;return true;},Slot::Right);
-        check(recreated.kinds==std::vector<std::string>{"world"}, "a newly created right strip loads the saved side, not a transient drag model");
+        send(left,WM_MOUSEMOVE,distant,MK_LBUTTON);
+        check(!left.dragging && !left.guide && !right.guide && !left.dragGhost,
+              "moving a fixed upper widget creates no drag ghost or insertion guides");
+        send(left,WM_LBUTTONUP,distant);
+        check(current(true).empty() && current(false)==IDs{L"focus",L"world",L"uptime"} &&
+              saves==0 && !left.card.Visible(),
+              "an attempted cross-wing drag does not open a card or rewrite dormant preferences");
+        send(left,WM_LBUTTONDOWN,from,MK_LBUTTON);
+        send(left,WM_LBUTTONUP,from);
+        check(left.card.Visible() && left.studioKind=="world","fixed capsules still open through their native HWND");
+        left.Fold();
+        const RECT normal=l;
+        l.left=l.right-std::max(LONG(40),LONG(std::lround(75*left.strip.Scale())));
+        left.FollowCompanionLane({});
+        check(left.pills.size()==1 && left.pills[0].kind=="world" && left.overflow==0,
+              "narrow curated wing retains World while omitting Weather without a more menu");
+        l=normal;
+        left.FollowCompanionLane({});
+        check(left.pills.size()==2 && left.pills.front().kind=="weather" && left.pills.back().kind=="world" && saves==0,
+              "width recovery restores Weather in its fixed order without writing preferences");
         left.Fold();
         left.kinds={"focus","uptime"};
         left.Place();
@@ -172,7 +139,7 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                   "a reversing footprint follows the same geometry without snapping");
             left.ReflowFromTopPanel({});
             check(EqualRect(&base,&left.placed) && x(0)==first.left && x(1)==last.left &&
-                  current(false)==IDs{L"focus",L"uptime"} && saves==4,
+                  current(false)==IDs{L"focus",L"world",L"uptime"} && saves==0,
                   "clear restores exact visible offsets and writes no widget order");
             if(first.left-left.studioLane.left>=32){
                 left.studioRetargetFrom["focus"]=float(first.left-30);
@@ -195,7 +162,7 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                       "native retargeting holds then eases a real displaced neighbour without moving the other hit region");
             }
         } else check(false, "reflow fixture includes two adjacent widget capsules");
-        left.Hide();right.Hide();recreated.Hide();
+        left.Hide();right.Hide();
 
         // Recreate the laptop's 500-DIP right lane at 150%, independent of the
         // main user's real panels and fixed placements.
@@ -256,13 +223,13 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         const auto nt=WidgetPlacement::Parse(L"world,weather,system",L"system");
         nt.Save(fixture);
         if(data::Save(L"settings.json",fixture))style::Reload();
-        left.kinds={"world","weather"};
+        left.kinds={"weather","world"};
         right.kinds={"system"};
         left.Place();
         right.Place();
         if(left.pills.size()==2 && right.pills.size()==1){
             const double pace=std::max(.01,style::Pace());
-            const auto stableWeather=left.RestAnchor(left.pills[1]);
+            const auto stableWeather=left.RestAnchor(left.pills[0]);
             const auto stableSystem=right.CompactInkArea(right.pills[0]);
             const auto click=[&](BarWidgets& strip,const RECT& box){
                 const POINT p{(box.left+box.right)/2,(box.top+box.bottom)/2};
@@ -270,18 +237,28 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                 send(strip,WM_LBUTTONUP,p);
                 FrameClock::Instance().Stop(&strip);
             };
-            click(left,left.CompactInkArea(left.pills[0]));
+            click(left,left.CompactInkArea(left.pills[1]));
+            RECT previous=stableWeather;
+            bool noCollision=true;
+            for(int i=0;i<6;++i){
+                left.Step(.02/pace);
+                const RECT at=left.CompactInkArea(left.pills[0]);
+                RECT overlap{};
+                noCollision&=left.pills[0].visible && !IntersectRect(&overlap,&at,&left.studioFootprint);
+                previous=at;
+            }
             left.Step(.42/pace);
-            check(left.studioKind=="world" && left.card.Visible() && left.pills[1].visible,
-                  "NT layout: expanded World leaves the next Weather capsule directly clickable");
+            check(left.studioKind=="world" && left.card.Visible() && noCollision &&
+                  left.pills[0].visible && previous.left<stableWeather.left,
+                  "curated World opens from its seam and progressively pushes the real Weather capsule outward");
 
             // Simulate a live displacement retained between two spring frames.
             // The click arrives at the real shifted HWND point, then the callback
             // settles the strip before B prepares its backing and endpoint.
-            left.pills[1].left-=10.f/left.strip.Scale();
+            left.pills[0].left-=10.f/left.strip.Scale();
             left.DrawStudioPlate();
             left.Render();
-            const auto shifted=left.CompactInkArea(left.pills[1]);
+            const auto shifted=left.CompactInkArea(left.pills[0]);
             const POINT down{(shifted.left+shifted.right)/2,(shifted.top+shifted.bottom)/2};
             send(left,WM_LBUTTONDOWN,down,MK_LBUTTON);
             left.ApplyStudioReflow();
@@ -294,9 +271,9 @@ bool BarWidgets::CheckPlacement(std::string& report) {
                   "rapid native switch starts at the clicked visible Weather seam but stores its canonical endpoint");
             left.Step(.42/pace);
             const RECT settled=left.studioFootprint;
-            const RECT leftWorld=left.CompactInkArea(left.pills[0]);
+            const RECT leftWorld=left.CompactInkArea(left.pills[1]);
             const auto stillSystem=right.CompactInkArea(right.pills[0]);
-            check(settled.right<=left.studioLane.right && leftWorld.right<=settled.left &&
+            check(settled.right<=left.studioLane.right && leftWorld.left>=settled.right &&
                   EqualRect(&stableSystem,&stillSystem),
                   "settled Weather stays in its left wing and does not move or cover right System");
 
@@ -312,7 +289,7 @@ bool BarWidgets::CheckPlacement(std::string& report) {
             right.Fold();
             FrameClock::Instance().Stop(&right);
             right.Step(.45/pace);
-            const auto resetWeather=left.CompactInkArea(left.pills[1]);
+            const auto resetWeather=left.CompactInkArea(left.pills[0]);
             click(left,resetWeather);
             left.Step(.42/pace);
             check(EqualRect(&settled,&left.studioFootprint),

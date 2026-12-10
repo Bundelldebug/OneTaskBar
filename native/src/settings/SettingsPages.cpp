@@ -890,16 +890,24 @@ Section Media(const Writer& w) {
         L"Drag a widget left or right on the lower bar to reorder it.",
         L"下部バーのウィジェットを左右にドラッグすると並び替えられます。", L"在底栏左右拖动小组件即可重新排序。"),14,4,14,8));
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
-    rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
-    rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
-        L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
-    BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
-    Block localWidgets{Kind::Expander};
-    localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
-    static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
-    for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
-        loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
-    rows.push_back(std::move(localWidgets));
+    if(w.prefs().Flag("CompanionTopBar",false)){
+        rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
+        rows.push_back(Note(loc::Say(L"왼쪽에는 날씨와 세계 시각, 오른쪽에는 CPU와 메모리가 표시됩니다. 공간이 좁으면 날씨가 접힙니다.",
+            L"Weather and world time stay on the left; CPU and memory stay on the right. Weather is omitted when space is tight.",
+            L"左側に天気と世界時計、右側にCPUとメモリが表示されます。狭い場合は天気を非表示にします。",
+            L"左侧显示天气和世界时钟，右侧显示 CPU 和内存。空间不足时隐藏天气。"),14,4,14,8));
+    }else{
+        rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
+        rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
+            L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
+        BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+        Block localWidgets{Kind::Expander};
+        localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
+        static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
+        for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
+            loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
+        rows.push_back(std::move(localWidgets));
+    }
     rows.push_back(Heading(L"세계 시각"));
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",

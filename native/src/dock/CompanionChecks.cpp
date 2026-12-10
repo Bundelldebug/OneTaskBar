@@ -477,7 +477,7 @@ bool TopBar::CheckCompanion(std::string& report){
                    EqualRect(&wide.left,&returned.left)&&EqualRect(&wide.right,&returned.right),
                    "the reverse compact transition restores the real wide positions exactly");
         }
-        expect(IsWindowVisible(rightWidgets.Handle()),"the default world widget actually renders in the right lane");
+        expect(IsWindowVisible(rightWidgets.Handle()),"the curated CPU and memory widget actually renders in the right lane");
         RECT initial{};bar.glance->VisibleFootprint(initial);
         auto center=bar.glance->Handle();
         COLORREF closedColor=CLR_INVALID,openColor=CLR_INVALID;

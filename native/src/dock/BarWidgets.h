@@ -84,6 +84,8 @@ private:
     void PlaceCard(size_t index);
     RECT lastLowerLane{};
     bool Studio() const;
+    bool Curated() const {return Studio() && slot!=Slot::Single;}
+    float curatedFullWidth=0, curatedPriorityWidth=0;
     bool WithinStudio(POINT screen) const;
     void TrackStudio(POINT screen, ULONGLONG now);
     void StudioMotion(float value);

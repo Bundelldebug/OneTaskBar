@@ -106,7 +106,11 @@ bool BarWidgets::LayoutStudioStrip() {
         // Walk out from the panel, retaining the original positions until contacted.
         // At the monitor or fixed-control edge, clip the displaced overflow, never
         // move a pill onto the panel or change the user's saved order.
-        float edge = float(obstacle.left);
+        // Keep the fixed neighbors behind their own spring-loaded clearance
+        // instead of recomputing a different arrangement half way through.
+        const float expanded=std::clamp(float(studioSpring.value),0.f,1.f);
+        const float clearance=Curated() && own?5.f*scale*expanded*expanded*(3.f-2.f*expanded):0;
+        float edge = float(obstacle.left)-clearance;
         size_t next = own ? size_t(opened) : pills.size();
         for (size_t i = pills.size(); i-- > 0;) {
             if (!onLeft(i)) continue;
@@ -116,7 +120,7 @@ bool BarWidgets::LayoutStudioStrip() {
             edge = positions[i];
             next = i;
         }
-        edge = float(obstacle.right);
+        edge = float(obstacle.right)+clearance;
         next = own ? size_t(opened) : pills.size();
         for (size_t i = 0; i < pills.size(); ++i) {
             if (!rightSide(i)) continue;
@@ -323,7 +327,7 @@ int BarWidgets::HitWidget(POINT p) const {
 
 bool BarWidgets::DropPosition(POINT p, std::wstring& before, int& marker) const {
     RECT area{};
-    if ((top && !Studio()) || !lane || !lane(area) || !PtInRect(&area, p)) return false;
+    if (Curated() || (top && !Studio()) || !lane || !lane(area) || !PtInRect(&area, p)) return false;
     before.clear();
     const float s = strip.Scale();
     marker = slot == Slot::Right ? area.left + int(8*s) : area.right - int(8*s);
@@ -379,7 +383,7 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
 }
 
 void BarWidgets::TrackDrag(POINT p) {
-    if (pressedId.empty() || (top && !peer)) return;
+    if (Curated() || pressedId.empty() || (top && !peer)) return;
     if (!dragging) {
         const UINT dpi = GetDpiForWindow(strip.Handle());
         const int dx = std::max(4,GetSystemMetricsForDpi(SM_CXDRAG,dpi));
@@ -459,7 +463,7 @@ void BarWidgets::EndDrag(POINT p, bool commit) {
         }
         return;
     }
-    if (!dest) return;
+    if (!dest || Curated()) return;
     const auto move = [&](Json& settings) {
         if (!top) return WidgetPlacement::ReorderLower(settings, id, before);
         auto model = WidgetPlacement::Read(settings);

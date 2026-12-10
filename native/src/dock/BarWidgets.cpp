@@ -194,15 +194,12 @@ void BarWidgets::Reload() {
         Hide();
         return;
     }
-    kinds = SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
-    if (Studio()) {
-        const auto placement = WidgetPlacement::Read(settings);
-        // The original combined "system" opt-in provided both CPU and RAM. After a saved edit
-        // each has a real ID and can be placed independently.
-        std::wstring selected;
-        for (const auto& id : placement.Lane(slot == Slot::Right)) selected += id + L",";
-        kinds = SplitKinds(selected, true);
-    }
+    if (Curated()) {
+        // Fixed order, screen outside to inside on the left. World can push
+        // Weather out rather than pushing into the clock and the Home seam.
+        kinds=slot==Slot::Right ? std::vector<std::string>{"system"} :
+                                 std::vector<std::string>{"weather","world"};
+    } else kinds=SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
     zone = settings["BarWidgetZone"].String(L"UTC");
     zoneLabel = ZoneLabel(zone);
     // Weather is shown only when it is set up; nothing is asked of the internet otherwise.
@@ -499,6 +496,16 @@ void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixe
     next.top=old.top;
     next.bottom=old.bottom;
     if (EqualRect(&old, &next) && !fixedChanged) return;
+    if(Curated() && !card.Visible()){
+        const auto stage=[&](const RECT& area) {
+            const float room=(area.right-area.left)/strip.Scale();
+            return room+.01f>=curatedFullWidth ? 2 : room+.01f>=curatedPriorityWidth ? 1 : 0;
+        };
+        if(stage(old)!=stage(next) || (stage(next)==0 && old.right-old.left!=next.right-next.left)){
+            Place();
+            return;
+        }
+    }
     const LONG delta=slot==Slot::Right ? next.left-old.left : next.right-old.right;
     OffsetRect(&compactPlaced, delta, 0);
     studioLane=next;
@@ -531,7 +538,19 @@ void BarWidgets::Place() {
     // Drop pills from the far end until they fit the free part.
     const float room = (free.right - free.left) / scale;
     overflow=0;shownOnPage=0;
-    if((!top || style::companionBar) && total>room && room>=48 && !pills.empty()){
+    if(Curated() && !pills.empty()){
+        // Never substitute +N for a utility. Adapt without exposing an editor
+        // or touching the saved layout from an older build.
+        curatedFullWidth=total;
+        curatedPriorityWidth=pills.back().width;
+        if(total>room+.01f && pills.size()>1)pills.erase(pills.begin(),std::prev(pills.end()));
+        if(pills.size()==1){
+            auto& kept=pills.front();
+            kept.left=0;
+            kept.width=std::min(kept.width,room);
+            total=kept.width;
+        }
+    }else if((!top || style::companionBar) && total>room && room>=48 && !pills.empty()){
         if(pageOffset>=pills.size())pageOffset=0;
         const auto all=pills; const float moreW=std::min(52.f,std::max(33.f,room*.24f));
         pills.clear();total=0;
@@ -654,6 +673,7 @@ void BarWidgets::DrawCompactFace(ID2D1DeviceContext* context,size_t i,const Pill
         else draw::Label(context,L"·",12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,D2D1::RectF(mark.x-6,0,mark.x+6,height),tone(.65f),false);
     }
     const float end=pill.left+pill.width-6, start=pill.left+height+1;
+    if(Curated() && end-start<22)return; // the narrow priority capsule is a single glyph
     const auto text = PillText(pill.kind);
     const bool system = Studio() && pill.kind == "system";
     const size_t sep = system ? text.find(L"  \u00B7  ") : std::wstring::npos;
@@ -806,7 +826,7 @@ void BarWidgets::WidgetClick(size_t i, const RECT* pressedSource) {
 }
 
 void BarWidgets::ChangePage(int direction) {
-    if((top && !style::companionBar) || !overflow || !shownOnPage || kinds.empty())return;
+    if(Curated() || (top && !style::companionBar) || !overflow || !shownOnPage || kinds.empty())return;
     const auto step=std::max<size_t>(1,shownOnPage);
     pageOffset=(pageOffset+(direction>0?step:kinds.size()-step))%kinds.size();
     if (opened >= 0) {
