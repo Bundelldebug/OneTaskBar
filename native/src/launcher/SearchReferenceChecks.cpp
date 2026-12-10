@@ -124,6 +124,9 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
         pump(650);panel.field.SetText(L"2+2");pump(650);
         check(panel.field.Focused()&&panel.command.type==search::Command::Sum&&panel.command.value==4,
               "moved upper shortcut uses the actual editable native search and calculator");
+        panel.Close();pump(30);panel.OpenFromUpperFinder(upper);pump(650);
+        check(held&&handbacks==0&&panel.field.Focused()&&panel.field.Shown()==L"2+2",
+              "reversing a live Finder close keeps the query and reacquires typing focus without handing back twice");
         panel.Close();pump(700);
         RECT returned=bar.UpperFinderBounds();
         check(!panel.Visible()&&!held&&handbacks==1&&IsWindowVisible(key)&&EqualRect(&upper,&returned),

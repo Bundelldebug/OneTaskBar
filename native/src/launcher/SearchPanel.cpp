@@ -90,7 +90,9 @@ void SearchPanel::OpenFromUpperFinder(const RECT& source){
     if(IsRectEmpty(&source))return;
     if(Visible()){Close();return;}
     companionSlot=source;FromStatusCapsule(source);Open();
-    // Leaving() releases the editable field. A quick reversal does not reload the catalog.
+}
+void SearchPanel::CompanionResumed(){
+    // A click on the closing seam reverses LauncherPanel directly, without reloading the catalog.
     if(!field.Focused()){field.Focus(surface.Handle(),true);SetTimer(surface.Handle(),kBlinkTimer,TextField::BlinkMilliseconds(),nullptr);}
 }
 void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {

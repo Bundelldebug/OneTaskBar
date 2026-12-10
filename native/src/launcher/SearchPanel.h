@@ -44,6 +44,7 @@ private:
     };
     enum Hot : int { kAppScreen = 10, kClose = 11, kField = 12, kClearHistory = 14, kBase = 1000 };
 
+    void CompanionResumed()override;
     bool EndsAtStatusRight()const override{return true;}
     bool OwnsStatusFace()const override{return true;}
     bool TunedPlate(ID2D1DeviceContext*,const D2D1_RECT_F&,float)const override;
