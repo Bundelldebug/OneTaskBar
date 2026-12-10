@@ -1,4 +1,5 @@
 #include "launcher/QuickPanel.h"
+#include "shell/SamsungSelect.h"
 
 #include "launcher/ActivityChips.h"
 #include "custom/Power.h"
@@ -694,6 +695,12 @@ void QuickPanel::Toggle(const std::wstring& key) {
 }
 
 void QuickPanel::Shortcut(const std::wstring& key) {
+    if(key==L"ai-select"){
+        // Unlike a media player its running result window is not a new selection.
+        // Retire our composited menu before Samsung snapshots the physical screen.
+        ai_select::FromQuick(toggles::AppFor(key),[this]{HideNow();},[]{ai_select::Start();});
+        return;
+    }
     // The live activities come from the Clock app: both keys open it.
     if (key == L"timer" || key == L"stopwatch") {
         Close();

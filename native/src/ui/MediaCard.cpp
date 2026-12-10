@@ -1,4 +1,5 @@
 #include "ui/MediaCard.h"
+#include "shell/SamsungSelect.h"
 #include "gfx/FrameClock.h"
 #include "ui/TouchInput.h"
 #include "dock/Dock.h"
@@ -200,6 +201,7 @@ bool MediaCard::Plays(HWND window, const std::wstring& appId) {
 }
 
 void MediaCard::OpenApp(const std::wstring& appId) {
+    if(ai_select::IsApp(appId)){ai_select::Start();return;}
     auto lower = Lower;
     std::wstring wanted = Lower(appId);
     if (wanted.empty()) return;

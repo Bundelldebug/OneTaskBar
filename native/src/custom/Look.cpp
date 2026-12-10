@@ -1,4 +1,5 @@
 #include "custom/Look.h"
+#include "shell/SamsungSelect.h"
 #include "custom/MaximizedArea.h"
 
 #include <dwmapi.h>
@@ -116,12 +117,15 @@ void FitMaximizedClient(HWND h) {
         return;
     }
     if(!maxarea::Read(h,info,view)||!maxarea::Plan(view,next))return;
+    // Its captured canvas is not a document: never fit the picker to rcWork.
+    if(ai_select::IsSelectorWindow(h))return;
     // Even an asynchronous client which briefly accepts and then reverts must not loop.
     // Retry on a fresh maximize, a new foreground window, or a new negotiated area.
     if(attempt.Claim(h,owner,monitor,info.rcWork))maxarea::Position(h,next);
 }
 
 void Update() {
+    ai_select::RefreshOrder();
     FitMaximizedClient(GetForegroundWindow());
     UpdateBrowser(GetForegroundWindow());
     if (!look.roundMaximized) {

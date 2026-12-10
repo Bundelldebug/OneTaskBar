@@ -1,4 +1,5 @@
 #include "launcher/QuickToggles.h"
+#include "shell/SamsungSelect.h"
 
 #include "shell/LogonTask.h"
 
@@ -107,7 +108,7 @@ void FindApps() {
     for (const auto& marker : markers) {
         std::wstring found, named;
         for (const auto& app : apps) {
-            if (Contains(app.appId, marker.id)) {
+            if (std::wstring_view(marker.key)==L"ai-select" ? ai_select::IsApp(app.appId) : Contains(app.appId, marker.id)) {
                 found = app.appId;
                 break;
             }

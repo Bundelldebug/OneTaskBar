@@ -87,6 +87,7 @@
 #include "search/RecentApps.h"
 #include "shell/DataStore.h"
 #include "shell/AppWindows.h"
+#include "shell/SamsungSelect.h"
 #include "shell/PackageIdentity.h"
 #include "shell/LogonTask.h"
 #include "launcher/QuickPanel.h"
@@ -549,6 +550,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         Graphics::Instance().Release();
         RoUninitialize();
         return passed ? 0 : 1;
+    }
+    if (arguments == L"--ai-select-test") {
+        if(!GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0))return 2;
+        std::string report;
+        const bool ok=ai_select::Check(report);
+        std::ofstream(std::filesystem::path(DataFolder())/L"ai-select-check.txt")<<report;
+        return ok?0:1;
     }
     if (arguments.find(L"--linked-apps-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);

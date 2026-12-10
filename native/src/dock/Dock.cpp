@@ -2,6 +2,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "dock/Dock.h"
+#include "shell/SamsungSelect.h"
 #include "launcher/AppMenu.h"
 #include "launcher/AppUninstall.h"
 #include "search/SettingsCatalog.h"
@@ -1628,6 +1629,10 @@ void Dock::ClickItem(Item item) {
             Log("dock", "run as administrator " + Narrow(item.pin.name));
             return;
         }
+    }
+    if(ai_select::IsApp(item.pin.appId)){
+        ai_select::Start();
+        return;
     }
     if (item.windows.empty()) {
         // An app takes a moment to show its first window; a second press in that time must not start it twice.

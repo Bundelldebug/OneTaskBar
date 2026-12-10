@@ -1,4 +1,5 @@
 #include "gfx/Surface.h"
+#include "shell/SamsungSelect.h"
 #include <windowsx.h>
 #include <shellscalingapi.h>
 
@@ -91,6 +92,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
 }
 
 Surface::~Surface() {
+    ai_select::Retire(window);
     // the owner's message callback goes first. DestroyWindow below still sends messages, and the object that
     // set the callback is already being torn down (with libc++ its unique_ptr to this surface is null by then), so a
     // message reaching it crashed every exit (ActivityChips: alert restarts, notification linking, startup changes).
@@ -125,6 +127,7 @@ void Surface::MakeLayer(Layer& layer) {
 LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
+        if(message==WM_WINDOWPOSCHANGING && l) ai_select::BeforePosition(window,*reinterpret_cast<WINDOWPOS*>(l));
         if (message == WM_NCHITTEST) {
             if (!self->acceptsInput || !self->sceneInput) return HTTRANSPARENT;
             if (self->smoothViewport && (self->elasticActive || self->inputCorner || self->multiInputOutline)) {
