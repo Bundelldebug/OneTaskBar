@@ -99,6 +99,7 @@ public:
     HWND LeftWindow() const;
     std::function<void(const std::wstring&)> openHomeDetail;
     std::function<void(const std::wstring&)> invokeHomeQuickAction;
+    std::function<companion_home::QuickSnapshot()> homeQuickSnapshot;
     void HoldCompactForDetail(bool owned){homeDetailOwnsSource=owned;if(!HomeInMotion() && !concealed)Layout();}
     RECT ExpandedHomeBounds()const{return HomeInMotion()?referenceHomeBounds:RECT{};}
     void RefreshCompanionOffsets(){UpdateCompanionOffsets();}

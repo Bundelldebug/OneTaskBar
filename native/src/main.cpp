@@ -1841,6 +1841,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if(top.get()==statusBar)statusBar->ReflowFromHomeDetail(visible);
                     };
                     top->invokeHomeQuickAction=[panel](const std::wstring& key){panel->InvokeAction(key);};
+                    top->homeQuickSnapshot=[panel](){return panel->SnapshotForHome();};
                     top->openHomeDetail = [&top,statusBar,page,only,windowsOwn](const std::wstring& key) {
                         const auto* uri=companion_home::SystemPage(key);
                         if(!uri)return;

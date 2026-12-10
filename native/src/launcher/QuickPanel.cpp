@@ -188,6 +188,21 @@ void QuickPanel::Load() {
     SetTimer(window, kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
 }
 
+companion_home::QuickSnapshot QuickPanel::SnapshotForHome() {
+    const auto now=GetTickCount64();
+    if(now>=nextHomeRead){
+        nextHomeRead=now+5000;
+        if(!disturb)disturb=std::make_unique<DoNotDisturb>(surface.Handle());
+        disturb->Refresh();
+        ReadBluetooth();
+    }
+    if(disturb)quiet=disturb->Read();
+    companion_home::QuickSnapshot state;
+    state.bluetooth=bluetoothNames; // Same single name or connected-device count as Quick Settings.
+    for(size_t i=0;i<state.on.size();++i)state.on[i]=On(companion_home::HomeToggleKeys[i]);
+    return state;
+}
+
 void QuickPanel::ReadBluetooth() {
     bluetoothAge = 0;
     if (!linkedApps) linkedApps = std::make_unique<LinkedApps>(surface.Handle());

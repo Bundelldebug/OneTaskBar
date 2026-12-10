@@ -336,6 +336,12 @@ void TopBar::DrawReferenceHome() {
         state.brightness=referenceBrightnessPreview>=0?referenceBrightnessPreview:referenceBrightness;
         if(homeRadios){const auto radios=homeRadios->Read();state.bluetoothKnown=radios.known&&(!radios.bluetoothPresent||radios.bluetoothStateKnown);state.bluetoothPresent=radios.bluetoothPresent;state.bluetoothOn=radios.known && radios.bluetoothPresent && radios.bluetoothOn;}
         state.wifiConnected=network.present&&network.connected;
+        if(state.wifiConnected)state.wifiCaption=network.network;
+        if(homeQuickSnapshot&&referenceHome.goal>0){
+            auto quick=homeQuickSnapshot();
+            if(state.bluetoothOn||!state.bluetoothKnown)state.bluetoothCaption=std::move(quick.bluetooth);
+            state.quickStates=quick.on;
+        }
         state.stash=referenceStash;
         state.hovered=companion_home::Id(referenceHoveredId);
         state.down=companion_home::Id(referenceDownId);
@@ -572,6 +578,13 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
                 else shell::Open(companion_home::SystemPage(page));
             }
             return true;
+        }
+        for(size_t i=0;i<companion_home::HomeToggles.size();++i){
+            if(hit==companion_home::HomeToggles[i]){
+                if(invokeHomeQuickAction)invokeHomeQuickAction(companion_home::HomeToggleKeys[i]);
+                DrawReferenceHome();
+                return true;
+            }
         }
         switch(hit){
         case Id::ActivityAction:
