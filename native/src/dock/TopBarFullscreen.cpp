@@ -126,6 +126,7 @@ void TopBar::ApplyFullscreenScene(bool parked) {
     for (Surface* piece : {left.get(), right.get(), glance.get()}) apply(piece);
     for (auto& wing : fixedWings) apply(wing.get());
     for (auto& satellite : satellites) apply(satellite.face.get());
+    SetFinderPresence(opacity, fullscreenInteractive);
     if (drop) drop->SetUpperFullscreenScene(opacity, fullscreenInteractive, parked);
     if (activityDrop) activityDrop->SetUpperFullscreenScene(opacity, fullscreenInteractive, parked);
     if (fullscreenPresentation) fullscreenPresentation(opacity, fullscreenInteractive, parked);
