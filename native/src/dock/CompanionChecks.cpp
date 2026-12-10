@@ -185,7 +185,7 @@ bool TopBar::CheckCompanion(std::string& report){
         const float large=sample.homeStack.cards.front().body;
         sample.network.present=sample.network.connected=true;sample.network.network=L"Fixture Wi-Fi";
         sample.homeQuickSnapshot=[]{
-            return companion_home::QuickSnapshot{L"Fixture Bluetooth · 2 devices",{true,false,true}};
+            1};
         };
         sample.DrawReferenceHome();
         expect(sample.homeLargeCover && large>small+100 && artSize()>=120 && sample.referencePlayer.Cover() &&
@@ -193,25 +193,10 @@ bool TopBar::CheckCompanion(std::string& report){
         const auto landscape=companion_home::Layout(sample.referenceLimit,true,false,-1,sample.referenceBrightness>=0,24,sample.homeStack.Space());
         const auto wifi=landscape.Area(companion_home::Id::Wifi),inbox=landscape.Area(companion_home::Id::Notices);
         expect(sample.referenceLimit>=610 && wifi.top==landscape.mediaTop && wifi.left>=landscape.pad+companion_home::PlayerWidth(landscape.w)+10 &&
-            inbox.left==landscape.pad && inbox.top>=landscape.stackBottom && landscape.height<540 &&
+            inbox.left==wifi.left && inbox.top>=landscape.actions && landscape.height<525 && landscape.height>=landscape.stackBottom &&
             landscape.Hit(wifi.left+20,wifi.top+20)==companion_home::Id::Wifi,
-            "landscape Home: poster and inbox at left, live controls at right with distinct hits");
-        {
-            using namespace companion_home;
-            std::vector<std::wstring> called;
-            sample.invokeHomeQuickAction=[&](const auto& action){called.push_back(action);};
-            for(const auto id:HomeToggles){
-                const auto k=landscape.Area(id);
-                const float sc=sample.glance->Scale();
-                const auto at=MAKELPARAM(int(std::lround((14+Mid(k.left,k.right))*sc)),int(std::lround(Mid(k.top,k.bottom)*sc)));
-                LRESULT ignored{};
-                sample.ReferenceHomeMessage(WM_LBUTTONDOWN,0,at,ignored);
-                sample.ReferenceHomeMessage(WM_LBUTTONUP,0,at,ignored);
-            }
-            expect(called==std::vector<std::wstring>{L"dnd",L"efficiency",L"awake"},
-                   "three Home toggles route through the actual Quick Settings action hook");
-            sample.invokeHomeQuickAction={};sample.homeQuickSnapshot={};
-        }
+            "landscape Home: poster at left, controls and inbox at right with distinct hits");
+        sample.homeQuickSnapshot={};
         expect(companion_home::HomeWidth(396,1080,true)==396 && companion_home::HomeWidth(396,1150,true)==654 && companion_home::HomeWidth(396,1920,false)==396,
             "narrow monitor and no-poster keep compact single-column Home width");
         const auto savedArt=sample.media.cover;sample.media.cover.Reset();

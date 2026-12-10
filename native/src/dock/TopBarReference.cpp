@@ -264,7 +264,7 @@ void TopBar::DrawReferenceHome() {
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
     // Keep a busy inbox scrollable rather than turning the wide panel into a tall sheet.
-    const float viewLimit=w>=610?std::min(available,585.f):available;
+    const float viewLimit=w>=610?std::min(available,526.f):available;
     const float h=std::min(face.height,viewLimit);
     referenceOverflow=std::max(0.f,face.height-h);referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;
@@ -333,7 +333,6 @@ void TopBar::DrawReferenceHome() {
         if(homeQuickSnapshot&&referenceHome.goal>0){
             auto quick=homeQuickSnapshot();
             if(state.bluetoothOn||!state.bluetoothKnown)state.bluetoothCaption=std::move(quick.bluetooth);
-            state.quickStates=quick.on;
         }
         state.stash=referenceStash;
         state.hovered=companion_home::Id(referenceHoveredId);
@@ -572,13 +571,6 @@ bool TopBar::ReferenceHomeMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
                 else shell::Open(companion_home::SystemPage(page));
             }
             return true;
-        }
-        for(size_t i=0;i<companion_home::HomeToggles.size();++i){
-            if(hit==companion_home::HomeToggles[i]){
-                if(invokeHomeQuickAction)invokeHomeQuickAction(companion_home::HomeToggleKeys[i]);
-                DrawReferenceHome();
-                return true;
-            }
         }
         switch(hit){
         case Id::ActivityAction:

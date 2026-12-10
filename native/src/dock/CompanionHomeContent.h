@@ -31,7 +31,7 @@ inline float HomeWidth(float normal,float monitor,bool poster){
 inline float PlayerWidth(float w){return w>=610?std::round(w*.42f):w-2*(w<220?9.f:18.f);}
 struct Layout {
     float w;bool media,stash,narrow,brightness;int columns;float mediaReveal;
-    float stackBottom,controlX,noticeEnd,toggleEnd;float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
+    float stackBottom,controlX;float pad,gridTop,gridHeight,audioTop,brightTop,mediaTop,actions,noticeTop,stashTop,quickTop,height;
     explicit Layout(float width,bool hasMedia,bool hasStash,float reveal=-1,bool hasBrightness=false,float noticeSpace=24,float stackHeight=-1):w(width),media(hasMedia),stash(hasStash),narrow(w<305),brightness(hasBrightness),
         columns(w<248?1:2),mediaReveal(reveal<0?float(media):std::clamp(reveal,0.f,1.f)),pad(w<220?9.f:18.f) {
         const float stack=stackHeight<0?mediaReveal*147:stackHeight;
@@ -43,13 +43,10 @@ struct Layout {
         audioTop=brightTop+(brightness?row+gap:0);
         mediaTop=80;
         actions=audioTop+row+gap;
-        const bool split=w>=610;
-        noticeTop=(split?stackBottom:actions)+2;
-        noticeEnd=noticeTop+49.f+std::max(24.f,noticeSpace);
-        toggleEnd=split?actions+2+3*(46.f+gap)-gap:actions;
-        stashTop=split?toggleEnd+gap:noticeEnd;
+        noticeTop=actions+2;
+        stashTop=noticeTop+49.f+std::max(24.f,noticeSpace);
         quickTop=stashTop+(stash?35:0)+6;
-        height=std::max({stackBottom,noticeEnd,stashTop+(stash?35:0)})+10;
+        height=std::max(stackBottom,stashTop+(stash?35:0))+10;
     }
     float Row()const{return std::clamp(((w-pad-controlX)+quick_look::kGap)/4-quick_look::kGap,44.f,quick_look::kControl);}
     Box Area(Id k)const{
@@ -66,12 +63,7 @@ struct Layout {
         case Id::Level:return {controlX,audioTop,Area(Id::Mute).left-quick_look::kGap,audioTop+Row()};
         case Id::Brightness:return brightness?Box{controlX,brightTop,Area(Id::Theme).left-quick_look::kGap,brightTop+Row()}:Box{};
         // The shared MediaCard registers its own precise spots during drawing.
-        case Id::Notices:return w>=610?Box{pad,noticeTop,pad+PlayerWidth(w),noticeEnd}:Box{controlX,noticeTop,w-pad,noticeEnd};
-        case Id::HomeDnd:case Id::HomeEfficiency:case Id::HomeAwake:{
-            if(w<610)return {};
-            const float y=actions+2+(int(k)-int(Id::HomeDnd))*(46.f+quick_look::kGap);
-            return {controlX,y,w-pad,y+46.f};
-        }
+        case Id::Notices:return {controlX,noticeTop,w-pad,stashTop};
         case Id::Stash:return stash?Box{controlX,stashTop,w-pad,stashTop+34}:Box{};
         default:return {};
         }
@@ -86,7 +78,6 @@ struct Layout {
     }
     Id Hit(float x,float y)const{
         if(Inside(Area(Id::Theme),x,y))return Id::Theme;
-        for(auto id:HomeToggles)if(Inside(Area(id),x,y))return id;
         for(int i=int(Id::Close);i<int(Id::Notices);++i){
             Id id=Id(i);
             if(id>=Id::Previous&&id<=Id::Next&&mediaReveal<.96f)continue;
@@ -106,7 +97,6 @@ struct Readout {
     std::function<void(Box,float)> drawPlayer, drawNotices;
     std::function<void(Box)> clearBox;
     std::wstring wifiCaption,bluetoothCaption;
-    std::array<bool,3> quickStates{};
     std::wstring date,time,title,artist,endpoint,identity;const char* identityGlyph="home";ID2D1Bitmap* art=nullptr;
     bool audio=false,muted=false,bluetoothKnown=false,bluetoothPresent=false,bluetoothOn=false,wifiConnected=false,playing=false,previous=false,play=false,next=false;
 
@@ -191,9 +181,9 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
             quick_look::Medallion(c,circle,on?material::OnFace():quick_look::FlatInactive());
             if(style::Fluid())fluid_look::Rim(c,circle,r,1,t.cx*.004f+t.cy*.002f,.6f);
             glyphs::Draw(c,i?"bluetooth":on?"wifi":"wifi-disconnected",on?material::OnInk():material::Text(),{t.cx,t.cy},22);
-            const auto caption=!i?(on?Tr(L"연결됨",L"Connected",L"接続済み",L"已连接"):Tr(L"연결 안 됨",L"Not connected",L"未接続",L"未连接")):
-                !d.bluetoothKnown?Tr(L"확인 중",L"Checking",L"確認中",L"正在检查"):!d.bluetoothPresent?Tr(L"사용할 수 없음",L"Unavailable",L"利用不可",L"不可用"):
-                on?Tr(L"켜짐",L"On",L"オン",L"开启"):Tr(L"꺼짐",L"Off",L"オフ",L"关闭");
+            const auto caption=!i?(on?Tr(L"?곌껐??,L"Connected",L"?η텥歷덀겳",L"藥꿱퓹??):Tr(L"?곌껐 ????,L"Not connected",L"?ゆ렏泳?,L"?よ퓹??)):
+                !d.bluetoothKnown?Tr(L"?뺤씤 以?,L"Checking",L"閻븃첀訝?,L"閭ｅ쑉汝??):!d.bluetoothPresent?Tr(L"?ъ슜?????놁쓬",L"Unavailable",L"?⑴뵪訝띶룾",L"訝띶룾??):
+                on?Tr(L"耳쒖쭚",L"On",L"?ゃ꺍",L"凉??):Tr(L"爰쇱쭚",L"Off",L"?ゃ깢",L"?녜뿭");
             const auto& actual=i?d.bluetoothCaption:d.wifiCaption; quick_look::Words(c,b,t.size,i?Tr(L"블루투스",L"Bluetooth",L"Bluetooth",L"蓝牙"):L"Wi-Fi",actual.empty()?std::wstring(caption):actual);
             hover(id,1);c->PopLayer();
         }
@@ -206,22 +196,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         c->PopAxisAlignedClip();
     });
     section(4,[&](float a){
-        if(w>=610){
-            constexpr const char* icons[]{"dnd","leaf","window"};
-            const wchar_t* labels[]{L"\uBC29\uD574 \uAE08\uC9C0",L"\uC804\uB825 \uC808\uC57D",L"\uD654\uBA74 \uC720\uC9C0"};
-            auto layer=D2D1::LayerParameters1(); layer.opacity=a; c->PushLayer(layer,nullptr);
-            for(size_t i=0;i<HomeToggles.size();++i){
-                const auto id=HomeToggles[i];const auto tile=l.Area(id);
-                const auto spot=quick_look::Tile(tile,false,false);
-                const float r=spot.size*.5f;const bool on=d.quickStates[i];
-                companion_look::Solid(c,tile,23,quick_look::FlatCard());
-                quick_look::Medallion(c,{spot.cx-r,spot.cy-r,spot.cx+r,spot.cy+r},on?material::OnFace():quick_look::FlatInactive());
-                glyphs::Draw(c,icons[i],on?material::OnInk():material::Text(),{spot.cx,spot.cy},18);
-                quick_look::Words(c,tile,spot.size,loc::T(labels[i]),loc::T(on?L"\uCF1C\uC9D0":L"\uAEBC\uC9D0"));
-                hover(id,1);
-            }
-            c->PopLayer();
-        }
+
         const auto b=l.Area(Id::Notices);
         auto title=loc::T(L"\uC54C\uB9BC");
         if(d.noticeCount)title+=L"  "+std::to_wstring(d.noticeCount);
@@ -241,7 +216,7 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
                  {b.left+8,b.top+46.f,b.right-8,b.bottom},.72f*a,false,Align::Center);
         if(l.stash){auto b=l.Area(Id::Stash);float y=Mid(b.top,b.bottom);
             hover(Id::Stash,a);glyph("folder",b.left+13,y,15,.8f*a);
-            text(Tr(L"보관함",L"Stash",L"保管庫",L"暂存"),13,{b.left+29,b.top,w-62,b.bottom},a);
+            text(Tr(L"蹂닿???,L"Stash",L"岳앯?佯?,L"?귛춼"),13,{b.left+29,b.top,w-62,b.bottom},a);
             text(std::to_wstring(d.stash),13,{w-63,b.top,w-p-6,b.bottom},.7f*a,false,Align::Trailing);
         }
     });

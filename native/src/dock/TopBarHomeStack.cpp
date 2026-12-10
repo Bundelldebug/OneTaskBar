@@ -41,7 +41,7 @@ void TopBar::SyncHomeStack(bool animate) {
     float room=now_player::controls+288;
     if(homeLargeCover && media.cover && GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi))
         room=((mi.rcWork.bottom-referenceY)/glance->Scale()-90)/scale;
-    const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,std::min(room,now_player::controls+(referenceLimit>=610?185.f:166.f)));
+    const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,std::min(room,now_player::controls+(referenceLimit>=610?225.f:166.f)));
     homeStack.Sync(glanceRows,activities,animate,edge,scale);
     // The expanded Home adopts the chosen compact order at its next opening. An
     // in-flight resize keeps its own slots rather than snapping a departing card.
