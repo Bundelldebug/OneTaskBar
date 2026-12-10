@@ -96,7 +96,8 @@ private:
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
     RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
-    double studioSeamProgress=0;
+    double studioSeamProgress=0, studioRetargetProgress=1;
+    std::map<std::string, float> studioRetargetFrom;
     std::string studioKind, studioSourceOwner;
     companion_motion::Pose studioPose{};
     float studioCompactOpacity=0, studioCardOpacity=0, studioCompactWidth=0;

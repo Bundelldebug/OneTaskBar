@@ -174,6 +174,26 @@ bool BarWidgets::CheckPlacement(std::string& report) {
             check(EqualRect(&base,&left.placed) && x(0)==first.left && x(1)==last.left &&
                   current(false)==IDs{L"focus",L"uptime"} && saves==4,
                   "clear restores exact visible offsets and writes no widget order");
+            if(first.left-left.studioLane.left>=32){
+                left.studioRetargetFrom["focus"]=float(first.left-30);
+                left.studioRetargetProgress=0;
+                left.ApplyStudioReflow();
+                const LONG held=x(0);
+                left.studioRetargetProgress=.5;
+                left.ApplyStudioReflow();
+                const RECT mid=left.CompactInkArea(left.pills.front());
+                POINT hit{(mid.left+mid.right)/2,(mid.top+mid.bottom)/2};
+                ScreenToClient(left.Handle(),&hit);
+                HRGN region=CreateRectRgn(0,0,0,0);
+                const bool hits=region && GetWindowRgn(left.Handle(),region)!=ERROR && PtInRegion(region,hit.x,hit.y);
+                if(region)DeleteObject(region);
+                left.studioRetargetFrom.clear();
+                left.studioRetargetProgress=1;
+                left.ApplyStudioReflow();
+                check(held==first.left-30 && mid.left>held && mid.left<first.left &&
+                      x(0)==first.left && x(1)==last.left && mid.right<=last.left && hits,
+                      "native retargeting holds then eases a real displaced neighbour without moving the other hit region");
+            }
         } else check(false, "reflow fixture includes two adjacent widget capsules");
         left.Hide();right.Hide();recreated.Hide();
 

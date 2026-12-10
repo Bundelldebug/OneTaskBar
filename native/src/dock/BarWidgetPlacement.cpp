@@ -60,6 +60,8 @@ void BarWidgets::OwnStudioSource(const std::string& kind) {
 }
 
 void BarWidgets::ClearStudioFootprint() {
+    studioRetargetFrom.clear();
+    studioRetargetProgress=1;
     OwnStudioSource({});
     if (IsRectEmpty(&studioFootprint)) return;
     studioFootprint = {};
@@ -193,6 +195,32 @@ bool BarWidgets::LayoutStudioStrip() {
         auto& best=back.count>forward.count || (back.count==forward.count && back.travel<forward.travel)?back:forward;
         positions=std::move(best.x);
         shown=std::move(best.shown);
+    }
+    if(!studioRetargetFrom.empty()) {
+        // A disappearing panel must not pull the other chips instantly back.
+        // Keep their last on-screen coordinates and release them toward the
+        // new layout. Collision and original order have priority over easing.
+        const float t=float(studioRetargetProgress);
+        const float ease=t*t*(3.f-2.f*t);
+        for(size_t i=0;i<pills.size();++i){
+            if(!shown[i]||isSource(i))continue;
+            const auto from=studioRetargetFrom.find(pills[i].kind);
+            if(from==studioRetargetFrom.end())continue;
+            const float width=pills[i].width*scale;
+            float lo=-1e9f,hi=1e9f;
+            for(size_t j=i;j-->0;)if(shown[j]){
+                lo=positions[j]+pills[j].width*scale;
+                break;
+            }
+            for(size_t j=i+1;j<pills.size();++j)if(shown[j]){
+                hi=positions[j]-width;
+                break;
+            }
+            if(lo>hi)continue;
+            const float x=std::clamp(from->second+(positions[i]-from->second)*ease,lo,hi);
+            if(!IsRectEmpty(&obstacle) && (onLeft(i)?x+width>obstacle.left+.51f:x<obstacle.right-.51f))continue;
+            if(fits(x,width))positions[i]=x;
+        }
     }
     bool displaced = repack;
     for (size_t i = 0; i < positions.size(); ++i) {

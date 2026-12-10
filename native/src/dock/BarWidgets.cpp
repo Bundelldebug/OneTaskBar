@@ -813,10 +813,33 @@ void BarWidgets::Open(size_t index, const RECT* pressedSource) {
     card.SetSmoothViewport(studio);
     const bool same=card.Visible() && (studio ? studioKind==kind : opened==int(index));
     const bool reverse=studio && folding && same;
+    if (reverse) {
+        const auto rest=RestAnchor(pills[index]);
+        if(rest.top==studioRestAnchor.top && rest.bottom==studioRestAnchor.bottom && studioHeight==StudioHeight(kind)){
+            // Reverse the same surface in place. ResetElasticPose and Place
+            // would expose its whole backing before the new region was applied.
+            opened=int(index);
+            folding=preview=awayRetraction=false;
+            awaySince=0;
+            studioSpring.Target(true,style::Animations());
+            if(!style::Animations())StudioMotion(1);
+            SetTimer(strip.Handle(),kOutside,80,nullptr);
+            FrameClock::Instance().Run(this,[this](double dt){return Step(dt);});
+            return;
+        }
+    }
     // Preserve the press seam before close callbacks can repack the strip. The
     // endpoint is always based on the saved compact lane, never on that seam.
     const RECT pressed=pressedSource?*pressedSource:CompactInkArea(pills[index]);
     if (studio && !same) {
+        studioRetargetFrom.clear();
+        studioRetargetProgress=1;
+        if (card.Visible() && style::Animations()) {
+            for(const auto& pill:pills)
+                if(StripPaints(pill) && pill.kind!=kind)
+                    studioRetargetFrom[pill.kind]=placed.left+pill.left*strip.Scale();
+            if(!studioRetargetFrom.empty())studioRetargetProgress=0;
+        }
         if (peer) peer->CloseForPeer();
         if (beforeStudioOpen) beforeStudioOpen();
         const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==kind;});
@@ -955,7 +978,11 @@ void BarWidgets::Fold() {
     }
     if(folding)return;
     folding = true;
-    if(studioCard)studioSpring.Target(false,style::Animations());
+    if(studioCard) {
+        const bool rested=!studioSpring.moving;
+        studioSpring.Target(false,style::Animations());
+        if(rested)studioSpring.velocity=0; // don't grow once more after the user's close
+    }
     unfold.Start(0, .2, 1);
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
 }
@@ -965,12 +992,23 @@ bool BarWidgets::Step(double seconds) {
     const float v = std::clamp(unfold.value, 0.f, 1.f);
     // Grows out of the pill's edge: from the bottom for the dock, from the top for the top bar.
     if (studioCard) {
-        studioSpring.Step(companion_motion::UpperDelta(seconds, style::Pace()));
+        const double elapsed=companion_motion::UpperDelta(seconds,style::Pace());
+        studioSpring.Step(elapsed);
+        studioSeamProgress=std::min(1.,studioSeamProgress+elapsed/.095);
+        const bool releasingNeighbours=studioRetargetProgress<1;
+        if(releasingNeighbours){
+            studioRetargetProgress=std::min(1.,studioRetargetProgress+elapsed/.14);
+            if(studioRetargetProgress>=1)studioRetargetFrom.clear();
+        }
         // At the seam, hand the face back to the original capsule. Painting spring
         // undershoot on a second HWND would show its glass over the capsule or crop it.
-        const bool handOff = folding && studioSpring.value <= 0 && studioSpring.Ink() <= .01;
-        if (!handOff) StudioMotion(float(studioSpring.value));
-        if (studioSpring.moving && !handOff) return true;
+        const bool handOff=folding && studioSpring.value<=0 && studioSpring.Ink()<=.01 && studioSeamProgress>=1;
+        if (!handOff) {
+            const RECT previous=studioFootprint;
+            StudioMotion(float(folding?std::max(0.,studioSpring.value):studioSpring.value));
+            if(releasingNeighbours && EqualRect(&previous,&studioFootprint))ApplyStudioReflow();
+            if(studioSpring.moving || releasingNeighbours || (folding && studioSeamProgress<1))return true;
+        }
         if (folding) studioSpring.Rest(0);
     } else {
         card.SetContentMotion(v, .86f + .14f * v, .5f, cardBelow ? 0.f : 1.f, (1 - v) * (cardBelow ? -10.f : 10.f));
@@ -1159,9 +1197,8 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
 }
 void BarWidgets::StudioMotion(float v){
     const float s=card.Scale();
-    studioSeamProgress=std::max(studioSeamProgress,
-        folding ? std::clamp(1.-std::abs(v)*4.,0.,1.) : std::clamp(double(v)*1.4,0.,1.));
-    const auto seam=[&](LONG a,LONG b){return float(a+(b-a)*studioSeamProgress);};
+    const double blend=studioSeamProgress*studioSeamProgress*(3.-2.*studioSeamProgress);
+    const auto seam=[&](LONG a,LONG b){return float(a+(b-a)*blend);};
     const float sourceLeft=seam(studioAnchor.left,studioRestAnchor.left);
     const float sourceRight=seam(studioAnchor.right,studioRestAnchor.right);
     const float left=(sourceLeft-studioBox.left)/s,cw=(sourceRight-sourceLeft)/s;
@@ -1427,13 +1464,24 @@ bool BarWidgets::Check(std::string& report) {
                    stripSource("weather",false) && captured(L"single-weather-leading"),
                    "Weather leading face carries the original icon and label on the card, not an extra capsule");
             topBar.Step(.43/rate);
+            const auto open=topBar.studioFootprint;
             topBar.Fold();
             FrameClock::Instance().Stop(&topBar);
-            topBar.Step(.06/rate);
+            topBar.Step(.012/rate);
+            expect(topBar.studioFootprint.top==open.top && topBar.studioFootprint.bottom<=open.bottom,
+                   "the first owned Weather close frame moves inward, not back outward");
+            topBar.Step(.048/rate);
+            const RECT turning=topBar.studioFootprint;
+            RECT backingBefore{},backingAfter{};
+            GetWindowRect(topBar.card.Handle(),&backingBefore);
+            const double speed=topBar.studioSpring.velocity;
             topBar.Open(weatherSource);
             FrameClock::Instance().Stop(&topBar);
-            expect(stripSource("weather",false) && topBar.card.Visible(),
-                   "a rapid close reversal does not briefly restore the second Weather HWND region");
+            GetWindowRect(topBar.card.Handle(),&backingAfter);
+            expect(stripSource("weather",false) && topBar.card.Visible() &&
+                   EqualRect(&turning,&topBar.studioFootprint) &&
+                   EqualRect(&backingBefore,&backingAfter) && speed==topBar.studioSpring.velocity,
+                   "a rapid close reversal keeps the actual Weather region, backing, and velocity");
             topBar.Step(.43/rate);
         }
         SendMessageW(topBar.card.Handle(),WM_KEYDOWN,VK_ESCAPE,0);
