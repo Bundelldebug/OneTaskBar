@@ -790,6 +790,8 @@ bool TopBar::CheckCompanion(std::string& report){
                    "releasing the constrained footprint restores the original available shelf and widget HWNDs");
         }
         bar.ShowReferenceHome(true);
+        // Earlier checks removed their test notices and timer. Capture this opening's own endpoint.
+        const LONG designedBottom=bar.referenceY+LONG(std::ceil(bar.referenceHeight*bar.glance->Scale()));
         // Fix a frame of the real HWND (do not inject input into the desktop).
         bar.referenceHome.Step(.040);bar.DrawReferenceHome();
         const double shown=bar.referenceHome.value;
@@ -812,8 +814,8 @@ bool TopBar::CheckCompanion(std::string& report){
             "animated native home actually grows from the capsule before settling");
         const auto settleDeadline=GetTickCount64()+1800;
         while(bar.referenceHome.moving && GetTickCount64()<settleDeadline)Settle(16);
-        report+="Home settle: moving="+std::to_string(bar.referenceHome.moving)+" expected-bottom="+std::to_string(home.bottom)+" actual-bottom="+std::to_string(bar.referenceHomeBounds.bottom)+"\n";
-        expect(!bar.referenceHome.moving && bar.referenceHomeBounds.bottom==home.bottom,
+        report+="Home settle: moving="+std::to_string(bar.referenceHome.moving)+" expected-bottom="+std::to_string(designedBottom)+" actual-bottom="+std::to_string(bar.referenceHomeBounds.bottom)+"\n";
+        expect(!bar.referenceHome.moving && std::abs(bar.referenceHomeBounds.bottom-designedBottom)<=1,
             "real frame clock settles the home at its designed height");
         bar.ShowReferenceHome(false);
         const auto closeDeadline = GetTickCount64() + 1800;

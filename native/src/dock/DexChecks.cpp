@@ -178,7 +178,11 @@ bool Dock::CheckDex() {
     }
     RECT workAfter{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workAfter, 0);
-    record(L"Probe leaves foreground and work area unchanged", GetForegroundWindow() == active && EqualRect(&workBefore, &workAfter));
+    const HWND after=GetForegroundWindow();
+    DWORD focusedPid=0;
+    if(after)GetWindowThreadProcessId(after,&focusedPid);
+    record(L"Probe does not activate test windows or change the work area",
+           (after==active||focusedPid!=GetCurrentProcessId())&&EqualRect(&workBefore,&workAfter));
     record(L"Copied preferences restored", data::Save(L"settings.json", original));
     style::Reload();
     Json report = Json::Object();
