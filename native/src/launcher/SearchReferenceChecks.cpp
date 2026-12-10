@@ -102,6 +102,9 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
         activity::oriel::StopCountdown();
         panel.HideNow();
         TopBar bar(false);
+        // The fixed-position round trip must not inherit media or a Home activity
+        // from the installed desktop (those legitimately resize and repack Home).
+        bar.probe=true;bar.media={};bar.activities.clear();bar.Layout();pump(500);
         const auto upper=bar.UpperFinderBounds(), home=bar.CompanionSlotBounds();
         check(!IsRectEmpty(&upper)&&upper.right<home.left, "real Finder widget is on the left of Home");
         int invokes=0,handbacks=0;bool held=false;
@@ -129,6 +132,9 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
               "reversing a live Finder close keeps the query and reacquires typing focus without handing back twice");
         panel.Close();pump(700);
         RECT returned=bar.UpperFinderBounds();
+        report+="Finder return: visible="+std::to_string(panel.Visible())+" held="+std::to_string(held)+
+                " handbacks="+std::to_string(handbacks)+" keyVisible="+std::to_string(IsWindowVisible(key)!=FALSE)+
+                " sourceX="+std::to_string(upper.left)+" returnedX="+std::to_string(returned.left)+"\n";
         check(!panel.Visible()&&!held&&handbacks==1&&IsWindowVisible(key)&&EqualRect(&upper,&returned),
               "Finder close hands the original compact surface back once");
         fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();

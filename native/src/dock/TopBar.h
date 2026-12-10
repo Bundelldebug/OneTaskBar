@@ -147,6 +147,7 @@ public:
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
+    friend class SearchPanel; // Owns the isolated Finder integration fixture.
     friend class NoticeBanners;
     friend class PinnedTrayChecks;
     struct Part {
