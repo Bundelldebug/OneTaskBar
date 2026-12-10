@@ -134,6 +134,7 @@ bool TopBar::CheckCompanion(std::string& report){
     // Reproduce the original failure: light dock face, intentionally dark panel preference.
     fixture.Set("UITheme",Json::Of(2.));fixture.Set("SeparateDockTheme",Json::Of(true));fixture.Set("DockTheme",Json::Of(1.));data::Save(L"settings.json",fixture);style::Reload();
     expect(style::companionBar && !style::dexStyle && style::dockEdge==3,"companion forces only the effective bottom edge, not the saved edge");
+    ok = CheckFullscreenScene(report) && ok;
     SYSTEM_POWER_STATUS power{};power.ACLineStatus=0;power.BatteryFlag=2;power.BatteryLifePercent=17;power.SystemStatusFlag=1;
     auto rows=companion::Rows({},&power);expect(rows.size()==2 && rows[0].key==L"power:low"&&rows[1].key==L"power:saver","low battery and energy saver are independent live states");
     power.ACLineStatus=1;expect(companion::Rows({},&power).empty(),"charging removes battery-only advisories");

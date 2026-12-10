@@ -46,6 +46,7 @@ public:
     void LowerLaneChanged();
     void FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail = {});
     void CloseForPeer();
+    void SetUpperFullscreenPresentation(float opacity, bool interactive, bool parked);
     void ReflowFromTopPanel(const RECT& visible);
     std::function<void()> beforeStudioOpen;
     std::function<void(const RECT& source, const RECT& visible)> studioFootprintChanged;
@@ -170,6 +171,7 @@ private:
     bool charging = false;
     std::wstring zone, zoneLabel;
     bool probe = false;
+    bool upperParked = false, upperInteractive = true;
     RECT placed{};
     Tween unfold;
     bool folding = false;

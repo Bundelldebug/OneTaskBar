@@ -1901,6 +1901,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                     }
                     LauncherPanel::barArea = [bar](POINT at) { return bar->Contains(at); };
                     top->SetNotices(latest);
+                    top->fullscreenPresentation = [strip, world, owner, panel, page, centre, days, clips=clipboardPanel.get()](float opacity, bool interactive, bool parked) {
+                        if (strip) strip->SetUpperFullscreenPresentation(opacity, interactive, parked);
+                        if (world) world->SetUpperFullscreenPresentation(opacity, interactive, parked);
+                        owner->SetCompanionStatusScene(opacity, interactive);
+                        for (LauncherPanel* upper : {static_cast<LauncherPanel*>(panel), static_cast<LauncherPanel*>(page),
+                                                     static_cast<LauncherPanel*>(centre), static_cast<LauncherPanel*>(days),
+                                                     static_cast<LauncherPanel*>(clips)})
+                            if (upper) upper->SetUpperFullscreenScene(opacity, interactive, parked);
+                    };
+                    top->WatchFullscreenScene();
                 };
                 makeTop();
                 Island::safeAreaChanged = [&top](bool black) {
@@ -1951,7 +1961,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         });
                     }
                     control->trayShown = [owner, bar, &top, &dockWidgets, &topWidgets, &topWorldWidgets](bool shown) {
-                        if (top) top->Conceal(shown);
+                        if (top) top->SetTraySuppressed(shown);
                         owner->Conceal(false, shown);
                         bar->Conceal(shown);
                         if (dockWidgets) dockWidgets->Place();
@@ -1980,6 +1990,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
                         if (topWidgets) topWidgets->Place();
                         if(topWorldWidgets)topWorldWidgets->Place();
                         HWND front = GetForegroundWindow();
+                        if (top && style::companionBar) {
+                            band.Hide();
+                            top->ObserveFullscreen(front);
+                            if (island) island->RefreshSafeArea();
+                            return;
+                        }
                         Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
                         if (island) {
                             band.Hide();

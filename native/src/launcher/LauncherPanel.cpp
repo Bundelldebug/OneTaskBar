@@ -502,6 +502,7 @@ void LauncherPanel::FadeAway() {
 
 void LauncherPanel::Open() {
     KillTimer(surface.Handle(), kDrawingTimer);
+    if (!surface.Visible()) surface.SetScenePresentation(1, true);
     if (fade >= 0) HideNow();
     if (surface.Visible() && !closing) {
         fixedNext={};dockStatusNext={};
@@ -706,6 +707,12 @@ void LauncherPanel::Close() {
     Animate();
 }
 
+void LauncherPanel::SetUpperFullscreenScene(float opacity, bool interactive, bool parked) {
+    if (!style::companionBar || (!statusActive && !topSide && !seamActive) || !surface.Visible()) return;
+    if (parked) HideNow();
+    else surface.SetScenePresentation(opacity, interactive);
+}
+
 void LauncherPanel::HideNow() {
     const bool wasStatus = statusSpringActive;
     // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
@@ -738,6 +745,7 @@ void LauncherPanel::HideNow() {
     reference = false;
     referencePhase = Tween{};
     surface.Hide();
+    surface.SetScenePresentation(1, true);
     if (wasStatus) surface.SetPresentation(1, true);
     DeferDrawingRetirement();
     Motion(1, 1, .5f, .5f, 0);

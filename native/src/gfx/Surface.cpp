@@ -126,7 +126,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
         if (message == WM_NCHITTEST) {
-            if (!self->acceptsInput) return HTTRANSPARENT;
+            if (!self->acceptsInput || !self->sceneInput) return HTTRANSPARENT;
             if (self->smoothViewport && (self->elasticActive || self->inputCorner || self->multiInputOutline)) {
                 const POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                 if (!self->ElasticContains(at)) return HTTRANSPARENT;
@@ -501,10 +501,23 @@ bool Surface::ElasticContains(POINT p)const{
     float dx=(p.x-std::clamp(float(p.x),input.left+rx,input.right-rx))/rx,dy=(p.y-std::clamp(float(p.y),input.top+ry,input.bottom-ry))/ry;
     return dx*dx+dy*dy<=1;
 }
+void Surface::SetScenePresentation(float opacity, bool receive) {
+    const float alpha = std::clamp(opacity, 0.f, 1.f);
+    if (sceneOpacity == alpha && sceneInput == receive) return;
+    const bool releaseInput = sceneInput && !receive;
+    sceneOpacity = alpha;
+    sceneInput = receive;
+    if (releaseInput) {
+        touch.Cancel();
+        if (GetCapture() == window) ReleaseCapture();
+    }
+    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
+}
+
 void Surface::SetPresentation(float opacity, bool receive) {
     const bool wasDrawn = presentationOpacity > .01f;
     presentationOpacity = std::clamp(opacity, 0.f, 1.f);
-    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity);
+    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
     if (acceptsInput == receive && wasDrawn == (presentationOpacity > .01f)) return;
     acceptsInput = receive;
     if (smoothViewport) {

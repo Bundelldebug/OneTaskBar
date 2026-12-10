@@ -306,6 +306,23 @@ void BarWidgets::UseInk(double sampled) {
     Animate();
 }
 
+void BarWidgets::SetUpperFullscreenPresentation(float opacity, bool interactive, bool parked) {
+    if (!top) return;
+    if (upperInteractive && !interactive) {
+        KillTimer(strip.Handle(), kHover);
+        if (!pressedId.empty()) CancelDrag();
+    }
+    upperInteractive = interactive;
+    strip.SetScenePresentation(opacity, interactive);
+    card.SetScenePresentation(opacity, interactive);
+    if (upperParked == parked) return;
+    upperParked = parked;
+    if (parked) {
+        Hide();
+        KillTimer(strip.Handle(), kRead);
+    } else Place();
+}
+
 void BarWidgets::Hide() {
     if (!pressedId.empty()) CancelDrag();
     KillTimer(strip.Handle(), kInk);
@@ -498,6 +515,7 @@ void BarWidgets::LowerLaneChanged() {
 }
 
 void BarWidgets::Place() {
+    if (upperParked) return;
     RECT free{};
     if (kinds.empty() || !lane || !lane(free)) {
         Hide();
@@ -659,6 +677,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     switch (message) {
     case WM_TIMER:
         if(w==kHover){
+            if (!upperInteractive) { KillTimer(strip.Handle(), kHover); return true; }
             if (!pressedId.empty() || (peer && !peer->pressedId.empty())) { KillTimer(strip.Handle(), kHover); return true; }
             KillTimer(strip.Handle(),kHover);
             if(Studio() && hovered>=0 && size_t(hovered)<pills.size() && pills[hovered].kind!="more" &&

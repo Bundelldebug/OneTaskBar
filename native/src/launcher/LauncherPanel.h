@@ -43,6 +43,7 @@ public:
     bool openWithoutFocus=false;
     // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
+    void SetUpperFullscreenScene(float opacity, bool interactive, bool parked);
     // PanelMorph.Replace: this panel takes over from `old` (quick settings and its pages): the glass springs from old's
     // outline to its own in 320 ms (spring .88) while the content fades in from 32 %, and old's content stays above it,
     // fading out and shrinking 3.5 % over the first half, without its glass. Falls back to Open when the outlines

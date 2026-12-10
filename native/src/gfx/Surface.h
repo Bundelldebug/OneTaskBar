@@ -61,6 +61,8 @@ public:
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area,float corner=0);
     void SetPresentation(float opacity, bool acceptsInput);
+    // Independent scene fade, without replacing a local source/animation opacity or viewport.
+    void SetScenePresentation(float opacity, bool acceptsInput);
     // Viewport for a temporarily elastic surface (DIPs). Pixels outside it pass through and
     // client pointer messages are inverse-mapped, so a visible control stays under the finger.
     void ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner);
@@ -114,7 +116,8 @@ private:
     bool acceptsInput = true;
     bool smoothViewport = false;
     Com<ID2D1Geometry> multiInputOutline;
-    float presentationOpacity = 1;
+    float presentationOpacity = 1, sceneOpacity = 1;
+    bool sceneInput = true;
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root, inkViewport;
     Layer content, plate;

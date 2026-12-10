@@ -123,6 +123,7 @@ float TopBar::PanelTop() {
 }
 
 TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
+    fullscreenMotion.Rest(1);
     left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false, true);
     right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false, true);
     left->SetBackdropHidden(true);
@@ -155,6 +156,8 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    StopFullscreenHooks();
+    FrameClock::Instance().Stop(&fullscreenMotion);
     ResetFinderWing();if(finderWing)finderWing->OnMessage({});
     ClearInlineNotice();
     HideSatellites();
@@ -515,6 +518,7 @@ void TopBar::Refresh() {
         if(finderWing && finderWing->Visible())DrawFinderWing();
     }
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
+    RefreshFullscreenScene();
 }
 
 bool TopBar::CardOpen() const { return HomeInMotion() || (drop && drop->Visible()) || (activityDrop && activityDrop->Visible()); }
@@ -555,6 +559,7 @@ void TopBar::Conceal(bool away) {
 }
 
 bool TopBar::Contains(POINT screen) const {
+    if (style::companionBar && !fullscreenInteractive) return false;
     if(finderWing && finderWing->Visible() && finderWing->ElasticContains(screen))return true;
     if(style::companionBar&&companionDockStatusHit&&companionDockStatusHit(screen))return true;
     RECT box{};
@@ -584,6 +589,7 @@ void TopBar::CloseMedia() {
 }
 
 void TopBar::Press(int id) {
+    if (style::companionBar && !fullscreenInteractive) return;
     // Peer dismissal can synchronously repack the row in reduced motion. Keep the slot that actually received the click.
     struct EndPress{int& id;~EndPress(){id=0;}} endPress{pressedFixedId};
     if(style::companionBar&&(id==5||id==7||id==kCompanionClipboard)){pressedFixedBounds=CompanionButtonBounds(id);pressedFixedId=id;}
@@ -726,6 +732,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
     case WM_TIMER:
         if(w==kCompanionHoverTimer)return InvokeCompanionHover(piece.Handle());
         if (w == kClockTimer) {
+            if (fullscreenWatch && style::companionBar) ObserveFullscreen(GetForegroundWindow());
             RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};
             GetLocalTime(&now);
@@ -793,8 +800,15 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             else DrawGlance();
         } else if (l >= 0 && !style::companionBar) UseInk(w ? 1 : 0, l / 10000.0);
         return true;
+    case kFullscreenObserve:
+        fullscreenQueued = false;
+        ObserveFullscreen(GetForegroundWindow());
+        return true;
     case kBarMessage:
-        if (w == ABN_FULLSCREENAPP) Conceal(l != 0);
+        if (w == ABN_FULLSCREENAPP) {
+            if (style::companionBar) ObserveFullscreen(GetForegroundWindow());
+            else Conceal(l != 0);
+        }
         else if (w == ABN_POSCHANGED) Reserve(true);
         return true;
     case AudioWatcher::kVolumeMessage:

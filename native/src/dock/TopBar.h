@@ -96,6 +96,10 @@ public:
     void SetNotices(const std::vector<NotificationFeed::Item>& items);
     // Away while something covers the whole screen.
     void Conceal(bool away);
+    void SetTraySuppressed(bool shown);
+    void WatchFullscreenScene();
+    void ObserveFullscreen(HWND front);
+    std::function<void(float opacity,bool interactive,bool parked)> fullscreenPresentation;
     // The media card under the chip is open.
     bool CardOpen() const;
     // FullscreenBand: white ink on the black safe area, and the pieces brought above it.
@@ -137,6 +141,7 @@ public:
     static bool CheckArtwork();
     static bool CheckSourceSatellites(std::string&);
     static bool CheckCompanion(std::string& report);
+    static bool CheckFullscreenScene(std::string& report);
     static bool CheckOutput();
     static bool CheckLiveCards();
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
@@ -149,6 +154,17 @@ private:
         float left, width;
     };
     void Layout();
+    void RefreshFullscreenScene();
+    void StopFullscreenHooks();
+    void SetFullscreenScene(bool covered);
+    void ApplyFullscreenScene(bool parked);
+    bool StepFullscreenScene(double seconds);
+    static void CALLBACK FullscreenEvent(HWINEVENTHOOK,DWORD,HWND,LONG,LONG,DWORD,DWORD);
+    static constexpr UINT kFullscreenObserve = WM_APP + 196;
+    HWINEVENTHOOK fullscreenFront = nullptr, fullscreenLocation = nullptr;
+    companion_motion::Spring fullscreenMotion;
+    bool fullscreenWatch = false, fullscreenQueued = false, fullscreenCovered = false,
+         fullscreenTray = false, fullscreenInteractive = true;
     void DrawLeft();
     void LayoutReference(const RECT& monitor,const SYSTEMTIME& now);
     void DrawReferenceStatus();

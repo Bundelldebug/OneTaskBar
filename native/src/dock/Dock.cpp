@@ -1320,7 +1320,7 @@ void Dock::Conceal(bool fullscreen, bool tray) {
         HideTip();
         start.Hide();
         apps.Hide();
-        status.Hide();
+        if (!style::companionBar || !companionStatusScene || tray) status.Hide();
         if (edge) ShowWindow(edge, SW_HIDE);
     } else if (autoHide && away) {
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
@@ -2227,6 +2227,11 @@ void Dock::SetNoticeCount(int count) {
 }
 
 
+void Dock::SetCompanionStatusScene(float opacity, bool interactive) {
+    companionStatusScene = style::companionBar;
+    status.SetScenePresentation(opacity, interactive);
+}
+
 RECT Dock::PlaceCompanionStatus(const RECT& lane) {
     if (!EqualRect(&lane,&companionStatusLane)) {
         companionStatusLane=lane;
@@ -2246,7 +2251,7 @@ RECT Dock::PlaceCompanionStatus(const RECT& lane) {
 void Dock::LayoutCompanionTopStatus(const MONITORINFO&) {
     if(!style::companionBar)return;
     const auto lane=companionStatusLane;
-    if(!displayStatus||concealedFull||concealedTray||IsRectEmpty(&lane)||statusWidth<=0) {
+    if(!displayStatus||(concealedFull&&!companionStatusScene)||concealedTray||IsRectEmpty(&lane)||statusWidth<=0) {
         status.Hide();
         return;
     }

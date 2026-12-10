@@ -285,6 +285,10 @@ int TopBar::CompactMediaKey(float x,float y)const{
 }
 bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(!style::companionBar || !glance)return false;
+    if (!fullscreenInteractive && m == WM_TIMER && (w == kRest || w == kBridge || w == kCompanionHoverTimer)) {
+        KillTimer(glance->Handle(), w);
+        return true;
+    }
     if (m==Brightness::kBrightnessMessage) {
         const int value=int(w);
         const int next=value>=0 && value<=100 ? value : -1;
