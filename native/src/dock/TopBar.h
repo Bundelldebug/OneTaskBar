@@ -28,6 +28,7 @@
 #include "dock/HomeActivityStack.h"
 #include "dock/CompanionSourceOrder.h"
 #include "dock/CompactMediaSpace.h"
+#include "dock/InlineNotice.h"
 #include <array>
 
 namespace otb {
@@ -89,6 +90,9 @@ public:
     RECT CompanionButtonBounds(int id) const;
     // A press on the bar's pieces is not an outside press for the panels it opens.
     bool Contains(POINT screen) const;
+    bool ShowInlineNotice(const NotificationFeed::Item&);
+    std::function<void(const std::wstring&,UINT32)> openInlineNotice;
+    bool CheckInlineLeaseExpiry(ULONGLONG now);
     void SetNotices(const std::vector<NotificationFeed::Item>& items);
     // Away while something covers the whole screen.
     void Conceal(bool away);
@@ -138,6 +142,7 @@ public:
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
 
 private:
+    friend class NoticeBanners;
     friend class PinnedTrayChecks;
     struct Part {
         int id;
@@ -301,6 +306,18 @@ private:
     std::vector<std::pair<int,D2D1_RECT_F>> referenceCompactKeys;
     int compactDownKey=0;
     int CompactMediaKey(float x,float y)const;
+    compact_notice::Lease inlineNotice;
+    Com<IWICBitmapSource> inlineLogoSource;
+    Com<ID2D1Bitmap> inlineLogo;
+    companion::Row inlineRow;
+    std::wstring inlinePressApp;
+    UINT32 inlinePressId=0;
+    bool inlinePressed=false,inlineHover=false,inlineEatRelease=false;
+    D2D1_COLOR_F inlineTone{};
+    void UpdateInlineFace();
+    void ClearInlineNotice();
+    bool InlineMessage(UINT,WPARAM,LPARAM,LRESULT&);
+    static constexpr UINT_PTR inlineExpiryTimer=0xA73;
     companion_motion::Spring referenceHome;
     std::wstring referenceTime,referenceWeather,referenceWorld,referenceZone;
     DWORD foregroundPid = 0;

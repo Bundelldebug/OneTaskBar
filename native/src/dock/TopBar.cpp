@@ -156,6 +156,7 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 
 TopBar::~TopBar() {
     ResetFinderWing();if(finderWing)finderWing->OnMessage({});
+    ClearInlineNotice();
     HideSatellites();
     for(auto& s:satellites)if(s.face)s.face->OnMessage({});
     RetireFixedFaces();fixedLife.reset();
@@ -420,6 +421,11 @@ void TopBar::ReadMedia() {
 }
 
 void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
+    if(!inlineNotice.live.empty()){
+        const auto n=inlineNotice.live.size();
+        inlineNotice.Retain(items);
+        if(n!=inlineNotice.live.size())UpdateInlineFace();
+    }
     std::vector<Com<IWICBitmapSource>> icons;
     std::vector<std::wstring> apps;
     bool more = false;

@@ -169,6 +169,10 @@ std::wstring FindCode(const std::wstring& title, const std::wstring& body) {
     return L"";
 }
 
+bool OwnsCode(const std::wstring& appId,UINT32 id) {
+    const auto key=L"code:"+appId+L":"+std::to_wstring(id);
+    return std::any_of(codes.begin(),codes.end(),[&](const Code& c){return c.key==key;});
+}
 void ObserveCodes(const NotificationFeed::State& state) {
     if (state.access != NotificationFeed::Access::Allowed) return;
     const auto settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");

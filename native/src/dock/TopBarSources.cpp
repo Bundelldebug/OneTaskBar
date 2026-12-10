@@ -22,6 +22,7 @@ void TopBar::ArrangeSources(){
     if(glanceKey!=next){glanceKey=next;if(!HomeInMotion())AnimateGlance();}
 }
 D2D1_COLOR_F TopBar::SourceTint(const companion::Row& row){
+    if(row.key==L"@incoming-notice")return inlineTone;
     auto a=D2D1::ColorF(0x6889B9);
     if(row.key==L"@media"){
         if(media.cover.Get()!=sourceAlbumArt.Get()){

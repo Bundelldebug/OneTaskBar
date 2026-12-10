@@ -98,16 +98,17 @@ void TopBar::LayoutGlance(const RECT& monitor) {
 }
 void TopBar::DrawGlance() {
     if(!glance || concealed || !style::companionBar || glanceRows.empty() || HomeInMotion())return;
-    const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+    const bool incoming=!inlineNotice.live.empty();
+    const auto& row=incoming?inlineRow:glanceRows[companion::Find(glanceRows,glanceKey)];
     RECT area{};GetClientRect(glance->Handle(),&area);
     const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
     const auto caption=GlanceCaption(row);
-    const auto token=row.key==L"@media"?row.key+row.title:row.key;
+    const auto token=row.key==L"@media"||incoming?row.key+row.title:row.key;
     if(token!=glanceWidthToken || !glanceNatural){
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
         glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const auto occupied=std::min<size_t>(4,std::count_if(glanceRows.begin(),glanceRows.end(),[&](const auto& r){return r.key!=row.key&&r.key!=L"@day";}));
+    const auto occupied=std::min<size_t>(4,std::count_if(glanceRows.begin(),glanceRows.end(),[&](const auto& r){return r.key!=glanceKey&&r.key!=L"@day";}));
     const bool player=row.key==L"@media"&&media.active;
     compactSpace.Observe(player,glanceNatural,referenceCompact,int(occupied),style::Animations()&&glance->Visible());
     if(compactSpace.Moving()&&!FrameClock::Instance().Running(&compactSpace)){
@@ -172,6 +173,13 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
         if(!source && row.key!=L"@day"){auto bg=SourceTint(row);bg.a*=a;companion_look::Solid(c,{0,0,w,h},mid,bg);}
         auto ink=row.key==L"@day"?tone(1):D2D1::ColorF(0xFFFFFF);ink.a*=a;
         referenceCompactKeys.clear();
+        if(row.key==L"@incoming-notice"){
+            if(inlineLogoSource&&!inlineLogo)c->CreateBitmapFromWicBitmap(inlineLogoSource.Get(),nullptr,inlineLogo.Put());
+            if(inlineLogo)draw::Cover(c,inlineLogo.Get(),{7,5,31,29},9);
+            else glyphs::Draw(c,"notification",ink,{19,mid},17);
+            draw::Label(c,caption,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{38,0,w-10,h},ink,false);
+            return;
+        }
         if(row.key==L"@day") {
             glyphs::Draw(c,"home",ink,{w*.5f,mid},16.f);
             return;
@@ -287,6 +295,7 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         r=0;
         return true;
     }
+    if(InlineMessage(m,w,l,r))return true;
     if(ReferenceHomeMessage(m,w,l,r))return true;
     if(SourcePointer(glance->Handle(),glanceKey,m,l,r,true))return true;
     const auto transportAt=[&]{

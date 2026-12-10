@@ -196,6 +196,7 @@ void TopBar::ShowReferenceHome(bool open,bool immediate) {
         ResetHomeNoticeSwipe();
     }
     if(open){
+        ClearInlineNotice();
         HideSatellites();
         referenceScroll=0;referencePlayer.ringed=true;referencePlayer.EnableRipple(true);referencePlayer.Reset();homeNoticeMeasured=false;
         if (!probe) {
@@ -381,6 +382,7 @@ void TopBar::DrawReferenceHome() {
 }
 
 void TopBar::ResetReferenceInteraction(){
+    ClearInlineNotice();
     HideSatellites();
     FrameClock::Instance().Stop(&homeDetailFade);homeDetailFade=0;
     FrameClock::Instance().Stop(&homeStack);homeStack.cards.clear();homeLastMedia={};homeActivitySpots.clear();homeActivityPressed.clear();

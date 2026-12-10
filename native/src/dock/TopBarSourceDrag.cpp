@@ -17,6 +17,7 @@ bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,L
     }
     if(msg!=WM_LBUTTONDOWN&&msg!=WM_LBUTTONUP&&msg!=WM_MOUSEMOVE)return false;
     if(HomeInMotion()||concealed||!style::companionBar)return false;
+    if(!inlineNotice.live.empty())return true;
     POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
     const auto center=CompanionSlotBounds();
     if(main&&!IsRectEmpty(&center)&&glanceDrawWidth>0){

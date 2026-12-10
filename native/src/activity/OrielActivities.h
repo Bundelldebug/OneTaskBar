@@ -14,6 +14,7 @@
 namespace otb::activity::oriel {
 
 // Reads new notifications for sign-in codes (called with every notification state).
+bool OwnsCode(const std::wstring& appId,UINT32 id);
 void ObserveCodes(const NotificationFeed::State& state);
 // What is live now, in Kind order (appended to activity::List()).
 std::vector<Item> Items();
