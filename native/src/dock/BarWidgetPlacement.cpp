@@ -21,10 +21,10 @@ POINT ScreenPoint(HWND hwnd, LPARAM l) {
 }
 }
 
-void BarWidgets::ShapeCompactGlass() {
+bool BarWidgets::ShapeCompactGlass() {
     std::vector<float> geometry{height,strip.Scale()};
     for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(p.width); }
-    if (geometry == clipLayout) return;
+    if (geometry == clipLayout) return false;
     std::vector<Com<ID2D1RoundedRectangleGeometry>> paths;
     std::vector<ID2D1Geometry*> raw;
     auto* factory = Graphics::Instance().D2DFactory();
@@ -32,7 +32,7 @@ void BarWidgets::ShapeCompactGlass() {
         const float r = std::min(height,p.width)/2;
         const auto rect = D2D1::RoundedRect({p.left,0,p.left+p.width,height},r,r);
         Com<ID2D1RoundedRectangleGeometry> path;
-        if (FAILED(factory->CreateRoundedRectangleGeometry(rect,path.Put()))) return;
+        if (FAILED(factory->CreateRoundedRectangleGeometry(rect,path.Put()))) return true;
         raw.push_back(path.Get()); paths.push_back(std::move(path));
     }
     Com<ID2D1GeometryGroup> group;
@@ -40,6 +40,7 @@ void BarWidgets::ShapeCompactGlass() {
         strip.SetGlassOutline(group.Get());  // the desktop remains untouched in the gaps
         clipLayout = std::move(geometry);
     }
+    return true;
 }
 
 void BarWidgets::PairWith(BarWidgets& other) {

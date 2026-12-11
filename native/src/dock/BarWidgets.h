@@ -46,7 +46,7 @@ public:
     void SlideTopBy(int dx);
     static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
-    void Place();
+    void Place(bool refreshMaterial = true);
     void Hide();
     HWND Handle() const { return strip.Handle(); }
     // --bar-widgets-test: a fixed reading for each kind and pictures of the strip and every card.
@@ -114,7 +114,9 @@ private:
     std::unique_ptr<Surface> guide, dragGhost;
     RECT guideArea{};
     std::vector<float> clipLayout;
-    void ShapeCompactGlass();
+    bool ShapeCompactGlass();
+    unsigned stripPlatePaints = 0;
+    static constexpr UINT_PTR kRead = 1;
     static constexpr UINT_PTR kHover = 4;
     int guideMark = -3;
     int HitWidget(POINT screen) const;

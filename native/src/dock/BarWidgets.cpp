@@ -31,7 +31,7 @@ namespace otb {
 
 namespace {
 
-constexpr UINT_PTR kRead = 1, kOutside = 2, kInk = 3;
+constexpr UINT_PTR kOutside = 2, kInk = 3;
 constexpr UINT kWeatherMessage = WM_APP + 41, kInkMessage = WM_APP + 42;
 constexpr float kGap = 0, kCardWidth = 252, kCardHeight = 138, kCardRadius = 22;
 
@@ -443,7 +443,10 @@ void BarWidgets::LowerLaneChanged() {
     if (!strip.Visible() || !EqualRect(&available, &lastLowerLane)) Place();
 }
 
-void BarWidgets::Place() {
+void BarWidgets::Place(bool refreshMaterial) {
+    const float previousHeight = height, previousWidth = total, previousScale = strip.Scale();
+    const RECT previousBounds = placed;
+    const bool wasVisible = strip.Visible();
     RECT free{};
     if (kinds.empty() || !lane || !lane(free)) {
         Hide();
@@ -495,13 +498,23 @@ void BarWidgets::Place() {
     strip.SetBackdropHidden(false);
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
-    if (Studio()) ShapeCompactGlass();
-    else { clipLayout.clear(); strip.SetGlassShape(shape, height / 2); }
-    strip.DrawPlate([&](ID2D1DeviceContext* context) {
-        if (!Studio()) material::DockPlate(context, shape, height / 2);
-        else for (const auto& p : pills)
-            companion_look::Strip(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
-    });
+    const bool studio = Studio();
+    const bool outlineChanged = studio && ShapeCompactGlass();
+    const bool resized = previousBounds.right - previousBounds.left != w ||
+                         previousBounds.bottom - previousBounds.top != h;
+    if (refreshMaterial || !wasVisible || resized || outlineChanged ||
+        previousHeight != height || previousWidth != total || previousScale != scale) {
+        if (!studio) {
+            clipLayout.clear();
+            strip.SetGlassShape(shape, height / 2);
+        }
+        if (probe) ++stripPlatePaints;
+        strip.DrawPlate([&](ID2D1DeviceContext* context) {
+            if (!studio) material::DockPlate(context, shape, height / 2);
+            else for (const auto& p : pills)
+                companion_look::Strip(context,D2D1::RectF(p.left,0,p.left+p.width,height),height/2);
+        });
+    }
     Tween off;
     off.from = off.to = off.value = 0;
     hover.resize(pills.size(), off);
@@ -603,8 +616,8 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
                 return true;
             }
             Read();
-            // Recheck the actual lane too: taskbar/alignment changes can happen without a text-width change.
-            Place();
+            // Recheck the lane and redraw readings without submitting an unchanged glass plate.
+            Place(false);
             if (opened >= 0) RenderCard();
             return true;
         }

@@ -52,6 +52,30 @@ bool BarWidgets::CheckPlacement(std::string& report) {
         left.probe=right.probe=true;
         left.Reload(); right.Reload();
         check(left.strip.Visible() && !right.strip.Visible(),"empty destination is absent at rest, without a placeholder HWND");
+        SendMessageW(left.Handle(), WM_TIMER, kRead, 0);
+        constexpr int polls = 32;
+        const unsigned before = left.stripPlatePaints;
+        for (int i = 0; i < polls; ++i) left.Place();
+        const auto forced = left.stripPlatePaints - before;
+        for (int i = 0; i < polls; ++i)
+            SendMessageW(left.Handle(), WM_TIMER, kRead, 0);
+        const auto periodic = left.stripPlatePaints - before - forced;
+        check(forced == polls && periodic == 0, "unchanged timer polls never resubmit the upper widget plate");
+        report += "Widget plate submissions (unconditional vs timer): " + std::to_string(forced) +
+                  " vs " + std::to_string(periodic) + " across " + std::to_string(polls) + " calls each\n";
+        const RECT originalLane = l;
+        const unsigned beforeResize = left.stripPlatePaints;
+        l.left = l.right - LONG(std::lround(96 * left.strip.Scale()));
+        left.Place(false);
+        l = originalLane;
+        left.Place(false);
+        check(left.strip.Visible() && left.stripPlatePaints == beforeResize + 2,
+              "narrowing and restoring the lane still updates the upper glass");
+        const unsigned beforeHide = left.stripPlatePaints;
+        left.Hide();
+        left.Place(false);
+        check(left.strip.Visible() && left.stripPlatePaints == beforeHide + 1,
+              "returning from hidden redraws the glass even at the same size");
         int saves=0;
         left.layoutEdited=right.layoutEdited=[&]{++saves;};
         auto point=[](const BarWidgets& bar,const std::string& kind,double fraction) {
