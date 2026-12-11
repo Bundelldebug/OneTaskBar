@@ -19,6 +19,7 @@
 #include "core/Log.h"
 #include "shell/Pins.h"
 #include "ui/BudsSymbol.h"
+#include "ui/Loc.h"
 
 namespace otb {
 namespace activity {
@@ -81,7 +82,7 @@ std::wstring Environment(const wchar_t* name) {
 bool Same(const clock_app::State& a, const clock_app::State& b) {
     return a.timer == b.timer && a.timerRunning == b.timerRunning && a.duration == b.duration && a.remaining == b.remaining &&
            a.timerStart == b.timerStart && a.timerId == b.timerId && a.timerName == b.timerName && a.watch == b.watch && a.watchRunning == b.watchRunning && a.elapsed == b.elapsed &&
-           a.watchStart == b.watchStart;
+           a.watchStart == b.watchStart && a.alarmsRead == b.alarmsRead && a.enabledAlarms == b.enabledAlarms;
 }
 
 double TimerLeft() {
@@ -412,6 +413,19 @@ void ArmNotificationExpiry(ULONGLONG deadline) {
 std::wstring Key(const Item& item) { return item.key.empty() ? L"native:" + std::to_wstring(int(item.kind)) : item.key; }
 
 void OpenClock() { clock_app::Open(); }
+std::wstring AlarmSummary() {
+    const auto& alarms=model.clock.enabledAlarms;
+    if(!model.clock.alarmsRead)return loc::Say(L"시계 열기",L"Open Clock",L"時計を開く",L"打开时钟");
+    if(alarms.empty())return loc::Say(L"켜진 알람 없음",L"No enabled alarms",L"有効なアラームなし",L"没有启用的闹钟");
+    if(alarms.size()>1)return std::to_wstring(alarms.size())+
+        loc::Say(L"개 켜짐",L" enabled",L" 件有効",L" 个已启用");
+    SYSTEMTIME time{};GetLocalTime(&time);
+    time.wHour=WORD(alarms.front().hour);time.wMinute=WORD(alarms.front().minute);
+    wchar_t result[64]{};
+    if(!GetTimeFormatEx(loc::Locale(),TIME_NOSECONDS,&time,nullptr,result,ARRAYSIZE(result)))
+        return loc::Say(L"알람 1개 켜짐",L"1 enabled alarm",L"アラーム1件有効",L"1 个闹钟已启用");
+    return result;
+}
 bool Busy(const Item& item) { return Key(item) == commanding; }
 bool Failed(const Item& item) { return Key(item) == failedCommand; }
 bool ControlItem(const Item& item, Control action) {
@@ -702,14 +716,17 @@ bool SelfTest(std::string& report) {
     check(!clockFile.empty(), "clockFileNamed");
     clock_app::State sample;
     sample.timer = sample.watch = true;
+    sample.enabledAlarms.push_back({7,30,L""});
     sample.duration = 300ll * 10000000;
     sample.timerStart = Now() - 100ll * 10000000;
     sample.watchStart = Now() - 20ll * 10000000;
     check(clock_app::WriteSample(clockFile, sample), "sampleWritten");
     clock_app::State read;
     check(clock_app::Read(clockFile, read) && read.timer && read.timerRunning && read.watch && read.watchRunning, "runningRead");
+    check(read.alarmsRead && read.enabledAlarms==sample.enabledAlarms, "onlyEnabledAlarmsRead");
     model.probing = true;
     model.clock = read;
+    check(AlarmSummary()!=L"" && AlarmSummary()!=loc::Say(L"켜진 알람 없음",L"No enabled alarms",L"有効なアラームなし",L"没有启用的闹钟"), "enabledAlarmSummary");
     check(std::fabs(TimerLeft() - 200) < 2 && std::fabs(WatchElapsed() - 20) < 2, "runningTimes");
     check(List().size() >= 2, "bothListed");
     Dismiss(Kind::Timer);

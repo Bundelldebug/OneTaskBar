@@ -1,4 +1,5 @@
 #include "launcher/SearchPanel.h"
+#include "dock/TopBar.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,15 +44,34 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
         GetMonitorInfoW(style::DockMonitor(), &info);
         const LONG half = (info.rcMonitor.left + info.rcMonitor.right) / 2;
         const RECT source{half - 84, info.rcMonitor.top + 7, half + 84, info.rcMonitor.top + 33};
-        panel.companionBounds = [source] { return source; };
+        RECT origin{};
+        panel.companionBounds = [&origin] { return origin; };
         panel.openWithoutFocus = true;
         KeepOnDeactivate(true);
         panel.OpenWith(L"");
-        pump(650);
+        pump(700);
+        const auto dockField = panel.fieldBox;
+        const auto dockWidth = panel.width;
+        const auto dockHeight = panel.height;
+        const auto dockItems = panel.items.size();
+        check(!panel.FromCompanionHome() && panel.field.Focused() && dockField.top > dockHeight / 2,
+              "ordinary search keeps the standard field and text focus");
+        panel.HideNow();
+        origin = source;
+        panel.openWithoutFocus = true;
+        panel.OpenWith(L"");
+        RECT seed{};
+        const bool seeded = panel.VisibleFootprint(seed);
+        pump(700);
         RECT rest{};
-        check(panel.CompanionSearch() && panel.VisibleFootprint(rest) && std::abs(rest.top - source.top) < 3 &&
-              std::abs(rest.left + rest.right - 2 * half) < 5 && panel.fieldBox.top < 10,
-              "companion finder opens on the actual top seam with its input above results");
+        check(panel.FromCompanionHome() && panel.VisibleFootprint(rest) && std::abs(rest.top - source.top) < 3 &&
+              std::abs(rest.left + rest.right - 2 * half) < 5,
+              "Home search opens on the capsule seam");
+        check(seeded && seed.right - seed.left < rest.right - rest.left && seed.bottom - seed.top < rest.bottom - rest.top,
+              "the Home capsule expands into the search panel");
+        check(panel.width == dockWidth && panel.height == dockHeight && panel.items.size() == dockItems &&
+              panel.fieldBox.left == dockField.left && panel.fieldBox.top == dockField.top && panel.field.Focused(),
+              "the same search layout and seeded focus are used from Home and dock");
         panel.field.SetText(L"18% of 240");
         pump(500);
         check(panel.command.type == search::Command::Sum && std::abs(panel.command.value - 43.2) < .001 &&
@@ -59,17 +79,17 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
         RECT ink{};
         auto capture = [&](const wchar_t* name) {
             if (!panel.VisibleFootprint(ink)) return false;
-            // Only the opaque middle of our own card, not the transparent overshoot guard or surrounding desktop.
+            // Capture only our panel's inner footprint, not the overshoot guard or surrounding desktop.
             InflateRect(&ink, -int(std::ceil(17 * panel.surface.Scale())), -int(std::ceil(8 * panel.surface.Scale())));
             MapWindowPoints(HWND_DESKTOP, panel.Handle(), reinterpret_cast<POINT*>(&ink), 2);
             return SaveProbePart(panel.Handle(), ink, folder + name);
         };
-        check(capture(L"\\native-companion-calculator.png"), "captures the settled reference calculator");
+        check(capture(L"\\native-companion-calculator.png"), "captures the settled calculator in the shared search panel");
         panel.field.SetText(L"timer 10 min");
         pump(420);
         const float content = panel.height;
         check(panel.command.type == search::Command::Timer && panel.navigation.size() == 2 &&
-              content < 210 && panel.fieldBox.bottom < content, "ten-minute command remains a compact two-row palette");
+              content <= dockHeight && panel.fieldBox.top > content / 2, "ten-minute command keeps the standard search field layout");
         check(capture(L"\\native-companion-timer.png"), "captures the countdown action before handoff");
         LRESULT result{};
         panel.Extra(WM_KEYDOWN, VK_RETURN, 0, result);
@@ -81,6 +101,59 @@ bool SearchPanel::CheckCompanionPalette(std::string& report, const std::wstring&
               "timer handoff returns the search surface to the bar and retires the resize clock");
         activity::oriel::StopCountdown();
         panel.HideNow();
+        TopBar bar(false);
+        // The fixed-position round trip must not inherit media or a Home activity
+        // from the installed desktop (those legitimately resize and repack Home).
+        bar.probe=true;bar.media={};bar.activities.clear();bar.Layout();pump(500);
+        const auto upper=bar.UpperFinderBounds(), home=bar.CompanionSlotBounds();
+        check(!IsRectEmpty(&upper)&&upper.right<home.left, "real Finder widget is on the left of Home");
+        int invokes=0,handbacks=0;bool held=false;
+        bar.openUpperFinder=[&](const RECT& source){
+            ++invokes;panel.openWithoutFocus=true;panel.OpenFromUpperFinder(source);
+        };
+        panel.finderFootprint=[&](const RECT& drawn){
+            if(held&&IsRectEmpty(&drawn))++handbacks;
+            held=!IsRectEmpty(&drawn);bar.ReflowFromFinder(drawn);
+        };
+        panel.paintFinder=[&](auto*c,D2D1_RECT_F box,float a){bar.PaintFinderInk(c,box,a);};
+        // Use this fixture's exact source surface, never send input to the real desktop.
+        HWND key=bar.UpperFinderWindowForCheck();
+        auto click=[&]{if(key){RECT local{};GetClientRect(key,&local);auto at=MAKELPARAM(local.right/2,local.bottom/2);
+            SendMessageW(key,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(key,WM_LBUTTONUP,0,at);}};
+        click();RECT from{};bool seen=panel.VisibleFootprint(from);
+        check(invokes==1&&held&&seen&&std::abs(from.left-upper.left)<=2&&std::abs(from.right-upper.right)<=2&&
+              std::abs(from.top-upper.top)<=2&&std::abs(from.bottom-upper.bottom)<=2&&!IsWindowVisible(key),
+              "owned upper Finder click morphs from the pressed physical face without duplicate icon");
+        pump(650);
+        // Ask the actual presentation route which plate and blur it will draw. A dock override
+        // can turn gray panels transparent in Icons Only mode; Quick uses the normal panel pass.
+        Surface plateProbe(L"One TaskBar upper Finder material check",true,false);
+        plateProbe.Place(0,0,40,40);
+        bool sampled=false,overridePlate=true;
+        plateProbe.Draw([&](auto* dc){sampled=true;overridePlate=panel.TunedPlate(dc,{0,0,40,40},12);});
+        D2D1_COLOR_F solid{};
+        check(panel.IsOwnedStatusFace()&&sampled&&!overridePlate&&!panel.SolidPlate(solid)&&panel.Blurred()&&panel.BackdropBlur()==-1,
+              "upper Finder uses Quick Settings panel gray and panel blur, independent of dock tint and icon-only mode");
+        panel.field.SetText(L"2+2");pump(650);
+        check(panel.field.Focused()&&panel.command.type==search::Command::Sum&&panel.command.value==4,
+              "moved upper shortcut uses the actual editable native search and calculator");
+        panel.Close();pump(30);panel.OpenFromUpperFinder(upper);pump(650);
+        check(held&&handbacks==0&&panel.field.Focused()&&panel.field.Shown()==L"2+2",
+              "reversing a live Finder close keeps the query and reacquires typing focus without handing back twice");
+        panel.Close();pump(700);
+        RECT returned=bar.UpperFinderBounds();
+        report+="Finder return: visible="+std::to_string(panel.Visible())+" held="+std::to_string(held)+
+                " handbacks="+std::to_string(handbacks)+" keyVisible="+std::to_string(IsWindowVisible(key)!=FALSE)+
+                " sourceX="+std::to_string(upper.left)+" returnedX="+std::to_string(returned.left)+"\n";
+        check(!panel.Visible()&&!held&&handbacks==1&&IsWindowVisible(key)&&EqualRect(&upper,&returned),
+              "Finder close hands the original compact surface back once");
+        fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();
+        click();RECT snap{};
+        check(held&&panel.VisibleFootprint(snap)&&snap.right-snap.left>upper.right-upper.left&&!IsWindowVisible(key),
+              "reduced-motion Finder takes ownership immediately");
+        panel.Close();
+        check(!held&&handbacks==2&&IsWindowVisible(key)&&!panel.Visible(),"reduced-motion Finder restores its key synchronously");
+        panel.finderFootprint={};panel.paintFinder={};bar.openUpperFinder={};
         KeepOnDeactivate(false);
     }
     data::Save(L"settings.json", saved.IsNull() ? Json::Object() : saved);

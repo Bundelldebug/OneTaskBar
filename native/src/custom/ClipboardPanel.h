@@ -32,6 +32,7 @@ public:
     ClipboardPanel();
     // Opens beside `anchor` (the quick settings window), or closes when open.
     void ToggleBeside(HWND anchor);
+    void ToggleFromTopCapsule(const RECT& source,TopBar* bar=nullptr);
 
 private:
     enum Hot : int { kClear = 1, kEntries = 100, kPins = 300, kRemoves = 500 };

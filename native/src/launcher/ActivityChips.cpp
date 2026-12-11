@@ -1,3 +1,4 @@
+#include "ui/CompactActivityFace.h"
 #include "launcher/ActivityChips.h"
 
 #include <windowsx.h>
@@ -948,18 +949,11 @@ void ActivityChips::Paint() {
                 context->PopLayer();
                 return;
             }
-            const bool clock = item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch;
-            // Oriel's pill: every chip a dark capsule, its colour in the glow round its edge.
-            const bool pill = pill_look::On();
-            Fill(context, box, radius, pill ? Rgb(0x0B0C10, .96f) : item.notice || activity::Live(item.kind) ? live_view::Background(item) : ground);
-            if (clock && !pill) live_view::ClockSurface(context, box, radius);
-            D2D1_COLOR_F accent = Rgb(live_view::Accent(item));
-            if (item.notice) accent = Rgb(item.accent);
-            if (item.kind == activity::Kind::Charging) accent = Rgb(0x38C3F4);
-            if (pill && accent.r + accent.g + accent.b < .35f) accent = Rgb(0x9AA4B8);
-            // Oriel's login code: once copied it turns green with a tick until it goes.
-            const bool copied = item.kind == activity::Kind::LoginCode && !item.running;
-            if (copied) accent = Rgb(0x2FC26B);
+            const auto face=live_view::CompactPalette(item,pill_look::On(),ground);
+            const bool clock=face.clock,pill=face.pill,copied=face.copied;
+            Fill(context,box,radius,face.background);
+            if(clock&&!pill)live_view::ClockSurface(context,box,radius);
+            const auto accent=face.accent;
             // the app's own icon and its main colour.
             D2D1_RECT_F disc = D2D1::RectF(box.left + 8, box.top + 8, box.left + 36, box.top + 36);
             D2D1_POINT_2F centre = D2D1::Point2F(disc.left + 14, disc.top + 14);
@@ -1006,7 +1000,7 @@ void ActivityChips::Paint() {
                 context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 // Two lines: the name or main fact on top, the time or detail below in a thinner face.
                 std::wstring top = item.notice ? item.notice->app : activity::Live(item.kind) ? item.title : activity::Title(item.kind);
-                D2D1_COLOR_F ink = pill ? Rgb(0xFFFFFF, item.running ? 1.f : .6f) : live_view::Ink(item, item.running || copied ? 1.f : .55f);
+                const auto ink=face.ink;
                 float textRight = fullRight - 14;
                 draw::Label(context, loc::T(top), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(disc.right + 8, box.top + 5, textRight, box.top + 23),
                             ink, false);

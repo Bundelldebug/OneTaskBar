@@ -1,3 +1,5 @@
+#include "dock/CompanionClock.h"
+#include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
@@ -8,6 +10,8 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
+#include "ui/DockLook.h"
 #include <cwchar>
 #include <thread>
 
@@ -16,6 +20,7 @@
 #include "launcher/LauncherPanel.h"
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
+#include "system/Brightness.h"
 #include "ui/ArtworkPalette.h"
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"
@@ -31,7 +36,7 @@ float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11
 float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
-enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock };
+enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock, kClipboard };
 
 bool OnBattery() {
     SYSTEM_POWER_STATUS power{};
@@ -118,10 +123,13 @@ float TopBar::PanelTop() {
 }
 
 TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(std::move(powerReader)) {
-    left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false);
-    right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false);
+    fullscreenMotion.Rest(1);
+    left = std::make_unique<Surface>(L"One TaskBar · 상단 상태 왼쪽", false, true);
+    right = std::make_unique<Surface>(L"One TaskBar · 상단 상태 오른쪽", false, true);
+    left->SetBackdropHidden(true);
+    right->SetBackdropHidden(true);
     left->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(true, m, w, l, r); });
-    glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false);
+    glance = std::make_unique<Surface>(L"One TaskBar · 보조 상단 활동", false, true);
     glance->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return GlanceMessage(m, w, l, r); });
     ReloadReferenceOptions();
     right->OnMessage([this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(false, m, w, l, r); });
@@ -148,9 +156,20 @@ TopBar::TopBar(bool reserve, std::function<int(bool&)> powerReader) : readPower(
 }
 
 TopBar::~TopBar() {
+    StopFullscreenHooks();
+    FrameClock::Instance().Stop(&fullscreenMotion);
+    ResetFinderWing();if(finderWing)finderWing->OnMessage({});
+    ClearInlineNotice();
+    HideSatellites();
+    for(auto& s:satellites)if(s.face)s.face->OnMessage({});
+    RetireFixedFaces();fixedLife.reset();
+    for(auto& w:fixedWings)if(w)w->OnMessage({});
+    FrameClock::Instance().Stop(&homeNoticeSpace);
+    ResetHomeNoticeSwipe();
+    FrameClock::Instance().Stop(&homeDetailFade);
     FrameClock::Instance().Stop(&glanceAmount);
     FrameClock::Instance().Stop(&referenceHome);
-    FrameClock::Instance().Stop(&referenceMediaReveal);
+    FrameClock::Instance().Stop(&homeStack);
     glance->OnMessage({});
     activity::Unwatch(right->Handle());
     activityDrop.reset();
@@ -172,6 +191,7 @@ void TopBar::Reserve(bool on) {
     data.hWnd = right->Handle();
     if (!on) {
         if (reserved) SHAppBarMessage(ABM_REMOVE, &data);
+        custom::maxarea::Released(data.hWnd);
         reserved = false;
         return;
     }
@@ -186,7 +206,8 @@ void TopBar::Reserve(bool on) {
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
-    SHAppBarMessage(ABM_SETPOS, &data);
+    if (SHAppBarMessage(ABM_SETPOS,&data)) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
+    else custom::maxarea::Released(data.hWnd);
 }
 
 D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
@@ -206,6 +227,20 @@ void TopBar::Layout() {
     date = loc::Date(now, L"M월 d일 dddd");
 
     if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+    ResetFinderWing();
+    if(companionClockClipped){left->SetPresentation(1,true);companionClockClipped=false;}
+    if(companionControlsClipped){right->SetPresentation(1,true);companionControlsClipped=false;}
+
+    left->SetSmoothViewport(false);
+    right->SetSmoothViewport(false);
+    left->SetBackdropHidden(true);
+    right->SetBackdropHidden(true);
+
+    if (compactMaterial) {
+        compactMaterial = false;
+        left->DrawPlate([](ID2D1DeviceContext*) {});
+        right->DrawPlate([](ID2D1DeviceContext*) {});
+    }
 
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
@@ -385,10 +420,19 @@ void TopBar::ReadMedia() {
         if (!style::companionBar && !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) media.active = false;
     }
     if (drop) drop->Update(media);
-    ReadActivities();
+    if(!probe)ReadActivities();
 }
 
 void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
+    if(!inlineNotice.live.empty()){
+        inlineNotice.Retain(items);
+        if(inlineNotice.live.empty())UpdateInlineFace();
+        else {
+            const auto& id=inlineNotice.live.front();
+            const auto current=std::find_if(items.begin(),items.end(),[&](const auto& item){return item.id==id.id&&item.appId==id.appId;});
+            if(current!=items.end())UpdateInlineFace(&*current); // Includes late app logos and replacement text.
+        }
+    }
     std::vector<Com<IWICBitmapSource>> icons;
     std::vector<std::wstring> apps;
     bool more = false;
@@ -403,6 +447,7 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
         apps.push_back(app);
         icons.push_back(item.logo);
     }
+    UpdateHomeNotices(items);
     bool same = apps == noticeApps && more == moreNotices && icons.size() == noticeIcons.size();
     for (size_t i = 0; same && i < icons.size(); ++i)
         same = icons[i].Get() == noticeIcons[i].Get();
@@ -414,7 +459,29 @@ void TopBar::SetNotices(const std::vector<NotificationFeed::Item>& items) {
     if (!concealed) Layout();
 }
 
+D2D1_COLOR_F TopBar::CompactDockInk(int piece, float alpha) const {
+    const bool dark = dock_look::AdaptiveInkEnabled() && compactInkKnown[piece]
+        ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
+    return dock_look::Ink(dark ? 1.f : 0.f, alpha);
+}
+
 void TopBar::SampleInk() {
+    if (style::companionBar) {
+        if (compactInkBusy || probe || !dock_look::AdaptiveInkEnabled()) return;
+        std::array<RECT, 3> areas{};
+        left->VisibleFootprint(areas[0]);
+        if (referenceShowQuick) right->VisibleFootprint(areas[1]);
+        if (!HomeInMotion()) glance->VisibleFootprint(areas[2]);
+        compactInkBusy = true;
+        const HWND target = right->Handle();
+        std::thread([areas, target] {
+            for (size_t piece = 0; piece < areas.size(); ++piece) {
+                const double value = dock_look::SampleLuminance(areas[piece]);
+                PostMessageW(target, kInkMessage, WPARAM(piece + 2), value < 0 ? -1 : LPARAM(value * 10000));
+            }
+        }).detach();
+        return;
+    }
     // The 2 px edge of each piece's band: the wallpaper, never an app window under the bar, never the bar's own text.
     HWND target = right->Handle();
     const Surface* pieces[2] = {left.get(), right.get()};
@@ -440,13 +507,22 @@ void TopBar::UseInk(int side, double behind) {
 }
 
 void TopBar::Refresh() {
-    if(style::companionBar)ReloadReferenceOptions();
+    if(!style::companionBar)RetireFixedFaces();
+    if (!style::companionBar && calendarSourceHidden && retireCalendarFace) retireCalendarFace();
+    if (style::companionBar) {
+        ReloadReferenceOptions();
+        for (auto& known : compactInkKnown) known = false;
+    }
     if (!style::Animations() || !Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ChargeAnimation"].Bool(true))
         StopCharge();
     RefreshPower(false);
     if (reserved) Reserve(true);
-    if (!concealed) Layout();
+    if (!concealed) {
+        Layout();
+        if(finderWing && finderWing->Visible())DrawFinderWing();
+    }
     SetTimer(right->Handle(), kInkTimer, 400, nullptr);
+    RefreshFullscreenScene();
 }
 
 bool TopBar::CardOpen() const { return HomeInMotion() || (drop && drop->Visible()) || (activityDrop && activityDrop->Visible()); }
@@ -458,7 +534,7 @@ void TopBar::OnBlack(bool black) {
 }
 
 void TopBar::Raise() {
-    for (Surface* piece : {left.get(), right.get(), glance.get()})
+    for (Surface* piece : {left.get(), right.get(), glance.get(), finderWing.get()})
         if(piece && piece->Visible()) SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
@@ -466,6 +542,10 @@ void TopBar::Conceal(bool away) {
     if (concealed == away) return;
     concealed = away;
     if (away) {
+        ResetFinderWing();
+        RetireFixedFaces();
+        if(placeCompanionDockStatus)placeCompanionDockStatus({});
+        if(calendarSourceHidden && retireCalendarFace)retireCalendarFace();
         StopCharge();
         ClearArtwork();
         if (drop) drop->HideNow();
@@ -483,9 +563,13 @@ void TopBar::Conceal(bool away) {
 }
 
 bool TopBar::Contains(POINT screen) const {
+    if (style::companionBar && !fullscreenInteractive) return false;
+    if(finderWing && finderWing->Visible() && finderWing->ElasticContains(screen))return true;
+    if(style::companionBar&&companionDockStatusHit&&companionDockStatusHit(screen))return true;
     RECT box{};
+    for(const auto& w:fixedWings)if(w&&w->Visible()&&w->ElasticContains(screen))return true;
     for (const Surface* piece : {left.get(), right.get(), glance.get()})
-        if(piece->Visible() && (style::companionBar
+        if(!(piece==right.get()&&fixedSourceSuppressed) && piece->Visible() && (style::companionBar
             ?piece->ElasticContains(screen):(GetWindowRect(piece->Handle(),&box)&&PtInRect(&box,screen))))return true;
     return false;
 }
@@ -509,13 +593,29 @@ void TopBar::CloseMedia() {
 }
 
 void TopBar::Press(int id) {
+    if (style::companionBar && !fullscreenInteractive) return;
+    // Peer dismissal can synchronously repack the row in reduced motion. Keep the slot that actually received the click.
+    struct EndPress{int& id;~EndPress(){id=0;}} endPress{pressedFixedId};
+    if(style::companionBar&&(id==5||id==7||id==kCompanionClipboard)){pressedFixedBounds=CompanionButtonBounds(id);pressedFixedId=id;}
+    if (style::companionBar && beforeCompanionOpen) {
+        if(id==kClock)beforeCompanionOpen(CompanionPanel::Calendar);
+        else if(id==kNotices)beforeCompanionOpen(CompanionPanel::Notifications);
+        else if(id==kStatus)beforeCompanionOpen(CompanionPanel::Quick);
+        else if(id==kClipboard)beforeCompanionOpen(CompanionPanel::Clipboard);
+        else if(id==kChip)beforeCompanionOpen(CompanionPanel::Media);
+    }
     if (PressActivity(id)) return;
     HideActivities();
     if (id != kChip && drop) drop->HideNow();
     switch (id) {
-    case kClock:
-        if (openCalendar) openCalendar();
+    case kClock: {
+        RECT capsule{};
+        if (style::companionBar && openCalendarFromCapsule && left && left->VisibleFootprint(capsule) && !IsRectEmpty(&capsule))
+            openCalendarFromCapsule(capsule);
+        else if (openCalendar)
+            openCalendar();
         break;
+    }
     case kChip: {
         if (drop && drop->Visible()) {
             drop->Close();
@@ -565,6 +665,9 @@ void TopBar::Press(int id) {
     case kWorldClock:
         activity::OpenClock();
         break;
+    case kClipboard:
+        if(style::companionBar&&openCompanionClipboard)openCompanionClipboard(CompanionButtonBounds(kClipboard));
+        break;
     case kStatus:
         if (openQuick) openQuick();
         break;
@@ -607,6 +710,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             tracking = TrackMouseEvent(&track) != FALSE;
         }
         int id = at();
+        if(id!=companionHoverId || companionHoverHost!=piece.Handle())ArmCompanionHover(piece.Handle(),id);
         if (id != hover) {
             hover = id;
             repaint();
@@ -614,11 +718,13 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         return true;
     }
     case WM_MOUSELEAVE:
+        CancelCompanionHover(piece.Handle());
         tracking = false;
         hover = 0;
         repaint();
         return true;
     case WM_LBUTTONDOWN:
+        CancelCompanionHover(piece.Handle());
         down = at();
         return true;
     case WM_LBUTTONUP: {
@@ -628,14 +734,25 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         return true;
     }
     case WM_TIMER:
+        if(w==kCompanionHoverTimer)return InvokeCompanionHover(piece.Handle());
         if (w == kClockTimer) {
+            if (fullscreenWatch && style::companionBar) ObserveFullscreen(GetForegroundWindow());
             RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
             SYSTEMTIME now{};
             GetLocalTime(&now);
-            if (!activities.empty()) ReadActivities();
+            if (!probe&&!activities.empty()) ReadActivities();
             const DWORD previous = foregroundPid;
             if (!concealed && style::companionBar) ForegroundName();
-            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid || style::companionBar)) Layout();
+            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||
+                (style::companionBar && HomeInMotion()))) {
+                Layout();
+            } else if(!concealed && style::companionBar) {
+                const auto shown=companion_clock::Time(now);
+                if(referenceTime!=shown) {
+                    referenceTime=shown;
+                    DrawReferenceStatus();
+                }
+            }
         } else if (w == kLanguageTimer) {
             std::wstring next = InputLanguageName();
             if (!concealed && next != language) {
@@ -647,7 +764,8 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             if (!concealed) DrawRight();
         } else if (w == kInkTimer) {
             // A slow fallback after the first reading.
-            SetTimer(right->Handle(), kInkTimer, OnBattery() ? 300000 : 120000, nullptr);
+            SetTimer(right->Handle(), kInkTimer, style::companionBar ? (OnBattery() ? 2000 : 1000)
+                                                                     : (OnBattery() ? 300000 : 120000), nullptr);
             if (!concealed) SampleInk();
         } else {
             return false;
@@ -671,10 +789,30 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         }
         return false;
     case kInkMessage:
-        if (l >= 0) UseInk(w ? 1 : 0, l / 10000.0);
+        if (w >= 2 && w <= 4) {
+            const int piece = int(w - 2);
+            if (piece == 2) compactInkBusy = false;
+            if (l < 0 || concealed || !style::companionBar || !dock_look::AdaptiveInkEnabled()) return true;
+            const bool known = compactInkKnown[piece];
+            const bool prev = known ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
+            const bool dark = dock_look::SampleDarkInk(l / 10000.0, known, prev);
+            compactInkKnown[piece] = true;
+            compactDarkInk[piece] = dark;
+            if (dark == prev) return true;
+            if (piece == 0) DrawReferenceStatus();
+            else if (piece == 1) DrawReferenceRight();
+            else DrawGlance();
+        } else if (l >= 0 && !style::companionBar) UseInk(w ? 1 : 0, l / 10000.0);
+        return true;
+    case kFullscreenObserve:
+        fullscreenQueued = false;
+        ObserveFullscreen(GetForegroundWindow());
         return true;
     case kBarMessage:
-        if (w == ABN_FULLSCREENAPP) Conceal(l != 0);
+        if (w == ABN_FULLSCREENAPP) {
+            if (style::companionBar) ObserveFullscreen(GetForegroundWindow());
+            else Conceal(l != 0);
+        }
         else if (w == ABN_POSCHANGED) Reserve(true);
         return true;
     case AudioWatcher::kVolumeMessage:
@@ -684,6 +822,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         if(style::companionBar && !concealed && HomeInMotion()) DrawReferenceHome();
         return true;
     case AudioWatcher::kDeviceMessage:
+        if(probe)return true;
         audio->Rebind();
         audio->Read(volume, muted);
         if(style::companionBar){auto endpoint=audio->DeviceName();companion::OutputChanged(companionOutput,endpoint,GetTickCount64());companionOutput=endpoint;if(!concealed)Layout();}
@@ -693,6 +832,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         DrawRight();
         return true;
     case WifiWatcher::kWifiMessage:
+        if(probe)return true;
         network = wifi->Read();
         DrawRight();
         return true;
@@ -701,6 +841,7 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         if (!concealed) Layout();
         return true;
     case activity::kChangedMessage:
+        if(probe)return true;
         ReadActivities();
         if (!concealed) Layout();
         return true;

@@ -1,3 +1,4 @@
+#include "custom/MaximizedArea.h"
 #include "island/Island.h"
 #include "launcher/ActivityOrigin.h"
 
@@ -87,6 +88,7 @@ void Island::Band(bool on) {
     data.hWnd = surface.Handle();
     if (!on || !holdsBand || style::dexStyle || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["TopStatusBar"].Bool(false)) {
         if (banded) SHAppBarMessage(ABM_REMOVE, &data);
+        custom::maxarea::Released(data.hWnd);
         banded = false;
         return;
     }
@@ -101,7 +103,8 @@ void Island::Band(bool on) {
     data.rc = RECT{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + band};
     SHAppBarMessage(ABM_QUERYPOS, &data);
     data.rc.bottom = data.rc.top + band;
-    SHAppBarMessage(ABM_SETPOS, &data);
+    if (SHAppBarMessage(ABM_SETPOS,&data)) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
+    else custom::maxarea::Released(data.hWnd);
 }
 
 Island::~Island() {

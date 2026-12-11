@@ -11,13 +11,13 @@ bool ExportFace(const std::string& kind,const std::wstring& file){
     if(FAILED(g.D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,dc.Put())))return false;
     auto out=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,px,96,96);
     if(FAILED(dc->CreateBitmap(shape,nullptr,0,&out,target.Put())))return false;
-    dc->SetTarget(target.Get());dc->BeginDraw();dc->Clear(D2D1::ColorF(0x090A0C));Paint paint(dc.Get(),width);
+    dc->SetTarget(target.Get());dc->BeginDraw();dc->Clear(D2D1::ColorF(0x090A0C));const auto ink=D2D1::ColorF(0xFFFFFF);Paint paint(dc.Get(),width,ink);
     if(!paint.b){dc->EndDraw();return false;}
     const auto badge=Compact(kind);float pill=std::clamp(draw::TextWidth(badge,12,DWRITE_FONT_WEIGHT_SEMI_BOLD)+42.f,64.f,250.f),l=(width-pill)/2;
     paint.box(l,5,l+pill,34,14.5f,D2D1::ColorF(0x1B1C20));paint.icon(Glyph(kind),l+16,19,paint.white,13);
     paint.txt(badge,l+27,5,l+pill-8,34,12,paint.white,true);
     dc->SetTransform(D2D1::Matrix3x2F::Translation(0,44));
-    paint.box(0,0,width,panelH,16,D2D1::ColorF(0x191B20));Draw(dc.Get(),kind,width,panelH);
+    paint.box(0,0,width,panelH,16,D2D1::ColorF(0x191B20));Draw(dc.Get(),kind,width,panelH,ink);
     if(FAILED(dc->EndDraw()))return false;dc->SetTarget(nullptr);
     auto in=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,px,96,96);
     if(FAILED(dc->CreateBitmap(shape,nullptr,0,&in,read.Put()))||FAILED(read->CopyFromBitmap(nullptr,target.Get(),nullptr)))return false;

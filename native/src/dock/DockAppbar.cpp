@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "custom/MaximizedArea.h"
 
 namespace otb {
 
@@ -24,6 +25,7 @@ void Dock::Reserve(int heightPixels) {
     };
     if (heightPixels <= 0) {
         if (appbar) send(ABM_REMOVE);
+        custom::maxarea::Released(data.hWnd);
         appbar = false;
         reservedBand = 0;
         reservedBounds = {};
@@ -35,6 +37,7 @@ void Dock::Reserve(int heightPixels) {
     // Handles can survive a topology change. Retire the old registration when its rectangle changed too.
     if (appbar && !EqualRect(&reservedBounds, &info.rcMonitor)) {
         send(ABM_REMOVE);
+        custom::maxarea::Released(data.hWnd);
         appbar = false;
     }
     if (!appbar) {
@@ -56,7 +59,8 @@ void Dock::Reserve(int heightPixels) {
     hold();
     send(ABM_QUERYPOS);
     hold();
-    send(ABM_SETPOS);
+    if (send(ABM_SETPOS) && !appbarProbe) custom::maxarea::Approved(data.hWnd,MonitorFromRect(&info.rcMonitor,MONITOR_DEFAULTTONULL),data.uEdge,data.rc);
+    else custom::maxarea::Released(data.hWnd);
 }
 
 }  // namespace otb

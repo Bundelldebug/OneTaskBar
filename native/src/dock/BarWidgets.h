@@ -4,6 +4,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -43,10 +44,15 @@ public:
     void MediaChanged();
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
-    void SlideTopBy(int dx);
+    void FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail = {});
+    void CloseForPeer();
+    void SetUpperFullscreenPresentation(float opacity, bool interactive, bool parked);
+    void ReflowFromTopPanel(const RECT& visible);
+    std::function<void()> beforeStudioOpen;
+    std::function<void(const RECT& source, const RECT& visible)> studioFootprintChanged;
     static std::wstring WorldCapsule(const std::wstring& key);
     // The bar moved, hid or came back.
-    void Place();
+    void Place(bool refreshMaterial = true);
     void Hide();
     HWND Handle() const { return strip.Handle(); }
     // --bar-widgets-test: a fixed reading for each kind and pictures of the strip and every card.
@@ -56,7 +62,8 @@ public:
 private:
     struct Pill {
         std::string kind;
-        float left = 0, width = 0;
+        float left = 0, width = 0, restLeft = 0;
+        bool visible = true;
     };
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool CardMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
@@ -65,7 +72,10 @@ private:
     const char* PillGlyph(const std::string& kind) const;
     void Measure();
     void Render();
-    void Open(size_t index);
+    void DrawCompactFace(ID2D1DeviceContext*, size_t index, const Pill&, bool highlight = true);
+    bool StripPaints(const Pill&) const;
+    void OwnStudioSource(const std::string& kind);
+    void Open(size_t index, const RECT* pressedSource = nullptr);
     void Fold();
     void RenderCard();
     void PressCard();
@@ -74,6 +84,8 @@ private:
     void PlaceCard(size_t index);
     RECT lastLowerLane{};
     bool Studio() const;
+    bool Curated() const {return Studio() && slot!=Slot::Single;}
+    float curatedFullWidth=0, curatedPriorityWidth=0;
     bool WithinStudio(POINT screen) const;
     void TrackStudio(POINT screen, ULONGLONG now);
     void StudioMotion(float value);
@@ -86,7 +98,20 @@ private:
     bool studioHasForecast=false;
     bool ReadWorld(SYSTEMTIME& local, double& difference) const;
     float StudioHeight(const std::string&) const;
-    RECT studioAnchor{}, studioBox{};
+    RECT studioAnchor{}, studioRestAnchor{}, studioBox{};
+    double studioSeamProgress=0, studioRetargetProgress=1;
+    std::map<std::string, float> studioRetargetFrom;
+    std::string studioKind, studioSourceOwner;
+    companion_motion::Pose studioPose{};
+    float studioCompactOpacity=0, studioCardOpacity=0, studioCompactWidth=0;
+    RECT RestAnchor(const Pill& pill) const;
+    RECT studioLane{}, compactPlaced{}, studioFootprint{}, peerFootprint{}, peerSource{}, panelFootprint{}, fixedFootprint{}, fixedDetailFootprint{};
+    bool studioRegion=false, studioLaneUnavailable=false;
+    void PublishStudioFootprint();
+    void ApplyStudioReflow();
+    bool LayoutStudioStrip();
+    void DrawStudioPlate(bool refreshMaterial = true);
+    void ClearStudioFootprint();
     static constexpr float studioWidth = 292.f;
     float studioHeight = 200.f;
     int focusMinutes=25;
@@ -103,22 +128,28 @@ private:
     void SampleInk();
     void UseInk(double luminance);
     D2D1_COLOR_F Ink(float alpha) const;
+    D2D1_COLOR_F Ink(size_t index, float alpha) const;
+    struct CompactInkSample { std::string kind; RECT area; double value; };
+    RECT CompactInkArea(const Pill& pill) const;
+    std::map<std::string, bool> compactDarkInk;
 
     bool top;
     Slot slot;
     BarWidgets* peer = nullptr;  // linked only for the optional two-sided companion strip
     std::wstring pressedId;
     POINT pressScreen{}, lastDrag{};
+    RECT pressedCapsule{};
     bool haveDragPoint = false;
     bool dragging = false, physicalPress = false;
     std::unique_ptr<Surface> guide, dragGhost;
     RECT guideArea{};
     std::vector<float> clipLayout;
-    void ShapeCompactGlass();
+    bool ShapeCompactGlass();
+    unsigned stripPlatePaints=0;
     static constexpr UINT_PTR kHover = 4;
     int guideMark = -3;
     int HitWidget(POINT screen) const;
-    void WidgetClick(size_t index);
+    void WidgetClick(size_t index, const RECT* pressedSource = nullptr);
     bool DragMessage(UINT message, WPARAM w, LPARAM l);
     void TrackDrag(POINT screen);
     void EndDrag(POINT screen, bool commit);
@@ -143,6 +174,7 @@ private:
     bool charging = false;
     std::wstring zone, zoneLabel;
     bool probe = false;
+    bool upperParked = false, upperInteractive = true;
     RECT placed{};
     Tween unfold;
     bool folding = false;

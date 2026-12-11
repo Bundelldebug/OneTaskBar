@@ -96,13 +96,14 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     }
     // The C# margins around the apps canvas.
     if (x < -12 || x > appsWidth + 12 || y < -12 || y > 44 + 18) return drop;
+    if(style::DexLowerBar() && (x<appFirst-10 || x>dexRow.right+8))return drop;
     size_t pinnedCount = 0;
     for (const auto& item : items) pinnedCount += item.pinned ? 1 : 0;
     drop.inside = true;
     // Slot centres as they stand (not the sliding neighbours): the nearest one, and which half of it.
     float best = 1e9f;
     for (size_t i = 0; i < items.size(); ++i) {
-        float centre = ItemX(i) + 23, distance = std::abs(x - centre);
+        float centre = ItemX(i) + pitch/2, distance = std::abs(x - centre);
         if (distance < best) {
             best = distance;
             drop.target = items[i].pin.key;
@@ -144,10 +145,12 @@ std::vector<std::pair<std::wstring, bool>> Dock::Arranged(const DockDrop& drop) 
 void Dock::PreviewDrop(const DockDrop& drop) {
     auto order = Arranged(drop);
     preview = drop;
+    const size_t pins=std::count_if(order.begin(),order.end(),[](const auto& item){return item.second;});
+    const float gap=style::DexLowerBar()?(pins>0&&pins<order.size()?dex::GroupGap:0):groupGap;
     for (size_t slot = 0; slot < order.size(); ++slot) {
         for (size_t i = 0; i < items.size(); ++i) {
             if (!SameKey(items[i].pin.key, order[slot].first)) continue;
-            float target = appFirst + kAppPitch * float(slot) + (order[slot].second ? 0 : kAppGroupGap) - ItemX(i);
+            float target = appFirst + pitch * float(slot) + (order[slot].second ? 0 : gap) - ItemX(i);
             auto found = slides.find(items[i].pin.key);
             if (found == slides.end()) {
                 Tween still;

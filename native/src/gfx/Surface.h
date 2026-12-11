@@ -40,23 +40,29 @@ public:
     void SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle = false);
     // The same for any outline, given in DIPs.
     void SetGlassOutline(ID2D1Geometry* outline);
+    // Let composition raster the visible curve; the native region retains its AA fringe.
+    void SetSmoothViewport(bool enabled);
+    int ViewportFringe() const { return smoothViewport ? 2 : 0; }
     // Glass windows only: a drawn layer between the blur and the content, for the tint and rim, so the content can move
     // (SetContentMotion) while the glass stays.
     void DrawPlate(const DrawFn& draw);
     // The dock pieces use the liquid glass's lighter blur.
-    void SetDockGlass() { dockGlass = true; }
+    void SetDockGlass(bool enabled = true) { dockGlass = enabled; }
     // -1 restores the selected UI's default; non-negative values apply the custom material's actual radius.
     void SetBackdropBlur(float radius) { customBlur = radius; }
     void SetPlateOpacity(float opacity);
     void SetBackdropOpacity(float opacity);
     // A piece with its own background keeps no live blur, whatever opacity motion asks for.
     void SetBackdropHidden(bool hidden);
+    bool HasBackdrop() const { return backdropAvailable; }
     // Makes DWM read the live backdrop again, shortly after a window that lay under this one went away: it can keep the
     // picture it took with that window still there (the tint and saturation then show twice).
     void Resample();
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area,float corner=0);
     void SetPresentation(float opacity, bool acceptsInput);
+    // Independent scene fade, without replacing a local source/animation opacity or viewport.
+    void SetScenePresentation(float opacity, bool acceptsInput);
     // Viewport for a temporarily elastic surface (DIPs). Pixels outside it pass through and
     // client pointer messages are inverse-mapped, so a visible control stays under the finger.
     void ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner);
@@ -90,6 +96,8 @@ private:
     void MakeLayer(Layer& layer);
     void Resize(Layer& layer);
     void UpdateBackdrop();
+    void ApplyInputRegion();
+    void ApplyGlassClip(ID2D1Geometry* pixels);
     void Paint(Layer& layer, const DrawFn& draw);
 
     HWND window = nullptr;
@@ -106,9 +114,12 @@ private:
     float elasticX=0,elasticY=0,elasticSX=1,elasticSY=1;
     int elasticCornerX=0,elasticCornerY=0;
     bool acceptsInput = true;
-    float presentationOpacity = 1;
+    bool smoothViewport = false;
+    Com<ID2D1Geometry> multiInputOutline;
+    float presentationOpacity = 1, sceneOpacity = 1;
+    bool sceneInput = true;
     Com<wc::C::ICompositionTarget> target;
-    Com<wc::C::IContainerVisual> root;
+    Com<wc::C::IContainerVisual> root, inkViewport;
     Layer content, plate;
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};
@@ -117,6 +128,7 @@ private:
     bool dockGlass = false;
     float customBlur = -1;
     bool backdropHidden = false;
+    bool backdropAvailable = false;
     float backdropOpacity = 1;
     int backdropKey = 0;
     MessageFn message;

@@ -65,9 +65,11 @@ void ReadStates(const std::shared_ptr<Radios::Shared>& shared) {
     next.wifiPresent = bool(shared->wifi);
     next.wifiOn = shared->wifi && SUCCEEDED(shared->wifi->get_State(&state)) && state == kOn;
     next.bluetoothPresent = bool(shared->bluetooth);
-    next.bluetoothOn = shared->bluetooth && SUCCEEDED(shared->bluetooth->get_State(&state)) && state == kOn;
+    state=0;
+    next.bluetoothStateKnown = shared->bluetooth && SUCCEEDED(shared->bluetooth->get_State(&state)) && (state==kOn || state==kOff || state==3);
+    next.bluetoothOn = next.bluetoothStateKnown && state==kOn;
     const auto& old = shared->state;
-    if (old.known && old.wifiPresent == next.wifiPresent && old.wifiOn == next.wifiOn && old.bluetoothPresent == next.bluetoothPresent &&
+    if (old.known && old.bluetoothStateKnown==next.bluetoothStateKnown && old.wifiPresent == next.wifiPresent && old.wifiOn == next.wifiOn && old.bluetoothPresent == next.bluetoothPresent &&
         old.bluetoothOn == next.bluetoothOn)
         return;
     shared->state = next;
@@ -78,7 +80,7 @@ void ReadStates(const std::shared_ptr<Radios::Shared>& shared) {
 
 }  // namespace
 
-Radios::Radios(HWND target) : shared(std::make_shared<Shared>()) {
+Radios::Radios(HWND target,bool requestSwitchAccess) : shared(std::make_shared<Shared>()) {
     shared->target = target;
     auto statics = winrt::Statics<IRadioStatics>(L"Windows.Devices.Radios.Radio", IID_RadioStatics);
     if (!statics) {
@@ -87,7 +89,7 @@ Radios::Radios(HWND target) : shared(std::make_shared<Shared>()) {
     }
     // C# asks for access before switching; a desktop app is normally allowed. The answer (an enum) is not read.
     Com<IAsyncOperation> access;
-    statics->RequestAccessAsync(access.Put());
+    if(requestSwitchAccess)statics->RequestAccessAsync(access.Put());
     Com<IAsyncOperation> listing;
     if (FAILED(statics->GetRadiosAsync(listing.Put()))) return;
     std::weak_ptr<Shared> weak = shared;

@@ -15,8 +15,8 @@ wstring Compact(const std::string& k){
     auto& m=meter();std::lock_guard lock(m.mx);if(k=="apps")return m.cpu<0?L"CPU":std::to_wstring(int(std::round(m.cpu)))+L"%";
     if(!m.accept&&m.time.empty())return L"꺼짐";auto it=m.time.find(key(today()));return span(it==m.time.end()?0:total(it->second));
 }
-void Draw(ID2D1DeviceContext* dc,const std::string& k,float w,float h){
-    Paint v(dc,w);if(!v.b)return;auto chev=[&](float x,float y,bool right){v.icon(right?"chevron":"back",x,y,v.soft,12);};
+void Draw(ID2D1DeviceContext* dc,const std::string& k,float w,float h,D2D1_COLOR_F foreground){
+    Paint v(dc,w,foreground);if(!v.b)return;auto chev=[&](float x,float y,bool right){v.icon(right?"chevron":"back",x,y,v.soft,12);};
     const bool error=errorUntil>GetTickCount64();
     if(k=="calendar"){
         auto d=chosen();auto st=date(d);v.head(L"캘린더","calendar");
@@ -24,7 +24,7 @@ void Draw(ID2D1DeviceContext* dc,const std::string& k,float w,float h){
         int start=shift(d,-(st.wDayOfWeek+6)%7);float cell=(w-32)/7;
         for(int i=0;i<7;++i){int n=shift(start,i);auto t=date(n);float x=16+i*cell;
             v.txt(fmt(t,L"ddd"),x,75,x+cell,94,10,v.soft,false,Align::Center);
-            float cx=x+cell/2;if(n==d)v.dot(cx,110,15,v.violet);v.txt(std::to_wstring(t.wDay),x,95,x+cell,125,13,n==d?D2D1::ColorF(style::Fluid() && style::Day()?0xFFFFFF:0x0E233B):v.white,true,Align::Center);
+            float cx=x+cell/2;if(n==d)v.dot(cx,110,15,v.violet);v.txt(std::to_wstring(t.wDay),x,95,x+cell,125,13,n==d?D2D1::ColorF(v.darkInk?0xFFFFFF:0x0E233B):v.white,true,Align::Center);
             if(!ForDay(n).empty())v.dot(cx,132,2,n==d?v.violet:v.mint);
         }
         v.rule(143);auto list=ForDay(d);v.txt(d==key(today())?L"오늘의 일정":fmt(st,L"MMM d, ddd"),18,149,w-50,170,11,v.soft,true);

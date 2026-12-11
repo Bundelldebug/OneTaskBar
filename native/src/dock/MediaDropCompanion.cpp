@@ -10,34 +10,23 @@
 namespace otb {
 bool MediaDrop::TunedPlate(ID2D1DeviceContext* dc,const D2D1_RECT_F& box,float)const {
     if(!companion)return false;
-    companion_look::Strip(dc,box,16);
+    companion_look::Strip(dc,box,24);
     return true;
 }
 void MediaDrop::PaceCompanion() {
-    if(Visible() && state.playing && state.duration>0)SetTimer(Handle(),83,500,nullptr);else KillTimer(Handle(),83);
+    player.Update(Handle(),Visible(),state);
 }
 void MediaDrop::CompanionContent(ID2D1DeviceContext* c) {
-    auto color=companion_look::StripInk(),soft=companion_look::StripInk(.7f);
-    auto pill=[&](D2D1_RECT_F b,float r,D2D1_COLOR_F col){Com<ID2D1SolidColorBrush> p;c->CreateSolidColorBrush(col,p.Put());if(p)c->FillRoundedRectangle(D2D1::RoundedRect(b,r,r),p.Get());};
-    if(companionArtSource.Get()!=state.cover.Get()) {
-        companionArt.Reset();companionArtSource=state.cover;
-        if(companionArtSource)c->CreateBitmapFromWicBitmap(companionArtSource.Get(),nullptr,companionArt.Put());
-    }
-    const auto art=D2D1::RectF(18,18,82,82);
-    if(companionArt)draw::Cover(c,companionArt.Get(),art,15);
-    else {pill(art,15,companion_look::StripInk(.16f));glyphs::Draw(c,"play",color,D2D1::Point2F(50,50),22);}
-    draw::Label(c,loc::T(state.playing?L"지금 재생 중":L"일시정지"),11,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(94,16,width-16,32),soft,false);
-    draw::Label(c,state.title.empty()?loc::T(L"미디어"):state.title,20,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,D2D1::RectF(94,30,width-16,60),color,false);
-    draw::Label(c,state.artist,13,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,D2D1::RectF(94,59,width-16,82),soft,false);
-    const auto f=companionSeeking?companionSeek:state.duration>0?std::clamp(state.Current()/state.duration,0.,1.):0.;
-    pill(D2D1::RectF(20,101,width-20,105),2,companion_look::StripInk(.20f));
-    if(f>0)pill(D2D1::RectF(20,101,20+float(f)*(width-40),105),2,color);
-    auto stamp=[](double sec){int v=int(std::max(0.,sec));wchar_t t[32];swprintf(t,32,L"%d:%02d",v/60,v%60);return std::wstring(t);};
-    draw::Label(c,state.duration>0?stamp(f*state.duration):L"—",10,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,D2D1::RectF(20,106,80,124),soft,false);
-    draw::Label(c,state.duration>0?stamp(state.duration):L"—",10,DWRITE_FONT_WEIGHT_NORMAL,Align::Trailing,D2D1::RectF(width-83,106,width-20,124),soft,false);
-    auto key=[&](int id,float x,const char* icon,float rad,bool primary=false){auto box=D2D1::RectF(x-rad,149-rad,x+rad,149+rad);
-        LauncherPanel::Press(c,id,box,[&]{if(primary)pill(box,rad,companion_look::StripInk(.15f));glyphs::Draw(c,icon,companion_look::StripInk(Enabled(id)?1.f:.32f),D2D1::Point2F(x,149),primary?20:15);});};
-    key(kOutput,34,"volume",16);key(kPrevious,width/2-48,"previous",16);key(kPlay,width/2,state.playing?"pause":"play",22,true);
-    key(kNext,width/2+48,"next",16);key(kTheater,width-34,"second-screen",16);
+    MediaCard::Hooks hooks{
+        [&](int id,const D2D1_RECT_F& r,const std::function<void()>& paint){LauncherPanel::Press(c,id,r,paint);},
+        [&](int id,const D2D1_RECT_F& r){Spot(id,r);}
+    };
+    player.Draw(c,{0,0,width,height-34},24,state,device,surface.Scale(),hooks);
+    const D2D1_RECT_F theater{12,height-33,width-12,height-1};
+    LauncherPanel::Press(c,kTheater,theater,[&]{
+        glyphs::Draw(c,"second-screen",companion_look::StripInk(.78f),{theater.left+15,height-17},16);
+        draw::Label(c,loc::Say(L"전체 화면",L"Fullscreen",L"全画面",L"全屏"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,
+                    {theater.left+30,theater.top,theater.right,theater.bottom},companion_look::StripInk(),false);
+    });
 }
 }

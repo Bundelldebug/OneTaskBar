@@ -22,6 +22,7 @@ void MediaDrop::SetOutput(const std::wstring& name) {
 
 void MediaDrop::Play(const MediaSession::State& media) {
     state = media;
+    player.SetExtraKeys(companion?kArt:0,companion?kRepeat:0);
     player.Reset();
     Open();
     if(companion) PaceCompanion(); else player.Update(surface.Handle(), true, state);
@@ -66,6 +67,7 @@ void MediaDrop::Content(ID2D1DeviceContext* context) {
 
 void MediaDrop::Pressed(int id) {
     if(companion && id==kTheater) { Close(); if(openFullscreen)openFullscreen(); return; }
+    if(id==kArt){if(MediaCard::CanOpen(state))MediaCard::OpenApp(state.appId);return;}
     if (id == kOutput) {
         if (Reference95() && openOutput) {
             openOutput(OutputOrigin());
@@ -100,7 +102,7 @@ Bud MediaDrop::OutputOrigin() {
 }
 
 void MediaDrop::Leaving() {
-    KillTimer(Handle(),83); companionSeeking=false; companionArt.Reset(); companionArtSource.Reset();
+    player.CancelSeek();
     outputOrigin.reset();
     surface.SetPresentation(1, true);
     player.Stop(Handle());
@@ -111,14 +113,6 @@ bool MediaDrop::Enabled(int id) const {
 }
 
 bool MediaDrop::Pointer(UINT message, float x, float y) {
-    if(companion) {
-        if(message==WM_LBUTTONDOWN && state.canSeek && y>=91 && y<122 && x>=16 && x<width-16){
-            companionSeeking=true;SetCapture(surface.Handle());
-        } else if(!companionSeeking) return false;
-        companionSeek=std::clamp(double((x-20)/(width-40)),0.,1.);
-        if(message==WM_LBUTTONUP){companionSeeking=false;ReleaseCapture();if(source&&state.canSeek)source->Seek(companionSeek);}
-        Render();return true;
-    }
     if (message == WM_LBUTTONDOWN && player.Down(x, y, state)) {
         SetCapture(surface.Handle());
         Render();
@@ -139,9 +133,7 @@ bool MediaDrop::Pointer(UINT message, float x, float y) {
 }
 
 bool MediaDrop::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
-    if(companion && message==WM_TIMER && w==83){if(Visible())Render();return true;}
     if (message == WM_SHOWWINDOW && !w) {
-        KillTimer(surface.Handle(),83);
         player.Stop(surface.Handle());
     }
     if (message != WM_TIMER || w != player.Timer()) {

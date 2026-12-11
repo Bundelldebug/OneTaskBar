@@ -89,6 +89,8 @@ void ExpireNotifications();
 
 // The Clock app, where its timer and stopwatch are started, paused and reset.
 void OpenClock();
+// Human-readable enabled Clock alarms from the existing read-only scanner, never inferred from notifications.
+std::wstring AlarmSummary();
 enum class Control { Toggle, Reset, Lap };
 bool ControlItem(const Item& item, Control action);
 bool Busy(const Item& item);

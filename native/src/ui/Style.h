@@ -39,14 +39,15 @@ inline float dockLift = 0;
 // or the Dynamic Island.
 inline int dockEdge = 3;
 inline float dockInset = 0;
+inline bool DexLowerBar() { return dexStyle || companionBar; } // bottom presentation only; never changes the selected upper shell.
 inline bool DockAtTop() { return dockEdge == 1; }
 inline bool DockVertical() { return dockEdge == 0 || dockEdge == 2; }
 inline bool dockAlignLeft = false;
-inline bool DockBottomLeft() { return dockAlignLeft && dockEdge == 3 && !dexStyle; }
+inline bool DockBottomLeft() { return dockAlignLeft && dockEdge == 3 && !DexLowerBar(); }
 // The band between the dock's screen edge and its far side, and the part of it at the foot of the screen.
 // DockSpacing above and below the 44 bar (12 gives the original 68).
 inline float dockSpacing = 12;
-inline float DockReserved() { return (dexStyle ? 42 : 44 + 2 * dockSpacing) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
+inline float DockReserved() { return (DexLowerBar() ? 42 : 44 + 2 * dockSpacing) * DockZoom() + dockLift + (DockAtTop() ? dockInset : 0); }
 inline float DockBelow() { return dockEdge == 3 ? DockReserved() : 0.f; }
 // DockMonitor: the monitor the dock and its panels are on; the primary one when unset or not connected.
 HMONITOR DockMonitor();
@@ -63,6 +64,8 @@ bool Dark();
 bool DockDark();
 // Performance.Light: decorative work left out (LightEffects, or a PC with four or fewer processors or 6 GB or less).
 bool Light();
+// Whether this UI can opt into a live panel backdrop without overriding the user's blur/light-effects switches.
+bool PanelBackdrop();
 
 }  // namespace style
 

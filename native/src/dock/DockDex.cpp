@@ -13,28 +13,35 @@ namespace otb {
 namespace {
 
 // Dex: BarHeight, Pitch, GroupGap, PillWidth, PillHeight, StartLeft, GridLeft, AppsStart, TrailingPad.
-constexpr float kBar = dex::Bar, kPillWidth = dex::PillWidth, kPillHeight = dex::PillHeight;
-constexpr float kGridLeft = dex::GridLeft, kAppsStart = dex::AppsStart;
-constexpr float kNavKey = dex::NavKey, kNavEnd = dex::NavEnd;
+constexpr float kBar = dex::Bar, kPillHeight = dex::PillHeight;
 
 }  // namespace
 
 void Dock::LayoutDex(const MONITORINFO& info) {
+    if(!displayApps){apps.Hide();start.Hide();if(appbar)Reserve(0);if(lowerLaneChanged)lowerLaneChanged();return;}
     float scale = apps.Scale();
     float screenWidth = float(info.rcMonitor.right - info.rcMonitor.left) / scale;
-    bool separate = std::any_of(items.begin(), items.end(), [](const Item& item) { return item.pinned; }) &&
-                    std::any_of(items.begin(), items.end(), [](const Item& item) { return !item.pinned; });
-    groupGap = separate ? dex::GroupGap : 0;
+    size_t pins=std::count_if(all.begin(),all.end(),[](const Item& item){return item.pinned;});
+    dexRow=dex::Resolve(screenWidth,all.size(),pins,style::companionBar?lowerWidgetDips/style::DockZoom():0.f,
+                        appsLeft||style::dockAlignLeft,forcedCapacity,style::companionBar);
+    items.assign(all.begin(),all.begin()+dexRow.visible);
+    hidden.assign(all.begin()+dexRow.visible,all.end());
+    if(overflow)overflow->Update(OverflowEntries());
+    groupGap=dexRow.gap;
     FrameClock::Instance().Stop(&rowKey);
     rowMotion.known = false;
     rowExtent = 0;
     appsWidth = screenWidth;
-    dexLeft = dex::GroupLeft(screenWidth, items.size(), separate);
-    appFirst = dexLeft + kAppsStart;
+    dexLeft=dexRow.left;
+    appFirst=dexLeft+dexRow.first;
+    moreX=appFirst+pitch*float(items.size())+groupGap;
     int height = int(kBar * scale + .5f);
     int top = info.rcMonitor.bottom - height;
     pillTop = startTop = top;
-    startDip = dexLeft * style::DockZoom();
+    const auto oldStart=startDip,oldTop=topDip,oldRight=appsRightDip;
+    startDip=(dexLeft+dexRow.start)*style::DockZoom();
+    appsRightDip=dexRow.right*style::DockZoom();
+    style::dockLift=0;
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
     if (replace) {
         int band = behindDock || autoHide ? 0 : height;
@@ -49,18 +56,21 @@ void Dock::LayoutDex(const MONITORINFO& info) {
                      SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
     }
     start.Hide();
-    status.Hide();
-    apps.Place(info.rcMonitor.left, top, info.rcMonitor.right - info.rcMonitor.left, height);
+    if(!style::companionBar)status.Hide(); // Companion owns the other (upper) status HWND.
+    RECT before{},desired{info.rcMonitor.left,top,info.rcMonitor.right,top+height};GetWindowRect(apps.Handle(),&before);
+    if(!EqualRect(&before,&desired))apps.Place(desired.left,desired.top,desired.right-desired.left,height);
     apps.SetGlassShape(D2D1::RectF(0, 0, appsWidth, kBar), 0);
     apps.SetInputArea(D2D1::RectF(0, 0, appsWidth, kBar));
     if (presence < 1) ApplyPresence();
+    if(laidOut && (oldStart!=startDip||oldTop!=topDip||oldRight!=appsRightDip))laidOut();
+    if(lowerLaneChanged)lowerLaneChanged();
 }
 
 // The parts of the bar that are not apps.
 int Dock::HitDex(float dip) const {
-    if (dip >= dexLeft && dip < dexLeft + kPillWidth) return kSearchSlot;
-    if (dip >= dexLeft + kGridLeft && dip < dexLeft + kGridLeft + 34) return kDexAppsSlot;
-    float back = appsWidth - kNavEnd - kNavKey, show = back - kNavKey, desktops = show - kNavKey;
+    for(int id:{kSearchSlot,kDexStartSlot,kDexAppsSlot}){const auto box=DexSlot(id);if(dip>=box.left&&dip<box.right)return id;}
+    const float kNavKey=dexRow.key;
+    float back = appsWidth - dexRow.end - kNavKey, show = back - kNavKey, desktops = show - kNavKey;
     if (dip >= back && dip < back + kNavKey) return kDexBackSlot;
     if (dip >= desktops && dip < show) return kDesktopsSlot;
     if (dip >= show && dip < show + kNavKey) return kDexShowSlot;
@@ -68,8 +78,9 @@ int Dock::HitDex(float dip) const {
 }
 
 D2D1_RECT_F Dock::DexSlot(int slot) const {
-    float left = slot == kSearchSlot ? dexLeft : dexLeft + kGridLeft;
-    return D2D1::RectF(left, 0, left + (slot == kSearchSlot ? kPillWidth : 34), kBar);
+    const float x=slot==kSearchSlot?0:slot==kDexStartSlot?dexRow.start:dexRow.grid;
+    const float w=slot==kSearchSlot?dexRow.pill:std::min(34.f,(slot==kDexStartSlot?dexRow.grid:dexRow.first)-x);
+    return {dexLeft+x,0,dexLeft+x+w,kBar};
 }
 
 // Behind the apps: the bar's tint and top edge, the finder pill and the keys.
@@ -89,6 +100,8 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
                      D2D1::Point2F(centre, kBar / 2 + (motion ? motion->lift : 0) * cell), size * cell * (motion ? motion->Scale() : 1.f));
     };
     // The finder pill keeps its own colours on any wallpaper.
+    if(dexRow.pill>0){
+    const float kPillWidth=dexRow.pill;
     const DockPress* search = PressOf(kSearchSlot);
     float grow = search ? search->cell.scale.value * search->Scale() : 1.f;
     D2D1_POINT_2F centre = D2D1::Point2F(dexLeft + kPillWidth / 2, kBar / 2);
@@ -99,18 +112,27 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     D2D1_RECT_F pill = D2D1::RectF(dexLeft, (kBar - kPillHeight) / 2, dexLeft + kPillWidth, (kBar + kPillHeight) / 2);
     context->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillHeight / 2, kPillHeight / 2), brush.Get());
     glyphs::Draw(context, "search", D2D1::ColorF(0x2F7FE0), D2D1::Point2F(dexLeft + 11 + 7.5f, kBar / 2), 15);
-    draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
+    if(kPillWidth>60)draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
                 D2D1::ColorF(0x4E5A66), false);
     context->SetTransform(outer);
-    key(kDexAppsSlot, "apps", dexLeft + kGridLeft + 17, 23);
-    float back = appsWidth - kNavEnd - kNavKey, show = back - kNavKey;
+    }
+    const auto startBox=DexSlot(kDexStartSlot),gridBox=DexSlot(kDexAppsSlot);
+    key(kDexStartSlot,"windows-start",(startBox.left+startBox.right)/2,19);
+    key(kDexAppsSlot,"apps",(gridBox.left+gridBox.right)/2,23);
+    const float kNavKey=dexRow.key;
+    float back = appsWidth - dexRow.end - kNavKey, show = back - kNavKey;
     key(kDexBackSlot, "back", back + kNavKey / 2, 20);
     key(kDesktopsSlot, "dex-recents", show - kNavKey / 2, 20);
     key(kDexShowSlot, "dex-home", show + kNavKey / 2, 20);
 }
 
 void Dock::ShowSides() {
-    if (style::dexStyle) return;
+    if(style::DexLowerBar()){
+        start.Hide();
+        if(!style::companionBar)status.Hide();
+        else if(displayStatus && !concealedFull && !concealedTray && !IsRectEmpty(&companionStatusLane))status.Show();
+        return;
+    }
     if (displayApps) start.Show();
     else start.Hide();
     if (displayStatus) status.Show();

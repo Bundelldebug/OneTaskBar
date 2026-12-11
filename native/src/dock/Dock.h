@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dock/DockOverflow.h"
+#include "dock/DexLayout.h"
 #include "dock/PinnedTrayView.h"
 #include "dock/WindowPreview.h"
 #include "gfx/Surface.h"
@@ -95,6 +96,18 @@ public:
     void SetTrayAction(std::function<void()> action) { trayAction = std::move(action); }
     // The tray chevron in screen pixels.
     RECT TrayChevron() const;
+    RECT PlaceCompanionStatus(const RECT& lane);
+    void SetCompanionStatusScene(float opacity, bool interactive);
+    void ReflowStatusFace(const void* owner,const RECT& visible);
+    std::function<void()> companionStatusFootprintChanged;
+    RECT CompanionStatusControl(bool notifications) const;
+    bool CompanionStatusHit(POINT screen) const;
+    RECT CompanionStatusSource() const;
+    std::weak_ptr<int> StatusFaceLifetime() const {return statusFaceLife;}
+    bool OwnsStatusFace(const void* owner) const {return statusFaceOwner==owner;}
+    void ClaimStatusFace(const void* owner);
+    void ReleaseStatusFace(const void* owner);
+    void PaintStatusSource(ID2D1DeviceContext*,const D2D1_RECT_F&,float alpha);
     void SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::function<void(const RECT&)> more = {});
     // The desktops button; without one it sends Win+Tab.
     std::function<void()> desktopsAction;
@@ -197,7 +210,14 @@ private:
     void DrawDexBar(ID2D1DeviceContext* context);
     int HitDex(float dip) const;
     D2D1_RECT_F DexSlot(int slot) const;
+    void LayoutCompanionTopStatus(const MONITORINFO&);
+    bool companionStatusScene = false;
+    RECT companionStatusLane{}, companionStatusPanel{};
+    std::shared_ptr<int> statusFaceLife=std::make_shared<int>(0);
+    const void* statusFaceOwner=nullptr;
+    void PaintStatusInk(ID2D1DeviceContext*);
     void ShowSides();  // the start and status pieces, which the Dex bar does without
+    dex::Row dexRow{};
     float dexLeft = 0, pitch = kAppPitch, groupGap = kAppGroupGap;
     static LRESULT CALLBACK EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
     bool InUse();
@@ -396,9 +416,5 @@ private:
     bool darkInk[3] = {false, false, false}, inkKnown[3] = {false, false, false};
     bool inkBusy = false;
 };
-
-// LiquidReadability.Sample: the mean luminance (0..1) of a screen area, -1 when it cannot be read. Slow (a screen
-// read); call it off the interface thread.
-double SampleLuminance(RECT area);
 
 }  // namespace otb

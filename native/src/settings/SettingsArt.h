@@ -7,6 +7,9 @@ namespace otb::settings {
 
 // The little pictures of the settings window.
 
+struct Palette;
+void SectionPreview(ID2D1DeviceContext*, const char* icon, const D2D1_RECT_F&, const Palette&);
+
 // UIVersionPreview: the 130 x 132 miniature of the quick settings in the chosen UI version, drawn at `box`'s corner.
 void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F& box);
 // SettingsDesktopStyle.DesktopStylePreview (190 x 112) scaled into `box`; style -1 custom, 0 Windows, 1 Mac, 2 Dex.

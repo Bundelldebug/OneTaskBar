@@ -30,12 +30,12 @@ std::wstring date(const SYSTEMTIME& st,const wchar_t* fmt){
 struct Canvas {
     ID2D1DeviceContext* c; Com<ID2D1SolidColorBrush> b;
     D2D1_COLOR_F field,ink,muted,hair,accent; float width;
-    Canvas(ID2D1DeviceContext* dc,float w):c(dc),width(w){
-        const bool light=style::Fluid() && style::Day();
-        field=material::Wash(.07f);
-        ink=material::Text();
-        muted=material::Muted(.79f);
-        hair=material::Wash(.16f);
+    Canvas(ID2D1DeviceContext* dc,float w,D2D1_COLOR_F foreground):c(dc),width(w){
+        const bool light=foreground.r+foreground.g+foreground.b < 1.5f;
+        ink=muted=hair=field=foreground;
+        muted.a=.65f;
+        hair.a=.16f;
+        field.a=.07f;
         accent=D2D1::ColorF(light?0x1765B5:0x80B9FA);
         c->CreateSolidColorBrush(ink,b.Put());
     }
@@ -124,18 +124,20 @@ bool BarWidgets::StudioPress(float x,float y){
     return true;
 }
 void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
-    if(reference_local::Handles(kind)){reference_local::Draw(ctx,kind,studioWidth,studioHeight);return;}
-    Canvas v(ctx,studioWidth);if(!v.b)return;
+    const auto ink = Ink(size_t(opened), 1.f);
+    if (reference_local::Handles(kind)) {
+        reference_local::Draw(ctx, kind, studioWidth, studioHeight, ink);
+        return;
+    }
+    Canvas v(ctx, studioWidth, ink);
+    if (!v.b) return;
     const auto w=studioWidth,h=studioHeight;
     (void)h;
     const auto tr=[](const wchar_t* k){return loc::T(k);};
     auto hero=[&](const std::wstring& t,float y=36,float width=195){v.text(t,19,y,width,y+43,31,v.ink,true);};
     auto row=[&](std::wstring a,std::wstring b,float y){v.text(a,19,y,w*.50f,y+23,12.5f,v.muted);v.text(b,w*.42f,y,w-19,y+23,13,v.ink,true,Align::Trailing);};
     if(kind!="media" && kind!="focus" && kind!="world")glyphs::Draw(ctx,"chevron",v.muted,D2D1::Point2F(w-23,23),10);
-    if(kind=="memory"){
-        v.head("task-manager",L"메모리");hero(memoryTotalGb?percent(memory):L"—");v.text(L"사용 중",19,78,w-19,97,12,v.muted);
-        if(memoryTotalGb){v.meter(19,107,w-38,memory/100,v.accent);row(L"사용 중",gib(memoryUsedGb),121);row(L"사용 가능",gib(std::max(0.,memoryTotalGb-memoryUsedGb)),146);row(L"전체 물리 메모리",gib(memoryTotalGb),169);}
-    }else if(kind=="system"){
+    if (kind == "system") {
         v.head("task-manager",tr(L"시스템")); hero(cpuHistory.empty()?L"—":percent(cpu));
         v.text(L"CPU",19,76,125,95,12,v.muted);
         if(cpuHistory.size()>1){
@@ -147,8 +149,15 @@ void BarWidgets::StudioContent(ID2D1DeviceContext* ctx,const std::string& kind){
                 v.line(x1,bottom-(bottom-top)*float(cpuHistory[i-1]/100),x2,bottom-(bottom-top)*float(cpuHistory[i]/100),v.accent,1.8f);
             }
         }
-        v.rule(109);row(tr(L"메모리"),memoryTotalGb?gib(memoryUsedGb)+L" / "+gib(memoryTotalGb):L"—",123);
-        if(memoryTotalGb){v.meter(19,155,w-38,memory/100,v.accent);v.text(percent(memory),19,160,w-19,183,11.5f,v.muted,false,Align::Trailing);}
+        v.rule(109);
+        v.text(tr(L"메모리"), 19, 119, w-100, 143, 13, v.ink, true);
+        if (memoryTotalGb) {
+            v.text(percent(memory), w-100, 119, w-19, 143, 13, v.ink, true, Align::Trailing);
+            v.meter(19, 149, w-38, memory/100, v.accent);
+            row(tr(L"사용 중인 메모리"), gib(memoryUsedGb), 163);
+            row(tr(L"사용 가능한 메모리"), gib(std::max(0., memoryTotalGb-memoryUsedGb)), 188);
+            row(tr(L"전체 물리 메모리"), gib(memoryTotalGb), 213);
+        } else v.text(L"\u2014", w-100, 119, w-19, 143, 13, v.muted, false, Align::Trailing);
     }else if(kind=="weather"){
         WeatherReport r;bool known=ReadForecast(r);const auto& place=studioPlace;
         v.head("internet",place.empty()?tr(L"날씨"):place);

@@ -253,6 +253,15 @@ void ClipboardPanel::ToggleBeside(HWND window) {
     }
     anchor = RECT{};
     if (window) GetWindowRect(window, &anchor);
+    FromTop(0);
+    Open();
+}
+
+void ClipboardPanel::ToggleFromTopCapsule(const RECT& source,TopBar* bar) {
+    if (Visible()) { Close(); return; }
+    if (IsRectEmpty(&source)) return;
+    anchor = {};
+    if(bar)FromFixedCapsule(*bar,9,source);else FromStatusCapsule(source);
     Open();
 }
 

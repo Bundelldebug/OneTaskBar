@@ -92,9 +92,13 @@ bool Dock::InUse() {
     if (panelsOpen && panelsOpen()) return true;
     if (away) return false;
     RECT left, right;
-    if (!GetWindowRect(start.Handle(), &left) || !GetWindowRect(status.Handle(), &right)) return false;
-    float s = apps.Scale();
-    RECT area{left.left - LONG(12 * s), right.top - LONG(12 * s), right.right + LONG(12 * s), right.top + LONG(56 * s)};
+    if(style::companionBar) {
+        if(!GetWindowRect(apps.Handle(),&left))return false;
+        right=left;
+    }else if(!GetWindowRect(start.Handle(),&left)||!GetWindowRect(status.Handle(),&right))return false;
+    const float s=apps.Scale();
+    const LONG y=right.top;
+    RECT area{left.left - LONG(12 * s),y-LONG(12*s),right.right+LONG(12*s),y+LONG(56*s)};
     POINT pointer;
     return GetCursorPos(&pointer) && PtInRect(&area, pointer);
 }
@@ -125,6 +129,7 @@ void Dock::Present(bool show) {
         KillTimer(apps.Handle(), kAutoHideTimer);
         if (shownChanged) shownChanged(false);
     }
+    if(style::companionBar&&lowerLaneChanged)lowerLaneChanged();
     presenceTween = Tween{};
     presenceTween.value = presence;
     presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
@@ -132,7 +137,7 @@ void Dock::Present(bool show) {
         if (!away) return;
         start.Hide();
         apps.Hide();
-        status.Hide();
+        if(!style::companionBar)status.Hide();
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
     };
     if (!presenceTween.Moving()) {
@@ -159,6 +164,7 @@ void Dock::ApplyPresence() {
         int top;
     } pieces[] = {{&start, startTop}, {&apps, pillTop}, {&status, pillTop}};
     for (const auto& piece : pieces) {
+        if(style::companionBar&&piece.surface==&status)continue;
         RECT box;
         if (!GetWindowRect(piece.surface->Handle(), &box)) continue;
         if (style::DockVertical()) {

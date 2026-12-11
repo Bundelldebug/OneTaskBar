@@ -211,9 +211,14 @@ void Import(HWND owner){
 }
 struct Paint{
     ID2D1DeviceContext* c;float w;Com<ID2D1SolidColorBrush> b;
-    D2D1_COLOR_F white=material::Text(),soft=material::Muted(.82f),line=material::Wash(.18f),cyan{},violet{},mint{};
-    Paint(ID2D1DeviceContext* ctx,float width):c(ctx),w(width){
-        const bool light=style::Fluid() && style::Day();
+    D2D1_COLOR_F white{},soft{},line{},cyan{},violet{},mint{};
+    bool darkInk=false;
+    Paint(ID2D1DeviceContext* ctx,float width,D2D1_COLOR_F foreground):c(ctx),w(width){
+        white=soft=line=foreground;
+        soft.a=.67f;
+        line.a=.18f;
+        darkInk=foreground.r+foreground.g+foreground.b < 1.5f;
+        const bool light=darkInk;
         cyan=D2D1::ColorF(light?0x1765B5:0x80B9FA);
         violet=cyan;
         mint=D2D1::ColorF(light?0x267857:0x8AC9A8);

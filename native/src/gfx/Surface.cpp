@@ -1,4 +1,6 @@
 #include "gfx/Surface.h"
+#include "shell/SamsungSelect.h"
+#include <windowsx.h>
 #include <shellscalingapi.h>
 
 #include "gfx/BackdropEffect.h"
@@ -37,6 +39,12 @@ void AddChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
     Com<wc::C::IVisualCollection> children;
     if (SUCCEEDED(parent->get_Children(children.Put()))) children->InsertAtTop(child);
 }
+
+void RemoveChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
+    Com<wc::C::IVisualCollection> children;
+    Check(parent->get_Children(children.Put()), "get_Children");
+    Check(children->Remove(child), "remove composition child");
+}
 }  // namespace
 
 Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
@@ -50,10 +58,11 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
     SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Surface::Procedure));
     touch.Bind(window);
     scale = GetDpiForWindow(window) / 96.f;
+    HRESULT backdropResult = E_NOTIMPL;
     if (glass) {
         // The host backdrop brush only has something to blur on a window that asks DWM for it.
         BOOL use = TRUE;
-        DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
+        backdropResult = DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
     }
     auto& comp = wc::Compositor::Instance();
     Com<wc::ICompositorDesktopInterop> interop;
@@ -69,6 +78,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
         // The live blur sits on the visual itself (inside a mask brush it does not blur); its shape is a geometric clip.
         auto blur = comp.HostBackdrop();
         Check(comp.Get()->CreateSpriteVisual(backdrop.Put()), "backdrop visual");
+        backdropAvailable = SUCCEEDED(backdropResult) && bool(blur);
         if (blur) backdrop->put_Brush(blur.Get());
         else Log("surface", "host backdrop unavailable; glass shows the tint only");
         AddChild(root.Get(), AsVisual(backdrop).Get());
@@ -82,6 +92,7 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
 }
 
 Surface::~Surface() {
+    ai_select::Retire(window);
     // the owner's message callback goes first. DestroyWindow below still sends messages, and the object that
     // set the callback is already being torn down (with libc++ its unique_ptr to this surface is null by then), so a
     // message reaching it crashed every exit (ActivityChips: alert restarts, notification linking, startup changes).
@@ -92,6 +103,7 @@ Surface::~Surface() {
     content = Layer{};
     plate = Layer{};
     backdrop.Reset();
+    inkViewport.Reset();
     root.Reset();
     target.Reset();
     if (window) DestroyWindow(window);
@@ -115,7 +127,14 @@ void Surface::MakeLayer(Layer& layer) {
 LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
-        if (!self->acceptsInput && message == WM_NCHITTEST) return HTTRANSPARENT;
+        if(message==WM_WINDOWPOSCHANGING && l) ai_select::BeforePosition(window,*reinterpret_cast<WINDOWPOS*>(l));
+        if (message == WM_NCHITTEST) {
+            if (!self->acceptsInput || !self->sceneInput) return HTTRANSPARENT;
+            if (self->smoothViewport && (self->elasticActive || self->inputCorner || self->multiInputOutline)) {
+                const POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+                if (!self->ElasticContains(at)) return HTTRANSPARENT;
+            }
+        }
         if(self->elasticActive && message>=WM_MOUSEFIRST && message<=WM_MOUSELAST && message!=WM_MOUSEWHEEL && message!=WM_MOUSEHWHEEL){
             int x=short(LOWORD(l)),y=short(HIWORD(l));
             l=MAKELPARAM(int(std::lround((x-self->elasticX*self->scale)/self->elasticSX)),
@@ -245,6 +264,16 @@ void Surface::Show() {
 void Surface::Hide() {
     if (!shown) return;
     touch.Cancel();
+    if (elasticActive) {
+        // Win32 window placement and the composition transform reach DWM separately.
+        // Empty the native viewport before hiding, so the compositor cannot show a
+        // stale glass backing (or its padded HWND) between those updates.
+        if (HRGN empty = CreateRectRgn(0, 0, 0, 0)) {
+            if (!SetWindowRgn(window, empty, FALSE)) DeleteObject(empty);
+        }
+        // Reapply the region on the next pose, even if its geometry has not changed.
+        input = RECT{};
+    }
     ShowWindow(window, SW_HIDE);
     shown = false;
     Graphics::Instance().RestSoon();
@@ -340,11 +369,48 @@ void Surface::SetBackdropHidden(bool hidden) {
     SetBackdropOpacity(backdropOpacity);
 }
 
+void Surface::SetSmoothViewport(bool enabled) {
+    if (smoothViewport == enabled) return;
+    smoothViewport = enabled;
+    multiInputOutline.Reset();
+    glassRadius = -1;
+    input = {};
+    if (!glass) return;
+    // The host backdrop sprite must keep a direct clip: putting a geometric clip
+    // on its parent can turn real background sampling into a flat material.
+    // Reuse the same contour on a separate tint/foreground container instead.
+    const auto tint = AsVisual(plate.visual), foreground = AsVisual(content.visual);
+    if (enabled) {
+        Check(wc::Compositor::Instance().Get()->CreateContainerVisual(inkViewport.Put()), "create upper ink viewport");
+        RemoveChild(root.Get(), tint.Get());
+        RemoveChild(root.Get(), foreground.Get());
+        AddChild(inkViewport.Get(), tint.Get());
+        AddChild(inkViewport.Get(), foreground.Get());
+        AddChild(root.Get(), AsVisual(inkViewport).Get());
+    } else if (inkViewport) {
+        RemoveChild(inkViewport.Get(), tint.Get());
+        RemoveChild(inkViewport.Get(), foreground.Get());
+        RemoveChild(root.Get(), AsVisual(inkViewport).Get());
+        inkViewport.Reset();
+        AddChild(root.Get(), tint.Get());
+        AddChild(root.Get(), foreground.Get());
+    }
+}
+
+void Surface::ApplyGlassClip(ID2D1Geometry* pixels) {
+    if (!pixels) return;
+    auto clip = wc::Compositor::Instance().GeometryClip(pixels);
+    if (!clip) return;
+    if (auto visual = AsVisual(backdrop)) visual->put_Clip(clip.Get());
+    if (auto visual = AsVisual(inkViewport)) visual->put_Clip(clip.Get());
+}
+
 void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircle) {
     if (!glass || !backdrop) return;
     if (radius == glassRadius && squircle == glassSquircle && shape.left == glassShape.left && shape.top == glassShape.top && shape.right == glassShape.right &&
         shape.bottom == glassShape.bottom)
         return;
+    multiInputOutline.Reset();
     glassShape = shape;
     glassRadius = radius;
     glassSquircle = squircle;
@@ -360,20 +426,17 @@ void Surface::SetGlassShape(const D2D1_RECT_F& shape, float radius, bool squircl
         Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(pixels, r, r), rounded.Put());
         if (rounded) outline = rounded.As<ID2D1Geometry>();
     }
-    if (!outline) return;
-    auto clip = wc::Compositor::Instance().GeometryClip(outline.Get());
-    if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
+    ApplyGlassClip(outline.Get());
 }
 
 void Surface::SetGlassOutline(ID2D1Geometry* outline) {
     if (!glass || !backdrop || !outline) return;
     // The next rounded shape is applied again.
     glassRadius = -1;
+    if (smoothViewport) outline->QueryInterface(__uuidof(ID2D1Geometry), multiInputOutline.PutVoid());
     Com<ID2D1TransformedGeometry> pixels;
     Graphics::Instance().D2DFactory()->CreateTransformedGeometry(outline, D2D1::Matrix3x2F::Scale(scale, scale), pixels.Put());
-    if (!pixels) return;
-    auto clip = wc::Compositor::Instance().GeometryClip(pixels.As<ID2D1Geometry>().Get());
-    if (clip) AsVisual(backdrop)->put_Clip(clip.Get());
+    ApplyGlassClip(pixels.Get());
 }
 
 void Surface::SetInputArea(const D2D1_RECT_F& area,float corner) {
@@ -381,16 +444,29 @@ void Surface::SetInputArea(const D2D1_RECT_F& area,float corner) {
     const int diameter=std::max(0,int(std::lround(2*corner*scale)));
     if (EqualRect(&next, &input) && inputCorner==diameter) return;
     input = next;inputCorner=diameter;
-    HRGN region = !acceptsInput && presentationOpacity <= .01f ? CreateRectRgn(0,0,0,0) :
-        diameter>0?CreateRoundRectRgn(next.left,next.top,next.right,next.bottom,diameter,diameter):
-        CreateRectRgn(next.left,next.top,next.right,next.bottom);
-    if (!SetWindowRgn(window, region, FALSE)) DeleteObject(region);
+    ApplyInputRegion();
+}
+
+void Surface::ApplyInputRegion() {
+    const int fringe = ViewportFringe();
+    HRGN region = nullptr;
+    if (!acceptsInput && presentationOpacity <= .01f) region = CreateRectRgn(0, 0, 0, 0);
+    else if (elasticActive || inputCorner) {
+        const int x = elasticActive ? elasticCornerX : inputCorner;
+        const int y = elasticActive ? elasticCornerY : inputCorner;
+        const int end = elasticActive ? 1 : 0;
+        // Grow only the native silhouette around the same curve center; the
+        // visual owns coverage and the analytic hit still owns the original edge.
+        region = CreateRoundRectRgn(input.left - fringe, input.top - fringe, input.right + end + fringe,
+                                    input.bottom + end + fringe, x + 2 * fringe, y + 2 * fringe);
+    } else region = CreateRectRgn(input.left, input.top, input.right, input.bottom);
+    if (region && !SetWindowRgn(window, region, FALSE)) DeleteObject(region);
 }
 
 void Surface::ElasticPose(float x,float y,float w,float h,float designW,float designH,float corner) {
     if(designW<=0 || designH<=0 || w<=0 || h<=0)return;
     float sx=w/designW,sy=h/designH;
-    if(elasticActive && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
+    if(elasticActive && !IsRectEmpty(&input) && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
     elasticActive=true;elasticX=x;elasticY=y;elasticSX=sx;elasticSY=sy;
     if(auto visual=AsVisual(root)){
         visual->put_CenterPoint(wc::N::Vector3{0,0,0});
@@ -400,8 +476,7 @@ void Surface::ElasticPose(float x,float y,float w,float h,float designW,float de
     int cx=std::max(1,int(2*corner*sx*scale)),cy=std::max(1,int(2*corner*sy*scale));
     if(!EqualRect(&next,&input)||cx!=elasticCornerX||cy!=elasticCornerY){
         input=next;inputCorner=0;elasticCornerX=cx;elasticCornerY=cy;
-        HRGN rg=CreateRoundRectRgn(next.left,next.top,next.right+1,next.bottom+1,cx,cy);
-        if(rg && !SetWindowRgn(window,rg,FALSE))DeleteObject(rg);
+        ApplyInputRegion();
     }
 }
 void Surface::ResetElasticPose(){
@@ -418,6 +493,10 @@ bool Surface::VisibleFootprint(RECT& screen)const{
 }
 bool Surface::ElasticContains(POINT p)const{
     if(!shown || !ScreenToClient(window,&p))return false;
+    if (multiInputOutline) {
+        BOOL hit = FALSE;
+        return SUCCEEDED(multiInputOutline->FillContainsPoint({p.x / scale, p.y / scale}, nullptr, .1f, &hit)) && hit;
+    }
     if(!elasticActive && !inputCorner){RECT r{};GetClientRect(window,&r);return PtInRect(&r,p);}
     if(!PtInRect(&input,p))return false;
     float rx=std::min((input.right-input.left)*.5f,(elasticActive?elasticCornerX:inputCorner)*.5f),ry=std::min((input.bottom-input.top)*.5f,(elasticActive?elasticCornerY:inputCorner)*.5f);
@@ -425,12 +504,29 @@ bool Surface::ElasticContains(POINT p)const{
     float dx=(p.x-std::clamp(float(p.x),input.left+rx,input.right-rx))/rx,dy=(p.y-std::clamp(float(p.y),input.top+ry,input.bottom-ry))/ry;
     return dx*dx+dy*dy<=1;
 }
+void Surface::SetScenePresentation(float opacity, bool receive) {
+    const float alpha = std::clamp(opacity, 0.f, 1.f);
+    if (sceneOpacity == alpha && sceneInput == receive) return;
+    const bool releaseInput = sceneInput && !receive;
+    sceneOpacity = alpha;
+    sceneInput = receive;
+    if (releaseInput) {
+        touch.Cancel();
+        if (GetCapture() == window) ReleaseCapture();
+    }
+    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
+}
+
 void Surface::SetPresentation(float opacity, bool receive) {
     const bool wasDrawn = presentationOpacity > .01f;
     presentationOpacity = std::clamp(opacity, 0.f, 1.f);
-    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity);
+    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
     if (acceptsInput == receive && wasDrawn == (presentationOpacity > .01f)) return;
     acceptsInput = receive;
+    if (smoothViewport) {
+        ApplyInputRegion();
+        return;
+    }
     HRGN region = !receive && presentationOpacity <= .01f ? CreateRectRgn(0,0,0,0) :
         inputCorner ? CreateRoundRectRgn(input.left,input.top,input.right,input.bottom,inputCorner,inputCorner) :
         CreateRectRgn(input.left,input.top,input.right,input.bottom);

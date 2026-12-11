@@ -5,6 +5,7 @@
 #include "gfx/Graphics.h"
 
 namespace otb {
+class Surface;
 
 // The user's own surfaces: C# DockAppearance (solid colour, picture or icons only), SurfaceMaterial (a tuned dock or
 // Start tint) and PanelTint (panels in the dock's colour).
@@ -19,6 +20,14 @@ int Mode();
 // Whether the dock pieces keep the live blur behind them.
 bool Blurred();
 float Blur();
+// Compact surfaces use the same dock backdrop and adaptive monochrome ink.
+void ConfigureBackdrop(Surface& surface);
+bool AdaptiveInkEnabled();
+bool DefaultDarkInk();
+bool SampleDarkInk(double sampled, bool known, bool dark);
+// Mean luminance of a screen area, or -1 if unavailable. Read off the UI thread.
+double SampleLuminance(RECT area);
+D2D1_COLOR_F Ink(float dark, float alpha = 1.f);
 // The chosen background or tuned tint of a dock piece; false when the piece keeps the ordinary glass.
 bool PaintDock(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius);
 // StartMaterialCustom: the Start menu's tuned tint; false when it keeps the panel glass.

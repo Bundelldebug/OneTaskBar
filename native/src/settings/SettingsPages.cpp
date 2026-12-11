@@ -245,8 +245,7 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
 }
 
 void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, const wchar_t* fallback) {
-    const bool top = std::string_view(key) == "TopBarWidgets";
-    rows.push_back(BarWidget(w, key, fallback, L"system", top ? L"CPU 사용량" : L"CPU와 메모리",
+    rows.push_back(BarWidget(w, key, fallback, L"system", L"CPU와 메모리",
                             L"누르면 사용량 기록과 작업 관리자가 열립니다"));
     rows.push_back(BarWidget(w, key, fallback, L"weather", L"날씨", L"날씨 위젯에 위치가 설정되어 있을 때만 표시합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"battery", L"배터리", L"배터리가 있는 PC에서만 표시합니다"));
@@ -891,18 +890,24 @@ Section Media(const Writer& w) {
         L"Drag a widget left or right on the lower bar to reorder it.",
         L"下部バーのウィジェットを左右にドラッグすると並び替えられます。", L"在底栏左右拖动小组件即可重新排序。"),14,4,14,8));
     BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
-    rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
-    rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
-        L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
-    BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
-    rows.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",L"memory",
-        loc::Say(L"메모리",L"Memory",L"メモリ",L"内存"),L""));
-    Block localWidgets{Kind::Expander};
-    localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
-    static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
-    for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
-        loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
-    rows.push_back(std::move(localWidgets));
+    if(w.prefs().Flag("CompanionTopBar",false)){
+        rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
+        rows.push_back(Note(loc::Say(L"왼쪽에는 날씨와 세계 시각, 오른쪽에는 CPU와 메모리가 표시됩니다. 공간이 좁으면 날씨가 접힙니다.",
+            L"Weather and world time stay on the left; CPU and memory stay on the right. Weather is omitted when space is tight.",
+            L"左側に天気と世界時計、右側にCPUとメモリが表示されます。狭い場合は天気を非表示にします。",
+            L"左侧显示天气和世界时钟，右侧显示 CPU 和内存。空间不足时隐藏天气。"),14,4,14,8));
+    }else{
+        rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
+        rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
+            L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
+        BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+        Block localWidgets{Kind::Expander};
+        localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
+        static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
+        for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
+            loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
+        rows.push_back(std::move(localWidgets));
+    }
     rows.push_back(Heading(L"세계 시각"));
     rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
@@ -1383,7 +1388,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
 }
 
 // Move the existing controls, without changing their saved keys or callbacks.
-std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
+std::vector<Section> Organize(std::vector<Section> pages, Section missing, const Writer& w) {
     std::vector<Section> tree;
     auto append = [&](Section section, int parent) {
         int index = int(tree.size());
@@ -1479,6 +1484,13 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing) {
         append(std::move(child), section);
         break;
     }
+    const int hover = menu(L"포인터로 열기", "desktops", L"포인터를 잠시 올려 열 항목을 선택하세요", top);
+    auto& toggles = tree[size_t(hover)].blocks;
+    for (const auto& [label, key] : std::initializer_list<std::pair<const wchar_t*, const char*>>{
+             {L"상단바 홈", "TopBarHoverHome"}, {L"달력", "TopBarHoverCalendar"},
+             {L"알림", "TopBarHoverNotifications"}, {L"클립보드", "TopBarHoverClipboard"},
+             {L"소리 출력", "TopBarHoverOutput"}})
+        toggles.push_back(Pref(w, label, L"", key, false));
     return tree;
 }
 
@@ -1502,7 +1514,7 @@ std::vector<Section> BuildSections(const Context& context) {
     old.push_back(About(w));
     // Settings the native app does not act on are gathered first, under their old page's name.
     Section missing = Gather(old);
-    return Organize(Regroup(std::move(old)), std::move(missing));
+    return Organize(Regroup(std::move(old)), std::move(missing), w);
 }
 
 }  // namespace otb::settings

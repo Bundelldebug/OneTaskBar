@@ -28,6 +28,7 @@ bool numbers = false;
 bool light = false;
 bool dark = false;
 bool dockDark = false;
+bool panelBackdrop = true;
 
 bool WindowsDark() {
     DWORD value = 1, size = sizeof(value);
@@ -90,7 +91,7 @@ void style::Reload() {
     dexStyle = !companionBar && version >= 95 && settings["DexDesktop"].Bool(false);
     dockEdge = dexStyle || companionBar ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
     dockAlignLeft = settings["DockAlignLeft"].Bool(false);
-    const float topBand = dexStyle ? (version == 95 ? 26.f : 36.f) : (companionBar || settings["TopStatusBar"].Bool(false)) ? 26.f : 0.f;
+    const float topBand = companionBar ? 48.f : dexStyle ? (version == 95 ? 26.f : 36.f) : settings["TopStatusBar"].Bool(false) ? 26.f : 0.f;
     dockInset = std::max(topBand, !companionBar && settings["DynamicIsland"].Bool(false) ? 32.f : 0.f);
     dockDisplay = settings["DockMonitor"].String();
     pace = version >= 100 ? std::clamp(settings["FluidSpeedPercent"].Number(100), 50.0, 200.0) / 100 : 1;
@@ -118,7 +119,8 @@ void style::Reload() {
     light = settings["LightEffects"].Bool(false) || Weak();
     // FrameRate.Raise: the 60 Hz setting and light effects keep animations at 60.
     FrameClock::Instance().LimitTo60(light || settings["Limit60Hz"].Bool(false));
-    liquid = !light && version >= 95 && settings["Blur"].Bool(true) && (version >= 100 || settings["LiquidGlass"].Bool(false));
+    panelBackdrop = !light && settings["Blur"].Bool(true);
+    liquid = panelBackdrop && version >= 95 && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
 }
@@ -140,6 +142,7 @@ bool style::FluidMotion() { return update::FluidAvailable() && (fluidMotionMode 
 bool style::Animations() { return animations; }
 double style::Pace() { return pace; }
 bool style::Light() { return light; }
+bool style::PanelBackdrop() { return panelBackdrop; }
 bool style::Dark() { return dark; }
 bool style::Day() { return Fluid() && !dark; }
 bool style::DockDark() { return dockDark; }

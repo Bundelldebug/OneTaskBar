@@ -229,7 +229,7 @@ Json SettingsWindow::ProbeControls() {
     prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
     style::Reload();
 
-    Block* position = block(Kind::Combo, L"CPU 사용량", 0);
+    Block* position = block(Kind::Combo, L"CPU와 메모리", 0);
     const bool positionOpened = position && position->compact && click({position, 0}) &&
                                 view.combo == position && view.comboOptions.size() == 3 &&
                                 view.comboBox.left > kPageLeft + 350;
@@ -565,12 +565,23 @@ float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll,
     float right = pageExtent > kBodyBottom - kBody ? 963.f : 967.f;
     float y = kBody - scroll;
     D2D1_RECT_F title = D2D1::RectF(kPageLeft + 12, y, right, y + 46);
-    auto heading = [&] { Words(context, section.name, 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, title, palette.text); };
+    title.right -= 100; // Keep long translations clear of the non-interactive preview.
+    auto heading = [&] {
+        Words(context, section.name, 30, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, title, palette.text);
+        SectionPreview(context, section.icon, D2D1::RectF(right-84,y+4,right-4,y+44), palette);
+    };
     if (style::Fluid() && view.arrival < .35)
         fluid_look::Reveal(context, title, float(view.arrival / .35), heading);
     else
         heading();
-    const float top = y + 61;
+    std::wstring summary = loc::T(section.summary);
+    if (summary.empty()) for (const auto& part : section.summaryParts) {
+        if (!summary.empty()) summary += L" · ";
+        summary += loc::T(part);
+    }
+    const float textHeight = summary.empty() ? 0.f :
+        Paragraph(context, summary, 14, kPageLeft+12, y+46, right-kPageLeft-24, palette.muted);
+    const float top = y + 61 + textHeight;
     BlockPainter painter(context, palette, view, into, area);
     // General shows its common switches first. Elsewhere, shortcut rows are placed
     // before the controls to give the user a clear way to enter a subpage.

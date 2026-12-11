@@ -1,6 +1,7 @@
 #include "system/SoundFile.h"
 #include "ui/Loc.h"
 #include "launcher/NoticeBanners.h"
+#include "dock/TopBar.h"
 #include "shell/DataStore.h"
 #include "activity/Activities.h"
 
@@ -122,6 +123,7 @@ bool IsGalaxyConnect(const NotificationFeed::Item& item) {
 }  // namespace
 
 struct NoticeBanners::Banner {
+    MONITORINFO placement{sizeof(MONITORINFO)};
     Surface surface{L"One TaskBar · notification popup", false, true};
     std::vector<NotificationFeed::Item> entries;  // this app's, newest first
     ULONGLONG expires = 0;
@@ -140,7 +142,7 @@ struct NoticeBanners::Banner {
     float Corner() const { return compact ? 22.f : Radius(); }
     void Move() {
         // The card itself moves: 8 DIP to the right when hidden.
-        MONITORINFO monitor = Primary();
+        const auto& monitor = placement;
         float scale = surface.Scale(), shown = float(std::clamp(progress, 0.0, 1.0));
         if (unfold) {
             // The outline does the moving; the card stays at its place.
@@ -149,7 +151,8 @@ struct NoticeBanners::Banner {
             return;
         }
         // From the right, or (the small popup) up from 16 below.
-        float slideX = compact ? 0 : (1 - shown) * 8, slideY = compact ? (1 - shown) * 16 : 0;
+        float slideX = compact ? 0 : (1 - shown) * 8;
+        float slideY = compact ? (1-shown)*16 : 0;
         SetWindowPos(surface.Handle(), HWND_TOPMOST, monitor.rcMonitor.left + int((x + slideX) * scale + .5f), monitor.rcMonitor.top + int((y + slideY) * scale + .5f), 0, 0,
                      SWP_NOSIZE | SWP_NOACTIVATE);
         surface.SetPlateOpacity(shown);
@@ -203,10 +206,11 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
     Layout();
 }
 
-void NoticeBanners::Show(const NotificationFeed::Item& item) {
-    Cue(item);
+void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
+    if(audible)Cue(item);
     if (activity::OwnsNotification(item)) return;
     bool connect = IsGalaxyConnect(item);
+    if(inlineHome && inlineHome(item))return;
     if (!connect && ((buds && buds(item)) || (island && island(item)))) return;
     for (auto& banner : visible)
         if (!banner->closing && AppKey(banner->Entry()) == AppKey(item)) {
@@ -406,6 +410,7 @@ void NoticeBanners::LayoutCompact() {
 
 void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height) {
     MONITORINFO monitor = Primary();
+    banner->placement = monitor;
     float s = banner->surface.Scale();
     bool resized = banner->width != width || banner->height != height || !banner->surface.Visible();
     banner->x = float(x);
@@ -428,7 +433,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     if (!banner->surface.Visible()) {
         banner->progress = 0;
         // The small popup slides up; it does not unfold from the bar.
-        if (!banner->compact && style::FluidMotion() && style::Animations() && bar && bar(banner->source.source)) {
+        if (!banner->compact && style::Animations() && style::FluidMotion() && bar && bar(banner->source.source)) {
             banner->unfold = std::make_unique<FluidUnfold>();
             banner->surface.SetPlateOpacity(0);
             banner->surface.SetBackdropOpacity(0);
@@ -445,6 +450,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
 void NoticeBanners::Layout() {
     // Bottom right beside the status area, above the dock band, stacking upward 9 apart (NotificationBanners.Layout).
     if (visible.empty()) return;
+    for(auto& b:visible)b->surface.UseMonitorDpi(style::DockMonitor());
     MONITORINFO monitor = Primary();
     float s = visible.front()->surface.Scale();
     float workRight = (monitor.rcWork.right - monitor.rcMonitor.left) / s, workTop = (monitor.rcWork.top - monitor.rcMonitor.top) / s;
@@ -542,10 +548,84 @@ void NoticeBanners::Close(Banner* banner, bool animate) {
 
 namespace otb {
 
+bool NoticeBanners::CheckHomeRoute(std::string& report) {
+    if(!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)) return false;
+    bool ok=true;
+    const auto expect=[&](bool value,const char* label){report+=(value?"PASS ":"FAIL ")+std::string(label)+"\n";ok &= value;};
+    Json saved;if(!data::Load(L"settings.json",saved))saved=Json::Object();
+    struct Restore{Json value;~Restore(){data::Save(L"settings.json",value);style::Reload();}}restore{saved};
+    auto settings=saved;settings.Set("CompanionTopBar",Json::Of(true));settings.Set("Animations",Json::Of(false));settings.Set("DexDesktop",Json::Of(false));
+    if(!data::Save(L"settings.json",settings))return false;
+    style::Reload();
+    TopBar host(false);host.probe=true;host.Layout();
+    host.activities.clear();host.media=MediaCard::Sample();host.media.playing=true;host.Layout();
+    const HWND center=host.glance->Handle();const auto order=host.sourceOrder.shown;
+    NoticeBanners feed;feed.inlineHome=[&](const auto& n){return host.ShowInlineNotice(n);};
+    NotificationFeed::Item a;a.id=1;a.app=L"Fixture A";a.appId=L"fixture.A";a.title=L"private 924613";a.body=L"Never shown message text";a.picture=MediaCard::Sample().cover;
+    auto b=a;b.id=2;b.app=L"Fixture B";b.appId=L"fixture.B";b.title=L"Build ready";b.body=L"Tap to see\nthe changelog";
+    auto c=b;c.id=4;c.title=std::wstring(90,L'T');c.body=std::wstring(180,L'B');
+    feed.Probe(a);RECT area{};
+    expect(feed.visible.empty()&&host.glance->Handle()==center&&host.glance->VisibleFootprint(area)&&!IsRectEmpty(&area)&&
+           host.inlineRow.key==L"@incoming-notice"&&host.referenceCompactKeys.empty(),"the actual main Home displays the incoming face with no toast HWND or stale transport control");
+    expect(host.inlineRow.title.find(a.app)!=std::wstring::npos&&host.inlineRow.title.find(L"924613")==std::wstring::npos&&
+           host.inlineRow.title.find(a.body)==std::wstring::npos&&!host.inlineLogoSource,"a sensitive notification shows only its app identity, never the code, body or contact photo");
+    feed.Probe(a);feed.Probe(b);expect(host.inlineNotice.live.size()==2&&host.inlineNotice.live.front().id==2&&
+           host.sourceOrder.shown==order&&feed.visible.empty(),"duplicate delivery is ignored and a new sender takes the same face without mutating the live order");
+    expect(host.inlineRow.title==b.title&&host.inlineRow.detail==L"Tap to see the changelog"&&host.inlineLogoSource.Get()==b.picture.Get()&&
+        host.glanceWidthToken.find(b.title)==std::wstring::npos,"normal notification uses the actual title, body and supplied local image without caching the text as a layout key");
+    auto updated=b;updated.picture.Reset();updated.logo=a.picture;updated.body=L"New detail";
+    host.SetNotices({a,updated});
+    expect(host.inlineRow.detail==updated.body&&host.inlineLogoSource.Get()==updated.logo.Get(),"a live edit and late app logo update the existing notice, without a second popup");
+    feed.Probe(c);
+    expect(host.inlineRow.title.size()==72&&host.inlineRow.detail.size()==144,"island has bounded single-line text even for oversized incoming messages");
+    host.SetNotices({a,b});
+    auto a2=a;a2.id=3;feed.Probe(a2);
+    expect(host.inlineRow.title.find(L"2")!=std::wstring::npos,"same-sender notices share one counted face");
+    host.SetNotices({a,b});expect(host.inlineNotice.live.size()==2&&host.inlineNotice.live.front().id==b.id,"withdrawn notice immediately yields to the next valid lease");
+    const auto end=host.inlineNotice.live.front().until+10000;host.inlineHover=false;
+    host.CheckInlineLeaseExpiry(end);
+    expect(host.inlineNotice.live.empty()&&host.glanceKey==L"@media"&&host.sourceOrder.shown==order&&feed.visible.empty(),
+           "expiry clears the inline face and restores the underlying real playback on the same HWND");
+    activity::Item owner;owner.kind=activity::Kind::External;owner.key=L"synthetic-live";owner.notice=std::make_shared<NotificationFeed::Item>(a);
+    host.activities={owner};feed.Probe(a);
+    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"notification already owned by a live activity produces no second face or popup");
+    host.activities.clear();
+    host.probeInlineAllowed=false;feed.Probe(b);
+    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"blocked notification policy has no island or duplicate fallback");
+    host.probeInlineAllowed=true;feed.Probe(b);host.probeInlineAllowed=false;
+    host.CheckInlineLeaseExpiry(GetTickCount64());
+    expect(host.inlineRow.title.empty()&&host.inlineRow.detail.empty()&&!host.inlineLogoSource&&host.inlineNotice.live.empty(),"a policy change drops preview text and artwork rather than replaying after unlock");
+    host.probeInlineAllowed=true;feed.Probe(b);
+    std::wstring opened;UINT32 id=0;host.openInlineNotice=[&](const auto& app,auto n){opened=app;id=n;};
+    host.glance->VisibleFootprint(area);POINT pt{(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
+    const LPARAM at=MAKELPARAM(pt.x,pt.y);SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(center,WM_LBUTTONUP,0,at);
+    expect(opened==b.appId&&id==b.id&&host.inlineNotice.live.empty(),"clicking the drawn center notification identifies only the pressed sender and id");
+    feed.Probe(b);SendMessageW(center,WM_KEYDOWN,VK_ESCAPE,0);
+    expect(host.inlineNotice.live.empty()&&id==b.id,"Escape dismisses the transient notice without activating it");
+    feed.Probe(a);host.glance->VisibleFootprint(area);pt={(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
+    SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(pt.x,pt.y));host.SetNotices({});
+    SendMessageW(center,WM_LBUTTONUP,0,MAKELPARAM(pt.x,pt.y));
+    expect(!host.HomeInMotion()&&host.inlineNotice.live.empty()&&GetCapture()!=center&&id==b.id,"withdrawal during a press cannot activate the underlying player or stale sender");
+    host.ShowReferenceHome(true,true);feed.Probe(a);
+    expect(host.HomeInMotion()&&host.inlineNotice.live.empty()&&feed.visible.empty(),"an expanded Home already owns its history and receives no duplicate popup");
+    host.ShowReferenceHome(false,true);
+    settings.Set("Animations",Json::Of(true));data::Save(L"settings.json",settings);style::Reload();
+    feed.Probe(a);expect(!style::Animations()||FrameClock::Instance().Running(&host.glanceAmount),"arrival uses the existing live-activity morph rather than creating another surface");
+    host.inlineHover=false;host.CheckInlineLeaseExpiry(GetTickCount64()+30000);
+    host.glance->Hide();feed.Probe(b);
+    expect(feed.visible.size()==1&&feed.visible.front()->surface.Handle()!=center,"a missing compact Home still routes to the ordinary banner");
+    if(!feed.visible.empty()){
+        const auto work=Primary().rcWork;
+        auto& popup=feed.visible.front();popup->progress=1;popup->Move();GetWindowRect(popup->surface.Handle(),&area);
+        expect(area.top>(work.top+work.bottom)/2&&area.right>=work.right-50,"ordinary banner keeps its original bottom-right position");
+    }
+    return ok;
+}
+
 void NoticeBanners::Probe(const NotificationFeed::Item& item) {
     Purge();
     baseline = true;
-    Show(item);
+    Show(item,false);
     Layout();
 }
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "launcher/LauncherPanel.h"
+#include "dock/CompanionHomeId.h"
 #include "launcher/QuickModel.h"
 #include "system/DoNotDisturb.h"
 #include "system/MediaSession.h"
@@ -53,6 +54,7 @@ public:
     void ProbeExpand() { ToggleExpanded(); }
     // The same commands from the fullscreen media board, without opening quick settings.
     void InvokeAction(const std::wstring& key);
+    companion_home::QuickSnapshot SnapshotForHome();
     std::function<void()> openFullscreen;
 
 private:
@@ -211,6 +213,7 @@ private:
     std::unique_ptr<LinkedApps> linkedApps;
     linked::State linkedState;
     int bluetoothAge = 0;
+    ULONGLONG nextHomeRead = 0;
     void ReadBluetooth();
     BudsSymbol budsSymbol;
     // The Buds toggle's glyph from the Galaxy Wearable app when it has one.

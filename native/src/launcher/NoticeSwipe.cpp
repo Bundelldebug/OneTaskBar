@@ -8,14 +8,11 @@
 
 namespace otb {
 
-namespace {
-// NotificationSwipe.Commits: far enough, or a quick flick the same way.
-bool Commits(float distance, float velocity, float width) {
+// Horizontal dismissal is identical in the center and Home.
+bool notice_card::SwipeCommits(float distance, float velocity, float width) {
     float reach = std::max(64.f, std::min(120.f, width * .28f));
     return std::abs(distance) >= reach || (std::abs(distance) >= 32 && std::abs(velocity) > .7f && (distance > 0) == (velocity > 0));
 }
-}  // namespace
-
 bool NoticePanel::SwipePointer(UINT message, float x, float y) {
     if (swipe.settling) return false;
     if (message == WM_LBUTTONDOWN) {
@@ -67,7 +64,7 @@ bool NoticePanel::SwipePointer(UINT message, float x, float y) {
     if (GetCapture() == surface.Handle()) ReleaseCapture();
     // A pause before letting go is no flick.
     if (GetTickCount64() - swipe.lastAt > 100) swipe.velocity = 0;
-    Settle(Commits(swipe.offset, swipe.velocity, swipe.width));
+    Settle(notice_card::SwipeCommits(swipe.offset, swipe.velocity, swipe.width));
     return true;
 }
 

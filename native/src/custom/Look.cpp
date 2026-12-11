@@ -1,4 +1,6 @@
 #include "custom/Look.h"
+#include "shell/SamsungSelect.h"
+#include "custom/MaximizedArea.h"
 
 #include <dwmapi.h>
 #include <oleauto.h>
@@ -102,7 +104,29 @@ void UpdateBrowser(HWND foreground) {
     }
 }
 
+// Invoked by the existing coalesced foreground/location hook in replace mode only.
+void FitMaximizedClient(HWND h) {
+    static maxarea::Attempt attempt;
+    attempt.Observe(h,h&&IsZoomed(h));
+    DWORD owner=0;GetWindowThreadProcessId(h,&owner);
+    MONITORINFO info{sizeof(info)};maxarea::View view;RECT next{};
+    HMONITOR monitor=MonitorFromWindow(h,MONITOR_DEFAULTTONULL);
+    if(!h||!owner||owner==GetCurrentProcessId()||
+       !monitor||!GetMonitorInfoW(monitor,&info)||!maxarea::Scope(monitor,info)){
+        attempt.Observe(nullptr,false);
+        return;
+    }
+    if(!maxarea::Read(h,info,view)||!maxarea::Plan(view,next))return;
+    // Its captured canvas is not a document: never fit the picker to rcWork.
+    if(ai_select::IsSelectorWindow(h))return;
+    // Even an asynchronous client which briefly accepts and then reverts must not loop.
+    // Retry on a fresh maximize, a new foreground window, or a new negotiated area.
+    if(attempt.Claim(h,owner,monitor,info.rcWork))maxarea::Position(h,next);
+}
+
 void Update() {
+    ai_select::RefreshOrder();
+    FitMaximizedClient(GetForegroundWindow());
     UpdateBrowser(GetForegroundWindow());
     if (!look.roundMaximized) {
         RestoreWindowCorners();

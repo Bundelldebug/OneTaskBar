@@ -1,5 +1,7 @@
 #include "launcher/CalendarPanel.h"
 #include "ui/Loc.h"
+#include "dock/TopBar.h"
+#include "ui/DockLook.h"
 #include "ui/Style.h"
 
 #include <algorithm>
@@ -36,13 +38,42 @@ bool Same(const SYSTEMTIME& a, int year, int month, int day) { return a.wYear ==
 
 CalendarPanel::CalendarPanel() : LauncherPanel(L"One TaskBar · calendar", 30, Style::Rise) {}
 
-void CalendarPanel::ToggleBeside(HWND window) {
+CalendarPanel::~CalendarPanel(){RetireClock();}
+
+bool CalendarPanel::TunedPlate(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float r)const{
+    if(!IsOwnedStatusFace())return false;
+    material::DockPlate(c,box,r);
+    return true;
+}
+bool CalendarPanel::Blurred()const{return !IsOwnedStatusFace() || dock_look::Blurred();}
+float CalendarPanel::BackdropBlur()const{return IsOwnedStatusFace()?dock_look::Blur():-1.f;}
+void CalendarPanel::PaintBorrowedStatusInk(ID2D1DeviceContext* c,const D2D1_RECT_F& box,float compact,float alpha)const{
+    auto* source=clockOwner?clockOwner():nullptr;
+    if(!source)return;
+    D2D1_MATRIX_3X2_F saved;c->GetTransform(&saved);
+    c->SetTransform(D2D1::Matrix3x2F::Translation((box.left+box.right-compact)*.5f,box.top)*saved);
+    auto layer=D2D1::LayerParameters1();layer.opacity=alpha;
+    if(alpha<.999f)c->PushLayer(layer,nullptr);
+    source->PaintCalendarSource(c,compact);
+    if(alpha<.999f)c->PopLayer();
+    c->SetTransform(saved);
+}
+void CalendarPanel::StatusFaceVisible(const RECT& source,const RECT& drawn){
+    if(auto* bar=clockOwner?clockOwner():nullptr){
+        bar->SetCalendarSourceHidden(!IsRectEmpty(&drawn));
+        if(bar->calendarFootprintChanged)bar->calendarFootprintChanged(source,drawn);
+    }
+}
+
+void CalendarPanel::ToggleBeside(HWND window, bool fromUpperStatus) {
     if (Visible()) {
         Close();
         return;
     }
     anchor = RECT{};
     if (window) GetWindowRect(window, &anchor);
+    upperStatusAnchor=fromUpperStatus&&!IsRectEmpty(&anchor);
+    FromTop(upperStatusAnchor?3:0); // A recent companion launch must not become a lower dock / panel launch origin.
     Open();
 }
 
@@ -52,11 +83,30 @@ void CalendarPanel::ToggleTop() {
         return;
     }
     anchor = RECT{};
+    upperStatusAnchor=false;
     FromTop(1);
     Open();
 }
 
+void CalendarPanel::ToggleFromTopCapsule(const RECT& capsule) {
+    if (Visible()) {
+        Close();
+        return;
+    }
+    if (IsRectEmpty(&capsule)) {
+        ToggleTop();
+        return;
+    }
+    anchor = {};
+    upperStatusAnchor=false;
+    auto* owner=clockOwner?clockOwner():nullptr;
+    clockInk=owner?owner->CalendarSourceInk():dock_look::Ink(dock_look::DefaultDarkInk());
+    FromStatusCapsule(capsule);
+    Open();
+}
+
 void CalendarPanel::Load() {
+    surface.SetDockGlass(IsOwnedStatusFace());
     GetLocalTime(&today);
     shown = selected = today;
 }
@@ -71,6 +121,11 @@ D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1
     bool known = anchor.right > anchor.left;
     float left = known ? (anchor.left - info.rcMonitor.left) / s : work.right, right = known ? (anchor.right - info.rcMonitor.left) / s : work.right;
     float top = known ? (anchor.top - info.rcMonitor.top) / s : work.bottom - h;
+    if(known&&upperStatusAnchor){
+        const float below=(anchor.bottom-info.rcMonitor.top)/s+8;
+        return D2D1::Point2F(std::clamp(right-w,work.left,std::max(work.left,work.right-w)),
+                             std::clamp(below,work.top,std::max(work.top,work.bottom-h)));
+    }
     float x = left - w - 12, y = top;
     // above the dock, status bar or panel it came from, right edges lined up; beside it when there is no room.
     float above = top - h - 12;
@@ -97,15 +152,22 @@ void CalendarPanel::Move(int months) {
 }
 
 void CalendarPanel::Content(ID2D1DeviceContext* context) {
-    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    const bool clock=IsOwnedStatusFace();
+    D2D1_COLOR_F ink=clock?clockInk:material::Text(),soft=clock?clockInk:material::Muted();
+    if(clock)soft.a*=.72f;
     float left = 18, right = width - 18, top = 18, bottom = height - 18;
     // The header (44, 10 under it): "yyyy년 M월" and the keys (32, glyphs 17).
     SYSTEMTIME first = shown;
     first.wDay = 1;
     const std::wstring title = loc::Date(first, L"yyyy년 M월");
-    D2D1_RECT_F previous = D2D1::RectF(right - 64, top + 6, right - 32, top + 38), next = D2D1::RectF(right - 32, top + 6, right, top + 38);
+    const float nav=right-(clock?36.f:0.f);
+    D2D1_RECT_F previous=D2D1::RectF(nav-64,top+6,nav-32,top+38), next=D2D1::RectF(nav-32,top+6,nav,top+38);
     RevealRow(context, 0, [&] {
-    Label(context, title, 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right - 70, top + 44), ink, false);
+    Label(context, title, 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, nav - 70, top + 44), ink, false);
+    if(clock){
+        const auto fold=D2D1::RectF(right-32,top+6,right,top+38);
+        Press(context,kFold,fold,[&]{glyphs::Draw(context,"close",ink,{right-16,top+22},14);});
+    }
     Press(context, kPrevious, previous, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(previous.left + 16, previous.top + 16), 17); });
     Press(context, kNext, next, [&] { glyphs::Draw(context, "chevron", ink, D2D1::Point2F(next.left + 16, next.top + 16), 17); });
     });
@@ -167,6 +229,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
 }
 
 void CalendarPanel::Pressed(int id) {
+    if(id==kFold){Close();return;}
     if (id == kPrevious) {
         Move(-1);
     } else if (id == kNext) {

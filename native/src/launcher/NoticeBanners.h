@@ -38,13 +38,16 @@ public:
     std::function<bool(const NotificationFeed::Item&)> island;
     // The Fluid UI: the dock piece below the popups (screen pixels); a popup grows out of it and folds back into it.
     std::function<bool(RECT&)> bar;
+    // Returns true when the actual Home owns presentation (or an existing live source already owns it).
+    std::function<bool(const NotificationFeed::Item&)> inlineHome;
     // --panel-probe: shows `item` as a new popup without the freshness, app and C# checks.
     void Probe(const NotificationFeed::Item& item);
 
+    static bool CheckHomeRoute(std::string& report);
     struct Banner;
 
 private:
-    void Show(const NotificationFeed::Item& item);
+    void Show(const NotificationFeed::Item& item,bool audible=true);
     void Layout();
     void Paint(Banner* banner);
     void PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID2D1Bitmap* picture);

@@ -9,10 +9,9 @@
 
 namespace otb {
 
-void draw::Label(ID2D1DeviceContext* context, const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight, Align align,
+static void PaintLabel(ID2D1DeviceContext* context, const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, Align align,
                  const D2D1_RECT_F& box, D2D1_COLOR_F color, bool wrap, bool top) {
-    if (source.empty()) return;
-    const std::wstring& text = loc::T(source);
+    if (text.empty()) return;
     auto* format = Text::Message(size, weight, align, top);
     Com<IDWriteTextLayout> layout;
     if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, box.right - box.left,
@@ -28,6 +27,15 @@ void draw::Label(ID2D1DeviceContext* context, const std::wstring& source, float 
     context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
     context->DrawTextLayout(D2D1::Point2F(box.left, box.top), layout.Get(), brush.Get());
     context->PopAxisAlignedClip();
+}
+
+void draw::Label(ID2D1DeviceContext* context,const std::wstring& source,float size,DWRITE_FONT_WEIGHT weight,Align align,
+                 const D2D1_RECT_F& box,D2D1_COLOR_F color,bool wrap,bool top) {
+    PaintLabel(context,loc::T(source),size,weight,align,box,color,wrap,top);
+}
+void draw::VerbatimLabel(ID2D1DeviceContext* context,const std::wstring& text,float size,DWRITE_FONT_WEIGHT weight,Align align,
+                         const D2D1_RECT_F& box,D2D1_COLOR_F color) {
+    PaintLabel(context,text,size,weight,align,box,color,false,false);
 }
 
 float draw::TextWidth(const std::wstring& source, float size, DWRITE_FONT_WEIGHT weight) {

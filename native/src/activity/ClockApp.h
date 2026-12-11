@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <string>
+#include <vector>
 
 namespace otb {
 
@@ -9,7 +10,15 @@ namespace otb {
 // closed at once). Nothing is ever written there: starting, pausing and resetting stay in the Clock app.
 namespace clock_app {
 
+struct Alarm {
+    int hour=0, minute=0;
+    std::wstring name;
+    bool operator==(const Alarm&) const = default;
+};
+
 struct State {
+    bool alarmsRead = false;
+    std::vector<Alarm> enabledAlarms;
     bool timer = false, timerRunning = false;
     std::wstring timerId, timerName;
     long long duration = 0, remaining = 0, timerStart = 0;  // 100 ns units; the start is a UTC FILETIME, 0 while paused

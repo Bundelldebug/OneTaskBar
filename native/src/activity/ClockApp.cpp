@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include "ui/MediaCard.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include <cstring>
@@ -16,7 +17,7 @@ namespace {
 // An ApplicationDataCompositeValue as the hive keeps it: entries of [size][property type][name length][name][value],
 // each padded to 8 bytes. Only the whole numbers are wanted here.
 constexpr DWORD kComposite = 0x5f5e10d;
-constexpr uint32_t kInt32 = 4, kUInt32 = 5, kInt64 = 6;
+constexpr uint32_t kInt32 = 4, kUInt32 = 5, kInt64 = 6, kBoolean = 11;
 
 std::map<std::wstring, long long> Numbers(const BYTE* data, size_t size) {
     std::map<std::wstring, long long> numbers;
@@ -28,13 +29,15 @@ std::map<std::wstring, long long> Numbers(const BYTE* data, size_t size) {
         memcpy(&letters, data + at + 8, 4);
         if (length < 16 || length > size - at || letters > 200) break;
         size_t value = 12 + (size_t(letters) + 1) * 2;
-        size_t width = type == kInt64 ? 8 : type == kInt32 || type == kUInt32 ? 4 : 0;
+        size_t width = type == kInt64 ? 8 : type == kInt32 || type == kUInt32 ? 4 : type == kBoolean ? 1 : 0;
         if (width && value + width <= length) {
             std::wstring name(letters, L'\0');
             memcpy(&name[0], data + at + 12, size_t(letters) * 2);
             long long number = 0;
             if (width == 8) {
                 memcpy(&number, data + at + value, 8);
+            } else if (width == 1) {
+                number = data[at + value] != 0;
             } else {
                 int32_t small = 0;
                 memcpy(&small, data + at + value, 4);
@@ -90,7 +93,7 @@ long long Now() {
 }
 
 void Entry(std::vector<BYTE>& data, const wchar_t* name, uint32_t type, long long value) {
-    size_t letters = wcslen(name), width = type == kInt64 ? 8 : 4;
+    size_t letters = wcslen(name), width = type == kInt64 ? 8 : type == kBoolean ? 1 : 4;
     uint32_t head[3] = {uint32_t(12 + (letters + 1) * 2 + width), type, uint32_t(letters)};
     size_t at = data.size();
     data.resize(at + ((size_t(head[0]) + 7) & ~size_t(7)));
@@ -117,6 +120,18 @@ bool Read(const std::wstring& file, State& state) {
     HKEY root = nullptr;
     if (RegLoadAppKeyW(file.c_str(), &root, KEY_READ, 0, 0) != ERROR_SUCCESS) return false;
     State next;
+    next.alarmsRead = true;
+    Values(root, L"LocalState\\Alarms", [&](const std::map<std::wstring, long long>& values, const std::wstring&, const std::wstring& label) {
+        const auto enabled=values.find(L"IsEnabled"), hour=values.find(L"Hour"), minute=values.find(L"Minute");
+        if (enabled==values.end() || enabled->second!=1 || hour==values.end() || minute==values.end() ||
+            hour->second<0 || hour->second>23 || minute->second<0 || minute->second>59) return;
+        next.enabledAlarms.push_back({int(hour->second),int(minute->second),label});
+    });
+    std::sort(next.enabledAlarms.begin(),next.enabledAlarms.end(),[](const Alarm& a,const Alarm& b){
+        if(a.hour!=b.hour)return a.hour<b.hour;
+        if(a.minute!=b.minute)return a.minute<b.minute;
+        return a.name<b.name;
+    });
     long long soonest = 0, now = Now();
     Values(root, L"LocalState\\Timers", [&](const std::map<std::wstring, long long>& numbers, const std::wstring& id, const std::wstring& label) {
         auto get = [&](const wchar_t* name) {
@@ -185,6 +200,14 @@ bool WriteSample(const std::wstring& file, const State& state) {
     Entry(watch, L"StartTime", kInt64, state.watchStart);
     put(L"LocalState\\Timers", L"sample", state.timer ? &timer : nullptr);
     put(L"LocalState\\Stopwatch", L"sample", state.watch ? &watch : nullptr);
+    std::vector<BYTE> enabled, disabled;
+    const auto alarm=[&](std::vector<BYTE>& data,int hour,int minute,bool on){
+        Entry(data,L"Hour",kInt32,hour);Entry(data,L"Minute",kInt32,minute);Entry(data,L"IsEnabled",kBoolean,on);
+    };
+    if(!state.enabledAlarms.empty())alarm(enabled,state.enabledAlarms.front().hour,state.enabledAlarms.front().minute,true);
+    alarm(disabled,6,0,false);
+    put(L"LocalState\\Alarms",L"sample-enabled",enabled.empty()?nullptr:&enabled);
+    put(L"LocalState\\Alarms",L"sample-disabled",&disabled);
     RegCloseKey(root);
     return written;
 }

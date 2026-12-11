@@ -5,12 +5,17 @@
 #include "ui/Style.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
+#include "ui/DockLook.h"
 
 namespace otb::companion_look {
 // The compact controls and the expanding center share the dock material, independent of the panel theme.
 inline bool DarkStrip() { return style::Fluid() ? !style::Day() : style::DockDark(); }
 inline D2D1_COLOR_F StripInk(float alpha=1) {
     return DarkStrip() ? D2D1::ColorF(0xF5F7FA,alpha) : D2D1::ColorF(0x19221E,alpha);
+}
+// Accent marks an actual value or primary action, never an inferred toggle state.
+inline D2D1_COLOR_F Accent(float a=1){
+    return StripInk(a);
 }
 inline void Solid(ID2D1DeviceContext* c, D2D1_RECT_F box, float radius, D2D1_COLOR_F color) {
     if(box.right<=box.left || box.bottom<=box.top) return;
@@ -24,6 +29,20 @@ inline void Strip(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner,float hov
     Solid(c,box,corner,DarkStrip()?D2D1::ColorF(0x121720,.81f):D2D1::ColorF(0xDEE7ED,.88f));
     material::DockPlate(c,box,corner);
     if(hovered>0) Solid(c,box,corner,StripInk(.065f*std::clamp(hovered,0.f,1.f)));
+}
+// The center is a live panel like Quick, not another dock plate. Keep the chosen dock ink
+// readable even over an extreme backdrop, and use the panel's existing lens rim only once.
+inline void RibbonGlass(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner, bool live) {
+    const bool dark = DarkStrip();
+    D2D1_COLOR_F tint = dark ? D2D1::ColorF(0x141923, live ? .73f : 1.f)
+                            : D2D1::ColorF(0xE0EDF0, live ? .70f : 1.f);
+    D2D1_COLOR_F custom{};
+    if (live && dark && dock_look::PanelFill(true, custom)) {
+        custom.a = .76f;
+        tint = custom;
+    }
+    Solid(c, box, corner, tint);
+    if (!style::Light()) material::GlassEdge(c, box, corner);
 }
 inline void Panel(ID2D1DeviceContext* c, D2D1_RECT_F box, float corner) {
     Solid(c,box,corner,style::Day()?D2D1::ColorF(0xDEE7ED,.96f):D2D1::ColorF(0x121720,.89f));
@@ -58,8 +77,10 @@ inline Lanes Arrange(float available,float statusWidth) {
     const float seam=compact*.5f;
     const float reach=std::max(0.f,(home+std::max(0.f,home-42.f)*.034f-compact)*.5f);
     const float outboard=half-gutter-seam-16-reach;
-    const float status=std::min(statusWidth,std::max(64.f,outboard-40));
-    const float quick=half>=seam+80?72.f:0.f;
+    const float symmetric=std::max(96.f,statusWidth);
+    const float status=std::min(symmetric,std::max(64.f,outboard-40));
+    // Match the complete clockwise control group to the time capsule; keep both anchored symmetrically.
+    const float quick=half>=seam+80?status:0.f;
     const float clockX=std::max(0.f,half-seam-8-status);
     const float quickX=half+seam+8;
     // Reserve the maximum elastic extension of HOME once. The two outer strips never

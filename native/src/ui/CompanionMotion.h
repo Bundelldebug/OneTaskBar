@@ -3,6 +3,12 @@
 #include <cmath>
 
 namespace otb::companion_motion {
+// Advance the same curves at a calmer speed only in the companion upper band.
+// The selected motion speed remains a separate factor; reduced motion never steps these curves.
+inline constexpr double kUpperPace = .82;
+inline constexpr double UpperDelta(double elapsed, double userPace = 1.) {
+    return elapsed * userPace * kUpperPace;
+}
 // Closed-form, underdamped spring. Changing destination preserves both position and speed;
 // no frame-count dependency and no per-frame relayout of the adjoining menu groups.
 struct Spring {

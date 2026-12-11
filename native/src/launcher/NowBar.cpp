@@ -1,5 +1,6 @@
 #include "custom/Look.h"
 #include "launcher/NowBar.h"
+#include "ui/NowPlayerLayout.h"
 #include "ui/PillLook.h"
 #include "ui/FileDrop.h"
 #include "activity/OrielActivities.h"
@@ -130,8 +131,7 @@ NowBar::Box NowBar::FitAlone(bool open) const {
     if (style::DockVertical()) {
         float screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
         float wide = std::max(1.f, std::min(400.f, screenWidth - 104));
-        float poster = largeCover && media.cover ? std::max(0.f, std::min({288.f, wide - 56, screenHeight - 202})) : 0;
-        if (poster < 120) poster = 0;
+        float poster=now_player::Poster(largeCover,bool(media.cover),wide,screenHeight-24);
         float tall = poster > 0 ? poster + 178 : std::min(130.f, screenHeight - 24);
         bool left = style::dockEdge == 0;
         if (open) return Box{left ? 80.f : screenWidth - 80 - wide, 12, wide, tall};
@@ -161,14 +161,12 @@ NowBar::Box NowBar::FitAlone(bool open) const {
     float compact = referenceStyle ? limit : limit < 84 ? std::min(kCompact, limit) : limit;
     const float foldedHeight = kCompact;
     float popupWidth = std::max(1.f, std::min(400.f, screenWidth - 24));
-    float cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, cy - 178 - 8 - 12))) : 0;
-    if (cover < 120) cover = 0;
+    float cover=now_player::Poster(largeCover,bool(media.cover),popupWidth,cy-8-12);
     float popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, cy - 8 - 12));
     if (style::DockAtTop()) {
         float screenHeight = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
         float below = cy + kCompact + 8, room = screenHeight - below - 12;
-        cover = largeCover && media.cover ? std::max(0.f, std::min(288.f, std::min(popupWidth - 56, room - 178))) : 0;
-        if (cover < 120) cover = 0;
+        cover=now_player::Poster(largeCover,bool(media.cover),popupWidth,room);
         popupHeight = cover > 0 ? cover + 178 : std::min(130.f, std::max(100.f, room));
     }
     float popupX = style::DockBottomLeft() ? live_layout::CentreLeft(screenWidth, popupWidth) : 12.f;
@@ -182,7 +180,7 @@ void NowBar::Refresh() {
     // ShowNowBar / NowBarLargeCover from the C# settings; the bar shows while something plays or is paused.
     Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
     // The Dex bar has no room beside it; the media is in the top bar's chip.
-    enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && displayAllowed;
+    enabled = settings["ShowNowBar"].Bool(true) && !style::dexStyle && !style::companionBar && displayAllowed;
     referenceStyle = settings["NowBarStyle"].Number(1) != 0 && style::Glass95() && !style::DockVertical();
     largeCover = settings["NowBarLargeCover"].Bool(false);
     sideCapsule = style::DockVertical() && style::Glass95() && settings["NowBarSideCapsule"].Bool(false);

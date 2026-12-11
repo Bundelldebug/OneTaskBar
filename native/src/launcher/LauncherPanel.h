@@ -10,6 +10,8 @@
 #include "ui/CompanionMotion.h"
 
 namespace otb {
+class TopBar;
+class Dock;
 
 // What the C# glass panels share: a glass window above the dock, Motion.Button on its buttons, dismissal by a press
 // outside, by losing activation or by Escape. The glass (blur, tint, rim) is its own layer, so it stays where it is
@@ -41,6 +43,7 @@ public:
     bool openWithoutFocus=false;
     // Gone at once, without the closing motion (another panel takes its place).
     void HideNow();
+    void SetUpperFullscreenScene(float opacity, bool interactive, bool parked);
     // PanelMorph.Replace: this panel takes over from `old` (quick settings and its pages): the glass springs from old's
     // outline to its own in 320 ms (spring .88) while the content fades in from 32 %, and old's content stays above it,
     // fading out and shrinking 3.5 % over the first half, without its glass. Falls back to Open when the outlines
@@ -49,7 +52,7 @@ public:
     void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
-    bool VisibleFootprint(RECT& rect)const{return surface.VisibleFootprint(rect);}
+    bool VisibleFootprint(RECT& rect) const;
     bool VisibleAt(POINT at) const{return surface.ElasticContains(at);}
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
     void SetOwnedArea(std::function<bool(POINT)> owned) { ownedArea = std::move(owned); }
@@ -57,8 +60,12 @@ public:
     // at the left. False from the function keeps the centre.
     std::function<bool(RECT&)> leftAnchor;
     // The next opening hangs under the top status bar: 1 at its left end, 2 at its right (8 DIP in, 4 under).
-    void FromTop(int side) { topNext = side; statusButtonNext={}; }
-    void FromStatusButton(const RECT& button) { topNext=2; statusButtonNext=button; }
+    void FromTop(int side) { fixedNext={}; dockStatusNext={}; topNext = side; statusButtonNext = {}; statusSpringNext = false; sourcePending = true; }
+    void FromStatusButton(const RECT& button) { fixedNext={}; dockStatusNext={}; topNext = 2; statusButtonNext = button; statusSpringNext = false; sourcePending = true; }
+    void FromStatusCapsule(const RECT& button) { FromStatusButton(button); statusSpringNext = true; }
+    // Takes over the pressed segment of a grouped upper control; no legacy/bottom entry gets this route.
+    void FromFixedCapsule(TopBar& bar,int id,const RECT& screen,bool speakerHover=false);
+    void FromDockStatus(Dock& dock);
     // A second area (the top bar) whose presses do not count as outside.
     static inline std::function<bool(POINT)> barArea;
     // The Fluid UI: the dock part this panel unfolds from. `holder` identifies the panel to the dock; returns false when
@@ -70,8 +77,17 @@ public:
 
 protected:
     // Nonzero only for the opt-in companion upper panels; every legacy shell surface retains its usual motion.
+    virtual bool FromExpandedHome()const{return false;}
     virtual float CompanionAnchorWidth()const{return 0;}
     virtual void CompanionResumed(){}
+    // Only an in-place replacement (the upper clock/calendar) owns its invoking face.
+    // Other toolbar popovers remain separate surfaces hanging below their triggers.
+    virtual bool EndsAtStatusRight()const{return false;}
+    virtual bool OwnsStatusFace() const { return false; }
+    bool IsOwnedStatusFace() const { return statusSpringActive && (OwnsStatusFace() || fixed.Live() || dockStatus.Live()); }
+    bool TracksStatusFootprint() const { return IsOwnedStatusFace() || (statusSpringActive && FromExpandedHome()); }
+    virtual void PaintBorrowedStatusInk(ID2D1DeviceContext*, const D2D1_RECT_F&, float, float) const {}
+    virtual void StatusFaceVisible(const RECT&, const RECT&) {}
     bool FromActivity() const { return activitySource; }
     HMONITOR PlacementMonitor() const;
     static constexpr int kNone = -1;
@@ -181,6 +197,10 @@ private:
     static constexpr UINT_PTR kDrawingTimer = 0x4F544252;
     void DeferDrawingRetirement();
     void RetireDrawing();
+    struct FixedRoute { TopBar* bar=nullptr; int id=0; std::weak_ptr<int> life; bool speakerHover=false; bool Live()const{return bar&&!life.expired();} } fixed,fixedNext;
+    struct DockStatusRoute {Dock* dock=nullptr;std::weak_ptr<int> life;bool Live() const{return dock&&!life.expired();}} dockStatus,dockStatusNext;
+    void PresentStatusFace(const RECT& footprint);
+    bool fixedReturnPressed=false;
     bool directPointer = false;
     struct SpotRect {
         D2D1_RECT_F rect;
@@ -200,7 +220,7 @@ private:
     Bud activityBud;
     // The Fluid UI's readability step for the panel at its place; true when it changed.
     bool Read(bool fresh);
-    void DrawGlass(const D2D1_RECT_F& shape);
+    void DrawGlass(const D2D1_RECT_F& shape, float corner = -1);
     void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
     void FadeAway();
     void Animate();
@@ -227,8 +247,12 @@ private:
     bool seamActive=false,seamHoverReturn=false;
     RECT statusButton{},statusButtonNext{};
     Tween statusReveal;
-    bool statusActive=false;
-    float statusPivot=.72f;
+    companion_motion::Spring statusMotion;
+    D2D1_RECT_F statusPose{};
+    bool statusActive = false, statusSpringActive = false, statusSpringNext = false;
+    bool sourcePending = false, statusPainted = false;
+    float statusPivot = .72f, statusAnchorX = 0;
+    bool StepStatusMotion(double seconds);
     // Launcher: the content's motion. Appear: elapsed time of the opening or closing.
     Tween opacity, scale, shift;
     double appear = 1;  // 0..1 through the opening (Appear)

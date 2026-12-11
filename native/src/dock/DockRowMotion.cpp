@@ -15,6 +15,17 @@ void Dock::ReserveLowerWidgets(float dips) {
 }
 
 bool Dock::LowerWidgetLane(RECT& lane) const {
+    if(style::companionBar){
+        RECT box{};if(away||concealedFull||concealedTray||!displayApps||!apps.VisibleFootprint(box))return false;
+        const auto gap=LONG(std::lround(8*apps.Scale()));
+        lane={box.left+gap,box.top+2,box.left+LONG(std::lround(dexLeft*apps.Scale()))-gap,box.bottom-2};
+        if(lowerWidgetDips>0 && lane.right-lane.left<MulDiv(82,GetDpiForWindow(apps.Handle()),96)){
+            // With high interface zoom, keep the paging key clickable above the row
+            // instead of covering Finder/nav or losing saved widgets.
+            lane.right=box.right-gap;OffsetRect(&lane,0,-(box.bottom-box.top+gap));
+        }
+        return !IsRectEmpty(&lane);
+    }
     if (style::dexStyle || style::DockVertical() || away || concealedFull || concealedTray ||
         !displayStatus || !displayApps || !apps.Visible() || !status.Visible()) return false;
     RECT appBox{}, statusBox{};

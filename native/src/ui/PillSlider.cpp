@@ -19,7 +19,7 @@ D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g
 D2D1_COLOR_F ControlWhite() { return Argb(0xFF, 0xF4, 0xF8, 0xF5); }
 
 // PillSlider.DrawValueNumber: the level at the right end of a horizontal slider, dark where the fill covers it.
-void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base) {
+void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D1_RECT_F& filled, int value, D2D1_COLOR_F base, const SliderTone* tone = nullptr) {
     if (!style::ValueNumbers()) return;
     float h = rect.bottom - rect.top, size = std::clamp(h * .25f, 10.f, 16.f);
     std::wstring label = std::to_wstring(std::clamp(value, 0, 100));
@@ -32,17 +32,21 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
     Text::Draw(context, label, format, box, brush.Get());
     if (filled.right <= filled.left) return;
     context->PushAxisAlignedClip(filled, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    brush->SetColor(style::Glass95() ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
+    brush->SetColor(tone ? tone->onInk : style::Glass95() ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
     Text::Draw(context, label, format, box, brush.Get());
     context->PopAxisAlignedClip();
 }
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output) {
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output, const SliderTone* tone,bool allowNumber) {
     float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
     float cross = vertical ? w : h;
     bool glass = style::Glass95();
-    if (glass) {
+    if (tone) {
+        Com<ID2D1SolidColorBrush> back;
+        context->CreateSolidColorBrush(tone->track, back.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), back.Get());
+    } else if (glass) {
         material::Film(context, rect, radius);
     } else {
         // PillSlider before 9.5 (Light, no border): the #3C77817F track.
@@ -58,7 +62,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
                                   : D2D1::RectF(rect.left, rect.top, rect.left + fillWidth, rect.bottom);
     float fillRadius = std::min(fillWidth, cross) / 2;
     Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(glass ? material::OnFace() : ControlWhite(), brush.Put());
+    context->CreateSolidColorBrush(tone ? tone->fill : glass ? material::OnFace() : ControlWhite(), brush.Put());
     if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
     if (glass && optics) {
         // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
@@ -89,16 +93,16 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
         };
         // wherever the mark sits on the empty track (not only at 0: a low value's fill ends before it) it
         // is white; the filled part over it is drawn below in the fill's ink, so the colour splits at the fill's edge.
-        mark(!(glass && style::Day()) ? Argb(0xFF, 0xFF, 0xFF, 0xFF) : glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
+        mark(tone ? tone->ink : !(glass && style::Day()) ? Argb(0xFF, 0xFF, 0xFF, 0xFF) : glass ? material::Text() : Argb(0xFF, 0x30, 0x3A, 0x36));
         if (fillWidth > 0) {
             Com<ID2D1RoundedRectangleGeometry> clip;
             Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(filled, fillRadius, fillRadius), clip.Put());
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
-            mark(glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
+            mark(tone ? tone->onInk : glass ? material::OnInk() : Argb(0xFF, 0x35, 0x41, 0x3B));
             context->PopLayer();
         }
     }
-    if (!vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, glass ? material::Text() : ControlWhite());
+    if (allowNumber && !vertical) ValueNumber(context, rect, fillWidth > 0 ? filled : D2D1::RectF(), value, tone ? tone->ink : glass ? material::Text() : ControlWhite(), tone);
     context->PopLayer();
 }
 

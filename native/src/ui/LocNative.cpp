@@ -4,6 +4,10 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"상단바 홈", L"Top bar home", L"トップバーのホーム", L"顶栏主页"},
+    {L"포인터로 열기", L"Open on hover", L"ホバーで開く", L"悬停打开"},
+    {L"포인터를 잠시 올려 열 항목을 선택하세요", L"Choose what opens when you rest the pointer on it.", L"ポインターを置くと開く項目を選択してください", L"选择指针短暂停留时打开的项目"},
+    {L"소리 출력", L"Audio output", L"音声出力", L"音频输出"},
     {L"선택한 도시의 현지 시각을 표시합니다", L"Show local time in the selected city", L"選んだ都市の現地時刻を表示", L"显示所选城市的当地时间"},
     {L"화면 구성", L"Desktop layout", L"画面構成", L"桌面布局"},
     {L"알림 및 빠른 설정", L"Notifications and quick settings", L"通知とクイック設定", L"通知和快捷设置"},
@@ -31,6 +35,9 @@ extern const Word kNative[] = {
     {L"재개",L"Resume",L"再開",L"继续"},
     {L"부팅 시각",L"Boot time",L"起動時刻",L"启动时间"},
     {L"사용 가능한 공간",L"Available",L"空き容量",L"可用空间"},
+    {L"사용 중인 메모리",L"In use",L"使用中",L"使用中"},
+    {L"사용 가능한 메모리",L"Available",L"利用可能",L"可用"},
+    {L"전체 물리 메모리",L"Total physical memory",L"物理メモリ合計",L"物理内存总量"},
     {L"전원 연결됨",L"Connected to power",L"電源に接続中",L"已接通电源"},
     {L"남은 시간",L"Remaining",L"残り時間",L"剩余时间"},
     {L"시작",L"Start",L"開始",L"开始"},

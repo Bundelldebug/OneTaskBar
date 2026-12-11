@@ -1,4 +1,10 @@
+#include "ui/CompactActivityFace.h"
+#include "ui/PillLook.h"
+#include "ui/NowPlayingFace.h"
+#include "ui/ArtworkPalette.h"
 #include "dock/TopBar.h"
+#include "shell/Icons.h"
+#include "system/Brightness.h"
 #include "dock/CompanionAppearance.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
@@ -40,12 +46,23 @@ bool TopBar::CompanionWidgetLane(RECT& lane) const {
     return lane.right-lane.left>=MulDiv(40,GetDpiForWindow(right->Handle()),96);
 }
 RECT TopBar::CompanionControlBounds(bool notifications) const {
-    if(!style::companionBar || concealed || !referenceShowQuick || !right) return {};
+    if(style::companionBar&&companionDockControl&&!concealed)return companionDockControl(notifications);
+    return {};
+}
+RECT TopBar::CompanionButtonBounds(int id) const {
+    if(!style::companionBar || concealed || !referenceShowQuick || !right || companionControlsClipped) return {};
+    if(pressedFixedId==id)return pressedFixedBounds;
+    if(fixedSourceSuppressed){
+        const int order[]={5,7,kCompanionClipboard};
+        for(size_t i=0;i<3;i++)if(order[i]==id&&fixedWings[i]){RECT r{};if(fixedWings[i]->VisibleFootprint(r))return r;}
+        for(auto& item:fixedFaces)if(item.second.id==id)return item.second.source;
+        return {};
+    }
     RECT visible{};
     if(!right->VisibleFootprint(visible) || IsRectEmpty(&visible) || parts.empty()) return {};
     const float design=parts.back().left+parts.back().width;
     if(design<=0) return {};
-    const int wanted=notifications?5:7;
+    const int wanted=id;
     const auto edge=[&](float dip){return visible.left+LONG(std::lround((visible.right-visible.left)*dip/design));};
     for(const auto& p:parts) if(p.id==wanted) return {edge(p.left),visible.top,edge(p.left+p.width),visible.bottom};
     return {};
@@ -62,29 +79,14 @@ RECT TopBar::CompanionSlotBounds() const {
 
 void TopBar::LayoutGlance(const RECT& monitor) {
     if(!glance) return;
-    if(!style::companionBar || concealed){KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
-    const auto previous=std::move(glanceRows);
-    glanceRows=companion::Current(activities);
+    if(!style::companionBar || concealed){HideSatellites();KillTimer(glance->Handle(),kRest);KillTimer(glance->Handle(),kBridge);if(glance->Visible() || HomeInMotion())ResetReferenceInteraction();if(glance->Visible())glance->Hide();return;}
+    if(homeDetailOwnsSource && !HomeInMotion()){HideSatellites();if(glance->Visible())glance->Hide();return;}
+    glanceRows=probe?companion::Rows(activities,nullptr):companion::Current(activities);
     if(media.active)glanceRows.insert(glanceRows.begin(),{L"@media",media.title.empty()?loc::T(L"미디어"):media.title,media.artist,"play",
        media.duration>0?std::clamp(media.Current()/media.duration,0.,1.):-1.});
     if(glanceRows.empty())glanceRows.push_back({L"@day",date,clock,"calendar"});
-    const auto now=GetTickCount64();
-    if(glanceReturnAt && now>=glanceReturnAt){glanceReturnAt=0;glanceKey=glanceReturnTo;AnimateGlance();}
-    if(!previous.empty()){
-        for(const auto& row:glanceRows){
-            if(row.key==L"@media"||row.key==L"@day"||row.key==glanceKey)continue;
-            if(std::none_of(previous.begin(),previous.end(),[&](const auto& old){return old.key==row.key;})){
-                if(!glanceReturnAt) glanceReturnTo=glanceKey;
-                glanceReturnAt=now+5500;
-                glanceKey=row.key;
-                AnimateGlance();
-                break;
-            }
-        }
-    }
-    size_t i=companion::Find(glanceRows,glanceKey);
-    const auto& item=glanceRows[i];
-    if(glanceKey!=item.key){glanceKey=item.key; AnimateGlance();}
+    ArrangeSources();
+    SyncHomeStack(referenceHome.goal>0 && style::Animations());
     (void)monitor;
     if(HomeInMotion()){DrawReferenceHome();return;}
     const int width=int(std::lround((referenceCompact+28)*glance->Scale()));
@@ -92,44 +94,152 @@ void TopBar::LayoutGlance(const RECT& monitor) {
     RECT current{};GetWindowRect(glance->Handle(),&current);
     const RECT slot={referenceCenter-width/2,referenceY,referenceCenter-width/2+width,referenceY+h};
     if(!EqualRect(&slot,&current))glance->Place(slot.left,slot.top,width,h);
-    if(!glance->Visible())glance->Show();
     DrawGlance();
+    if(!glance->Visible())glance->Show();
 }
 void TopBar::DrawGlance() {
     if(!glance || concealed || !style::companionBar || glanceRows.empty() || HomeInMotion())return;
-    const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
+    const bool incoming=!inlineNotice.live.empty();
+    const auto& row=incoming?inlineRow:glanceRows[companion::Find(glanceRows,glanceKey)];
     RECT area{};GetClientRect(glance->Handle(),&area);
     const float slot=area.right/glance->Scale(),h=34,mid=h*.5f;
     const auto caption=GlanceCaption(row);
-    const auto token=row.key==L"@media"?row.key+row.title:row.key;
+    const auto token=incoming?row.key+inlineNotice.live.front().appId+L":"+std::to_wstring(inlineNotice.live.front().id):
+                     row.key==L"@media"?row.key+row.title:row.key;
     if(token!=glanceWidthToken || !glanceNatural){
         if(!glanceWidthToken.empty() && token!=glanceWidthToken && glanceAmount>=1)AnimateGlance();
-        glanceWidthToken=token;glanceNatural=draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
+        glanceWidthToken=token;
+        glanceNatural=incoming?referenceCompact:draw::TextWidth(caption,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD)+67;
     }
-    const float target=row.key==L"@day"?std::min(125.f,referenceCompact):std::clamp(glanceNatural,118.f,referenceCompact);
+    const auto occupied=std::min<size_t>(4,std::count_if(glanceRows.begin(),glanceRows.end(),[&](const auto& r){return r.key!=glanceKey&&r.key!=L"@day";}));
+    const bool player=row.key==L"@media"&&media.active;
+    compactSpace.Observe(player,glanceNatural,referenceCompact,int(occupied),style::Animations()&&glance->Visible());
+    if(compactSpace.Moving()&&!FrameClock::Instance().Running(&compactSpace)){
+        FrameClock::Instance().Run(&compactSpace,[this](double dt){
+            if(concealed||HomeInMotion()||!style::companionBar||!glance->Visible())return false;
+            compactSpace.Step(companion_motion::UpperDelta(dt, style::Pace()));
+            DrawGlance();
+            return compactSpace.Moving();
+        });
+    }
+    const float target=player?compactSpace.width.value:row.key==L"@day"?h:std::clamp(glanceNatural,118.f,referenceCompact);
     float progress=float(SpringPosition(glanceAccent.phase,.67));
     float w=glanceOldWidth>0?glanceOldWidth+(target-glanceOldWidth)*progress:target;
+    w=std::max(h,w);
     glanceDrawWidth=w;
-    const float drawn=std::clamp(w*glanceAccent.x,42.f,slot);
+    const float drawn=std::clamp(w*glanceAccent.x,h,slot);
+    const bool widthChanged=std::lround(referenceChipWidth*glance->Scale())!=std::lround(drawn*glance->Scale());
     referenceChipWidth=drawn;
     glance->ElasticPose((slot-drawn)/2,0,drawn,h,w,h,mid);
+    const bool changed=LayoutSatellites();
+    const LONG reservedLeft=LONG(std::lround(compactSpace.Reach(true)*glance->Scale()));
+    const LONG reservedRight=LONG(std::lround(compactSpace.Reach(false)*glance->Scale()));
+    const bool reserveChanged=reservedLeft!=lastReserveLeft||reservedRight!=lastReserveRight;
+    lastReserveLeft=reservedLeft;lastReserveRight=reservedRight;
+    if(widthChanged||changed||reserveChanged)UpdateCompanionOffsets();
+    const D2D1_RECT_F shape{0, 0, w, h};
+    dock_look::ConfigureBackdrop(*glance);
+    glance->SetGlassShape(shape, mid);
+    glance->DrawPlate([&](ID2D1DeviceContext* c) {
+        if(row.key==L"@day")material::DockPlate(c,shape,mid);
+        else companion_look::Solid(c,shape,mid,SourceTint(row));
+    });
     glance->Draw([&](ID2D1DeviceContext* c){
-        companion_look::Strip(c,{0,0,w,h},mid,glanceHover);
-        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount);
+        if (glanceHover) companion_look::Solid(c, {0, 0, w, h}, mid, CompactDockInk(2, .065f));
+        PaintGlanceFace(c,row,caption,w,.4f+.6f*glanceAmount,true);
+        if(sourceDropKey==row.key)companion_look::Solid(c,shape,mid,D2D1::ColorF(1,1,1,.17f));
     });
 }
 std::wstring TopBar::GlanceCaption(const companion::Row& row) const {
+    if(row.key==L"@incoming-notice")return row.title;
     std::wstring caption=row.key==L"@day"?loc::Say(L"홈",L"Home",L"ホーム",L"主页"):row.title;
     bool numeric=!row.detail.empty() && row.detail.size()<=14 && row.detail.find_first_of(L"0123456789")!=std::wstring::npos;
     if(numeric && row.key!=L"@day" && row.key!=L"@media")caption=row.detail;
     return caption;
 }
-void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a) {
+void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,const std::wstring& caption,float w,float a,bool dockFace) {
         constexpr float h=34,mid=h/2;
         if(w<1 || a<=0)return;
-        const auto ink=companion_look::StripInk(a);
+        const auto tone = [&](float opacity) {
+            return dockFace ? CompactDockInk(2, opacity) : companion_look::StripInk(opacity);
+        };
+        const activity::Item* source=nullptr;
+        if(row.source>=0 && size_t(row.source)<activities.size() && activity::Key(activities[row.source])==row.key)
+            source=&activities[row.source];
+        live_view::CompactFace face{};
+        if(source){
+            face=live_view::CompactPalette(*source,pill_look::On(),D2D1::ColorF(0x000000,.94f));
+            auto bg=SourceTint(row);bg.a*=a;
+            companion_look::Solid(c,{0,0,w,h},mid,bg);
+
+            if(face.pill)pill_look::Halo(c,{0,0,w,h},mid,face.accent,(source->running?1.f:.55f)*a);
+        }
+        if(!source && row.key!=L"@day"){auto bg=SourceTint(row);bg.a*=a;companion_look::Solid(c,{0,0,w,h},mid,bg);}
+        auto ink=row.key==L"@day"?tone(1):D2D1::ColorF(0xFFFFFF);ink.a*=a;
+        referenceCompactKeys.clear();
+        if(row.key==L"@incoming-notice"){
+            if(inlineLogoSource&&!inlineLogo)c->CreateBitmapFromWicBitmap(inlineLogoSource.Get(),nullptr,inlineLogo.Put());
+            ID2D1Bitmap* icon=inlineLogo.Get();
+            if(!icon&&!inlineNotice.live.empty()){
+                const auto& id=inlineNotice.live.front().appId;
+                if(!probe&&!id.empty()&&id.size()<=512&&id.find_first_of(L"\\/:")==std::wstring::npos)
+                    icon=Icons::Get(c,L"shell:AppsFolder\\"+id,32);
+            }
+            if(icon)draw::Cover(c,icon,{5,3,33,31},9);
+            else glyphs::Draw(c,"notification",ink,{19,mid},17);
+            if(w<72)return; // While growing from the artwork-only face, publish the icon first.
+            const bool badge=inlineSenderCount>1 && w>152;
+            const float end=w-(badge?28.f:9.f);
+            const bool two=!row.detail.empty();
+            auto sub=ink;sub.a*=.83f;
+            draw::VerbatimLabel(c,caption,two?12.f:13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{39,two?1.f:0.f,end,two?17.f:h},ink);
+            if(two)draw::VerbatimLabel(c,row.detail,11.5f,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{39,16,end,33},sub);
+            if(badge){
+                companion_look::Solid(c,{w-23,8,w-5,26},9,D2D1::ColorF(1,1,1,.13f*a));
+                draw::VerbatimLabel(c,std::to_wstring(inlineSenderCount),10,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{w-23,8,w-5,26},ink);
+            }
+            return;
+        }
+        if(row.key==L"@day") {
+            glyphs::Draw(c,"home",ink,{w*.5f,mid},16.f);
+            return;
+        }
+        if(row.key==L"@media" && media.active){
+            if(media.cover.Get()!=glanceArtSource.Get()){
+                glanceArt.Reset();glanceArtSource=media.cover;
+                if(media.cover)c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());
+            }
+            // Only a visible title and all three drawn controls justify the full treatment.
+            // While growing, do not expose transports until their text layout fits again.
+            if(compactSpace.artwork || w<compact_media::readable){
+                referenceCompactTitle.Rest();
+                const D2D1_RECT_F album{(w-h)*.5f+1,1,(w+h)*.5f-1,h-1};
+                if(glanceArt)draw::Cover(c,glanceArt.Get(),album,(h-2)*.5f);
+                else glyphs::Draw(c,"volume",ink,{w*.5f,mid},16);
+                return;
+            }
+            const float end=w;
+            const float zoom=h/44.f;
+            D2D1_MATRIX_3X2_F orig;c->GetTransform(&orig);
+            c->SetTransform(D2D1::Matrix3x2F::Scale(zoom,zoom)*orig);
+            if(media.cover.Get()!=referenceWaveSource.Get()){
+                referenceWaveSource=media.cover;referenceWaveTone=ArtworkPalette::Read(media.cover.Get()).progress;
+            }
+            Com<ID2D1SolidColorBrush> brushes[3];
+            if(media.playing)now_playing::Wave(c,{0,0,end/zoom,44},media.cover?referenceWaveTone:ink,.72f*a,style::Animations()?GetTickCount64()*.001:0.,brushes);
+            now_playing::Face(c,{0,0,end/zoom,44},ink,glanceArt.Get(),media,referenceCompactTitle,[&](D2D1_RECT_F area,int key){
+                if(key)referenceCompactKeys.emplace_back(key,D2D1::RectF(area.left*zoom,area.top*zoom,area.right*zoom,area.bottom*zoom));
+            });
+            c->SetTransform(orig);
+
+            return;
+        }
         const bool home=row.key==L"@day";
-        const float glyphX=home?std::max(19.f,(w-draw::TextWidth(caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD)-22)*.5f+7):19;
+        const float glyphX=19;
+        // One recognizable badge remains at the leading edge of every glance.
+        auto badge=source?face.accent:tone(.10f);
+        badge.a*=a;
+        companion_look::Solid(c,{7,5,31,29},12,badge);
         if(row.key==L"@media" && media.cover){
             if(glanceArtSource.Get()!=media.cover.Get()){glanceArt.Reset();glanceArtSource=media.cover;c->CreateBitmapFromWicBitmap(media.cover.Get(),nullptr,glanceArt.Put());}
             if(glanceArt){
@@ -138,18 +248,25 @@ void TopBar::PaintGlanceFace(ID2D1DeviceContext* c,const companion::Row& row,con
                 draw::Cover(c,glanceArt.Get(),D2D1::RectF(9,mid-10,29,mid+10),5);
                 if(fade)c->PopLayer();
             }
+        } else if(source && (activity::Live(source->kind)||source->notice) && source->kind!=activity::Kind::LoginCode) {
+            live_view::Icon(c,*source,{9,7,29,27});
         } else {
-            const char* glyph=row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
-            glyphs::Draw(c,glyph,companion_look::StripInk(.9f*a),{glyphX,mid},home?15.f:16.f);
+            const char* glyph=source&&face.copied?"check":row.key==L"@media"?(media.playing?"pause":"play"):home?"home":row.glyph.c_str();
+            glyphs::Draw(c,glyph,source?D2D1::ColorF(0xFFFFFF,a):tone(.9f*a),{glyphX,mid},home?15.f:15.5f);
         }
-        const D2D1_RECT_F title={home?glyphX+14:36,1,home?w-10:(glanceRows.size()>1?w-27:w-10),h-1};
+        const D2D1_RECT_F title={36,1,(home||glanceRows.size()>1)?w-26:w-10,h-1};
         draw::Label(c,caption,14,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,title,ink,false);
-        if(glanceRows.size()>1 && !home)
-            glyphs::Draw(c,"chevron",companion_look::StripInk(.62f*a),{w-14,mid},10);
+        if(home){
+            // Down disclosure, intentionally not a paging chevron.
+            D2D1_MATRIX_3X2_F restore{};c->GetTransform(&restore);
+            c->SetTransform(D2D1::Matrix3x2F::Rotation(90,{w-14,mid})*restore);
+            glyphs::Draw(c,"chevron",tone(.68f*a),{w-14,mid},10);
+            c->SetTransform(restore);
+        }
         if(row.progress>=0 && row.key!=L"@media"){
             const float edge=28+float(std::clamp(row.progress,0.,1.))*std::max(0.f,w-56);
-            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,companion_look::StripInk(.12f*a));
-            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,companion_look::StripInk(.7f*a));
+            companion_look::Solid(c,{28,h-5,w-28,h-3.5f},.75f,tone(.12f*a));
+            companion_look::Solid(c,{28,h-5,edge,h-3.5f},.75f,source?face.accent:tone(.7f*a));
         }
 }
 void TopBar::AnimateGlance() {
@@ -159,7 +276,7 @@ void TopBar::AnimateGlance() {
     glanceAmount=0;
     FrameClock::Instance().Run(&glanceAmount,[this](double dt){
         if(!glance->Visible())return false;
-        bool moving=glanceAccent.Step(dt*style::Pace());
+        bool moving=glanceAccent.Step(companion_motion::UpperDelta(dt, style::Pace()));
         glanceAmount=float(std::clamp((glanceAccent.phase-.13)/.50,0.,1.));
         DrawGlance();return moving;
     });
@@ -167,8 +284,8 @@ void TopBar::AnimateGlance() {
 void TopBar::PickGlance(int step) {
     if(glanceRows.size()<2)return;
     glanceReturnAt=0;
-    int n=int(glanceRows.size()),i=int(companion::Find(glanceRows,glanceKey));
-    glanceKey=glanceRows[(i+n+step)%n].key;AnimateGlance();DrawGlance();
+    int n=int(sourceOrder.shown.size());if(n<2)return;
+    if(sourceOrder.Swap(sourceOrder.shown.front(),sourceOrder.shown[(step%n+n)%n])){ArrangeSources();DrawGlance();}
 }
 void TopBar::OpenGlance() {
     if(glanceRows.empty())return;
@@ -179,18 +296,49 @@ void TopBar::OpenGlance() {
     else if(row.source>=0)PressActivity(kActivityBase+row.source);
     else shell::Open(L"ms-settings:powersleep");
 }
+int TopBar::CompactMediaKey(float x,float y)const{
+    if(glanceKey!=L"@media"||!media.active||referenceChipWidth<=0||HomeInMotion())return 0;
+    RECT host{};GetClientRect(glance->Handle(),&host);
+    x=(x-(host.right/glance->Scale()-referenceChipWidth)*.5f)*glanceDrawWidth/referenceChipWidth;
+    for(const auto& [id,b]:referenceCompactKeys)if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom)return id;
+    return 0;
+}
 bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(!style::companionBar || !glance)return false;
+    if (!fullscreenInteractive && m == WM_TIMER && (w == kRest || w == kBridge || w == kCompanionHoverTimer)) {
+        KillTimer(glance->Handle(), w);
+        return true;
+    }
+    if (m==Brightness::kBrightnessMessage) {
+        const int value=int(w);
+        const int next=value>=0 && value<=100 ? value : -1;
+        if (referenceBrightness!=next) {
+            referenceBrightness=next;
+            if (HomeInMotion() && !referenceDownId) DrawReferenceHome();
+        }
+        r=0;
+        return true;
+    }
+    if(InlineMessage(m,w,l,r))return true;
     if(ReferenceHomeMessage(m,w,l,r))return true;
+    if(SourcePointer(glance->Handle(),glanceKey,m,l,r,true))return true;
+    const auto transportAt=[&]{
+        // The native surface has already inverse-mapped l to the compact design face.
+        const float x=GET_X_LPARAM(l)/glance->Scale(),y=GET_Y_LPARAM(l)/glance->Scale();
+        if(glanceKey==L"@media"&&media.active)
+            for(const auto& [id,b]:referenceCompactKeys)if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom)return id;
+        return 0;
+    };
     switch(m){
     case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
-    case WM_MOUSEMOVE:if(!glanceHover){glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
+    case WM_MOUSEMOVE:if(!glanceHover){ArmCompanionHover(glance->Handle(),-1);glanceHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);
         SetTimer(glance->Handle(),kRest,300,nullptr);DrawGlance();}return true;
-    case WM_MOUSELEAVE:glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
+    case WM_MOUSELEAVE:CancelCompanionHover(glance->Handle());glanceHover=false;KillTimer(glance->Handle(),kRest);DrawGlance();return true;
     case WM_TIMER:
+        if(w==kCompanionHoverTimer)return InvokeCompanionHover(glance->Handle());
         if(w==kRest){
             KillTimer(glance->Handle(),kRest);
-            if(glanceHover && !CardOpen() && !glanceRows.empty()){
+            if(glanceHover && !HoverEnabled(CompanionPanel::Home) && !CardOpen() && !glanceRows.empty()){
                 const auto& row=glanceRows[companion::Find(glanceRows,glanceKey)];
                 if(row.key==L"@media" || row.key==L"@day")return true;
                 // Never launch apps, copy data, or run a real action on hover.
@@ -225,10 +373,20 @@ bool TopBar::GlanceMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         }return false;
     case WM_MOUSEWHEEL:PickGlance(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;
     case WM_RBUTTONUP: if(glanceKey==L"@media")OpenGlance();else ShowReferenceHome(true);return true;
+    case WM_LBUTTONDOWN:
+        CancelCompanionHover(glance->Handle());
+        compactDownKey=transportAt();
+        if(compactDownKey){SetCapture(glance->Handle());return true;}return false;
+    case WM_CAPTURECHANGED:compactDownKey=0;return false;
     case WM_LBUTTONUP:
+        if(compactDownKey){
+            const int down=compactDownKey,up=transportAt();
+            compactDownKey=0;if(GetCapture()==glance->Handle())ReleaseCapture();
+            if(up==down&&!probe&&session){if(up==1)session->Previous();else if(up==2)session->PlayPause();else session->Next();}
+            return true;
+        }
         KillTimer(glance->Handle(),kRest);
-        if(glanceRows.size()>1 && glanceKey!=L"@day" && GET_X_LPARAM(l)>=(glanceDrawWidth-26)*glance->Scale())PickGlance(1);
-        else if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);
+        if(glanceKey==L"@day" || glanceKey==L"@media")ShowReferenceHome(true);
         else if(glancePreview && CardOpen()){glancePreview=false;KillTimer(glance->Handle(),kBridge);}
         else OpenGlance();
         return true;

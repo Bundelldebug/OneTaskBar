@@ -30,7 +30,7 @@ std::vector<DockOverflowPanel::Entry> Dock::OverflowEntries() const {
 }
 
 RECT Dock::MoreKey() const {
-    return AppColumn(moreX, kAppPitch);
+    return AppColumn(moreX, pitch);
 }
 
 void Dock::ToggleOverflow() {

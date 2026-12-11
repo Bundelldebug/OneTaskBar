@@ -1,4 +1,5 @@
 #include "launcher/QuickPanel.h"
+#include "shell/SamsungSelect.h"
 
 #include "launcher/ActivityChips.h"
 #include "custom/Power.h"
@@ -38,6 +39,7 @@
 #include "ui/Material.h"
 #include "ui/OutputKind.h"
 #include "ui/PillSlider.h"
+#include "ui/QuickLook.h"
 #include "ui/TileOptics.h"
 #include "ui/Style.h"
 
@@ -50,21 +52,17 @@ namespace {
 
 
 // DIPs, from the C# QuickWindow / QuickGridSurface / QuickWidgetBoard (UI 9.5, non-Dex).
-constexpr float kWidth = 380, kHeight = 713, kRadius = 30;
+constexpr float kWidth = 380, kHeight = 713, kRadius = quick_look::kPanelRadius;
 constexpr float kLeft = 18, kTop = 19, kRight = 18, kBottom = 14;
 constexpr float kFooter = 31, kFooterGap = 9;
-constexpr float kGap = 10, kControl = 60;
+constexpr float kGap=quick_look::kGap,kControl=quick_look::kControl;
 constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
-D2D1_COLOR_F FlatCard() { return style::Fluid() ? fluid_look::Card() : style::Glass95() ? Argb(0x32, 0x36, 0x47, 0x58) : Argb(0x18, 255, 255, 255); }
-D2D1_COLOR_F FlatInactive() {
-    // A step lighter than the Fluid UI's cards.
-    if (style::Fluid()) return material::Wash(0x24 / 255.f);
-    return style::Glass95() ? Argb(0x47, 0x18, 0x26, 0x34) : Argb(0x2A, 0, 0, 0);
-}
+using quick_look::FlatCard;
+using quick_look::FlatInactive;
 
 }  // namespace
 
@@ -191,6 +189,15 @@ void QuickPanel::Load() {
     SetTimer(window, kClockTimer, 1000 - GetTickCount() % 1000 + 10, nullptr);
 }
 
+companion_home::QuickSnapshot QuickPanel::SnapshotForHome() {
+    const auto now=GetTickCount64();
+    if(now>=nextHomeRead){
+        nextHomeRead=now+5000;
+        ReadBluetooth();
+    }
+    return {bluetoothNames}; // Same name or connected-device count as Quick Settings.
+}
+
 void QuickPanel::ReadBluetooth() {
     bluetoothAge = 0;
     if (!linkedApps) linkedApps = std::make_unique<LinkedApps>(surface.Handle());
@@ -242,17 +249,17 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
     const std::wstring date = loc::Date(now, L"M월 d일 dddd");
     float headerTop = 22, headerLeft = 25, headerRight = right - 2;
-    float clockHeight = draw::TextHeight(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
-    float dateHeight = draw::TextHeight(date, 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-    float blockTop = headerTop + (kHeader - clockHeight - dateHeight) / 2;
+    float clockHeight = draw::TextHeight(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+    float dateHeight = draw::TextHeight(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float blockTop = quick_look::HeaderStart(headerTop,kHeader,clockHeight,dateHeight);
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
     float clockRight = headerRight - actionsWidth - 4;
-    float clockWidth = std::max(TextWidth(time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, 12, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
+    float clockWidth = std::max(TextWidth(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
     D2D1_RECT_F clock = D2D1::RectF(headerLeft, blockTop, std::min(clockRight, headerLeft + clockWidth), blockTop + clockHeight + dateHeight);
     Press(context, kClock, clock, [&] {
-        Label(context, time, 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+        Label(context, time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
               D2D1::RectF(headerLeft, blockTop, clockRight, blockTop + clockHeight), material::Text(), false, true);
-        Label(context, date, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+        Label(context, date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
               D2D1::RectF(headerLeft, blockTop + clockHeight, clockRight, blockTop + clockHeight + dateHeight), material::Muted(), false, true);
     });
     std::vector<std::pair<int, const char*>> tools;
@@ -434,13 +441,10 @@ void QuickPanel::DrawWidget(ID2D1DeviceContext* context, const QuickSlot& slot, 
 void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, int index, const D2D1_RECT_F& rect) {
     const toggles::Spec* spec = toggles::Find(slot.key);
     if (!spec) return;
-    float w = rect.right - rect.left, h = rect.bottom - rect.top;
     bool solo = slot.columns == 1 && slot.rows == 1, tall = slot.rows > 1;
     // QuickWidgetTile.Place: a solo tile is all toggle (min(w, h) - 2, glyph 25); a wide one has a 42 toggle 7 in from
     // the left (glyph 22) and the words 18 after it.
-    float size = solo ? std::max(28.f, std::min(w, h) - 2) : std::min(42.f, std::max(28.f, std::min(w - 12, h - 10)));
-    float cx = solo ? (rect.left + rect.right) / 2 : rect.left + (tall ? 5 : 7) + size / 2;
-    float cy = tall ? rect.top + 7 + size / 2 : (rect.top + rect.bottom) / 2;
+    const auto [size,cx,cy]=quick_look::Tile(rect,solo,tall);
     bool on = On(slot.key);
     // A Samsung feature or devices app that is not installed.
     bool available = on || !toggles::Handles(slot.key) || toggles::Available(slot.key);
@@ -448,23 +452,12 @@ void QuickPanel::DrawTile(ID2D1DeviceContext* context, const QuickSlot& slot, in
     std::wstring title = spec->title, caption = Caption(slot.key);
     if (!solo) {
         Press(context, kTiles + index, rect, [&] {
-            float wordsLeft = rect.left + size + 18, wordsRight = rect.right - 8;
-            float nameHeight = draw::TextHeight(title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 40);
-            float captionHeight = caption.empty() ? 0 : draw::TextHeight(caption, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-            float top = (rect.top + rect.bottom - nameHeight - captionHeight) / 2;
-            Label(context, title, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(wordsLeft, top, wordsRight, top + nameHeight), material::Text(),
-                  false, true);
-            if (!caption.empty())
-                Label(context, caption, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(wordsLeft, top + nameHeight, wordsRight, top + nameHeight + captionHeight), material::Muted(), false, true);
+            quick_look::Words(context,rect,size,title,caption);
         });
     }
     D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
     Press(context, (solo ? kTiles : kCircles) + index, circle, [&] {
-        Com<ID2D1SolidColorBrush> fill;
-        context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
-        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
-        material::GlassEdge(context, circle, size / 2);
+        quick_look::Medallion(context,circle,on ? material::OnFace() : FlatInactive());
         if (style::Fluid() && !solo) fluid_look::Rim(context, circle, size / 2, 1.f, cx * .004f + cy * .002f, .6f);
         std::string glyph = spec->icon;
         if (slot.key == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
@@ -550,10 +543,7 @@ void QuickPanel::DrawToggles(ID2D1DeviceContext* context, const D2D1_RECT_F& rec
         }
         D2D1_RECT_F circle = D2D1::RectF(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
         auto plain = [&] {
-            Com<ID2D1SolidColorBrush> fill;
-            context->CreateSolidColorBrush(on ? material::OnFace() : FlatInactive(), fill.Put());
-            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), size / 2, size / 2), fill.Get());
-        material::GlassEdge(context, circle, size / 2);
+            quick_look::Medallion(context,circle,on ? material::OnFace() : FlatInactive());
             std::string glyph = spec->icon;
             if (members[i] == L"mute") glyph = muted || volume <= 0 ? "mute" : "volume";
             if (!DrawBuds(context, members[i], on ? material::OnInk() : material::Text(), D2D1::Point2F(cx, cy), size * .5f))
@@ -611,9 +601,7 @@ void QuickPanel::DrawSlider(ID2D1DeviceContext* context, const QuickSlot& slot, 
         sliderRects[which] = rect;
         Spot(isVolume ? kVolume : kBrightness, rect);
     }
-    const char* device = isVolume && !muted && volume > 0 && audio ? OutputKind(audio->DeviceName()) : nullptr;
-    const char* glyph = isVolume ? (device ? device : muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-    DrawGlassSlider(context, rect, value, glyph, true, vertical[which], isVolume && audio ? audio->DeviceName() : std::wstring());
+    quick_look::Level(context,rect,isVolume,value,muted,vertical[which],isVolume&&audio?audio->DeviceName():std::wstring());
 }
 
 void QuickPanel::DrawMedia(ID2D1DeviceContext* context, const D2D1_RECT_F& rect) {
@@ -701,6 +689,12 @@ void QuickPanel::Toggle(const std::wstring& key) {
 }
 
 void QuickPanel::Shortcut(const std::wstring& key) {
+    if(key==L"ai-select"){
+        // Unlike a media player its running result window is not a new selection.
+        // Retire our composited menu before Samsung snapshots the physical screen.
+        ai_select::FromQuick(toggles::AppFor(key),[this]{HideNow();},[]{ai_select::Start();});
+        return;
+    }
     // The live activities come from the Clock app: both keys open it.
     if (key == L"timer" || key == L"stopwatch") {
         Close();
