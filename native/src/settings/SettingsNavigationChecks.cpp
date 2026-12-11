@@ -31,7 +31,17 @@ Json SettingsWindow::ProbeNavigation() {
         check.Set("passed", Json::Of(passed));
         checks.Push(std::move(check));
     };
+    auto waitForInput = [&] {
+        // The outgoing page withholds pointer targets until the real transition ends.
+        const auto deadline = GetTickCount64() + 1200;
+        while (previous >= 0 && FrameClock::Instance().Active() && GetTickCount64() < deadline) {
+            Sleep(8);
+            FrameClock::Instance().Tick();
+        }
+        return previous < 0;
+    };
     auto click = [&](Key key) {
+        if (!waitForInput()) return false;
         auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
         if (found == spots.end())
             return false;
@@ -101,10 +111,12 @@ Json SettingsWindow::ProbeNavigation() {
     record(L"Three nested destinations open from the root without a second sidebar", deep &&
            RootOf(local) == layout && PathFor(local, false).find(L"상단 상태 표시줄 위젯") != std::wstring::npos);
     const bool returned = deep && click({&kBackKey, 1}) && page == widgetsTop;
+    const bool escapeReady = waitForInput();
     SendMessageW(Handle(), WM_KEYDOWN, VK_ESCAPE, 0);
-    const bool escape = returned && page == top;
+    const bool escape = returned && escapeReady && page == top;
+    const bool shortcutReady = waitForInput();
     SendMessageW(Handle(), WM_SYSKEYDOWN, VK_LEFT, 1L << 29);
-    record(L"Back button, Escape and Alt+Left each return one level", escape && page == layout);
+    record(L"Back button, Escape and Alt+Left each return one level", escape && shortcutReady && page == layout);
     search.SetText(L"시계 초 표시");
     Search();
     const int oldPage = page;
