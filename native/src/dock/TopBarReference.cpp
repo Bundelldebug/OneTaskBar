@@ -264,7 +264,8 @@ void TopBar::DrawReferenceHome() {
     const float available=GetMonitorInfoW(MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST),&mi)
         ?std::max(100.f,(mi.rcWork.bottom-referenceY)/s-10.f):face.height;
     // Keep a busy inbox scrollable rather than turning the wide panel into a tall sheet.
-    const float viewLimit=w>=610?std::min(available,526.f):available;
+    const float heightLimit=probe&&probeHomeViewportLimit>0?std::min(available,probeHomeViewportLimit):available;
+    const float viewLimit=w>=610?std::min(heightLimit,526.f):heightLimit;
     const float h=std::min(face.height,viewLimit);
     referenceOverflow=std::max(0.f,face.height-h);referenceScroll=std::clamp(referenceScroll,0.f,referenceOverflow);
     referenceHeight=h;

@@ -690,6 +690,8 @@ bool TopBar::CheckCompanion(std::string& report){
             fixture.Set("Animations",Json::Of(false));data::Save(L"settings.json",fixture);style::Reload();bar.DrawReferenceHome();
             std::vector<NotificationFeed::Item> many;
             for(UINT32 i=1;i<=25;++i){auto sample=notice;sample.id=i;sample.app=L"sample-"+std::to_wstring(i);many.push_back(std::move(sample));}
+            // The real work area may fit all 12 groups at once; deliberately exercise a short viewport.
+            bar.probeHomeViewportLimit=420;
             bar.SetNotices(many);
             expect(bar.homeNoticeCount==25 && bar.homeNoticeGroups.size()==companion_home::kNoticeLimit && bar.referenceOverflow>0,
                    "many independent app groups are capped and scroll inside the viewport");
@@ -699,6 +701,7 @@ bool TopBar::CheckCompanion(std::string& report){
             bar.SetNotices({});
             expect(!bar.homeNoticeCount && bar.homeNotices.empty() && bar.referenceScroll<=bar.referenceOverflow,
                    "empty feed removes Home cards and clamps scrolling");
+            bar.probeHomeViewportLimit=0;bar.DrawReferenceHome();
             int bellNotices = 0;
             bar.openHomeDetail=[&](const std::wstring& page){opened=page;};
             bar.openNotices = [&] { ++bellNotices; };

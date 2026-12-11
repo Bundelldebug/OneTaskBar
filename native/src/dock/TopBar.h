@@ -316,6 +316,7 @@ private:
     int referenceShift=0,referenceHoveredId=0,referenceDownId=0;
     MediaCard referencePlayer{companion_home::PlayerKeys(),365};
     std::vector<std::pair<int,D2D1_RECT_F>> referenceMediaSpots;
+    float probeHomeViewportLimit=0; // Fixture only: simulate a shorter available work area.
     float referenceScroll=0,referenceOverflow=0,referencePlayerScale=1,referencePlayerLeft=0,referencePlayerTop=0;
     Marquee referenceCompactTitle;
     D2D1_COLOR_F referenceWaveTone{};
