@@ -1,5 +1,26 @@
 # Shared handoff
 
+## Native C++ readability refactor, 2026-12-13 (in progress)
+
+The owner selected the current C++ app and its tests only. Base f036440dee0c7d0fe969962e823c48db99747970 on codex/release-9-5-0. Preserve behaviour and public signatures, use no new dependencies, split functions longer than 40 lines, clarify names, list dead code before removing it and compare fresh tests. Keep the existing local edits listed below untouched. No installation or publication. Local pre-change binary SHA256 7261476519AA3B54A7637D8991DC8EF8CBFB74F84EC924BB37753C65A2B50995. First pass with Universal Ctags flagged 465 definitions including lambdas. Reports under .qa-data/refactor-1213/. Next run the isolated native baseline, then remove the reviewed unused definitions and extract helpers.
+
+### Inventory recorded before removal
+
+Checked the earlier MinGW unused warnings in .qa-data/stability-1213/build-before.log against the current source and enclosing scopes. All paths below are relative to native/src at the base commit. No source changes made at this checkpoint.
+
+| File | Unused code | Evidence |
+| --- | --- | --- |
+| activity/NotificationActivityPolicy.cpp | ContainsInsensitive (24) | Anonymous namespace, no references |
+| dock/Dock.cpp | White (104), Hex (119), TextWidth (123), DrawBattery (132) | Anonymous namespace, no references. Clock text uses draw::TextWidth |
+| launcher/QuickPanel.cpp | Argb (61) | Anonymous namespace, no references |
+| search/SearchData.cpp | Escape (62) | Anonymous namespace, no references |
+| dock/CompanionHomeContent.h | film (111), nav (132) | Local closures never called or passed on |
+| launcher/ActivityChips.cpp | right (617) | Unread arithmetic in the centreMedia callback |
+| launcher/FluidUnfold.cpp | base (83) | Unread arithmetic in PillFrame |
+| ui/FluidLook.cpp | middle (118) | Unread arithmetic in the connector calculation |
+
+Keep unused callback parameters and unrelated identifiers in other scopes. The historic warmTimer warning predates the base commit.
+
 ## Load-related exits and hangs, 2026-12-13 (local changes verified)
 
 Owner requested optimization with priority on spontaneous exits and freezes. Working on GalaxySFF in `F:/AI/One Taskbar`, `codex/release-9-5-0` base `fc91e908268743ea97fc9c59764cc132c8e95313`. Leave the existing .gitignore, AGENTS.md, CLAUDE.md, native/.build-stable and native/.build-tmp.pl changes alone. No installation, restart or publication requested.
