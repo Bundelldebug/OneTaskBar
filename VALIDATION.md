@@ -1,5 +1,59 @@
 # Validation
 
+## Native CPP refactor 2026-12-13
+
+GalaxySFF, Windows x64, local 10.0.4 A1A1. Scope was the native app and tests. [File-by-file changes, reasons and risk](docs/NATIVE_REFACTOR_2026-12-13.md) cover 289 source and test files. The before build reused the up-to-date CMake output for `f036440dee0c7d0fe969962e823c48db99747970`. Every probe was executed anew. The baseline reports identify `6bcfea74a2e8e0dd34366763638dfd271164225b`, which only added the pre-deletion inventory. Its native sources match the base. The app and tests used copied data under `.qa-data/refactor-1213/`. The two test sources at `28a7a6a61175678eed51049b829969aa8c88fd52` also match the final checkout.
+
+| Isolated checks | Before | Final | Report paths under .qa-data/refactor-1213 |
+| --- | --- | --- | --- |
+| Native UI 95 | 35/35 | 35/35 | `before95-*/summary.json` and `checked95-*/summary.json` |
+| Native UI 100 | 10/10 | 10/10 | `before100-*/summary.json` and `checked100-*/summary.json` |
+| Standalone native tests | 5/5 | 5/5 | `standalone-before/test-results.log` and `standalone-checked/test-results.log` |
+| Named check arrays | 828 entries | 828 identical entries | 32 matching report pairs in `compared-checked.json` |
+
+The native builds used `native/Build-Native.ps1` with separate output directories. `native/tools/Test-NativeProbe.ps1` ran one fixture at a time with a 150-second timeout. The two runs covered the same mode and UI version pairs. All processes exited successfully without timing out. Each summary SHA256 matched the executable under test.
+
+| App source | Output directory under native/out | SHA256 |
+| --- | --- | --- |
+| `f036440` | `refactor-1213-before` | `7261476519AA3B54A7637D8991DC8EF8CBFB74F84EC924BB37753C65A2B50995` |
+| `46860ed6a30973eb3cf83d8ed01e156c063c4098` | `refactor-1213-checked` | `5A274826FC9E46555862DC51CEFA044791E56C8B2B931AC57FD8B3FBDB165660` |
+
+- UI 95 ran pinned-tray, power-cadence, thread-lifetime, icons, start-phone, recent-apps, dock-alignment, dock-power, work-area, dex, options, loc, data, reference-ui, reference-motion, live-notifications, live-cards, media-art, media-logo, activity, clock-controls, notice, loading, bar-widgets, widgets, display-parts, linked-apps, oriel, fullscreen, nowbar-reference, dock-row-motion, chips, rows, widget-displays, launch.
+- UI 100 ran pinned-tray, power-cadence, icons, start-phone, reference-ui, island-reference, island-order, nowbar-order, topbar-art, touch.
+- Compiled the five `native/tests/*.cpp` programs individually with MinGW g++ in C++20 mode. The verified build treated `-Wreturn-type` as an error. All five outputs matched the original stdout byte for byte with empty stderr, including the 312 located controls in 48 states. `standalone-verified/` holds the binaries and their initial passing results. `standalone-checked/` holds their fresh run alongside the final app. Individual hashes follow.
+
+| Program | Before SHA256 | Verified SHA256 |
+| --- | --- | --- |
+| `AssistantPolicyTests` | `4A4779FC1581A00DEAC84A509F59C249C9F8B1179AB985F3DA74EC6E269BFEEE` | `9ABDD81D2EF1B343C6BE6E342BAEE29BB3CFA33CD3D3C7345759E72583FABF81` |
+| `CompanionAppearanceGeometry` | `804A83522C0B47A2FD4A2BB76BBE8A1630927F28491438ECF1A8FE05748175A0` | `556BB3E1B7B9FB03172BAC95F4E5A64D89860FBD792FE7D6E01D8C6F5EDB5F71` |
+| `CompanionHomeControls` | `785FEC2D5D9530B2EA6CF02F49350735DED77141E9CC48236E4D5AA5F4133E57` | `35AF76145AE5780DF0336B75DF3B922C763A1D4677B90E96F3893DFD8AF5D6F0` |
+| `InlineNoticePreview` | `E0E4190067785A5183EFA5EE2B2F80856F84478E8E228D1A9415B70C8AADB9B2` | `2EE208CE5F759D1F60DD827BEFB4717BFED556877BCBB46B9007821DF960D6A5` |
+| `MaximizedSafeArea` | `793DD9F207F670C3DA8B0F3AA12C3FA3C99CD1816958C798A8A89B261E854E8E` | `1D600755AC01F7B7E83F8E894AAB4DE7596EA368261DCB726CC97070B81774CF` |
+
+### Structural checks and runtime evidence
+
+- Universal Ctags checked all 565 current C++ source, header and include files in `native/src` and `native/tests`. The original 428 named definitions over 40 physical lines also contained 37 long lambda tags. The final maximum was 40 lines including the signature and braces. An additional Clang AST check over changed translation units measured 6,082 function and lambda ranges, none over 40. These were local review tools. No project dependency was added.
+- Compared original declarations and definitions, including access, parameter types and return types. The seven deleted functions belonged to anonymous namespaces. Two internal parameter names changed in `Settle` and the standalone `Check`. The existing public signatures remained. Compared the 80 top-level argument tests in order and the per-file string literal counts after accounting for the startup split and reviewed deletions. Local artifacts include `signature-result.json` and `astfinalresult.json`.
+- The pressure fixture advanced 39 frames in 610 ms before and 38 in 610 ms after on UI 95. UI 100 advanced 39 in 609 ms before and 38 in 610 ms after. The frozen-source and burst assertions passed on both versions. These short runs test continued progress. They do not measure long-session stability.
+- Reviewed the fresh pinned overflow, icon/folder and weather frames. The five local widget frames (calendar, tasks, apps, screen time and timeline), the UI 95 icon/folder frame and the UI 95 inline tray frame matched the baseline PNGs byte for byte. The only differing line among six comparable text reports was the bilateral widget position trace. All six coordinates shifted together by three pixels and the spacings and motion distances matched. A fresh back-to-back run of the original and final binaries (`comparison95-*-bar-widgets`) produced identical 128-line logs, including all six coordinates. The accompanying `comparison95-*-power-cadence` runs advanced 39 and 38 frames, respectively, in 610 ms each. No global input, installation, restart of the installed app, production data changes, package or publication. Live Windows worker crashes, a long replace-mode session, interactive dialogs and every hardware-dependent action remain outside this isolated coverage. The installed A1A2 is newer than this checkout.
+
+### Intermediate builds and failures
+
+All local paths below are under `.qa-data/refactor-1213/` unless specified. The pre-deletion list was committed before removing seven unused internal functions, two local closures and three arithmetic values. The removal was committed as `2d45dd6af61bf5f659ea7495b2c4da19f6978eef`.
+
+| Stage | Executable SHA256 | Outcome |
+| --- | --- | --- |
+| Removal | `5A547BC0255E7E8FA9A6C9C36F3EC73BDF4678D44C4C1BA334D8455C3E10A19F` | Local rebuild after removing the listed items |
+| Draft from `2d45dd6` plus edits | `177C714082D5BDDEAF8E780A6ACC1AD5DC86E3F25D5F36FB95F08BC4432496E7` | Isolated build initially lacked the app icon. Copied the original into that isolated build root. 16 of 17 UI 95 probes passed. `staged95-bar-widgets` crashed with 0xc0000005 in `BarWidgets::ReadForecast` |
+| Review from `2d45dd6` plus edits | `B71BFD2056ADA3124F553360278FD89042ED93787F132D1D5F3A13B6F63E959C` | An intermediate member name collided with `DrawClassicSlider` and was renamed. Extended the forecast test data lifetime through its last use. Reviewed scope-bound callbacks, overlays and preference restoration. Eight targeted probes passed under `check95a-*`, `check95b-*` and `check100-*`, including three bar-widget retries |
+| Intermediate link | `B238B66D35EAC2DAFE88C1CABC62E2FD820B185914856696B631D36B30B9AF13` | Cleanup of copied includes then failed in the window activation, app catalog and panel checks. Restored direct headers and rebuilt |
+| App at `57685729c50d2a34dec1aa535de01c3884e25fe0` | `8800B5F0561A85277643FAE93A7510E54583578E6417B32DAB3121FBC7B9205D` | 45/45 app probes under `final95-*` and `final100-*`. All 828 named checks matched. The first standalone run was 4/5 |
+| Standalone `CompanionHomeControls` at `5768572` | `BB44BDEEC3B7B2B8C96799FCA36345C119772938EDA40BACEB28B68876C1A6BF` | Exit -1073740940. The extracted helper fell off the end of a non-void function. The original `main` had an implicit success return. Restored explicit returns and separated assertions. Kept `standalone-final/CompanionHomeControls.build` and `standalone-final/test-results.log`. All five rebuilt tests passed |
+
+The intermediate UI 95 tray overflow captures varied in tint. In the first extra pair, the original binary produced one blank screen-region capture despite the popup count check passing. In reverse order both binaries showed the same four icons on gray. Both pairs had all 38 assertions in common. Keep `paired95-*-pinned-tray` and `reversed95-*-pinned-tray` for this capture limitation. The intermediate widget placement log differed from the original by a constant five-pixel offset. The two `paired95-*-bar-widgets` logs then matched on all 128 lines. Three additional alternating UI 95 pressure samples per build each reached 38 frames in 609–610 ms. The `paired95-*` and `repeat*-95-*` summaries record the checkout at execution time. Use the executable hash to distinguish the baseline and intermediate binaries.
+
+The last cleanup separated local widget draw and input paths and made independent statements explicit in the banner and top-bar source tests. Those last two object files compared byte-for-byte equal to the intermediate build. `ReferenceLocalWidgets.cpp.obj` changed, so all isolated checks were repeated. Existing compiler diagnostics in other areas remain, including switch coverage and indentation in unchanged blocks. This was a local refactor without release qualification.
+
 ## 2026-12-06 — native A1A8 (9.5.16 Stable + 10.0.3 Beta)
 
 Source commit `7b79203` on `codex/release-9-5-0`.
