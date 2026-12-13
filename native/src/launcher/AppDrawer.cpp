@@ -69,16 +69,20 @@ AppDrawer::~AppDrawer() { FrameClock::Instance().Stop(&offset); }
 void AppDrawer::Warm() {
     float s = surface.Scale();
     std::vector<std::pair<std::wstring, int>> wanted;
+    const float edge = DexReference() ? 52.f : 48.f;
+    int slots = 0;
     for (const auto& tile : LoadAppScreen()) {
+        if (++slots > 42)
+            break;
         if (!tile.Folder()) {
-            wanted.emplace_back(tile.IconSource(), int(48 * s + .5f));
+            wanted.emplace_back(tile.IconSource(), int(edge * s + .5f));
             continue;
         }
-        // Category folders show nine at 16, hand-made ones four at round(13 x 64 / 40) = 21.
+        // Use the same pixel sizes as DrawFolderIcon.
         bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
         size_t shown = category ? 9 : 4;
         for (size_t i = 0; i < tile.children.size() && i < shown; ++i)
-            wanted.emplace_back(tile.children[i].IconSource(), int((category ? 16 : 21) * s + .5f));
+            wanted.emplace_back(tile.children[i].IconSource(), int(edge * (category ? .25f : .325f) * s + .5f));
     }
     Icons::Prefetch(wanted);
 }
@@ -339,9 +343,9 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     float iconTop = cell.top + (reference ? 5.f : 11.f);
     D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, iconTop, cx + edge / 2, iconTop + edge);
     if (tile.Folder()) {
-        DrawFolderIcon(context, tile, icon, scale);
+        DrawFolderIcon(context, tile, icon, scale, surface.Handle());
     } else {
-        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(edge * scale + .5f), tile.Identity()))
+        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(edge * scale + .5f), tile.Identity(), true, surface.Handle()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     float labelTop = icon.bottom + (dexReference ? 3.f : reference ? 4.f : 7.f);

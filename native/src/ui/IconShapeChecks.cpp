@@ -4,6 +4,7 @@
 #include "ui/Style.h"
 #include "launcher/FolderIcon.h"
 #include "shell/Icons.h"
+#include "shell/IconLoader.h"
 #include "shell/Pins.h"
 #include "shell/DataStore.h"
 #include "gfx/Surface.h"
@@ -101,6 +102,35 @@ bool iconshape::Check() {
         record(L"One executable keeps different per-app icon rules", a.size() > edge + 3 && b.size() > edge + 3 &&
                a[edge + 2] > a[edge] + 80 && b[edge] > b[edge + 2] + 80);
         record(L"The same identity ignoring case reuses its bitmap", red && redAgain == red.Get());
+        // Use the actual shell loader. Repeated renders must share a decode and a single signal.
+        HWND target = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+        auto request = [&] { return Icons::Get(context.Get(), executable, 48, L"fixture:red", true, target); };
+        auto waitReady = [&] {
+            MSG message{};
+            const auto until = GetTickCount64() + 4000;
+            while (GetTickCount64() < until) {
+                if (PeekMessageW(&message, target, Icons::kReady, Icons::kReady, PM_REMOVE))
+                    return true;
+                Sleep(5);
+            }
+            return false;
+        };
+        const bool deferred = target && !request();
+        for (int i = 0; i < 512 && target; ++i)
+            request();
+        const bool completed = deferred && waitReady();
+        ID2D1Bitmap* loaded = completed ? request() : nullptr;
+        MSG duplicate{};
+        record(L"512 redraws share one async icon and one completion",
+               loaded && request() == loaded && !PeekMessageW(&duplicate, target, Icons::kReady, Icons::kReady, PM_REMOVE));
+        for (int round = 0; round < 16; ++round) {
+            for (int pixels = 20; pixels < 80; ++pixels)
+                icon_loader::Prefetch(executable, pixels);
+            Icons::Clear();
+        }
+        record(L"Clearing queued decodes preserves later requests", target && !request() && waitReady() && request());
+        icon_loader::Forget(target);
+        DestroyWindow(target);
         auto plainA = Icons::Get(context.Get(), executable, 64, L"fixture:red", false);
         auto plainB = Icons::Get(context.Get(), executable, 64, L"fixture:blue", false);
         record(L"Plain shell icons share their own unthemed cache", plainA && plainA == plainB && plainA != red.Get());
@@ -197,7 +227,7 @@ bool iconshape::Check() {
             });
             scene.Show();
             Pump(150);
-            record(L"Actual app and folder comparison screenshot saved", SaveProbeScreen(DataFolder() + L"\\icons-and-folders.png"));
+            record(L"Actual app and folder comparison screenshot saved", SaveProbeWindow(scene.Handle(), DataFolder() + L"\\icons-and-folders.png"));
             scene.Hide();
         }
         DeleteFileW(latePath.c_str());

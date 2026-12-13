@@ -36,7 +36,7 @@ constexpr float kSearchHeight = 44, kSearchGap = 22, kFooterHeight = 52, kFooter
 constexpr float kHeading = 34, kGridGap = 7, kTileHeight = 91, kRecentRow = 59, kRecentHeadingTop = 14, kRecentHeadingGap = 9;
 constexpr float kPagination = 28;
 constexpr int kColumns = 6, kPerPage = 18, kRecentShown = 8;
-constexpr UINT kThumbMessage = WM_APP + 51;
+constexpr UINT kRecentMessage = WM_APP + 51;
 
 const wchar_t* kPhoneRoutes[] = {L"messages", L"calling", L"photos", L"filetransfer"};
 
@@ -74,12 +74,18 @@ StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · start menu", kRadius) {
 void StartMenu::Warm() {
     float s = surface.Scale();
     std::vector<std::pair<std::wstring, int>> wanted;
+    int slots = 0;
     for (const auto& tile : LoadStartTiles()) {
+        if (++slots > kPerPage)
+            break;
         if (!tile.Folder()) {
             wanted.emplace_back(tile.IconSource(), int(40 * s + .5f));
             continue;
         }
-        for (const auto& child : tile.children) wanted.emplace_back(child.IconSource(), int(13 * s + .5f));
+        const bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
+        const size_t shown = std::min(tile.children.size(), size_t(category ? 9 : 4));
+        for (size_t i = 0; i < shown; ++i)
+            wanted.emplace_back(tile.children[i].IconSource(), int((category ? 10 : 13) * s + .5f));
     }
     Icons::Prefetch(wanted);
 }
@@ -100,7 +106,8 @@ void StartMenu::Load() {
         }
     };
     resolve(tiles);
-    recent = ReadRecentItems(24);
+    recent.clear();
+    documents.Refresh(surface.Handle(), kRecentMessage);
     moreRecent = false;
     phoneEnabled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["StartPhonePanel"].Bool(true);
     if (phoneEnabled) {
@@ -272,7 +279,7 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
             D2D1_RECT_F button = D2D1::RectF(x + 1, top + 1, x + half - 1, top + 57);
             Press(context, kRecent + i, button, [&] { DrawRecent(context, recent[i], button); });
         }
-        if (recent.empty())
+        if (recent.empty() && !documents.Loading())
             Label(context, L"Windows에서 기록한 최근 항목이 여기에 표시됩니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
                   D2D1::RectF(kLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
     }
@@ -308,8 +315,8 @@ void StartMenu::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     float cx = (button.left + button.right) / 2;
     D2D1_RECT_F icon = D2D1::RectF(cx - 20, button.top + 7, cx + 20, button.top + 47);
     if (tile.Folder()) {
-        DrawFolderIcon(context, tile, icon, surface.Scale());
-    } else if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(40 * surface.Scale() + .5f), tile.Identity())) {
+        DrawFolderIcon(context, tile, icon, surface.Scale(), surface.Handle());
+    } else if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(40 * surface.Scale() + .5f), tile.Identity(), true, surface.Handle())) {
         context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     Label(context, NameOf(tile), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
@@ -355,9 +362,9 @@ void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, 
     float cy = (inner.top + inner.bottom) / 2;
     D2D1_RECT_F thumb = D2D1::RectF(inner.left, cy - 18, inner.left + 48, cy + 18);
     float scale = surface.Scale();
-    if (auto* picture = Icons::Thumbnail(context, item.path, 128, surface.Handle(), kThumbMessage)) {
+    if (auto* picture = Icons::Thumbnail(context, item.path, 128, surface.Handle())) {
         draw::Cover(context, picture, thumb, 6);
-    } else if (auto* icon = Icons::Get(context, item.path, int(30 * scale + .5f))) {
+    } else if (auto* icon = Icons::Get(context, item.path, int(30 * scale + .5f), L"", true, surface.Handle())) {
         context->DrawBitmap(icon, D2D1::RectF(thumb.left, cy - 15, thumb.left + 30, cy + 15), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     FILETIME local;
@@ -527,8 +534,9 @@ void StartMenu::Wheel(int delta) {
 
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == WM_CAPTURECHANGED) drag.Cancel();
-    if (message == kThumbMessage) {
-        if (surface.Visible()) Render();
+    if (message == kRecentMessage) {
+        if (documents.Take(recent) && Visible())
+            Render();
         return true;
     }
     if (folderName.Message(surface.Handle(), message, w, l, result)) {

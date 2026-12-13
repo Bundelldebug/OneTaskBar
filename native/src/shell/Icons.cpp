@@ -1,4 +1,5 @@
 #include "shell/Icons.h"
+#include "shell/IconLoader.h"
 #include "ui/LiveActivityView.h"
 
 #include <shellapi.h>
@@ -7,11 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <vector>
 #include <map>
-#include <mutex>
-#include <set>
-#include <thread>
 #include <tuple>
 #include <cwctype>
 
@@ -127,14 +126,6 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
 
 Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) { return TrimIconPadding(LoadRaw(source, pixels)); }
 
-struct Prefetched {
-    std::mutex gate;
-    std::map<std::wstring, Com<IWICBitmap>> ready;
-};
-Prefetched& PrefetchState() {
-    static Prefetched state;
-    return state;
-}
 }  // namespace
 
 Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
@@ -186,29 +177,10 @@ Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
     return cut;
 }
 
-Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) { return LoadWic(source, pixels); }
-
 void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
-    if (wanted.empty()) return;
-    // One background worker, at idle priority, so the panels open with their icons already decoded (the C# catalog
-    // loads its icons ahead of time too).
-    std::thread([wanted] {
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        auto& state = PrefetchState();
-        for (const auto& [source, pixels] : wanted) {
-            if (source.empty()) continue;
-            std::wstring key = source + L"|" + std::to_wstring(pixels);
-            {
-                std::lock_guard<std::mutex> lock(state.gate);
-                if (state.ready.count(key)) continue;
-            }
-            auto bitmap = LoadWic(source, pixels);
-            std::lock_guard<std::mutex> lock(state.gate);
-            state.ready[key] = bitmap;
-        }
-        if (SUCCEEDED(init)) CoUninitialize();
-    }).detach();
+    for (const auto& [source, pixels] : wanted)
+        if (!source.empty())
+            icon_loader::Prefetch(source, pixels);
 }
 
 namespace {
@@ -242,9 +214,24 @@ std::wstring RunningProgram(const std::wstring& leaf) {
 }
 }  // namespace
 
-ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity, bool themed) {
-    if (source.empty()) return nullptr;
-    std::wstring key = source + L"|" + std::to_wstring(pixels);
+Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
+    auto raw = LoadWic(source, pixels);
+    // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
+    // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
+    if (!raw) {
+        std::wstring leaf = source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
+        if (leaf.size() > 4 && leaf.find(L'\\') == std::wstring::npos && _wcsicmp(leaf.c_str() + leaf.size() - 4, L".exe") == 0) {
+            std::wstring path = RunningProgram(leaf);
+            if (!path.empty()) raw = LoadWic(path, pixels);
+        }
+    }
+    return raw;
+}
+
+ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity,
+                        bool themed, HWND notify) {
+    if (source.empty())
+        return nullptr;
     std::wstring who = !identity.empty() ? identity : source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
     std::wstring normalized = themed ? who : L"";
     std::transform(normalized.begin(), normalized.end(), normalized.begin(), [](wchar_t value) { return wchar_t(std::towlower(value)); });
@@ -257,24 +244,10 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         cache.erase(found);
     }
     Com<IWICBitmap> raw;
-    {
-        auto& state = PrefetchState();
-        std::lock_guard<std::mutex> lock(state.gate);
-        auto ready = state.ready.find(key);
-        if (ready != state.ready.end()) {
-            raw = ready->second;
-            state.ready.erase(ready);
-        }
-    }
-    if (!raw) raw = LoadWic(source, pixels);
-    // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
-    // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
-    if (!raw) {
-        std::wstring leaf = source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
-        if (leaf.size() > 4 && leaf.find(L'\\') == std::wstring::npos && _wcsicmp(leaf.c_str() + leaf.size() - 4, L".exe") == 0) {
-            std::wstring path = RunningProgram(leaf);
-            if (!path.empty()) raw = LoadWic(path, pixels);
-        }
+    if (!icon_loader::Take(source, pixels, false, notify, raw)) {
+        if (notify)
+            return nullptr;
+        raw = Original(source, pixels);
     }
     Com<ID2D1Bitmap> bitmap;
     if (raw) {
@@ -282,8 +255,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
         bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
     }
-    // a source with no icon is asked again after 5 s, then 1 min, then every 10 min, and logged once — the
-    // shell lookup runs on the UI thread, and an app that never has an icon (a bare exe name) used to cost one every 5 s.
+    // Back off on a missing icon after 5 seconds, then a minute and eventually ten minutes.
     static std::map<std::wstring, int> misses;
     ULONGLONG wait = 0;
     if (!bitmap) {
@@ -300,57 +272,30 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
 }
 
 namespace {
-struct Thumbs {
-    std::mutex gate;
-    std::map<std::wstring, Com<IWICBitmap>> ready;  // decoded on a worker, waiting for the UI thread
-    std::set<std::wstring> pending, failed;
-    std::map<std::wstring, Com<ID2D1Bitmap>> bitmaps;
-};
-Thumbs& ThumbState() {
-    static Thumbs state;
-    return state;
+using ThumbnailKey = std::pair<std::wstring, int>;
+std::map<ThumbnailKey, Com<ID2D1Bitmap>> thumbnails;
+std::deque<ThumbnailKey> thumbnailOrder;
 }
-}  // namespace
 
-ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify, UINT message) {
-    if (path.empty()) return nullptr;
-    auto& state = ThumbState();
-    std::wstring key = path + L"|" + std::to_wstring(pixels);
-    auto found = state.bitmaps.find(key);
-    if (found != state.bitmaps.end()) return found->second.Get();
-    {
-        std::lock_guard<std::mutex> lock(state.gate);
-        auto decoded = state.ready.find(key);
-        if (decoded != state.ready.end()) {
-            auto bitmap = FromWic(context, decoded->second.Get());
-            state.ready.erase(decoded);
-            return (state.bitmaps[key] = bitmap).Get();
-        }
-        if (state.pending.count(key) || state.failed.count(key)) return nullptr;
-        state.pending.insert(key);
+ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify) {
+    if (path.empty())
+        return nullptr;
+    auto key = std::make_pair(path, pixels);
+    auto found = thumbnails.find(key);
+    if (found != thumbnails.end())
+        return found->second.Get();
+    Com<IWICBitmap> decoded;
+    if (!icon_loader::Take(path, pixels, true, notify, decoded))
+        return nullptr;
+    if (thumbnails.size() >= 64) {
+        thumbnails.erase(thumbnailOrder.front());
+        thumbnailOrder.pop_front();
     }
-    std::thread([key, path, pixels, notify, message] {
-        HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        Com<IWICBitmap> bitmap;
-        Com<IShellItemImageFactory> factory;
-        HBITMAP handle = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
-            SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, &handle)) && handle) {
-            Graphics::Instance().Wic()->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
-            DeleteObject(handle);
-        }
-        factory = {};
-        {
-            auto& state = ThumbState();
-            std::lock_guard<std::mutex> lock(state.gate);
-            state.pending.erase(key);
-            if (bitmap) state.ready[key] = bitmap;
-            else state.failed.insert(key);
-        }
-        if (bitmap && notify) PostMessageW(notify, message, 0, 0);
-        if (SUCCEEDED(init)) CoUninitialize();
-    }).detach();
-    return nullptr;
+    thumbnailOrder.push_back(key);
+    auto& bitmap = thumbnails[std::move(key)];
+    if (decoded)
+        bitmap = FromWic(context, decoded.Get());
+    return bitmap.Get();
 }
 
 void Icons::Clear() {
@@ -358,15 +303,9 @@ void Icons::Clear() {
     squircle = -1;
     Cache().clear();
     iconshape::Release();
-    {
-        auto& prefetched = PrefetchState();
-        std::lock_guard<std::mutex> lock(prefetched.gate);
-        prefetched.ready.clear();
-    }
-    auto& state = ThumbState();
-    std::lock_guard<std::mutex> lock(state.gate);
-    state.ready.clear();
-    state.bitmaps.clear();
+    icon_loader::Clear();
+    thumbnails.clear();
+    thumbnailOrder.clear();
 }
 
 }  // namespace otb

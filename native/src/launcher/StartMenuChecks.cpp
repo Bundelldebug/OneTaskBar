@@ -44,11 +44,13 @@ bool StartMenu::CheckPhoneSetting() {
             else
                 fixture.Set("StartPhonePanel", Json::Of(step == 2));
             passed = data::Save(L"settings.json", fixture) && passed;
+            const auto before = GetTickCount64();
             start.Open();
+            const auto openMs = GetTickCount64() - before;
             SettleStart();
             bool visible = start.Visible();
             bool enabled = step != 1;
-            bool valid = visible && start.phoneEnabled == enabled;
+            bool valid = visible && start.phoneEnabled == enabled && !start.documents.Loading();
             if (step == 0) {
                 fullWidth = start.width;
                 fullSpots = start.SpotCount();
@@ -64,9 +66,11 @@ bool StartMenu::CheckPhoneSetting() {
                     valid = valid && start.SpotCount() >= compactSpots + 2;
             }
             const wchar_t* name = step == 0 ? L"start-phone-default.png" : step == 1 ? L"start-phone-off.png" : L"start-phone-on.png";
-            valid = SaveProbeScreen(DataFolder() + L"\\" + name) && valid;
+            valid = SaveProbeWindow(start.Handle(), DataFolder() + L"\\" + name) && valid;
             Json row = Json::Object();
             row.Set("phase", Json::Of(double(step)));
+            row.Set("openMs", Json::Of(double(openMs)));
+            row.Set("recentSettled", Json::Of(!start.documents.Loading()));
             row.Set("passed", Json::Of(valid));
             row.Set("phoneEnabled", Json::Of(start.phoneEnabled));
             row.Set("widthDip", Json::Of(double(start.width)));

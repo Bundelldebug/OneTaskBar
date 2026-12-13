@@ -1,6 +1,8 @@
 #include "system/PinnedTray.h"
 #include "system/PinnedTrayRead.h"
 #include "system/TrayPixels.h"
+#include <atomic>
+#include <thread>
 #include "dock/PinnedTrayView.h"
 #include "dock/Dock.h"
 #include "dock/TopBar.h"
@@ -226,6 +228,18 @@ bool PinnedTraySource::Check() {
     HWND beta = Add(root, fixture, 2, 0, L"Fixture Beta");
     Add(root, fixture, 3, 96, L"Fixture Gamma");
     Add(root, fixture, 4, 144, L"Fixture monochrome");
+    // Deliberately stop dispatching to this fixture while a worker tests the real capture path.
+    // If the timeout regresses, pumping resumes before join so the check fails rather than hanging.
+    std::atomic<bool> skipped = false;
+    std::thread blocked([&] {
+        tray_detail::Frame frame;
+        skipped = !frame.Read(root);
+    });
+    Sleep(400);
+    const bool timedOut = skipped.load();
+    Pump(200);
+    blocked.join();
+    record(L"Unresponsive source is skipped before synchronous capture", timedOut);
     Surface host(L"Owned pinned icons", false, true);
     host.Place(240, 340, 360, 56);
     PinnedTrayView view;

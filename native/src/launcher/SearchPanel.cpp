@@ -17,6 +17,7 @@
 #include "search/SearchText.h"
 #include "shell/AppWindows.h"
 #include "shell/Icons.h"
+#include "shell/IconLoader.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
@@ -35,7 +36,7 @@ namespace {
 constexpr float kLeft = 24, kTop = 20, kBottom = 16, kHeader = 36, kHeaderGap = 12, kFieldHeight = 44, kFieldGap = 10;
 constexpr float kCardRadius = 28, kCardPadding = 16, kCardGap = 12, kTitleSize = 17, kTitleGap = 16;
 constexpr UINT_PTR kBlinkTimer = 77, kFileTimer = 78;
-constexpr UINT kFilesMessage = WM_APP + 61, kThumbMessage = WM_APP + 62;
+constexpr UINT kFilesMessage = WM_APP + 61;
 constexpr int kAnswerId = 9500;
 constexpr int kAppIds = 2000, kSettingIds = 3000, kRecentIds = 4000, kRecentRemoveIds = 5000, kWebId = 6000, kFileIds = 7000, kPictureIds = 8000;
 
@@ -106,14 +107,6 @@ void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
 void SearchPanel::Load() {
     catalog = LoadCatalog();
     recent::Prepare(catalog, ListAppWindows());
-    // every app's icon decoded in the background now, so typing (each letter shows new apps) does not
-    // wait for the shell to draw them on the panel's thread.
-    {
-        std::vector<std::pair<std::wstring, int>> wanted;
-        int size = int(44 * surface.Scale() + .5f);
-        for (const auto& app : catalog) wanted.emplace_back(app.Source(), size);
-        Icons::Prefetch(wanted);
-    }
     field.Clear();
     FrameClock::Instance().Stop(&heightMotion);
     shownHeight = 0;
@@ -127,6 +120,7 @@ void SearchPanel::Load() {
 }
 
 void SearchPanel::Rebuild() {
+    icon_loader::Forget(surface.Handle());
     layoutDirty = true;
     std::wstring now = field.Shown();
     size_t first = now.find_first_not_of(L" \t"), last = now.find_last_not_of(L" \t");
@@ -458,7 +452,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 float cx = (r.left + r.right) / 2;
                 const float edge = reference ? 40.f : 44.f;
                 D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, r.top + 7, cx + edge / 2, r.top + 7 + edge);
-                if (auto* bitmap = Icons::Get(context, app->Source(), int(edge * scale + .5f), app->appId))
+                if (auto* bitmap = Icons::Get(context, app->Source(), int(edge * scale + .5f), app->appId, true, surface.Handle()))
                     context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 Label(context, item.text, reference ? 10.f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(r.left + 3, icon.bottom + 9, r.right - 3, icon.bottom + 9 + (reference ? 20.f : 34.f)),
                       ink, !reference, true);
@@ -525,7 +519,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
                 highlight(18);
                 float cy = (r.top + r.bottom) / 2;
                 const auto& file = files[item.index];
-                if (auto* icon = Icons::Get(context, file.path, int(31 * scale + .5f), L"", false))
+                if (auto* icon = Icons::Get(context, file.path, int(31 * scale + .5f), L"", false, surface.Handle()))
                     context->DrawBitmap(icon, D2D1::RectF(r.left + 4.5f, cy - 15.5f, r.left + 35.5f, cy + 15.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 else
                     glyphs::Draw(context, "window", ink, D2D1::Point2F(r.left + 20, cy), 27);
@@ -537,7 +531,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         case kPicture:
             Press(context, item.id, r, [&] {
                 D2D1_RECT_F thumb = D2D1::RectF(r.left, r.top, r.left + 126, r.top + 98);
-                if (auto* picture = Icons::Thumbnail(context, item.detail, 220, surface.Handle(), kThumbMessage)) {
+                if (auto* picture = Icons::Thumbnail(context, item.detail, 220, surface.Handle())) {
                     draw::Cover(context, picture, thumb, 15);
                 } else {
                     Com<ID2D1SolidColorBrush> blank;
@@ -771,9 +765,6 @@ bool SearchPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         ResizeToResults();
         return true;
     }
-    case kThumbMessage:
-        if (surface.Visible()) Render();
-        return true;
     case WM_KEYDOWN:
         if (!field.Composing()) {
             if (w == VK_RETURN) {

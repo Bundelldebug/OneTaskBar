@@ -8,6 +8,8 @@
 #include <cmath>
 
 #include "core/Log.h"
+#include "shell/Icons.h"
+#include "shell/IconLoader.h"
 #include "gfx/FrameClock.h"
 #include "ui/GlassMenu.h"
 #include "ui/FluidLook.h"
@@ -57,6 +59,8 @@ void LauncherPanel::PresentStatusFace(const RECT& box){
 }
 
 LauncherPanel::~LauncherPanel() {
+    icon_loader::Forget(surface.Handle());
+    KillTimer(surface.Handle(), kArtworkTimer);
     if(fixed.Live()||dockStatus.Live())PresentStatusFace({});
     KillTimer(surface.Handle(), kDrawingTimer);
     ReleaseActivity();
@@ -1376,7 +1380,19 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (GetCapture() == surface.Handle())
             ReleaseCapture();
         return true;
+    case Icons::kReady:
+        // Multiple icons can arrive together. Render at most once per batch.
+        if (Visible() && !artworkPending)
+            artworkPending = SetTimer(surface.Handle(), kArtworkTimer, 16, nullptr) != 0;
+        return true;
     case WM_TIMER:
+        if (w == kArtworkTimer) {
+            KillTimer(surface.Handle(), kArtworkTimer);
+            artworkPending = false;
+            if (Visible())
+                Render();
+            return true;
+        }
         if (w == kDrawingTimer) {
             RetireDrawing();
             return true;

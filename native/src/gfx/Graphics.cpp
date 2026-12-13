@@ -3,6 +3,7 @@
 #include <dxgi1_3.h>
 
 #include "core/Log.h"
+#include "shell/IconLoader.h"
 #include "gfx/WinComp.h"
 #include "gfx/BackdropEffect.h"
 #include "ui/BudsSymbol.h"
@@ -72,6 +73,7 @@ void Graphics::Rest() {
 }
 
 void Graphics::Release() {
+    icon_loader::Stop();
     ReleaseOutputBuds();
     output_icons::Release();
     blur_in::Release();

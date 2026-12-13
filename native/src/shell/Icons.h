@@ -18,13 +18,15 @@ Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source);
 
 class Icons {
 public:
+    static constexpr UINT kReady = WM_APP + 225;
+    // A panel supplies its HWND for nonblocking loads. kReady requests a new draw.
     // `identity` is the C# AppIconTheme.Identity of the app (AppID, else target, else executable); empty means the source's.
     static ID2D1Bitmap* Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity = L"",
-                            bool themed = true);
+                            bool themed = true, HWND notify = nullptr);
     // A file's shell thumbnail (pictures, video frames, document pages), for the launcher's recent items. Returns the
     // cached bitmap, or null while it loads on a worker thread (or when the file has no thumbnail); a finished load
-    // posts `message` to `notify` so the owner can redraw. Same role as the C# RecentThumbnails worker.
-    static ID2D1Bitmap* Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify, UINT message);
+    // posts kReady to the panel so the owner can redraw.
+    static ID2D1Bitmap* Thumbnail(ID2D1DeviceContext* context, const std::wstring& path, int pixels, HWND notify);
     // Decodes these (source, pixel size) icons on a background thread so a later Get finds them ready.
     static void Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted);
     static void Clear();

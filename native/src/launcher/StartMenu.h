@@ -11,6 +11,7 @@
 #include "launcher/TileDrag.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
+#include "shell/RecentDocuments.h"
 
 namespace otb {
 
@@ -105,6 +106,7 @@ private:
 
     std::vector<StartTile> tiles;
     std::vector<RecentItem> recent;
+    RecentDocuments documents;
     std::map<std::wstring, std::wstring> names;  // shell display names by key
     std::wstring openFolder;
     int page = 0;
