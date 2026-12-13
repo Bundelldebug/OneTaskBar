@@ -34,6 +34,7 @@
 #include <thread>
 
 #include "core/Com.h"
+#include "system/AutomationClient.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "system/DeviceLevels.h"
@@ -505,11 +506,6 @@ int ExplorerCopy(HWND& single) {
     return read.percent;
 }
 
-// --- Claude (desktop app): a stop key in its window while an answer is being written ---
-
-const GUID kUiaClass = {0xff48dba4, 0x60ef, 0x4201, {0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}};
-const GUID kUiaInterface = {0x30cbe57d, 0xd9d0, 0x452a, {0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}};
-
 // what Explorer's progress dialog is doing — read from its words ("삭제하는 중", "Moving ...").
 // 0 copy, 1 move, 2 delete, -1 not known.
 int ExplorerOperation(IUIAutomation* automation) {
@@ -884,7 +880,8 @@ void Work() {
             static std::map<std::wstring, std::wstring> lastWords;
             if (now - taskbarRead >= 3000) {
                 taskbarRead = now;
-                if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+                if (!automation && SUCCEEDED(init))
+                    automation = CreateAutomationClient();
                 std::map<std::wstring, bool> found = TaskbarAlerts(automation.Get(), lastWords);
                 std::lock_guard<std::mutex> lock(gate);
                 appAlerts = std::move(found);
@@ -896,7 +893,8 @@ void Work() {
             static AppWindow discordOwner;
             if (call && now - discordRead >= 2000) {
                 discordRead = now;
-                if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+                if (!automation && SUCCEEDED(init))
+                    automation = CreateAutomationClient();
                 bool muted = false, deafened = false, canLeave = false;
                 const HWND source = DiscordWindow();
                 ReadDiscord(automation.Get(), source, muted, deafened, canLeave);
@@ -932,7 +930,8 @@ void Work() {
                 HWND window = ClaudeWindow(title);
                 bool answering = false;
                 if (window) {
-                    if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+                    if (!automation && SUCCEEDED(init))
+                        automation = CreateAutomationClient();
                     ULONGLONG asked = GetTickCount64();
                     answering = ClaudeAnswering(automation.Get(), window);
                     static bool slowLogged = false;
@@ -982,7 +981,8 @@ void Work() {
         if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") ||
             Wanted(settings, "LiveStrata") || Wanted(settings, "LiveLMStudio") || Wanted(settings, "LiveOpenCode") ||
             Wanted(settings, "LiveGalaxyConnect") || Wanted(settings, "LiveQuickShare") || Wanted(settings, "LiveInternetHelper")) {
-            if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+            if (!automation && SUCCEEDED(init))
+                automation = CreateAutomationClient();
         }
         for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
         for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
@@ -1019,7 +1019,8 @@ void Work() {
                 operation = -1;
             } else if (now - operationRead >= 2000 || operation < 0) {
                 operationRead = now;
-                if (!automation) CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid());
+                if (!automation && SUCCEEDED(init))
+                    automation = CreateAutomationClient();
                 int read = ExplorerOperation(automation.Get());
                 if (read >= 0) operation = read;
             }
@@ -1458,8 +1459,9 @@ bool DiscordMuteName(const std::wstring& text) {
 bool DiscordButton(const std::function<bool(const std::wstring&)>& match) {
     HWND window = DiscordWindow();
     if (!window) return false;
-    Com<IUIAutomation> automation;
-    if (FAILED(CoCreateInstance(kUiaClass, nullptr, CLSCTX_INPROC_SERVER, kUiaInterface, automation.PutVoid())) || !automation) return false;
+    auto automation = CreateAutomationClient();
+    if (!automation)
+        return false;
     Com<IUIAutomationElement> root;
     if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
     VARIANT button, check;

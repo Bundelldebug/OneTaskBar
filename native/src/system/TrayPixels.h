@@ -2,7 +2,7 @@
 #include "system/TrayIcons.h"
 
 namespace otb::tray_detail {
-// Reuses its DC, DIB and pixel capacity until the source geometry changes.
+// The worker reads the DIB directly after GdiFlush. Pixels expire on the next Read or Clear.
 class Frame {
 public:
     ~Frame();
@@ -13,9 +13,9 @@ public:
     uint64_t Hash(const RECT& button) const;
     RECT bounds{};
     int width = 0, height = 0;
-    std::vector<uint32_t> pixels;
-private:
+    const uint32_t* Pixels() const { return static_cast<const uint32_t*>(bits); }
     void Clear();
+private:
     HDC dc = nullptr;
     HBITMAP bitmap = nullptr;
     HGDIOBJ previous = nullptr;

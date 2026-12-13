@@ -35,7 +35,7 @@ bool Peer(const std::wstring& id, const std::wstring& type, bool classic) {
         return type.find(L"NotifyIcon") != std::wstring::npos;
     return classic && type == L"ToolbarWindow32" && id.find(L"Chevron") == std::wstring::npos;
 }
-std::vector<Entry> Read(IUIAutomation* automation, HWND window, bool fixture) {
+std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture) {
     std::vector<Entry> result;
     Com<IUIAutomationElement> root;
     Com<IUIAutomationCondition> condition;
@@ -48,22 +48,24 @@ std::vector<Entry> Read(IUIAutomation* automation, HWND window, bool fixture) {
     if (!window || FAILED(automation->ElementFromHandle(window, root.Put())) || !root ||
         FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, condition.Put())) ||
         FAILED(automation->CreateCacheRequest(cache.Put())) || !cache)
-        return result;
+        return std::nullopt;
     for (int property : {UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
                          UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId})
         cache->AddProperty(property);
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, condition.Get(), cache.Get(), all.Put())) || !all)
-        return result;
+        return std::nullopt;
     BOOL rootAway = FALSE;
     root->get_CurrentIsOffscreen(&rootAway);
     RECT rootBox{};
-    GetWindowRect(window, &rootBox);
+    if (!GetWindowRect(window, &rootBox))
+        return std::nullopt;
     HWND classic = fixture ? window : FindWindowExW(window, nullptr, L"TrayNotifyWnd", nullptr);
     RECT classicBox{};
     if (classic)
         GetWindowRect(classic, &classicBox);
     int count = 0;
-    all->get_Length(&count);
+    if (FAILED(all->get_Length(&count)))
+        return std::nullopt;
     for (int i = 0; i < std::min(count, 512); ++i) {
         Com<IUIAutomationElement> element;
         if (FAILED(all->GetElement(i, element.Put())) || !element)

@@ -258,16 +258,27 @@ int RunMessageLoop() {
             Dispatch(message);
             continue;
         }
+        // A busy producer can keep the queue nonempty indefinitely. Reserve time for a frame
+        // without dropping messages or polling while idle. The compositor still paces drawing.
+        const double deadline = RealSeconds() + .004;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.message == WM_QUIT) return int(message.wParam);
+            if (message.message == WM_QUIT)
+                return int(message.wParam);
             Dispatch(message);
+            if (!clock.Active() || RealSeconds() >= deadline)
+                break;
         }
+        if (!clock.Active())
+            continue;
         const ULONGLONG began = GetTickCount64();
         clock.Tick();
         if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
         // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
-        FramePacer::Instance().Wait();
-        while (clock.Early()) FramePacer::Instance().Wait();
+        if (clock.Active()) {
+            FramePacer::Instance().Wait();
+            while (clock.Early())
+                FramePacer::Instance().Wait();
+        }
     }
 }
 

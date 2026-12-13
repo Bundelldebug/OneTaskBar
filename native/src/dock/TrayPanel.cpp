@@ -22,8 +22,6 @@ namespace {
 
 constexpr UINT kSessionMessage = WM_APP + 71, kOutsideMessage = WM_APP + 72;
 constexpr UINT_PTR kRefreshTimer = 1, kHideTimer = 2, kClickTimer = 3;
-// a lone click waits for the double-click time; a second click on the same icon sends a double activation.
-int pendingClick = -1;
 constexpr float kRadius = 28;
 TrayPanel* hooked = nullptr;
 HWND hookedWindow = nullptr;
@@ -172,6 +170,8 @@ void TrayPanel::End() {
     opening = leaving = false;
     KillTimer(surface.Handle(), kRefreshTimer);
     KillTimer(surface.Handle(), kHideTimer);
+    KillTimer(surface.Handle(), kClickTimer);
+    pendingClick = -1;
     FrameClock::Instance().Stop(this);
     FrameClock::Instance().Stop(&presses);
     arrival.Stop();

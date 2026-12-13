@@ -57,6 +57,7 @@ private:
     RECT anchor{};
     bool under = false, opening = false, tracking = false, leaving = false;
     LPARAM generation = 0;
+    int pendingClick = -1;
     int columns = 1, hover = -1, down = -1;
     float zoom = 1, width = 0, height = 0;
     std::map<int, ButtonPress> presses;

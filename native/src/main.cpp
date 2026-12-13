@@ -22,6 +22,7 @@
 #include "core/Log.h"
 #include "shell/WindowActivation.h"
 #include "gfx/FrameClock.h"
+#include "gfx/FramePressureChecks.h"
 #include "gfx/FramePacer.h"
 #include "gfx/Surface.h"
 #include "gfx/Graphics.h"
@@ -432,11 +433,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
         wc::Compositor::Instance().Create();
         const bool audio = AudioWatcher::CheckCache();
         const bool title = Marquee::CheckCache();
+        const bool pressure = CheckFramePressure();
         Icons::Clear();
         wc::Compositor::Instance().Release();
         Graphics::Instance().Release();
         RoUninitialize();
-        return audio && title ? 0 : 1;
+        return audio && title && pressure ? 0 : 1;
     }
     if (arguments.find(L"--nowbar-reference-test") != std::wstring::npos) {
         RoInitialize(RO_INIT_SINGLETHREADED);

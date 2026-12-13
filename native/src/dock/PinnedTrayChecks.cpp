@@ -284,13 +284,22 @@ bool PinnedTraySource::Check() {
         click(WM_LBUTTONUP);
         Pump(80);
         record(L"Cancelled contact cannot invoke an icon", fixture.left == 1);
-        std::wstring stale = items[0].key;
+        const auto beforeBurst = source->Counts();
+        for (int i = 0; i < 128; ++i) {
+            SetWindowTextW(beta, (L"Status " + std::to_wstring(i)).c_str());
+            SetWindowPos(beta, nullptr, i % 2, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        record(L"Rapid provider changes converge without host resubscription", Wait([&] {
+            auto current = source->Items();
+            return current.size() == 4 && current.front().name == L"Status 127";
+        }));
+        record(L"Status burst causes at most two discoveries", source->Counts().scans - beforeBurst.scans <= 2);
+        auto afterBurst = source->Items();
+        std::wstring stale = afterBurst.empty() ? items[0].key : afterBurst.front().key;
         SetWindowTextW(beta, L"Renamed owned Beta");
         source->Invoke(stale, false);
         record(L"A stale label/key never invokes the replacement", Wait([&] { return source->Counts().rejected > 0; }) && fixture.left == 1);
-        // Force the same public resubscription recovery path if a classic provider misses a structure event.
-        source->Unsubscribe(host.Handle());
-        source->Subscribe(host.Handle());
+        // A rejected click should also refresh a label-only change.
         record(L"Name changes refresh identity", Wait([&] {
             auto next = source->Items();
             return next.size() == 4 && next[0].key != stale;
@@ -298,7 +307,8 @@ bool PinnedTraySource::Check() {
         SetWindowPos(root, nullptr, 50000, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Pump(150);
         auto hidden = source->Items();
-        source->Invoke(hidden[0].key, false);
+        if (!hidden.empty())
+            source->Invoke(hidden[0].key, false);
         record(L"A whole off-screen source still invokes its owned pin", Wait([&] { return fixture.left == 2; }));
         SetWindowPos(root, nullptr, 50, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Pump(150);

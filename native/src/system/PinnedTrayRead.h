@@ -1,5 +1,6 @@
 #pragma once
 #include <uiautomation.h>
+#include <optional>
 #include "core/Com.h"
 #include "system/PinnedTray.h"
 
@@ -13,6 +14,6 @@ struct Entry {
 bool Peer(const std::wstring& id, const std::wstring& type, bool classic);
 std::wstring Identity(IUIAutomationElement* element);
 std::wstring Label(IUIAutomationElement* element);
-std::vector<Entry> Read(IUIAutomation* automation, HWND window, bool fixture);
+std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture);
 bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, bool fixture);
 }

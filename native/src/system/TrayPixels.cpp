@@ -22,6 +22,9 @@ bool Frame::Read(HWND window) {
     RECT next{};
     if (!window || !GetWindowRect(window, &next))
         return false;
+    // PrintWindow is synchronous. Skip a blocked shell before lending it our drawing context.
+    if (!SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 120, nullptr))
+        return false;
     int w = next.right - next.left, h = next.bottom - next.top;
     if (w < 1 || h < 1 || w > 16384 || h > 16384 || size_t(w) * h > 16 * 1024 * 1024)
         return false;
@@ -47,7 +50,6 @@ bool Frame::Read(HWND window) {
     if (!PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */))
         return false;
     GdiFlush();
-    pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + size_t(width) * height);
     return true;
 }
 uint64_t Frame::Hash(const RECT& button) const {
@@ -55,7 +57,8 @@ uint64_t Frame::Hash(const RECT& button) const {
     int side = int(std::min(w, h) * .82);
     int l = button.left - bounds.left + int((w - side) / 2.0 + .5);
     int t = button.top - bounds.top + int((h - side) / 2.0 + .5);
-    if (side < 8 || side > 256 || l < 0 || t < 0 || l + side > width || t + side > height || pixels.empty())
+    const auto* pixels = Pixels();
+    if (side < 8 || side > 256 || l < 0 || t < 0 || l + side > width || t + side > height || !pixels)
         return 0;
     uint64_t hash = 14695981039346656037ull;
     for (int y = 0; y < side; ++y)
@@ -160,10 +163,12 @@ TrayIconImage Extract(const Frame& frame, const RECT& button) {
     int side = int(std::min(width, height) * .82);
     if (side < 8 || side > 256) return image;
     int left = int(button.left - frame.bounds.left + (width - side) / 2.0 + .5), top = int(button.top - frame.bounds.top + (height - side) / 2.0 + .5);
-    if (left < 0 || top < 0 || left + side > frame.width || top + side > frame.height) return image;
+    const auto* source = frame.Pixels();
+    if (!source || left < 0 || top < 0 || left + side > frame.width || top + side > frame.height)
+        return image;
     std::vector<uint32_t> pixels(size_t(side) * side);
     for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x) pixels[size_t(y) * side + x] = frame.pixels[size_t(top + y) * frame.width + left + x] & 0xFFFFFFu;
+        for (int x = 0; x < side; ++x) pixels[size_t(y) * side + x] = source[size_t(top + y) * frame.width + left + x] & 0xFFFFFFu;
     RemoveBackground(pixels, side);
     int l = side, t = side, r = -1, b = -1, visible = 0;
     for (int y = 0; y < side; ++y)
@@ -178,6 +183,7 @@ TrayIconImage Extract(const Frame& frame, const RECT& button) {
     if (visible < 4) return image;
     image.width = r - l + 1;
     image.height = b - t + 1;
+    image.pixels.reserve(size_t(image.width) * image.height);
     for (int y = t; y <= b; ++y)
         for (int x = l; x <= r; ++x) {
             uint32_t pixel = pixels[size_t(y) * side + x], alpha = pixel >> 24, result = alpha << 24;

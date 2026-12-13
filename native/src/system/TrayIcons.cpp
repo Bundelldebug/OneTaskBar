@@ -1,5 +1,6 @@
 #include "system/TrayIcons.h"
 #include "system/TrayPixels.h"
+#include "system/AutomationClient.h"
 
 #include <objbase.h>
 #include <shellapi.h>
@@ -280,12 +281,11 @@ void ToggleWindowsTray() {
         if (HWND open = tray_detail::Overflow()) {
             ShowWindow(open, SW_HIDE);
         } else {
-            IUIAutomation* automation = nullptr;
-            CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation));
+            auto automation = SUCCEEDED(ready) ? CreateAutomationClient() : nullptr;
             // Opened the way the native panel opens it, then shown again.
-            if (!automation || !tray_detail::OpenOverflow(automation)) Log("tray", "Windows overflow did not open");
+            if (!automation || !tray_detail::OpenOverflow(automation.Get()))
+                Log("tray", "Windows overflow did not open");
             tray_detail::UnmaskOverflow();
-            if (automation) automation->Release();
         }
         if (SUCCEEDED(ready)) CoUninitialize();
     }).detach();
@@ -299,10 +299,10 @@ struct TraySession::State {
     std::condition_variable wake;
     std::deque<std::function<void()>> tasks;
     std::vector<TrayIconItem> items;
-    bool ended = false, keep = false;
+    bool ended = false, keep = false, refresh = false;
 
     // Only the worker touches these.
-    IUIAutomation* automation = nullptr;
+    Com<IUIAutomation> automation;
     std::vector<Com<IUIAutomationElement>> elements;
 
     void Post(std::function<void()> task) {
@@ -312,12 +312,19 @@ struct TraySession::State {
         wake.notify_one();
     }
 
+    bool Closed() {
+        std::lock_guard lock(gate);
+        return ended;
+    }
+
     // Names and pictures as they are now; true when something changed.
     bool ReadPictures() {
         tray_detail::Frame frame;
         if (!frame.Read(tray_detail::Overflow())) return false;
         bool changed = false;
         for (size_t i = 0; i < elements.size(); ++i) {
+            if (Closed())
+                break;
             RECT box{};
             if (FAILED(elements[i]->get_CurrentBoundingRectangle(&box))) continue;
             std::wstring name = tray_detail::Name(elements[i].Get());
@@ -337,41 +344,56 @@ struct TraySession::State {
     }
 
     void Read() {
-        if (!automation || !tray_detail::OpenOverflow(automation)) {
+        if (Closed())
+            return;
+        if (!automation || !tray_detail::OpenOverflow(automation.Get())) {
             PostMessageW(notify, message, kFailed, id);
             return;
         }
-        // The flyout fills a moment after it shows.
+        // Fetch external metadata before taking the UI-facing lock, even on a slow Explorer.
+        std::vector<TrayIconItem> loaded;
         for (int tries = 0; tries < 30 && elements.empty(); ++tries) {
+            if (Closed())
+                return;
             tray_detail::MaskOverflow();
-            for (auto& button : tray_detail::Buttons(automation, tray_detail::Overflow()))
-                if (!tray_detail::Name(button.Get()).empty()) elements.push_back(std::move(button));
-            if (elements.empty()) Sleep(20);
+            for (auto& button : tray_detail::Buttons(automation.Get(), tray_detail::Overflow())) {
+                if (Closed())
+                    return;
+                auto name = tray_detail::Name(button.Get());
+                if (!name.empty()) {
+                    loaded.push_back({std::move(name)});
+                    elements.push_back(std::move(button));
+                }
+            }
+            if (elements.empty())
+                Sleep(20);
         }
         if (elements.empty()) {
             PostMessageW(notify, message, kFailed, id);
             return;
         }
         auto saved = tray_detail::ReadSaved();
-        {
-            std::lock_guard<std::mutex> lock(gate);
-            for (auto& element : elements) {
-                TrayIconItem item;
-                item.name = tray_detail::Name(element.Get());
-                std::wstring plain = tray_detail::Normalize(item.name);
-                int best = 0;
-                for (const auto& entry : saved) {
-                    int score = tray_detail::Score(plain, entry);
-                    if (score > best) {
-                        best = score;
-                        item.executable = entry.path;
-                    }
+        for (auto& item : loaded) {
+            std::wstring plain = tray_detail::Normalize(item.name);
+            int best = 0;
+            for (const auto& entry : saved) {
+                int score = tray_detail::Score(plain, entry);
+                if (score > best) {
+                    best = score;
+                    item.executable = entry.path;
                 }
-                items.push_back(std::move(item));
             }
+        }
+        {
+            std::lock_guard lock(gate);
+            if (ended)
+                return;
+            items = std::move(loaded);
         }
         // Its opening animation over, so the pictures are whole.
         Sleep(120);
+        if (Closed())
+            return;
         tray_detail::MaskOverflow();
         ReadPictures();
         PostMessageW(notify, message, kOpened, id);
@@ -384,17 +406,29 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
     state->id = id;
     std::thread([shared = state] {
         HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), reinterpret_cast<void**>(&shared->automation));
+        if (SUCCEEDED(ready))
+            shared->automation = CreateAutomationClient();
         for (;;) {
             std::function<void()> task;
             {
-                std::unique_lock<std::mutex> lock(shared->gate);
-                shared->wake.wait(lock, [&] { return !shared->tasks.empty() || shared->ended; });
-                if (shared->tasks.empty()) break;
-                task = std::move(shared->tasks.front());
-                shared->tasks.pop_front();
+                std::unique_lock lock(shared->gate);
+                shared->wake.wait(lock, [&] { return !shared->tasks.empty() || shared->refresh || shared->ended; });
+                // The press queued just before closing takes precedence over periodic artwork.
+                if (!shared->tasks.empty()) {
+                    task = std::move(shared->tasks.front());
+                    shared->tasks.pop_front();
+                } else if (shared->ended) {
+                    break;
+                } else {
+                    shared->refresh = false;
+                }
             }
-            task();
+            if (task)
+                task();
+            else if (!tray_detail::Overflow())
+                PostMessageW(shared->notify, shared->message, kGone, shared->id);
+            else if (shared->ReadPictures())
+                PostMessageW(shared->notify, shared->message, kUpdated, shared->id);
         }
         // The overflow closes with the session, except under a menu the user is on.
         if (!shared->keep) {
@@ -402,7 +436,7 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
             tray_detail::UnmaskOverflow();
         }
         shared->elements.clear();
-        if (shared->automation) shared->automation->Release();
+        shared->automation.Reset();
         if (SUCCEEDED(ready)) CoUninitialize();
     }).detach();
 }
@@ -414,13 +448,11 @@ void TraySession::Open() {
 }
 
 void TraySession::Refresh() {
-    state->Post([shared = state.get()] {
-        if (!tray_detail::Overflow()) {
-            PostMessageW(shared->notify, shared->message, kGone, shared->id);
-            return;
-        }
-        if (shared->ReadPictures()) PostMessageW(shared->notify, shared->message, kUpdated, shared->id);
-    });
+    std::lock_guard lock(state->gate);
+    if (state->ended || state->refresh)
+        return;
+    state->refresh = true;
+    state->wake.notify_one();
 }
 
 void TraySession::Invoke(size_t index, bool context, int times) {
