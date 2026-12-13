@@ -155,13 +155,7 @@ LRESULT CALLBACK DesktopWidgets::Watcher(HWND window, UINT message, WPARAM w, LP
     return DefWindowProcW(window, message, w, l);
 }
 
-// Every selected widget moves by what the grabbed one moves: it snaps against the others, the rest follow, all on the
-// monitor under the pointer.
-void DesktopWidgets::DragGroup(Widget& grabbed, POINT corner, POINT pointer) {
-    int target = WidgetScreenAt(screens, pointer);
-    const WidgetScreen& screen = screens[size_t(target)];
-    std::vector<Widget*> group = Selection();
-    float x = (corner.x - screen.work.left) / screen.scale, y = (corner.y - screen.work.top) / screen.scale;
+void DesktopWidgets::MoveSelectedWidgets(auto& grabbed, int& target, auto& screen, auto& group, float& x, float& y) {
     // Where the others stand relative to the grabbed one.
     float lowX = 0, lowY = 0, highX = grabbed.width, highY = grabbed.height;
     for (Widget* each : group) {
@@ -193,6 +187,16 @@ void DesktopWidgets::DragGroup(Widget& grabbed, POINT corner, POINT pointer) {
     // The group stays whole on the screen.
     x = std::clamp(x, -lowX, std::max(-lowX, screen.width - highX));
     y = std::clamp(y, -lowY, std::max(-lowY, screen.height - highY));
+}
+
+// Every selected widget moves by what the grabbed one moves: it snaps against the others, the rest follow, all on the
+// monitor under the pointer.
+void DesktopWidgets::DragGroup(Widget& grabbed, POINT corner, POINT pointer) {
+    int target = WidgetScreenAt(screens, pointer);
+    const WidgetScreen& screen = screens[size_t(target)];
+    std::vector<Widget*> group = Selection();
+    float x = (corner.x - screen.work.left) / screen.scale, y = (corner.y - screen.work.top) / screen.scale;
+    MoveSelectedWidgets(grabbed, target, screen, group, x, y);
     for (Widget* each : group) {
         float dx = (each->groupStart.x - grabbed.groupStart.x) / screen.scale, dy = (each->groupStart.y - grabbed.groupStart.y) / screen.scale;
         bool changed = each->screen != target;

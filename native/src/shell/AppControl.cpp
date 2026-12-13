@@ -64,46 +64,57 @@ void AppControl::EndTray() {
     if (trayShown) trayShown(false);
 }
 
+void AppControl::TrackTrayUsage() {
+    ULONGLONG now = GetTickCount64();
+    if (takeover::InUse()) {
+        if (now > trayUsed) trayUsed = now;
+    } else if (now > trayUsed + 2500) {
+        EndTray();
+    }
+}
+
+std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& wParam, LPARAM& lParam) {
+    switch (message) {
+    case kKeyMessage:
+        if (wParam == StartKey::kTaskView) {
+            if (taskViewKey) taskViewKey();
+        } else if (wParam >= StartKey::kSwitchCycle) {
+            if (switchKey) switchKey(int(wParam), int(lParam));
+        } else if (startKey) {
+            startKey(wParam == StartKey::kSearch);
+        }
+        return 0;
+    case WM_TIMER:
+        if (wParam == kKeepTimer) {
+            takeover::Maintain();
+            if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+                admin::EnsureRunning();
+        } else if (wParam == kDesktopTimer) {
+            KillTimer(window, kDesktopTimer);
+            if (desktopChanged) desktopChanged();
+        } else if (wParam == kTrayTimer) {
+            TrackTrayUsage();
+        }
+        return 0;
+    case admin::kRemoteKey:
+        return StartKey::Remote(DWORD(wParam), int(lParam));
+    case kWidgetsMessage:
+        if (addWidgets) addWidgets();
+        return 0;
+    case kLinkedMessage:
+        if (notificationsLinked) notificationsLinked(int(wParam));
+        return 0;
+    }
+    return std::nullopt;
+}
+
 LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     if (taskbarCreated && message == taskbarCreated) {
         takeover::Maintain();
         return 0;
     }
+    if (auto handled = DispatchShellControl(message, w, l)) return *handled;
     switch (message) {
-    case kKeyMessage:
-        if (w == StartKey::kTaskView) {
-            if (taskViewKey) taskViewKey();
-        } else if (w >= StartKey::kSwitchCycle) {
-            if (switchKey) switchKey(int(w), int(l));
-        } else if (startKey) {
-            startKey(w == StartKey::kSearch);
-        }
-        return 0;
-    case WM_TIMER:
-        if (w == kKeepTimer) {
-            takeover::Maintain();
-            if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-                admin::EnsureRunning();
-        } else if (w == kDesktopTimer) {
-            KillTimer(window, kDesktopTimer);
-            if (desktopChanged) desktopChanged();
-        } else if (w == kTrayTimer) {
-            ULONGLONG now = GetTickCount64();
-            if (takeover::InUse()) {
-                if (now > trayUsed) trayUsed = now;
-            } else if (now > trayUsed + 2500) {
-                EndTray();
-            }
-        }
-        return 0;
-    case admin::kRemoteKey:
-        return StartKey::Remote(DWORD(w), int(l));
-    case kWidgetsMessage:
-        if (addWidgets) addWidgets();
-        return 0;
-    case kLinkedMessage:
-        if (notificationsLinked) notificationsLinked(int(w));
-        return 0;
     case kRuntimeStateMessage:
         if (w == 2) return 0x4F544246;  // diagnostic counter availability
         if (w == 1) return FrameClock::Instance().Frames();

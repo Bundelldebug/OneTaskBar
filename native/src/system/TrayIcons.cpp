@@ -199,6 +199,40 @@ int Score(const std::wstring& name, const Saved& saved) {
     return prefix.size() > 3 && name.find(prefix) != std::wstring::npos ? 50 + int(prefix.size()) : 0;
 }
 
+namespace {
+struct TraySearch {
+    HWND shown = nullptr, hidden = nullptr;
+    std::wstring program;
+};
+}
+
+static BOOL FindTrayWindow(HWND& window, LPARAM& value) {
+    auto* search = reinterpret_cast<TraySearch*>(value);
+    if (GetWindow(window, GW_OWNER)) return TRUE;
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process) return TRUE;
+    wchar_t path[1024];
+    DWORD size = 1024;
+    bool kakao = QueryFullProcessImageNameW(process, 0, path, &size) && Has(path, L"\\KakaoTalk.exe");
+    CloseHandle(process);
+    if (!kakao) return TRUE;
+    search->program = path;
+    wchar_t kind[128] = L"", title[256] = L"";
+    GetClassNameW(window, kind, 128);
+    GetWindowTextW(window, title, 256);
+    RECT box{};
+    GetWindowRect(window, &box);
+    bool main = wcsncmp(kind, L"EVA_Window", 10) == 0 && title[0];
+    if (IsWindowVisible(window) && !IsIconic(window) && box.right - box.left >= 200 && box.bottom - box.top >= 200) {
+        search->shown = window;
+        return FALSE;
+    }
+    if (main && !search->hidden) search->hidden = window;
+    return TRUE;
+}
+
 // TrayWake: KakaoTalk keeps one instance and does not always answer its tray button; if no window came, starting it
 // again brings it up.
 // KakaoTalk keeps its main window hidden while it sits in the tray, and a press passed on through
@@ -210,36 +244,10 @@ void Wake(const std::wstring& executable, const std::wstring& name) {
     bool kakao = Has(executable, L"\\KakaoTalk.exe") || Has(name, L"카카오톡") || Has(name, L"KakaoTalk");
     if (!kakao) return;
     Sleep(500);
-    struct Search {
-        HWND shown = nullptr, hidden = nullptr;
-        std::wstring program;
-    } search;
+    TraySearch search;
     EnumWindows(
         [](HWND window, LPARAM value) -> BOOL {
-            auto* search = reinterpret_cast<Search*>(value);
-            if (GetWindow(window, GW_OWNER)) return TRUE;
-            DWORD id = 0;
-            GetWindowThreadProcessId(window, &id);
-            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
-            if (!process) return TRUE;
-            wchar_t path[1024];
-            DWORD size = 1024;
-            bool kakao = QueryFullProcessImageNameW(process, 0, path, &size) && Has(path, L"\\KakaoTalk.exe");
-            CloseHandle(process);
-            if (!kakao) return TRUE;
-            search->program = path;
-            wchar_t kind[128] = L"", title[256] = L"";
-            GetClassNameW(window, kind, 128);
-            GetWindowTextW(window, title, 256);
-            RECT box{};
-            GetWindowRect(window, &box);
-            bool main = wcsncmp(kind, L"EVA_Window", 10) == 0 && title[0];
-            if (IsWindowVisible(window) && !IsIconic(window) && box.right - box.left >= 200 && box.bottom - box.top >= 200) {
-                search->shown = window;
-                return FALSE;
-            }
-            if (main && !search->hidden) search->hidden = window;
-            return TRUE;
+            return FindTrayWindow(window, value);
         },
         reinterpret_cast<LPARAM>(&search));
     if (search.shown) {
@@ -343,31 +351,8 @@ struct TraySession::State {
         return changed;
     }
 
-    void Read() {
-        if (Closed())
-            return;
-        if (!automation || !tray_detail::OpenOverflow(automation.Get())) {
-            PostMessageW(notify, message, kFailed, id);
-            return;
-        }
-        // Fetch external metadata before taking the UI-facing lock, even on a slow Explorer.
-        std::vector<TrayIconItem> loaded;
-        for (int tries = 0; tries < 30 && elements.empty(); ++tries) {
-            if (Closed())
-                return;
-            tray_detail::MaskOverflow();
-            for (auto& button : tray_detail::Buttons(automation.Get(), tray_detail::Overflow())) {
-                if (Closed())
-                    return;
-                auto name = tray_detail::Name(button.Get());
-                if (!name.empty()) {
-                    loaded.push_back({std::move(name)});
-                    elements.push_back(std::move(button));
-                }
-            }
-            if (elements.empty())
-                Sleep(20);
-        }
+private:
+    void ReadTrayItem(auto& loaded) {
         if (elements.empty()) {
             PostMessageW(notify, message, kFailed, id);
             return;
@@ -397,6 +382,36 @@ struct TraySession::State {
         tray_detail::MaskOverflow();
         ReadPictures();
         PostMessageW(notify, message, kOpened, id);
+    }
+
+public:
+
+    void Read() {
+        if (Closed())
+            return;
+        if (!automation || !tray_detail::OpenOverflow(automation.Get())) {
+            PostMessageW(notify, message, kFailed, id);
+            return;
+        }
+        // Fetch external metadata before taking the UI-facing lock, even on a slow Explorer.
+        std::vector<TrayIconItem> loaded;
+        for (int tries = 0; tries < 30 && elements.empty(); ++tries) {
+            if (Closed())
+                return;
+            tray_detail::MaskOverflow();
+            for (auto& button : tray_detail::Buttons(automation.Get(), tray_detail::Overflow())) {
+                if (Closed())
+                    return;
+                auto name = tray_detail::Name(button.Get());
+                if (!name.empty()) {
+                    loaded.push_back({std::move(name)});
+                    elements.push_back(std::move(button));
+                }
+            }
+            if (elements.empty())
+                Sleep(20);
+        }
+        return ReadTrayItem(loaded);
     }
 };
 

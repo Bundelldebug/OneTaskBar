@@ -127,6 +127,44 @@ private:
     double arriveAt = 0;
     std::wstring track;
     bool fast = false;
+
+    static void RenderArtworkFixture(auto& record, auto& a, auto& player, auto& state);
+    static bool CheckLargeArtwork(auto& checks, bool& passed, auto& record, auto& b, auto& a);
+    void DrawCoverSymbol(ID2D1DeviceContext*& context, auto& media, D2D1_COLOR_F& ink, auto& logo, D2D1_RECT_F& cover);
+    void PrepareWave(bool& arriving);
+    void DrawTimelineLeg(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, double& since, auto& stage, float& centerY,
+        float& big, float& mid);
+    void DrawFoldKey(ID2D1DeviceContext*& context, auto& hooks, D2D1_COLOR_F& ink, D2D1_RECT_F& foldKey);
+    void DrawStillCover(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, auto& media, auto& hooks, double& since,
+        auto& stage, D2D1_COLOR_F& ink, bool& poster, auto& logo, D2D1_RECT_F& foldKey, bool& making);
+    void SelectPlayerTone(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, float& corner);
+    void PreparePosterSurface(float& height, bool& poster, float& small, float& big, float& gap, float& keyGlyph);
+    void DrawSmallCover(ID2D1DeviceContext*& context, float& big, float& centerY, float& small, float& mid, float& parted,
+        float& reach);
+    struct PlayerFrame;
+    struct PlayerRows;
+    void DrawTrackTitle(PlayerFrame& frame, const PlayerRows& rows, auto& revealed, ID2D1Bitmap* logo);
+    void CalculateRowHeights(const D2D1_RECT_F& rect, float height, PlayerRows& rows);
+    void DrawMediaBackground(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, float& corner, auto& media);
+    void SetRowPositions(const D2D1_RECT_F& rect, PlayerRows& rows);
+    void DrawTransportFace(ID2D1DeviceContext*& context, float& centerY, auto& face, float& centerX, float& size, bool& selected,
+        bool& round, D2D1_RECT_F& box, float& alpha);
+    bool RevealControl(ID2D1DeviceContext*& context, bool& making, float& shown, auto& body);
+    void DrawTransportKeys(auto& media, auto& stage, auto& born, float& small, float& keyGlyph, float& mid, auto& key,
+        float& reach);
+    void DrawTimeLabels(ID2D1DeviceContext*& context, auto& stage, D2D1_COLOR_F& ink, float& left, float& width,
+        float& right, auto& born, std::wstring& elapsed, std::wstring& total, float& timesTop);
+    void MeasureTimeline(PlayerFrame& frame, const PlayerRows& rows, D2D1_RECT_F& foldKey);
+    void DrawRippleShape(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, double& since);
+    void DrawClassicRoute(ID2D1DeviceContext*& context, auto& media, auto& hooks, float& left, float& right,
+        auto& brush, D2D1_COLOR_F& ink, D2D1_COLOR_F& muted, float& y);
+    void DrawClassicControl(ID2D1DeviceContext*& context, auto& media, auto& hooks, auto& brush, D2D1_COLOR_F& ink,
+        float& centerY, int& id, float& x, const char*& glyph, bool& circle);
+    void DrawPlaybackActions(PlayerFrame& frame, PlayerRows& rows, auto& stage, bool making, auto& born);
+    void DrawOutputAndTimeline(PlayerFrame& frame, PlayerRows& rows, const std::wstring& deviceName,
+        auto& stage, auto& revealed, ID2D1Bitmap* logo, D2D1_RECT_F& foldKey, auto& born);
+    void LayoutPlayerRows(const PlayerFrame& frame, PlayerRows& rows);
+    void PaintPlayerRows(PlayerFrame& frame, const std::wstring& deviceName, auto& stage, auto& revealed);
 };
 
 }  // namespace otb

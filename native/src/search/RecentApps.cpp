@@ -191,6 +191,19 @@ bool Record(const std::wstring& key, double ticks) {
     return data::Save(L"recent-apps.json", Sorted(rows));
 }
 
+static void NormalizeRecentAlias(auto& aliases, bool& changed, auto& canonical, auto& key, auto& row) {
+    auto alias = aliases.find(key);
+    const auto id = alias == aliases.end() ? row["Key"].String() : alias->second;
+    const auto normalized = Lower(id);
+    changed = changed || normalized != key;
+    auto found = canonical.find(normalized);
+    if (found == canonical.end() || found->second["UsedUtcTicks"].Number() < row["UsedUtcTicks"].Number()) {
+        Json saved = row;
+        saved.Set("Key", Json::Of(id));
+        canonical[normalized] = std::move(saved);
+    }
+}
+
 void Prepare(std::vector<CatalogApp>& catalog, const std::vector<AppWindow>& running) {
     std::lock_guard lock(historyLock);
     Json document;
@@ -203,16 +216,7 @@ void Prepare(std::vector<CatalogApp>& catalog, const std::vector<AppWindow>& run
     bool changed = false;
     Rows canonical;
     for (const auto& [key, row] : rows) {
-        auto alias = aliases.find(key);
-        const auto id = alias == aliases.end() ? row["Key"].String() : alias->second;
-        const auto normalized = Lower(id);
-        changed = changed || normalized != key;
-        auto found = canonical.find(normalized);
-        if (found == canonical.end() || found->second["UsedUtcTicks"].Number() < row["UsedUtcTicks"].Number()) {
-            Json saved = row;
-            saved.Set("Key", Json::Of(id));
-            canonical[normalized] = std::move(saved);
-        }
+        NormalizeRecentAlias(aliases, changed, canonical, key, row);
     }
     rows = std::move(canonical);
     for (const auto& app : running) {

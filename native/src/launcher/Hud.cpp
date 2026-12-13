@@ -160,12 +160,7 @@ void Hud::Render(bool brightness, int value, bool muted) {
     });
 }
 
-void Hud::Show(bool brightness, int value, bool muted) {
-    if (brightness && islandLight && islandLight(value)) {
-        islandLightAt = GetTickCount64();
-        return;
-    }
-    bool visible = surface.Visible();
+void Hud::PlaceHudOnScreen(bool& brightness, int& value, bool& muted, bool& visible) {
     // Settings and the screen behind are read when the bar comes up, not for each step of a held key: both hold up the
     // thread that also serves the keyboard hook.
     if (!visible) style::Reload();
@@ -200,6 +195,15 @@ void Hud::Show(bool brightness, int value, bool muted) {
     showingVolume = !brightness;
     if (!brightness) shownVolumeAt = GetTickCount64();
     SetTimer(surface.Handle(), kHideTimer, 1500, nullptr);
+}
+
+void Hud::Show(bool brightness, int value, bool muted) {
+    if (brightness && islandLight && islandLight(value)) {
+        islandLightAt = GetTickCount64();
+        return;
+    }
+    bool visible = surface.Visible();
+    PlaceHudOnScreen(brightness, value, muted, visible);
 }
 
 void Hud::Dismiss() {

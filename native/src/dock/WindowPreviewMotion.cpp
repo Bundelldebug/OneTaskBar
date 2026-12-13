@@ -50,18 +50,7 @@ void WindowPreviews::CancelMotion() {
     surface.SetPresentation(1, true);
 }
 
-void WindowPreviews::StartMorph(std::vector<Tile> previous, RECT target, float targetWidth) {
-    bool wasOpen = surface.Visible();
-    targetBox = target;
-    GetWindowRect(surface.Handle(), &origin);
-    const float scale = surface.Scale();
-    bool animate = wasOpen && style::Animations() &&
-        (target.bottom - target.top == origin.bottom - origin.top) &&
-        MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST) == MonitorFromRect(&origin, MONITOR_DEFAULTTONEAREST);
-    if (wasOpen) arrival.Stop();
-    toWidth = targetWidth;
-    fromWidth = animate ? width : toWidth;
-    const float direction = target.left + target.right >= 2 * origin.left + fromWidth * scale ? 1.f : -1.f;
+void WindowPreviews::MatchMorphBounds(auto& previous, bool& animate, const float& direction) {
     // Keep the actual image handles for survivors. A quick A -> B -> A finds A even among the fading tiles.
     for (auto& t : tiles) {
         t.to = t.box;
@@ -89,6 +78,21 @@ void WindowPreviews::StartMorph(std::vector<Tile> previous, RECT target, float t
         t.fromAlpha = t.alpha;
         ghosts.push_back(std::move(t));
     }
+}
+
+void WindowPreviews::StartMorph(std::vector<Tile> previous, RECT target, float targetWidth) {
+    bool wasOpen = surface.Visible();
+    targetBox = target;
+    GetWindowRect(surface.Handle(), &origin);
+    const float scale = surface.Scale();
+    bool animate = wasOpen && style::Animations() &&
+        (target.bottom - target.top == origin.bottom - origin.top) &&
+        MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST) == MonitorFromRect(&origin, MONITOR_DEFAULTTONEAREST);
+    if (wasOpen) arrival.Stop();
+    toWidth = targetWidth;
+    fromWidth = animate ? width : toWidth;
+    const float direction = target.left + target.right >= 2 * origin.left + fromWidth * scale ? 1.f : -1.f;
+    MatchMorphBounds(previous, animate, direction);
     if (!animate) {
         origin = target;
         if (!wasOpen) arrival.Begin([this] {PaintGlass(); Render(); UpdateThumbnails();});

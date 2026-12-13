@@ -219,6 +219,43 @@ void WidgetTile::DrawProgress(ID2D1DeviceContext* context, const TileScheme& sch
     }
 }
 
+void WidgetTile::DrawSystemMetrics(ID2D1DeviceContext*& context, auto& scheme, float& height, float& width) {
+    std::wstring cpu = load < 0 ? L"—" : Percent(load);
+    MEMORYSTATUSEX memory{sizeof(memory)};
+    double used = 0, total = 0;
+    if (GlobalMemoryStatusEx(&memory)) {
+        total = double(memory.ullTotalPhys);
+        used = total - double(memory.ullAvailPhys);
+    }
+    double share = total > 0 ? used / total : 0;
+    if (rows == 1) {
+        Label(context, L"CPU", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(20, height / 2 - 26, 58, height / 2 - 6), scheme.muted, false);
+        Label(context, cpu, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(width - 58, height / 2 - 26, width - 20, height / 2 - 6), scheme.ink, false);
+        Bar(context, scheme, D2D1::RectF(20, height / 2 - 6, width - 20, height / 2), load);
+        Label(context, L"RAM", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(20, height / 2 + 6, 58, height / 2 + 26), scheme.muted, false);
+        Label(context, Percent(share), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(width - 58, height / 2 + 6, width - 20, height / 2 + 26), scheme.ink, false);
+        Bar(context, scheme, D2D1::RectF(20, height / 2 + 26, width - 20, height / 2 + 32), share);
+        return;
+    }
+    wchar_t text[48];
+    swprintf(text, 48, L"%.1f / %.0f GB", used / 1073741824.0, total / 1073741824.0);
+    if (columns >= 4) {
+        Ring(context, scheme, D2D1::Point2F(64, height / 2 - 10), 40, load, cpu, L"CPU");
+        Ring(context, scheme, D2D1::Point2F(168, height / 2 - 10), 40, share, Percent(share), L"RAM");
+        ULONGLONG minutes = GetTickCount64() / 60000;
+        std::wstring up = (minutes >= 1440 ? std::to_wstring(minutes / 1440) + loc::T(L"일 ") : L"") + std::to_wstring(minutes / 60 % 24) + loc::T(L"시간 ") +
+                          std::to_wstring(minutes % 60) + loc::T(L"분");
+        Label(context, loc::T(L"메모리"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(232, 46, width - 14, 64), scheme.muted, false);
+        Label(context, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(232, 64, width - 14, 88), scheme.ink, false);
+        Label(context, loc::T(L"켜 둔 시간"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(232, 100, width - 14, 118), scheme.muted, false);
+        Label(context, up, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(232, 118, width - 14, 142), scheme.ink, false);
+        return;
+    }
+    Ring(context, scheme, D2D1::Point2F(52, 68), 33, load, cpu, L"CPU");
+    Ring(context, scheme, D2D1::Point2F(width - 52, 68), 33, share, Percent(share), L"RAM");
+    Label(context, text, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(8, height - 40, width - 8, height - 18), scheme.muted, false);
+}
+
 void WidgetTile::DrawSystem(ID2D1DeviceContext* context, const TileScheme& scheme) {
     // CPU load since the last draw and memory in use, as rings (two wide tiles add the up time); a press opens the
     // task manager.
@@ -235,40 +272,7 @@ void WidgetTile::DrawSystem(ID2D1DeviceContext* context, const TileScheme& schem
             busyBefore = busy;
         }
     }
-    std::wstring cpu = load < 0 ? L"—" : Percent(load);
-    MEMORYSTATUSEX memory{sizeof(memory)};
-    double used = 0, total = 0;
-    if (GlobalMemoryStatusEx(&memory)) {
-        total = double(memory.ullTotalPhys);
-        used = total - double(memory.ullAvailPhys);
-    }
-    double share = total > 0 ? used / total : 0;
-    if (rows == 1) {
-        Label(context, L"CPU", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(20, h / 2 - 26, 58, h / 2 - 6), scheme.muted, false);
-        Label(context, cpu, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(w - 58, h / 2 - 26, w - 20, h / 2 - 6), scheme.ink, false);
-        Bar(context, scheme, D2D1::RectF(20, h / 2 - 6, w - 20, h / 2), load);
-        Label(context, L"RAM", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(20, h / 2 + 6, 58, h / 2 + 26), scheme.muted, false);
-        Label(context, Percent(share), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing, D2D1::RectF(w - 58, h / 2 + 6, w - 20, h / 2 + 26), scheme.ink, false);
-        Bar(context, scheme, D2D1::RectF(20, h / 2 + 26, w - 20, h / 2 + 32), share);
-        return;
-    }
-    wchar_t text[48];
-    swprintf(text, 48, L"%.1f / %.0f GB", used / 1073741824.0, total / 1073741824.0);
-    if (columns >= 4) {
-        Ring(context, scheme, D2D1::Point2F(64, h / 2 - 10), 40, load, cpu, L"CPU");
-        Ring(context, scheme, D2D1::Point2F(168, h / 2 - 10), 40, share, Percent(share), L"RAM");
-        ULONGLONG minutes = GetTickCount64() / 60000;
-        std::wstring up = (minutes >= 1440 ? std::to_wstring(minutes / 1440) + loc::T(L"일 ") : L"") + std::to_wstring(minutes / 60 % 24) + loc::T(L"시간 ") +
-                          std::to_wstring(minutes % 60) + loc::T(L"분");
-        Label(context, loc::T(L"메모리"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(232, 46, w - 14, 64), scheme.muted, false);
-        Label(context, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(232, 64, w - 14, 88), scheme.ink, false);
-        Label(context, loc::T(L"켜 둔 시간"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(232, 100, w - 14, 118), scheme.muted, false);
-        Label(context, up, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(232, 118, w - 14, 142), scheme.ink, false);
-        return;
-    }
-    Ring(context, scheme, D2D1::Point2F(52, 68), 33, load, cpu, L"CPU");
-    Ring(context, scheme, D2D1::Point2F(w - 52, 68), 33, share, Percent(share), L"RAM");
-    Label(context, text, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(8, h - 40, w - 8, h - 18), scheme.muted, false);
+    return DrawSystemMetrics(context, scheme, h, w);
 }
 
 void WidgetTile::DrawNetwork(ID2D1DeviceContext* context, const TileScheme& scheme) {
@@ -328,6 +332,22 @@ void WidgetTile::DrawStorage(ID2D1DeviceContext* context, const TileScheme& sche
     }
 }
 
+void WidgetTile::DrawAppPin(ID2D1DeviceContext*& context, int& pixels, auto& pin, std::wstring& key, auto& found) {
+    std::wstring source = !pin.appId.empty() ? L"shell:AppsFolder\\" + pin.appId : !pin.target.empty() ? pin.target : pin.executable;
+    // Themed on the shared device, read back, and put on the widget's own render target.
+    Com<ID2D1Bitmap> drawn;
+    Com<IWICBitmap> raw = Icons::Original(source, pixels);
+    if (raw) {
+        Com<ID2D1DeviceContext> shared;
+        Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, shared.Put());
+        Com<ID2D1Bitmap> themed = shared ? iconshape::Theme(shared.Get(), raw.Get(), pixels, pin.Identity(), squircle) : Com<ID2D1Bitmap>();
+        Com<IWICBitmap> back = themed ? iconshape::ReadBack(themed.Get(), pixels) : Com<IWICBitmap>();
+        IWICBitmapSource* use = back ? static_cast<IWICBitmapSource*>(back.Get()) : static_cast<IWICBitmapSource*>(raw.Get());
+        context->CreateBitmapFromWicBitmap(use, nullptr, drawn.Put());
+    }
+    found = icons.emplace(key, std::move(drawn)).first;
+}
+
 void WidgetTile::DrawApps(ID2D1DeviceContext* context, const TileScheme& scheme) {
     // The dock's pinned apps, in its order; a press opens one.
     float w = Width(), h = Height();
@@ -352,19 +372,7 @@ void WidgetTile::DrawApps(ID2D1DeviceContext* context, const TileScheme& scheme)
         std::wstring key = pin.Identity() + L"|" + std::to_wstring(pixels);
         auto found = icons.find(key);
         if (found == icons.end()) {
-            std::wstring source = !pin.appId.empty() ? L"shell:AppsFolder\\" + pin.appId : !pin.target.empty() ? pin.target : pin.executable;
-            // Themed on the shared device, read back, and put on the widget's own render target.
-            Com<ID2D1Bitmap> drawn;
-            Com<IWICBitmap> raw = Icons::Original(source, pixels);
-            if (raw) {
-                Com<ID2D1DeviceContext> shared;
-                Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, shared.Put());
-                Com<ID2D1Bitmap> themed = shared ? iconshape::Theme(shared.Get(), raw.Get(), pixels, pin.Identity(), squircle) : Com<ID2D1Bitmap>();
-                Com<IWICBitmap> back = themed ? iconshape::ReadBack(themed.Get(), pixels) : Com<IWICBitmap>();
-                IWICBitmapSource* use = back ? static_cast<IWICBitmapSource*>(back.Get()) : static_cast<IWICBitmapSource*>(raw.Get());
-                context->CreateBitmapFromWicBitmap(use, nullptr, drawn.Put());
-            }
-            found = icons.emplace(key, std::move(drawn)).first;
+            DrawAppPin(context, pixels, pin, key, found);
         }
         if (found->second) context->DrawBitmap(found->second.Get(), box);
         else glyphs::Draw(context, "apps", scheme.ink, D2D1::Point2F(x + side / 2, y + side / 2), side * .6f);

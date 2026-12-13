@@ -58,6 +58,31 @@ ULONGLONG NowTicks() {
     return (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
 }
 
+static bool PassArgumentsToExplorer(const std::wstring& arguments, std::wstring& file, ULONGLONG& now) {
+    // The words, after the time they were left (a stale file is ignored).
+    if (HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); handle != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        WriteFile(handle, &now, sizeof(now), &written, nullptr);
+        WriteFile(handle, arguments.c_str(), DWORD(arguments.size() * sizeof(wchar_t)), &written, nullptr);
+        CloseHandle(handle);
+    }
+    wchar_t windows[MAX_PATH] = L"";
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    std::wstring explorer = std::wstring(windows) + L"\\explorer.exe";
+    std::wstring command = L"\"" + explorer + L"\" \"shell:AppsFolder\\" + std::wstring(kAppId) + L"\"";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    bool started = CreateProcessW(explorer.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process) != FALSE;
+    if (started) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    } else {
+        DeleteFileW(file.c_str());
+    }
+    Log("identity", started ? "elevated: handed to the shell for a start with the identity" : "elevated: shell hand-over failed");
+    return started;
+}
+
 // an elevated start hands itself to the running shell the way the C# build did — explorer.exe
 // "shell:AppsFolder\<package app>" — which starts the package entry with the identity (Windows notifications) also on an
 // account that is always elevated (the built-in Administrator). The shell start carries no words, so they are left in
@@ -93,28 +118,7 @@ bool HandToShell(const std::wstring& arguments) {
         WriteFile(handle, &now, sizeof(now), &written, nullptr);
         CloseHandle(handle);
     }
-    // The words, after the time they were left (a stale file is ignored).
-    if (HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); handle != INVALID_HANDLE_VALUE) {
-        DWORD written = 0;
-        WriteFile(handle, &now, sizeof(now), &written, nullptr);
-        WriteFile(handle, arguments.c_str(), DWORD(arguments.size() * sizeof(wchar_t)), &written, nullptr);
-        CloseHandle(handle);
-    }
-    wchar_t windows[MAX_PATH] = L"";
-    GetWindowsDirectoryW(windows, MAX_PATH);
-    std::wstring explorer = std::wstring(windows) + L"\\explorer.exe";
-    std::wstring command = L"\"" + explorer + L"\" \"shell:AppsFolder\\" + std::wstring(kAppId) + L"\"";
-    STARTUPINFOW startup{sizeof(startup)};
-    PROCESS_INFORMATION process{};
-    bool started = CreateProcessW(explorer.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process) != FALSE;
-    if (started) {
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-    } else {
-        DeleteFileW(file.c_str());
-    }
-    Log("identity", started ? "elevated: handed to the shell for a start with the identity" : "elevated: shell hand-over failed");
-    return started;
+    return PassArgumentsToExplorer(arguments, file, now);
 }
 }  // namespace
 

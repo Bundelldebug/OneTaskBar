@@ -68,6 +68,42 @@ bool Response(const std::wstring& json, int action, const std::wstring& key, std
     return true;
 }
 
+static void DecodePerformanceReply(int& action, const std::wstring& key, const std::wstring& input, std::wstring& output,
+    HANDLE& pipe, auto& result, auto& server) {
+    // Process.GetProcessById(pid).ProcessName: the service runs as SYSTEM, so its name comes from a process snapshot
+    // (opening it to read the path is refused).
+    bool genuine = false;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W entry{sizeof(entry)};
+        for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+            if (entry.th32ProcessID == server) {
+                genuine = _wcsicmp(entry.szExeFile, L"SamsungSystemSupportEngine.exe") == 0;
+                break;
+            }
+        CloseHandle(snapshot);
+    }
+    if (genuine) {
+        std::wstring request = L"{\"ModuleName\":\"ModulePerformance\",\"Action\":" + std::to_wstring(action) + L",\"Key\":\"" + key + L"\",\"Input\":\"" + input +
+                               L"\",\"Output\":\"\"}";
+        DWORD written = 0;
+        if (WriteFile(pipe, request.data(), DWORD(request.size() * sizeof(wchar_t)), &written, nullptr)) {
+            std::wstring reply;
+            wchar_t buffer[1024];
+            DWORD read = 0;
+            for (;;) {
+                BOOL done = ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr);
+                reply.append(buffer, read / sizeof(wchar_t));
+                if (done || GetLastError() != ERROR_MORE_DATA || reply.size() > 8192) break;
+            }
+            while (!reply.empty() && reply.back() == L'\0') reply.pop_back();
+            bool denied = false;
+            if (Response(reply, action, key, output, denied)) result = samsung::Access::Ready;
+            else if (denied) result = samsung::Access::Denied;
+        }
+    }
+}
+
 // One request on the Samsung pipe, after checking that the server is SamsungSystemSupportEngine.
 samsung::Access Exchange(int action, const std::wstring& key, const std::wstring& input, std::wstring& output) {
     if (!WaitNamedPipeW(kPipe, 700)) return samsung::Access::Unavailable;
@@ -78,38 +114,7 @@ samsung::Access Exchange(int action, const std::wstring& key, const std::wstring
     ULONG server = 0;
     SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr);
     if (GetNamedPipeServerProcessId(pipe, &server)) {
-        // Process.GetProcessById(pid).ProcessName: the service runs as SYSTEM, so its name comes from a process snapshot
-        // (opening it to read the path is refused).
-        bool genuine = false;
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot != INVALID_HANDLE_VALUE) {
-            PROCESSENTRY32W entry{sizeof(entry)};
-            for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
-                if (entry.th32ProcessID == server) {
-                    genuine = _wcsicmp(entry.szExeFile, L"SamsungSystemSupportEngine.exe") == 0;
-                    break;
-                }
-            CloseHandle(snapshot);
-        }
-        if (genuine) {
-            std::wstring request = L"{\"ModuleName\":\"ModulePerformance\",\"Action\":" + std::to_wstring(action) + L",\"Key\":\"" + key + L"\",\"Input\":\"" + input +
-                                   L"\",\"Output\":\"\"}";
-            DWORD written = 0;
-            if (WriteFile(pipe, request.data(), DWORD(request.size() * sizeof(wchar_t)), &written, nullptr)) {
-                std::wstring reply;
-                wchar_t buffer[1024];
-                DWORD read = 0;
-                for (;;) {
-                    BOOL done = ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr);
-                    reply.append(buffer, read / sizeof(wchar_t));
-                    if (done || GetLastError() != ERROR_MORE_DATA || reply.size() > 8192) break;
-                }
-                while (!reply.empty() && reply.back() == L'\0') reply.pop_back();
-                bool denied = false;
-                if (Response(reply, action, key, output, denied)) result = samsung::Access::Ready;
-                else if (denied) result = samsung::Access::Denied;
-            }
-        }
+        DecodePerformanceReply(action, key, input, output, pipe, result, server);
     }
     CloseHandle(pipe);
     return result;

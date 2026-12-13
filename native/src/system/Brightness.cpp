@@ -146,16 +146,7 @@ int Monitors(int level) {
     return found;
 }
 
-void Work(std::shared_ptr<Brightness::Shared> shared) {
-    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    Com<IWbemLocator> locator;
-    Com<IWbemServices> services;
-    BSTR space = SysAllocString(L"ROOT\\WMI");
-    if (SUCCEEDED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, locator.PutVoid())) &&
-        SUCCEEDED(locator->ConnectServer(space, nullptr, nullptr, nullptr, 0, nullptr, nullptr, services.Put())))
-        CoSetProxyBlanket(services.Get(), RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
-                          EOAC_NONE);
-    SysFreeString(space);
+static void ApplyWantedBrightness(auto& shared, HRESULT& init, auto& locator, auto& services) {
     while (true) {
         int wanted;
         bool refresh;
@@ -189,6 +180,19 @@ void Work(std::shared_ptr<Brightness::Shared> shared) {
     services = {};
     locator = {};
     if (SUCCEEDED(init)) CoUninitialize();
+}
+
+void Work(std::shared_ptr<Brightness::Shared> shared) {
+    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    Com<IWbemLocator> locator;
+    Com<IWbemServices> services;
+    BSTR space = SysAllocString(L"ROOT\\WMI");
+    if (SUCCEEDED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, locator.PutVoid())) &&
+        SUCCEEDED(locator->ConnectServer(space, nullptr, nullptr, nullptr, 0, nullptr, nullptr, services.Put())))
+        CoSetProxyBlanket(services.Get(), RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr,
+                          EOAC_NONE);
+    SysFreeString(space);
+    ApplyWantedBrightness(shared, init, locator, services);
 }
 
 }  // namespace

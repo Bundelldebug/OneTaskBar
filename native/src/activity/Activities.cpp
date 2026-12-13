@@ -203,28 +203,18 @@ Recording Scan(const std::vector<Folder>& folders) {
     return newest;
 }
 
-void Watching(HWND target) {
-    std::vector<Folder> folders = Folders();
-    std::vector<HANDLE> handles{stop};
-    constexpr DWORD kNames = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
-    for (const auto& folder : folders) {
-        HANDLE change = FindFirstChangeNotificationW(folder.path.c_str(), folder.subtree, kNames);
-        if (change != INVALID_HANDLE_VALUE) handles.push_back(change);
-    }
-    Log("activity", "watching " + std::to_string(handles.size() - 1) + " of " + std::to_string(folders.size()) + " recording folders");
-    // The Clock app's settings folder, last of the handles.
-    const std::wstring clockFile = clock_app::File();
-    size_t clockHandle = 0;
-    size_t slash = clockFile.rfind(L'\\');
-    if (slash != std::wstring::npos) {
-        HANDLE change = FindFirstChangeNotificationW(clockFile.substr(0, slash).c_str(), FALSE, FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
-        if (change != INVALID_HANDLE_VALUE) {
-            clockHandle = handles.size();
-            handles.push_back(change);
-        }
-    }
-    Recording last;
-    clock_app::State clock;
+static void PollActivityClock(const std::wstring& clockFile, auto& clock, ULONGLONG& read, bool& first, bool& changed) {
+    clock_app::State next = clock;
+    ULONGLONG began = GetTickCount64();
+    bool opened = clock_app::Read(clockFile, next);
+    read = GetTickCount64();
+    if (first) Log("activity", std::string("clock ") + (opened ? "read in " + std::to_string(read - began) + " ms" : "not readable"));
+    changed = changed || !Same(next, clock);
+    clock = next;
+}
+
+static void WaitForActivityChange(HWND& target, auto& folders, auto& handles, const std::wstring& clockFile,
+    size_t& clockHandle, auto& last, auto& clock) {
     ULONGLONG scanned = 0, read = 0;
     bool first = true;
     while (true) {
@@ -249,13 +239,7 @@ void Watching(HWND target) {
             last = next;
         }
         if (!clockFile.empty() && (first || GetTickCount64() - read >= 1500)) {
-            clock_app::State next = clock;
-            ULONGLONG began = GetTickCount64();
-            bool opened = clock_app::Read(clockFile, next);
-            read = GetTickCount64();
-            if (first) Log("activity", std::string("clock ") + (opened ? "read in " + std::to_string(read - began) + " ms" : "not readable"));
-            changed = changed || !Same(next, clock);
-            clock = next;
+            PollActivityClock(clockFile, clock, read, first, changed);
         }
         first = false;
         if (!changed) continue;
@@ -267,6 +251,66 @@ void Watching(HWND target) {
         PostMessageW(target, kScanMessage, 0, 0);
     }
     for (size_t i = 1; i < handles.size(); ++i) FindCloseChangeNotification(handles[i]);
+}
+
+void Watching(HWND target) {
+    std::vector<Folder> folders = Folders();
+    std::vector<HANDLE> handles{stop};
+    constexpr DWORD kNames = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
+    for (const auto& folder : folders) {
+        HANDLE change = FindFirstChangeNotificationW(folder.path.c_str(), folder.subtree, kNames);
+        if (change != INVALID_HANDLE_VALUE) handles.push_back(change);
+    }
+    Log("activity", "watching " + std::to_string(handles.size() - 1) + " of " + std::to_string(folders.size()) + " recording folders");
+    // The Clock app's settings folder, last of the handles.
+    const std::wstring clockFile = clock_app::File();
+    size_t clockHandle = 0;
+    size_t slash = clockFile.rfind(L'\\');
+    if (slash != std::wstring::npos) {
+        HANDLE change = FindFirstChangeNotificationW(clockFile.substr(0, slash).c_str(), FALSE, FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE);
+        if (change != INVALID_HANDLE_VALUE) {
+            clockHandle = handles.size();
+            handles.push_back(change);
+        }
+    }
+    Recording last;
+    clock_app::State clock;
+    WaitForActivityChange(target, folders, handles, clockFile, clockHandle, last, clock);
+}
+
+static void HandleClockUpdate() {
+    clock_command::Result done;
+    if (!clock_command::Take(done)) return;
+    const bool same = done.target.stopwatch || done.target.id == model.clock.timerId;
+    if (done.ok && same) {
+        auto& clock = model.clock;
+        const auto action = done.action;
+        if (done.target.stopwatch) {
+            if (action == clock_controls::Action::Reset) clock.watch = clock.watchRunning = false;
+            else if (action == clock_controls::Action::Pause) {
+                clock.elapsed = (long long)(WatchElapsed() * 1e7);
+                clock.watchStart = 0;
+                clock.watchRunning = false;
+            } else if (action == clock_controls::Action::Resume) {
+                clock.watchStart = Now();
+                clock.watchRunning = true;
+            }
+        } else if (action == clock_controls::Action::Reset) clock.timer = clock.timerRunning = false;
+        else if (action == clock_controls::Action::Pause) {
+            clock.remaining = (long long)(TimerLeft() * 1e7);
+            clock.timerStart = 0;
+            clock.timerRunning = false;
+        } else if (action == clock_controls::Action::Resume) {
+            clock.timerStart = Now();
+            clock.timerRunning = true;
+        }
+        clockOverride = GetTickCount64() + 3000;
+        SetTimer(host, 1, 3100, nullptr);
+    }
+    failedCommand = done.ok ? L"" : commanding;
+    commanding.clear();
+    Tell();
+    return;
 }
 
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -290,37 +334,7 @@ LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         return 0;
     }
     if (message == clock_command::kResult) {
-        clock_command::Result done;
-        if (!clock_command::Take(done)) return 0;
-        const bool same = done.target.stopwatch || done.target.id == model.clock.timerId;
-        if (done.ok && same) {
-            auto& clock = model.clock;
-            const auto action = done.action;
-            if (done.target.stopwatch) {
-                if (action == clock_controls::Action::Reset) clock.watch = clock.watchRunning = false;
-                else if (action == clock_controls::Action::Pause) {
-                    clock.elapsed = (long long)(WatchElapsed() * 1e7);
-                    clock.watchStart = 0;
-                    clock.watchRunning = false;
-                } else if (action == clock_controls::Action::Resume) {
-                    clock.watchStart = Now();
-                    clock.watchRunning = true;
-                }
-            } else if (action == clock_controls::Action::Reset) clock.timer = clock.timerRunning = false;
-            else if (action == clock_controls::Action::Pause) {
-                clock.remaining = (long long)(TimerLeft() * 1e7);
-                clock.timerStart = 0;
-                clock.timerRunning = false;
-            } else if (action == clock_controls::Action::Resume) {
-                clock.timerStart = Now();
-                clock.timerRunning = true;
-            }
-            clockOverride = GetTickCount64() + 3000;
-            SetTimer(host, 1, 3100, nullptr);
-        }
-        failedCommand = done.ok ? L"" : commanding;
-        commanding.clear();
-        Tell();
+        HandleClockUpdate();
         return 0;
     }
     if (message == kScanMessage) {
@@ -501,22 +515,7 @@ bool StopShareX() {
     return asked;
 }
 
-void StopRecording() {
-    if (!model.recording.active) return;
-    std::wstring file = model.recording.file;
-    CharLowerBuffW(file.data(), DWORD(file.size()));
-    if (file.find(L"\\captures\\") != std::wstring::npos) {
-        // Game Bar's own start / stop shortcut.
-        INPUT keys[6]{};
-        const WORD codes[3] = {VK_LWIN, VK_MENU, 'R'};
-        for (int i = 0; i < 6; ++i) {
-            keys[i].type = INPUT_KEYBOARD;
-            keys[i].ki.wVk = codes[i < 3 ? i : 5 - i];
-            keys[i].ki.dwFlags = i < 3 ? 0 : KEYEVENTF_KEYUP;
-        }
-        SendInput(6, keys, sizeof(INPUT));
-        return;
-    }
+static void FindRecordingWindow(std::wstring& file) {
     // ShareX, if it is what records: its start/stop task ends the running recording.
     std::wstring sharex = Environment(L"ONETASKBAR_RECORDINGS_FOLDER");
     PWSTR documents = nullptr;
@@ -552,6 +551,25 @@ void StopRecording() {
     if (!search.window) return;
     if (IsIconic(search.window)) ShowWindow(search.window, SW_RESTORE);
     SetForegroundWindow(search.window);
+}
+
+void StopRecording() {
+    if (!model.recording.active) return;
+    std::wstring file = model.recording.file;
+    CharLowerBuffW(file.data(), DWORD(file.size()));
+    if (file.find(L"\\captures\\") != std::wstring::npos) {
+        // Game Bar's own start / stop shortcut.
+        INPUT keys[6]{};
+        const WORD codes[3] = {VK_LWIN, VK_MENU, 'R'};
+        for (int i = 0; i < 6; ++i) {
+            keys[i].type = INPUT_KEYBOARD;
+            keys[i].ki.wVk = codes[i < 3 ? i : 5 - i];
+            keys[i].ki.dwFlags = i < 3 ? 0 : KEYEVENTF_KEYUP;
+        }
+        SendInput(6, keys, sizeof(INPUT));
+        return;
+    }
+    return FindRecordingWindow(file);
 }
 
 std::wstring Text(const Item& item, bool tenths) {
@@ -694,23 +712,7 @@ void Shutdown() {
     clockFound = clock_app::State();
 }
 
-bool SelfTest(std::string& report) {
-    bool all = true;
-    auto check = [&](bool ok, const char* name) {
-        all = all && ok;
-        report += std::string(name) + (ok ? " ok; " : " FAIL; ");
-    };
-    auto pump = [](DWORD milliseconds) {
-        ULONGLONG until = GetTickCount64() + milliseconds;
-        while (GetTickCount64() < until) {
-            MSG message;
-            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            Sleep(10);
-        }
-    };
+static void CheckClockSamples(auto& check) {
     // The Clock app's timer and stopwatch, read from a hive of the same shape.
     std::wstring clockFile = clock_app::File();
     check(!clockFile.empty(), "clockFileNamed");
@@ -745,6 +747,26 @@ bool SelfTest(std::string& report) {
     model.probing = false;
     sample.watchStart = Now();
     clock_app::WriteSample(clockFile, sample);
+}
+
+bool SelfTest(std::string& report) {
+    bool all = true;
+    auto check = [&](bool ok, const char* name) {
+        all = all && ok;
+        report += std::string(name) + (ok ? " ok; " : " FAIL; ");
+    };
+    auto pump = [](DWORD milliseconds) {
+        ULONGLONG until = GetTickCount64() + milliseconds;
+        while (GetTickCount64() < until) {
+            MSG message;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            Sleep(10);
+        }
+    };
+    CheckClockSamples(check);
     pump(7000);
     check(model.clock.watch && model.clock.watchRunning, "watcherReads");
     Item sampleText{Kind::Timer, true, 299.2, 300, L""};

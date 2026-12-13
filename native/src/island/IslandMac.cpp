@@ -129,15 +129,26 @@ void Island::DrawSatellite(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     glyphs::Draw(context, activity::Glyph(item->kind), ink, centre, half * 1.1f);
 }
 
-void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    // The keyboard bar's slider inside the island: the whole pill is the bar, filled to the level.
-    D2D1_RECT_F track = D2D1::RectF(box.left + kLevelInset, box.top + kLevelInset, box.right - kLevelInset, box.bottom - kLevelInset);
-    float height = track.bottom - track.top, width = track.right - track.left, radius = height / 2, middle = (track.top + track.bottom) / 2;
-    bool charge = content.kind == Kind::Charge;
-    Round(context, track, radius, White(.16f));
-    Com<ID2D1RoundedRectangleGeometry> outline;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(track, radius, radius), outline.Put());
-    float fill = width * std::clamp(levelShown, 0.f, 100.f) / 100.f;
+void Island::BlendLevelColors(ID2D1DeviceContext*& context, float& radius, auto& outline, D2D1_RECT_F& filled,
+    auto& inside) {
+    float run = float(std::fmod(GetTickCount64() / 1600.0, 1.0));
+    float blend = (std::sin(run * 6.2831853f) + 1) / 2;
+    auto mix = [blend](UINT a, UINT b) {
+        D2D1_COLOR_F x = Rgb(a), y = Rgb(b);
+        return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
+    };
+    D2D1_GRADIENT_STOP stops[] = {{0.f, mix(0x1D4EF6, 0x1B8CF1)}, {.5f, mix(0x1BA8F1, 0x2A5CF6)}, {1.f, mix(0x2A5CF6, 0x36C6F4)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1LinearGradientBrush> blue;
+    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    if (collection)
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(filled.left, 0), D2D1::Point2F(filled.right, 0)),
+                                           collection.Get(), blue.Put());
+    if (blue) inside(outline.Get(), [&] { context->FillRoundedRectangle(D2D1::RoundedRect(filled, radius, radius), blue.Get()); });
+}
+
+void Island::DrawLevelTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, D2D1_RECT_F& track, float& height,
+    float& radius, float& middle, bool& charge, auto& outline, float& fill) {
     // Below one round end the same shape slides out to the left, so the bar keeps shrinking down to nothing.
     D2D1_RECT_F filled = D2D1::RectF(track.left + std::min(0.f, fill - height), track.top, track.left + fill, track.bottom);
     auto inside = [&](ID2D1Geometry* clip, const std::function<void()>& body) {
@@ -150,20 +161,7 @@ void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     if (charge) {
         // Blue, with the light of the charging animation running along it.
         if (fill > 0) {
-            float run = float(std::fmod(GetTickCount64() / 1600.0, 1.0));
-            float blend = (std::sin(run * 6.2831853f) + 1) / 2;
-            auto mix = [blend](UINT a, UINT b) {
-                D2D1_COLOR_F x = Rgb(a), y = Rgb(b);
-                return D2D1::ColorF(x.r + (y.r - x.r) * blend, x.g + (y.g - x.g) * blend, x.b + (y.b - x.b) * blend);
-            };
-            D2D1_GRADIENT_STOP stops[] = {{0.f, mix(0x1D4EF6, 0x1B8CF1)}, {.5f, mix(0x1BA8F1, 0x2A5CF6)}, {1.f, mix(0x2A5CF6, 0x36C6F4)}};
-            Com<ID2D1GradientStopCollection> collection;
-            Com<ID2D1LinearGradientBrush> blue;
-            context->CreateGradientStopCollection(stops, 3, collection.Put());
-            if (collection)
-                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(filled.left, 0), D2D1::Point2F(filled.right, 0)),
-                                                   collection.Get(), blue.Put());
-            if (blue) inside(outline.Get(), [&] { context->FillRoundedRectangle(D2D1::RoundedRect(filled, radius, radius), blue.Get()); });
+            BlendLevelColors(context, radius, outline, filled, inside);
         }
         std::wstring label = content.value >= 0 ? std::to_wstring(content.value) + L"%" : L"–";
         float centre = (box.left + box.right) / 2;
@@ -185,6 +183,74 @@ void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     };
     words(White());
     if (fill > 0) inside(level.Get(), [&] { words(Rgb(0x232A35)); });
+}
+
+void Island::DrawLevel(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+    // The keyboard bar's slider inside the island: the whole pill is the bar, filled to the level.
+    D2D1_RECT_F track = D2D1::RectF(box.left + kLevelInset, box.top + kLevelInset, box.right - kLevelInset, box.bottom - kLevelInset);
+    float height = track.bottom - track.top, width = track.right - track.left, radius = height / 2, middle = (track.top + track.bottom) / 2;
+    bool charge = content.kind == Kind::Charge;
+    Round(context, track, radius, White(.16f));
+    Com<ID2D1RoundedRectangleGeometry> outline;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(track, radius, radius), outline.Put());
+    float fill = width * std::clamp(levelShown, 0.f, 100.f) / 100.f;
+    return DrawLevelTrack(context, box, track, height, radius, middle, charge, outline, fill);
+}
+
+void Island::DrawMediaTip(ID2D1DeviceContext*& context, float& row, float& centre, bool& forward) {
+    D2D1_POINT_2F middle = D2D1::Point2F(centre, row);
+    const float r = 9.5f;
+    Com<ID2D1SolidColorBrush> ink;
+    context->CreateSolidColorBrush(White(), ink.Put());
+    Com<ID2D1PathGeometry> arc;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(arc.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!ink || !arc || FAILED(arc->Open(sink.Put()))) return;
+    // A circle open at the top, the arrowhead pointing the way the time goes.
+    float way = forward ? 1.f : -1.f;
+    sink->BeginFigure(D2D1::Point2F(centre, row - r), D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(centre + way * r * .82f, row - r * .57f), D2D1::SizeF(r, r), 0,
+                                  forward ? D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE : D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    context->DrawGeometry(arc.Get(), ink.Get(), 1.7f);
+    Com<ID2D1PathGeometry> head;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(head.Put());
+    Com<ID2D1GeometrySink> tip;
+    if (head && SUCCEEDED(head->Open(tip.Put()))) {
+        tip->BeginFigure(D2D1::Point2F(centre + way * 4.5f, row - r), D2D1_FIGURE_BEGIN_FILLED);
+        tip->AddLine(D2D1::Point2F(centre - way * 1.5f, row - r - 4));
+        tip->AddLine(D2D1::Point2F(centre - way * 1.5f, row - r + 4));
+        tip->EndFigure(D2D1_FIGURE_END_CLOSED);
+        tip->Close();
+        context->FillGeometry(head.Get(), ink.Get());
+    }
+    draw::Label(context, L"10", 8.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center, D2D1::RectF(middle.x - 9, middle.y - 5, middle.x + 9, middle.y + 7), White(), false);
+}
+
+void Island::DrawMediaControls(ID2D1DeviceContext*& context, float& y, float& x) {
+    // Back, play or pause, forward: ten seconds in a browser or video app, the track elsewhere.
+    float row = y + 103;
+    auto ten = [&](float centre, bool forward) {
+        DrawMediaTip(context, row, centre, forward);
+    };
+    bool tracks = SkipsTrack() || !media.canSeek;
+    if (tracks) {
+        glyphs::Draw(context, "previous", White(), D2D1::Point2F(x + 58, row), 20);
+        glyphs::Draw(context, "next", White(), D2D1::Point2F(x + 182, row), 20);
+    } else {
+        ten(x + 58, false);
+        ten(x + 182, true);
+    }
+    if (media.playing) {
+        Round(context, D2D1::RectF(x + 113, row - 11, x + 118.5f, row + 11), 1.5f, White());
+        Round(context, D2D1::RectF(x + 122.5f, row - 11, x + 128, row + 11), 1.5f, White());
+    } else {
+        glyphs::Draw(context, "play", White(), D2D1::Point2F(x + 121, row), 22);
+    }
+    spots.push_back(Spot{D2D1::RectF(x + 38, row - 18, x + 78, row + 18), kBack});
+    spots.push_back(Spot{D2D1::RectF(x + 100, row - 18, x + 140, row + 18), kPlay});
+    spots.push_back(Spot{D2D1::RectF(x + 162, row - 18, x + 202, row + 18), kForward});
 }
 
 void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
@@ -218,69 +284,12 @@ void Island::DrawMediaCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape
         context->PopLayer();
     }
     spots.push_back(Spot{D2D1::RectF(track.left, track.top - 7, track.right, track.bottom + 7), kSeek});
-    // Back, play or pause, forward: ten seconds in a browser or video app, the track elsewhere.
-    float row = y + 103;
-    auto ten = [&](float centre, bool forward) {
-        D2D1_POINT_2F middle = D2D1::Point2F(centre, row);
-        const float r = 9.5f;
-        Com<ID2D1SolidColorBrush> ink;
-        context->CreateSolidColorBrush(White(), ink.Put());
-        Com<ID2D1PathGeometry> arc;
-        Graphics::Instance().D2DFactory()->CreatePathGeometry(arc.Put());
-        Com<ID2D1GeometrySink> sink;
-        if (!ink || !arc || FAILED(arc->Open(sink.Put()))) return;
-        // A circle open at the top, the arrowhead pointing the way the time goes.
-        float way = forward ? 1.f : -1.f;
-        sink->BeginFigure(D2D1::Point2F(centre, row - r), D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(centre + way * r * .82f, row - r * .57f), D2D1::SizeF(r, r), 0,
-                                      forward ? D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE : D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-        sink->Close();
-        context->DrawGeometry(arc.Get(), ink.Get(), 1.7f);
-        Com<ID2D1PathGeometry> head;
-        Graphics::Instance().D2DFactory()->CreatePathGeometry(head.Put());
-        Com<ID2D1GeometrySink> tip;
-        if (head && SUCCEEDED(head->Open(tip.Put()))) {
-            tip->BeginFigure(D2D1::Point2F(centre + way * 4.5f, row - r), D2D1_FIGURE_BEGIN_FILLED);
-            tip->AddLine(D2D1::Point2F(centre - way * 1.5f, row - r - 4));
-            tip->AddLine(D2D1::Point2F(centre - way * 1.5f, row - r + 4));
-            tip->EndFigure(D2D1_FIGURE_END_CLOSED);
-            tip->Close();
-            context->FillGeometry(head.Get(), ink.Get());
-        }
-        draw::Label(context, L"10", 8.5f, DWRITE_FONT_WEIGHT_BOLD, Align::Center, D2D1::RectF(middle.x - 9, middle.y - 5, middle.x + 9, middle.y + 7), White(), false);
-    };
-    bool tracks = SkipsTrack() || !media.canSeek;
-    if (tracks) {
-        glyphs::Draw(context, "previous", White(), D2D1::Point2F(x + 58, row), 20);
-        glyphs::Draw(context, "next", White(), D2D1::Point2F(x + 182, row), 20);
-    } else {
-        ten(x + 58, false);
-        ten(x + 182, true);
-    }
-    if (media.playing) {
-        Round(context, D2D1::RectF(x + 113, row - 11, x + 118.5f, row + 11), 1.5f, White());
-        Round(context, D2D1::RectF(x + 122.5f, row - 11, x + 128, row + 11), 1.5f, White());
-    } else {
-        glyphs::Draw(context, "play", White(), D2D1::Point2F(x + 121, row), 22);
-    }
-    spots.push_back(Spot{D2D1::RectF(x + 38, row - 18, x + 78, row + 18), kBack});
-    spots.push_back(Spot{D2D1::RectF(x + 100, row - 18, x + 140, row + 18), kPlay});
-    spots.push_back(Spot{D2D1::RectF(x + 162, row - 18, x + 202, row + 18), kForward});
+    DrawMediaControls(context, y, x);
     context->SetTransform(kept);
     Enlarge(first, D2D1::Point2F(x, y), scale);
 }
 
-void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
-    const activity::Item* item = Activity(content.source);
-    if (!item) return;
-    if (activity::Live(item->kind)) {
-        Round(context, shape, 24, live_view::Background(*item));
-        live_view::SourceCard(context, *item, shape, [this](const auto& rect, live_view::Action action) {
-            spots.push_back({rect, kLiveAction + int(action)});
-        });
-        return;
-    }
+void Island::DrawActivityShape(ID2D1DeviceContext*& context, const D2D1_RECT_F& shape, auto& item) {
     if (item->notice) {
         Round(context, shape, 24, live_view::Background(*item));
         live_view::ExternalCard(context, *item, shape, 1, [&](const auto& target, bool open) { spots.push_back({target, open ? kOpen : kClose}); });
@@ -316,6 +325,19 @@ void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& sh
                 D2D1::RectF(x - 2, box.top, box.right - 18, box.bottom), content.source == Source::Recording ? kRed : kOrange, false);
     context->SetTransform(kept);
     Enlarge(first, D2D1::Point2F(shape.left, shape.top), scale);
+}
+
+void Island::DrawActivityCard(ID2D1DeviceContext* context, const D2D1_RECT_F& shape) {
+    const activity::Item* item = Activity(content.source);
+    if (!item) return;
+    if (activity::Live(item->kind)) {
+        Round(context, shape, 24, live_view::Background(*item));
+        live_view::SourceCard(context, *item, shape, [this](const auto& rect, live_view::Action action) {
+            spots.push_back({rect, kLiveAction + int(action)});
+        });
+        return;
+    }
+    return DrawActivityShape(context, shape, item);
 }
 
 void Island::DrawNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& card) {

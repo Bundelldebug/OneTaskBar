@@ -102,35 +102,14 @@ WindowDropPlan WindowDropPlan::At(POINT point, Kind previous) {
     return plan;
 }
 
-void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
-    if (plan.kind == WindowDropPlan::None) {
-        Hide();
-        return;
-    }
-    bool cancel = plan.kind == WindowDropPlan::Cancel;
-    if (!hint) hint.reset(new Surface(L"One TaskBar · drag cancel", true, true));
-    float s = plan.scale;
-    int hintWidth = int(140 * s + .5f), hintHeight = int(34 * s + .5f);
-    int hintX = plan.work.left + (plan.work.right - plan.work.left - hintWidth) / 2, hintY = plan.work.bottom - int(46 * s);
-    if (!hintVisible || (shown == WindowDropPlan::Cancel) != cancel) {
-        hint->Place(hintX, hintY, hintWidth, hintHeight);
-        float h = hint->Scale();
-        D2D1_RECT_F box = D2D1::RectF(0, 0, hintWidth / h, hintHeight / h);
-        hint->SetGlassShape(box, 17);
-        hint->Draw([&](ID2D1DeviceContext* context) {
-            Panel(context, box, 17, Argb(0x9A202730), cancel ? Argb(0xFFFFFFFF) : Argb(0x60FFFFFF), 1);
-            draw::Label(context, L"×  취소 · Esc", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, Argb(0xFFFFFFFF), false);
-        });
-        hint->Show();
-        hintVisible = true;
-    }
+void WindowDropPreview::PlanDropArea(auto& plan, auto& pin, float& scale) {
     if (!plan.Valid()) {
         if (areaVisible) area->Hide();
         areaVisible = false;
         shown = plan.kind;
         return;
     }
-    int gap = int(8 * s + .5f);
+    int gap = int(8 * scale + .5f);
     RECT next{plan.bounds.left + gap, plan.bounds.top + gap, plan.bounds.right - gap, plan.bounds.bottom - gap};
     if (areaVisible && shown == plan.kind && EqualRect(&next, &shownBounds)) return;
     if (!area) area.reset(new Surface(L"One TaskBar · window preview", true, true));
@@ -158,6 +137,31 @@ void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
     shownBounds = next;
 }
 
+void WindowDropPreview::Update(const WindowDropPlan& plan, const Pin& pin) {
+    if (plan.kind == WindowDropPlan::None) {
+        Hide();
+        return;
+    }
+    bool cancel = plan.kind == WindowDropPlan::Cancel;
+    if (!hint) hint.reset(new Surface(L"One TaskBar · drag cancel", true, true));
+    float s = plan.scale;
+    int hintWidth = int(140 * s + .5f), hintHeight = int(34 * s + .5f);
+    int hintX = plan.work.left + (plan.work.right - plan.work.left - hintWidth) / 2, hintY = plan.work.bottom - int(46 * s);
+    if (!hintVisible || (shown == WindowDropPlan::Cancel) != cancel) {
+        hint->Place(hintX, hintY, hintWidth, hintHeight);
+        float h = hint->Scale();
+        D2D1_RECT_F box = D2D1::RectF(0, 0, hintWidth / h, hintHeight / h);
+        hint->SetGlassShape(box, 17);
+        hint->Draw([&](ID2D1DeviceContext* context) {
+            Panel(context, box, 17, Argb(0x9A202730), cancel ? Argb(0xFFFFFFFF) : Argb(0x60FFFFFF), 1);
+            draw::Label(context, L"×  취소 · Esc", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, Argb(0xFFFFFFFF), false);
+        });
+        hint->Show();
+        hintVisible = true;
+    }
+    return PlanDropArea(plan, pin, s);
+}
+
 void WindowDropPreview::Hide() {
     if (area && areaVisible) area->Hide();
     if (hint && hintVisible) hint->Hide();
@@ -166,6 +170,42 @@ void WindowDropPreview::Hide() {
 }
 
 bool CanArrangeWindow(HWND window) { return window && IsWindow(window) && (GetWindowLongW(window, GWL_STYLE) & WS_THICKFRAME) != 0; }
+
+static void AnimateWindowDrop(double& seconds, auto& glides, auto& at) {
+    HWND window = at->first;
+    Glide& glide = at->second;
+    bool done = !IsWindow(window);
+    if (!done && glide.settled >= 0) {
+        // The frame can differ once the window is restored: one correction.
+        glide.settled += seconds;
+        if (glide.settled >= .035) {
+            RECT corrected = Outer(window, glide.visible);
+            if (!EqualRect(&corrected, &glide.to)) Move(window, corrected);
+            done = true;
+        }
+    } else if (!done) {
+        // A moment for a restore to happen before the starting rectangle is read.
+        double before = glide.elapsed;
+        glide.elapsed += seconds;
+        if (glide.elapsed >= .035) {
+            if (before < .035) {
+                GetWindowRect(window, &glide.from);
+                glide.to = Outer(window, glide.visible);
+            }
+            double t = style::Animations() ? std::min(1.0, (glide.elapsed - .035) / .18) : 1.0;
+            double ease = t >= 1 ? 1.0 : SpringPosition(t, 1);
+            auto mix = [ease](LONG a, LONG b) { return LONG(std::lround(a + (b - a) * ease)); };
+            RECT box{mix(glide.from.left, glide.to.left), mix(glide.from.top, glide.to.top), mix(glide.from.right, glide.to.right),
+                     mix(glide.from.bottom, glide.to.bottom)};
+            if (!Move(window, box)) {
+                Log("window-drop", "window could not be moved " + std::to_string(GetLastError()));
+                done = true;
+            }
+            if (t >= 1) glide.settled = 0;
+        }
+    }
+    at = done ? glides.erase(at) : std::next(at);
+}
 
 void ArrangeWindowTo(HWND window, const RECT& visible) {
     if (!IsWindow(window)) return;
@@ -187,39 +227,7 @@ void ArrangeWindowTo(HWND window, const RECT& visible) {
     FrameClock::Instance().Run(&key, [](double seconds) {
         auto& glides = Glides();
         for (auto at = glides.begin(); at != glides.end();) {
-            HWND window = at->first;
-            Glide& glide = at->second;
-            bool done = !IsWindow(window);
-            if (!done && glide.settled >= 0) {
-                // The frame can differ once the window is restored: one correction.
-                glide.settled += seconds;
-                if (glide.settled >= .035) {
-                    RECT corrected = Outer(window, glide.visible);
-                    if (!EqualRect(&corrected, &glide.to)) Move(window, corrected);
-                    done = true;
-                }
-            } else if (!done) {
-                // A moment for a restore to happen before the starting rectangle is read.
-                double before = glide.elapsed;
-                glide.elapsed += seconds;
-                if (glide.elapsed >= .035) {
-                    if (before < .035) {
-                        GetWindowRect(window, &glide.from);
-                        glide.to = Outer(window, glide.visible);
-                    }
-                    double t = style::Animations() ? std::min(1.0, (glide.elapsed - .035) / .18) : 1.0;
-                    double ease = t >= 1 ? 1.0 : SpringPosition(t, 1);
-                    auto mix = [ease](LONG a, LONG b) { return LONG(std::lround(a + (b - a) * ease)); };
-                    RECT box{mix(glide.from.left, glide.to.left), mix(glide.from.top, glide.to.top), mix(glide.from.right, glide.to.right),
-                             mix(glide.from.bottom, glide.to.bottom)};
-                    if (!Move(window, box)) {
-                        Log("window-drop", "window could not be moved " + std::to_string(GetLastError()));
-                        done = true;
-                    }
-                    if (t >= 1) glide.settled = 0;
-                }
-            }
-            at = done ? glides.erase(at) : std::next(at);
+            AnimateWindowDrop(seconds, glides, at);
         }
         return !glides.empty();
     });

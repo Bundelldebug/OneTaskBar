@@ -340,20 +340,7 @@ void BarWidgets::Hide() {
     else SetTimer(strip.Handle(), kRead, 2000, nullptr);
 }
 
-void BarWidgets::Read() {
-    if (kinds.empty() || (kinds.size() == 1 && kinds[0] == "world")) return;
-    if (Studio()) reference_local::Refresh(kinds);
-    const auto now = GetTickCount64();
-    // System drive only. Never inspect directories or poll removable/network volumes.
-    if (std::find(kinds.begin(), kinds.end(), "storage") != kinds.end() && (!diskChecked || now - diskChecked > 60000)) {
-        diskChecked = now; WCHAR dir[MAX_PATH]{}; ULARGE_INTEGER available{},total{};
-        if (GetSystemWindowsDirectoryW(dir,MAX_PATH) && dir[1] == L':') {
-            dir[3]=0;
-            if(GetDriveTypeW(dir)==DRIVE_FIXED && GetDiskFreeSpaceExW(dir,&available,&total,nullptr)){
-                diskFree=available.QuadPart;diskTotal=total.QuadPart;
-            }
-        }
-    }
+void BarWidgets::ReadSystemPower() {
     const auto has = [&](const char* id) { return std::find(kinds.begin(),kinds.end(),id)!=kinds.end(); };
     const bool system = has("system");
     FILETIME idle, kernel, user;
@@ -389,6 +376,23 @@ void BarWidgets::Read() {
     }
 }
 
+void BarWidgets::Read() {
+    if (kinds.empty() || (kinds.size() == 1 && kinds[0] == "world")) return;
+    if (Studio()) reference_local::Refresh(kinds);
+    const auto now = GetTickCount64();
+    // System drive only. Never inspect directories or poll removable/network volumes.
+    if (std::find(kinds.begin(), kinds.end(), "storage") != kinds.end() && (!diskChecked || now - diskChecked > 60000)) {
+        diskChecked = now; WCHAR dir[MAX_PATH]{}; ULARGE_INTEGER available{},total{};
+        if (GetSystemWindowsDirectoryW(dir,MAX_PATH) && dir[1] == L':') {
+            dir[3]=0;
+            if(GetDriveTypeW(dir)==DRIVE_FIXED && GetDiskFreeSpaceExW(dir,&available,&total,nullptr)){
+                diskFree=available.QuadPart;diskTotal=total.QuadPart;
+            }
+        }
+    }
+    ReadSystemPower();
+}
+
 const MediaSession::State& BarWidgets::Media() const {
     static const MediaSession::State empty{};
     return readMedia ? readMedia() : empty;
@@ -400,13 +404,7 @@ void BarWidgets::MediaChanged() {
     if (opened >= 0 && opened < int(pills.size()) && pills[opened].kind == "media") RenderCard();
 }
 
-std::wstring BarWidgets::PillText(const std::string& kind) const {
-    if(Studio() && reference_local::Handles(kind))return reference_local::Compact(kind);
-    if (kind == "more") return L"+" + std::to_wstring(overflow);
-    if (kind == "uptime") {
-        const auto minutes=GetTickCount64()/60000;
-        return std::to_wstring(minutes/60)+L":"+(minutes%60<10?L"0":L"")+std::to_wstring(minutes%60);
-    }
+std::wstring BarWidgets::FormatStorageUsage(const std::string& kind) const {
     if (kind == "storage") return diskTotal ? std::to_wstring((diskTotal-diskFree)*100/diskTotal) + L"%" : L"—";
     if (kind == "media") {
         const auto& media = Media();
@@ -441,6 +439,16 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
     }
     activity::Item item;
     return Focus(item) ? Minutes(item.seconds) : loc::T(L"집중");
+}
+
+std::wstring BarWidgets::PillText(const std::string& kind) const {
+    if(Studio() && reference_local::Handles(kind))return reference_local::Compact(kind);
+    if (kind == "more") return L"+" + std::to_wstring(overflow);
+    if (kind == "uptime") {
+        const auto minutes=GetTickCount64()/60000;
+        return std::to_wstring(minutes/60)+L":"+(minutes%60<10?L"0":L"")+std::to_wstring(minutes%60);
+    }
+    return FormatStorageUsage(kind);
 }
 
 const char* BarWidgets::PillGlyph(const std::string& kind) const {
@@ -521,85 +529,7 @@ void BarWidgets::LowerLaneChanged() {
     if (!strip.Visible() || !EqualRect(&available, &lastLowerLane)) Place();
 }
 
-void BarWidgets::Place() {
-    if (upperParked) return;
-    RECT free{};
-    if (kinds.empty() || !lane || !lane(free)) {
-        Hide();
-        return;
-    }
-    if (!top) lastLowerLane = free;
-    const HMONITOR monitor = MonitorFromRect(&free, MONITOR_DEFAULTTONEAREST);
-    strip.UseMonitorDpi(monitor);
-    const float scale = strip.Scale();
-    // As tall as the dock piece beside it (the status capsule), a little less in the thin top bar.
-    height = std::clamp((free.bottom - free.top) / scale - (top && !Studio() ? 4.f : 0.f), 20.f, 48.f);
-    Measure();
-    // Drop pills from the far end until they fit the free part.
-    const float room = (free.right - free.left) / scale;
-    overflow=0;shownOnPage=0;
-    if(Curated() && !pills.empty()){
-        // Never substitute +N for a utility. Adapt without exposing an editor
-        // or touching the saved layout from an older build.
-        curatedFullWidth=total;
-        curatedPriorityWidth=pills.back().width;
-        if(total>room+.01f && pills.size()>1)pills.erase(pills.begin(),std::prev(pills.end()));
-        if(pills.size()==1){
-            auto& kept=pills.front();
-            kept.left=0;
-            kept.width=std::min(kept.width,room);
-            total=kept.width;
-        }
-    }else if((!top || style::companionBar) && total>room && room>=48 && !pills.empty()){
-        if(pageOffset>=pills.size())pageOffset=0;
-        const auto all=pills; const float moreW=std::min(52.f,std::max(33.f,room*.24f));
-        pills.clear();total=0;
-        for(size_t k=0;k<all.size();++k){
-            auto p=all[(pageOffset+k)%all.size()];
-            float remaining=room-moreW-total;
-            if(remaining<18 || (k && p.width>remaining))break;
-            p.width=std::min(p.width,remaining);p.left=total;pills.push_back(p);total+=p.width;
-        }
-        if(!pills.empty()){
-            shownOnPage=pills.size();overflow=all.size()-shownOnPage;
-            pills.push_back({"more",total,moreW});total+=moreW;
-        }else{pills=all;total=0;for(auto& p:pills)total+=p.width;}
-    } else pageOffset=0;
-    while (!pills.empty() && total > room+.01f) {
-        total -= pills.back().width + (pills.size() > 1 ? (Studio() ? 8.f : kGap) : 0);
-        pills.pop_back();
-    }
-    if (pills.empty()) {
-        Hide();
-        return;
-    }
-    if (!Studio() && opened >= int(pills.size())) Fold();
-    const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
-    const int x = !top && style::companionBar ? free.left+(free.right-free.left-w)/2 :
-        top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
-    const int y = (free.top + free.bottom - h) / 2;
-    strip.SetSmoothViewport(Studio());
-    if (Studio()) {
-        compactPlaced = {x, y, x+w, y+h};
-        studioLane = {free.left, y, free.right, y+h};
-        for (auto& p : pills) p.restLeft = p.left;
-        LayoutStudioStrip();
-    } else {
-        if (studioRegion) {
-            SetWindowRgn(strip.Handle(), nullptr, FALSE);
-            studioRegion = false;
-        }
-        if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
-            strip.Place(x, y, w, h);
-            placed = {x, y, x+w, y+h};
-        }
-    }
-    if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
-    if (Studio()) dock_look::ConfigureBackdrop(strip);
-    else {
-        strip.SetBackdropBlur(-1);
-        strip.SetBackdropHidden(false);
-    }
+void BarWidgets::HideInactiveStrip() {
     // One glass capsule like the dock's status capsule, the widgets side by side inside it.
     const D2D1_RECT_F shape = D2D1::RectF(0, 0, total, height);
     if (Studio()) DrawStudioPlate();
@@ -636,6 +566,96 @@ void BarWidgets::Place() {
             }
         } else Fold();
     }
+}
+
+void BarWidgets::FitVisiblePills(const float& room) {
+    if(Curated() && !pills.empty()){
+        // Never substitute +N for a utility. Adapt without exposing an editor
+        // or touching the saved layout from an older build.
+        curatedFullWidth=total;
+        curatedPriorityWidth=pills.back().width;
+        if(total>room+.01f && pills.size()>1)pills.erase(pills.begin(),std::prev(pills.end()));
+        if(pills.size()==1){
+            auto& kept=pills.front();
+            kept.left=0;
+            kept.width=std::min(kept.width,room);
+            total=kept.width;
+        }
+    }else if((!top || style::companionBar) && total>room && room>=48 && !pills.empty()){
+        if(pageOffset>=pills.size())pageOffset=0;
+        const auto all=pills; const float moreW=std::min(52.f,std::max(33.f,room*.24f));
+        pills.clear();total=0;
+        for(size_t k=0;k<all.size();++k){
+            auto p=all[(pageOffset+k)%all.size()];
+            float remaining=room-moreW-total;
+            if(remaining<18 || (k && p.width>remaining))break;
+            p.width=std::min(p.width,remaining);p.left=total;pills.push_back(p);total+=p.width;
+        }
+        if(!pills.empty()){
+            shownOnPage=pills.size();overflow=all.size()-shownOnPage;
+            pills.push_back({"more",total,moreW});total+=moreW;
+        }else{pills=all;total=0;for(auto& p:pills)total+=p.width;}
+    } else pageOffset=0;
+}
+
+void BarWidgets::FindFreeLane(RECT& free, const float& scale) {
+    if (!Studio() && opened >= int(pills.size())) Fold();
+    const int w = std::min(int(free.right-free.left), int(std::ceil(total * scale))), h = int(std::ceil(height * scale));
+    const int x = !top && style::companionBar ? free.left+(free.right-free.left-w)/2 :
+        top && (!Studio() || slot == Slot::Right) ? free.left : free.right - w;
+    const int y = (free.top + free.bottom - h) / 2;
+    strip.SetSmoothViewport(Studio());
+    if (Studio()) {
+        compactPlaced = {x, y, x+w, y+h};
+        studioLane = {free.left, y, free.right, y+h};
+        for (auto& p : pills) p.restLeft = p.left;
+        LayoutStudioStrip();
+    } else {
+        if (studioRegion) {
+            SetWindowRgn(strip.Handle(), nullptr, FALSE);
+            studioRegion = false;
+        }
+        if (!strip.Visible() || x != placed.left || y != placed.top || w != placed.right - placed.left || h != placed.bottom - placed.top) {
+            strip.Place(x, y, w, h);
+            placed = {x, y, x+w, y+h};
+        }
+    }
+    if (!top && opened >= 0 && opened < int(pills.size()) && !folding && card.Visible()) PlaceCard(size_t(opened));
+    if (Studio()) dock_look::ConfigureBackdrop(strip);
+    else {
+        strip.SetBackdropBlur(-1);
+        strip.SetBackdropHidden(false);
+    }
+}
+
+void BarWidgets::Place() {
+    if (upperParked) return;
+    RECT free{};
+    if (kinds.empty() || !lane || !lane(free)) {
+        Hide();
+        return;
+    }
+    if (!top) lastLowerLane = free;
+    const HMONITOR monitor = MonitorFromRect(&free, MONITOR_DEFAULTTONEAREST);
+    strip.UseMonitorDpi(monitor);
+    const float scale = strip.Scale();
+    // As tall as the dock piece beside it (the status capsule), a little less in the thin top bar.
+    height = std::clamp((free.bottom - free.top) / scale - (top && !Studio() ? 4.f : 0.f), 20.f, 48.f);
+    Measure();
+    // Drop pills from the far end until they fit the free part.
+    const float room = (free.right - free.left) / scale;
+    overflow=0;shownOnPage=0;
+    FitVisiblePills(room);
+    while (!pills.empty() && total > room+.01f) {
+        total -= pills.back().width + (pills.size() > 1 ? (Studio() ? 8.f : kGap) : 0);
+        pills.pop_back();
+    }
+    if (pills.empty()) {
+        Hide();
+        return;
+    }
+    FindFreeLane(free, scale);
+    HideInactiveStrip();
     SetTimer(strip.Handle(), kRead, probe ? 60000 : 2000, nullptr);
 }
 
@@ -646,21 +666,7 @@ void BarWidgets::Render() {
     });
 }
 
-void BarWidgets::DrawCompactFace(ID2D1DeviceContext* context,size_t i,const Pill& pill,bool highlight) {
-    const auto tone = [&](float alpha) { return Ink(i, alpha); };
-    const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
-    const float radius = (height - 6) / 2;
-    const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
-    if (highlight && lit > .01f) Round(context, box, radius, tone((int(i) == opened ? .16f : .1f) * lit));
-    if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, tone(.18f));
-    activity::Item focus;
-    if (!Studio() && pill.kind == "focus" && Focus(focus) && focus.total > 0) {
-        // What has passed of the session, a thin line under the words.
-        const float from = box.left + height * .5f, to = box.right - height * .3f;
-        const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
-        Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, tone(.18f));
-        Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, tone(.85f));
-    }
+void BarWidgets::DrawSystemPill(ID2D1DeviceContext*& context, auto& pill, auto& tone) {
     const D2D1_POINT_2F mark = D2D1::Point2F(pill.left + height / 2 + 1, height / 2);
     if (const char* glyph = PillGlyph(pill.kind)){
         const auto color = tone(.92f);
@@ -692,80 +698,145 @@ void BarWidgets::DrawCompactFace(ID2D1DeviceContext* context,size_t i,const Pill
     }
 }
 
-bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    if (DragMessage(message, w, l)) { result = 0; return true; }
+void BarWidgets::DrawCompactFace(ID2D1DeviceContext* context,size_t i,const Pill& pill,bool highlight) {
+    const auto tone = [&](float alpha) { return Ink(i, alpha); };
+    const D2D1_RECT_F box = D2D1::RectF(pill.left + 3, 3, pill.left + pill.width - 3, height - 3);
+    const float radius = (height - 6) / 2;
+    const float lit = int(i) == opened ? 1.f : i < hover.size() ? std::clamp(hover[i].value, 0.f, 1.f) : 0.f;
+    if (highlight && lit > .01f) Round(context, box, radius, tone((int(i) == opened ? .16f : .1f) * lit));
+    if (i > 0 && !Studio()) Round(context, D2D1::RectF(pill.left - .5f, height * .3f, pill.left + .5f, height * .7f), 0, tone(.18f));
+    activity::Item focus;
+    if (!Studio() && pill.kind == "focus" && Focus(focus) && focus.total > 0) {
+        // What has passed of the session, a thin line under the words.
+        const float from = box.left + height * .5f, to = box.right - height * .3f;
+        const double done = std::clamp(1 - focus.seconds / focus.total, 0.0, 1.0);
+        Round(context, D2D1::RectF(from, height - 7.5f, to, height - 5.5f), 1, tone(.18f));
+        Round(context, D2D1::RectF(from, height - 7.5f, from + float((to - from) * done), height - 5.5f), 1, tone(.85f));
+    }
+    return DrawSystemPill(context, pill, tone);
+}
+
+bool BarWidgets::UpdatePillAnimation(LPARAM& lParam) {
+    const float x = GET_X_LPARAM(lParam) / strip.Scale();
+    int now = -1;
+    for (size_t i = 0; i < pills.size(); ++i)
+        if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
+    if (now != hovered) {
+        if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
+        if (now >= 0 && size_t(now) < hover.size()) hover[size_t(now)].Start(1, .16, 1);
+        Animate();
+        hovered = now;
+        if(Studio()){KillTimer(strip.Handle(),kHover);if(now>=0 && (now!=opened || (awayRetraction&&folding)))SetTimer(strip.Handle(),kHover,folding?1:250,nullptr);}
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, strip.Handle(), 0};
+        TrackMouseEvent(&track);
+        Render();
+    }
+    return true;
+}
+
+bool BarWidgets::CheckCardPointer() {
+    if(probe)return true; // Owned fixtures never follow desktop buttons or Escape.
+    // A press anywhere but on the strip or the card folds the card.
+    const bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+    if(preview && studioCard){POINT p{};GetCursorPos(&p);TrackStudio(p,GetTickCount64());}
+    if (GetAsyncKeyState(VK_ESCAPE) < 0) Fold();
+    else if (down) {
+        POINT at;
+        GetCursorPos(&at);
+        HWND under = WindowFromPoint(at);
+        if (under != strip.Handle() && under != card.Handle() && GetAncestor(under,GA_ROOTOWNER)!=card.Handle()) Fold();
+    }
+    return true;
+}
+
+void BarWidgets::SelectWidgetSample(auto& samples) {
+    bool changed = false;
+    for (const auto& sample : *samples) {
+        if (sample.value < 0) continue;
+        const auto pill = std::find_if(pills.begin(), pills.end(), [&](const auto& item) { return item.kind == sample.kind; });
+        if (pill == pills.end()) continue;
+        const RECT area = CompactInkArea(*pill);
+        if (!EqualRect(&sample.area, &area)) continue;
+        const auto state = compactDarkInk.find(sample.kind);
+        const bool known = state != compactDarkInk.end();
+        const bool wasDark = known ? state->second : dock_look::DefaultDarkInk();
+        const bool dark = dock_look::SampleDarkInk(sample.value, known, wasDark);
+        compactDarkInk[sample.kind] = dark;
+        changed |= dark != wasDark;
+    }
+    if (changed) {
+        Render();
+        if (studioCard && opened >= 0 && card.Visible()) RenderCard();
+    }
+}
+
+bool BarWidgets::BeginWidgetPress() {
+    if (!pressedId.empty() || (peer && !peer->pressedId.empty())) return true;
+    if (!strip.Visible()) {
+        Place();
+        return true;
+    }
+    Read();
+    // Recheck the actual lane too: taskbar/alignment changes can happen without a text-width change.
+    Place();
+    if (opened >= 0) RenderCard();
+    return true;
+}
+
+bool BarWidgets::SetWidgetSamples(WPARAM& wParam, LPARAM& lParam) {
+    if (wParam == 1) {
+        std::unique_ptr<std::vector<CompactInkSample>> samples(reinterpret_cast<std::vector<CompactInkSample>*>(lParam));
+        inkBusy = false;
+        if (!Studio() || !strip.Visible() || !dock_look::AdaptiveInkEnabled() || !samples) return true;
+        SelectWidgetSample(samples);
+        return true;
+    }
+    auto* value = reinterpret_cast<double*>(lParam);
+    UseInk(value ? *value : -1);
+    delete value;
+    return true;
+}
+
+bool BarWidgets::EndWidgetHover() {
+    if (!upperInteractive) { KillTimer(strip.Handle(), kHover); return true; }
+    if (!pressedId.empty() || (peer && !peer->pressedId.empty())) { KillTimer(strip.Handle(), kHover); return true; }
+    KillTimer(strip.Handle(),kHover);
+    if(Studio() && hovered>=0 && size_t(hovered)<pills.size() && pills[hovered].kind!="more" &&
+            (opened<0 || preview || folding)){
+        Open(size_t(hovered));preview=true;
+    }
+    return true;
+}
+
+bool BarWidgets::HitTestPills(LPARAM& lParam) {
+    const float x = GET_X_LPARAM(lParam) / strip.Scale();
+    for (size_t i = 0; i < pills.size(); ++i)
+        if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) {
+            WidgetClick(i);
+            return true;
+        }
+    return true;
+}
+
+std::optional<bool> BarWidgets::DispatchStripEvents(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     switch (message) {
     case WM_TIMER:
-        if(w==kHover){
-            if (!upperInteractive) { KillTimer(strip.Handle(), kHover); return true; }
-            if (!pressedId.empty() || (peer && !peer->pressedId.empty())) { KillTimer(strip.Handle(), kHover); return true; }
-            KillTimer(strip.Handle(),kHover);
-            if(Studio() && hovered>=0 && size_t(hovered)<pills.size() && pills[hovered].kind!="more" &&
-                    (opened<0 || preview || folding)){
-                Open(size_t(hovered));preview=true;
-            }
-            return true;
+        if(wParam==kHover){
+            return EndWidgetHover();
         }
-        if (w == kRead) {
-            if (!pressedId.empty() || (peer && !peer->pressedId.empty())) return true;
-            if (!strip.Visible()) {
-                Place();
-                return true;
-            }
-            Read();
-            // Recheck the actual lane too: taskbar/alignment changes can happen without a text-width change.
-            Place();
-            if (opened >= 0) RenderCard();
-            return true;
+        if (wParam == kRead) {
+            return BeginWidgetPress();
         }
-        if (w == kInk) {
+        if (wParam == kInk) {
             SampleInk();
             return true;
         }
-        if (w == kOutside) {
-            if(probe)return true; // Owned fixtures never follow desktop buttons or Escape.
-            // A press anywhere but on the strip or the card folds the card.
-            const bool down = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
-            if(preview && studioCard){POINT p{};GetCursorPos(&p);TrackStudio(p,GetTickCount64());}
-            if (GetAsyncKeyState(VK_ESCAPE) < 0) Fold();
-            else if (down) {
-                POINT at;
-                GetCursorPos(&at);
-                HWND under = WindowFromPoint(at);
-                if (under != strip.Handle() && under != card.Handle() && GetAncestor(under,GA_ROOTOWNER)!=card.Handle()) Fold();
-            }
-            return true;
+        if (wParam == kOutside) {
+            return CheckCardPointer();
         }
         return false;
     case kInkMessage: {
-        if (w == 1) {
-            std::unique_ptr<std::vector<CompactInkSample>> samples(reinterpret_cast<std::vector<CompactInkSample>*>(l));
-            inkBusy = false;
-            if (!Studio() || !strip.Visible() || !dock_look::AdaptiveInkEnabled() || !samples) return true;
-            bool changed = false;
-            for (const auto& sample : *samples) {
-                if (sample.value < 0) continue;
-                const auto pill = std::find_if(pills.begin(), pills.end(), [&](const auto& item) { return item.kind == sample.kind; });
-                if (pill == pills.end()) continue;
-                const RECT area = CompactInkArea(*pill);
-                if (!EqualRect(&sample.area, &area)) continue;
-                const auto state = compactDarkInk.find(sample.kind);
-                const bool known = state != compactDarkInk.end();
-                const bool wasDark = known ? state->second : dock_look::DefaultDarkInk();
-                const bool dark = dock_look::SampleDarkInk(sample.value, known, wasDark);
-                compactDarkInk[sample.kind] = dark;
-                changed |= dark != wasDark;
-            }
-            if (changed) {
-                Render();
-                if (studioCard && opened >= 0 && card.Visible()) RenderCard();
-            }
-            return true;
-        }
-        auto* value = reinterpret_cast<double*>(l);
-        UseInk(value ? *value : -1);
-        delete value;
-        return true;
+        return SetWidgetSamples(wParam, lParam);
     }
     case kWeatherMessage:
         if(Studio())SnapshotForecast();
@@ -773,22 +844,16 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Place();
         return true;
     case WM_MOUSEMOVE: {
-        const float x = GET_X_LPARAM(l) / strip.Scale();
-        int now = -1;
-        for (size_t i = 0; i < pills.size(); ++i)
-            if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) now = int(i);
-        if (now != hovered) {
-            if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
-            if (now >= 0 && size_t(now) < hover.size()) hover[size_t(now)].Start(1, .16, 1);
-            Animate();
-            hovered = now;
-            if(Studio()){KillTimer(strip.Handle(),kHover);if(now>=0 && (now!=opened || (awayRetraction&&folding)))SetTimer(strip.Handle(),kHover,folding?1:250,nullptr);}
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, strip.Handle(), 0};
-            TrackMouseEvent(&track);
-            Render();
-        }
-        return true;
+        return UpdatePillAnimation(lParam);
     }
+    }
+    return std::nullopt;
+}
+
+bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (DragMessage(message, w, l)) { result = 0; return true; }
+    if (auto handled = DispatchStripEvents(message, w, l)) return *handled;
+    switch (message) {
     case WM_MOUSELEAVE:
         KillTimer(strip.Handle(),kHover);
         if (hovered >= 0 && size_t(hovered) < hover.size()) hover[size_t(hovered)].Start(0, .2, 1);
@@ -799,13 +864,7 @@ bool BarWidgets::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_MOUSEWHEEL:
         if(overflow){ChangePage(GET_WHEEL_DELTA_WPARAM(w)<0?1:-1);return true;}return false;
     case WM_LBUTTONUP: {
-        const float x = GET_X_LPARAM(l) / strip.Scale();
-        for (size_t i = 0; i < pills.size(); ++i)
-            if (pills[i].visible && x >= pills[i].left && x < pills[i].left + pills[i].width) {
-                WidgetClick(i);
-                return true;
-            }
-        return true;
+        return HitTestPills(l);
     }
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
@@ -844,115 +903,7 @@ RECT BarWidgets::RestAnchor(const Pill& pill) const {
             compactPlaced.left+LONG(std::lround((pill.restLeft+pill.width)*scale)),compactPlaced.bottom};
 }
 
-void BarWidgets::Open(size_t index, const RECT* pressedSource) {
-    if (index >= pills.size()) return;
-    if(pills[index].kind=="more"){ChangePage(1);return;}
-    const auto kind=pills[index].kind;
-    const bool studio=Studio();
-    card.SetSmoothViewport(studio);
-    const bool same=card.Visible() && (studio ? studioKind==kind : opened==int(index));
-    const bool reverse=studio && folding && same;
-    if (reverse) {
-        const auto rest=RestAnchor(pills[index]);
-        if(rest.top==studioRestAnchor.top && rest.bottom==studioRestAnchor.bottom && studioHeight==StudioHeight(kind)){
-            // Reverse the same surface in place. ResetElasticPose and Place
-            // would expose its whole backing before the new region was applied.
-            opened=int(index);
-            folding=preview=awayRetraction=false;
-            awaySince=0;
-            studioSpring.Target(true,style::Animations());
-            if(!style::Animations())StudioMotion(1);
-            SetTimer(strip.Handle(),kOutside,80,nullptr);
-            FrameClock::Instance().Run(this,[this](double dt){return Step(dt);});
-            return;
-        }
-    }
-    // Preserve the press seam before close callbacks can repack the strip. The
-    // endpoint is always based on the saved compact lane, never on that seam.
-    const RECT pressed=pressedSource?*pressedSource:CompactInkArea(pills[index]);
-    if (studio && !same) {
-        studioRetargetFrom.clear();
-        studioRetargetProgress=1;
-        if (card.Visible() && style::Animations()) {
-            for(const auto& pill:pills)
-                if(StripPaints(pill) && pill.kind!=kind)
-                    studioRetargetFrom[pill.kind]=placed.left+pill.left*strip.Scale();
-            if(!studioRetargetFrom.empty())studioRetargetProgress=0;
-        }
-        if (peer) peer->CloseForPeer();
-        if (beforeStudioOpen) beforeStudioOpen();
-        const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==kind;});
-        if (target==pills.end()) return;
-        index=size_t(target-pills.begin());
-        if (card.Visible()) card.Hide(); // retire the old HWND pose, keep its reservation until B publishes
-        studioKind=kind;
-        studioAnchor=pressed;
-        studioRestAnchor=RestAnchor(*target);
-        studioSeamProgress=0;
-    }
-    if (studio && same) {
-        const auto rest=RestAnchor(pills[index]);
-        if (rest.top!=studioRestAnchor.top || rest.bottom!=studioRestAnchor.bottom) {
-            studioAnchor=studioRestAnchor=rest;
-            studioSeamProgress=1;
-        }
-    }
-    studioCard=studio;preview=false;awayRetraction=false;awaySince=0;
-    opened = int(index);
-    folding = false;
-    const float scale = strip.Scale();
-    studioHeight=StudioHeight(kind);
-    const int w = int(std::ceil((studioCard?studioWidth:kCardWidth) * scale)), h = int(std::ceil((studioCard?studioHeight:kCardHeight) * scale));
-    if (!studioCard) studioAnchor=studioRestAnchor=pressed;
-    const int pillCentre = (studioRestAnchor.left + studioRestAnchor.right) / 2;
-    HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    const RECT bounds = info.rcWork;
-    const int gap = int(8 * scale);
-    const int below = bounds.bottom - placed.bottom, above = placed.top - bounds.top;
-    // A bottom-dock widget can also sit at the top. Pick the side that actually has room.
-    cardBelow = below >= h + gap && (top || above < h + gap);
-    if (below < h + gap && above < h + gap) cardBelow = below > above;
-    int shownWidth=w;
-    int x=std::clamp(pillCentre-shownWidth/2,int(bounds.left),std::max(int(bounds.left),int(bounds.right)-shownWidth));
-    if (studioCard) {
-        // Keep the chosen widget on its original wing without covering the next
-        // target. First reserve the natural neighbours on both sides; only narrow
-        // the visible card in a tight lane (the backing retains its design width).
-        const int room=studioLane.right-studioLane.left;
-        const int rim=int(std::ceil(9.f*scale));
-        float leftNeed=0,rightNeed=0;
-        for(size_t i=0;i<pills.size();++i){
-            if(i==index)continue;
-            const float used=pills[i].width*scale+float(gap);
-            if(i<index)leftNeed+=used;else rightNeed+=used;
-        }
-        const int reserve=int(std::ceil(leftNeed))+int(std::ceil(rightNeed))+2*rim;
-        const int available=room-reserve;
-        if(available>=int(206.f*scale)){
-            shownWidth=std::min(w,available);
-            const int lo=int(studioLane.left)+int(std::ceil(leftNeed))+rim;
-            const int hi=int(studioLane.right)-int(std::ceil(rightNeed))-shownWidth-rim;
-            if(lo<=hi)x=std::clamp(pillCentre-shownWidth/2,lo,hi);
-        }else if(room>=w){
-            const int safeRim=std::min((room-w)/2,rim);
-            x=std::clamp(x,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
-        }
-    }
-    // On an appbar monitor the work area excludes the actual bar; the expanded face must start AT its source.
-    const int y = studioCard ? std::clamp(int(cardBelow ? placed.top : placed.bottom-h),int(info.rcMonitor.top),std::max(int(info.rcMonitor.top),int(info.rcMonitor.bottom)-h))
-        : std::clamp(int(cardBelow ? placed.bottom+gap : placed.top-h-gap),int(bounds.top),std::max(int(bounds.top),int(bounds.bottom)-h));
-
-    studioBox={x,y,x+shownWidth,y+h};
-    card.UseMonitorDpi(monitor);
-    const int padding=studioCard?int(std::ceil(8*scale)):0;
-    const int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
-    const int hostRight=studioCard ? std::max({x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
-    studioPad=(x-hostLeft)/scale;
-    card.ResetElasticPose();
-    card.Place(hostLeft,y,hostRight-hostLeft,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
-    if (!top) PlaceCard(index);
+void BarWidgets::PositionStudioCard(const std::string& kind, const bool& same, const bool& reverse) {
     const auto cardShape = D2D1::RectF(0,0,studioCard ? studioWidth : kCardWidth,studioCard ? studioHeight : kCardHeight);
     const float corner = studioCard ? 21.f : kCardRadius;
     if (studioCard) {
@@ -983,6 +934,139 @@ void BarWidgets::Open(size_t index, const RECT* pressedSource) {
     SetTimer(strip.Handle(), kOutside, 80, nullptr);
     Render();
     FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+}
+
+void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int& w, const int& pillCentre, const int& gap,
+    int& shownWidth, int& x) {
+    // Keep the chosen widget on its original wing without covering the next
+    // target. First reserve the natural neighbours on both sides; only narrow
+    // the visible card in a tight lane (the backing retains its design width).
+    const int room=studioLane.right-studioLane.left;
+    const int rim=int(std::ceil(9.f*scale));
+    float leftNeed=0,rightNeed=0;
+    for(size_t i=0;i<pills.size();++i){
+        if(i==index)continue;
+        const float used=pills[i].width*scale+float(gap);
+        if(i<index)leftNeed+=used;else rightNeed+=used;
+    }
+    const int reserve=int(std::ceil(leftNeed))+int(std::ceil(rightNeed))+2*rim;
+    const int available=room-reserve;
+    if(available>=int(206.f*scale)){
+        shownWidth=std::min(w,available);
+        const int lo=int(studioLane.left)+int(std::ceil(leftNeed))+rim;
+        const int hi=int(studioLane.right)-int(std::ceil(rightNeed))-shownWidth-rim;
+        if(lo<=hi)x=std::clamp(pillCentre-shownWidth/2,lo,hi);
+    }else if(room>=w){
+        const int safeRim=std::min((room-w)/2,rim);
+        x=std::clamp(x,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
+    }
+}
+
+void BarWidgets::PlaceStudioBounds(size_t& index, const std::string& kind, const RECT& pressed) {
+    opened = int(index);
+    folding = false;
+    const float scale = strip.Scale();
+    studioHeight=StudioHeight(kind);
+    const int w = int(std::ceil((studioCard?studioWidth:kCardWidth) * scale)), h = int(std::ceil((studioCard?studioHeight:kCardHeight) * scale));
+    if (!studioCard) studioAnchor=studioRestAnchor=pressed;
+    const int pillCentre = (studioRestAnchor.left + studioRestAnchor.right) / 2;
+    HMONITOR monitor = MonitorFromRect(&placed, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    const RECT bounds = info.rcWork;
+    const int gap = int(8 * scale);
+    const int below = bounds.bottom - placed.bottom, above = placed.top - bounds.top;
+    // A bottom-dock widget can also sit at the top. Pick the side that actually has room.
+    cardBelow = below >= h + gap && (top || above < h + gap);
+    if (below < h + gap && above < h + gap) cardBelow = below > above;
+    int shownWidth=w;
+    int x=std::clamp(pillCentre-shownWidth/2,int(bounds.left),std::max(int(bounds.left),int(bounds.right)-shownWidth));
+    if (studioCard) {
+        MeasureStudioLane(index, scale, w, pillCentre, gap, shownWidth, x);
+    }
+    // On an appbar monitor the work area excludes the actual bar; the expanded face must start AT its source.
+    const int y = studioCard ? std::clamp(int(cardBelow ? placed.top : placed.bottom-h),int(info.rcMonitor.top),std::max(int(info.rcMonitor.top),int(info.rcMonitor.bottom)-h))
+        : std::clamp(int(cardBelow ? placed.bottom+gap : placed.top-h-gap),int(bounds.top),std::max(int(bounds.top),int(bounds.bottom)-h));
+
+    studioBox={x,y,x+shownWidth,y+h};
+    card.UseMonitorDpi(monitor);
+    const int padding=studioCard?int(std::ceil(8*scale)):0;
+    const int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
+    const int hostRight=studioCard ? std::max({x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
+    studioPad=(x-hostLeft)/scale;
+    card.ResetElasticPose();
+    card.Place(hostLeft,y,hostRight-hostLeft,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));
+    if (!top) PlaceCard(index);
+}
+
+void BarWidgets::RetargetStudioPill(const std::string& kind) {
+    studioRetargetFrom.clear();
+    studioRetargetProgress=1;
+    if (card.Visible() && style::Animations()) {
+        for(const auto& pill:pills)
+            if(StripPaints(pill) && pill.kind!=kind)
+                studioRetargetFrom[pill.kind]=placed.left+pill.left*strip.Scale();
+        if(!studioRetargetFrom.empty())studioRetargetProgress=0;
+    }
+    if (peer) peer->CloseForPeer();
+    if (beforeStudioOpen) beforeStudioOpen();
+}
+
+void BarWidgets::RememberStudioAnchor(size_t& index) {
+    const auto rest=RestAnchor(pills[index]);
+    if (rest.top!=studioRestAnchor.top || rest.bottom!=studioRestAnchor.bottom) {
+        studioAnchor=studioRestAnchor=rest;
+        studioSeamProgress=1;
+    }
+}
+
+void BarWidgets::StartStudioMotion(size_t& index) {
+    // Reverse the same surface in place. ResetElasticPose and Place
+    // would expose its whole backing before the new region was applied.
+    opened=int(index);
+    folding=preview=awayRetraction=false;
+    awaySince=0;
+    studioSpring.Target(true,style::Animations());
+    if(!style::Animations())StudioMotion(1);
+    SetTimer(strip.Handle(),kOutside,80,nullptr);
+}
+
+void BarWidgets::Open(size_t index, const RECT* pressedSource) {
+    if (index >= pills.size()) return;
+    if(pills[index].kind=="more"){ChangePage(1);return;}
+    const auto kind=pills[index].kind;
+    const bool studio=Studio();
+    card.SetSmoothViewport(studio);
+    const bool same=card.Visible() && (studio ? studioKind==kind : opened==int(index));
+    const bool reverse=studio && folding && same;
+    if (reverse) {
+        const auto rest=RestAnchor(pills[index]);
+        if(rest.top==studioRestAnchor.top && rest.bottom==studioRestAnchor.bottom && studioHeight==StudioHeight(kind)){
+            StartStudioMotion(index);
+            FrameClock::Instance().Run(this,[this](double dt){return Step(dt);});
+            return;
+        }
+    }
+    // Preserve the press seam before close callbacks can repack the strip. The
+    // endpoint is always based on the saved compact lane, never on that seam.
+    const RECT pressed=pressedSource?*pressedSource:CompactInkArea(pills[index]);
+    if (studio && !same) {
+        RetargetStudioPill(kind);
+        const auto target=std::find_if(pills.begin(),pills.end(),[&](const auto& pill){return pill.kind==kind;});
+        if (target==pills.end()) return;
+        index=size_t(target-pills.begin());
+        if (card.Visible()) card.Hide(); // retire the old HWND pose, keep its reservation until B publishes
+        studioKind=kind;
+        studioAnchor=pressed;
+        studioRestAnchor=RestAnchor(*target);
+        studioSeamProgress=0;
+    }
+    if (studio && same) {
+        RememberStudioAnchor(index);
+    }
+    studioCard=studio;preview=false;awayRetraction=false;awaySince=0;
+    PlaceStudioBounds(index, kind, pressed);
+    PositionStudioCard(kind, same, reverse);
 }
 
 void BarWidgets::PlaceCard(size_t index) {
@@ -1063,146 +1147,183 @@ bool BarWidgets::Step(double seconds) {
     return false;
 }
 
+void BarWidgets::DrawStudioLayer(const std::string& kind, ID2D1DeviceContext*& context) {
+    if (studioCardOpacity>.005f) {
+        const bool fade=studioCardOpacity<.995f;
+        if (fade) {
+            auto layer=D2D1::LayerParameters1();
+            layer.opacity=studioCardOpacity;
+            context->PushLayer(layer,nullptr);
+        }
+        StudioContent(context,kind);
+        if (fade) context->PopLayer();
+    }
+    if (studioCompactOpacity>.005f && studioPose.w>0 && studioPose.h>0) {
+        // This is the original compact text and icon on the card's only
+        // glass face. Cancel the viewport scale so they don't stretch.
+        const float sx=studioPose.w/studioWidth, sy=studioPose.h/studioHeight;
+        const float width=std::min(studioCompactWidth,studioPose.w);
+        const float h=std::min(height,studioPose.h);
+        D2D1_MATRIX_3X2_F base{};
+        context->GetTransform(&base);
+        context->SetTransform(D2D1::Matrix3x2F::Scale(1/sx,h/height/sy)*
+                              D2D1::Matrix3x2F::Translation((studioPose.w-width)*.5f/sx,0)*base);
+        auto layer=D2D1::LayerParameters1();
+        layer.opacity=studioCompactOpacity;
+        layer.contentBounds={0,0,width,height};
+        context->PushLayer(layer,nullptr);
+        DrawCompactFace(context,size_t(opened),Pill{kind,0,width},false);
+        context->PopLayer();
+        context->SetTransform(base);
+    }
+    return;
+}
+
+void BarWidgets::DrawCpuHistory(ID2D1DeviceContext*& context) {
+    // The last 80 s of CPU use.
+    if (cpuHistory.size() > 1) {
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(White(.8f), brush.Put());
+        const float left = 150, right = kCardWidth - 18, bottom = 70, span = 30;
+        for (size_t i = 1; brush && i < cpuHistory.size(); ++i) {
+            float x0 = left + (right - left) * float(i - 1) / 39, x1 = left + (right - left) * float(i) / 39;
+            context->DrawLine(D2D1::Point2F(x0, bottom - span * float(cpuHistory[i - 1] / 100)), D2D1::Point2F(x1, bottom - span * float(cpuHistory[i] / 100)),
+                              brush.Get(), 1.6f);
+        }
+    }
+}
+
+void BarWidgets::DrawCardMedia(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& foot,
+    auto& label) {
+    const auto& media = Media();
+    label(loc::T(L"미디어"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    Com<ID2D1Bitmap> cover;
+    if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, cover.Put());
+    if (cover) draw::Cover(context, cover.Get(), D2D1::RectF(18, 38, 64, 84), 10);
+    const float left = cover ? 73.f : 18.f;
+    label(!media.active ? loc::T(L"재생 중인 미디어 없음") : media.title.empty() ? loc::T(L"미디어") : media.title,
+          17, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left, 36, kCardWidth - 18, 65), material::Text());
+    if (media.active) {
+        label(media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(left, 66, kCardWidth - 18, 88), material::Muted());
+        if (media.canPlay) label(loc::T(media.playing ? L"일시정지" : L"재생"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, foot, material::Text());
+    }
+}
+
+void BarWidgets::DrawCardLabel(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label) {
+    WeatherReport report;
+    const bool known = Weather::Instance().Current(report);
+    std::wstring place = Weather::Instance().PlaceName();
+    label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    if (known) {
+        swprintf(text, 96, L"%d°", int(std::lround(report.temperature)));
+        label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+        WeatherMark(context, report.code, report.day, D2D1::Point2F(kCardWidth - 50, 54), 46);
+        swprintf(text, 96, L"%ls · %ls %d%%", report.summary.c_str(), loc::T(L"비").c_str(), report.rainPercent);
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+    } else {
+        std::wstring problem = Weather::Instance().Problem();
+        label(problem.empty() ? loc::T(L"날씨를 읽는 중") : problem, 13, DWRITE_FONT_WEIGHT_NORMAL, big, White(.7f));
+    }
+    label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+}
+
+void BarWidgets::DrawActivityTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label) {
+    activity::Item item;
+    const bool running = Focus(item);
+    label(running ? loc::T(item.title) : loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    if (running && item.total > 0) {
+        const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
+        Round(context, track, 3, White(.14f));
+        Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * float(1 - item.seconds / item.total), track.bottom), 3,
+              White(.9f));
+    } else {
+        label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+    }
+    label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+}
+
+void BarWidgets::DrawTrackInk(ID2D1DeviceContext*& context, const D2D1_RECT_F& head, const D2D1_RECT_F& big,
+    const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& text, auto& label) {
+    label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    swprintf(text, 96, L"%d%%", std::max(battery, 0));
+    label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    // The level as a bar.
+    const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
+    Round(context, track, 6, White(.14f));
+    Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
+          battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : White(.9f));
+    if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+    else if (batteryMinutes > 0) {
+        swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+    }
+    label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+}
+
+void BarWidgets::DrawEmptyCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
+    const D2D1_RECT_F& foot, auto& text, auto& label) {
+    SYSTEMTIME there{};
+    double hours = 0;
+    const bool known = TimeIn(zone, there, hours);
+    label(zoneLabel, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    label(known ? Clock(there) : L"—", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    if (known) {
+        swprintf(text, 96, L"%d. %d. %d · %ls%+.1f%ls", there.wYear, there.wMonth, there.wDay, loc::T(L"여기와 ").c_str(), hours, loc::T(L"시간").c_str());
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+    }
+    label(loc::T(L"달력 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+}
+
+void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& context) {
+    const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
+    const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
+    const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
+    const D2D1_RECT_F foot = D2D1::RectF(18, kCardHeight - 30, kCardWidth - 18, kCardHeight - 12);
+    wchar_t text[96];
+    auto label = [&](const std::wstring& value, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& at, D2D1_COLOR_F colour) {
+        draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
+    };
+    if (kind == "storage" || kind == "uptime") {
+        const bool disk=kind=="storage";
+        label(loc::T(disk?L"시스템 드라이브":L"시스템 가동 시간"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,head,material::Muted());
+        label(PillText(kind),29,DWRITE_FONT_WEIGHT_BOLD,big,material::Text());
+        if(disk && diskTotal){
+            swprintf(text,96,L"%.1f / %.1f GiB",double(diskTotal-diskFree)/1073741824.,double(diskTotal)/1073741824.);
+            label(text,13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
+        }else if(!disk) label(loc::T(L"부팅 후 경과 시간"),13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
+        label(loc::T(disk?L"저장 공간 설정":L"작업 관리자 열기"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,foot,material::Text());
+    } else if (kind == "media") {
+        DrawCardMedia(context, head, foot, label);
+    } else if (kind == "system") {
+        label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+        swprintf(text, 96, L"CPU %d%%", int(cpu + .5));
+        label(text, 28, DWRITE_FONT_WEIGHT_BOLD, big, White());
+        swprintf(text, 96, L"%ls %.1f / %.1f GB (%d%%)", loc::T(L"메모리").c_str(), memoryUsedGb, memoryTotalGb, int(memory + .5));
+        label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+        DrawCpuHistory(context);
+        label(loc::T(L"작업 관리자 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+    } else if (kind == "weather") {
+        DrawCardLabel(context, head, big, line, foot, text, label);
+    } else if (kind == "battery") {
+        DrawTrackInk(context, head, big, line, foot, text, label);
+    } else if (kind == "world") {
+        DrawEmptyCard(head, big, line, foot, text, label);
+    } else {
+        DrawActivityTrack(context, head, big, line, foot, label);
+    }
+}
+
 void BarWidgets::RenderCard() {
     if (opened < 0 || opened >= int(pills.size())) return;
     const std::string kind = pills[opened].kind;
     card.Draw([&](ID2D1DeviceContext* context) {
         if (studioCard) {
-            if (studioCardOpacity>.005f) {
-                const bool fade=studioCardOpacity<.995f;
-                if (fade) {
-                    auto layer=D2D1::LayerParameters1();
-                    layer.opacity=studioCardOpacity;
-                    context->PushLayer(layer,nullptr);
-                }
-                StudioContent(context,kind);
-                if (fade) context->PopLayer();
-            }
-            if (studioCompactOpacity>.005f && studioPose.w>0 && studioPose.h>0) {
-                // This is the original compact text and icon on the card's only
-                // glass face. Cancel the viewport scale so they don't stretch.
-                const float sx=studioPose.w/studioWidth, sy=studioPose.h/studioHeight;
-                const float width=std::min(studioCompactWidth,studioPose.w);
-                const float h=std::min(height,studioPose.h);
-                D2D1_MATRIX_3X2_F base{};
-                context->GetTransform(&base);
-                context->SetTransform(D2D1::Matrix3x2F::Scale(1/sx,h/height/sy)*
-                                      D2D1::Matrix3x2F::Translation((studioPose.w-width)*.5f/sx,0)*base);
-                auto layer=D2D1::LayerParameters1();
-                layer.opacity=studioCompactOpacity;
-                layer.contentBounds={0,0,width,height};
-                context->PushLayer(layer,nullptr);
-                DrawCompactFace(context,size_t(opened),Pill{kind,0,width},false);
-                context->PopLayer();
-                context->SetTransform(base);
-            }
-            return;
+            return DrawStudioLayer(kind, context);
         }
-        const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
-        const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
-        const D2D1_RECT_F line = D2D1::RectF(18, 78, kCardWidth - 18, 96);
-        const D2D1_RECT_F foot = D2D1::RectF(18, kCardHeight - 30, kCardWidth - 18, kCardHeight - 12);
-        wchar_t text[96];
-        auto label = [&](const std::wstring& value, float size, DWRITE_FONT_WEIGHT weight, const D2D1_RECT_F& at, D2D1_COLOR_F colour) {
-            draw::Label(context, value, size, weight, Align::Leading, at, colour, false);
-        };
-        if (kind == "storage" || kind == "uptime") {
-            const bool disk=kind=="storage";
-            label(loc::T(disk?L"시스템 드라이브":L"시스템 가동 시간"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,head,material::Muted());
-            label(PillText(kind),29,DWRITE_FONT_WEIGHT_BOLD,big,material::Text());
-            if(disk && diskTotal){
-                swprintf(text,96,L"%.1f / %.1f GiB",double(diskTotal-diskFree)/1073741824.,double(diskTotal)/1073741824.);
-                label(text,13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
-            }else if(!disk) label(loc::T(L"부팅 후 경과 시간"),13,DWRITE_FONT_WEIGHT_NORMAL,line,material::Muted());
-            label(loc::T(disk?L"저장 공간 설정":L"작업 관리자 열기"),12,DWRITE_FONT_WEIGHT_SEMI_BOLD,foot,material::Text());
-        } else if (kind == "media") {
-            const auto& media = Media();
-            label(loc::T(L"미디어"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            Com<ID2D1Bitmap> cover;
-            if (media.active && media.cover) context->CreateBitmapFromWicBitmap(media.cover.Get(), nullptr, cover.Put());
-            if (cover) draw::Cover(context, cover.Get(), D2D1::RectF(18, 38, 64, 84), 10);
-            const float left = cover ? 73.f : 18.f;
-            label(!media.active ? loc::T(L"재생 중인 미디어 없음") : media.title.empty() ? loc::T(L"미디어") : media.title,
-                  17, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left, 36, kCardWidth - 18, 65), material::Text());
-            if (media.active) {
-                label(media.artist, 12, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(left, 66, kCardWidth - 18, 88), material::Muted());
-                if (media.canPlay) label(loc::T(media.playing ? L"일시정지" : L"재생"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, foot, material::Text());
-            }
-        } else if (kind == "system") {
-            label(loc::T(L"시스템"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            swprintf(text, 96, L"CPU %d%%", int(cpu + .5));
-            label(text, 28, DWRITE_FONT_WEIGHT_BOLD, big, White());
-            swprintf(text, 96, L"%ls %.1f / %.1f GB (%d%%)", loc::T(L"메모리").c_str(), memoryUsedGb, memoryTotalGb, int(memory + .5));
-            label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            // The last 80 s of CPU use.
-            if (cpuHistory.size() > 1) {
-                Com<ID2D1SolidColorBrush> brush;
-                context->CreateSolidColorBrush(White(.8f), brush.Put());
-                const float left = 150, right = kCardWidth - 18, bottom = 70, span = 30;
-                for (size_t i = 1; brush && i < cpuHistory.size(); ++i) {
-                    float x0 = left + (right - left) * float(i - 1) / 39, x1 = left + (right - left) * float(i) / 39;
-                    context->DrawLine(D2D1::Point2F(x0, bottom - span * float(cpuHistory[i - 1] / 100)), D2D1::Point2F(x1, bottom - span * float(cpuHistory[i] / 100)),
-                                      brush.Get(), 1.6f);
-                }
-            }
-            label(loc::T(L"작업 관리자 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
-        } else if (kind == "weather") {
-            WeatherReport report;
-            const bool known = Weather::Instance().Current(report);
-            std::wstring place = Weather::Instance().PlaceName();
-            label(place.empty() ? loc::T(L"날씨") : place, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            if (known) {
-                swprintf(text, 96, L"%d°", int(std::lround(report.temperature)));
-                label(text, 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
-                WeatherMark(context, report.code, report.day, D2D1::Point2F(kCardWidth - 50, 54), 46);
-                swprintf(text, 96, L"%ls · %ls %d%%", report.summary.c_str(), loc::T(L"비").c_str(), report.rainPercent);
-                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            } else {
-                std::wstring problem = Weather::Instance().Problem();
-                label(problem.empty() ? loc::T(L"날씨를 읽는 중") : problem, 13, DWRITE_FONT_WEIGHT_NORMAL, big, White(.7f));
-            }
-            label(loc::T(L"날씨 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
-        } else if (kind == "battery") {
-            label(loc::T(L"배터리"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            swprintf(text, 96, L"%d%%", std::max(battery, 0));
-            label(text, 30, DWRITE_FONT_WEIGHT_BOLD, big, White());
-            // The level as a bar.
-            const D2D1_RECT_F track = D2D1::RectF(120, 48, kCardWidth - 18, 60);
-            Round(context, track, 6, White(.14f));
-            Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * std::max(battery, 0) / 100.f, track.bottom), 6,
-                  battery >= 0 && battery < 20 && !charging ? Rgb(0xFF5A5A) : White(.9f));
-            if (charging) label(loc::T(L"충전 중"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            else if (batteryMinutes > 0) {
-                swprintf(text, 96, loc::T(L"%d시간 %d분 남음").c_str(), batteryMinutes / 60, batteryMinutes % 60);
-                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            }
-            label(loc::T(L"전원 설정 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
-        } else if (kind == "world") {
-            SYSTEMTIME there{};
-            double hours = 0;
-            const bool known = TimeIn(zone, there, hours);
-            label(zoneLabel, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            label(known ? Clock(there) : L"—", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
-            if (known) {
-                swprintf(text, 96, L"%d. %d. %d · %ls%+.1f%ls", there.wYear, there.wMonth, there.wDay, loc::T(L"여기와 ").c_str(), hours, loc::T(L"시간").c_str());
-                label(text, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            }
-            label(loc::T(L"달력 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
-        } else {
-            activity::Item item;
-            const bool running = Focus(item);
-            label(running ? loc::T(item.title) : loc::T(L"집중"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-            label(running ? Minutes(item.seconds) : L"25:00", 32, DWRITE_FONT_WEIGHT_BOLD, big, White());
-            if (running && item.total > 0) {
-                const D2D1_RECT_F track = D2D1::RectF(18, 82, kCardWidth - 18, 88);
-                Round(context, track, 3, White(.14f));
-                Round(context, D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * float(1 - item.seconds / item.total), track.bottom), 3,
-                      White(.9f));
-            } else {
-                label(loc::T(L"25분 동안 한 가지에만"), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            }
-            label(running ? loc::T(L"눌러서 끝내기") : loc::T(L"눌러서 시작"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
-        }
+        DrawStorageLabel(kind, context);
     });
 }
 
@@ -1235,13 +1356,13 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     return 144;
 }
 void BarWidgets::StudioMotion(float v){
-    const float s=card.Scale();
+    const float scale=card.Scale();
     const double blend=studioSeamProgress*studioSeamProgress*(3.-2.*studioSeamProgress);
     const auto seam=[&](LONG a,LONG b){return float(a+(b-a)*blend);};
     const float sourceLeft=seam(studioAnchor.left,studioRestAnchor.left);
     const float sourceRight=seam(studioAnchor.right,studioRestAnchor.right);
-    const float left=(sourceLeft-studioBox.left)/s,cw=(sourceRight-sourceLeft)/s;
-    studioPose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/s,(studioBox.right-studioBox.left)/s,studioHeight);
+    const float left=(sourceLeft-studioBox.left)/scale,cw=(sourceRight-sourceLeft)/scale;
+    studioPose=companion_motion::Panel(v,left,cw,(studioAnchor.bottom-studioAnchor.top)/scale,(studioBox.right-studioBox.left)/scale,studioHeight);
     studioCompactWidth=cw;
     card.ElasticPose(studioPad+studioPose.x,studioPose.y,studioPose.w,studioPose.h,studioWidth,studioHeight,16);
     const bool wasCompact=studioCompactOpacity>.005f;
@@ -1314,230 +1435,46 @@ void BarWidgets::PressCard() {
     }
 }
 
-bool BarWidgets::Check(std::string& report) {
-    std::string out;
-    bool ok = true;
-    auto expect = [&](bool value, const char* what) {
-        out += std::string(value ? "PASS " : "FAIL ") + what + "\n";
-        ok = ok && value;
-    };
-    if(GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0) && !reference_local::CheckImages(out))ok=false;
-    auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
-    expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
-    expect(SplitKinds(L"uptime,storage,storage").size()==2, "uptime and system storage can be pinned independently");
-    expect(SplitKinds(L"media,media;MEDIA").size() == 1, "opt-in media is recognized and deduplicated");
-    expect(SplitKinds(L"").empty(), "an empty list shows nothing");
-    SYSTEMTIME there;
-    double hours = 0;
-    expect(TimeIn(L"UTC", there, hours), "UTC is found");
-    expect(!TimeIn(L"No Such Zone", there, hours), "an unknown zone is refused");
-    // Pictures: a strip of every kind in a lane of its own, then each card.
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    RECT laneRect{work.left + 200, work.bottom - 120, work.right - 200, work.bottom - 76};
-    BarWidgets bar(false, [&](RECT& lane) {
-        lane = laneRect;
-        return true;
-    });
-    MediaSession::State sample = MediaCard::Sample();
-    sample.active = sample.playing = sample.canPlay = true;
-    sample.title = L"City Lights";
-    sample.artist = L"Test artist";
-    int actions = 0;
-    bar.readMedia = [&]() -> const MediaSession::State& { return sample; };
-    bar.toggleMedia = [&] { ++actions; sample.playing = !sample.playing; };
-    bar.probe = true;
-    bar.kinds = {"system", "weather", "battery", "world", "focus", "media"};
-    bar.Read();
-    bar.Read();
-    bar.Place();
-    expect(bar.strip.Visible() && bar.pills.size() == 6, "all six pills fit a wide lane");
-    expect(bar.placed.right == laneRect.right, "the dock's pills end at the lane's right");
-    auto pump = [](DWORD ms) {
-        ULONGLONG until = GetTickCount64() + ms;
-        MSG msg;
-        while (GetTickCount64() < until) {
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
-            Sleep(10);
-        }
-    };
-    pump(400);
-    SaveProbeWindow(bar.strip.Handle(), DataFolder() + L"\\native-bar-strip.png");
-    // A narrow lane drops pills from the far end.
-    laneRect.left = laneRect.right - 160;
-    bar.Place();
-    expect(bar.pills.size() >= 1 && bar.pills.size() < 5 && bar.pills[0].kind == "system", "a narrow lane keeps the first pills");
-    laneRect.left = work.left + 200;
-    bar.Place();
-    for (size_t i = 0; i < bar.pills.size(); ++i) {
-        bar.Open(i);
-        pump(500);
-        expect(bar.card.Visible() && bar.opened == int(i), ("card opens: " + bar.pills[i].kind).c_str());
-        SaveProbeWindow(bar.card.Handle(), DataFolder() + L"\\native-bar-card-" + std::wstring(bar.pills[i].kind.begin(), bar.pills[i].kind.end()) + L".png");
-    }
-    expect(bool(sample.cover), "media fixture includes cover artwork");
-    expect(bar.opened == 5 && bar.PillText("media") == sample.title, "current track uses the shared media state");
-    bar.PressCard();
-    expect(actions == 1 && !sample.playing, "playing media can pause without closing its card");
-    bar.PressCard();
-    expect(actions == 2 && sample.playing, "paused media can resume");
-    sample.canPlay = false;
-    sample.title = L"Next track";
-    bar.MediaChanged();
-    expect(bar.opened == 5 && bar.PillText("media") == L"Next track", "track event updates the open widget without another session");
-    bar.PressCard();
-    sample.active = false;
-    bar.PressCard();
-    expect(actions == 2 && bar.PillText("media") == loc::T(L"미디어"), "unavailable and idle sessions never send a command");
-    bar.Fold();
-    pump(900);
-    expect(!bar.card.Visible() && bar.opened < 0, "the card folds");
-    bar.Hide();
-    expect(!bar.strip.Visible(), "hiding hides the strip");
-    RECT upper{work.left + 30, work.top + 4, work.right - 30, work.top + 44};
-    BarWidgets topBar(true, [&](RECT& lane) { lane = upper; return true; });
-    topBar.probe = true;
-    topBar.kinds = {"media"};
-    sample.active = sample.canPlay = true;
-    sample.title = std::wstring(320, L'W');
-    topBar.readMedia = [&]() -> const MediaSession::State& { return sample; };
-    topBar.Place();
-    expect(topBar.placed.left == upper.left && topBar.pills.size() == 1 && topBar.total <= topBar.height + 112.1f,
-           "top bar anchors left and caps long track labels");
-    topBar.Open(0);
-    pump(420);
-    RECT upperCard{};
-    GetWindowRect(topBar.card.Handle(), &upperCard);
-    expect(topBar.cardBelow && upperCard.top >= upper.bottom && upperCard.bottom <= work.bottom, "top bar unfolds down within the work area");
-    SaveProbeWindow(topBar.card.Handle(), DataFolder() + L"\\native-bar-top-media.png");
-    topBar.Hide();
-    const bool wasCompanion=style::companionBar;style::companionBar=true;
-    topBar.kinds={"system","storage","media","focus","world","uptime"};upper.right=upper.left+180;
-    topBar.Place();const auto firstPage=topBar.pills.front().kind;
-    if (topBar.pills.size() >= 2 && dock_look::AdaptiveInkEnabled()) {
-        const auto& first = topBar.pills[0];
-        const auto& second = topBar.pills[1];
-        auto* samples = new std::vector<CompactInkSample>{
-            {first.kind, topBar.CompactInkArea(first), .10},
-            {second.kind, topBar.CompactInkArea(second), .90}};
-        LRESULT ignored = 0;
-        topBar.Message(kInkMessage, 1, reinterpret_cast<LPARAM>(samples), ignored);
-        expect(topBar.Ink(0, 1).r == 1.f && topBar.Ink(1, 1).r == D2D1::ColorF(0x19221E).r,
-               "neighboring top widgets use independent dock ink against dark and light samples");
-        topBar.compactDarkInk.clear();
-    }
-    expect(topBar.overflow>0 && topBar.pills.back().kind=="more","narrow companion lane exposes hidden widgets through +N");
-    topBar.ChangePage(1);expect(topBar.pills.front().kind!=firstPage,"paging reaches another configured widget without enlarging the bar");
-    // Exercise the current top strip using its own window only. No OS input injection or live accounts.
-    upper.right=work.right-30;topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
-    auto captured=[&](const std::wstring& file){
-        RECT bounds{};if(!topBar.card.VisibleFootprint(bounds))return false;
-        MapWindowPoints(nullptr,topBar.card.Handle(),reinterpret_cast<POINT*>(&bounds),2);
-        return companion_capture::Save(topBar.card.Handle(),bounds,DataFolder()+L"\\studio-"+file+L".png");
-    };
-    WeatherReport forecast;SYSTEMTIME today{};GetLocalTime(&today);
-    const std::string wf=R"({"current":{"temperature_2m":11,"weather_code":0,"is_day":1},"daily":{"time":["2026-12-09","2026-12-10","2026-12-11"],"temperature_2m_min":[3,5,4],"temperature_2m_max":[12,10,9],"precipitation_probability_max":[10,null,65]}})";
-    expect(Weather::Parse(wf,today,forecast)&&forecast.days.size()==3 && forecast.days[1].rain==-1 && !forecast.rainKnown,"optional daily data is real and missing probabilities stay unknown");
-    WeatherReport malformed;expect(Weather::Parse(R"({"current":{"temperature_2m":2},"daily":{"time":["2026-12-09"],"temperature_2m_min":[11],"temperature_2m_max":[2]}})",today,malformed)&&malformed.days.empty(),"invalid ranges are not shown");
-    topBar.probeWeather=&forecast;topBar.Read();topBar.Place();
-    const auto region=topBar.compactPlaced;
-    auto wx=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& pill){return pill.kind=="weather";});
-    if(wx!=topBar.pills.end()){
-        const int weatherIndex=int(wx-topBar.pills.begin());
-        const LPARAM xy=MAKELPARAM(int((wx->left+wx->width/2)*topBar.strip.Scale()),int(topBar.height*topBar.strip.Scale()/2));
-        // Route the dwell event to our HWND, not the user's desktop cursor (which might be on another monitor).
-        SendMessageW(topBar.strip.Handle(),WM_MOUSEMOVE,0,xy);
-        SendMessageW(topBar.strip.Handle(),WM_TIMER,kHover,0);
-        expect(topBar.preview && topBar.card.Visible() && topBar.opened==weatherIndex,"resting the pointer opens the real forecast HWND without a click");
-        SendMessageW(topBar.strip.Handle(),WM_LBUTTONUP,0,xy);expect(!topBar.preview&&topBar.card.Visible(),"a click pins an existing hover preview");
-    }else expect(false,"hover fixture present");
-    for(int i=0;i<8;i++){pump(160);topBar.Read();}
-    const auto settleUpper = [&] {
-        const auto deadline = GetTickCount64() + 4000;
-        while ((topBar.studioSpring.moving || topBar.arrive.Moving()) && GetTickCount64() < deadline) pump(16);
-        return !topBar.studioSpring.moving && !topBar.arrive.Moving();
-    };
-    auto choose=[&](std::string kind){auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[&](const Pill& pill){return pill.kind==kind;});
-        if(it==topBar.pills.end())return false;
-        topBar.Open(size_t(it-topBar.pills.begin()));
-        return settleUpper() && topBar.studioCard && topBar.card.Visible();};
-    expect(choose("weather")&&captured(L"weather"),"three-day forecast is captured from the actual expanded window");
-    expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.compactPlaced),"forecast grows from its source without changing the saved compact lane");
-    expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
-    expect(choose("world")&&captured(L"world"),"timezone card renders an analog and digital reading");
-    const auto sourceIndex=[&](std::string_view id) {
-        for(size_t i=0;i<topBar.pills.size();++i)if(topBar.pills[i].kind==id)return i;
-        return topBar.pills.size();
-    };
-    // Inspect the actual rounded Win32 regions, not just the renderer's flags.
-    // The popup is a separate native surface and the old pill must have no region.
-    const auto stripSource=[&](std::string_view id,bool owns) {
-        const auto i=sourceIndex(id);
-        if(i==topBar.pills.size())return false;
-        const RECT area=topBar.CompactInkArea(topBar.pills[i]);
-        POINT at{(area.left+area.right)/2,(area.top+area.bottom)/2};
-        ScreenToClient(topBar.strip.Handle(),&at);
-        HRGN region=CreateRectRgn(0,0,0,0);
-        if(!region)return false;
-        const bool valid=GetWindowRgn(topBar.strip.Handle(),region)!=ERROR;
-        const bool actual=PtInRegion(region,at.x,at.y)!=FALSE;
-        DeleteObject(region);
-        return valid && actual==owns && topBar.StripPaints(topBar.pills[i])==owns;
-    };
-    expect(stripSource("world",false) && stripSource("weather",true),
-           "settled World alone owns the native plate, old compact World has no strip region");
-    const auto weatherSource=sourceIndex("weather");
-    if(weatherSource<topBar.pills.size()){
+void BarWidgets::CheckWorldRate(auto& expect, auto& topBar, auto& captured, auto& stripSource, auto& weatherSource) {
+    topBar.Open(weatherSource);
+    FrameClock::Instance().Stop(&topBar);
+    expect(stripSource("world",true) && stripSource("weather",false),
+           "retargeting to Weather returns World and transfers the actual source region immediately");
+    if(style::Animations()){
+        const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
+        topBar.Step(.04/rate);
+        expect(topBar.studioCompactOpacity>.85f && topBar.studioCardOpacity<.02f &&
+               stripSource("weather",false) && captured(L"single-weather-leading"),
+               "Weather leading face carries the original icon and label on the card, not an extra capsule");
+        topBar.Step(.43/rate);
+        const auto open=topBar.studioFootprint;
+        topBar.Fold();
+        FrameClock::Instance().Stop(&topBar);
+        topBar.Step(.012/rate);
+        expect(topBar.studioFootprint.top==open.top && topBar.studioFootprint.bottom<=open.bottom,
+               "the first owned Weather close frame moves inward, not back outward");
+        topBar.Step(.048/rate);
+        const RECT turning=topBar.studioFootprint;
+        RECT backingBefore{},backingAfter{};
+        GetWindowRect(topBar.card.Handle(),&backingBefore);
+        const double speed=topBar.studioSpring.velocity;
         topBar.Open(weatherSource);
         FrameClock::Instance().Stop(&topBar);
-        expect(stripSource("world",true) && stripSource("weather",false),
-               "retargeting to Weather returns World and transfers the actual source region immediately");
-        if(style::Animations()){
-            const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
-            topBar.Step(.04/rate);
-            expect(topBar.studioCompactOpacity>.85f && topBar.studioCardOpacity<.02f &&
-                   stripSource("weather",false) && captured(L"single-weather-leading"),
-                   "Weather leading face carries the original icon and label on the card, not an extra capsule");
-            topBar.Step(.43/rate);
-            const auto open=topBar.studioFootprint;
-            topBar.Fold();
-            FrameClock::Instance().Stop(&topBar);
-            topBar.Step(.012/rate);
-            expect(topBar.studioFootprint.top==open.top && topBar.studioFootprint.bottom<=open.bottom,
-                   "the first owned Weather close frame moves inward, not back outward");
-            topBar.Step(.048/rate);
-            const RECT turning=topBar.studioFootprint;
-            RECT backingBefore{},backingAfter{};
-            GetWindowRect(topBar.card.Handle(),&backingBefore);
-            const double speed=topBar.studioSpring.velocity;
-            topBar.Open(weatherSource);
-            FrameClock::Instance().Stop(&topBar);
-            GetWindowRect(topBar.card.Handle(),&backingAfter);
-            expect(stripSource("weather",false) && topBar.card.Visible() &&
-                   EqualRect(&turning,&topBar.studioFootprint) &&
-                   EqualRect(&backingBefore,&backingAfter) && speed==topBar.studioSpring.velocity,
-                   "a rapid close reversal keeps the actual Weather region, backing, and velocity");
-            topBar.Step(.43/rate);
-        }
-        SendMessageW(topBar.card.Handle(),WM_KEYDOWN,VK_ESCAPE,0);
-        FrameClock::Instance().Stop(&topBar);
-        if(style::Animations())topBar.Step(.35/std::max(.01, companion_motion::UpperDelta(1, style::Pace())));
-        expect(stripSource("weather",true) && !topBar.card.Visible(),
-               "direct Escape on the Weather HWND hands the real painted and clickable capsule back to the strip");
-    }else expect(false,"the native ownership fixture has a Weather source");
-    // Deliberately disagree with the panel theme: the compact and expanded faces
-    // must both use the dock color, not a panel that happens to look close in dark mode.
-    topBar.Fold();
-    expect(settleUpper(), "upper widget finishes folding before palette change");
-    const auto savedLook = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    auto solidLook = savedLook;
-    solidLook.Set("DockBackgroundKind", Json::Of(1.0));
-    solidLook.Set("DockBackgroundColor", Json::Of(std::wstring(L"#B4C7D9")));
-    dock_look::Reload(solidLook);
+        GetWindowRect(topBar.card.Handle(),&backingAfter);
+        expect(stripSource("weather",false) && topBar.card.Visible() &&
+               EqualRect(&turning,&topBar.studioFootprint) &&
+               EqualRect(&backingBefore,&backingAfter) && speed==topBar.studioSpring.velocity,
+               "a rapid close reversal keeps the actual Weather region, backing, and velocity");
+        topBar.Step(.43/rate);
+    }
+    SendMessageW(topBar.card.Handle(),WM_KEYDOWN,VK_ESCAPE,0);
+    FrameClock::Instance().Stop(&topBar);
+    if(style::Animations())topBar.Step(.35/std::max(.01, companion_motion::UpperDelta(1, style::Pace())));
+    expect(stripSource("weather",true) && !topBar.card.Visible(),
+           "direct Escape on the Weather HWND hands the real painted and clickable capsule back to the strip");
+}
+
+void BarWidgets::CheckWorldColor(auto& expect, auto& topBar, auto& settleUpper, auto& choose) {
     topBar.kinds={"world"};
     topBar.Place();
     expect(settleUpper(), "upper widget strip finishes arriving before color capture");
@@ -1574,77 +1511,176 @@ bool BarWidgets::Check(std::string& report) {
            expandedColor==compactColor, "compact and expanded widget pixels share the configured dock color");
     topBar.Fold();
     expect(settleUpper(), "upper widget finishes folding before resetting palette");
-    dock_look::Reload(savedLook);
-    topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
-    topBar.Place();
-    expect(topBar.PillText("system").find(L"CPU ") == 0 &&
-           topBar.PillText("system").find(L"RAM ") != std::wstring::npos &&
-           topBar.memoryTotalGb > 0, "the compact System face labels real CPU and RAM on a single widget");
-    expect(choose("system")&&captured(L"system"),"the expanded System face includes CPU history and physical memory");
-    expect(choose("focus"),"focus uses a dedicated session controller");
-    topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");
-    topBar.RenderCard();pump(100);expect(captured(L"focus"),"focus controls capture from the real card");
-    topBar.preview=true;topBar.TrackStudio({topBar.studioBox.left+45,topBar.studioBox.top+81},100);expect(!topBar.awaySince,"hovering within the expanded card never starts dismissal");
-    POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);
-    expect(settleUpper() && !topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");
+}
+
+void BarWidgets::CheckWorldLayout(auto& expect, auto& topBar, auto& captured) {
+    const auto sourceIndex=[&](std::string_view id) {
+        for(size_t i=0;i<topBar.pills.size();++i)if(topBar.pills[i].kind==id)return i;
+        return topBar.pills.size();
+    };
+    // Inspect the actual rounded Win32 regions, not just the renderer's flags.
+    // The popup is a separate native surface and the old pill must have no region.
+    const auto stripSource=[&](std::string_view id,bool owns) {
+        const auto i=sourceIndex(id);
+        if(i==topBar.pills.size())return false;
+        const RECT area=topBar.CompactInkArea(topBar.pills[i]);
+        POINT at{(area.left+area.right)/2,(area.top+area.bottom)/2};
+        ScreenToClient(topBar.strip.Handle(),&at);
+        HRGN region=CreateRectRgn(0,0,0,0);
+        if(!region)return false;
+        const bool valid=GetWindowRgn(topBar.strip.Handle(),region)!=ERROR;
+        const bool actual=PtInRegion(region,at.x,at.y)!=FALSE;
+        DeleteObject(region);
+        return valid && actual==owns && topBar.StripPaints(topBar.pills[i])==owns;
+    };
+    expect(stripSource("world",false) && stripSource("weather",true),
+           "settled World alone owns the native plate, old compact World has no strip region");
+    const auto weatherSource=sourceIndex("weather");
+    if(weatherSource<topBar.pills.size()){
+        CheckWorldRate(expect, topBar, captured, stripSource, weatherSource);
+    }else expect(false,"the native ownership fixture has a Weather source");
+}
+
+void BarWidgets::CheckSystemStrip(auto& expect, RECT& work, RECT& laneRect, auto& bar, auto& sample, int& actions,
+    auto& pump) {
+    // A narrow lane drops pills from the far end.
+    laneRect.left = laneRect.right - 160;
+    bar.Place();
+    expect(bar.pills.size() >= 1 && bar.pills.size() < 5 && bar.pills[0].kind == "system", "a narrow lane keeps the first pills");
+    laneRect.left = work.left + 200;
+    bar.Place();
+    for (size_t i = 0; i < bar.pills.size(); ++i) {
+        bar.Open(i);
+        pump(500);
+        expect(bar.card.Visible() && bar.opened == int(i), ("card opens: " + bar.pills[i].kind).c_str());
+        SaveProbeWindow(bar.card.Handle(), DataFolder() + L"\\native-bar-card-" + std::wstring(bar.pills[i].kind.begin(), bar.pills[i].kind.end()) + L".png");
+    }
+    expect(bool(sample.cover), "media fixture includes cover artwork");
+    expect(bar.opened == 5 && bar.PillText("media") == sample.title, "current track uses the shared media state");
+    bar.PressCard();
+    expect(actions == 1 && !sample.playing, "playing media can pause without closing its card");
+    bar.PressCard();
+    expect(actions == 2 && sample.playing, "paused media can resume");
+    sample.canPlay = false;
+    sample.title = L"Next track";
+    bar.MediaChanged();
+    expect(bar.opened == 5 && bar.PillText("media") == L"Next track", "track event updates the open widget without another session");
+    bar.PressCard();
+    sample.active = false;
+    bar.PressCard();
+    expect(actions == 2 && bar.PillText("media") == loc::T(L"미디어"), "unavailable and idle sessions never send a command");
+    bar.Fold();
+    pump(900);
+    expect(!bar.card.Visible() && bar.opened < 0, "the card folds");
+    bar.Hide();
+    expect(!bar.strip.Visible(), "hiding hides the strip");
+}
+
+void BarWidgets::CheckNeighborMotion(auto& expect, auto& topBar) {
+    const auto& first = topBar.pills[0];
+    const auto& second = topBar.pills[1];
+    auto* samples = new std::vector<CompactInkSample>{
+        {first.kind, topBar.CompactInkArea(first), .10},
+        {second.kind, topBar.CompactInkArea(second), .90}};
+    LRESULT ignored = 0;
+    topBar.Message(kInkMessage, 1, reinterpret_cast<LPARAM>(samples), ignored);
+    expect(topBar.Ink(0, 1).r == 1.f && topBar.Ink(1, 1).r == D2D1::ColorF(0x19221E).r,
+           "neighboring top widgets use independent dock ink against dark and light samples");
+    topBar.compactDarkInk.clear();
+}
+
+void BarWidgets::CheckRetraction(auto& expect, auto& topBar, auto& it, const double& rate, auto& phaseImage) {
+    FrameClock::Instance().Stop(&topBar);
+    topBar.Step(.40/rate);
+    topBar.Fold();
+    FrameClock::Instance().Stop(&topBar);
+    int retractFrames = 0;
+    while (topBar.card.Visible() && retractFrames < 28) {
+        topBar.Step(.01/rate);
+        ++retractFrames;
+    }
+    HRGN closingRegion = CreateRectRgn(0,0,0,0);
+    expect(retractFrames>4 && retractFrames<26 && !topBar.card.Visible() && topBar.strip.Visible() &&
+           topBar.opened<0 && !topBar.folding, "closing hands off to the capsule before drawing a spring undershoot");
+    expect(closingRegion && GetWindowRgn(topBar.card.Handle(), closingRegion)==NULLREGION,
+           "the departing window has no drawable Win32 viewport to leave a black rectangle");
+    if (closingRegion) DeleteObject(closingRegion);
+    expect(phaseImage(L"closed"), "capture the last frame with the compact-only handoff");
+    topBar.Open(size_t(it-topBar.pills.begin()));
+    FrameClock::Instance().Stop(&topBar);
+    RECT reopened{};
+    expect(topBar.card.VisibleFootprint(reopened) && !IsRectEmpty(&reopened),
+           "reopening always reconstructs the rounded viewport after retirement");
+}
+
+void BarWidgets::CaptureStudioCrest(auto& expect, auto& topBar, auto& it) {
+    if(it!=topBar.pills.end()){
+        topBar.focusMinutes=15;topBar.Open(size_t(it-topBar.pills.begin()));
+        FrameClock::Instance().Stop(&topBar);
+        const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
+        RECT compact{},first{},crest{},rest{};topBar.card.VisibleFootprint(compact);
+        RECT canvas{};GetClientRect(topBar.card.Handle(),&canvas);
+        auto phaseImage=[&](const std::wstring& file){
+            return companion_capture::Save(topBar.card.Handle(),canvas,DataFolder()+L"\\studio-phase-"+file+L".png");};
+        topBar.Step(.06/rate);topBar.card.VisibleFootprint(first);
+        expect(phaseImage(L"060"),"capture the leading surface before its controls");
+        expect(first.top==compact.top && first.bottom>compact.bottom && topBar.studioSpring.Ink()<.02,"first live popover frame grows from the anchored edge without exposing controls");
+        topBar.Step(.10/rate);topBar.card.VisibleFootprint(crest);
+        expect(phaseImage(L"160"),"capture the stretch crest with a fixed seam");
+        expect(crest.bottom>topBar.studioBox.bottom && topBar.studioSpring.Ink()>.65,"actual widget HWND footprint overshoots its resting edge");
+        bool neighboursClear = true;
+        for (size_t j=0; j<topBar.pills.size(); ++j) {
+            if (int(j)==topBar.opened) continue;
+            const RECT pill=topBar.CompactInkArea(topBar.pills[j]);
+            RECT overlap{};
+            neighboursClear &= !IntersectRect(&overlap, &pill, &crest);
+        }
+        expect(neighboursClear, "the outward spring moves real sibling capsules clear of the expanded footprint");
+        RECT hwnd{};GetWindowRect(topBar.card.Handle(),&hwnd);
+        int xx=int(crest.left-hwnd.left+131*(crest.right-crest.left)/topBar.studioWidth);
+        int yy=int(crest.top-hwnd.top+112*(crest.bottom-crest.top)/topBar.studioHeight);
+        SendMessageW(topBar.card.Handle(),WM_LBUTTONUP,0,MAKELPARAM(xx,yy));
+        expect(topBar.focusMinutes==50,"input targets the visible 50-minute control even during stretch");
+        topBar.Step(.28/rate);topBar.card.VisibleFootprint(rest);
+        expect(phaseImage(L"400"),"capture the settled face on the same matte");
+        expect(std::abs(rest.bottom-topBar.studioBox.bottom)<=1 && rest.bottom<crest.bottom,"unfold settles exactly on the design size");
+        topBar.Fold();FrameClock::Instance().Stop(&topBar);topBar.Step(.065/rate);
+        double v=topBar.studioSpring.value;topBar.awayRetraction=true;SendMessageW(topBar.card.Handle(),WM_MOUSEMOVE,0,MAKELPARAM(30,14));
+        expect(!topBar.folding && topBar.studioSpring.goal==1 && std::abs(v-topBar.studioSpring.value)<.001,"pointer reentry reverses an in-flight dismissal without jumping");
+        CheckRetraction(expect, topBar, it, rate, phaseImage);
+    }
+}
+
+void BarWidgets::PumpWidgetFrames(DWORD& milliseconds) {
+    ULONGLONG until = GetTickCount64() + milliseconds;
+    MSG msg;
+    while (GetTickCount64() < until) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+        Sleep(10);
+    }
+}
+
+void BarWidgets::CheckWidgetKinds(auto& expect) {
+    auto kinds = SplitKinds(L"System, weather;; nonsense,focus,system ,world,battery");
+    expect(kinds.size() == 5 && kinds[0] == "system" && kinds[4] == "battery", "the list keeps known kinds once, in order");
+    expect(SplitKinds(L"uptime,storage,storage").size()==2, "uptime and system storage can be pinned independently");
+    expect(SplitKinds(L"media,media;MEDIA").size() == 1, "opt-in media is recognized and deduplicated");
+    expect(SplitKinds(L"").empty(), "an empty list shows nothing");
+    SYSTEMTIME there;
+    double hours = 0;
+    expect(TimeIn(L"UTC", there, hours), "UTC is found");
+    expect(!TimeIn(L"No Such Zone", there, hours), "an unknown zone is refused");
+}
+
+void BarWidgets::CheckFocusCard(auto& expect, auto& topBar) {
     if(style::Animations()){
         // Step only our isolated widget window; do not move or click the user's real cursor.
         auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& p){return p.kind=="focus";});
-        if(it!=topBar.pills.end()){
-            topBar.focusMinutes=15;topBar.Open(size_t(it-topBar.pills.begin()));
-            FrameClock::Instance().Stop(&topBar);
-            const double rate=std::max(.01, companion_motion::UpperDelta(1, style::Pace()));
-            RECT compact{},first{},crest{},rest{};topBar.card.VisibleFootprint(compact);
-            RECT canvas{};GetClientRect(topBar.card.Handle(),&canvas);
-            auto phaseImage=[&](const std::wstring& file){
-                return companion_capture::Save(topBar.card.Handle(),canvas,DataFolder()+L"\\studio-phase-"+file+L".png");};
-            topBar.Step(.06/rate);topBar.card.VisibleFootprint(first);
-            expect(phaseImage(L"060"),"capture the leading surface before its controls");
-            expect(first.top==compact.top && first.bottom>compact.bottom && topBar.studioSpring.Ink()<.02,"first live popover frame grows from the anchored edge without exposing controls");
-            topBar.Step(.10/rate);topBar.card.VisibleFootprint(crest);
-            expect(phaseImage(L"160"),"capture the stretch crest with a fixed seam");
-            expect(crest.bottom>topBar.studioBox.bottom && topBar.studioSpring.Ink()>.65,"actual widget HWND footprint overshoots its resting edge");
-            bool neighboursClear = true;
-            for (size_t j=0; j<topBar.pills.size(); ++j) {
-                if (int(j)==topBar.opened) continue;
-                const RECT pill=topBar.CompactInkArea(topBar.pills[j]);
-                RECT overlap{};
-                neighboursClear &= !IntersectRect(&overlap, &pill, &crest);
-            }
-            expect(neighboursClear, "the outward spring moves real sibling capsules clear of the expanded footprint");
-            RECT hwnd{};GetWindowRect(topBar.card.Handle(),&hwnd);
-            int xx=int(crest.left-hwnd.left+131*(crest.right-crest.left)/topBar.studioWidth);
-            int yy=int(crest.top-hwnd.top+112*(crest.bottom-crest.top)/topBar.studioHeight);
-            SendMessageW(topBar.card.Handle(),WM_LBUTTONUP,0,MAKELPARAM(xx,yy));
-            expect(topBar.focusMinutes==50,"input targets the visible 50-minute control even during stretch");
-            topBar.Step(.28/rate);topBar.card.VisibleFootprint(rest);
-            expect(phaseImage(L"400"),"capture the settled face on the same matte");
-            expect(std::abs(rest.bottom-topBar.studioBox.bottom)<=1 && rest.bottom<crest.bottom,"unfold settles exactly on the design size");
-            topBar.Fold();FrameClock::Instance().Stop(&topBar);topBar.Step(.065/rate);
-            double v=topBar.studioSpring.value;topBar.awayRetraction=true;SendMessageW(topBar.card.Handle(),WM_MOUSEMOVE,0,MAKELPARAM(30,14));
-            expect(!topBar.folding && topBar.studioSpring.goal==1 && std::abs(v-topBar.studioSpring.value)<.001,"pointer reentry reverses an in-flight dismissal without jumping");
-            FrameClock::Instance().Stop(&topBar);
-            topBar.Step(.40/rate);
-            topBar.Fold();
-            FrameClock::Instance().Stop(&topBar);
-            int retractFrames = 0;
-            while (topBar.card.Visible() && retractFrames < 28) {
-                topBar.Step(.01/rate);
-                ++retractFrames;
-            }
-            HRGN closingRegion = CreateRectRgn(0,0,0,0);
-            expect(retractFrames>4 && retractFrames<26 && !topBar.card.Visible() && topBar.strip.Visible() &&
-                   topBar.opened<0 && !topBar.folding, "closing hands off to the capsule before drawing a spring undershoot");
-            expect(closingRegion && GetWindowRgn(topBar.card.Handle(), closingRegion)==NULLREGION,
-                   "the departing window has no drawable Win32 viewport to leave a black rectangle");
-            if (closingRegion) DeleteObject(closingRegion);
-            expect(phaseImage(L"closed"), "capture the last frame with the compact-only handoff");
-            topBar.Open(size_t(it-topBar.pills.begin()));
-            FrameClock::Instance().Stop(&topBar);
-            RECT reopened{};
-            expect(topBar.card.VisibleFootprint(reopened) && !IsRectEmpty(&reopened),
-                   "reopening always reconstructs the rounded viewport after retirement");
-        }
+        CaptureStudioCrest(expect, topBar, it);
     }
     topBar.probeWeather=nullptr;
     // Old saved IDs may remain on disk. They must not produce a placeholder, change a local lane,
@@ -1653,18 +1689,184 @@ bool BarWidgets::Check(std::string& report) {
            "retired external widget selections produce no chips");
     expect(SplitKinds(L"github,weather,calendar,claude,todo,world",true)==std::vector<std::string>{"weather","calendar","todo","world"},
            "mixed saved lanes preserve the local widgets and their order");
-    style::companionBar=wasCompanion;topBar.Hide();
-    laneRect = upper;
+}
+
+void BarWidgets::CheckRestingStrip(auto& expect, auto& topBar, auto& weatherPill) {
+    if(weatherPill!=topBar.pills.end()){
+        const int weatherIndex=int(weatherPill-topBar.pills.begin());
+        const LPARAM xy=MAKELPARAM(int((weatherPill->left+weatherPill->width/2)*topBar.strip.Scale()),int(topBar.height*topBar.strip.Scale()/2));
+        // Route the dwell event to our HWND, not the user's desktop cursor (which might be on another monitor).
+        SendMessageW(topBar.strip.Handle(),WM_MOUSEMOVE,0,xy);
+        SendMessageW(topBar.strip.Handle(),WM_TIMER,kHover,0);
+        expect(topBar.preview && topBar.card.Visible() && topBar.opened==weatherIndex,"resting the pointer opens the real forecast HWND without a click");
+        SendMessageW(topBar.strip.Handle(),WM_LBUTTONUP,0,xy);expect(!topBar.preview&&topBar.card.Visible(),"a click pins an existing hover preview");
+    }else expect(false,"hover fixture present");
+}
+
+bool BarWidgets::FinishWidgetReport(std::string& report, std::string& out, bool& passed, auto& expect, auto& bar) {
     bar.kinds = {"media"};
     bar.Place();
     bar.Open(0);
     expect(bar.cardBelow, "a dock moved to the upper edge unfolds down too");
     bar.Hide();
-    if (!CheckLower(out)) ok = false;
-    if (!CheckPlacement(out)) ok = false;
-    if (!reference_local::Check(out))ok=false;
+    if (!CheckLower(out)) passed = false;
+    if (!CheckPlacement(out)) passed = false;
+    if (!reference_local::Check(out))passed=false;
     report = out;
-    return ok;
+    return passed;
+}
+
+void BarWidgets::CheckUpperMedia(auto& expect, RECT& work, auto& sample, auto& pump, RECT& upper, auto& topBar) {
+    topBar.probe = true;
+    topBar.kinds = {"media"};
+    sample.active = sample.canPlay = true;
+    sample.title = std::wstring(320, L'W');
+    topBar.readMedia = [&]() -> const MediaSession::State& { return sample; };
+    topBar.Place();
+    expect(topBar.placed.left == upper.left && topBar.pills.size() == 1 && topBar.total <= topBar.height + 112.1f,
+           "top bar anchors left and caps long track labels");
+    topBar.Open(0);
+    pump(420);
+    RECT upperCard{};
+    GetWindowRect(topBar.card.Handle(), &upperCard);
+    expect(topBar.cardBelow && upperCard.top >= upper.bottom && upperCard.bottom <= work.bottom, "top bar unfolds down within the work area");
+    SaveProbeWindow(topBar.card.Handle(), DataFolder() + L"\\native-bar-top-media.png");
+    topBar.Hide();
+}
+
+void BarWidgets::CheckLowerSystem(auto& expect, RECT& laneRect, auto& bar, auto& sample, int& actions) {
+    bar.readMedia = [&]() -> const MediaSession::State& { return sample; };
+    bar.toggleMedia = [&] { ++actions; sample.playing = !sample.playing; };
+    bar.probe = true;
+    bar.kinds = {"system", "weather", "battery", "world", "focus", "media"};
+    bar.Read();
+    bar.Read();
+    bar.Place();
+    expect(bar.strip.Visible() && bar.pills.size() == 6, "all six pills fit a wide lane");
+    expect(bar.placed.right == laneRect.right, "the dock's pills end at the lane's right");
+}
+
+void BarWidgets::CheckSystemCard(auto& expect, auto& topBar) {
+    topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
+    topBar.Place();
+    expect(topBar.PillText("system").find(L"CPU ") == 0 &&
+           topBar.PillText("system").find(L"RAM ") != std::wstring::npos &&
+           topBar.memoryTotalGb > 0, "the compact System face labels real CPU and RAM on a single widget");
+}
+
+void BarWidgets::CheckWeatherPills(auto& expect, auto& pump, auto& topBar, auto& captured, const RECT& region) {
+    auto wx=std::find_if(topBar.pills.begin(),topBar.pills.end(),[](const Pill& pill){return pill.kind=="weather";});
+    CheckRestingStrip(expect, topBar, wx);
+    for(int i=0;i<8;i++){pump(160);topBar.Read();}
+    const auto settleUpper = [&] {
+        const auto deadline = GetTickCount64() + 4000;
+        while ((topBar.studioSpring.moving || topBar.arrive.Moving()) && GetTickCount64() < deadline) pump(16);
+        return !topBar.studioSpring.moving && !topBar.arrive.Moving();
+    };
+    auto choose=[&](std::string kind){auto it=std::find_if(topBar.pills.begin(),topBar.pills.end(),[&](const Pill& pill){return pill.kind==kind;});
+        if(it==topBar.pills.end())return false;
+        topBar.Open(size_t(it-topBar.pills.begin()));
+        return settleUpper() && topBar.studioCard && topBar.card.Visible();};
+    expect(choose("weather")&&captured(L"weather"),"three-day forecast is captured from the actual expanded window");
+    expect(topBar.studioAnchor.top==topBar.studioBox.top && EqualRect(&region,&topBar.compactPlaced),"forecast grows from its source without changing the saved compact lane");
+    expect(topBar.WithinStudio({topBar.studioAnchor.left+2,topBar.studioAnchor.bottom+1}),"moving from glyph into forecast preserves the pointer bridge");
+    expect(choose("world")&&captured(L"world"),"timezone card renders an analog and digital reading");
+    CheckWorldLayout(expect, topBar, captured);
+    // Deliberately disagree with the panel theme: the compact and expanded faces
+    // must both use the dock color, not a panel that happens to look close in dark mode.
+    topBar.Fold();
+    expect(settleUpper(), "upper widget finishes folding before palette change");
+    const auto savedLook = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    auto solidLook = savedLook;
+    solidLook.Set("DockBackgroundKind", Json::Of(1.0));
+    solidLook.Set("DockBackgroundColor", Json::Of(std::wstring(L"#B4C7D9")));
+    dock_look::Reload(solidLook);
+    CheckWorldColor(expect, topBar, settleUpper, choose);
+    dock_look::Reload(savedLook);
+    CheckSystemCard(expect, topBar);
+    expect(choose("system")&&captured(L"system"),"the expanded System face includes CPU history and physical memory");
+    expect(choose("focus"),"focus uses a dedicated session controller");
+    topBar.StudioPress(131,112);expect(topBar.focusMinutes==50,"50-minute preset is selectable without starting a timer");
+    topBar.RenderCard();pump(100);expect(captured(L"focus"),"focus controls capture from the real card");
+    topBar.preview=true;topBar.TrackStudio({topBar.studioBox.left+45,topBar.studioBox.top+81},100);expect(!topBar.awaySince,"hovering within the expanded card never starts dismissal");
+    POINT outside{topBar.studioBox.right+50,topBar.studioBox.bottom+50};topBar.TrackStudio(outside,100);topBar.TrackStudio(outside,500);
+    expect(settleUpper() && !topBar.card.Visible(),"a hover preview closes after the pointer leaves both surfaces");
+}
+
+void BarWidgets::CheckSystemPills(auto& expect, RECT& work, RECT& upper, auto& topBar) {
+    topBar.kinds={"system","storage","media","focus","world","uptime"};upper.right=upper.left+180;
+    topBar.Place();const auto firstPage=topBar.pills.front().kind;
+    if (topBar.pills.size() >= 2 && dock_look::AdaptiveInkEnabled()) {
+        CheckNeighborMotion(expect, topBar);
+    }
+    expect(topBar.overflow>0 && topBar.pills.back().kind=="more","narrow companion lane exposes hidden widgets through +N");
+    topBar.ChangePage(1);expect(topBar.pills.front().kind!=firstPage,"paging reaches another configured widget without enlarging the bar");
+    // Exercise the current top strip using its own window only. No OS input injection or live accounts.
+    upper.right=work.right-30;topBar.kinds={"system","weather","world","focus","storage","uptime","media","battery"};
+}
+
+void BarWidgets::CheckForecast(auto& expect, WeatherReport& forecast) {
+    SYSTEMTIME today{};
+    GetLocalTime(&today);
+    const std::string forecastJson=R"({"current":{"temperature_2m":11,"weather_code":0,"is_day":1},"daily":{"time":["2026-12-09","2026-12-10","2026-12-11"],"temperature_2m_min":[3,5,4],"temperature_2m_max":[12,10,9],"precipitation_probability_max":[10,null,65]}})";
+    expect(Weather::Parse(forecastJson,today,forecast)&&forecast.days.size()==3 && forecast.days[1].rain==-1 && !forecast.rainKnown,"optional daily data is real and missing probabilities stay unknown");
+    WeatherReport malformed;expect(Weather::Parse(R"({"current":{"temperature_2m":2},"daily":{"time":["2026-12-09"],"temperature_2m_min":[11],"temperature_2m_max":[2]}})",today,malformed)&&malformed.days.empty(),"invalid ranges are not shown");
+}
+
+void BarWidgets::CheckUpperWidgetStudio(auto& expect, auto& work, auto& pump, auto& upper, auto& topBar) {
+    const bool wasCompanion=style::companionBar;style::companionBar=true;
+    CheckSystemPills(expect, work, upper, topBar);
+    auto captured=[&](const std::wstring& file){
+        RECT bounds{};if(!topBar.card.VisibleFootprint(bounds))return false;
+        MapWindowPoints(nullptr,topBar.card.Handle(),reinterpret_cast<POINT*>(&bounds),2);
+        return companion_capture::Save(topBar.card.Handle(),bounds,DataFolder()+L"\\studio-"+file+L".png");
+    };
+    WeatherReport forecast;
+    CheckForecast(expect, forecast);
+    topBar.probeWeather = &forecast;
+    topBar.Read();
+    topBar.Place();
+    const auto region=topBar.compactPlaced;
+    CheckWeatherPills(expect, pump, topBar, captured, region);
+    CheckFocusCard(expect, topBar);
+    style::companionBar=wasCompanion;topBar.Hide();
+}
+
+bool BarWidgets::Check(std::string& report) {
+    std::string out;
+    bool ok = true;
+    auto expect = [&](bool value, const char* what) {
+        out += std::string(value ? "PASS " : "FAIL ") + what + "\n";
+        ok = ok && value;
+    };
+    if(GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0) && !reference_local::CheckImages(out))ok=false;
+    CheckWidgetKinds(expect);
+    // Pictures: a strip of every kind in a lane of its own, then each card.
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT laneRect{work.left + 200, work.bottom - 120, work.right - 200, work.bottom - 76};
+    BarWidgets bar(false, [&](RECT& lane) {
+        lane = laneRect;
+        return true;
+    });
+    MediaSession::State sample = MediaCard::Sample();
+    sample.active = sample.playing = sample.canPlay = true;
+    sample.title = L"City Lights";
+    sample.artist = L"Test artist";
+    int actions = 0;
+    CheckLowerSystem(expect, laneRect, bar, sample, actions);
+    auto pump = [](DWORD ms) {
+        PumpWidgetFrames(ms);
+    };
+    pump(400);
+    SaveProbeWindow(bar.strip.Handle(), DataFolder() + L"\\native-bar-strip.png");
+    CheckSystemStrip(expect, work, laneRect, bar, sample, actions, pump);
+    RECT upper{work.left + 30, work.top + 4, work.right - 30, work.top + 44};
+    BarWidgets topBar(true, [&](RECT& lane) { lane = upper; return true; });
+    CheckUpperMedia(expect, work, sample, pump, upper, topBar);
+    CheckUpperWidgetStudio(expect, work, pump, upper, topBar);
+    laneRect = upper;
+    return FinishWidgetReport(report, out, ok, expect, bar);
 }
 
 }  // namespace otb

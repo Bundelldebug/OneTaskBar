@@ -61,33 +61,7 @@ const GUID kServices[] = {
 
 }  // namespace
 
-BluetoothSnapshot ScanBluetooth(const std::atomic<bool>& cancel) {
-    BluetoothSnapshot snapshot;
-    std::map<ULONGLONG, BluetoothPeer> found;
-    BLUETOOTH_FIND_RADIO_PARAMS radioSearch{sizeof(radioSearch)};
-    HANDLE radio = nullptr;
-    HBLUETOOTH_RADIO_FIND radios = BluetoothFindFirstRadio(&radioSearch, &radio);
-    if (!radios) {
-        snapshot.notice = L"블루투스 검색을 시작하지 못했습니다. 장치 상태를 확인해 주세요.";
-        return snapshot;
-    }
-    CloseHandle(radio);
-    BluetoothFindRadioClose(radios);
-    Collect(found, false, 0);
-    // A 3 x 1.28 s inquiry, about as long as the C# watcher's 4.5 s.
-    if (!cancel) Collect(found, true, 3);
-    // the Low Energy devices Windows has (mice, keyboards, pens) — the classic search never lists them.
-    for (const auto& device : LowEnergyDevices()) {
-        BluetoothPeer peer;
-        peer.name = device.name;
-        peer.address = device.address ? device.address : (0xFE0000000000ULL | found.size());
-        peer.paired = true;
-        peer.connected = device.connected;
-        peer.icon = device.icon;
-        auto existing = found.find(peer.address);
-        if (existing == found.end()) found[peer.address] = peer;
-        else if (peer.connected) existing->second.connected = true;
-    }
+static BluetoothSnapshot AddBluetoothDevice(auto& snapshot, auto& found) {
     // a dual-mode device answers twice (its classic and its "LE" address); one entry, the connected or
     // registered one, with the name without the LE mark.
     auto plain = [](std::wstring name) {
@@ -123,6 +97,36 @@ BluetoothSnapshot ScanBluetooth(const std::atomic<bool>& cancel) {
         return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
     });
     return snapshot;
+}
+
+BluetoothSnapshot ScanBluetooth(const std::atomic<bool>& cancel) {
+    BluetoothSnapshot snapshot;
+    std::map<ULONGLONG, BluetoothPeer> found;
+    BLUETOOTH_FIND_RADIO_PARAMS radioSearch{sizeof(radioSearch)};
+    HANDLE radio = nullptr;
+    HBLUETOOTH_RADIO_FIND radios = BluetoothFindFirstRadio(&radioSearch, &radio);
+    if (!radios) {
+        snapshot.notice = L"블루투스 검색을 시작하지 못했습니다. 장치 상태를 확인해 주세요.";
+        return snapshot;
+    }
+    CloseHandle(radio);
+    BluetoothFindRadioClose(radios);
+    Collect(found, false, 0);
+    // A 3 x 1.28 s inquiry, about as long as the C# watcher's 4.5 s.
+    if (!cancel) Collect(found, true, 3);
+    // the Low Energy devices Windows has (mice, keyboards, pens) — the classic search never lists them.
+    for (const auto& device : LowEnergyDevices()) {
+        BluetoothPeer peer;
+        peer.name = device.name;
+        peer.address = device.address ? device.address : (0xFE0000000000ULL | found.size());
+        peer.paired = true;
+        peer.connected = device.connected;
+        peer.icon = device.icon;
+        auto existing = found.find(peer.address);
+        if (existing == found.end()) found[peer.address] = peer;
+        else if (peer.connected) existing->second.connected = true;
+    }
+    return AddBluetoothDevice(snapshot, found);
 }
 
 std::wstring SetBluetoothLink(ULONGLONG address, bool connect) {

@@ -78,6 +78,34 @@ void FullscreenCorners::Retire() {
     host = nullptr;
 }
 
+void FullscreenCorners::DrawCornerApps(ID2D1DeviceContext*& context, float& x, float& y, float& wide, float& tall,
+    D2D1_COLOR_F& ink) {
+    D2D1_RECT_F list = D2D1::RectF(x + 16, y + 108, x + wide - 16, y + tall - 62);
+    shown.clear();
+    std::wstring query = Lower(search.Shown());
+    for (const auto& app : apps)
+        if (query.empty() || Lower(app.name).find(query) != std::wstring::npos)
+            shown.push_back(&app);
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, shown.size() * 42.f - (list.bottom - list.top)));
+    context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    for (size_t i = 0; i < shown.size(); ++i) {
+        float t = list.top + i * 42 - scroll;
+        if (t + 42 < list.top || t >= list.bottom)
+            continue;
+        const auto& app = *shown[i];
+        auto icon = Icons::Get(context, app.IconSource(), 32, app.Identity());
+        if (icon)
+            context->DrawBitmap(icon, D2D1::RectF(list.left + 8, t + 7, list.left + 36, t + 35));
+        draw::Label(context, app.name, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                    D2D1::RectF(list.left + 46, t, list.right - 8, t + 42), ink, false);
+        spots.push_back({D2D1::RectF(list.left, std::max(t, list.top), list.right, std::min(t + 42, list.bottom)), kApp + int(i)});
+    }
+    context->PopAxisAlignedClip();
+    D2D1_RECT_F clear = D2D1::RectF(x + 16, y + tall - 52, x + wide - 16, y + tall - 12);
+    draw::Label(context, L"바로가기 비우기", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, clear, ink, false);
+    spots.push_back({clear, kClear});
+}
+
 void FullscreenCorners::Draw(ID2D1DeviceContext* c, float width, float height, bool visible, const TileScheme& scheme) {
     spots.clear();
     if (!visible || width < 380 + 2 * (56 + 66 + 16)) {
@@ -113,30 +141,7 @@ void FullscreenCorners::Draw(ID2D1DeviceContext* c, float width, float height, b
     Round(c, field, 12, D2D1::ColorF(1, 1, 1, .16f));
     search.Draw(c, draw::Inset(field, 12, 4), 14, ink, L"앱 검색", muted);
     spots.push_back({field, kSearch});
-    D2D1_RECT_F list = D2D1::RectF(x + 16, y + 108, x + wide - 16, y + tall - 62);
-    shown.clear();
-    std::wstring query = Lower(search.Shown());
-    for (const auto& app : apps)
-        if (query.empty() || Lower(app.name).find(query) != std::wstring::npos)
-            shown.push_back(&app);
-    scroll = std::clamp(scroll, 0.f, std::max(0.f, shown.size() * 42.f - (list.bottom - list.top)));
-    c->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    for (size_t i = 0; i < shown.size(); ++i) {
-        float t = list.top + i * 42 - scroll;
-        if (t + 42 < list.top || t >= list.bottom)
-            continue;
-        const auto& app = *shown[i];
-        auto icon = Icons::Get(c, app.IconSource(), 32, app.Identity());
-        if (icon)
-            c->DrawBitmap(icon, D2D1::RectF(list.left + 8, t + 7, list.left + 36, t + 35));
-        draw::Label(c, app.name, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                    D2D1::RectF(list.left + 46, t, list.right - 8, t + 42), ink, false);
-        spots.push_back({D2D1::RectF(list.left, std::max(t, list.top), list.right, std::min(t + 42, list.bottom)), kApp + int(i)});
-    }
-    c->PopAxisAlignedClip();
-    D2D1_RECT_F clear = D2D1::RectF(x + 16, y + tall - 52, x + wide - 16, y + tall - 12);
-    draw::Label(c, L"바로가기 비우기", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, clear, ink, false);
-    spots.push_back({clear, kClear});
+    DrawCornerApps(c, x, y, wide, tall, ink);
 }
 
 void FullscreenCorners::Pick(bool left) {
@@ -164,6 +169,30 @@ bool FullscreenCorners::Escape() {
     picking = false;
     search.Focus(host, false);
     KillTimer(host, kCaret);
+    return true;
+}
+
+bool FullscreenCorners::HandleCornerSelection(int& hit) {
+    int id = pressed;
+    pressed = -1;
+    if (id != hit)
+        return true;
+    if (id == kLeft || id == kRight) {
+        const auto* app = Resolve(id == kLeft ? leftKey : rightKey);
+        if (!app)
+            Pick(id == kLeft);
+        else if (launch) {
+            StartTile copy = *app;
+            launch(copy);
+        }
+    } else if (id == kClose || id == kBackdrop)
+        Escape();
+    else if (id == kClear)
+        Choose(L"");
+    else if (id >= kApp && size_t(id - kApp) < shown.size())
+        Choose(shown[size_t(id - kApp)]->key);
+    if (redraw)
+        redraw();
     return true;
 }
 
@@ -199,26 +228,6 @@ bool FullscreenCorners::Message(UINT m, WPARAM w, LPARAM l, float scale) {
     }
     if (m != WM_LBUTTONUP || pressed < 0)
         return false;
-    int id = pressed;
-    pressed = -1;
-    if (id != hit)
-        return true;
-    if (id == kLeft || id == kRight) {
-        const auto* app = Resolve(id == kLeft ? leftKey : rightKey);
-        if (!app)
-            Pick(id == kLeft);
-        else if (launch) {
-            StartTile copy = *app;
-            launch(copy);
-        }
-    } else if (id == kClose || id == kBackdrop)
-        Escape();
-    else if (id == kClear)
-        Choose(L"");
-    else if (id >= kApp && size_t(id - kApp) < shown.size())
-        Choose(shown[size_t(id - kApp)]->key);
-    if (redraw)
-        redraw();
-    return true;
+    return HandleCornerSelection(hit);
 }
 }  // namespace otb

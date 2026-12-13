@@ -157,6 +157,28 @@ void AudioWatcher::SetMuted(bool muted) {
 
 std::wstring AudioWatcher::DeviceName() const { return impl->name; }
 
+void AudioWatcher::ExerciseCacheReader(auto& check, HWND& window) {
+    AudioWatcher reader(window);
+    const auto name = reader.DeviceName();
+    const auto reads = reader.impl->nameReads;
+    bool same = true;
+    for (int i = 0; i < 50000; ++i) same = same && reader.DeviceName() == name;
+    check(L"50000 frame reads do not reopen the endpoint or property store", same && reader.impl->nameReads == reads && reads <= 1);
+    if (reader.impl->device) {
+        reader.impl->device->OnPropertyValueChanged(L"inert fixture ID", PKEY_Device_FriendlyName);
+        MSG message{};
+        const bool event = PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE) != FALSE;
+        check(L"Friendly-name change queues a refresh instead of polling", event);
+        if (event) reader.Rebind();
+        check(L"Owned rebind refreshes metadata once", reader.impl->nameReads == reads + (reader.impl->endpoint ? 1 : 0));
+        check(L"Rebind retains actual default name", reader.DeviceName() == name);
+        reader.impl->device->OnDefaultDeviceChanged(eCapture, eMultimedia, L"inert fixture ID");
+        check(L"Capture-device event does not refresh render metadata", !PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE));
+    }
+    reader.impl->name.clear();
+    check(L"No endpoint name is represented by an empty caption", reader.DeviceName().empty());
+}
+
 bool AudioWatcher::CheckCache() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
     bool passed = true;
@@ -176,25 +198,7 @@ bool AudioWatcher::CheckCache() {
     HWND window = CreateWindowW(type.lpszClassName, L"Owned audio metadata fixture", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
     check(L"Owned notification target created", window != nullptr);
     {
-        AudioWatcher reader(window);
-        const auto name = reader.DeviceName();
-        const auto reads = reader.impl->nameReads;
-        bool same = true;
-        for (int i = 0; i < 50000; ++i) same = same && reader.DeviceName() == name;
-        check(L"50000 frame reads do not reopen the endpoint or property store", same && reader.impl->nameReads == reads && reads <= 1);
-        if (reader.impl->device) {
-            reader.impl->device->OnPropertyValueChanged(L"inert fixture ID", PKEY_Device_FriendlyName);
-            MSG message{};
-            const bool event = PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE) != FALSE;
-            check(L"Friendly-name change queues a refresh instead of polling", event);
-            if (event) reader.Rebind();
-            check(L"Owned rebind refreshes metadata once", reader.impl->nameReads == reads + (reader.impl->endpoint ? 1 : 0));
-            check(L"Rebind retains actual default name", reader.DeviceName() == name);
-            reader.impl->device->OnDefaultDeviceChanged(eCapture, eMultimedia, L"inert fixture ID");
-            check(L"Capture-device event does not refresh render metadata", !PeekMessageW(&message, window, kDeviceMessage, kDeviceMessage, PM_REMOVE));
-        }
-        reader.impl->name.clear();
-        check(L"No endpoint name is represented by an empty caption", reader.DeviceName().empty());
+        ExerciseCacheReader(check, window);
     }
     DestroyWindow(window);
     Json report = Json::Object();

@@ -32,11 +32,8 @@ void LauncherField::Reset(HWND window) {
     SetTimer(window, kBlinkTimer, TextField::BlinkMilliseconds(), nullptr);
 }
 
-void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, double arrived, bool compact) {
-    float height = box.bottom - box.top;
-    drawn = box;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
+void LauncherField::DrawSearchText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, double& arrived, bool& compact,
+    float& height, auto& brush) {
     if (compact) {
         D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x414953);
         D2D1_COLOR_F muted = ink;
@@ -73,6 +70,14 @@ void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, do
         float x = shown.right - std::min(13.f, (shown.right - shown.left) / 2);
         context->FillRectangle(D2D1::RectF(x - 1, shown.top + 13, x + 1, shown.bottom - 13), brush.Get());
     }
+}
+
+void LauncherField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, double arrived, bool compact) {
+    float height = box.bottom - box.top;
+    drawn = box;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(material::Wash(0x20 / 255.f), brush.Put());
+    return DrawSearchText(context, box, arrived, compact, height, brush);
 }
 
 bool LauncherField::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result) {

@@ -122,6 +122,36 @@ double ReadMeter() {
     return sum > 0 ? sum / 1000.0 : -1;  // milliwatts
 }
 
+static double ReadNvidiaProcess(HANDLE& readPipe, auto& process) {
+    std::string output;
+    if (WaitForSingleObject(process.hProcess, 2500) == WAIT_OBJECT_0) {
+        char chunk[256];
+        DWORD got = 0;
+        while (ReadFile(readPipe, chunk, sizeof(chunk), &got, nullptr) && got) output.append(chunk, got);
+    } else {
+        TerminateProcess(process.hProcess, 1);
+    }
+    CloseHandle(readPipe);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    double sum = 0;
+    bool any = false;
+    size_t at = 0;
+    while (at < output.size()) {
+        size_t end = output.find_first_of("\r\n", at);
+        std::string part = output.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        char* stop = nullptr;
+        double value = strtod(part.c_str(), &stop);
+        if (stop != part.c_str()) {
+            sum += value;
+            any = true;
+        }
+        if (end == std::string::npos) break;
+        at = end + 1;
+    }
+    return any ? sum : -1;
+}
+
 double ReadNvidia() {
     if (noSmi) return -1;
     if (smi.empty()) {
@@ -155,33 +185,7 @@ double ReadNvidia() {
         noSmi = true;
         return -1;
     }
-    std::string output;
-    if (WaitForSingleObject(process.hProcess, 2500) == WAIT_OBJECT_0) {
-        char chunk[256];
-        DWORD got = 0;
-        while (ReadFile(readPipe, chunk, sizeof(chunk), &got, nullptr) && got) output.append(chunk, got);
-    } else {
-        TerminateProcess(process.hProcess, 1);
-    }
-    CloseHandle(readPipe);
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    double sum = 0;
-    bool any = false;
-    size_t at = 0;
-    while (at < output.size()) {
-        size_t end = output.find_first_of("\r\n", at);
-        std::string part = output.substr(at, end == std::string::npos ? std::string::npos : end - at);
-        char* stop = nullptr;
-        double value = strtod(part.c_str(), &stop);
-        if (stop != part.c_str()) {
-            sum += value;
-            any = true;
-        }
-        if (end == std::string::npos) break;
-        at = end + 1;
-    }
-    return any ? sum : -1;
+    return ReadNvidiaProcess(readPipe, process);
 }
 }  // namespace
 

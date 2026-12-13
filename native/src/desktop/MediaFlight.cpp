@@ -328,12 +328,24 @@ void MediaFlight::ForgetPicture() {
     for (Picture& picture : pictures) picture = Picture{};
 }
 
-bool MediaFlight::Capture() {
-    // The plane is the topmost window while it is read, so nothing lies over the window's picture.
-    ForgetPicture();
-    int width = seen.bounds.right - seen.bounds.left, height = seen.bounds.bottom - seen.bounds.top;
-    if (width < 16 || height < 16) return false;
-    plane->Draw([](ID2D1DeviceContext*) {});
+void MediaFlight::CopyCapturePixels(int& level) {
+    const Picture& from = pictures[level - 1];
+    Picture& to = pictures[level];
+    to.width = std::max(1, from.width / 2);
+    to.height = std::max(1, from.height / 2);
+    to.pixels.resize(size_t(to.width) * to.height * 4);
+    for (int y = 0; y < to.height; ++y) {
+        const BYTE* a = from.pixels.data() + size_t(std::min(from.height - 1, y * 2)) * from.width * 4;
+        const BYTE* b = from.pixels.data() + size_t(std::min(from.height - 1, y * 2 + 1)) * from.width * 4;
+        BYTE* out = to.pixels.data() + size_t(y) * to.width * 4;
+        for (int x = 0; x < to.width * 4; ++x) {
+            int left = (x / 4) * 8 + x % 4, right = std::min(left + 4, (from.width - 1) * 4 + x % 4);
+            out[x] = BYTE((a[left] + a[right] + b[left] + b[right] + 2) / 4);
+        }
+    }
+}
+
+bool MediaFlight::SetBitmapFormat(int& width, int& height) {
     ShowThumbnail(true);
     plane->Show();
     SetWindowPos(plane->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -367,35 +379,70 @@ bool MediaFlight::Capture() {
     ReleaseDC(nullptr, screen);
     if (!read) return false;
     for (int level = 1; level < 4; ++level) {
-        const Picture& from = pictures[level - 1];
-        Picture& to = pictures[level];
-        to.width = std::max(1, from.width / 2);
-        to.height = std::max(1, from.height / 2);
-        to.pixels.resize(size_t(to.width) * to.height * 4);
-        for (int y = 0; y < to.height; ++y) {
-            const BYTE* a = from.pixels.data() + size_t(std::min(from.height - 1, y * 2)) * from.width * 4;
-            const BYTE* b = from.pixels.data() + size_t(std::min(from.height - 1, y * 2 + 1)) * from.width * 4;
-            BYTE* out = to.pixels.data() + size_t(y) * to.width * 4;
-            for (int x = 0; x < to.width * 4; ++x) {
-                int left = (x / 4) * 8 + x % 4, right = std::min(left + 4, (from.width - 1) * 4 + x % 4);
-                out[x] = BYTE((a[left] + a[right] + b[left] + b[right] + 2) / 4);
-            }
-        }
+        CopyCapturePixels(level);
     }
     return true;
 }
 
-// `progress` is the share of the flight's time.
-void MediaFlight::Frame(double progress) {
-    if (!plane || pictures[0].pixels.empty()) return;
-    LARGE_INTEGER frequency, began, ended;
-    QueryPerformanceFrequency(&frequency);
-    QueryPerformanceCounter(&began);
-    double time = FlightPosition(progress, restore);
-    FlightShape shape(windowBounds, capsuleBounds, time);
-    // Where each part of the window lies now, from its near end to its far end.
-    constexpr int samples = 96;
-    FlightShape::Row rows[samples + 1];
+bool MediaFlight::Capture() {
+    // The plane is the topmost window while it is read, so nothing lies over the window's picture.
+    ForgetPicture();
+    int width = seen.bounds.right - seen.bounds.left, height = seen.bounds.bottom - seen.bounds.top;
+    if (width < 16 || height < 16) return false;
+    plane->Draw([](ID2D1DeviceContext*) {});
+    return SetBitmapFormat(width, height);
+}
+
+void MediaFlight::RenderPictureRows(auto& shape, const int& samples, auto& rows, auto& point, auto& outline, float& scale,
+    ID2D1DeviceContext*& context) {
+    if (shape.opacity <= 0) return;
+    // Work in the plane's pixels.
+    D2D1_MATRIX_3X2_F dips;
+    context->GetTransform(&dips);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(1 / scale, 1 / scale) * dips);
+    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
+                                              std::clamp(shape.opacity, 0.f, 1.f)),
+                       nullptr);
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    // Row by row, two pixels at a time; the outline's layer gives the smooth edge.
+    int k = 0;
+    for (float at = std::floor(rows[0].at); at < rows[samples].at; at += 2) {
+        float middle = at + 1;
+        while (k < samples - 1 && rows[k + 1].at < middle) ++k;
+        float span = std::max(.001f, rows[k + 1].at - rows[k].at);
+        float t = std::clamp((middle - rows[k].at) / span, 0.f, 1.f);
+        float from = rows[k].from + (rows[k + 1].from - rows[k].from) * t, to = rows[k].to + (rows[k + 1].to - rows[k].to) * t;
+        double v = (k + t) / samples, dv = 2.0 / span / samples;
+        double squeeze = (shape.sideways ? pictures[0].height : pictures[0].width) / std::max(1.f, to - from);
+        int level = squeeze >= 6 ? 3 : squeeze >= 3 ? 2 : squeeze >= 1.5 ? 1 : 0;
+        const Picture& picture = pictures[level];
+        if (!picture.bitmap) continue;
+        float length = float(shape.sideways ? picture.width : picture.height), breadth = float(shape.sideways ? picture.height : picture.width);
+        float s0 = float(std::max(0.0, v - dv / 2)) * length, s1 = float(std::min(1.0, v + dv / 2)) * length;
+        D2D1_POINT_2F a = point(at, from - 3), b = point(at + 2, to + 3);
+        D2D1_RECT_F destination = D2D1::RectF(a.x, a.y, b.x, b.y);
+        D2D1_RECT_F source = shape.sideways ? D2D1::RectF(s0, 0, s1, breadth) : D2D1::RectF(0, s0, breadth, s1);
+        context->DrawBitmap(picture.bitmap.Get(), destination, 1.f, D2D1_INTERPOLATION_MODE_LINEAR, &source);
+    }
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->PopLayer();
+    context->SetTransform(dips);
+}
+
+void MediaFlight::DrawCapturedBitmap(auto& shape, const int& samples, auto& rows, auto& point, auto& outline, float& scale,
+    ID2D1DeviceContext*& context) {
+    for (Picture& picture : pictures) {
+        if (picture.bitmap) continue;
+        D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+        context->CreateBitmap(D2D1::SizeU(UINT32(picture.width), UINT32(picture.height)), picture.pixels.data(), UINT32(picture.width) * 4, properties,
+                              picture.bitmap.Put());
+    }
+    return RenderPictureRows(shape, samples, rows, point, outline, scale, context);
+}
+
+void MediaFlight::ShapeFlightRow(auto& ended, auto& began, auto& frequency, double& time, auto& shape, const int& samples,
+    auto& rows) {
     for (int k = 0; k <= samples; ++k) rows[k] = shape.At(double(k) / samples);
     float along0 = float(shape.sideways ? host.left : host.top), across0 = float(shape.sideways ? host.top : host.left);
     auto point = [&](float along, float across) {
@@ -426,50 +473,26 @@ void MediaFlight::Frame(double progress) {
 
     float scale = plane->Scale();
     plane->Draw([&](ID2D1DeviceContext* context) {
-        for (Picture& picture : pictures) {
-            if (picture.bitmap) continue;
-            D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
-            context->CreateBitmap(D2D1::SizeU(UINT32(picture.width), UINT32(picture.height)), picture.pixels.data(), UINT32(picture.width) * 4, properties,
-                                  picture.bitmap.Put());
-        }
-        if (shape.opacity <= 0) return;
-        // Work in the plane's pixels.
-        D2D1_MATRIX_3X2_F dips;
-        context->GetTransform(&dips);
-        context->SetTransform(D2D1::Matrix3x2F::Scale(1 / scale, 1 / scale) * dips);
-        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
-                                                  std::clamp(shape.opacity, 0.f, 1.f)),
-                           nullptr);
-        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-        // Row by row, two pixels at a time; the outline's layer gives the smooth edge.
-        int k = 0;
-        for (float at = std::floor(rows[0].at); at < rows[samples].at; at += 2) {
-            float middle = at + 1;
-            while (k < samples - 1 && rows[k + 1].at < middle) ++k;
-            float span = std::max(.001f, rows[k + 1].at - rows[k].at);
-            float t = std::clamp((middle - rows[k].at) / span, 0.f, 1.f);
-            float from = rows[k].from + (rows[k + 1].from - rows[k].from) * t, to = rows[k].to + (rows[k + 1].to - rows[k].to) * t;
-            double v = (k + t) / samples, dv = 2.0 / span / samples;
-            double squeeze = (shape.sideways ? pictures[0].height : pictures[0].width) / std::max(1.f, to - from);
-            int level = squeeze >= 6 ? 3 : squeeze >= 3 ? 2 : squeeze >= 1.5 ? 1 : 0;
-            const Picture& picture = pictures[level];
-            if (!picture.bitmap) continue;
-            float length = float(shape.sideways ? picture.width : picture.height), breadth = float(shape.sideways ? picture.height : picture.width);
-            float s0 = float(std::max(0.0, v - dv / 2)) * length, s1 = float(std::min(1.0, v + dv / 2)) * length;
-            D2D1_POINT_2F a = point(at, from - 3), b = point(at + 2, to + 3);
-            D2D1_RECT_F destination = D2D1::RectF(a.x, a.y, b.x, b.y);
-            D2D1_RECT_F source = shape.sideways ? D2D1::RectF(s0, 0, s1, breadth) : D2D1::RectF(0, s0, breadth, s1);
-            context->DrawBitmap(picture.bitmap.Get(), destination, 1.f, D2D1_INTERPOLATION_MODE_LINEAR, &source);
-        }
-        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        context->PopLayer();
-        context->SetTransform(dips);
+        DrawCapturedBitmap(shape, samples, rows, point, outline, scale, context);
     });
     if (hooks.receive)
         hooks.receive(Smooth(time), POINT{(windowBounds.left + windowBounds.right) / 2, (windowBounds.top + windowBounds.bottom) / 2});
     QueryPerformanceCounter(&ended);
     slowest = std::max(slowest, 1000.0 * double(ended.QuadPart - began.QuadPart) / double(frequency.QuadPart));
+}
+
+// `progress` is the share of the flight's time.
+void MediaFlight::Frame(double progress) {
+    if (!plane || pictures[0].pixels.empty()) return;
+    LARGE_INTEGER frequency, began, ended;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&began);
+    double time = FlightPosition(progress, restore);
+    FlightShape shape(windowBounds, capsuleBounds, time);
+    // Where each part of the window lies now, from its near end to its far end.
+    constexpr int samples = 96;
+    FlightShape::Row rows[samples + 1];
+    return ShapeFlightRow(ended, began, frequency, time, shape, samples, rows);
 }
 
 void MediaFlight::Hide() {

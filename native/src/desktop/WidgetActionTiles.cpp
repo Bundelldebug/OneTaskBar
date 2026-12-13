@@ -11,6 +11,46 @@ using draw::Label;
 using draw::TextHeight;
 using draw::TextWidth;
 
+void WidgetTile::DrawPlayerArt(ID2D1DeviceContext*& context, auto& scheme, float& width, float& height, bool& active,
+    std::wstring& text, auto& brush) {
+    D2D1_RECT_F art;
+    float side, sideRight, sideTop, sideBottom;
+    if (rows == 2) {
+        art = D2D1::RectF(0, 0, width, height - 70);
+        brush->SetColor(scheme.surface);
+        context->FillRectangle(D2D1::RectF(0, height - 70, width, height), brush.Get());
+        brush->SetColor(scheme.track);
+        if (cover) draw::Cover(context, cover.Get(), art, 0);
+        else context->FillRectangle(art, brush.Get());
+        side = 10;
+        sideRight = width - 10;
+        sideTop = height - 70;
+        sideBottom = height;
+    } else {
+        art = D2D1::RectF(10, (height - 68) / 2, 78, (height + 68) / 2);
+        if (cover) draw::Cover(context, cover.Get(), art, 34);
+        else context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(44, height / 2), 34, 34), brush.Get());
+        side = 90;
+        sideRight = width - 24;
+        sideTop = 0;
+        sideBottom = height;
+    }
+    if (active && !media->appId.empty()) spots.push_back(Spot{art, 23});
+    // The words and the keys as one centred stack.
+    float titleHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 40), stack = titleHeight + (rows == 2 ? 2 : 0) + 38;
+    float top = sideTop + (sideBottom - sideTop - stack) / 2;
+    Label(context, text, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(side, top, sideRight, top + titleHeight), scheme.ink, false);
+    float keysTop = top + titleHeight + (rows == 2 ? 2 : 0), middle = (side + sideRight) / 2;
+    const char* kinds[] = {"previous", active && media->playing ? "pause" : "play", "next"};
+    float sizes[] = {18, 22, 18};
+    for (int i = 0; i < 3; ++i) {
+        float left = middle - 57 + i * 38;
+        D2D1_RECT_F key = D2D1::RectF(left, keysTop, left + 38, keysTop + 38);
+        glyphs::Draw(context, kinds[i], scheme.ink, D2D1::Point2F(left + 19, keysTop + 19), sizes[i]);
+        spots.push_back(Spot{key, 20 + i});
+    }
+}
+
 void WidgetTile::DrawPlayer(ID2D1DeviceContext* context, const TileScheme& scheme) {
     // PlayerTile: the cover (the track colour without one; a press opens the playing app), "title - artist" (12
     // semibold, "미디어 없음" when nothing plays) and previous / play-pause / next keys of 38 (glyphs 18 / 22 / 18).
@@ -30,42 +70,7 @@ void WidgetTile::DrawPlayer(ID2D1DeviceContext* context, const TileScheme& schem
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(scheme.track, brush.Put());
     if (!brush) return;
-    D2D1_RECT_F art;
-    float side, sideRight, sideTop, sideBottom;
-    if (rows == 2) {
-        art = D2D1::RectF(0, 0, w, h - 70);
-        brush->SetColor(scheme.surface);
-        context->FillRectangle(D2D1::RectF(0, h - 70, w, h), brush.Get());
-        brush->SetColor(scheme.track);
-        if (cover) draw::Cover(context, cover.Get(), art, 0);
-        else context->FillRectangle(art, brush.Get());
-        side = 10;
-        sideRight = w - 10;
-        sideTop = h - 70;
-        sideBottom = h;
-    } else {
-        art = D2D1::RectF(10, (h - 68) / 2, 78, (h + 68) / 2);
-        if (cover) draw::Cover(context, cover.Get(), art, 34);
-        else context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(44, h / 2), 34, 34), brush.Get());
-        side = 90;
-        sideRight = w - 24;
-        sideTop = 0;
-        sideBottom = h;
-    }
-    if (active && !media->appId.empty()) spots.push_back(Spot{art, 23});
-    // The words and the keys as one centred stack.
-    float titleHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, 400, 40), stack = titleHeight + (rows == 2 ? 2 : 0) + 38;
-    float top = sideTop + (sideBottom - sideTop - stack) / 2;
-    Label(context, text, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(side, top, sideRight, top + titleHeight), scheme.ink, false);
-    float keysTop = top + titleHeight + (rows == 2 ? 2 : 0), middle = (side + sideRight) / 2;
-    const char* kinds[] = {"previous", active && media->playing ? "pause" : "play", "next"};
-    float sizes[] = {18, 22, 18};
-    for (int i = 0; i < 3; ++i) {
-        float left = middle - 57 + i * 38;
-        D2D1_RECT_F key = D2D1::RectF(left, keysTop, left + 38, keysTop + 38);
-        glyphs::Draw(context, kinds[i], scheme.ink, D2D1::Point2F(left + 19, keysTop + 19), sizes[i]);
-        spots.push_back(Spot{key, 20 + i});
-    }
+    DrawPlayerArt(context, scheme, w, h, active, text, brush);
 }
 
 void WidgetTile::DrawSearch(ID2D1DeviceContext* context, const TileScheme& scheme) {

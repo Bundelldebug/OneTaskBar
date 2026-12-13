@@ -107,22 +107,7 @@ bool Wait(Operation* operation, const IID& handler) {
     return SUCCEEDED(operation->put_Completed(completion.Get())) && WaitForSingleObject(state->done, 30000) == WAIT_OBJECT_0 && state->status == winrt::kCompleted;
 }
 
-// Windows' own location service (C# Locate): asks for access, then one position.
-bool Locate(double& latitude, double& longitude) {
-    auto statics = winrt::Statics<winrt::IGeolocatorStatics>(L"Windows.Devices.Geolocation.Geolocator", winrt::IID_GeolocatorStatics);
-    Com<winrt::IAsyncOperation> accessCall;
-    if (!statics || FAILED(statics->RequestAccessAsync(accessCall.Put()))) {
-        SetProblem(L"현재 위치를 찾지 못했습니다");
-        return false;
-    }
-    Com<winrt::IAsyncOperationEnum> access;
-    accessCall->QueryInterface(winrt::IID_AccessOperation, access.PutVoid());
-    int status = 0;
-    if (!Wait(access.Get(), winrt::IID_AccessCompleted) || FAILED(access->GetResults(&status)) || status != 1) {
-        SetProblem(L"Windows 설정에서 위치 권한을 켜 주세요");
-        Log("weather", "location access " + std::to_string(status));
-        return false;
-    }
+static bool ReadLocation(double& latitude, double& longitude) {
     HSTRING_HEADER header;
     HSTRING name;
     const wchar_t* className = L"Windows.Devices.Geolocation.Geolocator";
@@ -149,6 +134,25 @@ bool Locate(double& latitude, double& longitude) {
     latitude = std::round(latitude * 100) / 100;
     longitude = std::round(longitude * 100) / 100;
     return true;
+}
+
+// Windows' own location service (C# Locate): asks for access, then one position.
+bool Locate(double& latitude, double& longitude) {
+    auto statics = winrt::Statics<winrt::IGeolocatorStatics>(L"Windows.Devices.Geolocation.Geolocator", winrt::IID_GeolocatorStatics);
+    Com<winrt::IAsyncOperation> accessCall;
+    if (!statics || FAILED(statics->RequestAccessAsync(accessCall.Put()))) {
+        SetProblem(L"현재 위치를 찾지 못했습니다");
+        return false;
+    }
+    Com<winrt::IAsyncOperationEnum> access;
+    accessCall->QueryInterface(winrt::IID_AccessOperation, access.PutVoid());
+    int status = 0;
+    if (!Wait(access.Get(), winrt::IID_AccessCompleted) || FAILED(access->GetResults(&status)) || status != 1) {
+        SetProblem(L"Windows 설정에서 위치 권한을 켜 주세요");
+        Log("weather", "location access " + std::to_string(status));
+        return false;
+    }
+    return ReadLocation(latitude, longitude);
 }
 
 // HTTPS GET with a 10 s limit (C# Download); empty on failure.
@@ -314,6 +318,29 @@ std::wstring Weather::Describe(int code) {
     return L"날씨 정보";
 }
 
+void Weather::ParseForecastTime(auto& rainAt, std::wstring& rainText, std::wstring& text, auto& at) {
+    rainAt = at;
+    int hour = 0, minute = 0;
+    swscanf(text.c_str() + std::min<size_t>(text.size(), 11), L"%d:%d", &hour, &minute);
+    wchar_t clock[32];
+    swprintf(clock, 32, L"%ls %d:%02d", loc::T(hour < 12 ? L"오전" : L"오후").c_str(), hour % 12 == 0 ? 12 : hour % 12, minute);
+    rainText = clock;
+}
+
+void Weather::ReadWeatherRow(auto& report, auto& dates, auto& lows, auto& highs, auto& rain, auto& codes) {
+    for(size_t i=0;i<std::min({dates.size(),lows.size(),highs.size(),size_t(7)});++i){
+        if(lows[i].Type()!=Json::Kind::Number || highs[i].Type()!=Json::Kind::Number || lows[i].Number()>highs[i].Number())continue;
+        int y=0,m=0,d=0; ForecastDay row; FILETIME ft{};
+        if(swscanf(dates[i].String().c_str(),L"%d-%d-%d",&y,&m,&d)!=3)continue;
+        row.date.wYear=WORD(y);row.date.wMonth=WORD(m);row.date.wDay=WORD(d);
+        if(!SystemTimeToFileTime(&row.date,&ft)||!FileTimeToSystemTime(&ft,&row.date))continue;
+        row.low=lows[i].Number();row.high=highs[i].Number();
+        if(i<rain.size() && rain[i].Type()==Json::Kind::Number && rain[i].Number()>=0 && rain[i].Number()<=100)row.rain=int(rain[i].Number());
+        if(i<codes.size() && codes[i].Type()==Json::Kind::Number && codes[i].Number()>=0 && codes[i].Number()<=99)row.code=int(codes[i].Number());
+        report.days.push_back(row);
+    }
+}
+
 bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherReport& report) {
     Json root = Json::Parse(json);
     const Json& present = root["current"];
@@ -333,12 +360,7 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
         int chance = int(chances[i].Number());
         if (seen < 6) next = std::max(next, chance);
         if (chance >= 50 && rainAt < 0) {
-            rainAt = at;
-            int hour = 0, minute = 0;
-            swscanf(text.c_str() + std::min<size_t>(text.size(), 11), L"%d:%d", &hour, &minute);
-            wchar_t clock[32];
-            swprintf(clock, 32, L"%ls %d:%02d", loc::T(hour < 12 ? L"오전" : L"오후").c_str(), hour % 12 == 0 ? 12 : hour % 12, minute);
-            rainText = clock;
+            ParseForecastTime(rainAt, rainText, text, at);
         }
         ++seen;
     }
@@ -349,17 +371,7 @@ bool Weather::Parse(const std::string& json, const SYSTEMTIME& now, WeatherRepor
     const auto& dates = daily["time"].Items(); const auto& lows=daily["temperature_2m_min"].Items();
     const auto& highs=daily["temperature_2m_max"].Items(); const auto& rain=daily["precipitation_probability_max"].Items();
     const auto& codes=daily["weather_code"].Items();
-    for(size_t i=0;i<std::min({dates.size(),lows.size(),highs.size(),size_t(7)});++i){
-        if(lows[i].Type()!=Json::Kind::Number || highs[i].Type()!=Json::Kind::Number || lows[i].Number()>highs[i].Number())continue;
-        int y=0,m=0,d=0; ForecastDay row; FILETIME ft{};
-        if(swscanf(dates[i].String().c_str(),L"%d-%d-%d",&y,&m,&d)!=3)continue;
-        row.date.wYear=WORD(y);row.date.wMonth=WORD(m);row.date.wDay=WORD(d);
-        if(!SystemTimeToFileTime(&row.date,&ft)||!FileTimeToSystemTime(&ft,&row.date))continue;
-        row.low=lows[i].Number();row.high=highs[i].Number();
-        if(i<rain.size() && rain[i].Type()==Json::Kind::Number && rain[i].Number()>=0 && rain[i].Number()<=100)row.rain=int(rain[i].Number());
-        if(i<codes.size() && codes[i].Type()==Json::Kind::Number && codes[i].Number()>=0 && codes[i].Number()<=99)row.code=int(codes[i].Number());
-        report.days.push_back(row);
-    }
+    ReadWeatherRow(report, dates, lows, highs, rain, codes);
     report.summary = rainAt >= 0 && !Wet(report.code) ? rainText + L" 이후에 비가 내릴 가능성이 있습니다" : Describe(report.code);
     return true;
 }

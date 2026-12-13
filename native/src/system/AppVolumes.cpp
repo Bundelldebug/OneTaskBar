@@ -45,18 +45,7 @@ void AppVolume::Apply(float next, bool silent) {
     }
 }
 
-std::vector<AppVolume> AppVolumes() {
-    std::vector<AppVolume> result;
-    Com<IMMDeviceEnumerator> enumerator;
-    Com<IMMDevice> device;
-    Com<IAudioSessionManager2> manager;
-    Com<IAudioSessionEnumerator> sessions;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), enumerator.PutVoid()))) return result;
-    if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, device.Put())) || !device) return result;
-    if (FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.PutVoid())) || !manager) return result;
-    if (FAILED(manager->GetSessionEnumerator(sessions.Put())) || !sessions) return result;
-    int count = 0;
-    sessions->GetCount(&count);
+static void ReadVolumeControl(auto& result, auto& sessions, int& count) {
     for (int i = 0; i < count; ++i) {
         Com<IAudioSessionControl> control;
         Com<IAudioSessionControl2> details;
@@ -93,6 +82,21 @@ std::vector<AppVolume> AppVolumes() {
         app->sessions.push_back(std::move(volume));
         if (state == AudioSessionStateActive) app->active = true;
     }
+}
+
+std::vector<AppVolume> AppVolumes() {
+    std::vector<AppVolume> result;
+    Com<IMMDeviceEnumerator> enumerator;
+    Com<IMMDevice> device;
+    Com<IAudioSessionManager2> manager;
+    Com<IAudioSessionEnumerator> sessions;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), enumerator.PutVoid()))) return result;
+    if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, device.Put())) || !device) return result;
+    if (FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.PutVoid())) || !manager) return result;
+    if (FAILED(manager->GetSessionEnumerator(sessions.Put())) || !sessions) return result;
+    int count = 0;
+    sessions->GetCount(&count);
+    ReadVolumeControl(result, sessions, count);
     std::stable_sort(result.begin(), result.end(), [](const AppVolume& a, const AppVolume& b) {
         if (a.active != b.active) return a.active;
         return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, a.name.c_str(), -1, b.name.c_str(), -1, nullptr, nullptr, 0) == CSTR_LESS_THAN;

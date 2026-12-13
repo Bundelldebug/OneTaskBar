@@ -65,14 +65,42 @@ Com<ID2D1PathGeometry> Quad(P start, P control, P end) {
     return path;
 }
 
-// A WPF path string ("M2,7 L2,4 Q2,2 4,2 ... A9,8 0 0 1 21,20 Z"), absolute commands M L Q C A Z only, as the C#
-// Paint.Icon paths use. Figures are hollow unless closed with Z.
-Com<ID2D1PathGeometry> SvgPath(const char* text) {
-    Com<ID2D1PathGeometry> path;
-    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
-    Com<ID2D1GeometrySink> sink;
-    if (!path || FAILED(path->Open(sink.Put()))) return {};
-    const char* at = text;
+static void ReadPathCommand(auto& sink, const char*& at, auto& number, auto& point, char& command, bool& open, auto& finish) {
+    switch (command) {
+    case 'M': {
+        finish(false);
+        sink->BeginFigure(point(), D2D1_FIGURE_BEGIN_FILLED);
+        open = true;
+        command = 'L';  // further pairs are lines
+        break;
+    }
+    case 'L': sink->AddLine(point()); break;
+    case 'Q': {
+        P control = point();
+        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(control, point()));
+        break;
+    }
+    case 'C': {
+        P a = point();
+        P b = point();
+        sink->AddBezier(D2D1::BezierSegment(a, b, point()));
+        break;
+    }
+    case 'A': {
+        float rx = number(), ry = number(), rotation = number(), large = number(), sweep = number();
+        P end = point();
+        sink->AddArc(D2D1::ArcSegment(end, D2D1::SizeF(rx, ry), rotation,
+                                      sweep != 0 ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                                      large != 0 ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+        break;
+    }
+    case 'Z':
+    case 'z': finish(true); break;
+    default: ++at; break;
+    }
+}
+
+static Com<ID2D1PathGeometry> ReadPathNumber(auto& path, auto& sink, const char*& at) {
     auto skip = [&] {
         while (*at == ' ' || *at == ',') ++at;
     };
@@ -104,121 +132,218 @@ Com<ID2D1PathGeometry> SvgPath(const char* text) {
         if (!*at) break;
         if (std::isalpha(static_cast<unsigned char>(*at))) command = *at++;
         else if (!numberNext()) break;
-        switch (command) {
-        case 'M': {
-            finish(false);
-            sink->BeginFigure(point(), D2D1_FIGURE_BEGIN_FILLED);
-            open = true;
-            command = 'L';  // further pairs are lines
-            break;
-        }
-        case 'L': sink->AddLine(point()); break;
-        case 'Q': {
-            P control = point();
-            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(control, point()));
-            break;
-        }
-        case 'C': {
-            P a = point();
-            P b = point();
-            sink->AddBezier(D2D1::BezierSegment(a, b, point()));
-            break;
-        }
-        case 'A': {
-            float rx = number(), ry = number(), rotation = number(), large = number(), sweep = number();
-            P end = point();
-            sink->AddArc(D2D1::ArcSegment(end, D2D1::SizeF(rx, ry), rotation,
-                                          sweep != 0 ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-                                          large != 0 ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-            break;
-        }
-        case 'Z':
-        case 'z': finish(true); break;
-        default: ++at; break;
-        }
+        ReadPathCommand(sink, at, number, point, command, open, finish);
     }
     finish(false);
     sink->Close();
     return path;
 }
 
+// A WPF path string ("M2,7 L2,4 Q2,2 4,2 ... A9,8 0 0 1 21,20 Z"), absolute commands M L Q C A Z only, as the C#
+// Paint.Icon paths use. Figures are hollow unless closed with Z.
+Com<ID2D1PathGeometry> SvgPath(const char* text) {
+    Com<ID2D1PathGeometry> path;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(path.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!path || FAILED(path->Open(sink.Put()))) return {};
+    const char* at = text;
+    return ReadPathNumber(path, sink, at);
+}
+
 }  // namespace
 
 Com<ID2D1PathGeometry> glyphs::Path(const char* text) { return SvgPath(text); }
 
-void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
-                  const WifiMark* wifi) {
-    float s = size - 2;
-    if (s <= 0) return;
-    D2D1_MATRIX_3X2_F outer;
+namespace glyphs {
+static void DrawCheckMark(const std::string& kind, auto& stroke) {
+    // QuickSettingIcons.
+    static const std::pair<const char*, const char*> kPreferenceIcons[] = {
+        {"check", "M5,12.5 L10,17.5 19.5,7"},
+        {"blur", "M4,5 L4,19 M9,3 L9,21 M14,5 L14,19 M19,8 L19,16"},
+        {"charge-motion", "M14,1 L6,13 12,13 10,23 19,10 13,10 Z M3,6 L1,10 M21,14 L23,18"},
+        {"hover", "M4,2 L4,19 9,14 13,22 17,20 13,12 21,11 Z"},
+        {"running-dots", "M3,3 L21,3 21,17 3,17 Z M6,21 L7,21 M11,21 L12,21 M16,21 L17,21"},
+        {"seconds", "M12,2 A10,10 0 1 1 11.9,2 M12,5 L12,12 17,16 M12,2 L12,3"},
+        {"notification-popups", "M2,4 L22,4 22,18 14,18 9,22 9,18 2,18 Z M6,9 L18,9 M6,13 L14,13"},
+        {"buds-popup", "M3,5 C3,1 9,1 9,5 L9,13 6,17 6,9 M15,5 C15,1 21,1 21,5 L21,13 18,17 18,9 M9,21 L15,21"},
+        {"dock-theme", "M12,2 A10,10 0 1 1 11.9,2 M12,2 L12,22 M3,8 L9,8 M2,12 L9,12 M3,16 L9,16"},
+        {"solid-dock", "M3,4 L21,4 21,20 3,20 Z M4,5 L20,19 M9,5 L20,14 M4,10 L14,20"},
+        {"duo", "M4,17 A9,9 0 1 1 20,17 M8,12 Q12,8 16,12 M10,15 Q12,13 14,15 M8,21 L8.2,21 M12,22 L12.2,22 M16,21 L16.2,21"},
+        {"numbers", "M9,2 L5,22 M18,2 L14,22 M3,8 L22,8 M1,16 L20,16"},
+        {"window-drop", "M2,4 L22,4 22,21 2,21 Z M12,4 L12,21 M5,10 L8,13 5,16 M19,10 L16,13 19,16"},
+        {"cover", "M2,2 L22,2 22,22 2,22 Z M5,18 L10,11 14,15 18,9 21,14 M7,6 A1,1 0 1 1 6.9,6"},
+        {"charge-sound", "M9,1 L3,12 8,12 6,22 15,9 10,9 Z M17,8 Q22,12 17,16 M19,4 Q27,12 19,20"},
+        {"emergency-exit", "M10,2 L3,2 3,22 10,22 M9,12 L23,12 M18,7 L23,12 18,17"},
+        {"native-start", "M2,5 L22,5 22,20 2,20 Z M8,9 L12,9 12,13 8,13 Z M14,9 L18,9 18,13 14,13 Z M8,16 L18,16"},
+        {"native-search", "M10,3 A7,7 0 1 1 9.9,3 M15,15 L22,22 M6,7 L13,7 M6,11 L13,11"},
+        {"native-switcher", "M2,7 L17,7 17,22 2,22 Z M7,2 L22,2 22,17 M7,12 L12,12 M10,10 L12,12 10,14"},
+        {"native-center", "M2,3 L22,3 22,21 2,21 Z M8,3 L8,21 M12,8 L19,8 M12,12 L19,12 M12,16 L16,16"},
+        {"native-quick", "M3,3 L9,3 9,9 3,9 Z M15,3 L21,3 21,9 15,9 Z M3,15 L9,15 9,21 3,21 Z M18,14 L18,22 M14,18 L22,18"},
+        {"native-button", "M3,3 L10,3 10,10 3,10 Z M14,3 L21,3 21,10 14,10 Z M3,14 L10,14 10,21 3,21 Z M15,14 L15,22 18,19 22,19 Z"},
+        {"notification-sync", "M6,16 L6,9 A6,6 0 0 1 18,9 L18,16 21,18 3,18 Z M9,21 Q12,24 15,21 M1,9 L1,13 M23,9 L23,13"},
+    };
+    for (const auto& [name, path] : kPreferenceIcons)
+        if (kind.compare(5, std::string::npos, name) == 0) stroke(SvgPath(path), 1.8f);
+}
+
+static void DrawWifiMark(ID2D1DeviceContext*& context, const std::string& kind, auto& wifi, auto& brush, auto& line,
+    auto& stroke, auto& dot) {
+    WifiMark mark = wifi ? *wifi : WifiMark{};
+    bool badge = kind == "wifi" && mark.generation >= 4 && mark.generation <= 7;
+    int bars = kind == "wifi" ? mark.bars : 0;
+    int traffic = kind == "wifi" ? mark.traffic : -1;
+    D2D1_MATRIX_3X2_F box;
+    context->GetTransform(&box);
+    if (!badge && traffic < 0) context->SetTransform(D2D1::Matrix3x2F::Translation(1.5f, 0) * box);
+    Com<ID2D1PathGeometry> waves[3] = {Curve(Pt(7.2f, 15.1f), Pt(8.9f, 13.4f), Pt(11.1f, 13.4f), Pt(12.8f, 15.1f)),
+                                       Curve(Pt(4.3f, 11.9f), Pt(7.6f, 8.7f), Pt(12.4f, 8.7f), Pt(15.7f, 11.9f)),
+                                       Curve(Pt(1.4f, 8.7f), Pt(6.2f, 3.9f), Pt(13.8f, 3.9f), Pt(18.6f, 8.7f))};
+    for (int i = 0; i < 3; ++i) {
+        brush->SetOpacity(bars > i ? 1.f : .2f);
+        stroke(waves[i], 2.f);
+    }
+    brush->SetOpacity(1);
+    dot(10, 18.9f, 1.35f);
+    context->SetTransform(box);
+    if (badge) {
+        std::wstring label = std::to_wstring(mark.generation);
+        Text::Draw(context, label, Text::Message(7.4f, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, true),
+                   D2D1::RectF(19, .2f, 40, 20), brush.Get());
+    }
+    if (traffic >= 0) {
+        brush->SetOpacity((traffic & 1) ? 1.f : .38f);
+        stroke(Poly({Pt(18.5f, 22), Pt(18.5f, 16)}, false), 1.25f);
+        stroke(Poly({Pt(16.8f, 17.7f), Pt(18.5f, 16), Pt(20.2f, 17.7f)}, false), 1.25f);
+        brush->SetOpacity((traffic & 2) ? 1.f : .38f);
+        stroke(Poly({Pt(22.5f, 16), Pt(22.5f, 22)}, false), 1.25f);
+        stroke(Poly({Pt(20.8f, 20.3f), Pt(22.5f, 22), Pt(24.2f, 20.3f)}, false), 1.25f);
+        brush->SetOpacity(1);
+    }
+    if (kind == "wifi-off") line(3, 3, 21, 21);
+    else if (kind == "wifi-disconnected") {
+        line(18, 15, 22, 19);
+        line(22, 15, 18, 19);
+    }
+}
+
+static void DrawSettingsMark(const std::string& kind, auto& fill) {
+    // Gear(8, 3.5) / Gear(6, 4.2): points on radii 8.3 / 10.6, a round hole, even-odd.
+    Com<ID2D1PathGeometry> gear;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(gear.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (gear && SUCCEEDED(gear->Open(sink.Put()))) {
+        sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+        int teeth = kind == "windows-settings" ? 6 : 8;
+        float hole = kind == "windows-settings" ? 4.2f : 3.5f;
+        for (int i = 0; i < teeth * 6; ++i) {
+            float angle = i / (teeth * 6.f) * 2 * 3.14159265f - 3.14159265f / 2, radius = i % 6 == 0 || i % 6 == 5 ? 8.3f : 10.6f;
+            P point = Pt(12 + radius * std::cos(angle), 12 + radius * std::sin(angle));
+            if (i == 0) sink->BeginFigure(point, D2D1_FIGURE_BEGIN_FILLED);
+            else sink->AddLine(point);
+        }
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->BeginFigure(Pt(12 + hole, 12), D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddArc(D2D1::ArcSegment(Pt(12 - hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        sink->AddArc(D2D1::ArcSegment(Pt(12 + hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        fill(gear);
+    }
+}
+
+static void DrawVolumeMark(const std::string& kind, auto& line, auto& stroke, auto& fill) {
+    auto body = Poly({Pt(3, 9), Pt(7, 9), Pt(12, 5), Pt(12, 19), Pt(7, 15), Pt(3, 15)}, true);
+    fill(body);
+    stroke(body, .6f);
+    if (kind == "mute") {
+        line(16, 9, 22, 15);
+        line(22, 9, 16, 15);
+    } else {
+        stroke(Quad(Pt(15.5f, 8), Pt(19.5f, 12), Pt(15.5f, 16)), 1.8f);
+        if (kind != "volume-low") stroke(Quad(Pt(18.5f, 4.5f), Pt(25, 12), Pt(18.5f, 19.5f)), 1.8f);
+    }
+}
+
+static void DrawAppGrid(ID2D1DeviceContext*& context, auto& brush, auto& line) {
+    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 5, 23, 19), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 5; ++x) {
+            float left = 4 + x * 3.6f, top = 8 + y * 3.3f;
+            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, top, left + 1.5f, top + 1.5f), .2f, .2f), brush.Get());
+        }
+    line(7, 16, 17, 16);
+}
+
+static void DrawPowerSymbol(auto& line, auto& dot) {
+    dot(12, 12, 4.2f);
+    for (int i = 0; i < 8; ++i) {
+        float a = i * 3.14159265f / 4;
+        line(12 + 8 * std::cos(a), 12 + 8 * std::sin(a), 12 + 10.6f * std::cos(a), 12 + 10.6f * std::sin(a));
+    }
+}
+
+static void DrawRepeatMark(const std::string& kind, auto& line, auto& stroke) {
+    stroke(SvgPath("M4,9 L4,7 Q4,5 6,5 L20,5 M16,1 L20,5 16,9 M20,15 L20,17 Q20,19 18,19 L4,19 M8,15 L4,19 8,23"), 1.8f);
+    if (kind == "repeat-one") {
+        line(10, 11, 12, 9);
+        line(12, 9, 12, 15);
+    }
+}
+
+static void DrawClockMark(ID2D1DeviceContext*& context, auto& brush, auto& line) {
+    context->DrawEllipse(D2D1::Ellipse(Pt(12, 13.5f), 8.5f, 8.5f), brush.Get(), 1.8f, Round());
+    line(9.5f, 1.8f, 14.5f, 1.8f);
+    line(12, 1.8f, 12, 5);
+    line(18.5f, 7, 20.5f, 5);
+    line(12, 13.5f, 15.5f, 10);
+}
+
+static void DrawControlDots(ID2D1DeviceContext*& context, auto& brush, auto& line, auto& dot) {
+    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 5, 21, 22), 3, 3), brush.Get(), 1.8f);
+    line(3, 10, 21, 10);
+    line(8, 2, 8, 7);
+    line(16, 2, 16, 7);
+    dot(8, 15, 1.2f);
+    dot(15, 15, 1.2f);
+}
+
+static void DrawSkipMark(ID2D1DeviceContext*& context, const std::string& kind, auto& brush, auto& fill) {
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    if (kind == "previous") context->SetTransform(D2D1::Matrix3x2F::Scale(-1, 1, Pt(12, 12)) * before);
+    fill(SvgPath("M4,4 L17,12 4,20 Z"));
+    context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(18, 4, 21, 20), 1, 1), brush.Get());
+    context->SetTransform(before);
+}
+
+static void DrawBoltPath(ID2D1DeviceContext*& context, auto& brush, auto& line, auto& stroke) {
+    // watch, tablet and game pad, from the C# Paint.Icon paths.
+    context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 6, 18, 18), 4, 4), brush.Get(), 1.8f, Round());
+    stroke(SvgPath("M9,6 L9.5,2 L14.5,2 L15,6 M9,18 L9.5,22 L14.5,22 L15,18"), 1.8f);
+    line(12, 12, 12, 9);
+    line(12, 12, 14, 13);
+}
+
+static bool PrepareGlyphTransform(ID2D1DeviceContext*& context, const std::string& kind, D2D1_COLOR_F& color,
+    D2D1_POINT_2F& center, float& glyphSize, D2D1_MATRIX_3X2_F& outer) {
     context->GetTransform(&outer);
-    context->SetTransform(D2D1::Matrix3x2F::Scale(s / 24, s / 24) *
-                          D2D1::Matrix3x2F::Translation(center.x - s / 2, center.y - s / 2) * outer);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(glyphSize / 24, glyphSize / 24) *
+                          D2D1::Matrix3x2F::Translation(center.x - glyphSize / 2, center.y - glyphSize / 2) * outer);
     if (output_icons::Draw(context, kind, color)) {
         context->SetTransform(outer);
-        return;
+        return true;
     }
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(color, brush.Put());
-    auto line = [&](float x, float y, float a, float b, float width = 1.8f) {
-        context->DrawLine(Pt(x, y), Pt(a, b), brush.Get(), width, Round());
-    };
-    auto stroke = [&](const Com<ID2D1PathGeometry>& path, float width) {
-        if (path) context->DrawGeometry(path.Get(), brush.Get(), width, Round());
-    };
-    auto fill = [&](const Com<ID2D1PathGeometry>& path) {
-        if (path) context->FillGeometry(path.Get(), brush.Get());
-    };
-    auto dot = [&](float x, float y, float r) { context->FillEllipse(D2D1::Ellipse(Pt(x, y), r, r), brush.Get()); };
+    return false;
+}
+}  // namespace glyphs
 
+namespace glyphs {
+static bool DrawConnectivity(auto& context, auto& kind, auto& wifi, auto& brush, auto& line, auto& stroke, auto& fill,
+    auto& dot) {
     if (kind == "wifi" || kind == "wifi-off" || kind == "wifi-disconnected") {
-        WifiMark mark = wifi ? *wifi : WifiMark{};
-        bool badge = kind == "wifi" && mark.generation >= 4 && mark.generation <= 7;
-        int bars = kind == "wifi" ? mark.bars : 0;
-        int traffic = kind == "wifi" ? mark.traffic : -1;
-        D2D1_MATRIX_3X2_F box;
-        context->GetTransform(&box);
-        if (!badge && traffic < 0) context->SetTransform(D2D1::Matrix3x2F::Translation(1.5f, 0) * box);
-        Com<ID2D1PathGeometry> waves[3] = {Curve(Pt(7.2f, 15.1f), Pt(8.9f, 13.4f), Pt(11.1f, 13.4f), Pt(12.8f, 15.1f)),
-                                           Curve(Pt(4.3f, 11.9f), Pt(7.6f, 8.7f), Pt(12.4f, 8.7f), Pt(15.7f, 11.9f)),
-                                           Curve(Pt(1.4f, 8.7f), Pt(6.2f, 3.9f), Pt(13.8f, 3.9f), Pt(18.6f, 8.7f))};
-        for (int i = 0; i < 3; ++i) {
-            brush->SetOpacity(bars > i ? 1.f : .2f);
-            stroke(waves[i], 2.f);
-        }
-        brush->SetOpacity(1);
-        dot(10, 18.9f, 1.35f);
-        context->SetTransform(box);
-        if (badge) {
-            std::wstring label = std::to_wstring(mark.generation);
-            Text::Draw(context, label, Text::Message(7.4f, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, true),
-                       D2D1::RectF(19, .2f, 40, 20), brush.Get());
-        }
-        if (traffic >= 0) {
-            brush->SetOpacity((traffic & 1) ? 1.f : .38f);
-            stroke(Poly({Pt(18.5f, 22), Pt(18.5f, 16)}, false), 1.25f);
-            stroke(Poly({Pt(16.8f, 17.7f), Pt(18.5f, 16), Pt(20.2f, 17.7f)}, false), 1.25f);
-            brush->SetOpacity((traffic & 2) ? 1.f : .38f);
-            stroke(Poly({Pt(22.5f, 16), Pt(22.5f, 22)}, false), 1.25f);
-            stroke(Poly({Pt(20.8f, 20.3f), Pt(22.5f, 22), Pt(24.2f, 20.3f)}, false), 1.25f);
-            brush->SetOpacity(1);
-        }
-        if (kind == "wifi-off") line(3, 3, 21, 21);
-        else if (kind == "wifi-disconnected") {
-            line(18, 15, 22, 19);
-            line(22, 15, 18, 19);
-        }
+        DrawWifiMark(context, kind, wifi, brush, line, stroke, dot);
     } else if (kind == "volume" || kind == "mute" || kind == "volume-low") {
-        auto body = Poly({Pt(3, 9), Pt(7, 9), Pt(12, 5), Pt(12, 19), Pt(7, 15), Pt(3, 15)}, true);
-        fill(body);
-        stroke(body, .6f);
-        if (kind == "mute") {
-            line(16, 9, 22, 15);
-            line(22, 9, 16, 15);
-        } else {
-            stroke(Quad(Pt(15.5f, 8), Pt(19.5f, 12), Pt(15.5f, 16)), 1.8f);
-            if (kind != "volume-low") stroke(Quad(Pt(18.5f, 4.5f), Pt(25, 12), Pt(18.5f, 19.5f)), 1.8f);
-        }
+        DrawVolumeMark(kind, line, stroke, fill);
     } else if (kind == "up") {
         line(5, 15, 12, 8);
         line(12, 8, 19, 15);
@@ -236,18 +361,20 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(10.8f, 6, 13.3f, 18), .6f, .6f), brush.Get());
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(15.5f, 9, 18, 18), .6f, .6f), brush.Get());
     } else if (kind == "calendar") {
-        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 5, 21, 22), 3, 3), brush.Get(), 1.8f);
-        line(3, 10, 21, 10);
-        line(8, 2, 8, 7);
-        line(16, 2, 16, 7);
-        dot(8, 15, 1.2f);
-        dot(15, 15, 1.2f);
+        DrawControlDots(context, brush, line, dot);
     } else if (kind == "cast") {
         stroke(SvgPath("M3,8 L3,4 Q3,2 5,2 L21,2 Q23,2 23,4 L23,17 Q23,19 21,19 L16,19"), 1.8f);
         stroke(SvgPath("M2,15 A7,7 0 0 1 9,22"), 1.8f);
         stroke(SvgPath("M2,10 A12,12 0 0 1 14,22"), 1.8f);
         dot(2.5f, 21.5f, 1.3f);
-    } else if (kind == "show-desktop") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawNavigation(auto& context, auto& kind, auto& brush, auto& line, auto& stroke) {
+    if (kind == "show-desktop") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 18), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 18, 12, 22);
         line(8, 22, 16, 22);
@@ -271,14 +398,17 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "power") {
         stroke(SvgPath("M12,1 L12,12 M7,4 A9,9 0 1 0 17,4"), 1.8f);
     } else if (kind == "repeat" || kind == "repeat-one") {
-        stroke(SvgPath("M4,9 L4,7 Q4,5 6,5 L20,5 M16,1 L20,5 16,9 M20,15 L20,17 Q20,19 18,19 L4,19 M8,15 L4,19 8,23"), 1.8f);
-        if (kind == "repeat-one") {
-            line(10, 11, 12, 9);
-            line(12, 9, 12, 15);
-        }
+        DrawRepeatMark(kind, line, stroke);
     } else if (kind == "edit") {
         stroke(SvgPath("M4,16 L16,4 Q18,2 20,4 Q22,6 20,8 L8,20 3,21 Z M14,6 L18,10"), 1.8f);
-    } else if (kind == "back") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawDesktop(auto& context, auto& kind, auto& brush, auto& line, auto& stroke) {
+    if (kind == "back") {
         line(15, 5, 8, 12);
         line(8, 12, 15, 19);
     } else if (kind == "notification") {
@@ -303,7 +433,14 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         line(15, 12, 8, 19);
     } else if (kind == "rotation") {
         stroke(SvgPath("M3,11 A9,9 0 0 1 20,6 M17,3 L21,6 17,9 M21,13 A9,9 0 0 1 4,18 M7,15 L3,18 7,21"), 1.8f);
-    } else if (kind == "network" || kind == "network-off") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawPhone(auto& context, auto& kind, auto& brush, auto& line, auto& stroke, auto& fill) {
+    if (kind == "network" || kind == "network-off") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 3, 21, 15), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 15, 12, 21);
         line(7, 21, 17, 21);
@@ -331,28 +468,25 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "focus") {
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 10, 10), brush.Get(), 1.8f, Round());
         fill(SvgPath("M12,3 L12,12 20,7 A9,9 0 0 0 12,3 Z"));
-    } else if (kind == "timer") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawUtilities(auto& context, auto& kind, auto& brush, auto& line, auto& stroke) {
+    if (kind == "timer") {
         stroke(SvgPath("M6,3 L18,3 M6,21 L18,21 M7.5,3 C7.5,8 12,10 12,12 C12,14 7.5,16 7.5,21 M16.5,3 C16.5,8 12,10 12,12 C12,14 16.5,16 16.5,21"), 1.8f);
     } else if (kind == "record") {
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 10, 10), brush.Get(), 1.8f, Round());
         context->FillEllipse(D2D1::Ellipse(Pt(12, 12), 5.5f, 5.5f), brush.Get());
     } else if (kind == "stopwatch") {
-        context->DrawEllipse(D2D1::Ellipse(Pt(12, 13.5f), 8.5f, 8.5f), brush.Get(), 1.8f, Round());
-        line(9.5f, 1.8f, 14.5f, 1.8f);
-        line(12, 1.8f, 12, 5);
-        line(18.5f, 7, 20.5f, 5);
-        line(12, 13.5f, 15.5f, 10);
+        DrawClockMark(context, brush, line);
     } else if (kind == "window") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 21), 2, 2), brush.Get(), 1.8f, Round());
         line(2, 8, 22, 8);
     } else if (kind == "keyboard") {
-        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 5, 23, 19), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
-        for (int y = 0; y < 2; ++y)
-            for (int x = 0; x < 5; ++x) {
-                float left = 4 + x * 3.6f, top = 8 + y * 3.3f;
-                context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(left, top, left + 1.5f, top + 1.5f), .2f, .2f), brush.Get());
-            }
-        line(7, 16, 17, 16);
+        DrawAppGrid(context, brush, line);
     } else if (kind == "computer") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 3, 22, 16), 2, 2), brush.Get(), 1.8f, Round());
         line(12, 16, 12, 21);
@@ -369,7 +503,14 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "laptop") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3.55f, 5.05f, 20.45f, 16.45f), 2.2f, 2.2f), brush.Get(), 1.7f, Round());
         context->FillRectangle(D2D1::RectF(2.2f, 18, 21.8f, 19.7f), brush.Get());
-    } else if (kind == "microphone") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawAccessories(auto& context, auto& kind, auto& brush, auto& line, auto& stroke, auto& dot) {
+    if (kind == "microphone") {
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(8, 2, 16, 15), 4, 4), brush.Get());
         stroke(SvgPath("M5,11 L5,12 A7,7 0 0 0 19,12 L19,11 M12,19 L12,22 M8,22 L16,22"), 1.8f);
     } else if (kind == "clipboard") {
@@ -378,11 +519,7 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         line(8, 12, 16, 12);
         line(8, 16, 13, 16);
     } else if (kind == "watch") {
-        // watch, tablet and game pad, from the C# Paint.Icon paths.
-        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 6, 18, 18), 4, 4), brush.Get(), 1.8f, Round());
-        stroke(SvgPath("M9,6 L9.5,2 L14.5,2 L15,6 M9,18 L9.5,22 L14.5,22 L15,18"), 1.8f);
-        line(12, 12, 12, 9);
-        line(12, 12, 14, 13);
+        DrawBoltPath(context, brush, line, stroke);
     } else if (kind == "tablet") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(3, 2, 21, 22), 2.5f, 2.5f), brush.Get(), 1.8f, Round());
         line(11, 19, 13, 19);
@@ -395,17 +532,20 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         line(12, 3, 12, 9);
         line(7, 10, 17, 10);
     } else if (kind == "brightness") {
-        dot(12, 12, 4.2f);
-        for (int i = 0; i < 8; ++i) {
-            float a = i * 3.14159265f / 4;
-            line(12 + 8 * std::cos(a), 12 + 8 * std::sin(a), 12 + 10.6f * std::cos(a), 12 + 10.6f * std::sin(a));
-        }
+        DrawPowerSymbol(line, dot);
     } else if (kind == "ethernet" || kind == "ethernet-off") {
         stroke(SvgPath("M4,3 L20,3 Q21,3 21,4 L21,14 17,14 17,18 7,18 7,14 3,14 3,4 Q3,3 4,3 Z"), 1.8f);
         for (int i = 0; i < 4; ++i) line(7.5f + i * 3, 6, 7.5f + i * 3, 9);
         line(12, 18, 12, 22);
         if (kind == "ethernet-off") line(4, 21, 21, 4);
-    } else if (kind == "moon") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawSharing(auto& context, auto& kind, auto& brush, auto& line, auto& stroke, auto& fill) {
+    if (kind == "moon") {
         fill(SvgPath("M16,2 A10,10 0 1 0 22,17 A10,10 0 0 1 16,2 Z"));
     } else if (kind == "scroll") {
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(6, 2, 18, 22), 6, 6), brush.Get(), 1.8f, Round());
@@ -430,7 +570,14 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         stroke(SvgPath("M4.5,10 A8,8 0 0 1 18.5,6.5 M16,5 L18.7,6.6 17.3,9.4"), 1.8f);
         stroke(SvgPath("M19.5,14 A8,8 0 0 1 5.5,17.5 M8,19 L5.3,17.4 6.7,14.6"), 1.8f);
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 12), 2.6f, 2.6f), brush.Get(), 1.8f, Round());
-    } else if (kind == "camera-share") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawPreferences(auto& context, auto& kind, auto& brush, auto& line, auto& stroke) {
+    if (kind == "camera-share") {
         stroke(SvgPath("M2.5,8.5 Q2.5,6.5 4.5,6.5 L7.5,6.5 9,4 15,4 16.5,6.5 19.5,6.5 Q21.5,6.5 21.5,8.5 L21.5,18 Q21.5,20 19.5,20 L4.5,20 Q2.5,20 2.5,18 Z"), 1.8f);
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 4.2f, 4.2f), brush.Get(), 1.8f, Round());
         context->DrawEllipse(D2D1::Ellipse(Pt(12, 13), 1.3f, 1.3f), brush.Get(), 1.8f, Round());
@@ -440,34 +587,7 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         line(3.2f, 12, 20.8f, 12);
         stroke(SvgPath("M4.8,7.5 Q12,9.4 19.2,7.5 M4.8,16.5 Q12,14.6 19.2,16.5"), 1.5f);
     } else if (kind.rfind("pref-", 0) == 0) {
-        // QuickSettingIcons.
-        static const std::pair<const char*, const char*> kPreferenceIcons[] = {
-            {"check", "M5,12.5 L10,17.5 19.5,7"},
-            {"blur", "M4,5 L4,19 M9,3 L9,21 M14,5 L14,19 M19,8 L19,16"},
-            {"charge-motion", "M14,1 L6,13 12,13 10,23 19,10 13,10 Z M3,6 L1,10 M21,14 L23,18"},
-            {"hover", "M4,2 L4,19 9,14 13,22 17,20 13,12 21,11 Z"},
-            {"running-dots", "M3,3 L21,3 21,17 3,17 Z M6,21 L7,21 M11,21 L12,21 M16,21 L17,21"},
-            {"seconds", "M12,2 A10,10 0 1 1 11.9,2 M12,5 L12,12 17,16 M12,2 L12,3"},
-            {"notification-popups", "M2,4 L22,4 22,18 14,18 9,22 9,18 2,18 Z M6,9 L18,9 M6,13 L14,13"},
-            {"buds-popup", "M3,5 C3,1 9,1 9,5 L9,13 6,17 6,9 M15,5 C15,1 21,1 21,5 L21,13 18,17 18,9 M9,21 L15,21"},
-            {"dock-theme", "M12,2 A10,10 0 1 1 11.9,2 M12,2 L12,22 M3,8 L9,8 M2,12 L9,12 M3,16 L9,16"},
-            {"solid-dock", "M3,4 L21,4 21,20 3,20 Z M4,5 L20,19 M9,5 L20,14 M4,10 L14,20"},
-            {"duo", "M4,17 A9,9 0 1 1 20,17 M8,12 Q12,8 16,12 M10,15 Q12,13 14,15 M8,21 L8.2,21 M12,22 L12.2,22 M16,21 L16.2,21"},
-            {"numbers", "M9,2 L5,22 M18,2 L14,22 M3,8 L22,8 M1,16 L20,16"},
-            {"window-drop", "M2,4 L22,4 22,21 2,21 Z M12,4 L12,21 M5,10 L8,13 5,16 M19,10 L16,13 19,16"},
-            {"cover", "M2,2 L22,2 22,22 2,22 Z M5,18 L10,11 14,15 18,9 21,14 M7,6 A1,1 0 1 1 6.9,6"},
-            {"charge-sound", "M9,1 L3,12 8,12 6,22 15,9 10,9 Z M17,8 Q22,12 17,16 M19,4 Q27,12 19,20"},
-            {"emergency-exit", "M10,2 L3,2 3,22 10,22 M9,12 L23,12 M18,7 L23,12 18,17"},
-            {"native-start", "M2,5 L22,5 22,20 2,20 Z M8,9 L12,9 12,13 8,13 Z M14,9 L18,9 18,13 14,13 Z M8,16 L18,16"},
-            {"native-search", "M10,3 A7,7 0 1 1 9.9,3 M15,15 L22,22 M6,7 L13,7 M6,11 L13,11"},
-            {"native-switcher", "M2,7 L17,7 17,22 2,22 Z M7,2 L22,2 22,17 M7,12 L12,12 M10,10 L12,12 10,14"},
-            {"native-center", "M2,3 L22,3 22,21 2,21 Z M8,3 L8,21 M12,8 L19,8 M12,12 L19,12 M12,16 L16,16"},
-            {"native-quick", "M3,3 L9,3 9,9 3,9 Z M15,3 L21,3 21,9 15,9 Z M3,15 L9,15 9,21 3,21 Z M18,14 L18,22 M14,18 L22,18"},
-            {"native-button", "M3,3 L10,3 10,10 3,10 Z M14,3 L21,3 21,10 14,10 Z M3,14 L10,14 10,21 3,21 Z M15,14 L15,22 18,19 22,19 Z"},
-            {"notification-sync", "M6,16 L6,9 A6,6 0 0 1 18,9 L18,16 21,18 3,18 Z M9,21 Q12,24 15,21 M1,9 L1,13 M23,9 L23,13"},
-        };
-        for (const auto& [name, path] : kPreferenceIcons)
-            if (kind.compare(5, std::string::npos, name) == 0) stroke(SvgPath(path), 1.8f);
+        DrawCheckMark(kind, stroke);
     } else if (kind == "desktops") {
         stroke(SvgPath("M8,5 L8,3 Q8,2 10,2 L21,2 Q23,2 23,4 L23,15 Q23,17 21,17 L19,17"), 1.8f);
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(1, 7, 18, 22), 2, 2), brush.Get(), 1.8f, Round());
@@ -485,7 +605,14 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
     } else if (kind == "screenshot") {
         stroke(SvgPath("M8,3 L3,3 3,8 M16,3 L21,3 21,8 M21,16 L21,21 16,21 M8,21 L3,21 3,16"), 1.8f);
         context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(7, 7, 17, 17), 2, 2), brush.Get(), 1.8f, Round());
-    } else if (kind == "play") {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool DrawPlayback(auto& context, auto& kind, auto& brush, auto& stroke, auto& fill) {
+    if (kind == "play") {
         fill(SvgPath("M6,3 L22,12 6,21 Z"));
     } else if (kind == "pause") {
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(5, 3, 10, 21), 1.5f, 1.5f), brush.Get());
@@ -501,40 +628,48 @@ void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COL
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(2, 12, 7, 21), 2, 2), brush.Get());
         context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(17, 12, 22, 21), 2, 2), brush.Get());
     } else if (kind == "next" || kind == "previous") {
-        D2D1_MATRIX_3X2_F before;
-        context->GetTransform(&before);
-        if (kind == "previous") context->SetTransform(D2D1::Matrix3x2F::Scale(-1, 1, Pt(12, 12)) * before);
-        fill(SvgPath("M4,4 L17,12 4,20 Z"));
-        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(18, 4, 21, 20), 1, 1), brush.Get());
-        context->SetTransform(before);
+        DrawSkipMark(context, kind, brush, fill);
     } else if (kind == "shuffle") {
         stroke(SvgPath("M3,6 L6,6 C10,6 14,18 18,18 L22,18 M18,14 L22,18 18,22 M3,18 L6,18 C10,18 14,6 18,6 L22,6 M18,2 L22,6 18,10"), 1.8f);
     } else if (kind == "settings" || kind == "windows-settings") {
-        // Gear(8, 3.5) / Gear(6, 4.2): points on radii 8.3 / 10.6, a round hole, even-odd.
-        Com<ID2D1PathGeometry> gear;
-        Graphics::Instance().D2DFactory()->CreatePathGeometry(gear.Put());
-        Com<ID2D1GeometrySink> sink;
-        if (gear && SUCCEEDED(gear->Open(sink.Put()))) {
-            sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
-            int teeth = kind == "windows-settings" ? 6 : 8;
-            float hole = kind == "windows-settings" ? 4.2f : 3.5f;
-            for (int i = 0; i < teeth * 6; ++i) {
-                float angle = i / (teeth * 6.f) * 2 * 3.14159265f - 3.14159265f / 2, radius = i % 6 == 0 || i % 6 == 5 ? 8.3f : 10.6f;
-                P point = Pt(12 + radius * std::cos(angle), 12 + radius * std::sin(angle));
-                if (i == 0) sink->BeginFigure(point, D2D1_FIGURE_BEGIN_FILLED);
-                else sink->AddLine(point);
-            }
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->BeginFigure(Pt(12 + hole, 12), D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddArc(D2D1::ArcSegment(Pt(12 - hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-            sink->AddArc(D2D1::ArcSegment(Pt(12 + hole, 12), D2D1::SizeF(hole, hole), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->Close();
-            fill(gear);
-        }
+        DrawSettingsMark(kind, fill);
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
+    } else {
+        return false;
     }
+    return true;
+}
+}  // namespace glyphs
+
+void glyphs::Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F color, D2D1_POINT_2F center, float size,
+                  const WifiMark* wifi) {
+    float s = size - 2;
+    if (s <= 0) return;
+    D2D1_MATRIX_3X2_F outer;
+    if (PrepareGlyphTransform(context, kind, color, center, s, outer)) return;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(color, brush.Put());
+    auto line = [&](float x, float y, float a, float b, float width = 1.8f) {
+        context->DrawLine(Pt(x, y), Pt(a, b), brush.Get(), width, Round());
+    };
+    auto stroke = [&](const Com<ID2D1PathGeometry>& path, float width) {
+        if (path) context->DrawGeometry(path.Get(), brush.Get(), width, Round());
+    };
+    auto fill = [&](const Com<ID2D1PathGeometry>& path) {
+        if (path) context->FillGeometry(path.Get(), brush.Get());
+    };
+    auto dot = [&](float x, float y, float r) { context->FillEllipse(D2D1::Ellipse(Pt(x, y), r, r), brush.Get()); };
+
+    (void)(DrawConnectivity(context, kind, wifi, brush, line, stroke, fill, dot) ||
+           DrawNavigation(context, kind, brush, line, stroke) ||
+           DrawDesktop(context, kind, brush, line, stroke) ||
+           DrawPhone(context, kind, brush, line, stroke, fill) ||
+           DrawUtilities(context, kind, brush, line, stroke) ||
+           DrawAccessories(context, kind, brush, line, stroke, dot) ||
+           DrawSharing(context, kind, brush, line, stroke, fill) ||
+           DrawPreferences(context, kind, brush, line, stroke) ||
+           DrawPlayback(context, kind, brush, stroke, fill));
     context->SetTransform(outer);
 }
 

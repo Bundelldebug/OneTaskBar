@@ -101,6 +101,12 @@ private:
     ScrollView viewer;
     float scrollTarget = 0, scrollMax = 0;
     friend struct ReferenceUiChecks;
+
+    void DrawAppColumns(ID2D1DeviceContext*& context, float& right, float& bottom, float& top);
+    void DrawDrawerHeader(ID2D1DeviceContext*& context, float& right, float& headerTop);
+    void HandleDrawerAction(int& id);
+    void DrawReferenceCell(ID2D1DeviceContext*& context, auto& list, size_t& index, D2D1_RECT_F& cell, bool& dim);
+    void DrawReferenceColumns(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, float& top, float& right);
 };
 
 }  // namespace otb

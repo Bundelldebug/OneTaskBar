@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <functional>
@@ -54,6 +55,9 @@ private:
     ULONGLONG trayUsed = 0;
     UINT taskbarCreated = 0;
     std::unique_ptr<StartKey> keys;
+
+    void TrackTrayUsage();
+    std::optional<LRESULT> DispatchShellControl(UINT& message, WPARAM& wParam, LPARAM& lParam);
 };
 
 }  // namespace otb

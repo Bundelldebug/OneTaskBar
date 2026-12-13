@@ -34,6 +34,9 @@ private:
     int hovered = -1;
     float scroll = 0;
     bool tracking = false;
+
+    bool SelectPickerRow(float& x, float& y);
+    bool TrackPickerRow(float& x, float& y);
 };
 
 }  // namespace otb

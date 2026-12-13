@@ -28,6 +28,8 @@ public:
 
 private:
     std::shared_ptr<Shared> shared;
+
+    static void CollectRadios(auto& result, auto& wifi, auto& bluetooth);
 };
 
 }  // namespace otb

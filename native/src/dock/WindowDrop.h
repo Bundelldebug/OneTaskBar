@@ -33,6 +33,8 @@ private:
     WindowDropPlan::Kind shown = WindowDropPlan::None;
     RECT shownBounds{};
     bool areaVisible = false, hintVisible = false;
+
+    void PlanDropArea(auto& plan, auto& pin, float& scale);
 };
 
 // A resizable window (the only kind that can be placed).

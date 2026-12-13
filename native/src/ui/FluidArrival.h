@@ -42,6 +42,8 @@ private:
     mutable Surface* faded = nullptr;  // its glass is faded with the arrival and must be put back at the end
     double at = kTotal;
     std::function<void()> repaint;
+
+    void DrawArrivalSheet(ID2D1DeviceContext*& context, auto& body, auto& sheet, float& head) const;
 };
 
 }  // namespace otb

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -154,6 +155,23 @@ private:
     static void CALLBACK FrontChanged(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD);
     static inline NoticePanel* watching = nullptr;
     bool probe = false;
+
+    void DrawNoticeTime(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left, float& right);
+    void DrawNoticeGroups(ID2D1DeviceContext*& context, float& listTop, auto& groups, const D2D1_RECT_F& scrolledView);
+    void DrawNoticeTone(ID2D1DeviceContext*& context, D2D1_RECT_F& box);
+    void DrawWindowsList(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left, float& right,
+        bool& allowed, float& listTop, float& listBottom, auto& groups, float& mediaSpace);
+    void DrawQuickAccess(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, bool& allowed,
+        float& bottom, D2D1_RECT_F& quick);
+    void DrawNoticeCount(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, int& count,
+        float& rowTop);
+    void ApplyFeedCommand(int& id);
+    void SelectNoticeGroup(int& id, auto& groups);
+    void RefreshNoticeCount();
+    bool HandleNoticeBounds(LPARAM& lParam);
+    bool UpdateSwipeDrag(UINT& message, float& dy, float& dx);
+    std::optional<bool> HandleNotificationEvent(UINT& message, WPARAM& wParam);
+    std::optional<bool> HandleNoticeSurface(UINT& message, WPARAM& wParam);
 };
 
 }  // namespace otb

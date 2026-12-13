@@ -55,6 +55,24 @@ void Load(Language next) {
     std::stable_sort(pieces.begin(), pieces.end(), [](const std::wstring* a, const std::wstring* b) { return a->size() > b->size(); });
 }
 
+static void JoinTimeUnits(const std::wstring& korean, std::wstring& result, bool& any, size_t& at, bool& counter) {
+    for (const wchar_t* unit : {L"시간", L"분", L"개"}) {
+        size_t length = wcslen(unit);
+        if (korean.compare(at, length, unit) != 0)
+            continue;
+        size_t end = at + length;
+        if (end < korean.size() && korean[end] >= 0xAC00 && korean[end] <= 0xD7A3)
+            continue;
+        auto translated = table.find(unit);
+        if (translated == table.end())
+            continue;
+        result += translated->second;
+        at = end;
+        counter = any = true;
+        break;
+    }
+}
+
 // Text built from several known pieces; pieces that are not known stay as they are.
 std::wstring Join(const std::wstring& korean) {
     std::wstring result;
@@ -71,21 +89,7 @@ std::wstring Join(const std::wstring& korean) {
             // Short counters match only after a number. Translating arbitrary short syllables would damage names.
             bool counter = false;
             if (at > 0 && korean[at - 1] >= L'0' && korean[at - 1] <= L'9') {
-                for (const wchar_t* unit : {L"시간", L"분", L"개"}) {
-                    size_t length = wcslen(unit);
-                    if (korean.compare(at, length, unit) != 0)
-                        continue;
-                    size_t end = at + length;
-                    if (end < korean.size() && korean[end] >= 0xAC00 && korean[end] <= 0xD7A3)
-                        continue;
-                    auto translated = table.find(unit);
-                    if (translated == table.end())
-                        continue;
-                    result += translated->second;
-                    at = end;
-                    counter = any = true;
-                    break;
-                }
+                JoinTimeUnits(korean, result, any, at, counter);
             }
             if (counter)
                 continue;

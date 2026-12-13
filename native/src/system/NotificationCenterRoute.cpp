@@ -161,6 +161,34 @@ std::vector<Com<IUIAutomationElement>> Matches(IUIAutomation* automation, IUIAut
 
 }  // namespace
 
+static void OpenNotificationRoot(auto& entry, bool& press, auto& automation, HWND& known, HWND& center, bool& opened,
+    bool& invoked, auto& mask, ULONGLONG& began, bool& again) {
+    if (!center) center = FindCenter();
+    // Not up after a while: the key may have closed one that was open behind; press it once more.
+    if (opened && !again && GetTickCount64() - began > 700 && GetAncestor(GetForegroundWindow(), GA_ROOT) != center) {
+        again = true;
+        shell::WindowsKey('N');
+    }
+    if (center && IsWindowVisible(center)) {
+        known = center;
+        mask();
+        Com<IUIAutomationElement> root;
+        if (SUCCEEDED(automation->ElementFromHandle(center, root.Put())) && root) {
+            auto matches = Matches(automation.Get(), root.Get(), entry);
+            if (matches.size() == 1 && !press) {
+                invoked = true;
+            } else if (matches.size() == 1) {
+                Com<IUIAutomationInvokePattern> invoke;
+                if (SUCCEEDED(matches.front()->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), invoke.PutVoid())) && invoke) {
+                    AllowSetForegroundWindow(ASFW_ANY);
+                    invoked = SUCCEEDED(invoke->Invoke());
+                }
+            }
+        }
+    }
+    if (!invoked) Sleep(45);
+}
+
 bool Open(const Entry& entry, bool press) {
     static std::mutex gate;
     std::lock_guard<std::mutex> lock(gate);
@@ -186,30 +214,7 @@ bool Open(const Entry& entry, bool press) {
     ULONGLONG began = GetTickCount64();
     bool again = false;
     for (int i = 0; i < 40 && !invoked && GetTickCount64() - began < 2500; ++i) {
-        if (!center) center = FindCenter();
-        // Not up after a while: the key may have closed one that was open behind; press it once more.
-        if (opened && !again && GetTickCount64() - began > 700 && GetAncestor(GetForegroundWindow(), GA_ROOT) != center) {
-            again = true;
-            shell::WindowsKey('N');
-        }
-        if (center && IsWindowVisible(center)) {
-            known = center;
-            mask();
-            Com<IUIAutomationElement> root;
-            if (SUCCEEDED(automation->ElementFromHandle(center, root.Put())) && root) {
-                auto matches = Matches(automation.Get(), root.Get(), entry);
-                if (matches.size() == 1 && !press) {
-                    invoked = true;
-                } else if (matches.size() == 1) {
-                    Com<IUIAutomationInvokePattern> invoke;
-                    if (SUCCEEDED(matches.front()->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), invoke.PutVoid())) && invoke) {
-                        AllowSetForegroundWindow(ASFW_ANY);
-                        invoked = SUCCEEDED(invoke->Invoke());
-                    }
-                }
-            }
-        }
-        if (!invoked) Sleep(45);
+        OpenNotificationRoot(entry, press, automation, known, center, opened, invoked, mask, began, again);
     }
     // Pressed: close what was opened here. A missing or ambiguous entry stays for the user in the Windows centre.
     if (opened && invoked) {

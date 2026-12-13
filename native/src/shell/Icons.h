@@ -32,6 +32,9 @@ public:
     static void Clear();
     // The icon as the shell gives it (padding trimmed), without the theme, for the icon editor.
     static Com<IWICBitmap> Original(const std::wstring& source, int pixels);
+
+private:
+    static ID2D1Bitmap * FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap);
 };
 
 }  // namespace otb

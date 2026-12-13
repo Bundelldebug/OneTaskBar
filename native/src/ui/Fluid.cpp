@@ -49,17 +49,7 @@ UINT32 FromBackground(double r, double g, double b) {
     return Pack(rr + m, gg + m, bb + m);
 }
 
-// FluidAutoGlow.Extract: the strongest hue (with its neighbours) of a 96 wide copy, weighted by vividness.
-UINT32 Extract(IWICBitmapSource* picture) {
-    UINT w = 0, h = 0;
-    if (!picture || FAILED(picture->GetSize(&w, &h)) || !w || !h) return kFallback;
-    UINT width = 96, height = std::max(1u, UINT(96.0 * h / w));
-    Com<IWICBitmapScaler> scaler;
-    if (FAILED(Graphics::Instance().Wic()->CreateBitmapScaler(scaler.Put())) ||
-        FAILED(scaler->Initialize(picture, width, height, WICBitmapInterpolationModeFant)))
-        return kFallback;
-    std::vector<BYTE> pixels(size_t(width) * height * 4);
-    if (FAILED(scaler->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data()))) return kFallback;
+static UINT32 WeighColorBuckets(auto& pixels) {
     constexpr int kBuckets = 36;
     double weight[kBuckets]{}, red[kBuckets]{}, green[kBuckets]{}, blue[kBuckets]{};
     int counted = 0;
@@ -91,6 +81,20 @@ UINT32 Extract(IWICBitmapSource* picture) {
     }
     if (total <= 0) return kSilver;
     return FromBackground(r / total, g / total, b / total);
+}
+
+// FluidAutoGlow.Extract: the strongest hue (with its neighbours) of a 96 wide copy, weighted by vividness.
+UINT32 Extract(IWICBitmapSource* picture) {
+    UINT w = 0, h = 0;
+    if (!picture || FAILED(picture->GetSize(&w, &h)) || !w || !h) return kFallback;
+    UINT width = 96, height = std::max(1u, UINT(96.0 * h / w));
+    Com<IWICBitmapScaler> scaler;
+    if (FAILED(Graphics::Instance().Wic()->CreateBitmapScaler(scaler.Put())) ||
+        FAILED(scaler->Initialize(picture, width, height, WICBitmapInterpolationModeFant)))
+        return kFallback;
+    std::vector<BYTE> pixels(size_t(width) * height * 4);
+    if (FAILED(scaler->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data()))) return kFallback;
+    return WeighColorBuckets(pixels);
 }
 
 // The picture is looked at again at most every five minutes: reading it decodes the whole wallpaper.

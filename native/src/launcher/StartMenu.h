@@ -122,6 +122,20 @@ private:
     TileDrag drag;
     // The pins read again after a change; the open folder stays while it still exists.
     void ReloadTiles();
+
+    void DrawStartHeader(ID2D1DeviceContext*& context, bool& wide, float& right, float& y);
+    void DrawFolderBack(ID2D1DeviceContext*& context, float& right, float& y);
+    void DrawUserFooter(ID2D1DeviceContext*& context, float& right);
+    void DrawStartPage(ID2D1DeviceContext*& context, float& right, float& y, auto& list);
+    void DrawPhoneBody(ID2D1DeviceContext*& context, D2D1_RECT_F& inner, float& width);
+    void DrawPhoneStatus(ID2D1DeviceContext*& context, D2D1_RECT_F& inner, float& centerX, float& y);
+    void DrawPhoneFrame(ID2D1DeviceContext*& context, float& centerX, float& y);
+    bool SelectStartTile(int& id);
+    void FindPhoneRoute(int& id);
+    void ActivatePhoneScreen(int& id);
+    static void CheckPhoneRow(bool& passed, auto& cases, auto& start, float& fullWidth, float& compactWidth,
+        size_t& fullSpots, size_t& compactSpots, int& step);
+    bool HandleStartNavigation(int& id);
 };
 
 }  // namespace otb

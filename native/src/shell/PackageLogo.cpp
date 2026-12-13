@@ -83,6 +83,31 @@ int TargetSize(const std::wstring& name) {
 
 std::wstring PackageFolder(const std::wstring& family) { return PackagePath(family); }
 
+static std::wstring SelectLogoVariant(int& desired, std::wstring& basis) {
+    size_t slash = basis.find_last_of(L'\\');
+    std::wstring folder = basis.substr(0, slash + 1), file = basis.substr(slash + 1);
+    std::wstring prefix = Lower(file.substr(0, file.find_last_of(L'.')) + L".");
+    std::wstring best;
+    int bestRank = INT_MAX;
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW((folder + L"*.png").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) return {};
+    int seen = 0;
+    do {
+        std::wstring name = found.cFileName, lower = Lower(name);
+        if (lower.rfind(prefix, 0) != 0 || lower.find(L"altform-unplated") == std::wstring::npos) continue;
+        int pixels = TargetSize(name);
+        if (pixels < 0) continue;
+        int rank = pixels >= desired ? pixels - desired : 1000 + desired - pixels;
+        if (rank < bestRank || (rank == bestRank && lower < Lower(best))) {
+            bestRank = rank;
+            best = name;
+        }
+    } while (++seen < 256 && FindNextFileW(search, &found));
+    FindClose(search);
+    return best.empty() ? L"" : folder + best;
+}
+
 std::wstring PackageLogoFile(const std::wstring& id, int desired) {
     desired = std::clamp(desired, 32, 256);
     size_t bang = id.find(L'!');
@@ -118,28 +143,7 @@ std::wstring PackageLogoFile(const std::wstring& id, int desired) {
     if (!GetFullPathNameW(basis.c_str(), ARRAYSIZE(full), full, nullptr)) return {};
     basis = full;
     if (Lower(basis).rfind(Lower(root), 0) != 0) return {};
-    size_t slash = basis.find_last_of(L'\\');
-    std::wstring folder = basis.substr(0, slash + 1), file = basis.substr(slash + 1);
-    std::wstring prefix = Lower(file.substr(0, file.find_last_of(L'.')) + L".");
-    std::wstring best;
-    int bestRank = INT_MAX;
-    WIN32_FIND_DATAW found;
-    HANDLE search = FindFirstFileW((folder + L"*.png").c_str(), &found);
-    if (search == INVALID_HANDLE_VALUE) return {};
-    int seen = 0;
-    do {
-        std::wstring name = found.cFileName, lower = Lower(name);
-        if (lower.rfind(prefix, 0) != 0 || lower.find(L"altform-unplated") == std::wstring::npos) continue;
-        int pixels = TargetSize(name);
-        if (pixels < 0) continue;
-        int rank = pixels >= desired ? pixels - desired : 1000 + desired - pixels;
-        if (rank < bestRank || (rank == bestRank && lower < Lower(best))) {
-            bestRank = rank;
-            best = name;
-        }
-    } while (++seen < 256 && FindNextFileW(search, &found));
-    FindClose(search);
-    return best.empty() ? L"" : folder + best;
+    return SelectLogoVariant(desired, basis);
 }
 
 }  // namespace otb

@@ -30,8 +30,8 @@ SearchSetting Console(const wchar_t* name, const wchar_t* keywords, const wchar_
     return Command(name, keywords, icon, L"mmc.exe", L"\"" + SystemPath(file) + L"\"");
 }
 
-std::vector<SearchSetting> Build() {
-    return {
+static void AppendCommonSettings(auto& settings) {
+    settings.insert(settings.end(), {
         Simple(L"알림", L"notification 방해금지 집중", L"focus", L"ms-settings:notifications"),
         Simple(L"디스플레이", L"밝기 화면 해상도 배율 display brightness", L"window", L"ms-settings:display"),
         Simple(L"소리", L"음량 음소거 volume sound 오디오", L"volume", L"ms-settings:sound"),
@@ -46,6 +46,11 @@ std::vector<SearchSetting> Build() {
         Page(L"야간 모드", L"블루라이트 night light 색온도", L"brightness", L"nightlight"),
         Page(L"저장소", L"디스크 공간 임시 파일 정리 storage sense", L"folder", L"storagesense"),
         Page(L"클립보드", L"복사 붙여넣기 기록 동기화 clipboard history", L"window", L"clipboard"),
+    });
+}
+
+static void AppendWindowsSettings(auto& settings) {
+    settings.insert(settings.end(), {
         Page(L"시스템 정보", L"PC 사양 컴퓨터 이름 RAM 프로세서 about device specs", L"window", L"about"),
         Page(L"멀티태스킹", L"창 맞춤 스냅 가상 데스크톱 multitasking snap", L"window", L"multitasking"),
         Page(L"기본 앱", L"파일 연결 브라우저 default apps 확장자", L"apps", L"defaultapps"),
@@ -67,6 +72,11 @@ std::vector<SearchSetting> Build() {
         Page(L"테마", L"테마 바탕화면 theme 소리", L"window", L"themes"),
         Page(L"사용자 정보", L"계정 사진 프로필 account your info", L"window", L"yourinfo"),
         Page(L"로그인 옵션", L"암호 PIN 지문 얼굴 Windows Hello sign in", L"window", L"signinoptions"),
+    });
+}
+
+static void AppendAccessibilityAndRecovery(auto& settings) {
+    settings.insert(settings.end(), {
         Page(L"다른 사용자", L"계정 추가 가족 other users", L"window", L"otherusers"),
         Page(L"날짜 및 시간", L"시계 시간대 date time timezone", L"window", L"dateandtime"),
         Page(L"언어 및 지역", L"한국어 영어 language region 키보드 언어", L"keyboard", L"regionlanguage"),
@@ -87,6 +97,11 @@ std::vector<SearchSetting> Build() {
                 L"diskmgmt.msc"),
         Panel(L"덮개를 닫을 때의 작동 설정", L"노트북 덮개 닫기 전원 단추 lid close closing laptop power button", L"battery", L"PowerOptions",
               L"pageGlobalSettings"),
+    });
+}
+
+static void AppendControlPanelTools(auto& settings) {
+    settings.insert(settings.end(), {
         Panel(L"전원 옵션", L"전원 관리 옵션 전력 절전 power options plans", L"battery", L"PowerOptions"),
         Panel(L"전원 관리 옵션 편집", L"절전 모드 시간 디스플레이 끄기 plan settings", L"battery", L"PowerOptions", L"pagePlanSettings"),
         Panel(L"프로그램 및 기능", L"프로그램 제거 삭제 변경 uninstall programs features", L"apps", L"ProgramsAndFeatures"),
@@ -102,6 +117,11 @@ std::vector<SearchSetting> Build() {
         Panel(L"자격 증명 관리자", L"저장된 암호 credential manager", L"window", L"CredentialManager"),
         Panel(L"글꼴", L"글꼴 설치 삭제 font fonts", L"window", L"Fonts"),
         Panel(L"파일 탐색기 옵션", L"폴더 옵션 숨김 파일 확장명 표시 file explorer folder options", L"folder", L"FolderOptions"),
+    });
+}
+
+static void AppendSystemConsoles(auto& settings) {
+    settings.insert(settings.end(), {
         Panel(L"인덱싱 옵션", L"검색 색인 index indexing options", L"search", L"IndexingOptions"),
         Panel(L"인터넷 옵션", L"브라우저 보안 연결 internet options", L"wifi", L"InternetOptions"),
         Panel(L"저장소 공간", L"저장소 풀 드라이브 storage spaces", L"folder", L"StorageSpaces"),
@@ -115,7 +135,18 @@ std::vector<SearchSetting> Build() {
         Console(L"작업 스케줄러", L"예약 작업 자동 실행 task scheduler taskschd", L"window", L"taskschd.msc"),
         Console(L"성능 모니터", L"시스템 모니터 리소스 performance monitor perfmon", L"window", L"perfmon.msc"),
         Console(L"고급 보안이 포함된 Windows 방화벽", L"방화벽 인바운드 아웃바운드 규칙 firewall", L"window", L"wf.msc"),
-    };
+    });
+}
+
+std::vector<SearchSetting> Build() {
+    std::vector<SearchSetting> settings;
+    settings.reserve(83);
+    AppendCommonSettings(settings);
+    AppendWindowsSettings(settings);
+    AppendAccessibilityAndRecovery(settings);
+    AppendControlPanelTools(settings);
+    AppendSystemConsoles(settings);
+    return settings;
 }
 
 }  // namespace

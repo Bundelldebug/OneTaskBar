@@ -170,6 +170,145 @@ public:
     }
 };
 
+namespace activation {
+static void CheckBackgroundActivation(auto& record, HWND& a, HWND& b) {
+    using namespace activation_checks;
+    RECT before{};
+    GetWindowRect(a, &before);
+    Request(a);
+    Pump(140);
+    RECT after{};
+    GetWindowRect(a, &after);
+    record(L"Background active window is raised without moving or resizing", ForegroundIs(a) && Above(a, b) && EqualRect(&before, &after));
+    record(L"Foreground request preserves normal topmost policy", !(GetWindowLongPtrW(a, GWL_EXSTYLE) & WS_EX_TOPMOST));
+    record(L"Request retry retires and detaches explicit input links", !Pending() && AttachedQueues() == 0);
+    SetWindowPos(b, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    bool occludedActive = ForegroundIs(a) && Above(b, a);
+    Request(a);
+    Pump(100);
+    record(L"Already-foreground window is explicitly raised above an occluding ordinary window", occludedActive && ForegroundIs(a) && Above(a, b));
+    record(L"Raised owned window picture", SaveProbeWindow(a, DataFolder() + L"\\activation-raised.png"));
+    HWND edit = CreateWindowExW(0, L"EDIT", L"Owned edit", WS_CHILD | WS_VISIBLE, 20, 20, 200, 30, a, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SetFocus(edit);
+    Request(a);
+    Pump(100);
+    record(L"An existing child edit retains keyboard focus", GetFocus() == edit);
+    DestroyWindow(edit);
+    ShowWindow(a, SW_MAXIMIZE);
+    Pump(60);
+    Front(b);
+    Request(a);
+    Pump(120);
+    record(L"An already-maximized target remains maximized", IsZoomed(a) && ForegroundIs(a));
+    ShowWindow(a, SW_MINIMIZE);
+    Front(b);
+    Request(a);
+    Pump(150);
+    record(L"A minimized maximized target restores to maximized", !IsIconic(a) && IsZoomed(a) && ForegroundIs(a));
+    ShowWindow(a, SW_RESTORE);
+    Pump(60);
+}
+
+static void CheckFrameActivation(auto& record, const wchar_t*& ordinary, HWND& a, HWND& b) {
+    using namespace activation_checks;
+    record(L"An intentionally topmost target remains topmost", (GetWindowLongPtrW(a, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
+    SetWindowPos(a, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Node thirdState;
+    HWND third = Window(ordinary, thirdState, 650);
+    Front(b);
+    Request(a);
+    Front(third);
+    Pump(130);
+    record(L"A later foreground choice cancels the pending retry", ForegroundIs(third) && !Pending());
+    Request(a);
+    Request(b);
+    Pump(130);
+    record(L"A newer explicit switch replaces the earlier retry", ForegroundIs(b) && !Pending());
+    DestroyWindow(third);
+    ActivationChecks::Switch(b, a, record);
+    bool hostedClasses = Register(L"ApplicationFrameWindow") && Register(L"Windows.UI.Core.CoreWindow");
+    record(L"Owned hosted-window classes registered", hostedClasses);
+    if (hostedClasses) {
+        Node frameState, coreState;
+        HWND frame = Window(L"ApplicationFrameWindow", frameState, 380);
+        {
+            Worker core(L"Windows.UI.Core.CoreWindow", frame, coreState);
+            record(L"Owned hosted content runs on another UI thread", core.Get() && GetWindowThreadProcessId(core.Get(), nullptr) != GetCurrentThreadId());
+            record(L"Hosted child normalizes to its responsive frame", Root(core.Get()) == frame && ResponseTarget(core.Get()) == frame);
+            Front(b);
+            Request(core.Get());
+            Pump(140);
+            GUITHREADINFO gui{sizeof(gui)};
+            bool focused = GetGUIThreadInfo(0, &gui) && gui.hwndFocus == core.Get();
+            record(L"Hosted activation raises its frame and focuses its content", ForegroundIs(frame) && Above(frame, b) && focused);
+            record(L"Hosted responsiveness probes never hit the CoreWindow", coreState.nulls == 0 && frameState.nulls > 0);
+            record(L"Hosted queue attachments are released", AttachedQueues() == 0);
+            record(L"Hosted frame picture", SaveProbeWindow(frame, DataFolder() + L"\\activation-hosted.png"));
+        }
+        DestroyWindow(frame);
+    }
+}
+
+static void CheckSlowWindow(auto& record, const wchar_t*& ordinary, HWND& b, HWND& a) {
+    using namespace activation_checks;
+    {
+        Node slowState;
+        slowState.slow = true;
+        Worker slow(ordinary, nullptr, slowState);
+        Front(b);
+        ULONGLONG begin = GetTickCount64();
+        bool activated = Try(slow.Get());
+        ULONGLONG took = GetTickCount64() - begin;
+        record(L"A nonresponsive owned target does not block or borrow input queues", !activated && took < 180 && AttachedQueues() == 0 && ForegroundIs(b));
+    }
+    Front(b);
+    Request(a);
+    DestroyWindow(a);
+    a = nullptr;
+    Pump(130);
+    record(L"Destroyed targets retire their pending retry", !Pending() && AttachedQueues() == 0);
+    Request(b);
+    Shutdown();
+    Pump(100);
+    record(L"Shutdown releases its message window and timer", !Pending() && RetryWindows() == 0 && AttachedQueues() == 0);
+}
+
+static bool CheckModalOwner(bool& passed, Json& checks, auto& record, const wchar_t*& ordinary, HWND& a, HWND& b,
+    bool& setup) {
+    using namespace activation_checks;
+    record(L"Foreground setup uses only the fixture's source window", setup);
+    if (setup) {
+        CheckBackgroundActivation(record, a, b);
+        Node modalState;
+        HWND modal = Window(ordinary, modalState, 590, a);
+        EnableWindow(a, FALSE);
+        record(L"Disabled owner resolves to its visible enabled dialog", Target(a) == modal);
+        Front(b);
+        Request(a);
+        Pump(120);
+        record(L"The owned modal dialog receives activation", ForegroundIs(modal));
+        EnableWindow(a, TRUE);
+        DestroyWindow(modal);
+        SetWindowPos(a, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Request(a);
+        Pump(100);
+        CheckFrameActivation(record, ordinary, a, b);
+        CheckSlowWindow(record, ordinary, b, a);
+    }
+    Shutdown();
+    if (a)
+        DestroyWindow(a);
+    if (b)
+        DestroyWindow(b);
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("scope", Json::Of(std::wstring(L"Own foreground, modal, hosted cross-thread and nonresponsive windows; real Win32 activation and switcher commit; no injected keys/mouse or real application activation")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"activation-checks.json", std::ios::binary) << report.Serialize();
+    return passed;
+}
+}  // namespace activation
+
 bool activation::Check() {
     using namespace activation_checks;
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
@@ -202,122 +341,6 @@ bool activation::Check() {
         bState.hint = nullptr;
         SetWindowTextW(b, L"Owned activation fixture");
     }
-    record(L"Foreground setup uses only the fixture's source window", setup);
-    if (setup) {
-        RECT before{};
-        GetWindowRect(a, &before);
-        Request(a);
-        Pump(140);
-        RECT after{};
-        GetWindowRect(a, &after);
-        record(L"Background active window is raised without moving or resizing", ForegroundIs(a) && Above(a, b) && EqualRect(&before, &after));
-        record(L"Foreground request preserves normal topmost policy", !(GetWindowLongPtrW(a, GWL_EXSTYLE) & WS_EX_TOPMOST));
-        record(L"Request retry retires and detaches explicit input links", !Pending() && AttachedQueues() == 0);
-        SetWindowPos(b, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        bool occludedActive = ForegroundIs(a) && Above(b, a);
-        Request(a);
-        Pump(100);
-        record(L"Already-foreground window is explicitly raised above an occluding ordinary window", occludedActive && ForegroundIs(a) && Above(a, b));
-        record(L"Raised owned window picture", SaveProbeWindow(a, DataFolder() + L"\\activation-raised.png"));
-        HWND edit = CreateWindowExW(0, L"EDIT", L"Owned edit", WS_CHILD | WS_VISIBLE, 20, 20, 200, 30, a, nullptr, GetModuleHandleW(nullptr), nullptr);
-        SetFocus(edit);
-        Request(a);
-        Pump(100);
-        record(L"An existing child edit retains keyboard focus", GetFocus() == edit);
-        DestroyWindow(edit);
-        ShowWindow(a, SW_MAXIMIZE);
-        Pump(60);
-        Front(b);
-        Request(a);
-        Pump(120);
-        record(L"An already-maximized target remains maximized", IsZoomed(a) && ForegroundIs(a));
-        ShowWindow(a, SW_MINIMIZE);
-        Front(b);
-        Request(a);
-        Pump(150);
-        record(L"A minimized maximized target restores to maximized", !IsIconic(a) && IsZoomed(a) && ForegroundIs(a));
-        ShowWindow(a, SW_RESTORE);
-        Pump(60);
-        Node modalState;
-        HWND modal = Window(ordinary, modalState, 590, a);
-        EnableWindow(a, FALSE);
-        record(L"Disabled owner resolves to its visible enabled dialog", Target(a) == modal);
-        Front(b);
-        Request(a);
-        Pump(120);
-        record(L"The owned modal dialog receives activation", ForegroundIs(modal));
-        EnableWindow(a, TRUE);
-        DestroyWindow(modal);
-        SetWindowPos(a, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        Request(a);
-        Pump(100);
-        record(L"An intentionally topmost target remains topmost", (GetWindowLongPtrW(a, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
-        SetWindowPos(a, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        Node thirdState;
-        HWND third = Window(ordinary, thirdState, 650);
-        Front(b);
-        Request(a);
-        Front(third);
-        Pump(130);
-        record(L"A later foreground choice cancels the pending retry", ForegroundIs(third) && !Pending());
-        Request(a);
-        Request(b);
-        Pump(130);
-        record(L"A newer explicit switch replaces the earlier retry", ForegroundIs(b) && !Pending());
-        DestroyWindow(third);
-        ActivationChecks::Switch(b, a, record);
-        bool hostedClasses = Register(L"ApplicationFrameWindow") && Register(L"Windows.UI.Core.CoreWindow");
-        record(L"Owned hosted-window classes registered", hostedClasses);
-        if (hostedClasses) {
-            Node frameState, coreState;
-            HWND frame = Window(L"ApplicationFrameWindow", frameState, 380);
-            {
-                Worker core(L"Windows.UI.Core.CoreWindow", frame, coreState);
-                record(L"Owned hosted content runs on another UI thread", core.Get() && GetWindowThreadProcessId(core.Get(), nullptr) != GetCurrentThreadId());
-                record(L"Hosted child normalizes to its responsive frame", Root(core.Get()) == frame && ResponseTarget(core.Get()) == frame);
-                Front(b);
-                Request(core.Get());
-                Pump(140);
-                GUITHREADINFO gui{sizeof(gui)};
-                bool focused = GetGUIThreadInfo(0, &gui) && gui.hwndFocus == core.Get();
-                record(L"Hosted activation raises its frame and focuses its content", ForegroundIs(frame) && Above(frame, b) && focused);
-                record(L"Hosted responsiveness probes never hit the CoreWindow", coreState.nulls == 0 && frameState.nulls > 0);
-                record(L"Hosted queue attachments are released", AttachedQueues() == 0);
-                record(L"Hosted frame picture", SaveProbeWindow(frame, DataFolder() + L"\\activation-hosted.png"));
-            }
-            DestroyWindow(frame);
-        }
-        {
-            Node slowState;
-            slowState.slow = true;
-            Worker slow(ordinary, nullptr, slowState);
-            Front(b);
-            ULONGLONG begin = GetTickCount64();
-            bool activated = Try(slow.Get());
-            ULONGLONG took = GetTickCount64() - begin;
-            record(L"A nonresponsive owned target does not block or borrow input queues", !activated && took < 180 && AttachedQueues() == 0 && ForegroundIs(b));
-        }
-        Front(b);
-        Request(a);
-        DestroyWindow(a);
-        a = nullptr;
-        Pump(130);
-        record(L"Destroyed targets retire their pending retry", !Pending() && AttachedQueues() == 0);
-        Request(b);
-        Shutdown();
-        Pump(100);
-        record(L"Shutdown releases its message window and timer", !Pending() && RetryWindows() == 0 && AttachedQueues() == 0);
-    }
-    Shutdown();
-    if (a)
-        DestroyWindow(a);
-    if (b)
-        DestroyWindow(b);
-    Json report = Json::Object();
-    report.Set("passed", Json::Of(passed));
-    report.Set("checks", std::move(checks));
-    report.Set("scope", Json::Of(std::wstring(L"Own foreground, modal, hosted cross-thread and nonresponsive windows; real Win32 activation and switcher commit; no injected keys/mouse or real application activation")));
-    std::ofstream(std::filesystem::path(DataFolder()) / L"activation-checks.json", std::ios::binary) << report.Serialize();
-    return passed;
+    return CheckModalOwner(passed, checks, record, ordinary, a, b, setup);
 }
 }

@@ -64,6 +64,14 @@ private:
     std::wstring imageName, status, description;
     Com<ID2D1Bitmap> before, after;
     bool squircle = false;
+
+    void DrawIconTrack(ID2D1DeviceContext*& context, auto& button, float& right);
+    void DrawIconEditor(ID2D1DeviceContext*& context, float& right);
+    void DrawIconList(ID2D1DeviceContext*& context, auto& button);
+    void SaveDraftIdentity(auto& app, std::wstring& name);
+    void ExportIconImages(auto& picture, auto& bytes);
+    bool HandleIconPress(float& x, float& y);
+    bool HandleScaleChange(LPARAM& lParam, LRESULT& result, float& scale);
 };
 
 }  // namespace otb

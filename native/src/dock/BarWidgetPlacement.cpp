@@ -74,158 +74,107 @@ void BarWidgets::ClearStudioFootprint() {
     if (studioFootprintChanged) studioFootprintChanged({}, {});
 }
 
-bool BarWidgets::LayoutStudioStrip() {
-    if (pills.empty() || IsRectEmpty(&compactPlaced)) return false;
-    const float scale = strip.Scale();
-    RECT ownLaneHit{}, peerLaneHit{}, panelLaneHit{};
-    IntersectRect(&ownLaneHit, &studioLane, &studioFootprint);
-    IntersectRect(&peerLaneHit, &studioLane, &peerFootprint);
-    IntersectRect(&panelLaneHit, &studioLane, &panelFootprint);
-    const bool own = !IsRectEmpty(&ownLaneHit) && opened >= 0 && size_t(opened) < pills.size();
-    const RECT obstacle = own ? studioFootprint : !IsRectEmpty(&panelLaneHit) ? panelFootprint : !IsRectEmpty(&peerLaneHit) ? peerFootprint : RECT{};
-    const auto isSource=[&](size_t i) {return own && i==size_t(opened);};
-    const bool fromPeer=!own && !IsRectEmpty(&peerLaneHit) && EqualRect(&obstacle,&peerFootprint);
-    const RECT origin=fromPeer && !IsRectEmpty(&peerSource)?peerSource:obstacle;
-    const float originX=(origin.left+origin.right)*.5f;
-    const auto onLeft=[&](size_t i) {
-        const float center=compactPlaced.left+(pills[i].restLeft+pills[i].width*.5f)*scale;
-        return own ? i<size_t(opened) : center<originX;
+void BarWidgets::PushNeighborPills(const float& scale, const bool& own, const RECT& obstacle, auto& isSource,
+    auto& onLeft, auto& positions) {
+    const float gap = 8.f * scale;
+    // An overflow page may deliberately pack without the normal eight-DIP gaps.
+    // Carry its actual spacing through the handoff so the first frame does not jump.
+    const auto spacing = [&](size_t left, size_t right) {
+        return std::clamp((pills[right].restLeft-pills[left].restLeft-pills[left].width)*scale, 0.f, gap);
     };
-    std::vector<float> positions;
-    positions.reserve(pills.size());
-    for (const auto& p : pills) positions.push_back(compactPlaced.left + p.restLeft * scale);
-    if (!IsRectEmpty(&obstacle)) {
+    const auto rightSide=[&](size_t i) {return !isSource(i) && !onLeft(i);};
+    // Walk out from the panel, retaining the original positions until contacted.
+    // At the monitor or fixed-control edge, clip the displaced overflow, never
+    // move a pill onto the panel or change the user's saved order.
+    // Keep the fixed neighbors behind their own spring-loaded clearance
+    // instead of recomputing a different arrangement half way through.
+    const float expanded=std::clamp(float(studioSpring.value),0.f,1.f);
+    const float clearance=Curated() && own?5.f*scale*expanded*expanded*(3.f-2.f*expanded):0;
+    float edge = float(obstacle.left)-clearance;
+    size_t next = own ? size_t(opened) : pills.size();
+    for (size_t i = pills.size(); i-- > 0;) {
+        if (!onLeft(i)) continue;
+        const float width = pills[i].width * scale;
+        const float pad = next == pills.size() ? gap : spacing(i, next);
+        positions[i] = std::min(positions[i], edge - pad - width);
+        edge = positions[i];
+        next = i;
+    }
+    edge = float(obstacle.right)+clearance;
+    next = own ? size_t(opened) : pills.size();
+    for (size_t i = 0; i < pills.size(); ++i) {
+        if (!rightSide(i)) continue;
+        const float pad = next == pills.size() ? gap : spacing(next, i);
+        positions[i] = std::max(positions[i], edge + pad);
+        edge = positions[i] + pills[i].width * scale;
+        next = i;
+    }
+}
 
-        const float gap = 8.f * scale;
-        // An overflow page may deliberately pack without the normal eight-DIP gaps.
-        // Carry its actual spacing through the handoff so the first frame does not jump.
-        const auto spacing = [&](size_t left, size_t right) {
-            return std::clamp((pills[right].restLeft-pills[left].restLeft-pills[left].width)*scale, 0.f, gap);
-        };
-        const auto rightSide=[&](size_t i) {return !isSource(i) && !onLeft(i);};
-        // Walk out from the panel, retaining the original positions until contacted.
-        // At the monitor or fixed-control edge, clip the displaced overflow, never
-        // move a pill onto the panel or change the user's saved order.
-        // Keep the fixed neighbors behind their own spring-loaded clearance
-        // instead of recomputing a different arrangement half way through.
-        const float expanded=std::clamp(float(studioSpring.value),0.f,1.f);
-        const float clearance=Curated() && own?5.f*scale*expanded*expanded*(3.f-2.f*expanded):0;
-        float edge = float(obstacle.left)-clearance;
-        size_t next = own ? size_t(opened) : pills.size();
-        for (size_t i = pills.size(); i-- > 0;) {
-            if (!onLeft(i)) continue;
-            const float width = pills[i].width * scale;
-            const float pad = next == pills.size() ? gap : spacing(i, next);
-            positions[i] = std::min(positions[i], edge - pad - width);
-            edge = positions[i];
-            next = i;
-        }
-        edge = float(obstacle.right)+clearance;
-        next = own ? size_t(opened) : pills.size();
-        for (size_t i = 0; i < pills.size(); ++i) {
-            if (!rightSide(i)) continue;
-            const float pad = next == pills.size() ? gap : spacing(next, i);
-            positions[i] = std::max(positions[i], edge + pad);
-            edge = positions[i] + pills[i].width * scale;
-            next = i;
-        }
-    }
-    // The natural spring push above is usually sufficient. If a pill would run
-    // off-screen or through a displaced fixed control, try all usable intervals
-    // before clipping. Both passes keep the original pill order within each wing.
-    using Span=std::pair<float,float>;
-    std::vector<Span> allowed{{float(studioLane.left),float(studioLane.right)}};
-    const float margin=8.f*scale;
-    const auto subtract=[&](const RECT& rect,float padding) {
-        if(IsRectEmpty(&rect)||rect.top>=studioLane.bottom||rect.bottom<=studioLane.top)return;
-        std::vector<Span> next;
-        for(auto [a,b]:allowed){
-            if(rect.right+padding<=a || rect.left-padding>=b) next.emplace_back(a,b);
-            else {
-                if(a<rect.left-padding)next.emplace_back(a,rect.left-padding);
-                if(rect.right+padding<b)next.emplace_back(rect.right+padding,b);
-            }
-        }
-        allowed=std::move(next);
+auto BarWidgets::PackAvailableSpans(const float& scale, const RECT& obstacle, auto& isSource, auto& onLeft,
+    auto& positions, auto& allowed, const float& margin, bool& backward) {
+    struct Candidate {
+        size_t count = 0;
+        float travel = 0;
+        std::vector<float> x;
+        std::vector<bool> shown;
     };
-    subtract(obstacle,0); // the first pass already preserves each source gap
-    // Keep avoiding a retiring card while a different panel is starting.
-    if (!EqualRect(&obstacle,&peerFootprint)) subtract(peerFootprint,0);
-    if (!EqualRect(&obstacle,&panelFootprint)) subtract(panelFootprint,0);
-    subtract(fixedFootprint,margin);
-    subtract(fixedDetailFootprint,margin);
-    const auto fits=[&](float x,float w) {
-        return std::any_of(allowed.begin(),allowed.end(),[&](Span span){return x>=span.first-.51f && x+w<=span.second+.51f;});
-    };
-    bool repack=false;
-    for(size_t i=0;i<pills.size();++i)
-        if(!isSource(i) && !fits(positions[i],pills[i].width*scale))repack=true;
-    std::vector<bool> shown(pills.size(),true);
-    if(repack){
-        struct Candidate{
-            size_t count=0;
-            float travel=0;
-            std::vector<float> x;
-            std::vector<bool> shown;
-        };
-        const auto pack=[&](bool backward) {
-            Candidate out{0,0,positions,std::vector<bool>(positions.size(),false)};
-            float edge=backward?float(studioLane.right):float(studioLane.left);
-            for(size_t step=0;step<pills.size();++step){
-                const size_t i=backward?pills.size()-1-step:step;
-                if(isSource(i)){out.shown[i]=true;continue;}
-                const float width=pills[i].width*scale;
-                const float rest=compactPlaced.left+pills[i].restLeft*scale;
-                float best=0,distance=1e9f;
-                for (const auto& s:allowed) {
-                    if(!IsRectEmpty(&obstacle) && (onLeft(i)?s.second>obstacle.left:s.first<obstacle.right))continue;
-                    const float a=backward?s.first:std::max(s.first,edge);
-                    const float b=backward?std::min(s.second,edge):s.second;
-                    if(b-a+.01f<width)continue;
-                    const float xx=std::clamp(positions[i],a,std::max(a,b-width));
-                    const float d=std::abs(xx-rest);
-                    if(d<distance){best=xx;distance=d;}
-                }
-                if(distance>=1e9f)continue;
-                out.x[i]=best;
-                out.shown[i]=true;
-                out.travel+=distance;
-                ++out.count;
-                edge=backward?best-margin:best+width+margin;
-            }
-            return out;
-        };
-        auto forward=pack(false),back=pack(true);
-        auto& best=back.count>forward.count || (back.count==forward.count && back.travel<forward.travel)?back:forward;
-        positions=std::move(best.x);
-        shown=std::move(best.shown);
-    }
-    if(!studioRetargetFrom.empty()) {
-        // A disappearing panel must not pull the other chips instantly back.
-        // Keep their last on-screen coordinates and release them toward the
-        // new layout. Collision and original order have priority over easing.
-        const float t=float(studioRetargetProgress);
-        const float ease=t*t*(3.f-2.f*t);
-        for(size_t i=0;i<pills.size();++i){
-            if(!shown[i]||isSource(i))continue;
-            const auto from=studioRetargetFrom.find(pills[i].kind);
-            if(from==studioRetargetFrom.end())continue;
-            const float width=pills[i].width*scale;
-            float lo=-1e9f,hi=1e9f;
-            for(size_t j=i;j-->0;)if(shown[j]){
-                lo=positions[j]+pills[j].width*scale;
-                break;
-            }
-            for(size_t j=i+1;j<pills.size();++j)if(shown[j]){
-                hi=positions[j]-width;
-                break;
-            }
-            if(lo>hi)continue;
-            const float x=std::clamp(from->second+(positions[i]-from->second)*ease,lo,hi);
-            if(!IsRectEmpty(&obstacle) && (onLeft(i)?x+width>obstacle.left+.51f:x<obstacle.right-.51f))continue;
-            if(fits(x,width))positions[i]=x;
+    Candidate out{0, 0, positions, std::vector<bool>(positions.size(), false)};
+    float edge=backward?float(studioLane.right):float(studioLane.left);
+    for(size_t step=0;step<pills.size();++step){
+        const size_t i=backward?pills.size()-1-step:step;
+        if(isSource(i)){out.shown[i]=true;continue;}
+        const float width=pills[i].width*scale;
+        const float rest=compactPlaced.left+pills[i].restLeft*scale;
+        float best=0,distance=1e9f;
+        for (const auto& s:allowed) {
+            if(!IsRectEmpty(&obstacle) && (onLeft(i)?s.second>obstacle.left:s.first<obstacle.right))continue;
+            const float a=backward?s.first:std::max(s.first,edge);
+            const float b=backward?std::min(s.second,edge):s.second;
+            if(b-a+.01f<width)continue;
+            const float xx=std::clamp(positions[i],a,std::max(a,b-width));
+            const float d=std::abs(xx-rest);
+            if(d<distance){best=xx;distance=d;}
         }
+        if(distance>=1e9f)continue;
+        out.x[i]=best;
+        out.shown[i]=true;
+        out.travel+=distance;
+        ++out.count;
+        edge=backward?best-margin:best+width+margin;
     }
+    return out;
+}
+
+void BarWidgets::ApplyPillPositions(const float& scale, const RECT& obstacle, auto& isSource, auto& onLeft,
+    auto& positions, auto& fits, auto& shown) {
+    // A disappearing panel must not pull the other chips instantly back.
+    // Keep their last on-screen coordinates and release them toward the
+    // new layout. Collision and original order have priority over easing.
+    const float t=float(studioRetargetProgress);
+    const float ease=t*t*(3.f-2.f*t);
+    for(size_t i=0;i<pills.size();++i){
+        if(!shown[i]||isSource(i))continue;
+        const auto from=studioRetargetFrom.find(pills[i].kind);
+        if(from==studioRetargetFrom.end())continue;
+        const float width=pills[i].width*scale;
+        float lo=-1e9f,hi=1e9f;
+        for(size_t j=i;j-->0;)if(shown[j]){
+            lo=positions[j]+pills[j].width*scale;
+            break;
+        }
+        for(size_t j=i+1;j<pills.size();++j)if(shown[j]){
+            hi=positions[j]-width;
+            break;
+        }
+        if(lo>hi)continue;
+        const float x=std::clamp(from->second+(positions[i]-from->second)*ease,lo,hi);
+        if(!IsRectEmpty(&obstacle) && (onLeft(i)?x+width>obstacle.left+.51f:x<obstacle.right-.51f))continue;
+        if(fits(x,width))positions[i]=x;
+    }
+}
+
+bool BarWidgets::ClipOverflowPills(const float& scale, auto& positions, bool& repack, auto& shown) {
     bool displaced = repack;
     for (size_t i = 0; i < positions.size(); ++i) {
         positions[i] = std::round(positions[i]);
@@ -247,6 +196,92 @@ bool BarWidgets::LayoutStudioStrip() {
     return changed;
 }
 
+void BarWidgets::SplitAllowedSpan(auto& allowed, const RECT& rect, float& padding) {
+    using Span = std::pair<float, float>;
+    if(IsRectEmpty(&rect)||rect.top>=studioLane.bottom||rect.bottom<=studioLane.top)return;
+    std::vector<Span> next;
+    for(auto [a,b]:allowed){
+        if(rect.right+padding<=a || rect.left-padding>=b) next.emplace_back(a,b);
+        else {
+            if(a<rect.left-padding)next.emplace_back(a,rect.left-padding);
+            if(rect.right+padding<b)next.emplace_back(rect.right+padding,b);
+        }
+    }
+    allowed=std::move(next);
+}
+
+void BarWidgets::ChoosePackingDirection(const float& scale, const RECT& obstacle, auto& isSource, auto& onLeft,
+    auto& positions, auto& allowed, const float& margin, auto& shown) {
+    const auto pack=[&](bool backward) {
+        return PackAvailableSpans(scale, obstacle, isSource, onLeft, positions, allowed, margin, backward);
+    };
+    auto forward=pack(false),back=pack(true);
+    auto& best=back.count>forward.count || (back.count==forward.count && back.travel<forward.travel)?back:forward;
+    positions=std::move(best.x);
+    shown=std::move(best.shown);
+}
+
+void BarWidgets::SubtractFixedControls(const RECT& obstacle, auto& allowed, const float& margin) {
+    const auto subtract=[&](const RECT& rect,float padding) {
+        SplitAllowedSpan(allowed, rect, padding);
+    };
+    subtract(obstacle,0); // the first pass already preserves each source gap
+    // Keep avoiding a retiring card while a different panel is starting.
+    if (!EqualRect(&obstacle,&peerFootprint)) subtract(peerFootprint,0);
+    if (!EqualRect(&obstacle,&panelFootprint)) subtract(panelFootprint,0);
+    subtract(fixedFootprint,margin);
+    subtract(fixedDetailFootprint,margin);
+}
+
+void BarWidgets::PlaceRestingPills(const float& scale, const bool& own, const RECT& obstacle, auto& isSource,
+    auto& onLeft, auto& positions) {
+    positions.reserve(pills.size());
+    for (const auto& p : pills) positions.push_back(compactPlaced.left + p.restLeft * scale);
+    if (!IsRectEmpty(&obstacle)) {
+        PushNeighborPills(scale, own, obstacle, isSource, onLeft, positions);
+    }
+}
+
+bool BarWidgets::LayoutStudioStrip() {
+    if (pills.empty() || IsRectEmpty(&compactPlaced)) return false;
+    const float scale = strip.Scale();
+    RECT ownLaneHit{}, peerLaneHit{}, panelLaneHit{};
+    IntersectRect(&ownLaneHit, &studioLane, &studioFootprint);
+    IntersectRect(&peerLaneHit, &studioLane, &peerFootprint);
+    IntersectRect(&panelLaneHit, &studioLane, &panelFootprint);
+    const bool own = !IsRectEmpty(&ownLaneHit) && opened >= 0 && size_t(opened) < pills.size();
+    const RECT obstacle = own ? studioFootprint : !IsRectEmpty(&panelLaneHit) ? panelFootprint : !IsRectEmpty(&peerLaneHit) ? peerFootprint : RECT{};
+    const auto isSource=[&](size_t i) {return own && i==size_t(opened);};
+    const bool fromPeer=!own && !IsRectEmpty(&peerLaneHit) && EqualRect(&obstacle,&peerFootprint);
+    const RECT origin=fromPeer && !IsRectEmpty(&peerSource)?peerSource:obstacle;
+    const float originX=(origin.left+origin.right)*.5f;
+    const auto onLeft=[&](size_t i) {
+        const float center=compactPlaced.left+(pills[i].restLeft+pills[i].width*.5f)*scale;
+        return own ? i<size_t(opened) : center<originX;
+    };
+    std::vector<float> positions;
+    PlaceRestingPills(scale, own, obstacle, isSource, onLeft, positions);
+    // Try all usable intervals on each wing before clipping overflow.
+    using Span = std::pair<float, float>;
+    std::vector<Span> allowed{{float(studioLane.left),float(studioLane.right)}};
+    const float margin=8.f*scale;
+    SubtractFixedControls(obstacle, allowed, margin);
+    const auto fits=[&](float x,float w) {
+        return std::any_of(allowed.begin(),allowed.end(),[&](Span span){return x>=span.first-.51f && x+w<=span.second+.51f;});
+    };
+    bool repack=false;
+    for(size_t i=0;i<pills.size();++i)
+        if(!isSource(i) && !fits(positions[i],pills[i].width*scale))repack=true;
+    std::vector<bool> shown(pills.size(),true);
+    if(repack){
+        ChoosePackingDirection(scale, obstacle, isSource, onLeft, positions, allowed, margin, shown);
+    }
+    if(!studioRetargetFrom.empty()) {
+        ApplyPillPositions(scale, obstacle, isSource, onLeft, positions, fits, shown);
+    }
+    return ClipOverflowPills(scale, positions, repack, shown);
+}
+
 void BarWidgets::ApplyStudioReflow() {
     if (!Studio() || !strip.Visible() || !LayoutStudioStrip()) return;
     DrawStudioPlate();
@@ -261,32 +296,36 @@ void BarWidgets::DrawStudioPlate() {
     });
 }
 
+void BarWidgets::ShapeGlassFringe(auto& region) {
+    const float scale = strip.Scale();
+    const int h = int(std::ceil(height * scale));
+    const int fringe = strip.ViewportFringe();
+    for (const auto& p : pills) {
+        if (!StripPaints(p)) continue;
+        const int l = int(std::lround(p.left * scale));
+        const int r = int(std::lround((p.left + p.width) * scale));
+        const int corner = std::min(h, r-l);
+        if (corner <= 0) continue;
+        if (HRGN capsule = CreateRoundRectRgn(l - fringe, -fringe, r + 1 + fringe, h + 1 + fringe,
+                                             corner + 2 * fringe, corner + 2 * fringe)) {
+            CombineRgn(region, region, capsule, RGN_OR);
+            DeleteObject(capsule);
+        }
+    }
+    if (HRGN viewport = CreateRectRgn(0, 0, placed.right-placed.left, h)) {
+        CombineRgn(region, region, viewport, RGN_AND);
+        DeleteObject(viewport);
+    }
+    if (SetWindowRgn(strip.Handle(), region, FALSE)) studioRegion = true;
+    else DeleteObject(region);
+}
+
 void BarWidgets::ShapeCompactGlass() {
     std::vector<float> geometry{height,strip.Scale(),float(placed.right-placed.left)};
     for (const auto& p : pills) { geometry.push_back(p.left); geometry.push_back(StripPaints(p)?p.width:0); }
     if (geometry == clipLayout && studioRegion) return;
     if (HRGN region = CreateRectRgn(0, 0, 0, 0)) {
-        const float scale = strip.Scale();
-        const int h = int(std::ceil(height * scale));
-        const int fringe = strip.ViewportFringe();
-        for (const auto& p : pills) {
-            if (!StripPaints(p)) continue;
-            const int l = int(std::lround(p.left * scale));
-            const int r = int(std::lround((p.left + p.width) * scale));
-            const int corner = std::min(h, r-l);
-            if (corner <= 0) continue;
-            if (HRGN capsule = CreateRoundRectRgn(l - fringe, -fringe, r + 1 + fringe, h + 1 + fringe,
-                                                 corner + 2 * fringe, corner + 2 * fringe)) {
-                CombineRgn(region, region, capsule, RGN_OR);
-                DeleteObject(capsule);
-            }
-        }
-        if (HRGN viewport = CreateRectRgn(0, 0, placed.right-placed.left, h)) {
-            CombineRgn(region, region, viewport, RGN_AND);
-            DeleteObject(viewport);
-        }
-        if (SetWindowRgn(strip.Handle(), region, FALSE)) studioRegion = true;
-        else DeleteObject(region);
+        ShapeGlassFringe(region);
     }
     std::vector<Com<ID2D1RoundedRectangleGeometry>> paths;
     std::vector<ID2D1Geometry*> raw;
@@ -329,21 +368,21 @@ bool BarWidgets::DropPosition(POINT p, std::wstring& before, int& marker) const 
     RECT area{};
     if (Curated() || (top && !Studio()) || !lane || !lane(area) || !PtInRect(&area, p)) return false;
     before.clear();
-    const float s = strip.Scale();
-    marker = slot == Slot::Right ? area.left + int(8*s) : area.right - int(8*s);
+    const float scale = strip.Scale();
+    marker = slot == Slot::Right ? area.left + int(8*scale) : area.right - int(8*scale);
     if (!strip.Visible() || pills.empty()) return true;  // a vacant lane remains a drop target
     const auto& moving = pressedId.empty() && peer ? peer->pressedId : pressedId;
     std::string last;
     for (const auto& item : pills) {
         if (!item.visible || item.kind == "more" || Wide(item.kind) == moving) continue;
-        const int left = placed.left + int(std::lround(item.left*s));
-        const int w = int(std::lround(item.width*s));
+        const int left = placed.left + int(std::lround(item.left*scale));
+        const int w = int(std::lround(item.width*scale));
         if (p.x < left + w/2) {
             before = Wide(item.kind);
-            marker = left - int(std::lround(3*s));
+            marker = left - int(std::lround(3*scale));
             return true;
         }
-        marker = left + w + int(std::lround(3*s));
+        marker = left + w + int(std::lround(3*scale));
         last = item.kind;
     }
     if (overflow && !last.empty()) {
@@ -365,7 +404,7 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
     guideArea = area;
     guide->UseMonitorDpi(MonitorFromRect(&area, MONITOR_DEFAULTTONEAREST));
     guide->Place(area.left, area.top, area.right-area.left, area.bottom-area.top);
-    const float s = guide->Scale(), w = (area.right-area.left)/s, h = (area.bottom-area.top)/s;
+    const float scale = guide->Scale(), w = (area.right-area.left)/scale, h = (area.bottom-area.top)/scale;
     guide->Draw([&](ID2D1DeviceContext* c) {
         Com<ID2D1SolidColorBrush> b;
         if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x5A9BE6, mark < 0 ? .11f : .17f), b.Put()))) return;
@@ -374,12 +413,30 @@ void BarWidgets::ShowGuide(const RECT& area, int mark) {
         b->SetColor(D2D1::ColorF(0x86B5FF, mark < 0 ? .48f : .82f));
         c->DrawRoundedRectangle(box,b.Get(),1.f);
         if (mark >= 0) {
-            const float x = std::clamp(mark/s, 2.f, std::max(2.f,w-2.f));
+            const float x = std::clamp(mark/scale, 2.f, std::max(2.f,w-2.f));
             b->SetColor(D2D1::ColorF(0xCBE4FF));
             c->FillRoundedRectangle(D2D1::RoundedRect({x-1.5f,3,x+1.5f,h-3},1.5f,1.5f),b.Get());
         }
     });
     guide->Show();
+}
+
+void BarWidgets::TrackWidgetLane(POINT& cursor) {
+    if (haveDragPoint && lastDrag.x == cursor.x && lastDrag.y == cursor.y) return;
+    haveDragPoint = true;
+    lastDrag = cursor;
+    for (auto* bar : {this,peer}) {
+        if (!bar) continue;
+        RECT area{};
+        if (!bar->lane || !bar->lane(area) || IsRectEmpty(&area)) { bar->ClearGuide(); continue; }
+        std::wstring before;
+        int marker{};
+        const bool inside = bar->DropPosition(cursor,before,marker);
+        bar->ShowGuide(area,inside ? std::max(0,int(marker-area.left)) : -1);
+    }
+    const auto s = dragGhost->Scale();
+    SetWindowPos(dragGhost->Handle(),HWND_TOPMOST,cursor.x+int(12*s),cursor.y+int(15*s),0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+    dragGhost->Show();
 }
 
 void BarWidgets::TrackDrag(POINT p) {
@@ -399,11 +456,11 @@ void BarWidgets::TrackDrag(POINT p) {
         RegisterHotKey(strip.Handle(),kEscapeDrag,MOD_NOREPEAT,VK_ESCAPE);
         if (!dragGhost) dragGhost = std::make_unique<Surface>(L"One TaskBar moving widget",true);
         dragGhost->UseMonitorDpi(MonitorFromPoint(pressScreen, MONITOR_DEFAULTTONEAREST));
-        const float s = dragGhost->Scale();
+        const float scale = dragGhost->Scale();
         const std::string id(pressedId.begin(), pressedId.end());
         const auto label = PillText(id);
         const float w = std::clamp(draw::TextWidth(label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD)+32.f,75.f,176.f);
-        dragGhost->Place(p.x+int(12*s),p.y+int(15*s),int(std::ceil(w*s)),int(std::ceil(30*s)));
+        dragGhost->Place(p.x+int(12*scale),p.y+int(15*scale),int(std::ceil(w*scale)),int(std::ceil(30*scale)));
         dragGhost->Draw([&](ID2D1DeviceContext* c) {
             Com<ID2D1SolidColorBrush> b;
             if (FAILED(c->CreateSolidColorBrush(D2D1::ColorF(0x244675,.96f),b.Put()))) return;
@@ -413,21 +470,7 @@ void BarWidgets::TrackDrag(POINT p) {
             draw::Label(c,label,13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,{8,0,w-8,30},D2D1::ColorF(0xFFFFFF),false);
         });
     }
-    if (haveDragPoint && lastDrag.x == p.x && lastDrag.y == p.y) return;
-    haveDragPoint = true;
-    lastDrag = p;
-    for (auto* bar : {this,peer}) {
-        if (!bar) continue;
-        RECT area{};
-        if (!bar->lane || !bar->lane(area) || IsRectEmpty(&area)) { bar->ClearGuide(); continue; }
-        std::wstring before;
-        int marker{};
-        const bool inside = bar->DropPosition(p,before,marker);
-        bar->ShowGuide(area,inside ? std::max(0,int(marker-area.left)) : -1);
-    }
-    const auto s = dragGhost->Scale();
-    SetWindowPos(dragGhost->Handle(),HWND_TOPMOST,p.x+int(12*s),p.y+int(15*s),0,0,SWP_NOSIZE|SWP_NOACTIVATE);
-    dragGhost->Show();
+    return TrackWidgetLane(p);
 }
 
 void BarWidgets::CancelDrag() {
@@ -440,6 +483,18 @@ void BarWidgets::CancelDrag() {
     if (dragGhost && dragGhost->Visible()) { dragGhost->Hide(); dragGhost->ReleaseHiddenDrawing(); }
     ClearGuide();
     if (peer) peer->ClearGuide();
+}
+
+void BarWidgets::SaveDragOrder(auto& move) {
+    Json snapshot;
+    if (!data::Load(L"settings.json",snapshot) || !move(snapshot)) return;
+    bool changed = false;
+    const bool wrote = data::EditPreferences([&](Json& settings) { changed = move(settings); });
+    if (wrote && changed) {
+        Reload();
+        if (peer) peer->Reload();
+        if (layoutEdited) layoutEdited();
+    }
 }
 
 void BarWidgets::EndDrag(POINT p, bool commit) {
@@ -475,15 +530,44 @@ void BarWidgets::EndDrag(POINT p, bool commit) {
         model.Save(settings);
         return true;
     };
-    Json snapshot;
-    if (!data::Load(L"settings.json",snapshot) || !move(snapshot)) return;
-    bool changed = false;
-    const bool wrote = data::EditPreferences([&](Json& settings) { changed = move(settings); });
-    if (wrote && changed) {
-        Reload();
-        if (peer) peer->Reload();
-        if (layoutEdited) layoutEdited();
+    return SaveDragOrder(move);
+}
+
+bool BarWidgets::HandleStripDrag(UINT& msg, WPARAM& wParam, LPARAM& lParam) {
+    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED) { CancelDrag(); return false; }
+    if (msg == WM_TIMER && wParam == kHover) return true;
+    if (msg == WM_MOUSELEAVE) return true;
+    if (msg == WM_MOUSEMOVE || (msg == WM_TIMER && wParam == kDragPoll)) {
+        POINT p{};
+        if (msg == WM_MOUSEMOVE) p = ScreenPoint(strip.Handle(),lParam);
+        else {
+            if (!GetCursorPos(&p) || GetAsyncKeyState(VK_ESCAPE)<0) { CancelDrag(); return true; }
+            if (physicalPress && GetAsyncKeyState(VK_LBUTTON)>=0) {
+                if (pressedId != L"more") TrackDrag(p);
+                EndDrag(p,true);
+                return true;
+            }
+        }
+        if (pressedId != L"more") TrackDrag(p);
+        return true;
     }
+    if (msg == WM_MOUSEWHEEL && dragging) {
+        const POINT p{GET_X_LPARAM(lParam),GET_Y_LPARAM(lParam)};
+        for (auto* bar : {this,peer}) {
+            RECT band{};
+            if (bar && bar->lane && bar->lane(band) && PtInRect(&band,p)) bar->ChangePage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
+        }
+        haveDragPoint = false;
+        TrackDrag(p);
+        return true;
+    }
+    if (msg == WM_LBUTTONUP) {
+        const POINT p = ScreenPoint(strip.Handle(),lParam);
+        if (pressedId != L"more") TrackDrag(p);  // fast drag: catch a final move with no intermediate message
+        EndDrag(p,true);
+        return true;
+    }
+    return false;
 }
 
 bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
@@ -510,39 +594,6 @@ bool BarWidgets::DragMessage(UINT msg,WPARAM w,LPARAM l) {
         CancelDrag();
         return true;
     }
-    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED) { CancelDrag(); return false; }
-    if (msg == WM_TIMER && w == kHover) return true;
-    if (msg == WM_MOUSELEAVE) return true;
-    if (msg == WM_MOUSEMOVE || (msg == WM_TIMER && w == kDragPoll)) {
-        POINT p{};
-        if (msg == WM_MOUSEMOVE) p = ScreenPoint(strip.Handle(),l);
-        else {
-            if (!GetCursorPos(&p) || GetAsyncKeyState(VK_ESCAPE)<0) { CancelDrag(); return true; }
-            if (physicalPress && GetAsyncKeyState(VK_LBUTTON)>=0) {
-                if (pressedId != L"more") TrackDrag(p);
-                EndDrag(p,true);
-                return true;
-            }
-        }
-        if (pressedId != L"more") TrackDrag(p);
-        return true;
-    }
-    if (msg == WM_MOUSEWHEEL && dragging) {
-        const POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
-        for (auto* bar : {this,peer}) {
-            RECT band{};
-            if (bar && bar->lane && bar->lane(band) && PtInRect(&band,p)) bar->ChangePage(GET_WHEEL_DELTA_WPARAM(w) < 0 ? 1 : -1);
-        }
-        haveDragPoint = false;
-        TrackDrag(p);
-        return true;
-    }
-    if (msg == WM_LBUTTONUP) {
-        const POINT p = ScreenPoint(strip.Handle(),l);
-        if (pressedId != L"more") TrackDrag(p);  // fast drag: catch a final move with no intermediate message
-        EndDrag(p,true);
-        return true;
-    }
-    return false;
+    return HandleStripDrag(msg, w, l);
 }
 } // namespace otb

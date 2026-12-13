@@ -220,39 +220,7 @@ std::wstring ColourName(int choice) {
 
 }  // namespace
 
-void DesktopWidgets::Menu(Widget& widget) {
-    if (!data::Writable()) return;
-    std::vector<GlassMenuItem> menu;
-    const widgets::Kind* kind = widgets::Find(widget.tile.family);
-    // Sizes of this widget's family.
-    std::wstring own = std::to_wstring(widget.tile.columns) + L"x" + std::to_wstring(widget.tile.rows);
-    if (kind) {
-        GlassMenuItem sizes{5, L"크기"};
-        for (size_t i = 0; i < kind->spans.size(); ++i) sizes.children.push_back({100 + int(i), SpanLabel(kind->spans[i]), kind->spans[i] == own ? "next" : nullptr});
-        menu.push_back(sizes);
-    }
-    menu.push_back(ColourMenu(widget.color));
-    // What a click opens (the search and favourite-app widgets open their own things).
-    if (widget.tile.family != L"search" && widget.tile.family != L"apps") {
-        GlassMenuItem open{6, L"클릭하면 열기"};
-        std::wstring standard = widgets::DefaultTarget(widget.tile.family);
-        open.children.push_back({200, L"기본 앱 (" + widgets::TargetName(standard) + L")", widget.open.empty() ? "next" : nullptr});
-        if (!widget.open.empty() && widget.open != L"none") open.children.push_back({204, widgets::TargetName(widget.open), "next"});
-        open.children.push_back({201, L"다른 앱 고르기"});
-        open.children.push_back({202, L"파일 고르기"});
-        open.children.push_back({203, L"열지 않음", widget.open == L"none" ? "next" : nullptr});
-        menu.push_back(open);
-    }
-    // the card's background on or off.
-    menu.push_back({9, widget.bare ? L"배경 표시" : L"배경 제거"});
-    menu.push_back({});
-    menu.push_back({3, L"위젯 추가"});
-    menu.push_back({1, L"정리"});
-    menu.push_back({2, L"제거"});
-    POINT at;
-    GetCursorPos(&at);
-    std::wstring id = widget.id, family = widget.tile.family;
-    int choice = glass_menu::Run(menu, at);
+void DesktopWidgets::ApplyEditChoice(auto& widget, auto& kind, POINT& at, std::wstring& id, std::wstring& family, int& choice) {
     if (choice == 1) {
         Arrange();
     } else if (choice == 2) {
@@ -289,6 +257,42 @@ void DesktopWidgets::Menu(Widget& widget) {
     } else if (choice >= 300) {
         SetRows({id}, "Color", ColourName(choice));
     }
+}
+
+void DesktopWidgets::Menu(Widget& widget) {
+    if (!data::Writable()) return;
+    std::vector<GlassMenuItem> menu;
+    const widgets::Kind* kind = widgets::Find(widget.tile.family);
+    // Sizes of this widget's family.
+    std::wstring own = std::to_wstring(widget.tile.columns) + L"x" + std::to_wstring(widget.tile.rows);
+    if (kind) {
+        GlassMenuItem sizes{5, L"크기"};
+        for (size_t i = 0; i < kind->spans.size(); ++i) sizes.children.push_back({100 + int(i), SpanLabel(kind->spans[i]), kind->spans[i] == own ? "next" : nullptr});
+        menu.push_back(sizes);
+    }
+    menu.push_back(ColourMenu(widget.color));
+    // What a click opens (the search and favourite-app widgets open their own things).
+    if (widget.tile.family != L"search" && widget.tile.family != L"apps") {
+        GlassMenuItem open{6, L"클릭하면 열기"};
+        std::wstring standard = widgets::DefaultTarget(widget.tile.family);
+        open.children.push_back({200, L"기본 앱 (" + widgets::TargetName(standard) + L")", widget.open.empty() ? "next" : nullptr});
+        if (!widget.open.empty() && widget.open != L"none") open.children.push_back({204, widgets::TargetName(widget.open), "next"});
+        open.children.push_back({201, L"다른 앱 고르기"});
+        open.children.push_back({202, L"파일 고르기"});
+        open.children.push_back({203, L"열지 않음", widget.open == L"none" ? "next" : nullptr});
+        menu.push_back(open);
+    }
+    // the card's background on or off.
+    menu.push_back({9, widget.bare ? L"배경 표시" : L"배경 제거"});
+    menu.push_back({});
+    menu.push_back({3, L"위젯 추가"});
+    menu.push_back({1, L"정리"});
+    menu.push_back({2, L"제거"});
+    POINT at;
+    GetCursorPos(&at);
+    std::wstring id = widget.id, family = widget.tile.family;
+    int choice = glass_menu::Run(menu, at);
+    ApplyEditChoice(widget, kind, at, id, family, choice);
 }
 
 void DesktopWidgets::GroupMenu() {
@@ -364,44 +368,48 @@ void DesktopWidgets::ProbeGallery(bool open) {
     else if (gallery) gallery->Hide();
 }
 
+void DesktopWidgets::FindGalleryScreen() {
+    std::vector<WidgetGallery::Choice> choices;
+    // By category, in the catalog's order within each.
+    for (int category = 0; category < int(widgets::Categories().size()); ++category)
+        for (const auto& kind : widgets::Kinds())
+            if (kind.category == category)
+                for (const auto& span : kind.spans)
+                    choices.push_back({kind.key, span, std::wstring(kind.title) + L" " + SpanLabel(span), category});
+    gallery = std::make_unique<WidgetGallery>(std::move(choices));
+    gallery->add = [this](const std::wstring& family, const std::wstring& span, int screen, std::optional<POINT> at) -> std::wstring {
+        if (!data::Writable()) return L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
+
+        if (screens.empty()) screens = ReadWidgetScreens();
+        if (screen < 0 || size_t(screen) >= screens.size()) return L"";
+        Json slots;
+        data::Load(kFile, slots);
+        size_t count = 0;
+        for (const auto& slot : slots.Items()) {
+            if (FindWidgetScreen(screens, slot["Monitor"].String()) == screen) {
+                ++count;
+            }
+        }
+        if (count >= kLimit) {
+            return L"위젯은 " + std::to_wstring(kLimit) + L"개까지 둘 수 있습니다";
+        }
+        // The nearest free place to where the desktop menu was opened, else from the top left.
+        float x = kStep, y = kStep;
+        if (at) {
+            x = (at->x - screens[size_t(screen)].work.left) / screens[size_t(screen)].scale;
+            y = (at->y - screens[size_t(screen)].work.top) / screens[size_t(screen)].scale;
+        }
+        Add(family, span, screen, x, y);
+        if (const auto* known = widgets::Find(family)) return std::wstring(known->title) + L" " + SpanLabel(span) + L" 위젯을 추가했습니다";
+        return L"";
+    };
+}
+
 void DesktopWidgets::ShowGallery(std::optional<POINT> anchor) {
     if (screens.empty()) screens = ReadWidgetScreens();
     if (screens.empty()) return;
     if (!gallery) {
-        std::vector<WidgetGallery::Choice> choices;
-        // By category, in the catalog's order within each.
-        for (int category = 0; category < int(widgets::Categories().size()); ++category)
-            for (const auto& kind : widgets::Kinds())
-                if (kind.category == category)
-                    for (const auto& span : kind.spans)
-                        choices.push_back({kind.key, span, std::wstring(kind.title) + L" " + SpanLabel(span), category});
-        gallery = std::make_unique<WidgetGallery>(std::move(choices));
-        gallery->add = [this](const std::wstring& family, const std::wstring& span, int screen, std::optional<POINT> at) -> std::wstring {
-            if (!data::Writable()) return L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
-
-            if (screens.empty()) screens = ReadWidgetScreens();
-            if (screen < 0 || size_t(screen) >= screens.size()) return L"";
-            Json slots;
-            data::Load(kFile, slots);
-            size_t count = 0;
-            for (const auto& slot : slots.Items()) {
-                if (FindWidgetScreen(screens, slot["Monitor"].String()) == screen) {
-                    ++count;
-                }
-            }
-            if (count >= kLimit) {
-                return L"위젯은 " + std::to_wstring(kLimit) + L"개까지 둘 수 있습니다";
-            }
-            // The nearest free place to where the desktop menu was opened, else from the top left.
-            float x = kStep, y = kStep;
-            if (at) {
-                x = (at->x - screens[size_t(screen)].work.left) / screens[size_t(screen)].scale;
-                y = (at->y - screens[size_t(screen)].work.top) / screens[size_t(screen)].scale;
-            }
-            Add(family, span, screen, x, y);
-            if (const auto* known = widgets::Find(family)) return std::wstring(known->title) + L" " + SpanLabel(span) + L" 위젯을 추가했습니다";
-            return L"";
-        };
+        FindGalleryScreen();
     }
     gallery->scheme = TileScheme::Plain(style::Dark());  // TileScheme.Desktop
     gallery->coloured = glass && style::Fluid();
@@ -470,33 +478,7 @@ void DesktopWidgets::Remove(const std::wstring& id) {
     RebuildSoon();
 }
 
-std::string DesktopWidgets::EditTest() {
-    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) == 0) return "";
-    std::string report;
-    auto step = [&](bool ok) { report += ok ? "1" : "0"; };
-    auto again = [&] {
-        Forget();
-        Rebuild();
-    };
-    auto area = [](const Widget& w) { return Area{w.x, w.y, w.width, w.height}; };
-    auto apart = [&] {
-        for (size_t a = 0; a < widgets.size(); ++a)
-            for (size_t b = a + 1; b < widgets.size(); ++b)
-                if (widgets[a]->screen == widgets[b]->screen && area(*widgets[a]).Touches(area(*widgets[b]))) return false;
-        return true;
-    };
-    auto find = [&](const std::wstring& id) -> Widget* {
-        for (auto& widget : widgets)
-            if (widget->id == id) return widget.get();
-        return nullptr;
-    };
-    auto row = [](const std::wstring& id) {
-        Json file;
-        data::Load(kFile, file);
-        for (const auto& item : file.Items())
-            if (item["Id"].String() == id) return item;
-        return Json();
-    };
+void DesktopWidgets::CheckCreatedWidget(auto& step, auto& again, auto& area, auto& apart, auto& find, auto& row) {
     size_t count = widgets.size();
     step(count > 0 && data::Writable());
     std::vector<std::wstring> before;
@@ -533,6 +515,36 @@ std::string DesktopWidgets::EditTest() {
     Remove(added);
     again();
     step(widgets.size() == count && row(added)["Id"].String().empty());
+}
+
+std::string DesktopWidgets::EditTest() {
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) == 0) return "";
+    std::string report;
+    auto step = [&](bool ok) { report += ok ? "1" : "0"; };
+    auto again = [&] {
+        Forget();
+        Rebuild();
+    };
+    auto area = [](const Widget& w) { return Area{w.x, w.y, w.width, w.height}; };
+    auto apart = [&] {
+        for (size_t a = 0; a < widgets.size(); ++a)
+            for (size_t b = a + 1; b < widgets.size(); ++b)
+                if (widgets[a]->screen == widgets[b]->screen && area(*widgets[a]).Touches(area(*widgets[b]))) return false;
+        return true;
+    };
+    auto find = [&](const std::wstring& id) -> Widget* {
+        for (auto& widget : widgets)
+            if (widget->id == id) return widget.get();
+        return nullptr;
+    };
+    auto row = [](const std::wstring& id) {
+        Json file;
+        data::Load(kFile, file);
+        for (const auto& item : file.Items())
+            if (item["Id"].String() == id) return item;
+        return Json();
+    };
+    CheckCreatedWidget(step, again, area, apart, find, row);
     return report;
 }
 
@@ -554,6 +566,35 @@ bool DesktopWidgets::ArrangeNow(std::optional<std::wstring> monitor) {
         Arrange();
     }
     return true;
+}
+
+void DesktopWidgets::WriteDefaultSlot(int& screen, int& target, float& areaHeight, auto& layout, float& top,
+    float& left, std::wstring& monitor, auto& rows) {
+    if (screen < 0) {
+        rows.clear();
+    } else {
+        widgets::KeepOtherDisplays(rows, screens, target);
+    }
+    float y = top;
+    for (const auto& line : layout) {
+        float height = SpanSize(line.front().second[2] - L'0');
+        if (y + height > areaHeight - 8) break;
+        float x = left;
+        for (const auto& [family, span] : line) {
+            float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
+            Json row = Json::Object();
+            row.Set("Id", Json::Of(NewId()));
+            row.Set("Key", Json::Of(family + L":" + span));
+            row.Set("Monitor", Json::Of(monitor));
+            row.Set("X", Json::Of(double(x)));
+            row.Set("Y", Json::Of(double(y)));
+            row.Set("Width", Json::Of(double(w)));
+            row.Set("Height", Json::Of(double(h)));
+            rows.push_back(row);
+            x += w + WidgetTile::kGap;
+        }
+        y += height + WidgetTile::kGap;
+    }
 }
 
 // The default arrangement: a block four cells wide against the right edge of the primary monitor, a big clock over
@@ -578,31 +619,7 @@ bool DesktopWidgets::WriteDefault(int screen) {
     float left = areaWidth - kStep - SpanSize(4), top = kStep;
     std::wstring monitor = screens[size_t(target)].id;
     return Edit([&](std::vector<Json>& rows) {
-        if (screen < 0) {
-            rows.clear();
-        } else {
-            widgets::KeepOtherDisplays(rows, screens, target);
-        }
-        float y = top;
-        for (const auto& line : layout) {
-            float height = SpanSize(line.front().second[2] - L'0');
-            if (y + height > areaHeight - 8) break;
-            float x = left;
-            for (const auto& [family, span] : line) {
-                float w = SpanSize(span[0] - L'0'), h = SpanSize(span[2] - L'0');
-                Json row = Json::Object();
-                row.Set("Id", Json::Of(NewId()));
-                row.Set("Key", Json::Of(family + L":" + span));
-                row.Set("Monitor", Json::Of(monitor));
-                row.Set("X", Json::Of(double(x)));
-                row.Set("Y", Json::Of(double(y)));
-                row.Set("Width", Json::Of(double(w)));
-                row.Set("Height", Json::Of(double(h)));
-                rows.push_back(row);
-                x += w + WidgetTile::kGap;
-            }
-            y += height + WidgetTile::kGap;
-        }
+        WriteDefaultSlot(screen, target, areaHeight, layout, top, left, monitor, rows);
     });
 }
 

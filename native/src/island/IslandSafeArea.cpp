@@ -62,37 +62,7 @@ void Island::RefreshSafeArea() {
     UpdateSafeArea(GetForegroundWindow());
 }
 
-void Island::UpdateSafeArea(HWND front) {
-    if (!holdsBand) {
-        return;
-    }
-    const HMONITOR monitor = MonitorFromWindow(Handle(), MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{sizeof(info)};
-    if (!GetMonitorInfoW(monitor, &info)) {
-        return;
-    }
-    DWORD process = 0;
-    GetWindowThreadProcessId(front, &process);
-    if (front && process != GetCurrentProcessId() && MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) == monitor) {
-        wchar_t name[80]{};
-        GetClassNameW(front, name, ARRAYSIZE(name));
-        if (wcscmp(name, L"Progman") == 0 || wcscmp(name, L"WorkerW") == 0) {
-            safeTarget = nullptr;
-        } else if (wcscmp(name, L"Shell_TrayWnd") != 0 && wcscmp(name, L"Shell_SecondaryTrayWnd") != 0) {
-            safeTarget = front;
-        }
-    }
-    RECT frame{};
-    DWORD cloaked = 0;
-    const bool eligible = safeTarget && IsWindow(safeTarget) && IsWindowVisible(safeTarget) && !IsIconic(safeTarget) &&
-                          MonitorFromWindow(safeTarget, MONITOR_DEFAULTTONEAREST) == monitor && GetWindowRect(safeTarget, &frame);
-    if (eligible) {
-        DwmGetWindowAttribute(safeTarget, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-    }
-    const bool full = eligible && frame.left <= info.rcMonitor.left + 1 && frame.top <= info.rcMonitor.top + 1 &&
-                      frame.right >= info.rcMonitor.right - 1 && frame.bottom >= info.rcMonitor.bottom - 1;
-    // A fullscreen browser can retain WS_MAXIMIZE. Full monitor coverage still leaves the band unfilled.
-    const bool black = eligible && !cloaked && !full && IsZoomed(safeTarget);
+void Island::UpdateCurtainBounds(const HMONITOR& monitor, MONITORINFO& info, const bool& black) {
     const bool changed = black != safeBlack;
     safeBlack = black;
     if (!black) {
@@ -125,5 +95,39 @@ void Island::UpdateSafeArea(HWND front) {
     }
     ShowWindow(Handle(), SW_SHOWNA);
     SetWindowPos(Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void Island::UpdateSafeArea(HWND front) {
+    if (!holdsBand) {
+        return;
+    }
+    const HMONITOR monitor = MonitorFromWindow(Handle(), MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(monitor, &info)) {
+        return;
+    }
+    DWORD process = 0;
+    GetWindowThreadProcessId(front, &process);
+    if (front && process != GetCurrentProcessId() && MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) == monitor) {
+        wchar_t name[80]{};
+        GetClassNameW(front, name, ARRAYSIZE(name));
+        if (wcscmp(name, L"Progman") == 0 || wcscmp(name, L"WorkerW") == 0) {
+            safeTarget = nullptr;
+        } else if (wcscmp(name, L"Shell_TrayWnd") != 0 && wcscmp(name, L"Shell_SecondaryTrayWnd") != 0) {
+            safeTarget = front;
+        }
+    }
+    RECT frame{};
+    DWORD cloaked = 0;
+    const bool eligible = safeTarget && IsWindow(safeTarget) && IsWindowVisible(safeTarget) && !IsIconic(safeTarget) &&
+                          MonitorFromWindow(safeTarget, MONITOR_DEFAULTTONEAREST) == monitor && GetWindowRect(safeTarget, &frame);
+    if (eligible) {
+        DwmGetWindowAttribute(safeTarget, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+    }
+    const bool full = eligible && frame.left <= info.rcMonitor.left + 1 && frame.top <= info.rcMonitor.top + 1 &&
+                      frame.right >= info.rcMonitor.right - 1 && frame.bottom >= info.rcMonitor.bottom - 1;
+    // A fullscreen browser can retain WS_MAXIMIZE. Full monitor coverage still leaves the band unfilled.
+    const bool black = eligible && !cloaked && !full && IsZoomed(safeTarget);
+    return UpdateCurtainBounds(monitor, info, black);
 }
 }  // namespace otb

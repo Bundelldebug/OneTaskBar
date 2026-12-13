@@ -49,28 +49,28 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     const auto monitor = MonitorFromRect(&box, MONITOR_DEFAULTTONEAREST);
     surface.SetZoom(density);
     surface.UseMonitorDpi(monitor);
-    float s = surface.Scale();
+    float scale = surface.Scale();
     radius = corner;
     legibility = level;
     fromPart = bud != nullptr;
     fromSheet = bud && bud->sheet;
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    LONG bar = info.rcMonitor.bottom - LONG(std::lround((kBarTop + style::dockLift) * s));
+    LONG bar = info.rcMonitor.bottom - LONG(std::lround((kBarTop + style::dockLift) * scale));
     RECT part = bud ? bud->source : RECT{box.left, bar - 1, box.right, bar};
     RECT around;
     UnionRect(&around, &box, &part);
     // Room for the drop above the bar and the spring's overshoot.
-    InflateRect(&around, LONG(24 * s), LONG(40 * s));
+    InflateRect(&around, LONG(24 * scale), LONG(40 * scale));
     IntersectRect(&around, &around, &info.rcMonitor);
     // Never the whole monitor: the shell takes such a window for a fullscreen app, and the dock hides from it.
     if (EqualRect(&around, &info.rcMonitor)) around.top += 1;
     auto local = [&](const RECT& r) {
-        return D2D1::RectF((r.left - around.left) / s, (r.top - around.top) / s, (r.right - around.left) / s, (r.bottom - around.top) / s);
+        return D2D1::RectF((r.left - around.left) / scale, (r.top - around.top) / scale, (r.right - around.left) / scale, (r.bottom - around.top) / scale);
     };
     panel = local(box);
     source = local(part);
-    edge = (bar - around.top) / s;
+    edge = (bar - around.top) / scale;
     surface.Place(around.left, around.top, around.right - around.left, around.bottom - around.top);
     Frame(0);
     surface.Show();
@@ -116,54 +116,7 @@ float FluidUnfold::PillFrame(double at) {
     return std::clamp(leave, 0.f, 1.f);
 }
 
-float FluidUnfold::Frame(double at) {
-    if (plain) {
-        const float k = Glide(0, .44, at);
-        const auto shape = D2D1::RectF(Mix(source.left, panel.left, k), Mix(source.top, panel.top, k),
-                                       Mix(source.right, panel.right, k), Mix(source.bottom, panel.bottom, k));
-        drawnCorner = std::min(radius, std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
-        drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
-        drawn = Squircle(shape, drawnCorner, 2.6);
-        surface.DrawPlate([&](ID2D1DeviceContext* context) {
-            if (solid) {
-                Com<ID2D1SolidColorBrush> brush;
-                context->CreateSolidColorBrush(plainColour, brush.Put());
-                if (brush && drawn) context->FillGeometry(drawn.Get(), brush.Get());
-            } else material::GlassPlate(context, shape, drawnCorner, true, legibility);
-        });
-        if (drawn) surface.SetGlassOutline(drawn.Get());
-        return k;
-    }
-    if (pill) return PillFrame(at);
-    // Out of the dock part comes only a drop with the ring in it. It rises clear of the bar and opens into the panel
-    // there: nothing wider than the part ever hangs on it. A sheet taking another's place changes shape straight over.
-    D2D1_POINT_2F home = D2D1::Point2F(panel.left + waitAt.x, panel.top + waitAt.y);
-    D2D1_RECT_F shape;
-    float corner, taken, across;
-    D2D1_POINT_2F drop = home;
-    if (fromSheet) {
-        across = Glide(0, .4, at);
-        float down = Glide(0, .44, at);
-        shape = D2D1::RectF(Mix(source.left, panel.left, across), Mix(source.top, panel.top, down), Mix(source.right, panel.right, across),
-                            Mix(source.bottom, panel.bottom, down));
-        corner = radius;
-        taken = across;
-    } else {
-        float rise = Glide(0, .18, at);
-        across = Glide(.13, .44, at);
-        float down = Glide(.14, .46, at);
-        D2D1_POINT_2F from = fromPart ? D2D1::Point2F((source.left + source.right) / 2, (source.top + source.bottom) / 2) :
-                                        D2D1::Point2F((panel.left + panel.right) / 2, edge);
-        float inX = std::clamp(home.x, panel.left + 22, std::max(panel.left + 22, panel.right - 22));
-        float inY = std::clamp(home.y, panel.top + 22, std::max(panel.top + 22, panel.bottom - 22));
-        drop = D2D1::Point2F(Mix(from.x, inX, rise), Mix(from.y, inY, rise));
-        float size = Mix(14, 34, Smooth(0, .12, at));
-        shape = D2D1::RectF(Mix(drop.x - size / 2, panel.left, across), Mix(drop.y - size / 2, panel.top, down), Mix(drop.x + size / 2, panel.right, across),
-                            Mix(drop.y + size / 2, panel.bottom, down));
-        corner = Mix(size / 2, radius, std::min(1.f, across));
-        taken = rise;
-    }
-    if (shape.right - shape.left < 2) shape.right = shape.left + 2;
+void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F& shape, float& corner, D2D1_POINT_2F& drop) {
     if (shape.bottom - shape.top < 2) shape.bottom = shape.top + 2;
     float w = shape.right - shape.left, h = shape.bottom - shape.top;
     corner = std::max(0.f, std::min(corner, std::min(w, h) / 2));
@@ -200,6 +153,61 @@ float FluidUnfold::Frame(double at) {
         if (light) light(context, shape, corner);
         if (!ringTaken) fluid_look::Orb(context, at2, std::min(11.f, std::min(w, h) * .3f), float(at) * 2.2f, ringHome ? Smooth(.18, .28, at) : Smooth(.01, .06, at));
     });
+}
+
+float FluidUnfold::UpdatePanelShape(double& at) {
+    const float k = Glide(0, .44, at);
+    const auto shape = D2D1::RectF(Mix(source.left, panel.left, k), Mix(source.top, panel.top, k),
+                                   Mix(source.right, panel.right, k), Mix(source.bottom, panel.bottom, k));
+    drawnCorner = std::min(radius, std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
+    drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
+    drawn = Squircle(shape, drawnCorner, 2.6);
+    surface.DrawPlate([&](ID2D1DeviceContext* context) {
+        if (solid) {
+            Com<ID2D1SolidColorBrush> brush;
+            context->CreateSolidColorBrush(plainColour, brush.Put());
+            if (brush && drawn) context->FillGeometry(drawn.Get(), brush.Get());
+        } else material::GlassPlate(context, shape, drawnCorner, true, legibility);
+    });
+    if (drawn) surface.SetGlassOutline(drawn.Get());
+    return k;
+}
+
+float FluidUnfold::Frame(double at) {
+    if (plain) {
+        return UpdatePanelShape(at);
+    }
+    if (pill) return PillFrame(at);
+    // Out of the dock part comes only a drop with the ring in it. It rises clear of the bar and opens into the panel
+    // there: nothing wider than the part ever hangs on it. A sheet taking another's place changes shape straight over.
+    D2D1_POINT_2F home = D2D1::Point2F(panel.left + waitAt.x, panel.top + waitAt.y);
+    D2D1_RECT_F shape;
+    float corner, taken, across;
+    D2D1_POINT_2F drop = home;
+    if (fromSheet) {
+        across = Glide(0, .4, at);
+        float down = Glide(0, .44, at);
+        shape = D2D1::RectF(Mix(source.left, panel.left, across), Mix(source.top, panel.top, down), Mix(source.right, panel.right, across),
+                            Mix(source.bottom, panel.bottom, down));
+        corner = radius;
+        taken = across;
+    } else {
+        float rise = Glide(0, .18, at);
+        across = Glide(.13, .44, at);
+        float down = Glide(.14, .46, at);
+        D2D1_POINT_2F from = fromPart ? D2D1::Point2F((source.left + source.right) / 2, (source.top + source.bottom) / 2) :
+                                        D2D1::Point2F((panel.left + panel.right) / 2, edge);
+        float inX = std::clamp(home.x, panel.left + 22, std::max(panel.left + 22, panel.right - 22));
+        float inY = std::clamp(home.y, panel.top + 22, std::max(panel.top + 22, panel.bottom - 22));
+        drop = D2D1::Point2F(Mix(from.x, inX, rise), Mix(from.y, inY, rise));
+        float size = Mix(14, 34, Smooth(0, .12, at));
+        shape = D2D1::RectF(Mix(drop.x - size / 2, panel.left, across), Mix(drop.y - size / 2, panel.top, down), Mix(drop.x + size / 2, panel.right, across),
+                            Mix(drop.y + size / 2, panel.bottom, down));
+        corner = Mix(size / 2, radius, std::min(1.f, across));
+        taken = rise;
+    }
+    if (shape.right - shape.left < 2) shape.right = shape.left + 2;
+    ApplyArrivalShape(at, home, shape, corner, drop);
     if (drawn) surface.SetGlassOutline(drawn.Get());
     return taken;
 }

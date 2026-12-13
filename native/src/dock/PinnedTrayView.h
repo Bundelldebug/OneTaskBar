@@ -38,5 +38,8 @@ private:
     bool vertical = false;
     std::wstring heldKey, tipText;
     size_t builds = 0;
+
+    bool ActivateTrayCell(UINT& message, float& scale, int& at);
+    void DrawTrayArtwork(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& shift);
 };
 }

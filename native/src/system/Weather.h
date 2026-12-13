@@ -44,6 +44,9 @@ public:
 private:
     Weather() = default;
     void Fetch(HWND notify, UINT message);
+
+    static void ParseForecastTime(auto& rainAt, std::wstring& rainText, std::wstring& text, auto& at);
+    static void ReadWeatherRow(auto& report, auto& dates, auto& lows, auto& highs, auto& rain, auto& codes);
 };
 
 }  // namespace otb

@@ -66,5 +66,27 @@ private:
     HMONITOR configured = nullptr;
     bool rebuilding = false;
     static inline DockDisplays* active = nullptr;
+
+    static auto CheckDockGeometry(auto& capacityScenes, auto& check, auto& dock, auto& bar, auto& chips,
+        MONITORINFO& info, const float& scale, const float& width, float& left, bool& verify);
+    static void CheckAlignedMedia(auto& check, auto& dock, auto& bar, auto& chips, const float& width,
+        auto& filledCapacity);
+    static bool ApplyAlignmentSettings(bool& passed, auto& checks, auto& capacityScenes, auto& check, auto& original);
+    static void PrepareAlignmentFixture(auto& check, auto& original);
+    static void CheckChipPlacement(auto& dock, auto& bar, auto& chips);
+    static void CountMediaSlots(auto& check, auto& dock, auto& bar, auto& chips, auto& folded,
+        auto& filledCapacity);
+    static void CheckStartAlignment(auto& capacityScenes, auto& check);
+    static void CheckStandaloneStatus(auto& check, auto& dock, auto& bar, auto& manager, auto& chips);
+    static bool SetDisplayFixture(bool& passed, auto& checks, auto& check, auto& original);
+    static void CheckLegacyRouting(auto& check);
+    static void CheckStatusPolicy(auto& check, auto& dock, auto& bar, auto& chips);
+    void CreatePrimaryDock(auto& dock);
+    void ConnectDisplayBar(auto& entry, auto& dock, auto& bar);
+    void ConnectDisplayChips(auto& entry, auto& parts, auto& dock, auto& bar);
+    void CreateDisplayEntry(auto& partsAt, auto& wanted, bool& watch);
+    static void CheckReservationReuse(auto& check, int& removed, int& added, int& positioned, RECT& approved, auto& dock,
+        RECT& changed);
+    static void CheckRegistrationCount(auto& check);
 };
 }  // namespace otb

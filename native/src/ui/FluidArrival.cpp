@@ -116,6 +116,19 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
     if (outline) surface.SetGlassOutline(outline.Get());
 }
 
+void FluidArrival::DrawArrivalSheet(ID2D1DeviceContext*& context, auto& body, auto& sheet, float& head) const {
+    // Cut by the sheet, rising a little into place.
+    if (Com<ID2D1PathGeometry> outline = fluid_look::Membrane(context, sheet)) {
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), head), nullptr);
+        D2D1_MATRIX_3X2_F outer;
+        context->GetTransform(&outer);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0, 8 * (1 - head)) * outer);
+        body();
+        context->SetTransform(outer);
+        context->PopLayer();
+    }
+}
+
 void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, const std::function<void()>& body) const {
     if (!Running()) {
         body();
@@ -143,16 +156,7 @@ void FluidArrival::Content(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
     float head = Head();
     context->Clear(D2D1::ColorF(0, 0.f));
     if (head > 0) {
-        // Cut by the sheet, rising a little into place.
-        if (Com<ID2D1PathGeometry> outline = fluid_look::Membrane(context, sheet)) {
-            context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), head), nullptr);
-            D2D1_MATRIX_3X2_F outer;
-            context->GetTransform(&outer);
-            context->SetTransform(D2D1::Matrix3x2F::Translation(0, 8 * (1 - head)) * outer);
-            body();
-            context->SetTransform(outer);
-            context->PopLayer();
-        }
+        DrawArrivalSheet(context, body, sheet, head);
     }
     // The ring in the bead, going up into the groove and leaving with it.
     float ring = Smooth(0, .04, at) * (1 - Smooth(.18, .3, at));

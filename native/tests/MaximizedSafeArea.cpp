@@ -1,4 +1,5 @@
 // Standalone: changes only process-owned HWNDs. No shell reservations, user apps or input.
+#include <optional>
 #include "custom/MaximizedArea.h"
 #include <cstdio>
 namespace ma=otb::custom::maxarea;
@@ -9,6 +10,29 @@ static LRESULT CALLBACK Frame(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
     return DefWindowProcW(h,m,w,l);
 }
+static void CheckClientBounds() {
+    for(const LONG x:{-2560L,0L,1920L})for(const LONG band:{26L,48L,72L,96L}){
+        ma::View v;v.monitor={x,-720,x+1920,360};v.work={x,-720+band,x+1920,360-band};v.style=WS_OVERLAPPEDWINDOW|WS_MAXIMIZE;
+        v.outer={x-8,v.work.top-8,x+1928,v.work.bottom+8};v.client=v.outer;v.visible=v.work;v.hasFrame=true;RECT dest{};
+        Check(ma::Plan(v,dest)&&dest.top==v.work.top&&dest.bottom==v.work.bottom&&dest.left==v.outer.left,"custom client corrected on both reserved edges without changing width");
+        v.client=v.work;Check(!ma::Plan(v,dest),"normal DWM overscan with usable client already inside remains untouched");
+        v.style=WS_VISIBLE|WS_POPUP|WS_MAXIMIZE;v.visible=v.monitor;v.client=v.monitor;
+        Check(!ma::Plan(v,dest),"true borderless fullscreen retaining maximize is untouched");
+        v.style=WS_OVERLAPPEDWINDOW|WS_MAXIMIZE;Check(!ma::Plan(v,dest),"fullscreen retaining its caption style and maximize bit is untouched");
+        v.style=WS_OVERLAPPEDWINDOW;Check(!ma::Plan(v,dest),"normal / snapped window is untouched");
+        v.style|=WS_MAXIMIZE;v.work=v.monitor;Check(!ma::Plan(v,dest),"no reserved edges means no correction");
+    }
+}
+
+static std::optional<int> CheckOwnedWindow(HWND& window) {
+    if(!window)return 3;
+    // Offscreen; candidate geometry only, never modify the real monitor work area.
+    SetWindowLongPtrW(window,GWL_STYLE,GetWindowLongPtrW(window,GWL_STYLE)|WS_MAXIMIZE);
+    SetWindowPos(window,HWND_BOTTOM,-16000,-16000,800,650,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_FRAMECHANGED);
+    DwmFlush();
+    return std::nullopt;
+}
+
 int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const auto one=reinterpret_cast<HMONITOR>(1),other=reinterpret_cast<HMONITOR>(2);
@@ -30,25 +54,11 @@ int main(){
     Check(attempt.Claim(strip,17,one,changed),"restoring and maximizing again permits a new correction");
     ma::Released(strip);m=seed;Check(ma::Scope(one,m)&&m.rcWork.top==0&&m.rcWork.bottom==836,"released top edge untouched");
     ma::Released(dock);m=seed;Check(!ma::Scope(one,m),"auto-hide/behind-dock removal releases ownership");
-    for(const LONG x:{-2560L,0L,1920L})for(const LONG band:{26L,48L,72L,96L}){
-        ma::View v;v.monitor={x,-720,x+1920,360};v.work={x,-720+band,x+1920,360-band};v.style=WS_OVERLAPPEDWINDOW|WS_MAXIMIZE;
-        v.outer={x-8,v.work.top-8,x+1928,v.work.bottom+8};v.client=v.outer;v.visible=v.work;v.hasFrame=true;RECT dest{};
-        Check(ma::Plan(v,dest)&&dest.top==v.work.top&&dest.bottom==v.work.bottom&&dest.left==v.outer.left,"custom client corrected on both reserved edges without changing width");
-        v.client=v.work;Check(!ma::Plan(v,dest),"normal DWM overscan with usable client already inside remains untouched");
-        v.style=WS_VISIBLE|WS_POPUP|WS_MAXIMIZE;v.visible=v.monitor;v.client=v.monitor;
-        Check(!ma::Plan(v,dest),"true borderless fullscreen retaining maximize is untouched");
-        v.style=WS_OVERLAPPEDWINDOW|WS_MAXIMIZE;Check(!ma::Plan(v,dest),"fullscreen retaining its caption style and maximize bit is untouched");
-        v.style=WS_OVERLAPPEDWINDOW;Check(!ma::Plan(v,dest),"normal / snapped window is untouched");
-        v.style|=WS_MAXIMIZE;v.work=v.monitor;Check(!ma::Plan(v,dest),"no reserved edges means no correction");
-    }
+    CheckClientBounds();
     WNDCLASSW wc{};wc.lpfnWndProc=Frame;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"OneTaskBar_OwnedSafeAreaProbe";
     if(!RegisterClassW(&wc))return 2;
     HWND fg=GetForegroundWindow();HWND h=CreateWindowW(wc.lpszClassName,L"One TaskBar owned edge probe",WS_OVERLAPPEDWINDOW,0,0,500,400,nullptr,nullptr,wc.hInstance,nullptr);
-    if(!h)return 3;
-    // Offscreen; candidate geometry only, never modify the real monitor work area.
-    SetWindowLongPtrW(h,GWL_STYLE,GetWindowLongPtrW(h,GWL_STYLE)|WS_MAXIMIZE);
-    SetWindowPos(h,HWND_BOTTOM,-16000,-16000,800,650,SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_FRAMECHANGED);
-    DwmFlush();
+    if (auto outcome = CheckOwnedWindow(h)) return *outcome;
     RECT raw{};GetWindowRect(h,&raw);MONITORINFO simulated{sizeof(MONITORINFO)};simulated.rcMonitor={raw.left-10,raw.top-46,raw.right+10,raw.bottom+46};
     simulated.rcWork={raw.left,raw.top+8,raw.right,raw.bottom-8};
     ma::View view{};RECT next{};

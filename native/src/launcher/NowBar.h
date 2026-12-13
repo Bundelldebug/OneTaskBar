@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include "custom/Rubber.h"
 #include <windows.h>
 
@@ -243,6 +244,68 @@ private:
     HHOOK outside = nullptr;
     HWINEVENTHOOK orderHook = nullptr;
     bool orderPosted = false;
+
+    NowBar::Box FitPopupCover(bool& open, MONITORINFO& info, float& scale, float& screenWidth, float& zoom) const;
+    void UpdateDeparture();
+    void MeasureFoldedBox();
+    void StopBarMotion();
+    void RefreshSampleMedia(auto& settings);
+    void ResolveMediaBesideTray(auto& settings, bool& wanted);
+    void NotifyMediaChange();
+    NowBar::Line ComputeDockLine(auto& line, float& zoom, float& screenWidth) const;
+    bool RetargetExpansion(auto& spring, double& across, double& t, double& down);
+    void ShapeGlow(D2D1_RECT_F& shape, auto& carved, ID2D1DeviceContext*& context);
+    void ReadCoverPalette();
+    void ApplyShapeTone(D2D1_RECT_F& shape, const float& corner);
+    void DrawFoldingShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context,
+        D2D1_MATRIX_3X2_F& unscaled, D2D1_RECT_F& realShape, bool& shrunk);
+    void DrawPlaybackRing(ID2D1DeviceContext*& context, float& centerY, float& coverX);
+    void DrawRoundedCover(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, bool& side,
+        float& centerY, float& left, bool& circle);
+    void StepCoverSwap();
+    void DrawTransportTitle(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context,
+        D2D1_RECT_F& realShape, bool& shrunk, bool& side, float& centerY, float& left);
+    void DrawPageDots(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, ID2D1DeviceContext*& context);
+    void DrawSideShape(D2D1_RECT_F& shape, const D2D1_COLOR_F& light, auto& miniKeys, ID2D1DeviceContext*& context);
+    void ApplyShapeClip(const float& swapEase, const float& compactBlur, const float& playerBlur, float& scale,
+        D2D1_RECT_F& shape, std::wstring& device, const float& corner, const D2D1_COLOR_F& light,
+        ID2D1DeviceContext*& context);
+    void DrawCurrentSurface();
+    void ToggleSessionExpansion(int& id);
+    bool TrackDragResistance(float& x);
+    void UpdateStackDrag(float& scale);
+    bool ResolveExpandedBounds();
+    bool ShowMediaMenu(auto& hit);
+    bool OpenOutputPicker();
+    bool UpdateBarPosition(LPARAM& lParam);
+    void BeginMediaPress(auto& hit);
+    static void CheckAnimatedExpansion(auto& record, HWND& cover, auto& inspect, auto& bar, RECT& opened);
+    static void SampleCoverPhase(auto& diagnostics, HWND& cover, const wchar_t*& phase, HWND& bar, bool& positioned,
+        DWORD& error);
+    static void CheckInitialCover(auto& record, HWND& cover, auto& inspect, auto& bar, RECT& before);
+    static void CheckCompactCanvas(auto& record, HWND& cover, auto& inspect);
+    static void CheckInterruptedOpen(auto& check, auto& bar, const float& width, auto& capture, auto& commands,
+        auto& click, int& opened);
+    static void CheckInteractiveMotion(auto& check);
+    static bool SetReferenceStyle(bool& passed, double& paintCpuUs, double& paintWallUs, auto& checks, auto& check,
+        auto& original);
+    static std::vector<COLORREF> CaptureReferenceOrigin(auto& bar);
+    static bool MeasureReferenceBox(auto& bar, int& id);
+    static void SetBarFixture(auto& check, auto& original);
+    static void CheckExpansionState(auto& check, auto& bar, const float& width, auto& capture, int& opened);
+    static void CheckTitleCenter(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar);
+    static void CheckRibbonResume(auto& check, auto& bar, auto& capture);
+    static void CheckUnsupportedAction(auto& check, auto& bar, auto& click);
+    static void CheckPausedPixels(auto& check, auto& wavePixels, auto& capture, auto& playingPixels);
+    static void PlaceReferenceBar(auto& check, MONITORINFO& info, auto& bar);
+    static void CheckPlayingRibbon(auto& check, auto& bar, const float& width);
+    std::optional<bool> HandleWindowEvents(UINT& message, LPARAM& lParam, LRESULT& result, auto& hit);
+    std::optional<bool> HandleMediaPress(UINT& message, float& x, float& y, float& scale, auto& hit);
+    std::optional<bool> HandleMediaMove(UINT& message, WPARAM& wParam, float& x, auto& hit);
+    std::optional<bool> HandleMediaRelease(UINT& message, float& x, auto& hit);
+    std::optional<bool> HandleMediaTimer(UINT& message, WPARAM& wParam);
+    static void ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar,
+        const float& width, auto& wavePixels, auto& capture);
 };
 
 }  // namespace otb

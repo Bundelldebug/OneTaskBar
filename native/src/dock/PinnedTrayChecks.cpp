@@ -127,6 +127,61 @@ public:
         dock.SetNoticeAction(oldNotice);
         return tray == 1 && notice == 1;
     }
+private:
+    static void CheckNormalTray(auto& source, auto& record, Json& fixture) {
+        using namespace pinned_checks;
+        Dock dock(false);
+        dock.SetPinnedTray(source);
+        Wait([&] { return dock.pinnedTray.Count() == source->Items().size(); });
+        Pump(300);
+        record(L"Normal dock inserts the strip before Quick without overlapping its clock",
+               dock.quickX == 39 + dock.pinnedTray.Length() && dock.powerX > dock.quickX &&
+               dock.clockX >= dock.extrasX && dock.HitStatus(int((39 + 10) * dock.status.Scale())) == -1);
+        record(L"Dock status keys still click beside the pins", Clicks(dock));
+        record(L"Normal dock picture", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\pinned-dock.png"));
+        for (int edge : {0, 1, 2, 3}) {
+            fixture.Set("DockEdge", Json::Of(double(edge)));
+            data::Save(L"settings.json", fixture);
+            style::Reload();
+            dock.ApplySettings();
+            dock.Layout();
+            Pump(60);
+            record(L"Four-edge strip and Quick have separate targets",
+                   dock.pinnedTray.Length() > 0 && dock.powerX > dock.quickX &&
+                   (style::DockVertical() ? dock.SideStatusHit(30) == -1 : dock.HitStatus(int(45 * dock.status.Scale())) == -1));
+            if (edge == 0)
+                record(L"Side dock picture", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\pinned-side.png"));
+        }
+        dock.SetPinnedTray({});
+        record(L"Switching to a top host removes dock copies", dock.pinnedTray.Count() == 0 && dock.pinnedTray.Length() == 0);
+        record(L"Dock status keys click with no pinned icons", Clicks(dock));
+    }
+
+    static void CheckDexTray(auto& source, auto& record) {
+        using namespace pinned_checks;
+        TopBar top(false);
+        top.SetPinnedTray(source);
+        Wait([&] { return top.pinnedTray.Count() == source->Items().size(); });
+        Pump(100);
+        float trayEnd = 0, statusStart = 0;
+        for (const auto& part : top.parts) {
+            if (part.id == 6)
+                trayEnd = part.left + part.width;
+            if (part.id == 7)
+                statusStart = part.left;
+        }
+        record(L"Dex strip fits between hidden-icons key and power capsule", statusStart == trayEnd + top.pinnedTray.Length());
+        record(L"Dex strip picture", SaveProbeWindow(top.right->Handle(), DataFolder() + L"\\pinned-topbar.png"));
+        top.Conceal(true);
+        Pump(150);
+        unsigned captures = source->Counts().captures;
+        Pump(1200);
+        record(L"Hidden host stops source captures", source->Counts().captures == captures);
+        top.Conceal(false);
+    }
+
+public:
+
     static void Hosts(const std::shared_ptr<PinnedTraySource>& source, const std::function<void(const wchar_t*, bool)>& record) {
         using namespace pinned_checks;
         Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
@@ -138,96 +193,83 @@ public:
         data::Save(L"settings.json", fixture);
         style::Reload();
         {
-            Dock dock(false);
-            dock.SetPinnedTray(source);
-            Wait([&] { return dock.pinnedTray.Count() == source->Items().size(); });
-            Pump(300);
-            record(L"Normal dock inserts the strip before Quick without overlapping its clock",
-                   dock.quickX == 39 + dock.pinnedTray.Length() && dock.powerX > dock.quickX &&
-                   dock.clockX >= dock.extrasX && dock.HitStatus(int((39 + 10) * dock.status.Scale())) == -1);
-            record(L"Dock status keys still click beside the pins", Clicks(dock));
-            record(L"Normal dock picture", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\pinned-dock.png"));
-            for (int edge : {0, 1, 2, 3}) {
-                fixture.Set("DockEdge", Json::Of(double(edge)));
-                data::Save(L"settings.json", fixture);
-                style::Reload();
-                dock.ApplySettings();
-                dock.Layout();
-                Pump(60);
-                record(L"Four-edge strip and Quick have separate targets",
-                       dock.pinnedTray.Length() > 0 && dock.powerX > dock.quickX &&
-                       (style::DockVertical() ? dock.SideStatusHit(30) == -1 : dock.HitStatus(int(45 * dock.status.Scale())) == -1));
-                if (edge == 0)
-                    record(L"Side dock picture", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\pinned-side.png"));
-            }
-            dock.SetPinnedTray({});
-            record(L"Switching to a top host removes dock copies", dock.pinnedTray.Count() == 0 && dock.pinnedTray.Length() == 0);
-            record(L"Dock status keys click with no pinned icons", Clicks(dock));
+            CheckNormalTray(source, record, fixture);
         }
         fixture.Set("DexDesktop", Json::Of(true));
         fixture.Set("TopStatusBar", Json::Of(true));
         data::Save(L"settings.json", fixture);
         style::Reload();
         {
-            TopBar top(false);
-            top.SetPinnedTray(source);
-            Wait([&] { return top.pinnedTray.Count() == source->Items().size(); });
-            Pump(100);
-            float trayEnd = 0, statusStart = 0;
-            for (const auto& part : top.parts) {
-                if (part.id == 6)
-                    trayEnd = part.left + part.width;
-                if (part.id == 7)
-                    statusStart = part.left;
-            }
-            record(L"Dex strip fits between hidden-icons key and power capsule", statusStart == trayEnd + top.pinnedTray.Length());
-            record(L"Dex strip picture", SaveProbeWindow(top.right->Handle(), DataFolder() + L"\\pinned-topbar.png"));
-            top.Conceal(true);
-            Pump(150);
-            unsigned captures = source->Counts().captures;
-            Pump(1200);
-            record(L"Hidden host stops source captures", source->Counts().captures == captures);
-            top.Conceal(false);
+            CheckDexTray(source, record);
         }
         record(L"Host checks restore copied preferences", data::Save(L"settings.json", original));
         style::Reload();
     }
 };
 
-bool PinnedTraySource::Check() {
+void PinnedTraySource::CheckTrayNameChange(auto& record, auto& fixture, HWND& root, HWND& beta, auto& host, auto& view,
+    auto& source, auto& click, std::wstring& stale) {
     using namespace pinned_checks;
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-        return false;
-    bool passed = true;
-    Json checks = Json::Array();
-    auto record = [&](const wchar_t* name, bool ok) {
-        Json entry = Json::Object();
-        entry.Set("name", Json::Of(std::wstring(name)));
-        entry.Set("passed", Json::Of(ok));
-        checks.Push(std::move(entry));
-        passed = passed && ok;
-    };
-    record(L"XAML filters retain app pins and exclude native system duplicates",
-           pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.NotifyIcon", false) &&
-           !pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.OmniButton", false) &&
-           !pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.NormalButton", false) &&
-           !pinned_detail::Peer(L"Appid: sample", L"Taskbar.TaskListButton", false));
-    record(L"Classic notification toolbar remains supported", pinned_detail::Peer(L"23", L"ToolbarWindow32", true) &&
-           !pinned_detail::Peer(L"Chevron", L"ToolbarWindow32", true));
-    Fixture fixture;
-    WNDCLASSW type{};
-    type.lpfnWndProc = Root;
-    type.hInstance = GetModuleHandleW(nullptr);
-    type.lpszClassName = L"OneTaskBarPinnedFixture";
-    RegisterClassW(&type);
-    HWND root = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, type.lpszClassName, L"Owned tray source",
-                                WS_POPUP, 50, 260, 3000, 48, nullptr, nullptr, type.hInstance, &fixture);
-    SetLayeredWindowAttributes(root, 0, 0, LWA_ALPHA);
-    ShowWindow(root, SW_SHOWNOACTIVATE);
-    Add(root, fixture, 1, 48, L"Fixture Alpha");
-    HWND beta = Add(root, fixture, 2, 0, L"Fixture Beta");
-    Add(root, fixture, 3, 96, L"Fixture Gamma");
-    Add(root, fixture, 4, 144, L"Fixture monochrome");
+    // A rejected click should also refresh a label-only change.
+    record(L"Name changes refresh identity", Wait([&] {
+        auto next = source->Items();
+        return next.size() == 4 && next[0].key != stale;
+    }));
+    SetWindowPos(root, nullptr, 50000, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    Pump(150);
+    auto hidden = source->Items();
+    if (!hidden.empty())
+        source->Invoke(hidden[0].key, false);
+    record(L"A whole off-screen source still invokes its owned pin", Wait([&] { return fixture.left == 2; }));
+    SetWindowPos(root, nullptr, 50, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    Pump(150);
+    view.Update();
+    TrayPanel panel;
+    view.Layout(8, 24, false, 44);
+    record(L"Compact capacity reserves a reachable more key", view.HasMore() && view.Length() == 24);
+    view.more = [&](const RECT& anchor) { panel.TogglePinned(anchor, true, source); };
+    click(WM_LBUTTONDOWN);
+    click(WM_LBUTTONUP);
+    Pump(750);
+    record(L"More opens all pins without opening Explorer overflow", panel.Visible() && panel.Count() == 4);
+    record(L"More picture includes colored and contrasting monochrome icons", PinnedTrayChecks::Popup(panel));
+    panel.Close();
+    view.Detach();
+    host.Hide();
+    PinnedTrayChecks::Hosts(source, record);
+    DestroyWindow(beta);
+    view.Attach(host.Handle(), source);
+    host.Show();
+    record(L"Removed icons disappear after rediscovery", Wait([&] { return view.Count() == 3; }));
+    DestroyWindow(root);
+    root = nullptr;
+    record(L"Destroyed source clears icons without invoking another root", Wait([&] { return view.Count() == 0; }));
+}
+
+bool PinnedTraySource::FinishTrayReport(bool& passed, auto& checks, HWND& root, auto& host, auto& source) {
+    using namespace pinned_checks;
+    host.OnMessage({});
+    host.Hide();
+    auto counts = source->Counts();
+    source.reset();
+    if (root)
+        DestroyWindow(root);
+    Json report = Json::Object();
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("scope", Json::Of(std::wstring(L"Owned UIA source and messages only; no real tray invocation, pin or notification registration changes")));
+    report.Set("scans", Json::Of(double(counts.scans)));
+    report.Set("captures", Json::Of(double(counts.captures)));
+    report.Set("publications", Json::Of(double(counts.publications)));
+    report.Set("actions", Json::Of(double(counts.actions)));
+    report.Set("rejected", Json::Of(double(counts.rejected)));
+    std::ofstream out(std::filesystem::path(DataFolder() + L"\\pinned-tray-checks.json"), std::ios::binary);
+    out << report.Serialize();
+    return passed;
+}
+
+void PinnedTraySource::CheckStalledTray(auto& record, HWND& root) {
+    using namespace pinned_checks;
     // Deliberately stop dispatching to this fixture while a worker tests the real capture path.
     // If the timeout regresses, pumping resumes before join so the check fails rather than hanging.
     std::atomic<bool> skipped = false;
@@ -240,28 +282,35 @@ bool PinnedTraySource::Check() {
     Pump(200);
     blocked.join();
     record(L"Unresponsive source is skipped before synchronous capture", timedOut);
-    Surface host(L"Owned pinned icons", false, true);
-    host.Place(240, 340, 360, 56);
-    PinnedTrayView view;
-    auto source = ForFixture(root);
-    record(L"Fixture source rejects foreign HWNDs", !ForFixture(FindWindowW(L"Shell_TrayWnd", nullptr)));
-    auto draw = [&] {
-        host.Draw([&](ID2D1DeviceContext* context) {
-            context->Clear(D2D1::ColorF(0xF2F5F8));
-            view.Draw(context, D2D1::ColorF(0x18202A));
-        });
-    };
-    view.repaint = draw;
-    view.Attach(host.Handle(), source);
-    host.OnMessage([&](UINT message, WPARAM, LPARAM point, LRESULT&) {
-        if (message == kChanged) {
-            view.Update();
-            view.Layout(8, 240, false, 44);
-            draw();
-            return true;
-        }
-        return view.Message(message, point, host.Scale());
-    });
+}
+
+void PinnedTraySource::CheckTrayPress(auto& record, auto& fixture, HWND& beta, auto& host, auto& source, auto& click) {
+    using namespace pinned_checks;
+    click(WM_LBUTTONDOWN);
+    click(WM_LBUTTONUP);
+    record(L"Left press invokes the owned source button once", Wait([&] { return fixture.left == 1; }));
+    click(WM_RBUTTONUP);
+    record(L"Right press sends context menu only to the owned source", Wait([&] { return fixture.context == 1; }));
+    click(WM_LBUTTONDOWN);
+    SendMessageW(host.Handle(), WM_CANCELMODE, 0, 0);
+    click(WM_LBUTTONUP);
+    Pump(80);
+    record(L"Cancelled contact cannot invoke an icon", fixture.left == 1);
+    const auto beforeBurst = source->Counts();
+    for (int i = 0; i < 128; ++i) {
+        SetWindowTextW(beta, (L"Status " + std::to_wstring(i)).c_str());
+        SetWindowPos(beta, nullptr, i % 2, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+    record(L"Rapid provider changes converge without host resubscription", Wait([&] {
+        auto current = source->Items();
+        return current.size() == 4 && current.front().name == L"Status 127";
+    }));
+    record(L"Status burst causes at most two discoveries", source->Counts().scans - beforeBurst.scans <= 2);
+}
+
+void PinnedTraySource::CheckTrayRead(auto& record, auto& fixture, HWND& root, HWND& beta, auto& host, auto& view,
+    auto& source, auto& draw) {
+    using namespace pinned_checks;
     host.Show();
     bool loaded = Wait([&] { return view.Count() == 4; });
     record(L"Actual UIA reads all four owned buttons", loaded);
@@ -288,84 +337,90 @@ bool PinnedTraySource::Check() {
         auto click = [&](UINT message, int x = 20) {
             SendMessageW(host.Handle(), message, 0, MAKELPARAM(int(x * host.Scale()), int(22 * host.Scale())));
         };
-        click(WM_LBUTTONDOWN);
-        click(WM_LBUTTONUP);
-        record(L"Left press invokes the owned source button once", Wait([&] { return fixture.left == 1; }));
-        click(WM_RBUTTONUP);
-        record(L"Right press sends context menu only to the owned source", Wait([&] { return fixture.context == 1; }));
-        click(WM_LBUTTONDOWN);
-        SendMessageW(host.Handle(), WM_CANCELMODE, 0, 0);
-        click(WM_LBUTTONUP);
-        Pump(80);
-        record(L"Cancelled contact cannot invoke an icon", fixture.left == 1);
-        const auto beforeBurst = source->Counts();
-        for (int i = 0; i < 128; ++i) {
-            SetWindowTextW(beta, (L"Status " + std::to_wstring(i)).c_str());
-            SetWindowPos(beta, nullptr, i % 2, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-        }
-        record(L"Rapid provider changes converge without host resubscription", Wait([&] {
-            auto current = source->Items();
-            return current.size() == 4 && current.front().name == L"Status 127";
-        }));
-        record(L"Status burst causes at most two discoveries", source->Counts().scans - beforeBurst.scans <= 2);
+        CheckTrayPress(record, fixture, beta, host, source, click);
         auto afterBurst = source->Items();
         std::wstring stale = afterBurst.empty() ? items[0].key : afterBurst.front().key;
         SetWindowTextW(beta, L"Renamed owned Beta");
         source->Invoke(stale, false);
         record(L"A stale label/key never invokes the replacement", Wait([&] { return source->Counts().rejected > 0; }) && fixture.left == 1);
-        // A rejected click should also refresh a label-only change.
-        record(L"Name changes refresh identity", Wait([&] {
-            auto next = source->Items();
-            return next.size() == 4 && next[0].key != stale;
-        }));
-        SetWindowPos(root, nullptr, 50000, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        Pump(150);
-        auto hidden = source->Items();
-        if (!hidden.empty())
-            source->Invoke(hidden[0].key, false);
-        record(L"A whole off-screen source still invokes its owned pin", Wait([&] { return fixture.left == 2; }));
-        SetWindowPos(root, nullptr, 50, 260, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        Pump(150);
-        view.Update();
-        TrayPanel panel;
-        view.Layout(8, 24, false, 44);
-        record(L"Compact capacity reserves a reachable more key", view.HasMore() && view.Length() == 24);
-        view.more = [&](const RECT& anchor) { panel.TogglePinned(anchor, true, source); };
-        click(WM_LBUTTONDOWN);
-        click(WM_LBUTTONUP);
-        Pump(750);
-        record(L"More opens all pins without opening Explorer overflow", panel.Visible() && panel.Count() == 4);
-        record(L"More picture includes colored and contrasting monochrome icons", PinnedTrayChecks::Popup(panel));
-        panel.Close();
-        view.Detach();
-        host.Hide();
-        PinnedTrayChecks::Hosts(source, record);
-        DestroyWindow(beta);
-        view.Attach(host.Handle(), source);
-        host.Show();
-        record(L"Removed icons disappear after rediscovery", Wait([&] { return view.Count() == 3; }));
-        DestroyWindow(root);
-        root = nullptr;
-        record(L"Destroyed source clears icons without invoking another root", Wait([&] { return view.Count() == 0; }));
+        CheckTrayNameChange(record, fixture, root, beta, host, view, source, click, stale);
     }
     view.Detach();
-    host.OnMessage({});
-    host.Hide();
-    auto counts = source->Counts();
-    source.reset();
-    if (root)
-        DestroyWindow(root);
-    Json report = Json::Object();
-    report.Set("passed", Json::Of(passed));
-    report.Set("checks", std::move(checks));
-    report.Set("scope", Json::Of(std::wstring(L"Owned UIA source and messages only; no real tray invocation, pin or notification registration changes")));
-    report.Set("scans", Json::Of(double(counts.scans)));
-    report.Set("captures", Json::Of(double(counts.captures)));
-    report.Set("publications", Json::Of(double(counts.publications)));
-    report.Set("actions", Json::Of(double(counts.actions)));
-    report.Set("rejected", Json::Of(double(counts.rejected)));
-    std::ofstream out(std::filesystem::path(DataFolder() + L"\\pinned-tray-checks.json"), std::ios::binary);
-    out << report.Serialize();
-    return passed;
+}
+
+void PinnedTraySource::PumpTrayView(auto& host, auto& view, auto& draw) {
+    using namespace pinned_checks;
+    host.OnMessage([&](UINT message, WPARAM, LPARAM point, LRESULT&) {
+        if (message == kChanged) {
+            view.Update();
+            view.Layout(8, 240, false, 44);
+            draw();
+            return true;
+        }
+        return view.Message(message, point, host.Scale());
+    });
+}
+
+void PinnedTraySource::CheckPeerFilter(auto& record) {
+    using namespace pinned_checks;
+    record(L"XAML filters retain app pins and exclude native system duplicates",
+           pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.NotifyIcon", false) &&
+           !pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.OmniButton", false) &&
+           !pinned_detail::Peer(L"SystemTrayIcon", L"SystemTray.NormalButton", false) &&
+           !pinned_detail::Peer(L"Appid: sample", L"Taskbar.TaskListButton", false));
+}
+
+bool PinnedTraySource::ExerciseClassicTray(bool& passed, auto& checks, auto& record) {
+    using namespace pinned_checks;
+    CheckPeerFilter(record);
+    record(L"Classic notification toolbar remains supported", pinned_detail::Peer(L"23", L"ToolbarWindow32", true) &&
+           !pinned_detail::Peer(L"Chevron", L"ToolbarWindow32", true));
+    Fixture fixture;
+    WNDCLASSW type{};
+    type.lpfnWndProc = Root;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.lpszClassName = L"OneTaskBarPinnedFixture";
+    RegisterClassW(&type);
+    HWND root = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, type.lpszClassName, L"Owned tray source",
+                                WS_POPUP, 50, 260, 3000, 48, nullptr, nullptr, type.hInstance, &fixture);
+    SetLayeredWindowAttributes(root, 0, 0, LWA_ALPHA);
+    ShowWindow(root, SW_SHOWNOACTIVATE);
+    Add(root, fixture, 1, 48, L"Fixture Alpha");
+    HWND beta = Add(root, fixture, 2, 0, L"Fixture Beta");
+    Add(root, fixture, 3, 96, L"Fixture Gamma");
+    Add(root, fixture, 4, 144, L"Fixture monochrome");
+    CheckStalledTray(record, root);
+    Surface host(L"Owned pinned icons", false, true);
+    host.Place(240, 340, 360, 56);
+    PinnedTrayView view;
+    auto source = ForFixture(root);
+    record(L"Fixture source rejects foreign HWNDs", !ForFixture(FindWindowW(L"Shell_TrayWnd", nullptr)));
+    auto draw = [&] {
+        host.Draw([&](ID2D1DeviceContext* context) {
+            context->Clear(D2D1::ColorF(0xF2F5F8));
+            view.Draw(context, D2D1::ColorF(0x18202A));
+        });
+    };
+    view.repaint = draw;
+    view.Attach(host.Handle(), source);
+    PumpTrayView(host, view, draw);
+    CheckTrayRead(record, fixture, root, beta, host, view, source, draw);
+    return FinishTrayReport(passed, checks, root, host, source);
+}
+
+bool PinnedTraySource::Check() {
+    using namespace pinned_checks;
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
+    bool passed = true;
+    Json checks = Json::Array();
+    auto record = [&](const wchar_t* name, bool ok) {
+        Json entry = Json::Object();
+        entry.Set("name", Json::Of(std::wstring(name)));
+        entry.Set("passed", Json::Of(ok));
+        checks.Push(std::move(entry));
+        passed = passed && ok;
+    };
+    return ExerciseClassicTray(passed, checks, record);
 }
 }

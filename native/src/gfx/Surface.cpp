@@ -47,12 +47,7 @@ void RemoveChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
 }
 }  // namespace
 
-Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
-    RegisterOnce();
-    // No redirection bitmap, a tool window that is never activated by a click and stays above normal windows.
-    DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-    if (clickThrough) exStyle |= WS_EX_TRANSPARENT;
-    window = CreateWindowExW(exStyle, kClass, title, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+void Surface::CreateSurfaceWindow(bool& glass) {
     if (!window) throw HrError{HRESULT_FROM_WIN32(GetLastError()), "CreateWindowEx"};
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Surface::Procedure));
@@ -91,6 +86,15 @@ Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(gl
     AddChild(root.Get(), AsVisual(content.visual).Get());
 }
 
+Surface::Surface(const wchar_t* title, bool clickThrough, bool glass) : glass(glass) {
+    RegisterOnce();
+    // No redirection bitmap, a tool window that is never activated by a click and stays above normal windows.
+    DWORD exStyle = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+    if (clickThrough) exStyle |= WS_EX_TRANSPARENT;
+    window = CreateWindowExW(exStyle, kClass, title, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    CreateSurfaceWindow(glass);
+}
+
 Surface::~Surface() {
     ai_select::Retire(window);
     // the owner's message callback goes first. DestroyWindow below still sends messages, and the object that
@@ -124,6 +128,14 @@ void Surface::MakeLayer(Layer& layer) {
     layer.visual->put_Brush(layer.brush.Get());
 }
 
+void Surface::ApplySuggestedBounds(LPARAM& lParam, auto& self) {
+    // During Place the caller's rectangle stands.
+    if (!self->placing) {
+        const RECT* suggested = reinterpret_cast<RECT*>(lParam);
+        self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
+    }
+}
+
 LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<Surface*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
@@ -148,11 +160,7 @@ LRESULT CALLBACK Surface::Procedure(HWND window, UINT message, WPARAM w, LPARAM 
         if (message == WM_DISPLAYCHANGE && !self->shown) self->UseMonitorDpi(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));
         if (message == WM_DPICHANGED) {
             self->Rescale(HIWORD(w) / 96.f * self->zoom);
-            // During Place the caller's rectangle stands.
-            if (!self->placing) {
-                const RECT* suggested = reinterpret_cast<RECT*>(l);
-                self->Place(suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top);
-            }
+            ApplySuggestedBounds(l, self);
             if (self->message) self->message(message, w, l, result);
             return 0;
         }

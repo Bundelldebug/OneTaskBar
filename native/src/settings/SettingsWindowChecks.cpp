@@ -23,24 +23,7 @@ void PumpWindow(DWORD duration) {
     }
 }
 
-bool CheckLowerWidgetPreferences(const Json& base) {
-    auto fixture = base;
-    fixture.Remove("ShowLowerBarWidgets");
-    fixture.Set("BarWidgets", Json::Of(std::wstring(L"weather,system,focus")));
-    fixture.Set("TopBarWidgets", Json::Of(std::wstring(L"weather,uptime")));
-    if (!data::Save(L"settings.json", fixture)) return false;
-    settings::Prefs prefs;
-    prefs.Load();
-    std::vector<std::string> changed;
-    settings::Host host;
-    host.changed = [&changed](const std::string& key) { changed.push_back(key); };
-    const auto pages = settings::BuildSections({&prefs, &host, [](const std::wstring&) {}, [] {}, [] { return HWND{}; }});
-    const auto* page = static_cast<const settings::Section*>(nullptr);
-    for (const auto& candidate : pages)
-        if (candidate.name == L"작업표시줄 위젯" && candidate.parent >= 0) page = &candidate;
-    if (!page || pages[size_t(page->parent)].name != L"작업표시줄") return false;
-    const int layout = pages[size_t(page->parent)].parent;
-    if (layout < 0 || pages[size_t(layout)].name != L"화면 구성") return false;
+static bool CheckLowerWidgetVisibility(auto& prefs, auto& changed, auto& page) {
     const auto title = loc::Say(L"하단바 위젯 표시", L"Show lower bar widgets", L"下部バーのウィジェットを表示", L"显示底栏小组件");
     const auto* visibility = static_cast<const settings::Block*>(nullptr);
     const auto* weather = static_cast<const settings::Block*>(nullptr);
@@ -77,6 +60,27 @@ bool CheckLowerWidgetPreferences(const Json& base) {
            changed.size() == 5 && changed.back() == "ShowLowerBarWidgets";
 }
 
+bool CheckLowerWidgetPreferences(const Json& base) {
+    auto fixture = base;
+    fixture.Remove("ShowLowerBarWidgets");
+    fixture.Set("BarWidgets", Json::Of(std::wstring(L"weather,system,focus")));
+    fixture.Set("TopBarWidgets", Json::Of(std::wstring(L"weather,uptime")));
+    if (!data::Save(L"settings.json", fixture)) return false;
+    settings::Prefs prefs;
+    prefs.Load();
+    std::vector<std::string> changed;
+    settings::Host host;
+    host.changed = [&changed](const std::string& key) { changed.push_back(key); };
+    const auto pages = settings::BuildSections({&prefs, &host, [](const std::wstring&) {}, [] {}, [] { return HWND{}; }});
+    const auto* page = static_cast<const settings::Section*>(nullptr);
+    for (const auto& candidate : pages)
+        if (candidate.name == L"작업표시줄 위젯" && candidate.parent >= 0) page = &candidate;
+    if (!page || pages[size_t(page->parent)].name != L"작업표시줄") return false;
+    const int layout = pages[size_t(page->parent)].parent;
+    if (layout < 0 || pages[size_t(layout)].name != L"화면 구성") return false;
+    return CheckLowerWidgetVisibility(prefs, changed, page);
+}
+
 unsigned long long CpuTime() {
     FILETIME creation, exit, kernel, user;
     if (!GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user))
@@ -88,6 +92,78 @@ unsigned long long CpuTime() {
     u.HighPart = user.dwHighDateTime;
     return k.QuadPart + u.QuadPart;
 }
+}
+
+void SettingsWindow::CaptureSettingsScene(bool& passed, auto& scenes, auto& window, int& page) {
+    for (bool cache : {false, true}) {
+        window.paintCacheEnabled = cache;
+        bool valid = window.ProbePage(page, 0);
+        for (int warm = 0; warm < 3; ++warm)
+            window.Render();
+        LARGE_INTEGER frequency, begin, end;
+        QueryPerformanceFrequency(&frequency);
+        settings::PaintStats statistics;
+        settings::MeasurePaint(&statistics);
+        auto cpuBefore = CpuTime();
+        QueryPerformanceCounter(&begin);
+        constexpr int frames = 40;
+        for (int frame = 0; frame < frames; ++frame)
+            window.Render();
+        QueryPerformanceCounter(&end);
+        auto cpuAfter = CpuTime();
+        settings::MeasurePaint(nullptr);
+        double milliseconds = double(end.QuadPart - begin.QuadPart) * 1000 / frequency.QuadPart / frames;
+        Json scene = Json::Object();
+        scene.Set("page", Json::Of(double(page)));
+        scene.Set("cacheEnabled", Json::Of(cache));
+        scene.Set("frames", Json::Of(double(frames)));
+        scene.Set("millisecondsPerRender", Json::Of(milliseconds));
+        scene.Set("uiThreadCpuMillisecondsPerRender", Json::Of(double(cpuAfter - cpuBefore) / 10000 / frames));
+        scene.Set("helperLayoutCallsPerRender", Json::Of(double(statistics.layouts) / frames));
+        scene.Set("helperBrushCallsPerRender", Json::Of(double(statistics.brushes) / frames));
+        scene.Set("cachedTextLayouts", Json::Of(double(window.paintCache.LayoutCount())));
+        scene.Set("cachedSolidBrushes", Json::Of(double(window.paintCache.BrushCount())));
+        scene.Set("passed", Json::Of(valid));
+        scenes.Push(std::move(scene));
+        passed = valid && passed;
+        PumpWindow(80);
+        SaveProbeWindow(window.Handle(), DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
+    }
+}
+
+void SettingsWindow::CheckRetainedLayout(bool& passed, auto& scenes, bool& cacheBounded, bool& hiddenReleased) {
+    SettingsWindow window;
+    window.action = [](const std::string&, int) { return std::wstring(); };
+    window.state = [](const std::string&) { return false; };
+    window.Open();
+    SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    PumpWindow(180);
+    FrameClock::Instance().Stop(&window);
+    window.running = false;
+    for (int page : {0, 7}) {
+        CaptureSettingsScene(passed, scenes, window, page);
+    }
+    {
+        settings::TextStyle text{13, 200, 30, 0, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, false, false, true};
+        auto retained = window.paintCache.Layout(L"Retained layout", text);
+        window.surface.Draw([&](ID2D1DeviceContext* context) {
+            settings::PaintScope painting(window.paintCache, context);
+            for (int index = 0; index < 300; ++index) {
+                window.paintCache.Layout(L"Cache check " + std::to_wstring(index), text);
+                settings::PaintBrush(context, D2D1::ColorF(float(index) / 300, .4f, .7f));
+            }
+        });
+        DWRITE_TEXT_METRICS metrics{};
+        cacheBounded = window.paintCache.LayoutCount() <= 256 && window.paintCache.BrushCount() <= 64 &&
+                       retained && SUCCEEDED(retained->GetMetrics(&metrics));
+        passed = cacheBounded && passed;
+        window.Render();
+    }
+    window.Hide();
+    window.Say(L"Late fixture status after hide");
+    hiddenReleased = window.paintCache.LayoutCount() == 0 && window.paintCache.BrushCount() == 0 &&
+                     !FrameClock::Instance().Running(&window);
+    passed = hiddenReleased && passed;
 }
 
 bool SettingsWindow::CheckWindow() {
@@ -102,71 +178,7 @@ bool SettingsWindow::CheckWindow() {
     Json scenes = Json::Array();
     bool cacheBounded = false, hiddenReleased = false;
     {
-        SettingsWindow window;
-        window.action = [](const std::string&, int) { return std::wstring(); };
-        window.state = [](const std::string&) { return false; };
-        window.Open();
-        SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        PumpWindow(180);
-        FrameClock::Instance().Stop(&window);
-        window.running = false;
-        for (int page : {0, 7}) {
-            for (bool cache : {false, true}) {
-                window.paintCacheEnabled = cache;
-                bool valid = window.ProbePage(page, 0);
-                for (int warm = 0; warm < 3; ++warm)
-                    window.Render();
-                LARGE_INTEGER frequency, begin, end;
-                QueryPerformanceFrequency(&frequency);
-                settings::PaintStats statistics;
-                settings::MeasurePaint(&statistics);
-                auto cpuBefore = CpuTime();
-                QueryPerformanceCounter(&begin);
-                constexpr int frames = 40;
-                for (int frame = 0; frame < frames; ++frame)
-                    window.Render();
-                QueryPerformanceCounter(&end);
-                auto cpuAfter = CpuTime();
-                settings::MeasurePaint(nullptr);
-                double milliseconds = double(end.QuadPart - begin.QuadPart) * 1000 / frequency.QuadPart / frames;
-                Json scene = Json::Object();
-                scene.Set("page", Json::Of(double(page)));
-                scene.Set("cacheEnabled", Json::Of(cache));
-                scene.Set("frames", Json::Of(double(frames)));
-                scene.Set("millisecondsPerRender", Json::Of(milliseconds));
-                scene.Set("uiThreadCpuMillisecondsPerRender", Json::Of(double(cpuAfter - cpuBefore) / 10000 / frames));
-                scene.Set("helperLayoutCallsPerRender", Json::Of(double(statistics.layouts) / frames));
-                scene.Set("helperBrushCallsPerRender", Json::Of(double(statistics.brushes) / frames));
-                scene.Set("cachedTextLayouts", Json::Of(double(window.paintCache.LayoutCount())));
-                scene.Set("cachedSolidBrushes", Json::Of(double(window.paintCache.BrushCount())));
-                scene.Set("passed", Json::Of(valid));
-                scenes.Push(std::move(scene));
-                passed = valid && passed;
-                PumpWindow(80);
-                SaveProbeWindow(window.Handle(), DataFolder() + L"\\settings-scene-" + std::to_wstring(page) + (cache ? L"-cache.png" : L"-uncached.png"));
-            }
-        }
-        {
-            settings::TextStyle text{13, 200, 30, 0, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, false, false, true};
-            auto retained = window.paintCache.Layout(L"Retained layout", text);
-            window.surface.Draw([&](ID2D1DeviceContext* context) {
-                settings::PaintScope painting(window.paintCache, context);
-                for (int index = 0; index < 300; ++index) {
-                    window.paintCache.Layout(L"Cache check " + std::to_wstring(index), text);
-                    settings::PaintBrush(context, D2D1::ColorF(float(index) / 300, .4f, .7f));
-                }
-            });
-            DWRITE_TEXT_METRICS metrics{};
-            cacheBounded = window.paintCache.LayoutCount() <= 256 && window.paintCache.BrushCount() <= 64 &&
-                           retained && SUCCEEDED(retained->GetMetrics(&metrics));
-            passed = cacheBounded && passed;
-            window.Render();
-        }
-        window.Hide();
-        window.Say(L"Late fixture status after hide");
-        hiddenReleased = window.paintCache.LayoutCount() == 0 && window.paintCache.BrushCount() == 0 &&
-                         !FrameClock::Instance().Running(&window);
-        passed = hiddenReleased && passed;
+        CheckRetainedLayout(passed, scenes, cacheBounded, hiddenReleased);
     }
     bool restored = data::Save(L"settings.json", original) &&
                     Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize();

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <array>
 #include <memory>
@@ -80,6 +81,7 @@ public:
 private:
     friend struct ReferenceShellChecks;
     friend bool RunFlightTest();
+    friend struct FlightChecks;
     void UpdateSafeArea(HWND foreground);
     void WatchSafeArea(bool on);
     static void CALLBACK SafeAreaEvent(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
@@ -278,6 +280,79 @@ private:
     HHOOK outside = nullptr;
     double renderMs = 0;
     int renderCount = 0;
+
+    void MeasureIslandContent(const size_t& previousHeaders);
+    bool RefreshIslandSurface();
+    bool UpdateContentKind(WPARAM& wParam);
+    void ApplyIslandSetting(LPARAM& lParam);
+    bool UpdatePendingMedia();
+    bool UpdateWindowPosition(LPARAM& lParam);
+    bool ReleaseHeldSource();
+    bool HandleAudioEvent(UINT& message, LRESULT& result);
+    bool PressIslandItem(float& x, float& y);
+    bool ControlIslandMedia(float& x, int& id, D2D1_RECT_F& rect);
+    void PressIslandActivity(int& id);
+    void InvokeLiveAction(int& id);
+    void AnimateIslandSpring(auto& next, bool& same);
+    void DrawIslandContent(float& radius, ID2D1DeviceContext*& context);
+    void DrawIslandCircle();
+    void CacheDeckCaption(auto& cached, auto& format);
+    void PaintDeckDepth(ID2D1DeviceContext*& context, const bool& opening, auto& list, float& progress,
+        const size_t& count, const float& headerAlpha);
+    void RestoreDeckSource(ID2D1DeviceContext*& context, const D2D1_RECT_F& front, auto& shape, auto& source,
+        float& opacity, float& offset, bool& actionable);
+    bool TrackHeldContent(LPARAM& lParam, const float& scale);
+    bool ApplyGestureScale(LPARAM& lParam, const float& scale);
+    void BlendLevelColors(ID2D1DeviceContext*& context, float& radius, auto& outline, D2D1_RECT_F& filled,
+        auto& inside);
+    void DrawLevelTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, D2D1_RECT_F& track, float& height,
+        float& radius, float& middle, bool& charge, auto& outline, float& fill);
+    void DrawMediaTip(ID2D1DeviceContext*& context, float& row, float& centre, bool& forward);
+    void DrawMediaControls(ID2D1DeviceContext*& context, float& y, float& x);
+    void DrawActivityShape(ID2D1DeviceContext*& context, const D2D1_RECT_F& shape, auto& item);
+    static void CheckIslandThumbnail(auto& check, HWND& cover, auto& island, auto& sample);
+    static void CheckCompactIsland(auto& check, HWND& cover, bool& square, auto& island, auto& sample);
+    static void CheckQueuedOrder(auto& original, auto& check, HWND& cover);
+    void DrawPillContent(ID2D1DeviceContext*& context, float& radius);
+    void DrawCompactItem(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, const float& middle, auto& item);
+    void DrawDashboardNotes(float& y, const float& gap, auto& tile);
+    void DrawDashboardDate(ID2D1DeviceContext*& context, const float& left, const float& right, float& y,
+        SYSTEMTIME& now);
+    void DrawDashboardWeek(ID2D1DeviceContext*& context, SYSTEMTIME& now, D2D1_RECT_F& week);
+    void SelectDashboardAction();
+    bool UpdatePillHover(WPARAM& wParam);
+    static void CheckBookSymbol(auto& check, auto& view);
+    static void CheckDeckCaching(auto& check, auto& fixture, auto& view, RECT& window, const float& scale,
+        auto& tap);
+    static void MakeNotificationRow(auto& notifications, UINT& i);
+    static bool CheckCardOrigin(auto& view);
+    static void CheckClockHold(auto& check, auto& view, auto& opened, auto& timer, auto& cameraIsBlack,
+        auto& point);
+    static bool FinishReferenceReport(bool& passed, auto& checks, auto& original, const bool& oldBand);
+    static void CheckClockHit(auto& check, auto& view, RECT& window, const float& scale, auto& tap);
+    static void CheckCompactSwipe(auto& check, auto& view, auto& timer, auto& point);
+    static bool CheckItemBounds(auto& view, int& id);
+    static void SetNotificationAccess(auto& notifications);
+    static void CheckRetiredSender(auto& check, auto& notifications, auto& view, RECT& window, const float& scale,
+        auto& selected);
+    static void PopulateNotifications(auto& notifications, auto& view);
+    static void VerifyIslandOrder(auto& check, auto& view, auto& timer);
+    void UpdateCurtainBounds(const HMONITOR& monitor, MONITORINFO& info, const bool& black);
+    void DrawCurrentSource(ID2D1DeviceContext*& context, auto& now, float& words, float& leaving, float& radius,
+        D2D1_COLOR_F& face, auto& draw);
+    void DrawSquircleContent(ID2D1DeviceContext*& context, auto& now, auto& what, const D2D1_RECT_F& box,
+        float& opacity, const D2D1_RECT_F& within, float& corner);
+    void RenderWholeSquircle(ID2D1DeviceContext*& context, auto& now, float& leaving, float& radius, auto& draw);
+    void DrawOutputCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, float& x, float& width, float& y,
+        float& height);
+    void DrawMediaTransport(ID2D1DeviceContext*& context, float& y, float& x, D2D1_COLOR_F& ink);
+    bool DrawSquircleLayer(ID2D1DeviceContext*& context, float& left, float& base, float& knob, D2D1_COLOR_F& ink,
+        double& time, int& layer);
+    std::optional<bool> HandleIslandWindow(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleIslandUpdate(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
+    static void CheckCompactHost(auto& check, auto& fixture, auto& notifications, auto& view, auto& opened,
+        int& commands, auto& command, auto& timer, auto& cameraIsBlack, RECT& window);
+    static bool ExerciseIslandFixture(bool& passed, auto& checks, auto& check);
 };
 
 }  // namespace otb

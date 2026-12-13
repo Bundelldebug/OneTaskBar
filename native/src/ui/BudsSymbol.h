@@ -31,6 +31,9 @@ private:
     ULONGLONG retry = 0;
     Com<ID2D1Bitmap1> mask;
     ID2D1Device* device = nullptr;
+
+    bool LoadBudsSymbol(ID2D1DeviceContext*& context, const std::wstring& appId, const std::wstring& output, size_t& bang,
+        auto& current);
 };
 
 }  // namespace otb

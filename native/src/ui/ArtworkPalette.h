@@ -11,6 +11,9 @@ struct ArtworkPalette {
     D2D1_COLOR_F dominant, background, progress;
     static ArtworkPalette Read(IWICBitmapSource* cover);  // Neutral without a cover
     static ArtworkPalette Neutral();
+
+private:
+    static ArtworkPalette SelectPaletteColor(auto& pixels);
 };
 
 }  // namespace otb

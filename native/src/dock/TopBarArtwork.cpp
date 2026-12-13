@@ -28,6 +28,19 @@ void TopBar::ClearArtwork() {
     paletteKnown = false;
 }
 
+void TopBar::ReconcileNoticeIcons() {
+    std::vector<Art> next(noticeIcons.size());
+    for (size_t i = 0; i < next.size(); ++i) {
+        next[i].source = noticeIcons[i];
+        for (const auto& old : noticeArt)
+            if (old.source.Get() == noticeIcons[i].Get()) {
+                next[i].bitmap = old.bitmap;
+                break;
+            }
+    }
+    noticeArt = std::move(next);
+}
+
 void TopBar::PrepareArtwork(ID2D1DeviceContext* context) {
     Com<ID2D1Device> native;
     context->GetDevice(native.Put());
@@ -56,16 +69,7 @@ void TopBar::PrepareArtwork(ID2D1DeviceContext* context) {
     for (size_t i = 0; same && i < noticeIcons.size(); ++i)
         same = noticeArt[i].source.Get() == noticeIcons[i].Get();
     if (!same) {
-        std::vector<Art> next(noticeIcons.size());
-        for (size_t i = 0; i < next.size(); ++i) {
-            next[i].source = noticeIcons[i];
-            for (const auto& old : noticeArt)
-                if (old.source.Get() == noticeIcons[i].Get()) {
-                    next[i].bitmap = old.bitmap;
-                    break;
-                }
-        }
-        noticeArt = std::move(next);
+        ReconcileNoticeIcons();
     }
     for (auto& icon : noticeArt)
         if (icon.source && !icon.bitmap) {

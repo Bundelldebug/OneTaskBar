@@ -29,6 +29,8 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
+
+    static void ExerciseCacheReader(auto& check, HWND& window);
 };
 
 }  // namespace otb

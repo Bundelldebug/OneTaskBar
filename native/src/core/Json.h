@@ -51,6 +51,9 @@ private:
     std::wstring text;
     std::vector<Json> items;
     std::map<std::string, Json> members;
+
+    static Json ReadAndCacheFile(const std::wstring& path, auto& file, auto& gate, auto& parsed, auto& info,
+        bool& cacheable);
 };
 
 }  // namespace otb

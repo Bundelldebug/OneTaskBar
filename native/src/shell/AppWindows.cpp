@@ -210,6 +210,43 @@ bool Start(const std::wstring& file, const std::wstring& arguments, DWORD& error
 }
 }  // namespace
 
+static void LaunchResolvedApp(const std::wstring& appId, const std::wstring& target, const std::wstring& file,
+    const std::function<void(bool)>& completed) {
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    DWORD error = 0;
+    bool started = Start(file, L"", error);
+    // refused (an app kept in another account's folder is out of reach for the shell's own start):
+    // the program its entry or shortcut points at is started directly, with this app's rights.
+    if (!started) {
+        Log("launch", "failed: " + Narrow(file) + " (error " + std::to_string(error) + "), trying its program");
+        std::wstring program, arguments;
+        for (const std::wstring& entry : {file, target})
+            if (!entry.empty() && LinkTarget(entry, program, arguments)) break;
+        DWORD again = 0;
+        if (!program.empty() && Start(program, arguments, again)) {
+            started = true;
+            Log("launch", "started " + Narrow(program) + " directly");
+        } else if (!program.empty()) {
+            error = again ? again : error;
+        }
+    }
+    if (completed) completed(started);
+    if (started) {
+        if (!appId.empty()) {
+            recent::Record(appId);
+        } else if (const auto dot = target.find_last_of(L'.'); dot != std::wstring::npos && _wcsicmp(target.substr(dot).c_str(), L".exe") == 0) {
+            recent::Record(target);
+        }
+    }
+    if (!started && (error == ERROR_ACCESS_DENIED || error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)) {
+        std::wstring text = error == ERROR_ACCESS_DENIED
+                                ? L"앱을 열 권한이 없습니다.\n\n이 앱은 다른 사용자 계정의 폴더에 설치되어 있을 수 있습니다. 지금 계정에서 앱을 다시 설치하거나 그 폴더에 접근 권한을 주세요.\n\n" + file
+                                : L"앱을 찾을 수 없습니다. 삭제되었거나 옮겨졌을 수 있습니다.\n\n" + file;
+        MessageBoxW(nullptr, text.c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+}
+
 void LaunchApp(const std::wstring& appId, const std::wstring& target, std::function<void(bool)> completed) {
     std::wstring file = !appId.empty() ? L"shell:AppsFolder\\" + appId : target;
     if (file.empty()) {
@@ -220,39 +257,7 @@ void LaunchApp(const std::wstring& appId, const std::wstring& target, std::funct
     // the dock's thread the press, its bounce and the launch picture all waited for it. The foreground right belongs
     // to the process, so the app still comes to the front.
     std::thread([file, target, appId, completed = std::move(completed)] {
-        HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        DWORD error = 0;
-        bool started = Start(file, L"", error);
-        // refused (an app kept in another account's folder is out of reach for the shell's own start):
-        // the program its entry or shortcut points at is started directly, with this app's rights.
-        if (!started) {
-            Log("launch", "failed: " + Narrow(file) + " (error " + std::to_string(error) + "), trying its program");
-            std::wstring program, arguments;
-            for (const std::wstring& entry : {file, target})
-                if (!entry.empty() && LinkTarget(entry, program, arguments)) break;
-            DWORD again = 0;
-            if (!program.empty() && Start(program, arguments, again)) {
-                started = true;
-                Log("launch", "started " + Narrow(program) + " directly");
-            } else if (!program.empty()) {
-                error = again ? again : error;
-            }
-        }
-        if (completed) completed(started);
-        if (started) {
-            if (!appId.empty()) {
-                recent::Record(appId);
-            } else if (const auto dot = target.find_last_of(L'.'); dot != std::wstring::npos && _wcsicmp(target.substr(dot).c_str(), L".exe") == 0) {
-                recent::Record(target);
-            }
-        }
-        if (!started && (error == ERROR_ACCESS_DENIED || error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)) {
-            std::wstring text = error == ERROR_ACCESS_DENIED
-                                    ? L"앱을 열 권한이 없습니다.\n\n이 앱은 다른 사용자 계정의 폴더에 설치되어 있을 수 있습니다. 지금 계정에서 앱을 다시 설치하거나 그 폴더에 접근 권한을 주세요.\n\n" + file
-                                    : L"앱을 찾을 수 없습니다. 삭제되었거나 옮겨졌을 수 있습니다.\n\n" + file;
-            MessageBoxW(nullptr, text.c_str(), L"One TaskBar", MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
-        }
-        if (SUCCEEDED(com)) CoUninitialize();
+        LaunchResolvedApp(appId, target, file, completed);
     }).detach();
 }
 

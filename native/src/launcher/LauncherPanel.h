@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -305,6 +306,58 @@ private:
     unsigned long long loadedAt = 0;  // when Load finished, for the opening's log line
     RECT TopPart() const;  // the place on the top bar a panel under it comes out of
     friend struct ReferenceUiChecks;
+
+    void DrawTimedOrb(ID2D1DeviceContext*& context, const float& ring, float& turn, auto& frame);
+    void CreateElementShape(ID2D1DeviceContext*& context, D2D1_RECT_F& parent, bool& fromRing, double& progress, float& drop,
+        D2D1_RECT_F& shape, float& r);
+    void ResolveElementRect(float& order, const D2D1_RECT_F& rect, D2D1_POINT_2F& to, D2D1_RECT_F& parent, bool& fromRing,
+        float& nearest, float& parentOrder);
+    void DrawElementHead(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, auto& run, float& turn, double& progress,
+        D2D1_RECT_F& shape, float& r);
+    void StartHeldMotion(bool& fromRing, float& parentOrder, double& begins);
+    void ResolveParentBounds(const D2D1_RECT_F& rect, D2D1_POINT_2F& to, D2D1_RECT_F& parent, float& pw, float& ph,
+        D2D1_POINT_2F& from, float& bead, D2D1_POINT_2F& start);
+    bool SelectElementMotion(ID2D1DeviceContext*& context, float& order, auto& body, auto& run);
+    bool PaintElementRim(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, float& corner, bool& keepRim,
+        auto& run, float& turn, double& progress);
+    bool HandlePanelRelease(UINT& message, LPARAM& lParam, float& scale);
+    bool ResetPanelHover(LPARAM& lParam, float& scale);
+    void AdvanceStatusMotion();
+    void CheckPanelCursor();
+    void CapturePanelPress();
+    bool StopPanelTimers();
+    bool ReleasePanelPress(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale);
+    bool RoutePanelMessage(UINT& message, LPARAM& lParam, float& scale);
+    void DrawGlassShape(float& corner, D2D1_RECT_F& shape, const float& borrowed, ID2D1DeviceContext*& context);
+    void BeginBudRing();
+    void ReplacePanelBounds(auto& old);
+    void StartPanelRise(bool& unfolds);
+    void ReopenSurface(bool& reopening, const RECT& previousStatus, const bool& elastic, bool& unfolds);
+    void PlacePanelSurface(bool& reopening, const bool& noActivate, ULONGLONG& began, const bool& elastic, bool& unfolds,
+        ULONGLONG& stillFrom);
+    bool RevealPanelSurface();
+    void UpdateStatusButton(bool& reopening);
+    void FoldToSource();
+    void AnimatePanelClose();
+    void HidePanelSurface(const bool& wasStatus);
+    bool StepPanelRise(double& seconds);
+    std::optional<bool> StepSurfaceMotion(double& seconds);
+    void FindStatusAnchor(MONITORINFO& info, float& scale, float& sw, float& left, float& top, float& right, float& bottom,
+        D2D1_RECT_F& work, D2D1_POINT_2F& at);
+    void ResolveReplacementScreen(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall);
+    void TrackPanelScreen(float& scale);
+    void PlaceTallPanel(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall);
+    void MirrorPanelFoot(float& sh, float& top, float& bottom, bool& mirrored);
+    void FitPreferredBounds(float& scale, float& sw, D2D1_RECT_F& work);
+    void ResolveButtonWorkArea(MONITORINFO& info, float& scale, float& sh, bool& mirrored, D2D1_RECT_F& work, D2D1_POINT_2F& at);
+    void AimArrivalRing(double& seconds);
+    static void CheckLoadingRing(auto& check);
+    static bool ExerciseLoadingFixture();
+    void ApplyParentShape(ID2D1DeviceContext*& context, float& order, const D2D1_RECT_F& rect, float& corner,
+        bool& keepRim, auto& run, float& width, float& height);
+    std::optional<bool> HandlePanelState(UINT& message, LPARAM& lParam, LRESULT& result, float& scale);
+    std::optional<bool> HandlePanelHover(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale);
+    std::optional<bool> HandlePanelButtons(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale);
 };
 
 }  // namespace otb

@@ -1,3 +1,4 @@
+#include <optional>
 #include "system/PinnedTrayRead.h"
 #include <algorithm>
 #include <sstream>
@@ -35,6 +36,41 @@ bool Peer(const std::wstring& id, const std::wstring& type, bool classic) {
         return type.find(L"NotifyIcon") != std::wstring::npos;
     return classic && type == L"ToolbarWindow32" && id.find(L"Chevron") == std::wstring::npos;
 }
+static bool ReadElementBounds(bool& fixture, auto& result, auto& all, BOOL& rootAway, RECT& rootBox, HWND& classic,
+    RECT& classicBox, int& index) {
+    Com<IUIAutomationElement> element;
+    if (FAILED(all->GetElement(index, element.Put())) || !element)
+        return true;
+    BSTR value = nullptr;
+    element->get_CachedAutomationId(&value);
+    std::wstring id = Text(value);
+    value = nullptr;
+    element->get_CachedClassName(&value);
+    std::wstring name = Text(value);
+    BOOL away = FALSE;
+    RECT box{};
+    element->get_CachedIsOffscreen(&away);
+    element->get_CachedBoundingRectangle(&box);
+    RECT inside{};
+    bool oldTray = classic && IntersectRect(&inside, &classicBox, &box) && EqualRect(&inside, &box);
+    if ((!fixture && !Peer(id, name, oldTray)) || (!rootAway && away) ||
+        box.right <= box.left || box.bottom <= box.top ||
+        !IntersectRect(&inside, &rootBox, &box) || !EqualRect(&inside, &box))
+        return true;
+    value = nullptr;
+    element->get_CachedName(&value);
+    Entry entry;
+    entry.item.name = Text(value);
+    std::wstring runtime = Identity(element.Get());
+    if (runtime.empty())
+        return true;
+    entry.item.key = runtime + L"|" + entry.item.name;
+    entry.element = std::move(element);
+    entry.bounds = box;
+    result.push_back(std::move(entry));
+    return false;
+}
+
 std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, bool fixture) {
     std::vector<Entry> result;
     Com<IUIAutomationElement> root;
@@ -67,36 +103,7 @@ std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, b
     if (FAILED(all->get_Length(&count)))
         return std::nullopt;
     for (int i = 0; i < std::min(count, 512); ++i) {
-        Com<IUIAutomationElement> element;
-        if (FAILED(all->GetElement(i, element.Put())) || !element)
-            continue;
-        BSTR value = nullptr;
-        element->get_CachedAutomationId(&value);
-        std::wstring id = Text(value);
-        value = nullptr;
-        element->get_CachedClassName(&value);
-        std::wstring name = Text(value);
-        BOOL away = FALSE;
-        RECT box{};
-        element->get_CachedIsOffscreen(&away);
-        element->get_CachedBoundingRectangle(&box);
-        RECT inside{};
-        bool oldTray = classic && IntersectRect(&inside, &classicBox, &box) && EqualRect(&inside, &box);
-        if ((!fixture && !Peer(id, name, oldTray)) || (!rootAway && away) ||
-            box.right <= box.left || box.bottom <= box.top ||
-            !IntersectRect(&inside, &rootBox, &box) || !EqualRect(&inside, &box))
-            continue;
-        value = nullptr;
-        element->get_CachedName(&value);
-        Entry entry;
-        entry.item.name = Text(value);
-        std::wstring runtime = Identity(element.Get());
-        if (runtime.empty())
-            continue;
-        entry.item.key = runtime + L"|" + entry.item.name;
-        entry.element = std::move(element);
-        entry.bounds = box;
-        result.push_back(std::move(entry));
+        if (ReadElementBounds(fixture, result, all, rootAway, rootBox, classic, classicBox, i)) continue;
     }
     bool vertical = rootBox.bottom - rootBox.top > rootBox.right - rootBox.left;
     std::stable_sort(result.begin(), result.end(), [vertical](const Entry& a, const Entry& b) {
@@ -104,6 +111,30 @@ std::optional<std::vector<Entry>> Read(IUIAutomation* automation, HWND window, b
     });
     return result;
 }
+static bool ResolveTrayParent(auto& automation, HWND& root) {
+    Com<IUIAutomationElement> parent;
+    BOOL parentAway = FALSE;
+    // A hidden child is stale. A whole taskbar parked off-screen by auto-hide still owns its pins.
+    if (FAILED(automation->ElementFromHandle(root, parent.Put())) || !parent ||
+        FAILED(parent->get_CurrentIsOffscreen(&parentAway)) || !parentAway)
+        return true;
+    return false;
+}
+
+static bool InvokeTrayMenu(auto& entry, HWND& root, bool& fixture, RECT& box, HWND& child) {
+    // Own classic buttons use an owned message; XAML peers use their accessibility menu action.
+    if (!fixture) {
+        auto menu = entry.element.template As<IUIAutomationElement3>();
+        if (menu && SUCCEEDED(menu->ShowContextMenu()))
+            return true;
+    }
+    if (child && child != root && IsChild(root, child)) {
+        return PostMessageW(child, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(child),
+                            MAKELPARAM((box.left + box.right) / 2, (box.top + box.bottom) / 2)) != FALSE;
+    }
+    return false;
+}
+
 bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, bool fixture) {
     if (!IsWindow(root) || Identity(entry.element.Get()) + L"|" + Label(entry.element.Get()) != entry.item.key)
         return false;
@@ -116,12 +147,7 @@ bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, 
         !IntersectRect(&inside, &rootBox, &box) || !EqualRect(&inside, &box))
         return false;
     if (away) {
-        Com<IUIAutomationElement> parent;
-        BOOL parentAway = FALSE;
-        // A hidden child is stale. A whole taskbar parked off-screen by auto-hide still owns its pins.
-        if (FAILED(automation->ElementFromHandle(root, parent.Put())) || !parent ||
-            FAILED(parent->get_CurrentIsOffscreen(&parentAway)) || !parentAway)
-            return false;
+        if (ResolveTrayParent(automation, root)) return false;
     }
     UIA_HWND native = nullptr;
     entry.element->get_CurrentNativeWindowHandle(&native);
@@ -133,17 +159,7 @@ bool Activate(IUIAutomation* automation, Entry& entry, HWND root, bool context, 
             return false;
     }
     if (context) {
-        // Own classic buttons use an owned message; XAML peers use their accessibility menu action.
-        if (!fixture) {
-            auto menu = entry.element.As<IUIAutomationElement3>();
-            if (menu && SUCCEEDED(menu->ShowContextMenu()))
-                return true;
-        }
-        if (child && child != root && IsChild(root, child)) {
-            return PostMessageW(child, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(child),
-                                MAKELPARAM((box.left + box.right) / 2, (box.top + box.bottom) / 2)) != FALSE;
-        }
-        return false;
+        return InvokeTrayMenu(entry, root, fixture, box, child);
     }
     Com<IUIAutomationInvokePattern> invoke;
     if (SUCCEEDED(entry.element->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), invoke.PutVoid())) && invoke)

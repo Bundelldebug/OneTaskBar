@@ -121,36 +121,55 @@ void TextField::PlaceCandidates(HWND window) {
     ImmReleaseContext(window, context);
 }
 
-bool TextField::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    if (!focused) return false;
-    bool shift = GetKeyState(VK_SHIFT) < 0, control = GetKeyState(VK_CONTROL) < 0;
+bool TextField::HandleComposition(HWND& window, LPARAM& lParam, LRESULT& result) {
+    HIMC context = ImmGetContext(window);
+    if (!context) return false;
+    if (lParam & GCS_RESULTSTR) {
+        LONG bytes = ImmGetCompositionStringW(context, GCS_RESULTSTR, nullptr, 0);
+        std::wstring value(std::max<LONG>(0, bytes) / sizeof(wchar_t), L'\0');
+        if (bytes > 0) ImmGetCompositionStringW(context, GCS_RESULTSTR, value.data(), bytes);
+        composition.clear();
+        Insert(value);
+    }
+    if (lParam & GCS_COMPSTR) {
+        LONG bytes = ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0);
+        std::wstring value(std::max<LONG>(0, bytes) / sizeof(wchar_t), L'\0');
+        if (bytes > 0) ImmGetCompositionStringW(context, GCS_COMPSTR, value.data(), bytes);
+        if (!value.empty()) EraseSelection();
+        composition = value;
+    }
+    ImmReleaseContext(window, context);
+    PlaceCandidates(window);
+    Changed();
+    result = 0;
+    return true;
+}
+
+bool TextField::HandleTextCharacter(WPARAM& wParam, LRESULT& result) {
+    wchar_t c = wchar_t(wParam);
+    if (c < 0x20 || c == 0x7F) return c == 0x01 || c == 0x03 || c == 0x16 || c == 0x18 || c == 0x08;  // handled in WM_KEYDOWN
+    Insert(std::wstring(1, c));
+    Changed();
+    result = 0;
+    return true;
+}
+
+bool TextField::ApplyCaretMove(bool& shift, size_t& before) {
+    if (!shift) anchor = caret;
+    (void)before;
+    blinkStart = GetTickCount64();
+    if (redraw) redraw();
+    return true;
+}
+
+std::optional<bool> TextField::HandleTextInput(UINT& message, HWND& window, WPARAM& wParam, LPARAM& lParam, LRESULT& result) {
     switch (message) {
     case WM_IME_STARTCOMPOSITION:
         PlaceCandidates(window);
         result = 0;
         return true;  // no default composition window: the text is drawn in the field
     case WM_IME_COMPOSITION: {
-        HIMC context = ImmGetContext(window);
-        if (!context) return false;
-        if (l & GCS_RESULTSTR) {
-            LONG bytes = ImmGetCompositionStringW(context, GCS_RESULTSTR, nullptr, 0);
-            std::wstring value(std::max<LONG>(0, bytes) / sizeof(wchar_t), L'\0');
-            if (bytes > 0) ImmGetCompositionStringW(context, GCS_RESULTSTR, value.data(), bytes);
-            composition.clear();
-            Insert(value);
-        }
-        if (l & GCS_COMPSTR) {
-            LONG bytes = ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0);
-            std::wstring value(std::max<LONG>(0, bytes) / sizeof(wchar_t), L'\0');
-            if (bytes > 0) ImmGetCompositionStringW(context, GCS_COMPSTR, value.data(), bytes);
-            if (!value.empty()) EraseSelection();
-            composition = value;
-        }
-        ImmReleaseContext(window, context);
-        PlaceCandidates(window);
-        Changed();
-        result = 0;
-        return true;
+        return HandleComposition(window, lParam, result);
     }
     case WM_IME_ENDCOMPOSITION:
         if (!composition.empty()) {
@@ -163,13 +182,53 @@ bool TextField::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& 
         result = 0;
         return true;  // already taken from GCS_RESULTSTR
     case WM_CHAR: {
-        wchar_t c = wchar_t(w);
-        if (c < 0x20 || c == 0x7F) return c == 0x01 || c == 0x03 || c == 0x16 || c == 0x18 || c == 0x08;  // handled in WM_KEYDOWN
-        Insert(std::wstring(1, c));
-        Changed();
-        result = 0;
-        return true;
+        return HandleTextCharacter(wParam, result);
     }
+    }
+    return std::nullopt;
+}
+
+bool TextField::EditSelection(auto& window, auto& wParam, auto& control) {
+    switch (wParam) {
+    case VK_BACK:
+        if (HasSelection()) EraseSelection();
+        else if (caret > 0) {
+            text.erase(--caret, 1);
+            anchor = caret;
+        }
+        Changed();
+        return true;
+    case VK_DELETE:
+        if (HasSelection()) EraseSelection();
+        else if (caret < text.size()) text.erase(caret, 1);
+        anchor = caret;
+        Changed();
+        return true;
+    case 'A':
+        if (!control) return false;
+        anchor = 0;
+        caret = text.size();
+        if (redraw) redraw();
+        return true;
+    case 'C':
+    case 'X':
+        if (!control) return false;
+        Copy(window, wParam == 'X');
+        return true;
+    case 'V':
+        if (!control) return false;
+        Paste(window);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool TextField::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (!focused) return false;
+    bool shift = GetKeyState(VK_SHIFT) < 0, control = GetKeyState(VK_CONTROL) < 0;
+    if (auto handled = HandleTextInput(message, window, w, l, result)) return *handled;
+    switch (message) {
     case WM_KEYDOWN: {
         if (!composition.empty()) return false;  // the IME owns the keys while composing
         size_t before = caret;
@@ -188,69 +247,17 @@ bool TextField::Message(HWND window, UINT message, WPARAM w, LPARAM l, LRESULT& 
         case VK_END:
             caret = text.size();
             break;
-        case VK_BACK:
-            if (HasSelection()) EraseSelection();
-            else if (caret > 0) {
-                text.erase(--caret, 1);
-                anchor = caret;
-            }
-            Changed();
-            return true;
-        case VK_DELETE:
-            if (HasSelection()) EraseSelection();
-            else if (caret < text.size()) text.erase(caret, 1);
-            anchor = caret;
-            Changed();
-            return true;
-        case 'A':
-            if (!control) return false;
-            anchor = 0;
-            caret = text.size();
-            if (redraw) redraw();
-            return true;
-        case 'C':
-        case 'X':
-            if (!control) return false;
-            Copy(window, w == 'X');
-            return true;
-        case 'V':
-            if (!control) return false;
-            Paste(window);
-            return true;
-        default:
-            return false;
+        default: return EditSelection(window, w, control);
         }
-        if (!shift) anchor = caret;
-        (void)before;
-        blinkStart = GetTickCount64();
-        if (redraw) redraw();
-        return true;
+        return ApplyCaretMove(shift, before);
     }
     default:
         return false;
     }
 }
 
-void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float size, D2D1_COLOR_F ink, const std::wstring& placeholder,
-                     D2D1_COLOR_F placeholderInk) {
-    D2D1_MATRIX_3X2_F transform;
-    context->GetTransform(&transform);
-    drawScale = transform._11 > 0 ? transform._11 : 1;
-    auto* format = Text::Message(size, weight, Align::Leading);
-    if (!format) return;
-    std::wstring shown = Shown();
-    if (masked) shown.assign(shown.size(), wchar_t(0x25CF));  // PasswordBox bullets
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(ink, brush.Put());
-    context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
-    if (shown.empty() && !placeholder.empty()) {
-        brush->SetColor(placeholderInk);
-        const std::wstring& hint = loc::T(placeholder);
-        context->DrawTextW(hint.c_str(), UINT32(hint.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        brush->SetColor(ink);
-    }
-    Com<IDWriteTextLayout> layout;
-    Graphics::Instance().Write()->CreateTextLayout(shown.c_str(), UINT32(shown.size()), format, 10000, box.bottom - box.top, layout.Put());
+void TextField::DrawTextLayout(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, float& size,
+    D2D1_MATRIX_3X2_F& transform, auto& brush, auto& layout) {
     if (!layout) {
         context->PopAxisAlignedClip();
         return;
@@ -287,6 +294,29 @@ void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float 
         context->FillRectangle(D2D1::RectF(x, box.top + hit.top, x + 1, box.top + hit.top + caretHeight), brush.Get());
     }
     context->PopAxisAlignedClip();
+}
+
+void TextField::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float size, D2D1_COLOR_F ink, const std::wstring& placeholder,
+                     D2D1_COLOR_F placeholderInk) {
+    D2D1_MATRIX_3X2_F transform;
+    context->GetTransform(&transform);
+    drawScale = transform._11 > 0 ? transform._11 : 1;
+    auto* format = Text::Message(size, weight, Align::Leading);
+    if (!format) return;
+    std::wstring shown = Shown();
+    if (masked) shown.assign(shown.size(), wchar_t(0x25CF));  // PasswordBox bullets
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(ink, brush.Put());
+    context->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    if (shown.empty() && !placeholder.empty()) {
+        brush->SetColor(placeholderInk);
+        const std::wstring& hint = loc::T(placeholder);
+        context->DrawTextW(hint.c_str(), UINT32(hint.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        brush->SetColor(ink);
+    }
+    Com<IDWriteTextLayout> layout;
+    Graphics::Instance().Write()->CreateTextLayout(shown.c_str(), UINT32(shown.size()), format, 10000, box.bottom - box.top, layout.Put());
+    return DrawTextLayout(context, box, size, transform, brush, layout);
 }
 
 }  // namespace otb

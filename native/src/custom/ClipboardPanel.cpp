@@ -274,10 +274,10 @@ D2D1_POINT_2F ClipboardPanel::Position(float w, float h, float, float, const D2D
     // 12 left of the panel that opened it with the same top; right of it when there is no room; inside the work area by 8.
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(style::DockMonitor(), &info);
-    float s = surface.Scale();
+    float scale = surface.Scale();
     bool known = anchor.right > anchor.left;
-    float left = known ? (anchor.left - info.rcMonitor.left) / s : work.right, right = known ? (anchor.right - info.rcMonitor.left) / s : work.right;
-    float top = known ? (anchor.top - info.rcMonitor.top) / s : work.bottom - h;
+    float left = known ? (anchor.left - info.rcMonitor.left) / scale : work.right, right = known ? (anchor.right - info.rcMonitor.left) / scale : work.right;
+    float top = known ? (anchor.top - info.rcMonitor.top) / scale : work.bottom - h;
     float x = left - w - 12;
     if (x < work.left + 8) x = right + 12;
     x = std::max(work.left + 8, std::min(work.right - w - 8, x));
@@ -285,17 +285,8 @@ D2D1_POINT_2F ClipboardPanel::Position(float w, float h, float, float, const D2D
     return D2D1::Point2F(x, y);
 }
 
-void ClipboardPanel::Content(ID2D1DeviceContext* context) {
-    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
-    float left = 18, right = width - 18, top = 18;
-    // Header: "클립보드" 19 semibold and "모두 지우기" (32 high).
-    Label(context, L"클립보드", 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 4, top, right - 110, top + 40), ink, false);
-    float clearWidth = draw::TextWidth(L"모두 지우기", 13, DWRITE_FONT_WEIGHT_NORMAL) + 28;
-    D2D1_RECT_F clear = D2D1::RectF(right - clearWidth, top + 4, right, top + 36);
-    Press(context, kClear, clear, [&] {
-        material::Card(context, clear, 16);
-        Label(context, L"모두 지우기", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, ink, false);
-    }, 16);
+void ClipboardPanel::DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top,
+    float& left, float& right) {
     float listTop = top + 50, listBottom = height - 16;
     viewHeight = listBottom - listTop;
     if (shown.empty()) {
@@ -331,6 +322,20 @@ void ClipboardPanel::Content(ID2D1DeviceContext* context) {
     listHeight = y + scroll - listTop;
     context->PopAxisAlignedClip();
     ClipSpots(firstSpot, view);
+}
+
+void ClipboardPanel::Content(ID2D1DeviceContext* context) {
+    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    float left = 18, right = width - 18, top = 18;
+    // Header: "클립보드" 19 semibold and "모두 지우기" (32 high).
+    Label(context, L"클립보드", 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 4, top, right - 110, top + 40), ink, false);
+    float clearWidth = draw::TextWidth(L"모두 지우기", 13, DWRITE_FONT_WEIGHT_NORMAL) + 28;
+    D2D1_RECT_F clear = D2D1::RectF(right - clearWidth, top + 4, right, top + 36);
+    Press(context, kClear, clear, [&] {
+        material::Card(context, clear, 16);
+        Label(context, L"모두 지우기", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, ink, false);
+    }, 16);
+    return DrawClipboardCards(context, soft, ink, top, left, right);
 }
 
 void ClipboardPanel::Wheel(int delta) {

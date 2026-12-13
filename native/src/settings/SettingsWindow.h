@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <string>
 #include <vector>
@@ -123,6 +124,51 @@ private:
     bool plateDirty = true;
     double opening = 1, closing = -1;
     float shownOpacity = -1, closeFrom = 1;
+
+    static void CheckMotionSpeed(auto& fixture, bool& passed, auto& frames, auto& record, auto& window, bool& fluid,
+        auto& capture);
+    static void CheckSearchTransition(auto& fixture, auto& record, auto& window, bool& fluid, auto& capture);
+    static void SaveSettingsFrame(bool& passed, auto& frames, auto& window, const wchar_t*& name);
+    static bool RestoreMotionFixture(auto& original, bool& passed, auto& checks, auto& frames, auto& record);
+    static void CheckFluidArrival(auto& record, bool& fluid, auto& capture, auto& rightTargets);
+    static void CheckPageTransition(auto& record, auto& capture, auto& rightTargets);
+    void DrawNavigationRow(ID2D1DeviceContext*& context, float& right, auto& painter, float& y);
+    void DrawPaletteSearch(ID2D1DeviceContext*& context);
+    void DrawDestinationRow(ID2D1DeviceContext*& context, auto& section, float& y, const float& rowHeight,
+        auto& visible, const D2D1_RECT_F& box, auto& painter);
+    void MatchSearchTerm(auto& variants);
+    void AddSearchHit(auto& variants);
+    void CheckVersionPreview(auto& record, auto& click, auto& find);
+    Json CheckRemovedService(auto& checks, auto& original, auto& record, auto& click, auto& find,
+        const int& launcher);
+    bool FindControlBounds(auto& key);
+    void CheckListedPage(auto& record, auto& click);
+    void PumpNavigation();
+    void HandleFluidPointer();
+    void CheckMultiwordSearch(auto& record, auto& click, auto& find, const int& widgets);
+    Json ProbeSearchSuggestions(auto& checks, auto& record);
+    void ProbeTouchSlider(auto& record, auto& savedOpacity, auto& slider);
+    void ProbeVersionSwitch(auto& record, auto& click, auto& block);
+    void ProbeTextInput(auto& record, auto& block);
+    bool MapControlBox(auto& key);
+    settings::Block* FindSectionBlock(auto& kind, const wchar_t*& title, float& scroll);
+    bool AnimatePageMotion(double& seconds, bool& moving);
+    void DrawWindowChrome(ID2D1DeviceContext*& context);
+    void HandleComboView();
+    bool ActivateSettingsSpot(float& x, float& y);
+    bool ApplyScrollStep(WPARAM& wParam, LPARAM& lParam, float& scale);
+    bool FocusSettingsField(float& x, float& y);
+    bool TrackSettingsPointer(float& x, float& y);
+    bool HandleHeaderPress(LPARAM& lParam, LRESULT& result, float& scale);
+    bool RouteControlInput(LPARAM& lParam, LRESULT& result, float& scale);
+    void RestorePageScroll();
+    static void CaptureSettingsScene(bool& passed, auto& scenes, auto& window, int& page);
+    static void CheckRetainedLayout(bool& passed, auto& scenes, bool& cacheBounded, bool& hiddenReleased);
+    static void CheckSettledTargets(auto& fixture, bool& passed, auto& frames, auto& record);
+    std::optional<bool> HandleWindowPointer(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, float& y);
+    std::optional<bool> HandleWindowActions(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale, float& x,
+        float& y);
+    std::optional<bool> HandleTextAndDisplay(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
 };
 
 }  // namespace otb

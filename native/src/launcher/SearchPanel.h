@@ -107,6 +107,55 @@ private:
     std::function<void()> appScreen;
     std::shared_ptr<std::atomic<bool>> fileCancel;
     unsigned fileGeneration = 0;
+
+    void LayoutCardRows(float& width, const float& padding, const float& titleGap, float& titleHeight, auto& card);
+    float PlaceCardLabels(float& width, const float& padding, auto& ordinary, float& top);
+    void PlaceCardPictures(float& width, const float& padding, auto& card);
+    void FitCardColumns(float& width, const bool& reference, const float& padding, const float& titleGap,
+        const float& rowHeight, float& inner, float& y, float& titleHeight, auto& card);
+    void DrawCloseAction(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, float& right);
+    void DrawThumbnailMark(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, auto& item, D2D1_RECT_F& bounds,
+        bool& chosen, bool& over, const bool& lightRef);
+    void DrawResultMark(ID2D1DeviceContext*& context, D2D1_RECT_F& bounds, bool& chosen, bool& over, const bool& lightRef,
+        float& radius);
+    void DrawSearchField(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink,
+        D2D1_COLOR_F& soft, const float& fieldHeight, float& fieldTop, D2D1_RECT_F& box, auto& brush);
+    void DrawWindowItem(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& scale,
+        auto& item, D2D1_RECT_F& bounds, auto& highlight);
+    void DrawReferenceEdge(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink, float& scale,
+        auto& item, D2D1_RECT_F& bounds, auto& highlight);
+    void DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft,
+        const D2D1_COLOR_F& inactive, auto& item, D2D1_RECT_F& bounds, auto& highlight);
+    void ApplyResultInset(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink);
+    void DrawSearchChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+        D2D1_RECT_F& bounds, auto& highlight);
+    void DrawImageChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+        auto& item, D2D1_RECT_F& bounds, auto& highlight);
+    void DrawChipBackground(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+        auto& item, D2D1_RECT_F& bounds, auto& highlight, auto& chip);
+    void MoveSearchSelection(WPARAM& key, auto& rectOf);
+    bool ActivateSelectedResult(WPARAM& wParam);
+    static void CaptureSearchInk(const std::wstring& folder, auto& check, auto& pump, auto& panel,
+        const float& dockHeight);
+    static void PumpSearchFrames();
+    static void CheckSearchOrigin(auto& check, auto& pump, auto& panel, const LONG& half, const RECT& source,
+        RECT& origin);
+    static void CheckSearchDrawing(auto& panel, auto& bar, int& invokes, int& handbacks, bool& held);
+    static void CheckSearchSample(auto& check, auto& panel, auto& plateProbe);
+    static void CheckFinderOrigin(auto& pump, auto& panel, RECT& origin);
+    static void CheckFinderReturn(std::string& report, auto& check, auto& panel, auto& bar,
+        const RECT& upper, int& handbacks, bool& held, HWND& key);
+    bool DrawCardRows(auto& item, ID2D1DeviceContext*& context, const bool& reference, const bool& upperFinder,
+        const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& brush, float& scale, D2D1_RECT_F& bounds, auto& highlight);
+    bool DrawRecentRows(auto& item, ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft,
+        const D2D1_COLOR_F& inactive, D2D1_RECT_F& bounds, auto& highlight);
+    void DrawSearchItem(ID2D1DeviceContext*& context, const bool& reference, const bool& upperFinder,
+        const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, const D2D1_COLOR_F& inactive, auto& brush, float& top,
+        float& bottom, float& left, float& scale);
+    static void CheckUpperFinder(std::string& report, auto& check, auto& pump, auto& fixture, auto& panel,
+        auto& bar);
+    static bool ExerciseCompanionSearch(std::string& report, const std::wstring& folder, bool& passed, auto& check,
+        auto& pump);
 };
 
 }  // namespace otb

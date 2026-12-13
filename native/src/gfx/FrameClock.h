@@ -62,6 +62,8 @@ private:
     bool limited = false;
     double pace = 1;
     double pacedBase = 0, realBase = -1;
+
+    void AdvanceActiveSteps(std::vector<Entry>& current, const auto& frequency, double seconds);
 };
 
 // counted up by every modal loop of its own (the glass menus), which keeps the animations running; the

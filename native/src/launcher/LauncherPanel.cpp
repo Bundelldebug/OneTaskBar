@@ -78,11 +78,11 @@ void LauncherPanel::Toggle() {
 bool LauncherPanel::VisibleFootprint(RECT& rect) const {
     if (!surface.VisibleFootprint(rect)) return false;
     if (statusSpringActive) {
-        const float s = surface.Scale();
-        rect = {panelScreen.left + LONG(std::floor(statusPose.left * s)),
-                panelScreen.top + LONG(std::floor(statusPose.top * s)),
-                panelScreen.left + LONG(std::ceil(statusPose.right * s)),
-                panelScreen.top + LONG(std::ceil(statusPose.bottom * s))};
+        const float scale = surface.Scale();
+        rect = {panelScreen.left + LONG(std::floor(statusPose.left * scale)),
+                panelScreen.top + LONG(std::floor(statusPose.top * scale)),
+                panelScreen.left + LONG(std::ceil(statusPose.right * scale)),
+                panelScreen.top + LONG(std::ceil(statusPose.bottom * scale))};
     }
     return true;
 }
@@ -92,42 +92,8 @@ D2D1_POINT_2F LauncherPanel::Position(float w, float h, float, float, const D2D1
     return D2D1::Point2F(work.left + (work.right - work.left - w) / 2, work.bottom - h);
 }
 
-void LauncherPanel::Place() {
-    surface.SetSmoothViewport(statusSpringActive || (CompanionAnchorWidth() > 0 && !activitySource));
-    HMONITOR monitor = PlacementMonitor();
-    surface.SetZoom(Density());
-    surface.UseMonitorDpi(monitor);
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    float s = surface.Scale();
-    float sw = (info.rcMonitor.right - info.rcMonitor.left) / s, sh = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
-    float left = std::max(0.f, (info.rcWork.left - info.rcMonitor.left) / s), top = std::max(0.f, (info.rcWork.top - info.rcMonitor.top) / s);
-    float right = std::min(sw, (info.rcWork.right - info.rcMonitor.left) / s);
-    float bottom = std::min(sh, (info.rcWork.bottom - info.rcMonitor.top) / s);
-    // Above the dock band (68 DIP at 100 %), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
-    // For a dock at the top everything is computed upside down (the work area's foot becomes the top) and turned back.
-    bool mirrored = style::DockAtTop() && Mirrors() && !topSide && !activitySource;
-    if (mirrored) {
-        float foot = bottom;
-        top = std::max(0.f, sh - foot);
-        bottom = sh;
-    }
-    if (style::dockEdge == 0) left = std::max(left, style::DockReserved());
-    else if (style::dockEdge == 2) right = std::min(right, sw - style::DockReserved());
-    else bottom = std::min(bottom, sh - style::DockReserved());
-    float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
-    D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
-    availableHeight = std::max(1.f, work.bottom - work.top);
-    D2D1_SIZE_F preferred = Preferred();
-    width = std::min(preferred.width, std::max(1.f, work.right - work.left));
-    if(dockStatus.Live())width=std::max(width,std::min(sw,(statusButton.right-statusButton.left)/s));
-    height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
-    D2D1_POINT_2F at = Position(width, height, sw, sh, work);
-    if (mirrored) at.y = sh - at.y - height;
-    if (RECT button{}; leftAnchor && !style::DockVertical() && !topSide && !activitySource && leftAnchor(button))
-        at.x = std::clamp((button.left - info.rcMonitor.left) / s, work.left, std::max(work.left, work.right - width));
-    if (style::DockVertical() && Mirrors() && !topSide && !activitySource)
-        at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
+void LauncherPanel::FindStatusAnchor(MONITORINFO& info, float& scale, float& sw, float& left, float& top, float& right,
+    float& bottom, D2D1_RECT_F& work, D2D1_POINT_2F& at) {
     // (3: under the top bar, at a place of its own.)
     if (topSide == 1 || topSide == 2) {
         float margin = Reference95() ? 18.f : 8.f;
@@ -135,10 +101,10 @@ void LauncherPanel::Place() {
         at = D2D1::Point2F(topSide == 1 ? margin / density : std::max(0.f, sw - width - margin / density), TopBar::PanelTop() / density);
     }
     if (statusSpringActive) {
-        const float cx = ((statusButton.left + statusButton.right) * .5f - info.rcMonitor.left) / s;
-        const float cy = ((IsOwnedStatusFace()?statusButton.top:statusButton.bottom) - info.rcMonitor.top) / s;
-        const float sourceLeft = (statusButton.left - info.rcMonitor.left) / s;
-        const float sourceRight = (statusButton.right - info.rcMonitor.left) / s;
+        const float cx = ((statusButton.left + statusButton.right) * .5f - info.rcMonitor.left) / scale;
+        const float cy = ((IsOwnedStatusFace()?statusButton.top:statusButton.bottom) - info.rcMonitor.top) / scale;
+        const float sourceLeft = (statusButton.left - info.rcMonitor.left) / scale;
+        const float sourceRight = (statusButton.right - info.rcMonitor.left) / scale;
         const float lo = std::max(left, std::min(work.left, sourceLeft));
         const float hi = std::max(lo, std::min(right, std::max(work.right, sourceRight)) - width);
         at.x = std::clamp(EndsAtStatusRight()?sourceRight-width:(fixed.Live()||dockStatus.Live())?sourceLeft:cx-width*.72f,lo,hi);
@@ -147,59 +113,123 @@ void LauncherPanel::Place() {
         height = std::min(height, availableHeight);
         statusAnchorX = std::clamp(cx - at.x, 0.f, width);
     } else if (statusActive) {
-        const float cx = ((statusButton.left + statusButton.right) * .5f - info.rcMonitor.left) / s;
-        const float cy = (statusButton.bottom - info.rcMonitor.top) / s + 7.f;
+        const float cx = ((statusButton.left + statusButton.right) * .5f - info.rcMonitor.left) / scale;
+        const float cy = (statusButton.bottom - info.rcMonitor.top) / scale + 7.f;
         at.x = std::clamp(cx - width * .72f, work.left, std::max(work.left, work.right - width));
         at.y = std::clamp(cy, top, std::max(top, bottom - height));
         statusPivot = std::clamp((cx - at.x) / std::max(1.f, width), 0.f, 1.f);
     }
     if(statusSpringActive && FromExpandedHome()){
         // Full-sized Home replaces its contents in place, rather than growing below a status icon.
-        const float cx=((statusButton.left+statusButton.right)*.5f-info.rcMonitor.left)/s;
-        width=std::clamp((statusButton.right-statusButton.left)/s,1.f,sw);
+        const float cx=((statusButton.left+statusButton.right)*.5f-info.rcMonitor.left)/scale;
+        width=std::clamp((statusButton.right-statusButton.left)/scale,1.f,sw);
         at.x=std::clamp(cx-width*.5f,0.f,std::max(0.f,sw-width));
-        at.y=std::clamp((statusButton.top-info.rcMonitor.top)/s,0.f,std::max(0.f,bottom-1));
+        at.y=std::clamp((statusButton.top-info.rcMonitor.top)/scale,0.f,std::max(0.f,bottom-1));
         availableHeight=std::max(1.f,bottom-at.y);
-        height=std::min(std::max(Preferred().height,(statusButton.bottom-statusButton.top)/s),availableHeight);
+        height=std::min(std::max(Preferred().height,(statusButton.bottom-statusButton.top)/scale),availableHeight);
         statusAnchorX=width*.5f;
     }
     if (activitySource) at = ActivityPosition(info);
+}
+
+void LauncherPanel::ResolveReplacementScreen(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall) {
+    replacePending = false;
+    float ox = (replaceScreen.left - info.rcMonitor.left) / scale, oy = (replaceScreen.top - info.rcMonitor.top) / scale;
+    float ow = (replaceScreen.right - replaceScreen.left) / scale, oh = (replaceScreen.bottom - replaceScreen.top) / scale;
+    if (std::abs(ox - at.x) < 1.5f && std::abs(ow - width) < 1.5f && oh > 0) {
+        originY = std::max(0.f, at.y - oy);
+        windowTop = at.y - originY;
+        tall = std::max(height + originY, oy + oh - windowTop);
+        replaceFrom = D2D1::RectF(0, oy - at.y, width, oy + oh - at.y);
+        replacing = true;
+    }
+}
+
+void LauncherPanel::TrackPanelScreen(float& scale) {
+    panelScreen.right = panelScreen.left + int(width * scale + .5f);
+    panelScreen.bottom = panelScreen.top + int(height * scale + .5f);
+    // Read before the panel shows: only the screen outside it is looked at.
+    if (!surface.Visible()) Read(true);
+    if (!statusSpringActive) DrawGlass(D2D1::RectF(0, 0, width, height));
+}
+
+void LauncherPanel::PlaceTallPanel(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall) {
+    if (replacePending) {
+        ResolveReplacementScreen(info, scale, at, windowTop, tall);
+    }
+    if (statusSpringActive) {
+        statusPainted = false;
+        windowTop = std::clamp((statusButton.top - info.rcMonitor.top) / scale, 0.f, at.y);
+        originY = at.y - windowTop;
+        tall = originY + std::min(availableHeight, height * 1.09f);
+    }
+    frameHeight=tall;
+}
+
+void LauncherPanel::MirrorPanelFoot(float& sh, float& top, float& bottom, bool& mirrored) {
+    if (mirrored) {
+        float foot = bottom;
+        top = std::max(0.f, sh - foot);
+        bottom = sh;
+    }
+}
+
+void LauncherPanel::FitPreferredBounds(float& scale, float& sw, D2D1_RECT_F& work) {
+    availableHeight = std::max(1.f, work.bottom - work.top);
+    D2D1_SIZE_F preferred = Preferred();
+    width = std::min(preferred.width, std::max(1.f, work.right - work.left));
+    if(dockStatus.Live())width=std::max(width,std::min(sw,(statusButton.right-statusButton.left)/scale));
+    height = std::min(preferred.height, std::max(1.f, work.bottom - work.top));
+}
+
+void LauncherPanel::ResolveButtonWorkArea(MONITORINFO& info, float& scale, float& sh, bool& mirrored, D2D1_RECT_F& work,
+    D2D1_POINT_2F& at) {
+    if (mirrored) at.y = sh - at.y - height;
+    if (RECT button{}; leftAnchor && !style::DockVertical() && !topSide && !activitySource && leftAnchor(button))
+        at.x = std::clamp((button.left - info.rcMonitor.left) / scale, work.left, std::max(work.left, work.right - width));
+    if (style::DockVertical() && Mirrors() && !topSide && !activitySource)
+        at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
+}
+
+void LauncherPanel::Place() {
+    surface.SetSmoothViewport(statusSpringActive || (CompanionAnchorWidth() > 0 && !activitySource));
+    HMONITOR monitor = PlacementMonitor();
+    surface.SetZoom(Density());
+    surface.UseMonitorDpi(monitor);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    float scale = surface.Scale();
+    float sw = (info.rcMonitor.right - info.rcMonitor.left) / scale, sh = (info.rcMonitor.bottom - info.rcMonitor.top) / scale;
+    float left = std::max(0.f, (info.rcWork.left - info.rcMonitor.left) / scale), top = std::max(0.f, (info.rcWork.top - info.rcMonitor.top) / scale);
+    float right = std::min(sw, (info.rcWork.right - info.rcMonitor.left) / scale);
+    float bottom = std::min(sh, (info.rcWork.bottom - info.rcMonitor.top) / scale);
+    // Above the dock band (68 DIP at 100 %), 16 / 8 DIP in from the work area (LauncherPlacement.Fit).
+    // For a dock at the top everything is computed upside down (the work area's foot becomes the top) and turned back.
+    bool mirrored = style::DockAtTop() && Mirrors() && !topSide && !activitySource;
+    MirrorPanelFoot(sh, top, bottom, mirrored);
+    if (style::dockEdge == 0) left = std::max(left, style::DockReserved());
+    else if (style::dockEdge == 2) right = std::min(right, sw - style::DockReserved());
+    else bottom = std::min(bottom, sh - style::DockReserved());
+    float insetX = std::min(16.f, std::max(0.f, (right - left) / 8)), insetY = std::min(8.f, std::max(0.f, (bottom - top) / 8));
+    D2D1_RECT_F work = D2D1::RectF(left + insetX, top + insetY, right - insetX, bottom - insetY);
+    FitPreferredBounds(scale, sw, work);
+    D2D1_POINT_2F at = Position(width, height, sw, sh, work);
+    ResolveButtonWorkArea(info, scale, sh, mirrored, work, at);
+    FindStatusAnchor(info, scale, sw, left, top, right, bottom, work, at);
     // OpenReplacing: when the outline taken over has the same sides, the window keeps room above (and below) the panel
     // for it until the panel is placed again; the input area stays the panel.
     originY = 0;
     replacing = false;
     float windowTop = at.y, tall = height;
-    if (replacePending) {
-        replacePending = false;
-        float ox = (replaceScreen.left - info.rcMonitor.left) / s, oy = (replaceScreen.top - info.rcMonitor.top) / s;
-        float ow = (replaceScreen.right - replaceScreen.left) / s, oh = (replaceScreen.bottom - replaceScreen.top) / s;
-        if (std::abs(ox - at.x) < 1.5f && std::abs(ow - width) < 1.5f && oh > 0) {
-            originY = std::max(0.f, at.y - oy);
-            windowTop = at.y - originY;
-            tall = std::max(height + originY, oy + oh - windowTop);
-            replaceFrom = D2D1::RectF(0, oy - at.y, width, oy + oh - at.y);
-            replacing = true;
-        }
-    }
-    if (statusSpringActive) {
-        statusPainted = false;
-        windowTop = std::clamp((statusButton.top - info.rcMonitor.top) / s, 0.f, at.y);
-        originY = at.y - windowTop;
-        tall = originY + std::min(availableHeight, height * 1.09f);
-    }
-    frameHeight=tall;
-    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*s)):0;
-    seamPadding=guard/s;surface.ResetElasticPose();
-    surface.Place(info.rcMonitor.left + int(at.x*s+.5f)-guard,info.rcMonitor.top+int(windowTop*s+.5f),
-                  int(width*s+.5f)+guard*2,int(tall*s+.5f)+(guard?int(std::ceil(height*s*.10f)):0));
+    PlaceTallPanel(info, scale, at, windowTop, tall);
+    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*scale)):0;
+    seamPadding=guard/scale;surface.ResetElasticPose();
+    surface.Place(info.rcMonitor.left + int(at.x*scale+.5f)-guard,info.rcMonitor.top+int(windowTop*scale+.5f),
+                  int(width*scale+.5f)+guard*2,int(tall*scale+.5f)+(guard?int(std::ceil(height*scale*.10f)):0));
     if (!statusSpringActive) surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
-    panelScreen.left = info.rcMonitor.left + int(at.x * s + .5f);
-    panelScreen.top = info.rcMonitor.top + int(at.y * s + .5f);
-    panelScreen.right = panelScreen.left + int(width * s + .5f);
-    panelScreen.bottom = panelScreen.top + int(height * s + .5f);
-    // Read before the panel shows: only the screen outside it is looked at.
-    if (!surface.Visible()) Read(true);
-    if (!statusSpringActive) DrawGlass(D2D1::RectF(0, 0, width, height));
+    panelScreen.left = info.rcMonitor.left + int(at.x * scale + .5f);
+    panelScreen.top = info.rcMonitor.top + int(at.y * scale + .5f);
+    TrackPanelScreen(scale);
 }
 
 bool LauncherPanel::Read(bool fresh) {
@@ -225,6 +255,44 @@ void LauncherPanel::Replace() {
     Render();
 }
 
+void LauncherPanel::DrawGlassShape(float& corner, D2D1_RECT_F& shape, const float& borrowed,
+    ID2D1DeviceContext*& context) {
+    if(borrowed>0)material::DockPlate(context,shape,corner);
+    const auto panelFill=[&]{
+    D2D1_COLOR_F solid{};
+    if (!style::Fluid() && SolidPlate(solid)) {
+        Com<ID2D1SolidColorBrush> fill;
+        context->CreateSolidColorBrush(solid, fill.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), fill.Get());
+        return;
+    }
+    if (!TunedPlate(context, shape, corner)) material::GlassPlate(context, shape, corner, true, legibility);
+    };
+    if(borrowed<.999f){
+        auto layer=D2D1::LayerParameters1();layer.opacity=1-borrowed;
+        if(borrowed>.001f)context->PushLayer(layer,nullptr);
+        panelFill();
+        if(borrowed>.001f)context->PopLayer();
+    }
+    if(IsOwnedStatusFace()){
+        const float alpha=companion_motion::CompactInk(float(statusMotion.value),float(statusMotion.Ink()));
+        if(alpha>.001f){
+            if(fixed.Live())fixed.bar->PaintFixedInk(context,fixed.id,shape,alpha,true);
+            else if(dockStatus.Live()){
+                if(!surface.Visible()||dockStatus.dock->OwnsStatusFace(this)){
+                    const float scale=surface.Scale();
+                    const float w=(statusButton.right-statusButton.left)/scale;
+                    const float h=(statusButton.bottom-statusButton.top)/scale;
+                    const float x=(shape.left+shape.right-w)*.5f;
+                    dockStatus.dock->PaintStatusSource(context,{x,shape.top,x+w,shape.top+h},alpha);
+                }
+            }else PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
+        }
+    }
+    refraction::Draw(context, rimStill.Get(), shape);
+    Lights(context, shape, corner);
+}
+
 void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel, float corner) {
     if (corner < 0) corner = radius;
     // Panel DIPs; the window may have room above the panel (originY).
@@ -234,40 +302,7 @@ void LauncherPanel::DrawGlass(const D2D1_RECT_F& panel, float corner) {
     surface.SetBackdropBlur(borrowed>.99f?dock_look::Blur():BackdropBlur());
     surface.SetBackdropHidden(borrowed>.99f?!dock_look::Blurred():!Blurred());
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
-        if(borrowed>0)material::DockPlate(context,shape,corner);
-        const auto panelFill=[&]{
-        D2D1_COLOR_F solid{};
-        if (!style::Fluid() && SolidPlate(solid)) {
-            Com<ID2D1SolidColorBrush> fill;
-            context->CreateSolidColorBrush(solid, fill.Put());
-            context->FillRoundedRectangle(D2D1::RoundedRect(shape, corner, corner), fill.Get());
-            return;
-        }
-        if (!TunedPlate(context, shape, corner)) material::GlassPlate(context, shape, corner, true, legibility);
-        };
-        if(borrowed<.999f){
-            auto layer=D2D1::LayerParameters1();layer.opacity=1-borrowed;
-            if(borrowed>.001f)context->PushLayer(layer,nullptr);
-            panelFill();
-            if(borrowed>.001f)context->PopLayer();
-        }
-        if(IsOwnedStatusFace()){
-            const float alpha=companion_motion::CompactInk(float(statusMotion.value),float(statusMotion.Ink()));
-            if(alpha>.001f){
-                if(fixed.Live())fixed.bar->PaintFixedInk(context,fixed.id,shape,alpha,true);
-                else if(dockStatus.Live()){
-                    if(!surface.Visible()||dockStatus.dock->OwnsStatusFace(this)){
-                        const float s=surface.Scale();
-                        const float w=(statusButton.right-statusButton.left)/s;
-                        const float h=(statusButton.bottom-statusButton.top)/s;
-                        const float x=(shape.left+shape.right-w)*.5f;
-                        dockStatus.dock->PaintStatusSource(context,{x,shape.top,x+w,shape.top+h},alpha);
-                    }
-                }else PaintBorrowedStatusInk(context,shape,(statusButton.right-statusButton.left)/surface.Scale(),alpha);
-            }
-        }
-        refraction::Draw(context, rimStill.Get(), shape);
-        Lights(context, shape, corner);
+        DrawGlassShape(corner, shape, borrowed, context);
     });
 }
 
@@ -297,6 +332,33 @@ void LauncherPanel::Motion(float opacity, float scale, float originX, float orig
     // The content layer covers the window: its origin and shift are taken from the panel inside it.
     float tall = std::max(1.f, frameHeight);
     surface.SetContentMotion(opacity, scale, originX, (originY + originYFraction * height) / tall, shift + originY);
+}
+
+void LauncherPanel::BeginBudRing() {
+    // The ring begins where this came from: the place pressed in the panel being replaced, else the edge nearest the
+    // dock part, else the bottom.
+    float scale = surface.Scale();
+    auto inside = [&](float x, float y) {
+        return D2D1::Point2F(std::clamp(x, 11.f, std::max(11.f, width - 11)), std::clamp(y, 11.f, std::max(11.f, height - 11)));
+    };
+    auto local = [&](float x, float y) { return inside((x - panelScreen.left) / scale, (y - panelScreen.top) / scale); };
+    ringStart = inside(width / 2, height - 11);
+    if (bud.sheet) {
+        if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
+    } else if (!IsRectEmpty(&bud.source)) {
+        ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
+    }
+    if (RingFromTop() && !bud.sheet) ringStart = inside(width / 2, 0);
+    unfold->ringHome = RingFromTop() && !bud.sheet;
+    ringAt = ringStart;
+    ringActive = true;
+    focusBox = D2D1_RECT_F{};
+    focusMove = -1;
+    unfold->waitAt = ringStart;
+    unfold->ringTaken = false;
+    unfold->ringAmount = 1;
+    unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility, Density());
+    ShowUnfoldFrame();
 }
 
 void LauncherPanel::BeginUnfold() {
@@ -334,41 +396,18 @@ void LauncherPanel::BeginUnfold() {
     surface.SetPlateOpacity(0);
     surface.SetBackdropOpacity(0);
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) { Lights(context, box, corner); };
-    // The ring begins where this came from: the place pressed in the panel being replaced, else the edge nearest the
-    // dock part, else the bottom.
-    float s = surface.Scale();
-    auto inside = [&](float x, float y) {
-        return D2D1::Point2F(std::clamp(x, 11.f, std::max(11.f, width - 11)), std::clamp(y, 11.f, std::max(11.f, height - 11)));
-    };
-    auto local = [&](float x, float y) { return inside((x - panelScreen.left) / s, (y - panelScreen.top) / s); };
-    ringStart = inside(width / 2, height - 11);
-    if (bud.sheet) {
-        if (PtInRect(&morphFrom, pressedAt)) ringStart = local(float(pressedAt.x), float(pressedAt.y));
-    } else if (!IsRectEmpty(&bud.source)) {
-        ringStart = local((bud.source.left + bud.source.right) / 2.f, (bud.source.top + bud.source.bottom) / 2.f);
-    }
-    if (RingFromTop() && !bud.sheet) ringStart = inside(width / 2, 0);
-    unfold->ringHome = RingFromTop() && !bud.sheet;
-    ringAt = ringStart;
-    ringActive = true;
-    focusBox = D2D1_RECT_F{};
-    focusMove = -1;
-    unfold->waitAt = ringStart;
-    unfold->ringTaken = false;
-    unfold->ringAmount = 1;
-    unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility, Density());
-    ShowUnfoldFrame();
+    BeginBudRing();
 }
 
 RECT LauncherPanel::TopPart() const {
-    float s = surface.Scale();
+    float scale = surface.Scale();
     POINT pointer{};
     GetCursorPos(&pointer);
     // The pointer, while it is on the bar over this panel; else (a key, a probe) the middle of the panel's side of it.
-    bool onBar = pointer.y < panelScreen.top && pointer.x >= panelScreen.left - LONG(60 * s) && pointer.x <= panelScreen.right + LONG(60 * s);
+    bool onBar = pointer.y < panelScreen.top && pointer.x >= panelScreen.left - LONG(60 * scale) && pointer.x <= panelScreen.right + LONG(60 * scale);
     LONG x = onBar ? pointer.x : (panelScreen.left + panelScreen.right) / 2;
-    LONG y = panelScreen.top - LONG(17 * s);
-    return RECT{x - LONG(20 * s), y - LONG(9 * s), x + LONG(20 * s), y + LONG(9 * s)};
+    LONG y = panelScreen.top - LONG(17 * scale);
+    return RECT{x - LONG(20 * scale), y - LONG(9 * scale), x + LONG(20 * scale), y + LONG(9 * scale)};
 }
 
 void LauncherPanel::ShowUnfoldFrame() {
@@ -440,6 +479,26 @@ void LauncherPanel::EndUnfold(bool release) {
     bud = Bud{};
 }
 
+void LauncherPanel::ReplacePanelBounds(auto& old) {
+    // PanelMorph (taking the other panel's outline over) is 9.5's.
+    if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95() || !style::Animations()) {
+        old.HideNow();
+        Open();
+        return;
+    }
+    RECT box;
+    GetWindowRect(old.surface.Handle(), &box);
+    float os = old.surface.Scale();
+    replaceScreen = RECT{box.left, box.top + LONG(old.originY * os + .5f), box.right, box.top + LONG((old.originY + old.height) * os + .5f)};
+    if (Visible()) HideNow();
+    replacePending = true;
+    Open();
+    replacePending = false;
+    old.FadeAway();
+    // Old's picture lies above the new glass, as the C# adorner does.
+    SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     rimStill.Reset();
     topNext = old.topSide;
@@ -469,23 +528,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return;
     }
-    // PanelMorph (taking the other panel's outline over) is 9.5's.
-    if (!old.surface.Visible() || style == Style::Launcher || !style::Glass95() || !style::Animations()) {
-        old.HideNow();
-        Open();
-        return;
-    }
-    RECT box;
-    GetWindowRect(old.surface.Handle(), &box);
-    float os = old.surface.Scale();
-    replaceScreen = RECT{box.left, box.top + LONG(old.originY * os + .5f), box.right, box.top + LONG((old.originY + old.height) * os + .5f)};
-    if (Visible()) HideNow();
-    replacePending = true;
-    Open();
-    replacePending = false;
-    old.FadeAway();
-    // Old's picture lies above the new glass, as the C# adorner does.
-    SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    return ReplacePanelBounds(old);
 }
 
 void LauncherPanel::FadeAway() {
@@ -504,69 +547,31 @@ void LauncherPanel::FadeAway() {
     Animate();
 }
 
-void LauncherPanel::Open() {
-    KillTimer(surface.Handle(), kDrawingTimer);
-    if (!surface.Visible()) surface.SetScenePresentation(1, true);
-    if (fade >= 0) HideNow();
-    if (surface.Visible() && !closing) {
-        fixedNext={};dockStatusNext={};
-        topNext = 0;
-        statusButtonNext = {};
-        statusSpringNext = false;
-        sourcePending = false;
-        return;
+void LauncherPanel::StartPanelRise(bool& unfolds) {
+    rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
+    rise = rising && style::Animations() ? 0 : -1;
+    Load();
+    loadedAt = GetTickCount64();
+    Place();
+    ResetPresses();
+    EndUnfold(false);
+    if (unfolds) {
+        rising = false;
+        rise = -1;
+        appear = 1;
+    } else if (style == Style::Launcher) {
+        // LauncherMotion.Run(opening): from .985, 7 DIP lower and 15 % opacity.
+        opacity.value = .15f;
+        scale.value = .985f;
+        shift.value = 7;
+    } else {
+        appear = rising || !style::Animations() ? 1 : 0;
     }
-    const bool pendingStatus = !IsRectEmpty(&statusButtonNext);
-    if (surface.Visible() && closing && sourcePending &&
-        (statusSpringActive != (pendingStatus && statusSpringNext) || fixed.Live()!=fixedNext.Live() || dockStatus.dock!=dockStatusNext.dock || (fixed.Live() && fixed.id!=fixedNext.id)))
-        HideNow(); // switching between physical bars is a new origin, not a reversal of the old one
-    bool reopening=surface.Visible()&&closing;
-    const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
-    closing = false;
-    leave = -1;
-    ULONGLONG began = GetTickCount64();
-    loadedAt = began;
-    style::Reload();
-    keepOnce = false;
-    if (!reopening || sourcePending || topNext) topSide = topNext;
-    const RECT previousStatus=statusButton;
-    if (!reopening || sourcePending || topNext) {
-        fixed=fixedNext;dockStatus=dockStatusNext;
-        statusButton=statusButtonNext;
-        statusActive=!activitySource&&!IsRectEmpty(&statusButton);
-        statusSpringActive = statusActive && statusSpringNext;
-    }
-    topNext=0;fixedNext={};dockStatusNext={};
-    statusSpringNext = false;
-    sourcePending = false;
-    statusButtonNext={};
-    const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
-    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
-    if (reopening && budded) {
-        // Turned around on the way back: it goes on from where it stands.
-        if (bloom < 0) bloom = 0;
-        unfolds = false;
-    }
+}
+
+void LauncherPanel::ReopenSurface(bool& reopening, const RECT& previousStatus, const bool& elastic, bool& unfolds) {
     if (!reopening) {
-        rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
-        rise = rising && style::Animations() ? 0 : -1;
-        Load();
-        loadedAt = GetTickCount64();
-        Place();
-        ResetPresses();
-        EndUnfold(false);
-        if (unfolds) {
-            rising = false;
-            rise = -1;
-            appear = 1;
-        } else if (style == Style::Launcher) {
-            // LauncherMotion.Run(opening): from .985, 7 DIP lower and 15 % opacity.
-            opacity.value = .15f;
-            scale.value = .985f;
-            shift.value = 7;
-        } else {
-            appear = rising || !style::Animations() ? 1 : 0;
-        }
+        StartPanelRise(unfolds);
     }
     if(statusActive){
         reference=false;rising=false;rise=-1;appear=1;
@@ -598,14 +603,10 @@ void LauncherPanel::Open() {
         rise = -1;
         Motion(1, 1, .5f, .5f, 0);
     }
-    // The lights of liquid glass, from where the pointer is along the panel.
-    float blur = 0, saturation = 1;
-    lit = !statusActive && !elastic && !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
-    POINT pointer{};
-    GetCursorPos(&pointer);
-    LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
-    litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
-    ULONGLONG stillFrom = GetTickCount64();
+}
+
+void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, ULONGLONG& began, const bool& elastic,
+    bool& unfolds, ULONGLONG& stillFrom) {
     if (!reopening && !elastic && !statusActive) {
         // The band behind the edge is read while the panel is not on the screen yet.
         D2D1_COLOR_F solid{};
@@ -642,9 +643,108 @@ void LauncherPanel::Open() {
                     std::to_string(showFrom - drawFrom) + ", show " + std::to_string(GetTickCount64() - showFrom) + ")";
         Log("panel", line);
     }
+}
+
+bool LauncherPanel::RevealPanelSurface() {
+    KillTimer(surface.Handle(), kDrawingTimer);
+    if (!surface.Visible()) surface.SetScenePresentation(1, true);
+    if (fade >= 0) HideNow();
+    if (surface.Visible() && !closing) {
+        fixedNext={};dockStatusNext={};
+        topNext = 0;
+        statusButtonNext = {};
+        statusSpringNext = false;
+        sourcePending = false;
+        return true;
+    }
+    const bool pendingStatus = !IsRectEmpty(&statusButtonNext);
+    if (surface.Visible() && closing && sourcePending &&
+        (statusSpringActive != (pendingStatus && statusSpringNext) || fixed.Live()!=fixedNext.Live() || dockStatus.dock!=dockStatusNext.dock || (fixed.Live() && fixed.id!=fixedNext.id)))
+        HideNow(); // switching between physical bars is a new origin, not a reversal of the old one
+    return false;
+}
+
+void LauncherPanel::UpdateStatusButton(bool& reopening) {
+    if (!reopening || sourcePending || topNext) {
+        fixed=fixedNext;dockStatus=dockStatusNext;
+        statusButton=statusButtonNext;
+        statusActive=!activitySource&&!IsRectEmpty(&statusButton);
+        statusSpringActive = statusActive && statusSpringNext;
+    }
+}
+
+void LauncherPanel::Open() {
+    if (RevealPanelSurface()) return;
+    bool reopening=surface.Visible()&&closing;
+    const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
+    closing = false;
+    leave = -1;
+    ULONGLONG began = GetTickCount64();
+    loadedAt = began;
+    style::Reload();
+    keepOnce = false;
+    if (!reopening || sourcePending || topNext) topSide = topNext;
+    const RECT previousStatus=statusButton;
+    UpdateStatusButton(reopening);
+    topNext=0;fixedNext={};dockStatusNext={};
+    statusSpringNext = false;
+    sourcePending = false;
+    statusButtonNext={};
+    const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
+    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
+    if (reopening && budded) {
+        // Turned around on the way back: it goes on from where it stands.
+        if (bloom < 0) bloom = 0;
+        unfolds = false;
+    }
+    ReopenSurface(reopening, previousStatus, elastic, unfolds);
+    // The lights of liquid glass, from where the pointer is along the panel.
+    float blur = 0, saturation = 1;
+    lit = !statusActive && !elastic && !reopening && style::Animations() && style::LiquidBackdrop(false, blur, saturation) ? 0 : -1;
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    LONG across = std::max<LONG>(1, panelScreen.right - panelScreen.left);
+    litFrom = std::clamp(float(pointer.x - panelScreen.left) / float(across), 0.f, 1.f);
+    ULONGLONG stillFrom = GetTickCount64();
+    PlacePanelSurface(reopening, noActivate, began, elastic, unfolds, stillFrom);
     hooked = this;
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, &LauncherPanel::OutsideHook, GetModuleHandleW(nullptr), 0);
     Animate();
+}
+
+void LauncherPanel::FoldToSource() {
+    // The same steps backwards from where they stand, faster.
+    foldFrom = bloom < 0 ? FluidUnfold::kBack : std::min(bloom, FluidUnfold::kBack);
+    foldSpan = std::max(.06, FluidUnfold::kCloseSeconds * foldFrom / FluidUnfold::kBack);
+    folding = 0;
+    FrameClock::Instance().Stop(unfold.get());
+    // Closing goes back into the dock, whatever the panel opened out of.
+    if (bud.sheet && !activitySource) {
+        Bud part{};
+        if (topSide) bud.source = TopPart();
+        else if (budPlan && budPlan(this, part)) bud.source = part.source;
+        bud.sheet = false;
+        unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
+    } else if (bloom < 0) {
+        unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
+    }
+    bloom = foldFrom;
+    surface.SetPlateOpacity(0);
+    surface.SetBackdropOpacity(0);
+    SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ShowUnfoldFrame();
+}
+
+void LauncherPanel::AnimatePanelClose() {
+    if (appear < 1) {
+        // Closing during the opening: the glass is finished at once, as PanelMorph.Finish.
+        appear = 1;
+        DrawGlass(D2D1::RectF(0, 0, width, height));
+        surface.SetPlateOpacity(1);
+        surface.SetBackdropOpacity(1);
+    }
+    leave = 0;
+    rise = -1;
 }
 
 void LauncherPanel::Close() {
@@ -668,26 +768,7 @@ void LauncherPanel::Close() {
     }
     if(seamActive){seamMotion.Target(false,style::Animations());Animate();return;}
     if (budded) {
-        // The same steps backwards from where they stand, faster.
-        foldFrom = bloom < 0 ? FluidUnfold::kBack : std::min(bloom, FluidUnfold::kBack);
-        foldSpan = std::max(.06, FluidUnfold::kCloseSeconds * foldFrom / FluidUnfold::kBack);
-        folding = 0;
-        FrameClock::Instance().Stop(unfold.get());
-        // Closing goes back into the dock, whatever the panel opened out of.
-        if (bud.sheet && !activitySource) {
-            Bud part{};
-            if (topSide) bud.source = TopPart();
-            else if (budPlan && budPlan(this, part)) bud.source = part.source;
-            bud.sheet = false;
-            unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
-        } else if (bloom < 0) {
-            unfold->Begin(panelScreen, radius, IsRectEmpty(&bud.source) ? nullptr : &bud, legibility);
-        }
-        bloom = foldFrom;
-        surface.SetPlateOpacity(0);
-        surface.SetBackdropOpacity(0);
-        SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        ShowUnfoldFrame();
+        FoldToSource();
     } else if (reference) {
         referencePhase.Start(0, std::max(.08, .24 * referencePhase.value), 1);
     } else if (style == Style::Launcher) {
@@ -696,15 +777,7 @@ void LauncherPanel::Close() {
         scale.Start(.99f, .16, 1);
         shift.Start(7, .16, 1);
     } else {
-        if (appear < 1) {
-            // Closing during the opening: the glass is finished at once, as PanelMorph.Finish.
-            appear = 1;
-            DrawGlass(D2D1::RectF(0, 0, width, height));
-            surface.SetPlateOpacity(1);
-            surface.SetBackdropOpacity(1);
-        }
-        leave = 0;
-        rise = -1;
+        AnimatePanelClose();
     }
     if (outside) UnhookWindowsHookEx(outside);
     outside = nullptr;
@@ -717,11 +790,7 @@ void LauncherPanel::SetUpperFullscreenScene(float opacity, bool interactive, boo
     else surface.SetScenePresentation(opacity, interactive);
 }
 
-void LauncherPanel::HideNow() {
-    const bool wasStatus = statusSpringActive;
-    // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
-    if(TracksStatusFootprint())PresentStatusFace({});
-    fixed={};dockStatus={};fixedReturnPressed=false;
+void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     statusActive = false;
     statusSpringActive = false;
     statusPainted = false;
@@ -760,6 +829,14 @@ void LauncherPanel::HideNow() {
     if (hooked == this) hooked = nullptr;
 }
 
+void LauncherPanel::HideNow() {
+    const bool wasStatus = statusSpringActive;
+    // Restore the real clock before retiring its replacement; make this atomic to the UI loop.
+    if(TracksStatusFootprint())PresentStatusFace({});
+    fixed={};dockStatus={};fixedReturnPressed=false;
+    return HidePanelSurface(wasStatus);
+}
+
 bool LauncherPanel::StepStatusMotion(double seconds) {
     if (statusPainted && !statusMotion.moving && !closing) return false;
     statusMotion.Step(seconds);
@@ -767,9 +844,9 @@ bool LauncherPanel::StepStatusMotion(double seconds) {
         HideNow();
         return false;
     }
-    const float s = surface.Scale();
-    const float compactWidth = std::clamp((statusButton.right - statusButton.left) / s, 1.f, width);
-    const float compactHeight = std::clamp((statusButton.bottom - statusButton.top) / s, 1.f, height);
+    const float scale = surface.Scale();
+    const float compactWidth = std::clamp((statusButton.right - statusButton.left) / scale, 1.f, width);
+    const float compactHeight = std::clamp((statusButton.bottom - statusButton.top) / scale, 1.f, height);
     const float compactLeft = std::clamp(statusAnchorX - compactWidth / 2, 0.f, width - compactWidth);
     const auto pose = companion_motion::Panel(float(statusMotion.value), compactLeft, compactWidth, compactHeight, width, height);
     // The card stays in the monitor's work area: reserve only the available vertical spring travel.
@@ -798,8 +875,41 @@ bool LauncherPanel::StepStatusMotion(double seconds) {
     return statusMotion.moving;
 }
 
-// One frame of the panel's own motion; true while it moves.
-bool LauncherPanel::StepMotion(double seconds) {
+bool LauncherPanel::StepPanelRise(double& seconds) {
+    if (rising) {
+        if (rise < 0) return false;
+        rise += seconds;
+        // Motion.Launcher(opening): scale and rise on SwiftEase (9.5) or a snappy spring over 340 ms, opacity over 135 ms.
+        double t = std::min(1.0, rise / .34);
+        float k = float(style::Glass95() ? SwiftPosition(t) : SpringPosition(t, .86));
+        float shown = .12f + .88f * float(SpringPosition(std::min(1.0, rise / .135), 1));
+        Motion(shown, .965f + .035f * k, .5f, 1, 12 * (1 - k));
+        // The rows are drawn into the content: draw it again while they arrive (the last of nine ends 524 ms in).
+        if (style::Glass95() && seconds > 0) Render();
+        if (rise < (style::Glass95() ? .53 : .34)) return true;
+        rise = -1;
+        Motion(1, 1, .5f, .5f, 0);
+        Render();
+        return false;
+    }
+    if (appear < 1 || seconds == 0) {
+        appear = std::min(1.0, appear + seconds / kAppearSeconds);
+        double t = appear;
+        float k = float(SpringPosition(t, .88));
+        // PanelMorph.Appear: 3 % in at the sides, the top 8 % lower (PopFromTop false).
+        float insetX = width * .03f, insetY = height * .04f * 2;
+        D2D1_RECT_F shape = D2D1::RectF(insetX * (1 - k), insetY * (1 - k), width - insetX * (1 - k), height);
+        DrawGlass(shape);
+        float glass = float(Smooth(0, .7, t)), arrive = float(Smooth(.05, 1, t));
+        surface.SetPlateOpacity(glass);
+        surface.SetBackdropOpacity(glass);
+        Motion(arrive, .975f + .025f * arrive, .5f, .5f, 0);
+        return appear < 1;
+    }
+    return false;
+}
+
+std::optional<bool> LauncherPanel::StepSurfaceMotion(double& seconds) {
     if (statusSpringActive) return StepStatusMotion(seconds);
     if (statusActive) {
         statusReveal.Step(seconds);
@@ -832,6 +942,12 @@ bool LauncherPanel::StepMotion(double seconds) {
         surface.SetBackdropOpacity(1);
         return false;
     }
+    return std::nullopt;
+}
+
+// One frame of the panel's own motion; true while it moves.
+bool LauncherPanel::StepMotion(double seconds) {
+    if (auto outcome = StepSurfaceMotion(seconds)) return *outcome;
     if (replacing && appear < 1) {
         // PanelMorph.Replace (Legacy, glass not faded): the outline springs from the old one (.88), the content fades in
         // from 32 % and grows from .975.
@@ -863,37 +979,7 @@ bool LauncherPanel::StepMotion(double seconds) {
         Motion(1 - k, 1 - .015f * k, .5f, 1, 12 * k);
         return leave < 1;
     }
-    if (rising) {
-        if (rise < 0) return false;
-        rise += seconds;
-        // Motion.Launcher(opening): scale and rise on SwiftEase (9.5) or a snappy spring over 340 ms, opacity over 135 ms.
-        double t = std::min(1.0, rise / .34);
-        float k = float(style::Glass95() ? SwiftPosition(t) : SpringPosition(t, .86));
-        float shown = .12f + .88f * float(SpringPosition(std::min(1.0, rise / .135), 1));
-        Motion(shown, .965f + .035f * k, .5f, 1, 12 * (1 - k));
-        // The rows are drawn into the content: draw it again while they arrive (the last of nine ends 524 ms in).
-        if (style::Glass95() && seconds > 0) Render();
-        if (rise < (style::Glass95() ? .53 : .34)) return true;
-        rise = -1;
-        Motion(1, 1, .5f, .5f, 0);
-        Render();
-        return false;
-    }
-    if (appear < 1 || seconds == 0) {
-        appear = std::min(1.0, appear + seconds / kAppearSeconds);
-        double t = appear;
-        float k = float(SpringPosition(t, .88));
-        // PanelMorph.Appear: 3 % in at the sides, the top 8 % lower (PopFromTop false).
-        float insetX = width * .03f, insetY = height * .04f * 2;
-        D2D1_RECT_F shape = D2D1::RectF(insetX * (1 - k), insetY * (1 - k), width - insetX * (1 - k), height);
-        DrawGlass(shape);
-        float glass = float(Smooth(0, .7, t)), arrive = float(Smooth(.05, 1, t));
-        surface.SetPlateOpacity(glass);
-        surface.SetBackdropOpacity(glass);
-        Motion(arrive, .975f + .025f * arrive, .5f, .5f, 0);
-        return appear < 1;
-    }
-    return false;
+    return StepPanelRise(seconds);
 }
 
 void LauncherPanel::Animate() {
@@ -968,6 +1054,36 @@ void LauncherPanel::TrackFocus() {
     if (first) Animate();
 }
 
+void LauncherPanel::AimArrivalRing(double& seconds) {
+    // Where the element being made now is; after the last one, where the current one is.
+    double turn = arriving < 0 ? 1e6 : (arriving - kSplitStart - .08) / kSplitStep;
+    auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    D2D1_POINT_2F aim = ringStart;
+    double before = -5;
+    bool past = true;
+    for (const auto& [order, rect] : elements) {
+        D2D1_POINT_2F next = centre(rect);
+        if (order >= turn) {
+            float k = float(std::clamp((turn - before) / std::max(.01, order - before), 0.0, 1.0));
+            aim = D2D1::Point2F(aim.x + (next.x - aim.x) * k, aim.y + (next.y - aim.y) * k);
+            past = false;
+            break;
+        }
+        aim = next;
+        before = order;
+    }
+    D2D1_RECT_F box{};
+    float corner = 0;
+    if (past && OrbTarget(box, corner) && box.right > box.left) aim = centre(box);
+    float pull = 1 - std::exp(-float(seconds) * 18);
+    ringAt = D2D1::Point2F(ringAt.x + (aim.x - ringAt.x) * pull, ringAt.y + (aim.y - ringAt.y) * pull);
+    if (orbMorph >= 0) orbMorph += seconds;
+    // It leaves for the frame when everything is made, and waits while something is still being looked for (8 s).
+    else if (past && (std::hypot(aim.x - ringAt.x, aim.y - ringAt.y) < 8 || arriving == -2) && (!FluidLoading() || orbSpun > 8))
+        orbMorph = 0;
+    if (orbMorph >= kMorphSeconds) ringActive = false;
+}
+
 bool LauncherPanel::StepArrival(double seconds) {
     bool moved = false;
     if (focusMove >= 0) {
@@ -997,33 +1113,7 @@ bool LauncherPanel::StepArrival(double seconds) {
                 ringActive = orbTucked = false;
             }
         } else {
-            // Where the element being made now is; after the last one, where the current one is.
-            double turn = arriving < 0 ? 1e6 : (arriving - kSplitStart - .08) / kSplitStep;
-            auto centre = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
-            D2D1_POINT_2F aim = ringStart;
-            double before = -5;
-            bool past = true;
-            for (const auto& [order, rect] : elements) {
-                D2D1_POINT_2F next = centre(rect);
-                if (order >= turn) {
-                    float k = float(std::clamp((turn - before) / std::max(.01, order - before), 0.0, 1.0));
-                    aim = D2D1::Point2F(aim.x + (next.x - aim.x) * k, aim.y + (next.y - aim.y) * k);
-                    past = false;
-                    break;
-                }
-                aim = next;
-                before = order;
-            }
-            D2D1_RECT_F box{};
-            float corner = 0;
-            if (past && OrbTarget(box, corner) && box.right > box.left) aim = centre(box);
-            float pull = 1 - std::exp(-float(seconds) * 18);
-            ringAt = D2D1::Point2F(ringAt.x + (aim.x - ringAt.x) * pull, ringAt.y + (aim.y - ringAt.y) * pull);
-            if (orbMorph >= 0) orbMorph += seconds;
-            // It leaves for the frame when everything is made, and waits while something is still being looked for (8 s).
-            else if (past && (std::hypot(aim.x - ringAt.x, aim.y - ringAt.y) < 8 || arriving == -2) && (!FluidLoading() || orbSpun > 8))
-                orbMorph = 0;
-            if (orbMorph >= kMorphSeconds) ringActive = false;
+            AimArrivalRing(seconds);
         }
     }
     if (rows || ring || moved) Render();
@@ -1047,8 +1137,8 @@ void LauncherPanel::RestartOrb() {
 
 D2D1_POINT_2F LauncherPanel::PressedPoint() const {
     if (!PtInRect(&panelScreen, pressedAt)) return D2D1::Point2F(width / 2, height - 11);
-    float s = surface.Scale();
-    return D2D1::Point2F((pressedAt.x - panelScreen.left) / s, (pressedAt.y - panelScreen.top) / s);
+    float scale = surface.Scale();
+    return D2D1::Point2F((pressedAt.x - panelScreen.left) / scale, (pressedAt.y - panelScreen.top) / scale);
 }
 
 void LauncherPanel::Recreate(D2D1_POINT_2F from) {
@@ -1062,6 +1152,30 @@ void LauncherPanel::Recreate(D2D1_POINT_2F from) {
     focusBox = D2D1_RECT_F{};
     focusMove = -1;
     Animate();
+}
+
+void LauncherPanel::DrawTimedOrb(ID2D1DeviceContext*& context, const float& ring, float& turn, auto& frame) {
+    if (arriving == -1) return;  // the unfold draws it
+    if (orbTucked || FluidLoading()) {
+        const float fade = FluidLoading() ? 1.f : 1 - float(std::clamp(orbMorph / kMorphSeconds, 0.0, 1.0));
+        const auto tucked = D2D1::Point2F(width / 2, -4 - 10 * (1 - fade));
+        context->PushAxisAlignedClip(D2D1::RectF(0, 0, width, height), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        fluid_look::Orb(context, tucked, ring, turn, fade);
+        context->PopAxisAlignedClip();
+        return;
+    }
+    if (orbMorph < 0) {
+        fluid_look::Orb(context, ringAt, ring, turn);
+        return;
+    }
+    float time = float(std::min(1.0, orbMorph / kMorphSeconds));
+    D2D1_RECT_F box{};
+    float corner = 0;
+    if (OrbTarget(box, corner) && box.right > box.left && box.bottom > box.top)
+        frame(ringAt, box, corner, float(SpringPosition(time, .86)));
+    else
+        fluid_look::Orb(context, ringAt, ring * (1 - .5f * time), turn, 1 - time);
+    return;
 }
 
 void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
@@ -1078,27 +1192,7 @@ void LauncherPanel::DrawOrb(ID2D1DeviceContext* context) {
         fluid_look::Rim(context, shape, r, mix(ring * .42f, 2.2f), turn, 1);
     };
     if (budded && ringActive) {
-        if (arriving == -1) return;  // the unfold draws it
-        if (orbTucked || FluidLoading()) {
-            const float fade = FluidLoading() ? 1.f : 1 - float(std::clamp(orbMorph / kMorphSeconds, 0.0, 1.0));
-            const auto tucked = D2D1::Point2F(width / 2, -4 - 10 * (1 - fade));
-            context->PushAxisAlignedClip(D2D1::RectF(0, 0, width, height), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            fluid_look::Orb(context, tucked, ring, turn, fade);
-            context->PopAxisAlignedClip();
-            return;
-        }
-        if (orbMorph < 0) {
-            fluid_look::Orb(context, ringAt, ring, turn);
-            return;
-        }
-        float time = float(std::min(1.0, orbMorph / kMorphSeconds));
-        D2D1_RECT_F box{};
-        float corner = 0;
-        if (OrbTarget(box, corner) && box.right > box.left && box.bottom > box.top)
-            frame(ringAt, box, corner, float(SpringPosition(time, .86)));
-        else
-            fluid_look::Orb(context, ringAt, ring * (1 - .5f * time), turn, 1 - time);
-        return;
+        return DrawTimedOrb(context, ring, turn, frame);
     }
     if (!KeepsFocus() || focusBox.right <= focusBox.left) return;
     if (focusMove < 0) {
@@ -1157,31 +1251,29 @@ void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std:
     context->SetTransform(outer);
 }
 
-// The element code of before the film's rise: a bead swells off a neighbour, draws away as an empty pill and a light
-// fills it.
-void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body,
-                            bool keepRim) {
-    bool outer = inElement;
-    auto run = [&] {
-        inElement = true;
-        body();
-        inElement = outer;
-    };
-    if (!style::FluidMotion()) {
-        if (reference && !inElement) RevealRow(context, int(order), run);
-        else body();
-        return;
+void LauncherPanel::CreateElementShape(ID2D1DeviceContext*& context, D2D1_RECT_F& parent, bool& fromRing, double& progress,
+    float& drop, D2D1_RECT_F& shape, float& r) {
+    // The neck still holding it to the parent, thinning as they part.
+    if (!fromRing) {
+        float gapAcross = std::max(shape.left - parent.right, parent.left - shape.right);
+        float gapDown = std::max(shape.top - parent.bottom, parent.top - shape.bottom);
+        bool sideways = gapAcross > gapDown;
+        float gap = sideways ? gapAcross : gapDown;
+        float held = (1 - float(Smooth(.36, .66, progress))) * (1 - std::clamp(gap / 52.f, 0.f, 1.f));
+        if (gap > -5) fluid_look::Thread(context, parent, shape, sideways, std::min(drop * 1.5f, 18.f) * held, float(Smooth(.04, .16, progress)));
     }
-    elements[order] = rect;
-    float w = rect.right - rect.left, h = rect.bottom - rect.top;
-    corner = std::min(corner, std::min(w, h) / 2);
-    float turn = order * .11f;
-    double seconds = Arrived();
-    D2D1_POINT_2F to = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-    // Where it drips from: the nearest element before it, or the ring.
-    D2D1_RECT_F parent = D2D1::RectF(ringStart.x - 11, ringStart.y - 11, ringStart.x + 11, ringStart.y + 11);
-    bool fromRing = true;
-    float nearest = 1e12f, parentOrder = 0;
+    // A solid white drop that clears into an empty glass capsule as it opens.
+    float solid = float(Smooth(0, .1, progress)) * (1 - float(Smooth(.3, .64, progress)));
+    if (solid > .01f) {
+        Com<ID2D1SolidColorBrush> wet;
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .95f : .5f) * solid), wet.Put());
+        if (wet) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), wet.Get());
+    }
+    fluid_look::Ghost(context, shape, r, float(Smooth(.2, .4, progress)) * (1 - float(Smooth(.78, 1, progress))));
+}
+
+void LauncherPanel::ResolveElementRect(float& order, const D2D1_RECT_F& rect, D2D1_POINT_2F& to, D2D1_RECT_F& parent,
+    bool& fromRing, float& nearest, float& parentOrder) {
     for (const auto& [other, box] : lastElements) {
         if (other >= order) break;
         float dx = (box.left + box.right) / 2 - to.x, dy = (box.top + box.bottom) / 2 - to.y;
@@ -1194,68 +1286,110 @@ void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1
             fromRing = false;
         }
     }
-    double begins = kSplitStart + order * kSplitStep;
+}
+
+void LauncherPanel::DrawElementHead(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, auto& run, float& turn,
+    double& progress, D2D1_RECT_F& shape, float& r) {
+    // The light then fills it from the left.
+    float head = float(Smooth(.62, 1, progress));
+    if (head > 0) {
+        fluid_look::Reveal(context, rect, head, run);
+        fluid_look::Sweep(context, shape, r, head);
+    }
+    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - progress) * .6f, float(Smooth(.1, .3, progress)) * (1 - .38f * float(Smooth(.78, 1, progress))));
+}
+
+void LauncherPanel::StartHeldMotion(bool& fromRing, float& parentOrder, double& begins) {
     if (!fromRing) {
         auto held = lastStarts.find(parentOrder);
         if (held != lastStarts.end()) begins = std::max(begins, held->second + kChainStep);
     }
     begins = std::min(begins, kChainLast);
-    starts[order] = begins;
-    double p = seconds >= 100 ? 1 : std::clamp((seconds - begins) / kSplitSeconds, 0.0, 1.0);
-    if (p >= 1) {
+}
+
+void LauncherPanel::ResolveParentBounds(const D2D1_RECT_F& rect, D2D1_POINT_2F& to, D2D1_RECT_F& parent, float& pw, float& ph,
+    D2D1_POINT_2F& from, float& bead, D2D1_POINT_2F& start) {
+    float inX = std::min(bead + 4, pw / 2), inY = std::min(bead + 4, ph / 2);
+    float gapX = std::max(rect.left - parent.right, parent.left - rect.right), gapY = std::max(rect.top - parent.bottom, parent.top - rect.bottom);
+    if (gapY >= gapX)
+        start = D2D1::Point2F(std::clamp(to.x, parent.left + inX, parent.right - inX), to.y > from.y ? parent.bottom - 2 : parent.top + 2);
+    else
+        start = D2D1::Point2F(to.x > from.x ? parent.right - 2 : parent.left + 2, std::clamp(to.y, parent.top + inY, parent.bottom - inY));
+}
+
+bool LauncherPanel::SelectElementMotion(ID2D1DeviceContext*& context, float& order, auto& body, auto& run) {
+    if (!style::FluidMotion()) {
+        if (reference && !inElement) RevealRow(context, int(order), run);
+        else body();
+        return true;
+    }
+    return false;
+}
+
+bool LauncherPanel::PaintElementRim(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, float& corner, bool& keepRim,
+    auto& run, float& turn, double& progress) {
+    if (progress >= 1) {
         run();
         if (keepRim) fluid_look::Rim(context, rect, corner, 1.1f, turn, .62f);
-        return;
+        return true;
     }
+    return false;
+}
+
+void LauncherPanel::ApplyParentShape(ID2D1DeviceContext*& context, float& order, const D2D1_RECT_F& rect, float& corner,
+    bool& keepRim, auto& run, float& width, float& height) {
+    corner = std::min(corner, std::min(width, height) / 2);
+    float turn = order * .11f;
+    double seconds = Arrived();
+    D2D1_POINT_2F to = D2D1::Point2F((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    // Where it drips from: the nearest element before it, or the ring.
+    D2D1_RECT_F parent = D2D1::RectF(ringStart.x - 11, ringStart.y - 11, ringStart.x + 11, ringStart.y + 11);
+    bool fromRing = true;
+    float nearest = 1e12f, parentOrder = 0;
+    ResolveElementRect(order, rect, to, parent, fromRing, nearest, parentOrder);
+    double begins = kSplitStart + order * kSplitStep;
+    StartHeldMotion(fromRing, parentOrder, begins);
+    starts[order] = begins;
+    double p = seconds >= 100 ? 1 : std::clamp((seconds - begins) / kSplitSeconds, 0.0, 1.0);
+    if (PaintElementRim(context, rect, corner, keepRim, run, turn, p)) return;
     if (seconds < 0 || p <= 0) return;
 
     float pw = parent.right - parent.left, ph = parent.bottom - parent.top;
     D2D1_POINT_2F from = D2D1::Point2F((parent.left + parent.right) / 2, (parent.top + parent.bottom) / 2);
     // The drop leaves the parent's edge that faces the piece, as near to it as that edge reaches.
-    float bead = fromRing ? 11.f : std::clamp(std::min({w, h, pw, ph}) * .3f, 5.f, 12.f);
+    float bead = fromRing ? 11.f : std::clamp(std::min({width, height, pw, ph}) * .3f, 5.f, 12.f);
     D2D1_POINT_2F start = from;
     if (!fromRing) {
-        float inX = std::min(bead + 4, pw / 2), inY = std::min(bead + 4, ph / 2);
-        float gapX = std::max(rect.left - parent.right, parent.left - rect.right), gapY = std::max(rect.top - parent.bottom, parent.top - rect.bottom);
-        if (gapY >= gapX)
-            start = D2D1::Point2F(std::clamp(to.x, parent.left + inX, parent.right - inX), to.y > from.y ? parent.bottom - 2 : parent.top + 2);
-        else
-            start = D2D1::Point2F(to.x > from.x ? parent.right - 2 : parent.left + 2, std::clamp(to.y, parent.top + inY, parent.bottom - inY));
+        ResolveParentBounds(rect, to, parent, pw, ph, from, bead, start);
     }
     // It swells on the edge, falls away as a drop and only then opens into the piece's own shape.
     float drop = fromRing ? bead : bead * float(Smooth(0, .22, p));
     float travel = float(SpringPosition(std::clamp((p - .16) / .46, 0.0, 1.0), .76));
     float spread = float(SpringPosition(std::clamp((p - .34) / .42, 0.0, 1.0), .72));
     D2D1_POINT_2F at = D2D1::Point2F(start.x + (to.x - start.x) * travel, start.y + (to.y - start.y) * travel);
-    float across = drop + (w / 2 - drop) * spread, down = drop + (h / 2 - drop) * spread;
+    float across = drop + (width / 2 - drop) * spread, down = drop + (height / 2 - drop) * spread;
     D2D1_RECT_F shape = D2D1::RectF(at.x - across, at.y - down, at.x + across, at.y + down);
     if (shape.right - shape.left < 2 || shape.bottom - shape.top < 2) return;
     float r = std::min(drop + (corner - drop) * std::clamp(spread, 0.f, 1.f), std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
 
-    // The neck still holding it to the parent, thinning as they part.
-    if (!fromRing) {
-        float gapAcross = std::max(shape.left - parent.right, parent.left - shape.right);
-        float gapDown = std::max(shape.top - parent.bottom, parent.top - shape.bottom);
-        bool sideways = gapAcross > gapDown;
-        float gap = sideways ? gapAcross : gapDown;
-        float held = (1 - float(Smooth(.36, .66, p))) * (1 - std::clamp(gap / 52.f, 0.f, 1.f));
-        if (gap > -5) fluid_look::Thread(context, parent, shape, sideways, std::min(drop * 1.5f, 18.f) * held, float(Smooth(.04, .16, p)));
-    }
-    // A solid white drop that clears into an empty glass capsule as it opens.
-    float solid = float(Smooth(0, .1, p)) * (1 - float(Smooth(.3, .64, p)));
-    if (solid > .01f) {
-        Com<ID2D1SolidColorBrush> wet;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .95f : .5f) * solid), wet.Put());
-        if (wet) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), wet.Get());
-    }
-    fluid_look::Ghost(context, shape, r, float(Smooth(.2, .4, p)) * (1 - float(Smooth(.78, 1, p))));
-    // The light then fills it from the left.
-    float head = float(Smooth(.62, 1, p));
-    if (head > 0) {
-        fluid_look::Reveal(context, rect, head, run);
-        fluid_look::Sweep(context, shape, r, head);
-    }
-    fluid_look::Rim(context, shape, r, 1.2f, turn + float(1 - p) * .6f, float(Smooth(.1, .3, p)) * (1 - .38f * float(Smooth(.78, 1, p))));
+    CreateElementShape(context, parent, fromRing, p, drop, shape, r);
+    DrawElementHead(context, rect, run, turn, p, shape, r);
+}
+
+// The element code of before the film's rise: a bead swells off a neighbour, draws away as an empty pill and a light
+// fills it.
+void LauncherPanel::Element(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, float corner, const std::function<void()>& body,
+                            bool keepRim) {
+    bool outer = inElement;
+    auto run = [&] {
+        inElement = true;
+        body();
+        inElement = outer;
+    };
+    if (SelectElementMotion(context, order, body, run)) return;
+    elements[order] = rect;
+    float w = rect.right - rect.left, h = rect.bottom - rect.top;
+    return ApplyParentShape(context, order, rect, corner, keepRim, run, w, h);
 }
 
 void LauncherPanel::Bare(ID2D1DeviceContext* context, float order, const D2D1_RECT_F& rect, const std::function<void()>& body) {
@@ -1325,10 +1459,9 @@ int LauncherPanel::HitTest(float x, float y) const {
     return kNone;
 }
 
-bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    float s = surface.Scale();
+bool LauncherPanel::HandlePanelRelease(UINT& message, LPARAM& lParam, float& scale) {
     if((fixed.Live()||dockStatus.Live())&&IsOwnedStatusFace() && (message==WM_LBUTTONDOWN||message==WM_LBUTTONUP)){
-        POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};const float x=at.x/s,y=at.y/s-originY;
+        POINT at{GET_X_LPARAM(lParam),GET_Y_LPARAM(lParam)};const float x=at.x/scale,y=at.y/scale-originY;
         ClientToScreen(surface.Handle(),&at);
         const bool onSource=PtInRect(&statusButton,at)!=FALSE;
         const bool onReturn=(!statusMotion.moving && ((std::abs(x-width*.5f)<=26 && y>=0 && y<=17) ||
@@ -1347,7 +1480,7 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if(IsOwnedStatusFace() && statusMotion.moving && (closing || statusMotion.Ink()<.90) &&
        (message==WM_LBUTTONDOWN || message==WM_LBUTTONUP)){
         if(message==WM_LBUTTONUP){
-            POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+            POINT p{GET_X_LPARAM(lParam),GET_Y_LPARAM(lParam)};
             ClientToScreen(surface.Handle(),&p);
             if(PtInRect(&statusButton,p)){
                 if(closing)Open();else Close();
@@ -1360,16 +1493,87 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MOUSEMOVE)) {
         return true;
     }
-    if ((message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && !closing) {
-        bool used = Pointer(message, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
-        if (message == WM_LBUTTONDOWN)
-            directPointer = used;
-        if (used)
-            return true;
+    return false;
+}
+
+bool LauncherPanel::ResetPanelHover(LPARAM& lParam, float& scale) {
+    if(closing && seamHoverReturn){openWithoutFocus=true;Open();}
+    if (closing) return true;
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
     }
+    int next = HitTest(GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
+    if (next != kNone && (Plain(next) || !Enabled(next))) next = kNone;
+    if (next != hover) {
+        if (hover != kNone) presses[hover].Leave();
+        hover = next;
+        if (hover != kNone) presses[hover].Enter();
+        Animate();
+    }
+    return true;
+}
+
+void LauncherPanel::AdvanceStatusMotion() {
+    if (statusSpringActive) {
+        statusPainted = false;
+        StepStatusMotion(0);
+    }
+    else DrawGlass(D2D1::RectF(0, 0, width, height));
+}
+
+void LauncherPanel::CheckPanelCursor() {
+    POINT cursor;
+    GetCursorPos(&cursor);
+    RECT box;
+    GetWindowRect(surface.Handle(), &box);
+    const bool inside = statusSpringActive ? VisibleAt(cursor) : PtInRect(&box, cursor);
+    if (!inside && !(ownedArea && ownedArea(cursor)) && !(topSide && barArea && barArea(cursor))) Close();
+}
+
+void LauncherPanel::CapturePanelPress() {
+    SetCapture(surface.Handle());
+    if (!Plain(down)) {
+        presses[down].Down();
+        Animate();
+    }
+}
+
+bool LauncherPanel::StopPanelTimers() {
+    KillTimer(surface.Handle(), kArtworkTimer);
+    artworkPending = false;
+    if (Visible())
+        Render();
+    return true;
+}
+
+bool LauncherPanel::ReleasePanelPress(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale) {
+    int was = down, at = HitTest(GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
+    down = kNone;
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
+    if (was != kNone && !Plain(was)) {
+        presses[was].Up(was == at);
+        Animate();
+    }
+    if (was != kNone && was == at) Pressed(at);
+    Extra(message, wParam, lParam, result);
+    return true;
+}
+
+bool LauncherPanel::RoutePanelMessage(UINT& message, LPARAM& lParam, float& scale) {
+    bool used = Pointer(message, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
+    if (message == WM_LBUTTONDOWN)
+        directPointer = used;
+    if (used)
+        return true;
+    return false;
+}
+
+std::optional<bool> LauncherPanel::HandlePanelState(UINT& message, LPARAM& lParam, LRESULT& result, float& scale) {
     switch (message) {
     case WM_CANCELMODE:
-        Pointer(WM_CANCELMODE, GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        Pointer(WM_CANCELMODE, GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
         if (down != kNone && !Plain(down)) {
             presses[down].Up(false);
             Animate();
@@ -1385,45 +1589,28 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (Visible() && !artworkPending)
             artworkPending = SetTimer(surface.Handle(), kArtworkTimer, 16, nullptr) != 0;
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> LauncherPanel::HandlePanelHover(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale) {
+    switch (message) {
     case WM_TIMER:
-        if (w == kArtworkTimer) {
-            KillTimer(surface.Handle(), kArtworkTimer);
-            artworkPending = false;
-            if (Visible())
-                Render();
-            return true;
+        if (wParam == kArtworkTimer) {
+            return StopPanelTimers();
         }
-        if (w == kDrawingTimer) {
+        if (wParam == kDrawingTimer) {
             RetireDrawing();
             return true;
         }
-        if (w != kReadTimer) return Extra(message, w, l, result);  // the panel's own timers
+        if (wParam != kReadTimer) return Extra(message, wParam, lParam, result);  // the panel's own timers
         // The backdrop may have changed under an open Fluid panel.
         if (!closing && fade < 0 && appear >= 1 && Read(false)) {
-            if (statusSpringActive) {
-                statusPainted = false;
-                StepStatusMotion(0);
-            }
-            else DrawGlass(D2D1::RectF(0, 0, width, height));
+            AdvanceStatusMotion();
         }
         return true;
     case WM_MOUSEMOVE: {
-        if(closing && seamHoverReturn){openWithoutFocus=true;Open();}
-        if (closing) return true;
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int next = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
-        if (next != kNone && (Plain(next) || !Enabled(next))) next = kNone;
-        if (next != hover) {
-            if (hover != kNone) presses[hover].Leave();
-            hover = next;
-            if (hover != kNone) presses[hover].Enter();
-            Animate();
-        }
-        return true;
+        return ResetPanelHover(lParam, scale);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -1433,54 +1620,56 @@ bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Animate();
         }
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> LauncherPanel::HandlePanelButtons(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale) {
+    switch (message) {
     case WM_LBUTTONDOWN:
         if (closing) return true;
         input::PointerPosition(&pressedAt);
-        down = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        down = HitTest(GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
         if (down != kNone && !Enabled(down)) down = kNone;
         if (down != kNone) {
-            SetCapture(surface.Handle());
-            if (!Plain(down)) {
-                presses[down].Down();
-                Animate();
-            }
+            CapturePanelPress();
         }
-        return Extra(message, w, l, result) || true;
+        return Extra(message, wParam, lParam, result) || true;
     case WM_LBUTTONUP: {
-        int was = down, at = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
-        down = kNone;
-        if (GetCapture() == surface.Handle()) ReleaseCapture();
-        if (was != kNone && !Plain(was)) {
-            presses[was].Up(was == at);
-            Animate();
-        }
-        if (was != kNone && was == at) Pressed(at);
-        Extra(message, w, l, result);
-        return true;
+        return ReleasePanelPress(message, wParam, lParam, result, scale);
     }
     case WM_RBUTTONUP: {
-        int at = HitTest(GET_X_LPARAM(l) / s, GET_Y_LPARAM(l) / s - originY);
+        int at = HitTest(GET_X_LPARAM(lParam) / scale, GET_Y_LPARAM(lParam) / scale - originY);
         if (at != kNone && !closing) Context(at);
-        if (Extra(message, w, l, result)) return true;
+        if (Extra(message, wParam, lParam, result)) return true;
         return true;
     }
     case WM_MOUSEWHEEL:
-        Wheel(GET_WHEEL_DELTA_WPARAM(w));
+        Wheel(GET_WHEEL_DELTA_WPARAM(wParam));
         return true;
     case WM_KEYDOWN:
-        if (w == VK_ESCAPE) {
+        if (wParam == VK_ESCAPE) {
             if (!Back()) Close();
             return true;
         }
-        return Extra(message, w, l, result);
+        return Extra(message, wParam, lParam, result);
+    }
+    return std::nullopt;
+}
+
+bool LauncherPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale();
+    if (HandlePanelRelease(message, l, scale)) return true;
+    if ((message == WM_MOUSEMOVE || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP) && !closing) {
+        if (RoutePanelMessage(message, l, scale)) return true;
+    }
+    if (auto handled = HandlePanelState(message, l, result, scale)) return *handled;
+    if (auto handled = HandlePanelHover(message, w, l, result, scale)) return *handled;
+    if (auto handled = HandlePanelButtons(message, w, l, result, scale)) return *handled;
+    switch (message) {
     case WM_ACTIVATE:
         if (LOWORD(w) == WA_INACTIVE && Visible() && !keepOnDeactivate && !keepOnce) {
-            POINT cursor;
-            GetCursorPos(&cursor);
-            RECT box;
-            GetWindowRect(surface.Handle(), &box);
-            const bool inside = statusSpringActive ? VisibleAt(cursor) : PtInRect(&box, cursor);
-            if (!inside && !(ownedArea && ownedArea(cursor)) && !(topSide && barArea && barArea(cursor))) Close();
+            CheckPanelCursor();
         }
         return false;
     case kCloseMessage:

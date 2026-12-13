@@ -16,18 +16,42 @@
 #include <set>
 
 namespace otb {
-bool CheckOutputDevices() {
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-        return false;
-    Json checks = Json::Array();
-    bool passed = true;
-    auto record = [&](const std::wstring& name, bool ok) {
-        Json item = Json::Object();
-        item.Set("name", Json::Of(name));
-        item.Set("passed", Json::Of(ok));
-        checks.Push(std::move(item));
-        passed = passed && ok;
-    };
+static void CheckMutedOutput(auto& context, auto& target, bool& mutedPixels) {
+    for (const auto* name : {L"Pebble V3", L"EDIFIER MR4", L"AirPods Pro 2", L"AirPods Max", L"USB DAC", L"Galaxy Buds3 Pro"}) {
+        for (int size : {18, 32, 48}) {
+            std::vector<BYTE> original;
+            for (bool silent : {false, true}) {
+                context->SetTarget(target.Get());
+                context->BeginDraw();
+                context->Clear(D2D1::ColorF(0, 0, 0, 0));
+                bool drawn = DrawOutputBuds(context.Get(), name, D2D1::ColorF(1, 1, 1, 1), D2D1::Point2F(32, 32), float(size), silent);
+                mutedPixels = SUCCEEDED(context->EndDraw()) && drawn && mutedPixels;
+                context->SetTarget(nullptr);
+                auto image = iconshape::ReadBack(target.Get(), 64);
+                std::vector<BYTE> pixels(64 * 64 * 4);
+                if (!image || FAILED(image->CopyPixels(nullptr, 64 * 4, UINT(pixels.size()), pixels.data()))) {
+                    mutedPixels = false;
+                    continue;
+                }
+                if (!silent) {
+                    original = std::move(pixels);
+                } else if (original.size() == pixels.size()) {
+                    size_t added = 0;
+                    for (size_t at = 3; at < pixels.size(); at += 4) {
+                        mutedPixels = int(pixels[at]) + 2 >= original[at] && mutedPixels;
+                        if (int(pixels[at]) > int(original[at]) + 16)
+                            ++added;
+                    }
+                    mutedPixels = added > 2 && mutedPixels;
+                } else {
+                    mutedPixels = false;
+                }
+            }
+        }
+    }
+}
+
+static void CheckDeviceProfiles(auto& record) {
     const std::pair<const wchar_t*, const char*> cases[] = {
         {L"스피커(2- Pebble V3)", "pebble-v3"}, {L"Creative Pebble X Plus Stereo", "pebble-x-plus"},
         {L"페블 Pro", "pebble-pro"}, {L"CREATIVE PEBBLE NOVA", "pebble-nova"},
@@ -62,13 +86,9 @@ bool CheckOutputDevices() {
     const OutputProfile* cached = &OutputProfileFor(L"Speakers (2- Pebble V3)");
     record(L"Unchanged endpoint lookup returns its existing immutable profile", cached == &OutputProfileFor(L"Speakers (2- Pebble V3)"));
     record(L"Built-in or unidentified analog speakers retain the existing volume glyph", !OutputKind(L"Speakers (Realtek Audio)") && !OutputKind(L"내장 스피커"));
-    Com<ID2D1DeviceContext> context;
-    Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
-    Com<ID2D1Bitmap1> target;
-    auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
-                                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (context)
-        context->CreateBitmap(D2D1::SizeU(64, 64), nullptr, 0, properties, target.Put());
+}
+
+static void CheckOutputSymbols(auto& record, auto& context, auto& target) {
     bool pixelsOk = context && target;
     std::set<std::vector<BYTE>> distinct;
     if (pixelsOk) {
@@ -104,76 +124,9 @@ bool CheckOutputDevices() {
         context->SetTarget(nullptr);
     }
     record(L"Media, output selector and widget symbol entry point accepts the added product families", sharedSymbols);
-    bool mutedPixels = context && target;
-    if (mutedPixels) {
-        for (const auto* name : {L"Pebble V3", L"EDIFIER MR4", L"AirPods Pro 2", L"AirPods Max", L"USB DAC", L"Galaxy Buds3 Pro"}) {
-            for (int size : {18, 32, 48}) {
-                std::vector<BYTE> original;
-                for (bool silent : {false, true}) {
-                    context->SetTarget(target.Get());
-                    context->BeginDraw();
-                    context->Clear(D2D1::ColorF(0, 0, 0, 0));
-                    bool drawn = DrawOutputBuds(context.Get(), name, D2D1::ColorF(1, 1, 1, 1), D2D1::Point2F(32, 32), float(size), silent);
-                    mutedPixels = SUCCEEDED(context->EndDraw()) && drawn && mutedPixels;
-                    context->SetTarget(nullptr);
-                    auto image = iconshape::ReadBack(target.Get(), 64);
-                    std::vector<BYTE> pixels(64 * 64 * 4);
-                    if (!image || FAILED(image->CopyPixels(nullptr, 64 * 4, UINT(pixels.size()), pixels.data()))) {
-                        mutedPixels = false;
-                        continue;
-                    }
-                    if (!silent) {
-                        original = std::move(pixels);
-                    } else if (original.size() == pixels.size()) {
-                        size_t added = 0;
-                        for (size_t at = 3; at < pixels.size(); at += 4) {
-                            mutedPixels = int(pixels[at]) + 2 >= original[at] && mutedPixels;
-                            if (int(pixels[at]) > int(original[at]) + 16)
-                                ++added;
-                        }
-                        mutedPixels = added > 2 && mutedPixels;
-                    } else {
-                        mutedPixels = false;
-                    }
-                }
-            }
-        }
-    }
-    record(L"Muted device icons preserve their base pixels and add a slash at three sizes", mutedPixels);
-    bool builtinFallback = context && target;
-    if (builtinFallback) {
-        context->SetTarget(target.Get());
-        context->BeginDraw();
-        builtinFallback = !DrawOutputBuds(context.Get(), L"Speakers (Realtek Audio)", D2D1::ColorF(1, 1, 1, 1), D2D1::Point2F(32, 32), 24, true);
-        builtinFallback = SUCCEEDED(context->EndDraw()) && builtinFallback;
-        context->SetTarget(nullptr);
-    }
-    record(L"Muted built-in speakers still request the original mute glyph", builtinFallback);
-    Surface gallery(L"One TaskBar output devices", true, false);
-    gallery.Place(120, 90, int(1060 * gallery.Scale()), int(760 * gallery.Scale()));
-    bool muteGallery = false;
-    auto paint = [&](bool dark) {
-        gallery.Draw([&](ID2D1DeviceContext* drawing) {
-            drawing->Clear(D2D1::ColorF(dark ? 0x171B23 : 0xF5F7FB));
-            D2D1_COLOR_F ink = D2D1::ColorF(dark ? 0xECF3FF : 0x182537);
-            BudsSymbol symbol;
-            size_t i = 0;
-            for (const auto& profile : OutputProfiles()) {
-                if (!profile.glyph || profile.type == OutputType::Buds)
-                    continue;
-                float x = 20 + float(i % 4) * 260, y = 16 + float(i / 4) * 68;
-                glyphs::Draw(drawing, profile.glyph, ink, D2D1::Point2F(x + 22, y + 24), 40);
-                glyphs::Draw(drawing, profile.glyph, ink, D2D1::Point2F(x + 61, y + 26), 18);
-                if (muteGallery) {
-                    output_icons::Slash(drawing, ink, D2D1::Point2F(x + 22, y + 24), 40);
-                    output_icons::Slash(drawing, ink, D2D1::Point2F(x + 61, y + 26), 18);
-                }
-                draw::Label(drawing, profile.name, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                            D2D1::RectF(x + 80, y + 2, x + 250, y + 52), ink, true);
-                ++i;
-            }
-        });
-    };
+}
+
+static void CaptureOutputGallery(auto& record, Surface& gallery, bool& muteGallery, auto& paint) {
     gallery.Show();
     paint(false);
     auto pump = [] {
@@ -210,6 +163,32 @@ bool CheckOutputDevices() {
     });
     pump();
     record(L"Muted glass and classic sliders retain device shape or built-in mute fallback", SaveProbeWindow(gallery.Handle(), DataFolder() + L"\\output-muted-sliders.png"));
+}
+
+static void CheckIconInk(Surface& gallery, bool& muteGallery, bool& dark) {
+    gallery.Draw([&](ID2D1DeviceContext* drawing) {
+        drawing->Clear(D2D1::ColorF(dark ? 0x171B23 : 0xF5F7FB));
+        D2D1_COLOR_F ink = D2D1::ColorF(dark ? 0xECF3FF : 0x182537);
+        BudsSymbol symbol;
+        size_t i = 0;
+        for (const auto& profile : OutputProfiles()) {
+            if (!profile.glyph || profile.type == OutputType::Buds)
+                continue;
+            float x = 20 + float(i % 4) * 260, y = 16 + float(i / 4) * 68;
+            glyphs::Draw(drawing, profile.glyph, ink, D2D1::Point2F(x + 22, y + 24), 40);
+            glyphs::Draw(drawing, profile.glyph, ink, D2D1::Point2F(x + 61, y + 26), 18);
+            if (muteGallery) {
+                output_icons::Slash(drawing, ink, D2D1::Point2F(x + 22, y + 24), 40);
+                output_icons::Slash(drawing, ink, D2D1::Point2F(x + 61, y + 26), 18);
+            }
+            draw::Label(drawing, profile.name, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                        D2D1::RectF(x + 80, y + 2, x + 250, y + 52), ink, true);
+            ++i;
+        }
+    });
+}
+
+static bool CheckArtworkCache(Json& checks, bool& passed, auto& record, Surface& gallery, auto& paint) {
     size_t paths = output_icons::CachedPaths();
     for (int i = 0; i < 4; ++i)
         paint(true);
@@ -223,5 +202,54 @@ bool CheckOutputDevices() {
     report.Set("scope", Json::Of(std::wstring(L"Shared name matching and actual Direct2D pixels in isolated owned surfaces; no output switching, pairing or hardware changes")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"output-device-checks.json", std::ios::binary) << report.Serialize();
     return passed;
+}
+
+static void CheckBuiltinFallback(auto& context, auto& target, bool& builtinFallback) {
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    builtinFallback = !DrawOutputBuds(context.Get(), L"Speakers (Realtek Audio)", D2D1::ColorF(1, 1, 1, 1), D2D1::Point2F(32, 32), 24, true);
+    builtinFallback = SUCCEEDED(context->EndDraw()) && builtinFallback;
+    context->SetTarget(nullptr);
+}
+
+bool CheckOutputDevices() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
+    Json checks = Json::Array();
+    bool passed = true;
+    auto record = [&](const std::wstring& name, bool ok) {
+        Json item = Json::Object();
+        item.Set("name", Json::Of(name));
+        item.Set("passed", Json::Of(ok));
+        checks.Push(std::move(item));
+        passed = passed && ok;
+    };
+    CheckDeviceProfiles(record);
+    Com<ID2D1DeviceContext> context;
+    Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
+    Com<ID2D1Bitmap1> target;
+    auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if (context)
+        context->CreateBitmap(D2D1::SizeU(64, 64), nullptr, 0, properties, target.Put());
+    CheckOutputSymbols(record, context, target);
+    bool mutedPixels = context && target;
+    if (mutedPixels) {
+        CheckMutedOutput(context, target, mutedPixels);
+    }
+    record(L"Muted device icons preserve their base pixels and add a slash at three sizes", mutedPixels);
+    bool builtinFallback = context && target;
+    if (builtinFallback) {
+        CheckBuiltinFallback(context, target, builtinFallback);
+    }
+    record(L"Muted built-in speakers still request the original mute glyph", builtinFallback);
+    Surface gallery(L"One TaskBar output devices", true, false);
+    gallery.Place(120, 90, int(1060 * gallery.Scale()), int(760 * gallery.Scale()));
+    bool muteGallery = false;
+    auto paint = [&](bool dark) {
+        CheckIconInk(gallery, muteGallery, dark);
+    };
+    CaptureOutputGallery(record, gallery, muteGallery, paint);
+    return CheckArtworkCache(checks, passed, record, gallery, paint);
 }
 }

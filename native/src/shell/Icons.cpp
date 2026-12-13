@@ -43,54 +43,7 @@ Com<ID2D1Bitmap> FromWic(ID2D1DeviceContext* context, IWICBitmapSource* source) 
     return result;
 }
 
-// The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
-Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
-    Com<IWICBitmap> bitmap;
-    // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
-    if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
-        Com<IWICBitmapDecoder> decoder;
-        Com<IWICBitmapFrameDecode> frame;
-        auto* factory = Graphics::Instance().Wic();
-        UINT w = 0, h = 0;
-        if (!logo.empty() &&
-            SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
-            SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
-            // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
-            Com<IWICBitmapScaler> scaler;
-            UINT sw = std::min(w, UINT(std::max(160, pixels)));
-            UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
-            if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
-                SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
-                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
-                return bitmap;
-        }
-        bitmap = {};
-    }
-    // a picture file (an album cover): decoded as a picture, its middle square scaled to the size, not the file type's icon.
-    {
-        const auto dot = source.find_last_of(L'.');
-        std::wstring extension = dot == std::wstring::npos ? L"" : source.substr(dot);
-        for (auto& c : extension) c = wchar_t(towlower(c));
-        if (extension == L".jpg" || extension == L".jpeg" || extension == L".png" || extension == L".webp" || extension == L".bmp" || extension == L".cover") {
-            auto* factory = Graphics::Instance().Wic();
-            Com<IWICBitmapDecoder> decoder;
-            Com<IWICBitmapFrameDecode> frame;
-            UINT w = 0, h = 0;
-            if (SUCCEEDED(factory->CreateDecoderFromFilename(source.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
-                SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
-                const UINT side = std::min(w, h);
-                WICRect middle{INT((w - side) / 2), INT((h - side) / 2), INT(side), INT(side)};
-                Com<IWICBitmapClipper> clipper;
-                Com<IWICBitmapScaler> scaler;
-                const UINT size = UINT(std::clamp(pixels, 16, 512));
-                if (SUCCEEDED(factory->CreateBitmapClipper(clipper.Put())) && SUCCEEDED(clipper->Initialize(frame.Get(), &middle)) &&
-                    SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) && SUCCEEDED(scaler->Initialize(clipper.Get(), size, size, WICBitmapInterpolationModeFant)))
-                    factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put());
-            }
-            return bitmap;
-        }
-    }
+static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
     // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
     if (source.rfind(L"window:", 0) == 0) {
         HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
@@ -124,29 +77,66 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
     return bitmap;
 }
 
+static void LoadFactoryImage(const std::wstring& source, int& pixels, auto& bitmap) {
+    auto* factory = Graphics::Instance().Wic();
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    UINT w = 0, h = 0;
+    if (SUCCEEDED(factory->CreateDecoderFromFilename(source.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+        SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+        const UINT side = std::min(w, h);
+        WICRect middle{INT((w - side) / 2), INT((h - side) / 2), INT(side), INT(side)};
+        Com<IWICBitmapClipper> clipper;
+        Com<IWICBitmapScaler> scaler;
+        const UINT size = UINT(std::clamp(pixels, 16, 512));
+        if (SUCCEEDED(factory->CreateBitmapClipper(clipper.Put())) && SUCCEEDED(clipper->Initialize(frame.Get(), &middle)) &&
+            SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) && SUCCEEDED(scaler->Initialize(clipper.Get(), size, size, WICBitmapInterpolationModeFant)))
+            factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put());
+    }
+}
+
+// The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
+Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
+    Com<IWICBitmap> bitmap;
+    // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
+        std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
+        Com<IWICBitmapDecoder> decoder;
+        Com<IWICBitmapFrameDecode> frame;
+        auto* factory = Graphics::Instance().Wic();
+        UINT w = 0, h = 0;
+        if (!logo.empty() &&
+            SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+            SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+            // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
+            Com<IWICBitmapScaler> scaler;
+            UINT sw = std::min(w, UINT(std::max(160, pixels)));
+            UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
+            if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
+                SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
+                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
+                return bitmap;
+        }
+        bitmap = {};
+    }
+    // a picture file (an album cover): decoded as a picture, its middle square scaled to the size, not the file type's icon.
+    {
+        const auto dot = source.find_last_of(L'.');
+        std::wstring extension = dot == std::wstring::npos ? L"" : source.substr(dot);
+        for (auto& c : extension) c = wchar_t(towlower(c));
+        if (extension == L".jpg" || extension == L".jpeg" || extension == L".png" || extension == L".webp" || extension == L".bmp" || extension == L".cover") {
+            LoadFactoryImage(source, pixels, bitmap);
+            return bitmap;
+        }
+    }
+    return DecodeIconBitmap(source, pixels, bitmap);
+}
+
 Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) { return TrimIconPadding(LoadRaw(source, pixels)); }
 
 }  // namespace
 
-Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
-    if (!source) return source;
-    UINT w = 0, h = 0;
-    Com<IWICImagingFactory> wic;
-    if (FAILED(source->GetSize(&w, &h)) || w < 2 || h < 2 || w > 2048 || h > 2048 ||
-        FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())))
-        return source;
-    Com<IWICBitmapSource> from(source.Get());
-    source->AddRef();
-    if (w > 256 || h > 256) {
-        Com<IWICBitmapScaler> scaler;
-        UINT longest = std::max(w, h);
-        UINT sw = std::max(1u, w * 256 / longest), sh = std::max(1u, h * 256 / longest);
-        if (FAILED(wic->CreateBitmapScaler(scaler.Put())) || FAILED(scaler->Initialize(source.Get(), sw, sh, WICBitmapInterpolationModeFant))) return source;
-        from = {};
-        scaler->QueryInterface(__uuidof(IWICBitmapSource), from.PutVoid());
-        w = sw;
-        h = sh;
-    }
+static Com<IWICBitmap> MeasureIconPadding(auto& source, UINT& w, UINT& h, auto& wic, auto& from) {
     Com<IWICFormatConverter> converter;
     std::vector<BYTE> pixels(size_t(w) * h * 4);
     if (FAILED(wic->CreateFormatConverter(converter.Put())) ||
@@ -175,6 +165,28 @@ Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
                                            pixels.data() + (size_t(top) * w + left) * 4, cut.Put())))
         return source;
     return cut;
+}
+
+Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source) {
+    if (!source) return source;
+    UINT w = 0, h = 0;
+    Com<IWICImagingFactory> wic;
+    if (FAILED(source->GetSize(&w, &h)) || w < 2 || h < 2 || w > 2048 || h > 2048 ||
+        FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())))
+        return source;
+    Com<IWICBitmapSource> from(source.Get());
+    source->AddRef();
+    if (w > 256 || h > 256) {
+        Com<IWICBitmapScaler> scaler;
+        UINT longest = std::max(w, h);
+        UINT sw = std::max(1u, w * 256 / longest), sh = std::max(1u, h * 256 / longest);
+        if (FAILED(wic->CreateBitmapScaler(scaler.Put())) || FAILED(scaler->Initialize(source.Get(), sw, sh, WICBitmapInterpolationModeFant))) return source;
+        from = {};
+        scaler->QueryInterface(__uuidof(IWICBitmapSource), from.PutVoid());
+        w = sw;
+        h = sh;
+    }
+    return MeasureIconPadding(source, w, h, wic, from);
 }
 
 void Icons::Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted) {
@@ -228,6 +240,23 @@ Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
     return raw;
 }
 
+ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap) {
+    // Back off on a missing icon after 5 seconds, then a minute and eventually ten minutes.
+    static std::map<std::wstring, int> misses;
+    ULONGLONG wait = 0;
+    if (!bitmap) {
+        int count = ++misses[source];
+        if (count == 1) Log("icons", "no icon for " + Narrow(source));
+        wait = count <= 1 ? 5000 : count == 2 ? 60000 : 600000;
+    } else {
+        misses.erase(source);
+    }
+    auto& entry = cache[std::move(cacheKey)];
+    entry.bitmap = std::move(bitmap);
+    entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
+    return entry.bitmap.Get();
+}
+
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity,
                         bool themed, HWND notify) {
     if (source.empty())
@@ -255,20 +284,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
         bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
     }
-    // Back off on a missing icon after 5 seconds, then a minute and eventually ten minutes.
-    static std::map<std::wstring, int> misses;
-    ULONGLONG wait = 0;
-    if (!bitmap) {
-        int count = ++misses[source];
-        if (count == 1) Log("icons", "no icon for " + Narrow(source));
-        wait = count <= 1 ? 5000 : count == 2 ? 60000 : 600000;
-    } else {
-        misses.erase(source);
-    }
-    auto& entry = cache[std::move(cacheKey)];
-    entry.bitmap = std::move(bitmap);
-    entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
-    return entry.bitmap.Get();
+    return FindCachedBitmap(source, cacheKey, cache, bitmap);
 }
 
 namespace {

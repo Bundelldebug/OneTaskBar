@@ -17,21 +17,18 @@ bool AppDrawer::SolidPlate(D2D1_COLOR_F& color) const {
     return true;
 }
 
-void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
-    D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x20262E);
-    D2D1_COLOR_F soft = ink;
-    soft.a = .58f;
-    float right = width - 20, top = 14;
-    int hiddenCount = HiddenPresent();
-    if (hiddenCount > 0 || showHidden) top += 32;
-    if (!openFolder.empty()) {
-        D2D1_RECT_F back = D2D1::RectF(20, top, 52, top + 36);
-        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(36, top + 18), 18); });
-        D2D1_RECT_F name = D2D1::RectF(58, top, right - 12, top + 36);
-        folderName.Draw(context, name, !style::Dark());
-        Spot(kFolderName, name);
-        top += 44;
-    }
+void AppDrawer::DrawReferenceCell(ID2D1DeviceContext*& context, auto& list, size_t& index, D2D1_RECT_F& cell, bool& dim) {
+    drag.Draw(context, list[index].key, [&] {
+        Press(context, kTiles + int(index), cell, [&] {
+            if (dim) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                            D2D1::IdentityMatrix(), .45f), nullptr);
+            DrawTile(context, list[index], cell);
+            if (dim) context->PopLayer();
+        });
+    });
+}
+
+void AppDrawer::DrawReferenceColumns(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, float& top, float& right) {
     constexpr float pitchY = 84;
     int columns = std::clamp(int((width - 40) / 76), 1, 8);
     float pitchX = (width - 40) / columns;
@@ -57,14 +54,7 @@ void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
         if (!drag.Dragging() && (cell.bottom < top || cell.top > bottom)) continue;
         bool dim = showHidden && !list[i].Folder() && IsHidden(list[i].key);
         RevealRow(context, int(i / columns), [&] {
-            drag.Draw(context, list[i].key, [&] {
-                Press(context, kTiles + int(i), cell, [&] {
-                    if (dim) context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                                    D2D1::IdentityMatrix(), .45f), nullptr);
-                    DrawTile(context, list[i], cell);
-                    if (dim) context->PopLayer();
-                });
-            });
+            DrawReferenceCell(context, list, i, cell, dim);
         });
     }
     viewer.End(context);
@@ -75,6 +65,24 @@ void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
     Spot(kSearch, field);
     std::wstring count = std::to_wstring(openFolder.empty() ? LeafCount() : int(list.size()));
     draw::Label(context, count, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(22, searchTop + 8, field.left - 8, searchTop + 26), soft, false);
+}
+
+void AppDrawer::DrawReferenceGrid(ID2D1DeviceContext* context) {
+    D2D1_COLOR_F ink = style::Dark() ? material::Text() : D2D1::ColorF(0x20262E);
+    D2D1_COLOR_F soft = ink;
+    soft.a = .58f;
+    float right = width - 20, top = 14;
+    int hiddenCount = HiddenPresent();
+    if (hiddenCount > 0 || showHidden) top += 32;
+    if (!openFolder.empty()) {
+        D2D1_RECT_F back = D2D1::RectF(20, top, 52, top + 36);
+        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(36, top + 18), 18); });
+        D2D1_RECT_F name = D2D1::RectF(58, top, right - 12, top + 36);
+        folderName.Draw(context, name, !style::Dark());
+        Spot(kFolderName, name);
+        top += 44;
+    }
+    DrawReferenceColumns(context, soft, top, right);
     if (hiddenCount > 0 || showHidden) {
         std::wstring text = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + (loc::Korean() ? L"개" : L"");
         D2D1_RECT_F toggle = D2D1::RectF(20, 8, right - 32, 38);

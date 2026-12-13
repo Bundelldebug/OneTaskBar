@@ -56,6 +56,56 @@ COLORREF At(Surface& surface, float x, float y) {
 }
 }
 
+void BudsPopup::CheckSyntheticBuds(auto& record, auto& card, bool& tall) {
+    std::wstring path = DataFolder() + (tall ? L"\\buds-tall.png" : L"\\buds-wide.png");
+    record(L"Synthetic marked image saved", PictureFile(path, tall ? 120 : 480, tall ? 480 : 120));
+    std::wstring xml = L"<toast><visual><binding><image placement=\"appLogoOverride\" src=\"" + path +
+                       L"\"/><image placement=\"hero\" src=\"" + path + L"\"/></binding></visual></toast>";
+    Info info;
+    info.name = L"Galaxy Buds3 Pro";
+    info.detail = L"연결됨 · 배터리 99%";
+    info.native = true;
+    info.source.picture = notification_images::ReadXml(L"fixture!App", xml, &info.source.artwork);
+    UINT w = 0, h = 0, thumbWidth = 0, thumbHeight = 0;
+    if (info.source.artwork)
+        info.source.artwork->GetSize(&w, &h);
+    if (info.source.picture)
+        info.source.picture->GetSize(&thumbWidth, &thumbHeight);
+    record(tall ? L"Tall original is kept beside the unchanged square icon" : L"Wide original is kept beside the unchanged square icon",
+           w == (tall ? 120u : 480u) && h == (tall ? 480u : 120u) && thumbWidth > 0 && thumbWidth == thumbHeight);
+    card.Present(info);
+    Advance(2600);
+    float inset = tall ? 17.f : 130.f;
+    float middle = card.width / 2, y = card.headerHeight + card.heroHeight / 2;
+    auto left = At(*card.surface, middle - inset, y), right = At(*card.surface, middle + inset, y);
+    record(tall ? L"Tall image keeps both authored edges on screen" : L"Wide image keeps both authored edges on screen",
+           GetRValue(left) > 200 && GetBValue(left) < 60 && GetBValue(right) > 200 && GetRValue(right) < 60);
+    record(L"Rich image fits below the header without changing its aspect", card.headerHeight == 82 &&
+           card.heroHeight == (tall ? 180.f : 78.f) && card.height == card.headerHeight + card.heroHeight + 12);
+    auto bitmap = card.heroBitmap.Get();
+    card.Paint();
+    record(L"Rich bitmap is reused between paints", bitmap && bitmap == card.heroBitmap.Get());
+    record(L"Rich popup screenshot saved", SaveProbeScreen(DataFolder() + (tall ? L"\\native-buds-rich-tall.png" : L"\\native-buds-rich-wide.png")));
+    card.Hide(false);
+    record(L"Hidden popup releases images and entrance clocks", !card.heroBitmap && !card.modelBitmap && !card.picture &&
+           !card.current.source.artwork && !FrameClock::Instance().Running(&card));
+}
+
+void BudsPopup::CheckRetainedModel(auto& record, bool& modelAvailable) {
+    BudsPopup card;
+    card.Probe();
+    Advance(2600);
+    modelAvailable = bool(card.picture);
+    auto retained = card.modelBitmap.Get();
+    card.Paint();
+    record(L"Existing model bitmap is reused between paints", !modelAvailable || (retained && card.modelBitmap.Get() == retained));
+    record(L"Model popup picture saved", SaveProbeScreen(DataFolder() + L"\\native-buds-model.png"));
+    card.Hide(false);
+    for (bool tall : {false, true}) {
+        CheckSyntheticBuds(record, card, tall);
+    }
+}
+
 bool BudsPopup::Check() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -75,49 +125,7 @@ bool BudsPopup::Check() {
     record(L"Onyx is not the On model", BudsModelName(L"Galaxy Buds Onyx") != L"BudsOn");
     bool modelAvailable = false;
     {
-        BudsPopup card;
-        card.Probe();
-        Advance(2600);
-        modelAvailable = bool(card.picture);
-        auto retained = card.modelBitmap.Get();
-        card.Paint();
-        record(L"Existing model bitmap is reused between paints", !modelAvailable || (retained && card.modelBitmap.Get() == retained));
-        record(L"Model popup picture saved", SaveProbeScreen(DataFolder() + L"\\native-buds-model.png"));
-        card.Hide(false);
-        for (bool tall : {false, true}) {
-            std::wstring path = DataFolder() + (tall ? L"\\buds-tall.png" : L"\\buds-wide.png");
-            record(L"Synthetic marked image saved", PictureFile(path, tall ? 120 : 480, tall ? 480 : 120));
-            std::wstring xml = L"<toast><visual><binding><image placement=\"appLogoOverride\" src=\"" + path +
-                               L"\"/><image placement=\"hero\" src=\"" + path + L"\"/></binding></visual></toast>";
-            Info info;
-            info.name = L"Galaxy Buds3 Pro";
-            info.detail = L"연결됨 · 배터리 99%";
-            info.native = true;
-            info.source.picture = notification_images::ReadXml(L"fixture!App", xml, &info.source.artwork);
-            UINT w = 0, h = 0, thumbWidth = 0, thumbHeight = 0;
-            if (info.source.artwork)
-                info.source.artwork->GetSize(&w, &h);
-            if (info.source.picture)
-                info.source.picture->GetSize(&thumbWidth, &thumbHeight);
-            record(tall ? L"Tall original is kept beside the unchanged square icon" : L"Wide original is kept beside the unchanged square icon",
-                   w == (tall ? 120u : 480u) && h == (tall ? 480u : 120u) && thumbWidth > 0 && thumbWidth == thumbHeight);
-            card.Present(info);
-            Advance(2600);
-            float inset = tall ? 17.f : 130.f;
-            float middle = card.width / 2, y = card.headerHeight + card.heroHeight / 2;
-            auto left = At(*card.surface, middle - inset, y), right = At(*card.surface, middle + inset, y);
-            record(tall ? L"Tall image keeps both authored edges on screen" : L"Wide image keeps both authored edges on screen",
-                   GetRValue(left) > 200 && GetBValue(left) < 60 && GetBValue(right) > 200 && GetRValue(right) < 60);
-            record(L"Rich image fits below the header without changing its aspect", card.headerHeight == 82 &&
-                   card.heroHeight == (tall ? 180.f : 78.f) && card.height == card.headerHeight + card.heroHeight + 12);
-            auto bitmap = card.heroBitmap.Get();
-            card.Paint();
-            record(L"Rich bitmap is reused between paints", bitmap && bitmap == card.heroBitmap.Get());
-            record(L"Rich popup screenshot saved", SaveProbeScreen(DataFolder() + (tall ? L"\\native-buds-rich-tall.png" : L"\\native-buds-rich-wide.png")));
-            card.Hide(false);
-            record(L"Hidden popup releases images and entrance clocks", !card.heroBitmap && !card.modelBitmap && !card.picture &&
-                   !card.current.source.artwork && !FrameClock::Instance().Running(&card));
-        }
+        CheckRetainedModel(record, modelAvailable);
     }
     bool widgets = WidgetTile::CheckBuds();
     record(L"Actual battery widget pictures pass", widgets);

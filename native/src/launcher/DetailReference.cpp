@@ -11,6 +11,20 @@ bool DetailPanel::ReferenceConnection() const {
     return Reference95() && Wireless();
 }
 
+void DetailPanel::DrawRescanControl(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink) {
+    draw::Label(context, Title(), 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                D2D1::RectF(45, 80, width - 45, 150), ink, false);
+    D2D1_RECT_F rescan = D2D1::RectF(width - 52, 96, width - 20, 132);
+    Press(context, kRescan, rescan, [&] {
+        D2D1_MATRIX_3X2_F outer;
+        context->GetTransform(&outer);
+        float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
+        context->SetTransform(D2D1::Matrix3x2F::Rotation(angle, D2D1::Point2F(width - 36, 114)) * outer);
+        draw::Label(context, L"↻", 22, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, rescan, material::Muted(), false);
+        context->SetTransform(outer);
+    });
+}
+
 D2D1_RECT_F DetailPanel::DrawReferenceConnection(ID2D1DeviceContext* context) {
     auto ink = material::Text();
     D2D1_RECT_F group = D2D1::RectF(20, 208, width - 20, height - 68);
@@ -18,17 +32,7 @@ D2D1_RECT_F DetailPanel::DrawReferenceConnection(ID2D1DeviceContext* context) {
     context->CreateSolidColorBrush(D2D1::ColorF(0x364758, .22f), brush.Put());
     if (brush) context->FillRoundedRectangle(D2D1::RoundedRect(group, 32, 32), brush.Get());
     RevealRow(context, 0, [&] {
-        draw::Label(context, Title(), 28, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                    D2D1::RectF(45, 80, width - 45, 150), ink, false);
-        D2D1_RECT_F rescan = D2D1::RectF(width - 52, 96, width - 20, 132);
-        Press(context, kRescan, rescan, [&] {
-            D2D1_MATRIX_3X2_F outer;
-            context->GetTransform(&outer);
-            float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
-            context->SetTransform(D2D1::Matrix3x2F::Rotation(angle, D2D1::Point2F(width - 36, 114)) * outer);
-            draw::Label(context, L"↻", 22, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, rescan, material::Muted(), false);
-            context->SetTransform(outer);
-        });
+        DrawRescanControl(context, ink);
     });
     bool on = radio.known ? page == L"wifi" ? radio.wifiOn : radio.bluetoothOn : page == L"wifi";
     D2D1_RECT_F radioKey = D2D1::RectF(group.left + 16, group.top + 4, group.right - 16, group.top + 48);

@@ -68,6 +68,7 @@ public:
 
 private:
     friend bool RunFlightTest();
+    friend struct FlightChecks;
     // Where the held window was seen last while it was not minimised.
     struct Seen {
         RECT bounds{};  // the frame as it is seen, in screen pixels
@@ -121,6 +122,15 @@ private:
     double elapsed = 0, settled = 0;
     int waiting = 0;
     static MediaFlight* instance;
+
+    void CopyCapturePixels(int& level);
+    bool SetBitmapFormat(int& width, int& height);
+    void RenderPictureRows(auto& shape, const int& samples, auto& rows, auto& point, auto& outline, float& scale,
+        ID2D1DeviceContext*& context);
+    void DrawCapturedBitmap(auto& shape, const int& samples, auto& rows, auto& point, auto& outline, float& scale,
+        ID2D1DeviceContext*& context);
+    void ShapeFlightRow(auto& ended, auto& began, auto& frequency, double& time, auto& shape, const int& samples,
+        auto& rows);
 };
 
 }  // namespace otb

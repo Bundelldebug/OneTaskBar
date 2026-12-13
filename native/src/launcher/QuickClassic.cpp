@@ -72,6 +72,146 @@ void QuickPanel::LoadClassic() {
     budsShortcut = settings["QuickGalaxyBuds"].Bool(false);
 }
 
+void QuickPanel::DrawClassicConnections(ID2D1DeviceContext*& context, auto& fill, auto& disc, auto& action, auto& half,
+    float& y) {
+    // Connection: a 43 circle (the radio) and the name over its state (the page).
+    for (size_t i = 0; i < connections.size() && i < 2; ++i) {
+        bool isWifi = connections[i] == L"wifi";
+        D2D1_RECT_F card = half(i, y, 62);
+        fill(card, 31, Card());
+        float cx = card.left + 10 + 21.5f, cy = y + 31;
+        D2D1_RECT_F words = D2D1::RectF(card.left + 55, y + 9, card.right - 7, y + 53);
+        Press(context, action(connections[i], false), words, [&] {
+            std::wstring caption = Caption(connections[i]);
+            Label(context, isWifi ? L"Wi-Fi" : L"블루투스", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(words.left + 7, words.top + 4, words.right, words.top + 24), Ink(), false, true);
+            Label(context, caption, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(words.left + 7, words.top + 24, words.right, words.top + 40), Soft(), false, true);
+        });
+        Press(context, action(connections[i], true), D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), [&] {
+            bool on = On(connections[i]);
+            disc(cx, cy, 21.5f, on ? White() : Inactive());
+            glyphs::Draw(context, isWifi ? "wifi" : "bluetooth", on ? OnLight() : Ink(), D2D1::Point2F(cx, cy), 20);
+        });
+    }
+}
+
+void QuickPanel::DrawClassicVolume(ID2D1DeviceContext*& context, float& inner, float& left, auto& fill, auto& disc,
+    auto& action, float& actionHeight, float& y) {
+    float cardWidth = expanded ? inner : inner * columns / 4;
+    D2D1_RECT_F card = D2D1::RectF(left, y, left + cardWidth, y + actionHeight);
+    fill(card, std::min(34.f, std::min(cardWidth, actionHeight) / 2), Card());
+    int perRow = expanded ? 4 : columns;
+    size_t count = expanded ? circles.size() : std::min<size_t>(circles.size(), size_t(columns) * rows);
+    float gridLeft = card.left + 7, gridWidth = cardWidth - 14, gridTop = y + 7;
+    float cellHeight = expanded ? 70.f : (actionHeight - 18) / rows;
+    for (size_t i = 0; i < count; ++i) {
+        const Item* item = nullptr;
+        for (const auto& each : kActions)
+            if (circles[i] == each.key) item = &each;
+        if (!item) continue;
+        float cx = gridLeft + gridWidth / perRow * (i % perRow + .5f);
+        float cy = gridTop + cellHeight * (i / perRow) + (expanded ? 22.5f : cellHeight / 2);
+        Press(context, action(circles[i], true), D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), [&] {
+            bool on = On(circles[i]);
+            disc(cx, cy, 21.5f, on ? White() : Inactive());
+            std::string glyph = circles[i] == L"mute" && (muted || volume <= 0) ? "mute" : item->icon;
+            glyphs::Draw(context, glyph, on ? OnLight() : Ink(), D2D1::Point2F(cx, cy), 20);
+        });
+        if (expanded)
+            Label(context, item->title, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                  D2D1::RectF(cx - gridWidth / 8, cy + 26.5f, cx + gridWidth / 8, cy + 41), Soft(), false, true);
+    }
+    float mid = (card.left + card.right) / 2;
+    D2D1_RECT_F handle = D2D1::RectF(mid - 34, card.bottom - 11, mid + 34, card.bottom);
+    Press(context, kExpand, handle, [&] { fill(D2D1::RectF(mid - 14, card.bottom - 7, mid + 14, card.bottom - 4), 1.5f, Argb(0x70, 0xF4, 0xF8, 0xF5)); });
+}
+
+void QuickPanel::DrawClassicSliderSection(ID2D1DeviceContext*& context, float& left, float& right, auto& fill, auto& disc,
+    auto& action, float& y, auto& section) {
+    // SliderRow: a card (margin 12 9) with the 44 slider, 8, and a 44 circle in a 52 column.
+    bool isVolume = section == L"volume";
+    fill(D2D1::RectF(left, y, right, y + 62), 31, Card());
+    D2D1_RECT_F slider = D2D1::RectF(left + 12, y + 9, right - 12 - 52 - 8, y + 53);
+    sliderRects[isVolume ? 1 : 0] = slider;
+    Spot(isVolume ? kVolume : kBrightness, slider);
+    const char* glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
+    DrawClassicSlider(context, slider, isVolume ? (muted ? 0 : volume) : std::max(0, light), glyph,
+                      isVolume && !muted && volume > 0 && audio ? audio->DeviceName() : std::wstring());
+    float cx = right - 12 - 22, cy = y + 31;
+    std::wstring key = isVolume ? L"mute" : L"theme";
+    Press(context, action(key, true), D2D1::RectF(cx - 22, cy - 22, cx + 22, cy + 22), [&] {
+        // The mute circle is white while sound plays; the theme circle while the app is dark.
+        bool white = isVolume ? !(muted || volume <= 0) : On(L"theme");
+        disc(cx, cy, 22, white ? White() : Inactive());
+        glyphs::Draw(context, isVolume ? (white ? "volume" : "mute") : (white ? "moon" : "brightness"), white ? OnLight() : Ink(),
+                     D2D1::Point2F(cx, cy), 20);
+    });
+}
+
+void QuickPanel::DrawClassicDevices(auto& wide, auto& half, float& y) {
+    for (size_t i = 0; i < shortcuts.size() && i < 2; ++i) {
+        bool devices = shortcuts[i] == L"devices";
+        if (devices && budsShortcut) wide(L"buds", "headphones", L"Galaxy Buds", half(i, y, 59));
+        else wide(devices ? L"devices" : L"windows", devices ? "devices" : "windows-settings", devices ? L"주변 기기 연결" : L"Windows 설정", half(i, y, 59));
+    }
+}
+
+void QuickPanel::MeasureClassicBoard(ID2D1DeviceContext*& context, float& boardTop, float& boardBottom, auto& heightOf) {
+    boardHeight = 0;
+    for (const auto& key : sections) boardHeight += heightOf(key);
+    viewHeight = boardBottom - boardTop;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, boardHeight - viewHeight));
+    context->PushAxisAlignedClip(D2D1::RectF(0, boardTop, width, boardBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+}
+
+void QuickPanel::DrawClassicLabel(ID2D1DeviceContext*& context, auto& action, const std::wstring& key, const char*& icon,
+    const wchar_t*& title, const D2D1_RECT_F& box) {
+    Press(context, action(key, false), box, [&] {
+        float words = TextWidth(title, 11, DWRITE_FONT_WEIGHT_NORMAL), start = (box.left + box.right - words - 31) / 2, cy = (box.top + box.bottom) / 2;
+        glyphs::Draw(context, icon, Ink(), D2D1::Point2F(start + 11, cy), 22);
+        Label(context, title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(start + 31, box.top, box.right, box.bottom), Ink(), false);
+    });
+}
+
+void QuickPanel::DrawClassicSections(ID2D1DeviceContext*& context, float& boardTop, float& boardBottom, float& inner,
+    float& left, float& right, auto& fill, auto& disc, auto& action, float& actionHeight, float& mediaHeight,
+    auto& heightOf, auto& wide) {
+    float pairWidth = (inner - kPairGap) / 2;
+    auto half = [&](size_t index, float top, float height) {
+        float x = left + index * (pairWidth + kPairGap);
+        return D2D1::RectF(x, top, x + pairWidth, top + height);
+    };
+
+    float y = boardTop - scroll;
+    for (const auto& section : sections) {
+        float next = y + heightOf(section);
+        if (next < boardTop || y > boardBottom) {
+            y = next;
+            continue;
+        }
+        if (section == L"connections") {
+            DrawClassicConnections(context, fill, disc, action, half, y);
+        } else if (section == L"actions") {
+            DrawClassicVolume(context, inner, left, fill, disc, action, actionHeight, y);
+        } else if (section == L"brightness" || section == L"volume") {
+            DrawClassicSliderSection(context, left, right, fill, disc, action, y, section);
+        } else if (section == L"media") {
+            MediaCard::Hooks hooks;
+            hooks.press = [&](int id, const D2D1_RECT_F& box, const std::function<void()>& body) { Press(context, id, box, body); };
+            hooks.spot = [&](int id, const D2D1_RECT_F& box) { Spot(id, box); };
+            player.DrawClassic(context, D2D1::RectF(left, y, right, y + mediaHeight), media, audio ? audio->DeviceName() : L"", hooks);
+        } else if (section == L"shortcuts") {
+            DrawClassicDevices(wide, half, y);
+        } else {
+            wide(L"capture", "screenshot", L"화면 캡처", half(0, y + kSectionGap, 59));
+            wide(L"manager", "task-manager", L"작업 관리자", half(1, y + kSectionGap, 59));
+        }
+        y = next;
+    }
+    context->PopAxisAlignedClip();
+}
+
 void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float boardBottom) {
     constexpr float kSide = 18;
     float left = kSide, right = width - kSide, inner = right - left;
@@ -101,120 +241,14 @@ void QuickPanel::DrawClassic(ID2D1DeviceContext* context, float boardTop, float 
         if (key == L"shortcuts") return 59.f;
         return 59.f + 2 * kSectionGap;  // utilities
     };
-    boardHeight = 0;
-    for (const auto& key : sections) boardHeight += heightOf(key);
-    viewHeight = boardBottom - boardTop;
-    scroll = std::clamp(scroll, 0.f, std::max(0.f, boardHeight - viewHeight));
-    context->PushAxisAlignedClip(D2D1::RectF(0, boardTop, width, boardBottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    MeasureClassicBoard(context, boardTop, boardBottom, heightOf);
 
     // A WideTile: the 22 glyph, 9, the words at 11, centred in a card with corners of 30.
     auto wide = [&](const std::wstring& key, const char* icon, const wchar_t* title, const D2D1_RECT_F& box) {
         fill(box, std::min(30.f, (box.bottom - box.top) / 2), Card());
-        Press(context, action(key, false), box, [&] {
-            float words = TextWidth(title, 11, DWRITE_FONT_WEIGHT_NORMAL), start = (box.left + box.right - words - 31) / 2, cy = (box.top + box.bottom) / 2;
-            glyphs::Draw(context, icon, Ink(), D2D1::Point2F(start + 11, cy), 22);
-            Label(context, title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(start + 31, box.top, box.right, box.bottom), Ink(), false);
-        });
+        DrawClassicLabel(context, action, key, icon, title, box);
     };
-    float pairWidth = (inner - kPairGap) / 2;
-    auto half = [&](size_t index, float top, float height) {
-        float x = left + index * (pairWidth + kPairGap);
-        return D2D1::RectF(x, top, x + pairWidth, top + height);
-    };
-
-    float y = boardTop - scroll;
-    for (const auto& section : sections) {
-        float next = y + heightOf(section);
-        if (next < boardTop || y > boardBottom) {
-            y = next;
-            continue;
-        }
-        if (section == L"connections") {
-            // Connection: a 43 circle (the radio) and the name over its state (the page).
-            for (size_t i = 0; i < connections.size() && i < 2; ++i) {
-                bool isWifi = connections[i] == L"wifi";
-                D2D1_RECT_F card = half(i, y, 62);
-                fill(card, 31, Card());
-                float cx = card.left + 10 + 21.5f, cy = y + 31;
-                D2D1_RECT_F words = D2D1::RectF(card.left + 55, y + 9, card.right - 7, y + 53);
-                Press(context, action(connections[i], false), words, [&] {
-                    std::wstring caption = Caption(connections[i]);
-                    Label(context, isWifi ? L"Wi-Fi" : L"블루투스", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                          D2D1::RectF(words.left + 7, words.top + 4, words.right, words.top + 24), Ink(), false, true);
-                    Label(context, caption, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                          D2D1::RectF(words.left + 7, words.top + 24, words.right, words.top + 40), Soft(), false, true);
-                });
-                Press(context, action(connections[i], true), D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), [&] {
-                    bool on = On(connections[i]);
-                    disc(cx, cy, 21.5f, on ? White() : Inactive());
-                    glyphs::Draw(context, isWifi ? "wifi" : "bluetooth", on ? OnLight() : Ink(), D2D1::Point2F(cx, cy), 20);
-                });
-            }
-        } else if (section == L"actions") {
-            float cardWidth = expanded ? inner : inner * columns / 4;
-            D2D1_RECT_F card = D2D1::RectF(left, y, left + cardWidth, y + actionHeight);
-            fill(card, std::min(34.f, std::min(cardWidth, actionHeight) / 2), Card());
-            int perRow = expanded ? 4 : columns;
-            size_t count = expanded ? circles.size() : std::min<size_t>(circles.size(), size_t(columns) * rows);
-            float gridLeft = card.left + 7, gridWidth = cardWidth - 14, gridTop = y + 7;
-            float cellHeight = expanded ? 70.f : (actionHeight - 18) / rows;
-            for (size_t i = 0; i < count; ++i) {
-                const Item* item = nullptr;
-                for (const auto& each : kActions)
-                    if (circles[i] == each.key) item = &each;
-                if (!item) continue;
-                float cx = gridLeft + gridWidth / perRow * (i % perRow + .5f);
-                float cy = gridTop + cellHeight * (i / perRow) + (expanded ? 22.5f : cellHeight / 2);
-                Press(context, action(circles[i], true), D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), [&] {
-                    bool on = On(circles[i]);
-                    disc(cx, cy, 21.5f, on ? White() : Inactive());
-                    std::string glyph = circles[i] == L"mute" && (muted || volume <= 0) ? "mute" : item->icon;
-                    glyphs::Draw(context, glyph, on ? OnLight() : Ink(), D2D1::Point2F(cx, cy), 20);
-                });
-                if (expanded)
-                    Label(context, item->title, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-                          D2D1::RectF(cx - gridWidth / 8, cy + 26.5f, cx + gridWidth / 8, cy + 41), Soft(), false, true);
-            }
-            float mid = (card.left + card.right) / 2;
-            D2D1_RECT_F handle = D2D1::RectF(mid - 34, card.bottom - 11, mid + 34, card.bottom);
-            Press(context, kExpand, handle, [&] { fill(D2D1::RectF(mid - 14, card.bottom - 7, mid + 14, card.bottom - 4), 1.5f, Argb(0x70, 0xF4, 0xF8, 0xF5)); });
-        } else if (section == L"brightness" || section == L"volume") {
-            // SliderRow: a card (margin 12 9) with the 44 slider, 8, and a 44 circle in a 52 column.
-            bool isVolume = section == L"volume";
-            fill(D2D1::RectF(left, y, right, y + 62), 31, Card());
-            D2D1_RECT_F slider = D2D1::RectF(left + 12, y + 9, right - 12 - 52 - 8, y + 53);
-            sliderRects[isVolume ? 1 : 0] = slider;
-            Spot(isVolume ? kVolume : kBrightness, slider);
-            const char* glyph = isVolume ? (muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume") : "brightness";
-            DrawClassicSlider(context, slider, isVolume ? (muted ? 0 : volume) : std::max(0, light), glyph,
-                              isVolume && !muted && volume > 0 && audio ? audio->DeviceName() : std::wstring());
-            float cx = right - 12 - 22, cy = y + 31;
-            std::wstring key = isVolume ? L"mute" : L"theme";
-            Press(context, action(key, true), D2D1::RectF(cx - 22, cy - 22, cx + 22, cy + 22), [&] {
-                // The mute circle is white while sound plays; the theme circle while the app is dark.
-                bool white = isVolume ? !(muted || volume <= 0) : On(L"theme");
-                disc(cx, cy, 22, white ? White() : Inactive());
-                glyphs::Draw(context, isVolume ? (white ? "volume" : "mute") : (white ? "moon" : "brightness"), white ? OnLight() : Ink(),
-                             D2D1::Point2F(cx, cy), 20);
-            });
-        } else if (section == L"media") {
-            MediaCard::Hooks hooks;
-            hooks.press = [&](int id, const D2D1_RECT_F& box, const std::function<void()>& body) { Press(context, id, box, body); };
-            hooks.spot = [&](int id, const D2D1_RECT_F& box) { Spot(id, box); };
-            player.DrawClassic(context, D2D1::RectF(left, y, right, y + mediaHeight), media, audio ? audio->DeviceName() : L"", hooks);
-        } else if (section == L"shortcuts") {
-            for (size_t i = 0; i < shortcuts.size() && i < 2; ++i) {
-                bool devices = shortcuts[i] == L"devices";
-                if (devices && budsShortcut) wide(L"buds", "headphones", L"Galaxy Buds", half(i, y, 59));
-                else wide(devices ? L"devices" : L"windows", devices ? "devices" : "windows-settings", devices ? L"주변 기기 연결" : L"Windows 설정", half(i, y, 59));
-            }
-        } else {
-            wide(L"capture", "screenshot", L"화면 캡처", half(0, y + kSectionGap, 59));
-            wide(L"manager", "task-manager", L"작업 관리자", half(1, y + kSectionGap, 59));
-        }
-        y = next;
-    }
-    context->PopAxisAlignedClip();
+    DrawClassicSections(context, boardTop, boardBottom, inner, left, right, fill, disc, action, actionHeight, mediaHeight, heightOf, wide);
 }
 
 }  // namespace otb

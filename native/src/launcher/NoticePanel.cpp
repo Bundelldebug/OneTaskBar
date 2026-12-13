@@ -370,10 +370,8 @@ float NoticePanel::DrawExpanded(ID2D1DeviceContext* context, const Group& group,
     return 4 + total + 7;
 }
 
-void NoticePanel::Content(ID2D1DeviceContext* context) {
-    hits.clear();
-    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
-    float left = kLeft, right = width - kRight;
+void NoticePanel::DrawNoticeTime(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left,
+    float& right) {
     // The header (79 with 13 under it, 5 / 3 in): the time and the date, centred together; do not disturb (42) at the right.
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -402,78 +400,56 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         }
         glyphs::Draw(context, "dnd", quiet.enabled ? material::OnInk() : ink, D2D1::Point2F(dx, dy), 20);
     }, 21);
+}
 
-    // "알림  N" (17 semibold) and "모두 지우기" (11, padding 12 7) on a 39 row, 6 / 3 in, 7 above the list.
-    bool allowed = notices.access == NotificationFeed::Access::Allowed;
-    int count = allowed ? int(notices.items.size()) : 0;
-    float rowTop = kTop + 79;
-    // Motion.Reveal on the list's DockPanel: its label row, then the bottom keys, then the list.
-    RevealRow(context, 0, [&] {
-    std::wstring countText = count > 0 ? L"알림  " + std::to_wstring(count) : L"알림";
-    Label(context, countText, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 6, rowTop, right - 120, rowTop + 39), ink, false);
-    std::wstring clearText = L"모두 지우기";
-    float clearWidth = TextWidth(clearText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24 + 1.3f;
-    D2D1_RECT_F clear = D2D1::RectF(right - 3 - clearWidth, rowTop, right - 3, rowTop + 39);
-    Press(context, kClear, clear, [&] {
-        float alpha = count > 0 ? 1 : .4f;
-        material::Card(context, clear, 19.5f, alpha);
-        Label(context, clearText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
-    }, 19.5f);
-    });
-
-    // The bottom keys: "Windows 알림 연결" (40) at the very bottom while access is missing, "빠른 설정  ›" (36) above.
-    float bottom = height - kBottom;
-    D2D1_RECT_F quick{};
-    RevealRow(context, 1, [&] {
-    if (!allowed) {
-        D2D1_RECT_F access = D2D1::RectF(left, bottom - 40, right, bottom);
-        Press(context, kAccess, access, [&] {
-            material::Card(context, access, 20);
-            Label(context, L"Windows 알림 연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, access, ink, false);
-        }, 20);
-        bottom -= 48;
+void NoticePanel::DrawNoticeGroups(ID2D1DeviceContext*& context, float& listTop, auto& groups,
+    const D2D1_RECT_F& scrolledView) {
+    float y = listTop - scroll;
+    for (size_t i = 0; i < groups.size(); ++i) {
+        bool open = expanded.count(groups[i].key) && groups[i].items.size() > 1;
+        float h = open ? DrawExpanded(context, groups[i], int(i), y, false) : DrawCapsule(context, groups[i], int(i), y, false);
+        float fade = 1, shown = ShownHeight(groups[i].key, h, &fade);
+        bool morphing = shown != h || fade < 1;
+        // Against the whole view: scrolled cards also pass through the media card's place.
+        if (y + shown >= scrolledView.top && y <= scrolledView.bottom) {
+            if (morphing)
+                context->PushLayer(D2D1::LayerParameters1(D2D1::RectF(0, y, width, y + shown), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), fade),
+                                   nullptr);
+            if (open) DrawExpanded(context, groups[i], int(i), y, true);
+            else DrawCapsule(context, groups[i], int(i), y, true);
+            if (morphing) context->PopLayer();
+        }
+        shownHeights[groups[i].key] = shown;
+        y += shown;
     }
-    quick = D2D1::RectF(left, bottom - 36, right, bottom);
-    quickBox = quick;
-    Press(context, kQuick, quick, [&] {
-        material::Card(context, quick, 18);
-        Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
-    }, 18);
-    });
+}
 
-    // The list, scrolled between the row and the bottom keys.
-    float listTop = rowTop + 39 + 7, listBottom = quick.top - 8;
-    viewHeight = listBottom - listTop;
-    auto groups = allowed ? Groups() : std::vector<Group>{};
-    float total = 0;
-    for (size_t i = 0; i < groups.size(); ++i)
-        total += ShownHeight(groups[i].key, expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false)
-                                                                                                       : DrawCapsule(context, groups[i], int(i), 0, false));
-    // The media card first while something plays (non-Dex): 130 high, radius 28, 12 above the cards.
-    float mediaSpace = media.active ? 130.f + 12 : 0.f;
-    listHeight = total + mediaSpace;
-    scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
-    auto list = [&] {
+void NoticePanel::DrawNoticeTone(ID2D1DeviceContext*& context, D2D1_RECT_F& box) {
+    // The player is one element: the ring makes the card and never visits the keys inside it.
+    Element(context, Turn(box), box, 28, [&] {
+    // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
+    if (!media.cover) {
+        Com<ID2D1SolidColorBrush> tone;
+        D2D1_COLOR_F neutral = ArtworkPalette::Neutral().background;
+        neutral.a = 220 / 255.f;
+        context->CreateSolidColorBrush(neutral, tone.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, 28, 28), tone.Get());
+    }
+    MediaCard::Hooks hooks;
+    hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { Press(context, id, rect, body); };
+    hooks.spot = [&](int id, const D2D1_RECT_F& rect) { Spot(id, rect); };
+    player.Draw(context, box, 28, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
+    }, false);
+}
+
+void NoticePanel::DrawWindowsList(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left,
+    float& right, bool& allowed, float& listTop, float& listBottom, auto& groups, float& mediaSpace) {
     const size_t scrolled = SpotCount();
     const D2D1_RECT_F scrolledView = D2D1::RectF(0, listTop, width, listBottom);
     viewer.Begin(context, scrolledView, scroll, listHeight);
     if (media.active) {
         D2D1_RECT_F box = D2D1::RectF(left, listTop - scroll, right, listTop - scroll + 130);
-        // The player is one element: the ring makes the card and never visits the keys inside it.
-        Element(context, Turn(box), box, 28, [&] {
-        // MediaPlayerView.MediaBackground: the cover under its tone (drawn by the card), else the neutral tone.
-        if (!media.cover) {
-            Com<ID2D1SolidColorBrush> tone;
-            D2D1_COLOR_F neutral = ArtworkPalette::Neutral().background;
-            neutral.a = 220 / 255.f;
-            context->CreateSolidColorBrush(neutral, tone.Put());
-            context->FillRoundedRectangle(D2D1::RoundedRect(box, 28, 28), tone.Get());
-        }
-        MediaCard::Hooks hooks;
-        hooks.press = [&](int id, const D2D1_RECT_F& rect, const std::function<void()>& body) { Press(context, id, rect, body); };
-        hooks.spot = [&](int id, const D2D1_RECT_F& rect) { Spot(id, rect); };
-        player.Draw(context, box, 28, media, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
-        }, false);
+        DrawNoticeTone(context, box);
     }
     listTop += mediaSpace;
     if (groups.empty()) {
@@ -489,27 +465,80 @@ void NoticePanel::Content(ID2D1DeviceContext* context) {
         if (!why.empty())
             Label(context, why, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + 20, y + messageHeight + 9, right - 20, y + messageHeight + 9 + 60), soft, true, true);
     } else {
-        float y = listTop - scroll;
-        for (size_t i = 0; i < groups.size(); ++i) {
-            bool open = expanded.count(groups[i].key) && groups[i].items.size() > 1;
-            float h = open ? DrawExpanded(context, groups[i], int(i), y, false) : DrawCapsule(context, groups[i], int(i), y, false);
-            float fade = 1, shown = ShownHeight(groups[i].key, h, &fade);
-            bool morphing = shown != h || fade < 1;
-            // Against the whole view: scrolled cards also pass through the media card's place.
-            if (y + shown >= scrolledView.top && y <= scrolledView.bottom) {
-                if (morphing)
-                    context->PushLayer(D2D1::LayerParameters1(D2D1::RectF(0, y, width, y + shown), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), fade),
-                                       nullptr);
-                if (open) DrawExpanded(context, groups[i], int(i), y, true);
-                else DrawCapsule(context, groups[i], int(i), y, true);
-                if (morphing) context->PopLayer();
-            }
-            shownHeights[groups[i].key] = shown;
-            y += shown;
-        }
+        DrawNoticeGroups(context, listTop, groups, scrolledView);
     }
     viewer.End(context);
     ClipSpots(scrolled, scrolledView);
+}
+
+void NoticePanel::DrawQuickAccess(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right,
+    bool& allowed, float& bottom, D2D1_RECT_F& quick) {
+    if (!allowed) {
+        D2D1_RECT_F access = D2D1::RectF(left, bottom - 40, right, bottom);
+        Press(context, kAccess, access, [&] {
+            material::Card(context, access, 20);
+            Label(context, L"Windows 알림 연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, access, ink, false);
+        }, 20);
+        bottom -= 48;
+    }
+    quick = D2D1::RectF(left, bottom - 36, right, bottom);
+    quickBox = quick;
+    Press(context, kQuick, quick, [&] {
+        material::Card(context, quick, 18);
+        Label(context, L"빠른 설정  ›", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, quick, ink, false);
+    }, 18);
+}
+
+void NoticePanel::DrawNoticeCount(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, int& count,
+    float& rowTop) {
+    std::wstring countText = count > 0 ? L"알림  " + std::to_wstring(count) : L"알림";
+    Label(context, countText, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 6, rowTop, right - 120, rowTop + 39), ink, false);
+    std::wstring clearText = L"모두 지우기";
+    float clearWidth = TextWidth(clearText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24 + 1.3f;
+    D2D1_RECT_F clear = D2D1::RectF(right - 3 - clearWidth, rowTop, right - 3, rowTop + 39);
+    Press(context, kClear, clear, [&] {
+        float alpha = count > 0 ? 1 : .4f;
+        material::Card(context, clear, 19.5f, alpha);
+        Label(context, clearText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, clear, material::Text(alpha), false);
+    }, 19.5f);
+}
+
+void NoticePanel::Content(ID2D1DeviceContext* context) {
+    hits.clear();
+    D2D1_COLOR_F ink = material::Text(), soft = material::Muted();
+    float left = kLeft, right = width - kRight;
+    DrawNoticeTime(context, ink, soft, left, right);
+
+    // "알림  N" (17 semibold) and "모두 지우기" (11, padding 12 7) on a 39 row, 6 / 3 in, 7 above the list.
+    bool allowed = notices.access == NotificationFeed::Access::Allowed;
+    int count = allowed ? int(notices.items.size()) : 0;
+    float rowTop = kTop + 79;
+    // Motion.Reveal on the list's DockPanel: its label row, then the bottom keys, then the list.
+    RevealRow(context, 0, [&] {
+        DrawNoticeCount(context, ink, left, right, count, rowTop);
+    });
+
+    // The bottom keys: "Windows 알림 연결" (40) at the very bottom while access is missing, "빠른 설정  ›" (36) above.
+    float bottom = height - kBottom;
+    D2D1_RECT_F quick{};
+    RevealRow(context, 1, [&] {
+        DrawQuickAccess(context, ink, left, right, allowed, bottom, quick);
+    });
+
+    // The list, scrolled between the row and the bottom keys.
+    float listTop = rowTop + 39 + 7, listBottom = quick.top - 8;
+    viewHeight = listBottom - listTop;
+    auto groups = allowed ? Groups() : std::vector<Group>{};
+    float total = 0;
+    for (size_t i = 0; i < groups.size(); ++i)
+        total += ShownHeight(groups[i].key, expanded.count(groups[i].key) && groups[i].items.size() > 1 ? DrawExpanded(context, groups[i], int(i), 0, false)
+                                                                                                       : DrawCapsule(context, groups[i], int(i), 0, false));
+    // The media card first while something plays (non-Dex): 130 high, radius 28, 12 above the cards.
+    float mediaSpace = media.active ? 130.f + 12 : 0.f;
+    listHeight = total + mediaSpace;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
+    auto list = [&] {
+        DrawWindowsList(context, ink, soft, left, right, allowed, listTop, listBottom, groups, mediaSpace);
     };
     if (style::Fluid()) list();
     else RevealRow(context, 2, list);
@@ -548,55 +577,7 @@ std::vector<UINT32> NoticePanel::Targets(int id) {
     return targets;
 }
 
-void NoticePanel::Pressed(int id) {
-    auto groups = Groups();
-    if (id >= kMore) {
-        size_t index = id - kMore;
-        for (const auto& group : groups)
-            for (int item : group.items)
-                if (size_t(item) == index) Reshape(group.key);
-        if (index < notices.items.size() && !full.erase(notices.items[index].id)) full.insert(notices.items[index].id);
-        ResetPresses();
-        Render();
-        return;
-    }
-    if (id >= kItems) {
-        size_t index = id - kItems;
-        if (index < notices.items.size()) OpenItem(notices.items[index]);
-        return;
-    }
-    if (id >= kHeaders) {
-        size_t index = id - kHeaders;
-        if (index < groups.size()) {
-            Reshape(groups[index].key);
-            expanded.erase(groups[index].key);
-        }
-        ResetPresses();
-        Render();
-        return;
-    }
-    if (id >= kGroups) {
-        size_t index = id - kGroups;
-        if (index >= groups.size()) return;
-        // A folded group unfolds; a single notification opens.
-        if (groups[index].items.size() > 1) {
-            Reshape(groups[index].key);
-            expanded.insert(groups[index].key);
-            ResetPresses();
-            Render();
-        } else {
-            OpenItem(notices.items[groups[index].items.front()]);
-        }
-        return;
-    }
-    if (id == kArt) {
-        if (MediaCard::CanOpen(media)) {
-            std::wstring app = media.appId;
-            Close();
-            MediaCard::OpenApp(app);
-        }
-        return;
-    }
+void NoticePanel::ApplyFeedCommand(int& id) {
     if (id == kOutput) {
         if (openSound) openSound();
         return;
@@ -628,6 +609,62 @@ void NoticePanel::Pressed(int id) {
     default:
         break;
     }
+}
+
+void NoticePanel::SelectNoticeGroup(int& id, auto& groups) {
+    size_t index = id - kGroups;
+    if (index >= groups.size()) return;
+    // A folded group unfolds; a single notification opens.
+    if (groups[index].items.size() > 1) {
+        Reshape(groups[index].key);
+        expanded.insert(groups[index].key);
+        ResetPresses();
+        Render();
+    } else {
+        OpenItem(notices.items[groups[index].items.front()]);
+    }
+    return;
+}
+
+void NoticePanel::Pressed(int id) {
+    auto groups = Groups();
+    if (id >= kMore) {
+        size_t index = id - kMore;
+        for (const auto& group : groups)
+            for (int item : group.items)
+                if (size_t(item) == index) Reshape(group.key);
+        if (index < notices.items.size() && !full.erase(notices.items[index].id)) full.insert(notices.items[index].id);
+        ResetPresses();
+        Render();
+        return;
+    }
+    if (id >= kItems) {
+        size_t index = id - kItems;
+        if (index < notices.items.size()) OpenItem(notices.items[index]);
+        return;
+    }
+    if (id >= kHeaders) {
+        size_t index = id - kHeaders;
+        if (index < groups.size()) {
+            Reshape(groups[index].key);
+            expanded.erase(groups[index].key);
+        }
+        ResetPresses();
+        Render();
+        return;
+    }
+    if (id >= kGroups) {
+        return SelectNoticeGroup(id, groups);
+    }
+    if (id == kArt) {
+        if (MediaCard::CanOpen(media)) {
+            std::wstring app = media.appId;
+            Close();
+            MediaCard::OpenApp(app);
+        }
+        return;
+    }
+    return ApplyFeedCommand(id);
 }
 
 bool NoticePanel::Enabled(int id) const { return player.Enabled(id, media); }
@@ -667,14 +704,61 @@ void NoticePanel::Wheel(int delta) {
     Render();
 }
 
-bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+void NoticePanel::RefreshNoticeCount() {
+    if (feed && !probe) notices = feed->Read();
+    if (snapshot && !probe) snapshot(notices);
+    int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
+    // a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
+    {
+        static INT64 newest = 0;
+        INT64 top = newest;
+        for (const auto& item : notices.items)
+            if (item.created > newest) {
+                if (newest) custom::NoteNotification(item.appId);
+                top = std::max(top, item.created);
+            }
+        newest = top;
+    }
+    if (count != lastTotal) {
+        lastTotal = count;
+        Log("notifications", "count " + std::to_string(count));
+    }
+    // the badge shows the unseen ones only.
+    if (surface.Visible()) SeeAll();
+    int unseen = count ? Unseen() : 0;
+    if (unseen != lastCount) {
+        lastCount = unseen;
+        if (countChanged) countChanged(surface.Visible() ? 0 : unseen);
+    }
+    if (!frontHook) {
+        watching = this;
+        frontHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, &NoticePanel::FrontChanged, 0, 0,
+                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    }
+    if (surface.Visible()) {
+        ResetPresses();
+        Render();
+    }
+}
+
+bool NoticePanel::HandleNoticeBounds(LPARAM& lParam) {
+    float scale = surface.Scale(), x = GET_X_LPARAM(lParam) / scale, y = GET_Y_LPARAM(lParam) / scale - originY;
+    for (const auto& [rect, id] : hits)
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
+            Menu(id);
+            return true;
+        }
+    return false;
+}
+
+std::optional<bool> NoticePanel::HandleNotificationEvent(UINT& message, WPARAM& wParam) {
     switch (message) {
     case WM_TIMER:
-        if (w == player.Timer()) {
+        if (wParam == player.Timer()) {
             if (player.Tick(surface.Handle(), surface.Visible(), media)) Render();
             return true;
         }
-        if (w != kClockTimer) return false;
+        if (wParam != kClockTimer) return false;
         if (!surface.Visible()) {
             KillTimer(surface.Handle(), kClockTimer);
             return true;
@@ -684,54 +768,27 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         Render();
         return true;
     case NotificationFeed::kNotificationMessage: {
-        if (w == 1) {
+        if (wParam == 1) {
             if (feed) feed->Refresh();
             return true;
         }
-        if (feed && !probe) notices = feed->Read();
-        if (snapshot && !probe) snapshot(notices);
-        int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
-        // a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
-        {
-            static INT64 newest = 0;
-            INT64 top = newest;
-            for (const auto& item : notices.items)
-                if (item.created > newest) {
-                    if (newest) custom::NoteNotification(item.appId);
-                    top = std::max(top, item.created);
-                }
-            newest = top;
-        }
-        if (count != lastTotal) {
-            lastTotal = count;
-            Log("notifications", "count " + std::to_string(count));
-        }
-        // the badge shows the unseen ones only.
-        if (surface.Visible()) SeeAll();
-        int unseen = count ? Unseen() : 0;
-        if (unseen != lastCount) {
-            lastCount = unseen;
-            if (countChanged) countChanged(surface.Visible() ? 0 : unseen);
-        }
-        if (!frontHook) {
-            watching = this;
-            frontHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, &NoticePanel::FrontChanged, 0, 0,
-                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-        }
-        if (surface.Visible()) {
-            ResetPresses();
-            Render();
-        }
+        RefreshNoticeCount();
         return true;
     }
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> NoticePanel::HandleNoticeSurface(UINT& message, WPARAM& wParam) {
+    switch (message) {
     case WM_SHOWWINDOW:
-        if (!w) player.Stop(surface.Handle());
+        if (!wParam) player.Stop(surface.Handle());
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open. and what it showed is
         // seen, so it does not come back when it closes.
-        if (w) SeeAll();
+        if (wParam) SeeAll();
         lastCount = Unseen();
-        if (countChanged) countChanged(w ? 0 : std::max(0, lastCount));
+        if (countChanged) countChanged(wParam ? 0 : std::max(0, lastCount));
         return false;
     case MediaSession::kMediaMessage:
         if (session && !probe) media = session->Read();
@@ -751,14 +808,16 @@ bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
         if (disturb) quiet = disturb->Read();
         if (surface.Visible()) Render();
         return true;
+    }
+    return std::nullopt;
+}
+
+bool NoticePanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT&) {
+    if (auto handled = HandleNotificationEvent(message, w)) return *handled;
+    if (auto handled = HandleNoticeSurface(message, w)) return *handled;
+    switch (message) {
     case WM_RBUTTONUP: {
-        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s - originY;
-        for (const auto& [rect, id] : hits)
-            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
-                Menu(id);
-                return true;
-            }
-        return false;
+        return HandleNoticeBounds(l);
     }
     default:
         return false;

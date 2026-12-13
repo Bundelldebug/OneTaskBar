@@ -25,16 +25,20 @@ std::wstring Literal(std::wstring value) {
 }
 }  // namespace
 
-LiveNotification LiveNotification::Parse(const std::wstring& xml) {
-    LiveNotification live;
-    if (xml.empty() || xml.size() > 524288) return live;
-    const std::wstring marked = L"\xFEFF" + xml;
-    Com<IStream> stream;
-    *stream.Put() = SHCreateMemStream(reinterpret_cast<const BYTE*>(marked.data()), UINT(marked.size() * sizeof(wchar_t)));
-    Com<IXmlReader> reader;
-    if (!stream || FAILED(CreateXmlReader(__uuidof(IXmlReader), reader.PutVoid(), nullptr))) return live;
-    reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit);
-    if (FAILED(reader->SetInput(stream.Get()))) return live;
+void LiveNotification::ReadLiveProgress(auto& live, auto& reader, bool& complete) {
+    live.kind = Kind::Progress;
+    live.title = Literal(Attribute(reader.Get(), L"title"));
+    live.status = Literal(Attribute(reader.Get(), L"status"));
+    const auto value = Attribute(reader.Get(), L"value");
+    wchar_t* end = nullptr;
+    const double progress = wcstod(value.c_str(), &end);
+    if (!value.empty() && end && !*end && std::isfinite(progress) && progress >= 0 && progress <= 1) {
+        live.progress = progress;
+        complete = progress >= 1;
+    }
+}
+
+LiveNotification LiveNotification::ReadToastName(const std::wstring& xml, auto& live, auto& reader) {
     bool toast = false, generic = false, complete = false;
     HRESULT result;
     XmlNodeType type;
@@ -54,16 +58,7 @@ LiveNotification LiveNotification::Parse(const std::wstring& xml) {
             } else if (toast && wcscmp(name, L"binding") == 0) {
                 generic = Attribute(reader.Get(), L"template") == L"ToastGeneric";
             } else if (toast && generic && wcscmp(name, L"progress") == 0) {
-                live.kind = Kind::Progress;
-                live.title = Literal(Attribute(reader.Get(), L"title"));
-                live.status = Literal(Attribute(reader.Get(), L"status"));
-                const auto value = Attribute(reader.Get(), L"value");
-                wchar_t* end = nullptr;
-                const double progress = wcstod(value.c_str(), &end);
-                if (!value.empty() && end && !*end && std::isfinite(progress) && progress >= 0 && progress <= 1) {
-                    live.progress = progress;
-                    complete = progress >= 1;
-                }
+                ReadLiveProgress(live, reader, complete);
             }
         } else if (type == XmlNodeType_EndElement && wcscmp(name, L"binding") == 0) {
             generic = false;
@@ -77,5 +72,18 @@ LiveNotification LiveNotification::Parse(const std::wstring& xml) {
     }
     live.revision = hash;
     return live;
+}
+
+LiveNotification LiveNotification::Parse(const std::wstring& xml) {
+    LiveNotification live;
+    if (xml.empty() || xml.size() > 524288) return live;
+    const std::wstring marked = L"\xFEFF" + xml;
+    Com<IStream> stream;
+    *stream.Put() = SHCreateMemStream(reinterpret_cast<const BYTE*>(marked.data()), UINT(marked.size() * sizeof(wchar_t)));
+    Com<IXmlReader> reader;
+    if (!stream || FAILED(CreateXmlReader(__uuidof(IXmlReader), reader.PutVoid(), nullptr))) return live;
+    reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit);
+    if (FAILED(reader->SetInput(stream.Get()))) return live;
+    return ReadToastName(xml, live, reader);
 }
 }  // namespace otb

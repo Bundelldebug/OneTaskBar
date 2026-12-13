@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 #include <d2d1_1.h>
 
@@ -14,6 +15,7 @@
 #include "ui/Marquee.h"
 
 namespace otb {
+namespace activity { struct NotificationChecks; }
 
 class Surface;
 
@@ -109,6 +111,7 @@ public:
 private:
     friend class DockDisplays;
     friend bool activity::CheckNotifications();
+    friend struct activity::NotificationChecks;
     enum Hot : int { kOpen = 1, kClose, kStop, kCard, kMore, kToggle, kReset, kLap, kMute, kDeafen, kLeave, kMic, kCam, kKeep, kCopy, kChip = 100 };
     struct Box {
         float x = 0, y = 0, w = 0, h = 0;
@@ -249,6 +252,84 @@ private:
     bool mediaWas = false;  // the media capsule was in the row at the last layout
     double holdUntil = 0;   // the row keeps its places until then (a gap held)
     std::vector<bool> roundAt;  // each chip's own shape (only the leftmost item stays open when always round)
+
+    void StepCardSpring(auto& settle);
+    void RemoveDepartedChips(double& seconds, bool& moving, bool& fluid, double& pace);
+    void StepChipAppearance(double& seconds, bool& moving, bool& fluid, double& pace, auto& motion);
+    void AdvanceChipMotion(double& seconds, bool& moving, bool& fluid, double& pace, size_t& index, auto& motion);
+    void ApplyRowOrder(float& dx, auto& motion);
+    bool TrackHeldDrag(POINT& placement, float& dx);
+    void SelectChip(int& id);
+    bool FinishHeldPull();
+    void UpdateHeldPosition(LPARAM& lParam, float& scale, float& x);
+    void OpenChipSource();
+    void DispatchLiveAction(int& id);
+    void ActivateOpenItem(int& id);
+    void ReleasePressedChip(int& id, int& was);
+    void CollectChipMedia(std::wstring& autoExpandBudsKey);
+    void ReadChipOrder();
+    void ReconcileRunningItems(std::wstring& autoExpandBudsKey);
+    void RestoreOpenActivity();
+    void UpdateWideMotion(auto& placement, bool& side, bool& peeking);
+    void ArrangeExpandedRow(auto& placement, bool& mediaIn, float& mediaWidth, int& mode, auto& seq, auto& widthAt, auto& startOf,
+        int& opened);
+    void CenterChipRow(auto& seq, auto& widthAt, auto& startOf, int& opened);
+    void ArrangeVisibleChips();
+    bool BuildChipPlan(auto& placement, auto& all, bool& side);
+    void MapChipIndices(auto& placement, auto& all, bool& media, bool& side, bool& peeking);
+    void PlaceMediaSlot(auto& placement, bool& laidOut);
+    void UpdateVisibleChips(auto& all, int& total, int& chipCount);
+    void CollectRowMedia(auto& centreMedia, bool& side);
+    float ResolveMediaItem(float& mediaWidth, int& mode, auto& seq, size_t& t, int& opened, bool& media);
+    void MakeRowToken(bool& mediaIn, auto& wanted, auto& seq);
+    bool UpdateChipVisibility(auto& placement, auto& all, auto& centreMedia);
+    void MeasureChipHost();
+    void DrawChipArrival(auto& local, const double& now, auto& join, auto& drawChip, size_t& index);
+    void DrawFoldingOrb(auto& local, bool fluid, double now, ID2D1DeviceContext* context);
+    void DrawRestingChips(auto& local, double now, auto& join, auto& drawChip);
+    void DrawChipClose(auto& local, const bool& fluid, const double& now, ID2D1DeviceContext*& context, auto& drawChip,
+        auto& gone, float& progress);
+    void DrawCopyKey(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
+        const bool& copied);
+    float ComputeKeyGrowth(const double& atNow, const bool& reveal, const float& kOrb, const int& lastIndex,
+        auto& reachedAt, int& index, float& bloom);
+    void PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
+        float& alpha, float& x, auto& key, auto& orb);
+    void PaintChipContents(ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, int& slot,
+        auto& face, const bool& pill, D2D1_RECT_F& disc, float& words);
+    void DrawKeyBloom(ID2D1DeviceContext*& context, const double& atNow, D2D1_POINT_2F& centre, float& growth, float& bloom,
+        auto& body);
+    void DrawCardBackground(const D2D1_COLOR_F& ground, ID2D1DeviceContext*& context, auto& item, float& expansion, D2D1_RECT_F& box);
+    void DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
+        float& radius, const bool& pill, const bool& copied, const bool& clock, const D2D1_COLOR_F& accent,
+        D2D1_RECT_F& disc, D2D1_POINT_2F& centre);
+    void DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F& light, const bool& fluid,
+        ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, float& alpha, double& since,
+        int& slot);
+    void UpdateCardScrolling(bool& scrolling);
+    void DrawDepartingChips(auto& local, const bool& fluid, const double& now, ID2D1DeviceContext*& context, auto& drawChip);
+    void DrawChipTransition(auto& local, auto& drawChip, auto& item, auto& from, float& expansion);
+    bool PrepareKeyOrbit(D2D1_RECT_F& box, const bool& reveal, int& keyIndex, float& lastKey);
+    void PaintKeyOrbit(ID2D1DeviceContext*& context, const double& atNow, const float& kOrbSpeed, const float& kOrb,
+        const double& kToFirst, const D2D1_POINT_2F& icon, const D2D1_POINT_2F& firstKey, float& middle, float& lastKey,
+        double& t, double& end);
+    void DrawKeyDisc(ID2D1DeviceContext*& context, float& keyAlpha, float& x, float& middle, int& keyIndex,
+        auto& grown, auto& bloomed, int& id, const wchar_t*& sign, D2D1_COLOR_F& face, D2D1_COLOR_F& ink);
+    static void CheckChipRefresh(auto& check, auto& pump, auto& view, int& commands, int& opened, auto& last,
+        auto& press);
+    static LPARAM CheckClockBox(auto& view, int& id, bool& up);
+    static void CheckClockRelease(auto& check, auto& pump);
+    std::optional<bool> HandleChipPress(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, auto& hit);
+    std::optional<bool> HandleChipMove(UINT& message, WPARAM& wParam, LPARAM& lParam, float& scale);
+    std::optional<bool> HandleChipRelease(UINT& message, LPARAM& lParam, auto& hit);
+    std::optional<bool> HandleChipTimer(UINT& message, WPARAM& wParam);
+    int HitChip(float& x, float& y);
+    void ArrangeChipSequence(auto& placement, auto& all, bool& mediaIn);
+    bool PaintSpecialCard(ID2D1DeviceContext* context, const activity::Item& item, D2D1_RECT_F box, float alpha);
+    void PaintRevealedActions(const D2D1_COLOR_F& light, ID2D1DeviceContext* context, const activity::Item& item,
+        float expansion, D2D1_RECT_F box, float alpha, double atNow, bool reveal, const D2D1_POINT_2F& icon,
+        int lastIndex, const D2D1_POINT_2F& firstKey);
+    void PaintExpandedChip(auto& local, auto& ground, auto& light, auto& fluid, auto& join, auto& context, auto& drawChip);
 };
 
 }  // namespace otb

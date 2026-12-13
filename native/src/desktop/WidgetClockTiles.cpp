@@ -166,35 +166,8 @@ void WidgetTile::DrawRain(ID2D1DeviceContext* context, const TileScheme& scheme)
     Label(context, percent, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(0, top + 32, Width(), top + 32 + textHeight), scheme.ink, false, true);
 }
 
-void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& scheme) {
-    // GaugeTile: a ring of 60 per battery (the PC, then connected devices), as many as the tile has cells, in a grid
-    // as wide as the tile with centred rows; each grows to its cell, at most 112 high, 6 around.
-    float w = Width(), h = Height();
-    struct Item {
-        const char* icon;
-        int level;
-        bool charging = false;
-        std::wstring name;
-    };
-    std::vector<Item> items;
-    // like the phone widget, every slot (up to four) is always drawn; the rest stay empty rings.
-    int pc = pcReader ? pcReader() : PcBattery(), slots = std::min(4, columns * rows);
-    if (pc >= 0) {
-        bool connected = false;
-        BatteryLevel(connected);
-        items.push_back({"laptop", pc, connected, L""});
-    }
-    for (const auto& device : deviceReader ? deviceReader() : ConnectedLevels())
-        if (int(items.size()) < slots) items.push_back({device.icon, device.level, false, device.name});
-    while (int(items.size()) < std::max(1, slots)) items.push_back({nullptr, -1, false, L""});
-    int across = std::min(int(items.size()), columns), down = int(std::ceil(items.size() / double(across)));
-    float cell = w / across, scale = std::max(1.f, std::min((cell - 12) / 60, 112.f / 60)), tall = 60 * scale + 12;
-    // A single row tile has no room for the growth.
-    if (tall * down > h) {
-        scale = std::max(.5f, (h / down - 12) / 60);
-        tall = 60 * scale + 12;
-    }
-    float top = (h - tall * down) / 2;
+void WidgetTile::DrawGaugeStops(ID2D1DeviceContext*& context, auto& scheme, auto& items, int& across, float& cell,
+    float& tall, float& scale, float& top) {
     auto caps = RoundCaps();
     Com<ID2D1SolidColorBrush> track, ink;
     context->CreateSolidColorBrush(scheme.track, track.Put());
@@ -228,6 +201,38 @@ void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& schem
         Label(context, (items[i].charging ? L"⚡" : L"") + std::to_wstring(items[i].level), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, 40, 60, 55), scheme.ink, false, true);
     }
     context->SetTransform(before);
+}
+
+void WidgetTile::DrawGauges(ID2D1DeviceContext* context, const TileScheme& scheme) {
+    // GaugeTile: a ring of 60 per battery (the PC, then connected devices), as many as the tile has cells, in a grid
+    // as wide as the tile with centred rows; each grows to its cell, at most 112 high, 6 around.
+    float w = Width(), h = Height();
+    struct Item {
+        const char* icon;
+        int level;
+        bool charging = false;
+        std::wstring name;
+    };
+    std::vector<Item> items;
+    // like the phone widget, every slot (up to four) is always drawn; the rest stay empty rings.
+    int pc = pcReader ? pcReader() : PcBattery(), slots = std::min(4, columns * rows);
+    if (pc >= 0) {
+        bool connected = false;
+        BatteryLevel(connected);
+        items.push_back({"laptop", pc, connected, L""});
+    }
+    for (const auto& device : deviceReader ? deviceReader() : ConnectedLevels())
+        if (int(items.size()) < slots) items.push_back({device.icon, device.level, false, device.name});
+    while (int(items.size()) < std::max(1, slots)) items.push_back({nullptr, -1, false, L""});
+    int across = std::min(int(items.size()), columns), down = int(std::ceil(items.size() / double(across)));
+    float cell = w / across, scale = std::max(1.f, std::min((cell - 12) / 60, 112.f / 60)), tall = 60 * scale + 12;
+    // A single row tile has no room for the growth.
+    if (tall * down > h) {
+        scale = std::max(.5f, (h / down - 12) / 60);
+        tall = 60 * scale + 12;
+    }
+    float top = (h - tall * down) / 2;
+    DrawGaugeStops(context, scheme, items, across, cell, tall, scale, top);
 }
 
 void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
@@ -267,30 +272,14 @@ void WidgetTile::DrawAnalog(ID2D1DeviceContext* context, const TileScheme& schem
     Label(context, date, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(92, 0, w - 10, h), scheme.ink, true);
 }
 
-void WidgetTile::DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
-    // DualClockTile: here and the chosen zone, one above the other in a 2 x 2, else side by side; the second half on
-    // the track colour. Place (11, 15 when 4 x 2), the time with its period hanging at the left, and a note (10).
-    float w = Width(), h = Height();
-    std::wstring id = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DualClockZone"].String();
-    if (id.empty()) id = L"GMT Standard Time";
-    DYNAMIC_TIME_ZONE_INFORMATION local{};
-    GetDynamicTimeZoneInformation(&local);
-    std::wstring here = ZoneName(local.TimeZoneKeyName);
-    if (here == local.TimeZoneKeyName) here = L"현재 위치";
-    SYSTEMTIME there = now;
-    double hours = 0;
-    bool known = TimeThere(id, there, hours);
-    wchar_t gap[32] = L"";
-    if (known) {
-        if (hours == std::floor(hours)) swprintf(gap, 32, L"%ls%.0f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
-        else swprintf(gap, 32, L"%ls%.1f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
-    }
+void WidgetTile::DrawClockHalf(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, float& height, float& width,
+    std::wstring& id, std::wstring& here, SYSTEMTIME& there, auto& gap) {
     auto longDate = [](const SYSTEMTIME& t) { return loc::Date(t, L"M월 d일 dddd"); };
     bool vertical = columns == 2 && rows == 2;
     float main = columns == 4 && rows == 2 ? 38.f : columns == 2 && rows == 1 ? 18.f : 28.f, placeSize = columns == 4 && rows == 2 ? 15.f : 11.f;
     bool noted = rows == 2 || columns == 4;
     for (int i = 0; i < 2; ++i) {
-        D2D1_RECT_F half = vertical ? D2D1::RectF(0, i * h / 2, w, (i + 1) * h / 2) : D2D1::RectF(i * w / 2, 0, (i + 1) * w / 2, h);
+        D2D1_RECT_F half = vertical ? D2D1::RectF(0, i * height / 2, width, (i + 1) * height / 2) : D2D1::RectF(i * width / 2, 0, (i + 1) * width / 2, height);
         if (i) {
             Com<ID2D1SolidColorBrush> fill;
             context->CreateSolidColorBrush(scheme.track, fill.Put());
@@ -317,6 +306,27 @@ void WidgetTile::DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme,
             Label(context, note, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(half.left, y + clockHeight, half.right, y + clockHeight + noteHeight), scheme.ink, false,
                   true);
     }
+}
+
+void WidgetTile::DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
+    // DualClockTile: here and the chosen zone, one above the other in a 2 x 2, else side by side; the second half on
+    // the track colour. Place (11, 15 when 4 x 2), the time with its period hanging at the left, and a note (10).
+    float w = Width(), h = Height();
+    std::wstring id = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["DualClockZone"].String();
+    if (id.empty()) id = L"GMT Standard Time";
+    DYNAMIC_TIME_ZONE_INFORMATION local{};
+    GetDynamicTimeZoneInformation(&local);
+    std::wstring here = ZoneName(local.TimeZoneKeyName);
+    if (here == local.TimeZoneKeyName) here = L"현재 위치";
+    SYSTEMTIME there = now;
+    double hours = 0;
+    bool known = TimeThere(id, there, hours);
+    wchar_t gap[32] = L"";
+    if (known) {
+        if (hours == std::floor(hours)) swprintf(gap, 32, L"%ls%.0f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
+        else swprintf(gap, 32, L"%ls%.1f%ls", hours >= 0 ? L"+" : L"", hours, loc::T(L"시간").c_str());
+    }
+    DrawClockHalf(context, scheme, now, h, w, id, here, there, gap);
 }
 
 }  // namespace otb

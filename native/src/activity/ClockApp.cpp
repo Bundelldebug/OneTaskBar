@@ -114,6 +114,31 @@ std::wstring File() {
     return std::wstring(value, length) + L"\\Packages\\Microsoft.WindowsAlarms_8wekyb3d8bbwe\\Settings\\settings.dat";
 }
 
+static void ReadTimerState(auto& next, auto& now, auto& soonest, auto& numbers, const std::wstring& id,
+    const std::wstring& label) {
+    auto get = [&](const wchar_t* name) {
+        auto found = numbers.find(name);
+        return found == numbers.end() ? 0ll : found->second;
+    };
+    long long duration = get(L"Duration"), start = get(L"StartTime"), remaining = get(L"RemainingTime");
+    if (duration <= 0) return;
+    bool running = start > 0;
+    // Reset timers hold nothing left over; run-out ones are the Clock app's to announce.
+    if (!running && (remaining <= 0 || remaining >= duration)) return;
+    long long left = (remaining > 0 ? remaining : duration) - (running ? now - start : 0);
+    if (left <= 0) return;
+    // The running one that ends first; a paused one only while none runs.
+    if (next.timer && (running < next.timerRunning || (running == next.timerRunning && left >= soonest))) return;
+    next.timer = true;
+    next.timerId = id;
+    next.timerName = label;
+    next.timerRunning = running;
+    next.duration = duration;
+    next.remaining = remaining;
+    next.timerStart = start;
+    soonest = left;
+}
+
 bool Read(const std::wstring& file, State& state) {
     // RegLoadAppKey would make an empty hive where there is none.
     if (file.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
@@ -134,27 +159,7 @@ bool Read(const std::wstring& file, State& state) {
     });
     long long soonest = 0, now = Now();
     Values(root, L"LocalState\\Timers", [&](const std::map<std::wstring, long long>& numbers, const std::wstring& id, const std::wstring& label) {
-        auto get = [&](const wchar_t* name) {
-            auto found = numbers.find(name);
-            return found == numbers.end() ? 0ll : found->second;
-        };
-        long long duration = get(L"Duration"), start = get(L"StartTime"), remaining = get(L"RemainingTime");
-        if (duration <= 0) return;
-        bool running = start > 0;
-        // Reset timers hold nothing left over; run-out ones are the Clock app's to announce.
-        if (!running && (remaining <= 0 || remaining >= duration)) return;
-        long long left = (remaining > 0 ? remaining : duration) - (running ? now - start : 0);
-        if (left <= 0) return;
-        // The running one that ends first; a paused one only while none runs.
-        if (next.timer && (running < next.timerRunning || (running == next.timerRunning && left >= soonest))) return;
-        next.timer = true;
-        next.timerId = id;
-        next.timerName = label;
-        next.timerRunning = running;
-        next.duration = duration;
-        next.remaining = remaining;
-        next.timerStart = start;
-        soonest = left;
+        ReadTimerState(next, now, soonest, numbers, id, label);
     });
     Values(root, L"LocalState\\Stopwatch", [&](const std::map<std::wstring, long long>& numbers, const std::wstring&, const std::wstring&) {
         auto get = [&](const wchar_t* name) {

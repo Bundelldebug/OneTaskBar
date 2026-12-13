@@ -175,6 +175,44 @@ void BeforePosition(HWND own,WINDOWPOS& p){
 }
 void Retire(HWND own){State().demoted.erase(own);}
 
+static void CheckSelectionLayer(bool& isolated, bool& full, bool& partial, bool& behind, bool& unchanged) {
+    const std::wstring name=L"OTB.AISelect.Check."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetTickCount64());
+    HDESK original=GetThreadDesktop(GetCurrentThreadId());
+    HDESK isolatedDesktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
+    if(!isolatedDesktop)return;
+    if(!SetThreadDesktop(isolatedDesktop)){CloseDesktop(isolatedDesktop);return;}
+    isolated=true;
+    auto previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    MONITORINFO mi{sizeof(mi)};const auto mon=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
+    if(GetMonitorInfoW(mon,&mi)){
+        const RECT r=mi.rcMonitor;
+        auto create=[&](int x,int y,int w,int h){return CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
+            L"STATIC",nullptr,WS_POPUP|WS_VISIBLE,x,y,w,h,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);};
+        HWND layer=create(r.left,r.top,r.right-r.left,r.bottom-r.top);
+        HWND toolbar=create(r.left+8,r.top+16,92,28),shelf=create(r.left+2,r.top+6,112,30);
+        if(layer&&shelf&&toolbar){
+            full=Matches(layer,GetCurrentProcessId(),mon);
+            partial=!Matches(toolbar,GetCurrentProcessId(),mon);
+            Query query{GetCurrentProcessId(),mon};EnumDesktopWindows(isolatedDesktop,FindLayer,reinterpret_cast<LPARAM>(&query));
+            full=full&&query.result==layer;
+            RECT a{},b{};GetWindowRect(layer,&a);
+            SetWindowPos(shelf,HWND_TOPMOST,0,0,0,0,KeepOrder);
+            PutBelow(shelf,layer);
+            behind=GetWindow(shelf,GW_HWNDPREV)==layer;
+            GetWindowRect(layer,&b);
+            unchanged=EqualRect(&a,&b)&&a.left==r.left&&a.top==r.top&&a.right==r.right&&a.bottom==r.bottom;
+        }
+        if (shelf)
+            DestroyWindow(shelf);
+        if (toolbar)
+            DestroyWindow(toolbar);
+        if (layer)
+            DestroyWindow(layer);
+    }
+    if(previous)SetThreadDpiAwarenessContext(previous);
+    SetThreadDesktop(original);CloseDesktop(isolatedDesktop);
+}
+
 bool Check(std::string& report){
     bool pass=true;
     const auto expect=[&](bool value,const char* line){report+=(value?"PASS ":"FAIL ")+std::string(line)+"\n";pass&=value;};
@@ -203,36 +241,7 @@ bool Check(std::string& report){
     // clipboard and desktop-pixel capture are not used. Running on a worker avoids rebinding the UI's desktop.
     bool isolated=false,full=false,partial=false,behind=false,unchanged=false;
     std::thread fixture([&]{
-        const std::wstring name=L"OTB.AISelect.Check."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetTickCount64());
-        HDESK original=GetThreadDesktop(GetCurrentThreadId());
-        HDESK isolatedDesktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
-        if(!isolatedDesktop)return;
-        if(!SetThreadDesktop(isolatedDesktop)){CloseDesktop(isolatedDesktop);return;}
-        isolated=true;
-        auto previous=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        MONITORINFO mi{sizeof(mi)};const auto mon=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
-        if(GetMonitorInfoW(mon,&mi)){
-            const RECT r=mi.rcMonitor;
-            auto create=[&](int x,int y,int w,int h){return CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
-                L"STATIC",nullptr,WS_POPUP|WS_VISIBLE,x,y,w,h,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);};
-            HWND layer=create(r.left,r.top,r.right-r.left,r.bottom-r.top);
-            HWND toolbar=create(r.left+8,r.top+16,92,28),shelf=create(r.left+2,r.top+6,112,30);
-            if(layer&&shelf&&toolbar){
-                full=Matches(layer,GetCurrentProcessId(),mon);
-                partial=!Matches(toolbar,GetCurrentProcessId(),mon);
-                Query query{GetCurrentProcessId(),mon};EnumDesktopWindows(isolatedDesktop,FindLayer,reinterpret_cast<LPARAM>(&query));
-                full=full&&query.result==layer;
-                RECT a{},b{};GetWindowRect(layer,&a);
-                SetWindowPos(shelf,HWND_TOPMOST,0,0,0,0,KeepOrder);
-                PutBelow(shelf,layer);
-                behind=GetWindow(shelf,GW_HWNDPREV)==layer;
-                GetWindowRect(layer,&b);
-                unchanged=EqualRect(&a,&b)&&a.left==r.left&&a.top==r.top&&a.right==r.right&&a.bottom==r.bottom;
-            }
-            if(shelf)DestroyWindow(shelf);if(toolbar)DestroyWindow(toolbar);if(layer)DestroyWindow(layer);
-        }
-        if(previous)SetThreadDpiAwarenessContext(previous);
-        SetThreadDesktop(original);CloseDesktop(isolatedDesktop);
+        CheckSelectionLayer(isolated, full, partial, behind, unchanged);
     });
     fixture.join();
     expect(isolated&&full&&partial,"real HWND selection layer covers rcMonitor; small focused toolbar is never the capture canvas");

@@ -26,6 +26,27 @@ bool FullscreenBand::Friendly(HWND window) {
            starts(L"PotPlayer") || starts(L"mpv") || starts(L"VLC");
 }
 
+void FullscreenBand::AnimateCurtain() {
+    curtain->SetContentMotion(0, 1, 0, 0, 0);
+    double elapsed = 0;
+    auto progress = std::make_shared<double>(elapsed);
+    FrameClock::Instance().Run(this, [this, progress](double seconds) {
+        *progress += seconds;
+        double t = std::min(1.0, *progress / .22);
+        curtain->SetContentMotion(float(t >= 1 ? 1.0 : SpringPosition(t, 1)), 1, 0, 0, 0);
+        return t < 1 && active;
+    });
+}
+
+void FullscreenBand::CreateCurtain() {
+    curtain.reset(new Surface(L"One TaskBar · 안전 영역", true));
+    curtain->OnMessage([this](UINT message, WPARAM w, LPARAM, LRESULT&) {
+        if (message != WM_TIMER || w != kWatchTimer) return false;
+        Watch();
+        return true;
+    });
+}
+
 void FullscreenBand::Show(HWND over, float height, bool keep) {
     HMONITOR monitor = MonitorFromWindow(over, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{sizeof(info)};
@@ -35,19 +56,14 @@ void FullscreenBand::Show(HWND over, float height, bool keep) {
     int tall = int(height * x / 96.f + .999f), width = info.rcMonitor.right - info.rcMonitor.left;
     band = {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right, info.rcMonitor.top + tall};
     if (!curtain) {
-        curtain.reset(new Surface(L"One TaskBar · 안전 영역", true));
-        curtain->OnMessage([this](UINT message, WPARAM w, LPARAM, LRESULT&) {
-            if (message != WM_TIMER || w != kWatchTimer) return false;
-            Watch();
-            return true;
-        });
+        CreateCurtain();
     }
     curtain->Place(band.left, band.top, width, tall);
-    float s = curtain->Scale();
+    float scale = curtain->Scale();
     curtain->Draw([&](ID2D1DeviceContext* context) {
         Com<ID2D1SolidColorBrush> black;
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), black.Put());
-        context->FillRectangle(D2D1::RectF(0, 0, width / s, tall / s), black.Get());
+        context->FillRectangle(D2D1::RectF(0, 0, width / scale, tall / scale), black.Get());
     });
     bool fresh = !active;
     active = true;
@@ -56,15 +72,7 @@ void FullscreenBand::Show(HWND over, float height, bool keep) {
     leftAt = 0;
     curtain->Show();
     if (fresh && style::Animations()) {
-        curtain->SetContentMotion(0, 1, 0, 0, 0);
-        double elapsed = 0;
-        auto progress = std::make_shared<double>(elapsed);
-        FrameClock::Instance().Run(this, [this, progress](double seconds) {
-            *progress += seconds;
-            double t = std::min(1.0, *progress / .22);
-            curtain->SetContentMotion(float(t >= 1 ? 1.0 : SpringPosition(t, 1)), 1, 0, 0, 0);
-            return t < 1 && active;
-        });
+        AnimateCurtain();
     } else {
         curtain->SetContentMotion(1, 1, 0, 0, 0);
     }

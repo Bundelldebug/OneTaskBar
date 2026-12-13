@@ -84,40 +84,44 @@ bool ReadState(IQuietHoursSettings* settings, std::wstring& active, std::wstring
     return true;
 }
 
+static void UpdateQuietState(auto& shared, bool& toggle, auto& next) {
+    Com<IQuietHoursSettings> settings;
+    if (SUCCEEDED(CoCreateInstance(CLSID_QuietHoursSettings, nullptr, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, IID_QuietHoursSettings, settings.PutVoid()))) {
+        std::wstring active, off;
+        bool enabled = false, automatic = false;
+        if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
+            next.available = true;
+            next.enabled = enabled;
+            next.automatic = automatic;
+            if (toggle) {
+                std::wstring profile;
+                {
+                    std::lock_guard<std::mutex> lock(shared->gate);
+                    if (enabled) shared->enabledProfile = active;
+                    profile = shared->enabledProfile;
+                }
+                bool wanted = !enabled;
+                settings->SetSelected(wanted ? profile.c_str() : off.c_str());
+                if (!wanted && ReadState(settings.Get(), active, off, enabled) && enabled) {
+                    // An automatic rule is holding it on: end the current moment, as C# does.
+                    Com<IQuietMomentsManager> moments;
+                    if (SUCCEEDED(settings->GetMoments(moments.Put())) && moments) moments->TurnOffCurrent();
+                }
+                if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
+                    next.enabled = enabled;
+                    next.automatic = automatic;
+                }
+                if (next.enabled != wanted) Log("dnd", "Windows kept do-not-disturb as it was");
+            }
+        }
+    }
+}
+
 void Work(const std::shared_ptr<DoNotDisturb::Shared>& shared, bool toggle) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     DoNotDisturb::State next;
     {
-        Com<IQuietHoursSettings> settings;
-        if (SUCCEEDED(CoCreateInstance(CLSID_QuietHoursSettings, nullptr, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, IID_QuietHoursSettings, settings.PutVoid()))) {
-            std::wstring active, off;
-            bool enabled = false, automatic = false;
-            if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
-                next.available = true;
-                next.enabled = enabled;
-                next.automatic = automatic;
-                if (toggle) {
-                    std::wstring profile;
-                    {
-                        std::lock_guard<std::mutex> lock(shared->gate);
-                        if (enabled) shared->enabledProfile = active;
-                        profile = shared->enabledProfile;
-                    }
-                    bool wanted = !enabled;
-                    settings->SetSelected(wanted ? profile.c_str() : off.c_str());
-                    if (!wanted && ReadState(settings.Get(), active, off, enabled) && enabled) {
-                        // An automatic rule is holding it on: end the current moment, as C# does.
-                        Com<IQuietMomentsManager> moments;
-                        if (SUCCEEDED(settings->GetMoments(moments.Put())) && moments) moments->TurnOffCurrent();
-                    }
-                    if (ReadState(settings.Get(), active, off, enabled, &automatic)) {
-                        next.enabled = enabled;
-                        next.automatic = automatic;
-                    }
-                    if (next.enabled != wanted) Log("dnd", "Windows kept do-not-disturb as it was");
-                }
-            }
-        }
+        UpdateQuietState(shared, toggle, next);
     }
     CoUninitialize();
     std::lock_guard<std::mutex> lock(shared->gate);

@@ -30,5 +30,8 @@ private:
     bool picking = false, pickingLeft = true;
     int pressed = -1;
     float scroll = 0;
+
+    bool HandleCornerSelection(int& hit);
+    void DrawCornerApps(ID2D1DeviceContext*& context, float& x, float& y, float& wide, float& tall, D2D1_COLOR_F& ink);
 };
 }  // namespace otb

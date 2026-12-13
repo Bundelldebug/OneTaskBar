@@ -32,6 +32,41 @@ void TopBar::UpdateHomeNotices(const std::vector<NotificationFeed::Item>& items)
     if(!concealed&&HomeInMotion())DrawReferenceHome();
 }
 
+void TopBar::CountHomeRows(const float& left, const float& right, float& y, auto& entry, auto& group) {
+    const auto count=group.items.size();
+    const int first=group.items.front();
+    const auto& item=homeNotices[first];
+    if(count>1 && homeNoticeOpen.contains(group.key)){
+        const float start=y+4;
+        const auto header=homeNoticeRows.size();
+        HomeNoticeRow row;
+        row.kind=HomeNoticeRow::Group;
+        row.item=std::size_t(first);
+        row.count=count;
+        row.action=group.key;
+        homeNoticeRows.push_back(std::move(row));
+        y=start+36;
+        for(int i:group.items)entry(i,true);
+        homeNoticeRows[header].box={left,start,right,y};
+        y+=7;
+    }else if(count==1 && homeNoticeFull.contains(item.id)){
+        y+=4;
+        entry(first,false);
+        y+=7;
+    }else{
+        HomeNoticeRow row;
+        row.item=std::size_t(first);
+        row.count=count;
+        row.card=notice_card::Capsule(item,count,left,right,y,bool(count>1?item.logo:item.Face())||!item.appId.empty());
+        row.box=row.card.box;
+        if(count>1)row.action=group.key;
+        else if(row.card.disclosure)row.action=DetailKey(item.id);
+        for(int i:group.items)row.targets.push_back(homeNotices[i].id);
+        y+=row.card.rowHeight;
+        homeNoticeRows.push_back(std::move(row));
+    }
+}
+
 void TopBar::MeasureHomeNotices(float width) {
     if(homeNoticeLayoutWidth==width)return;
     homeNoticeLayoutWidth=width;
@@ -55,40 +90,47 @@ void TopBar::MeasureHomeNotices(float width) {
         y+=homeNoticeRows.back().entry.height;
     };
     for(const auto& group:homeNoticeGroups){
-        const auto count=group.items.size();
-        const int first=group.items.front();
-        const auto& item=homeNotices[first];
-        if(count>1 && homeNoticeOpen.contains(group.key)){
-            const float start=y+4;
-            const auto header=homeNoticeRows.size();
-            HomeNoticeRow row;
-            row.kind=HomeNoticeRow::Group;
-            row.item=std::size_t(first);
-            row.count=count;
-            row.action=group.key;
-            homeNoticeRows.push_back(std::move(row));
-            y=start+36;
-            for(int i:group.items)entry(i,true);
-            homeNoticeRows[header].box={left,start,right,y};
-            y+=7;
-        }else if(count==1 && homeNoticeFull.contains(item.id)){
-            y+=4;
-            entry(first,false);
-            y+=7;
-        }else{
-            HomeNoticeRow row;
-            row.item=std::size_t(first);
-            row.count=count;
-            row.card=notice_card::Capsule(item,count,left,right,y,bool(count>1?item.logo:item.Face())||!item.appId.empty());
-            row.box=row.card.box;
-            if(count>1)row.action=group.key;
-            else if(row.card.disclosure)row.action=DetailKey(item.id);
-            for(int i:group.items)row.targets.push_back(homeNotices[i].id);
-            y+=row.card.rowHeight;
-            homeNoticeRows.push_back(std::move(row));
-        }
+        CountHomeRows(left, right, y, entry, group);
     }
     homeNoticeContentHeight=std::max(24.f,y);
+}
+
+bool TopBar::DrawHomeNoticeRow(ID2D1DeviceContext*& context, D2D1_RECT_F& area, const float& viewBottom,
+    const float& viewTop, const D2D1_MATRIX_3X2_F& base, auto& spot, auto& row) {
+    if(row.box.top+area.top>viewBottom || row.box.bottom+area.top<viewTop || row.box.top+area.top>=area.bottom)return true;
+    const auto& item=homeNotices[row.item];
+    if(row.kind==HomeNoticeRow::Group) {
+        notice_card::PaintCard(context,row.box,28,notice_card::CardFace());
+        const D2D1_RECT_F header{row.box.left+13,row.box.top+8,row.box.right-38,row.box.top+36};
+        notice_card::DrawGroupHeading(context,item,row.count,header);
+        spot(header,row.action,nullptr);
+        return true;
+    }
+    const auto& swipe=homeNoticeSwipe;
+    const bool moving=(swipe.drag||swipe.settle)&&row.targets==swipe.targets;
+    if(moving) {
+        context->SetTransform(D2D1::Matrix3x2F::Translation(swipe.offset,0)*base);
+        auto motion=D2D1::LayerParameters1();
+        motion.opacity=std::max(.18f,1-std::abs(swipe.offset)*.7f/std::max(1.f,swipe.width));
+        if(swipe.settle&&swipe.remove)motion.opacity*=float(std::max(0.0,1-swipe.age/.17));
+        context->PushLayer(motion,nullptr);
+    }
+    if(row.kind==HomeNoticeRow::Entry) {
+        if(row.count)notice_card::PaintCard(context,row.box,28,notice_card::CardFace());
+        notice_card::DrawEntry(context,item,row.entry,row.count==0,homeNoticeArt.Logo(context,item,true,glance->Scale()),
+            row.full?homeNoticeArt.Bitmap(context,item.artwork):nullptr);
+        if(row.entry.disclosure)notice_card::Disclosure(context,row.entry.more,row.full);
+    }else{
+        notice_card::Draw(context,item,row.count,row.card,homeNoticeArt.Logo(context,item,row.count==1,glance->Scale()));
+        if(row.card.disclosure)notice_card::Disclosure(context,row.card.more,false);
+    }
+    if(moving){context->PopLayer();context->SetTransform(base);}
+    if(!moving) {
+        if(!row.action.empty() && row.count<=1)
+            spot(row.kind==HomeNoticeRow::Entry?row.entry.more:row.card.more,row.action,&row.targets);
+        spot(row.box,row.count>1?row.action:L"",&row.targets);
+    }
+    return false;
 }
 
 void TopBar::DrawHomeNotices(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacity) {
@@ -109,39 +151,7 @@ void TopBar::DrawHomeNotices(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacit
         if(box.bottom>box.top)homeNoticeSpots.push_back({box,action,targets});
     };
     for(const auto& row:homeNoticeRows) {
-        if(row.box.top+area.top>viewBottom || row.box.bottom+area.top<viewTop || row.box.top+area.top>=area.bottom)continue;
-        const auto& item=homeNotices[row.item];
-        if(row.kind==HomeNoticeRow::Group) {
-            notice_card::PaintCard(c,row.box,28,notice_card::CardFace());
-            const D2D1_RECT_F header{row.box.left+13,row.box.top+8,row.box.right-38,row.box.top+36};
-            notice_card::DrawGroupHeading(c,item,row.count,header);
-            spot(header,row.action,nullptr);
-            continue;
-        }
-        const auto& swipe=homeNoticeSwipe;
-        const bool moving=(swipe.drag||swipe.settle)&&row.targets==swipe.targets;
-        if(moving) {
-            c->SetTransform(D2D1::Matrix3x2F::Translation(swipe.offset,0)*base);
-            auto motion=D2D1::LayerParameters1();
-            motion.opacity=std::max(.18f,1-std::abs(swipe.offset)*.7f/std::max(1.f,swipe.width));
-            if(swipe.settle&&swipe.remove)motion.opacity*=float(std::max(0.0,1-swipe.age/.17));
-            c->PushLayer(motion,nullptr);
-        }
-        if(row.kind==HomeNoticeRow::Entry) {
-            if(row.count)notice_card::PaintCard(c,row.box,28,notice_card::CardFace());
-            notice_card::DrawEntry(c,item,row.entry,row.count==0,homeNoticeArt.Logo(c,item,true,glance->Scale()),
-                row.full?homeNoticeArt.Bitmap(c,item.artwork):nullptr);
-            if(row.entry.disclosure)notice_card::Disclosure(c,row.entry.more,row.full);
-        }else{
-            notice_card::Draw(c,item,row.count,row.card,homeNoticeArt.Logo(c,item,row.count==1,glance->Scale()));
-            if(row.card.disclosure)notice_card::Disclosure(c,row.card.more,false);
-        }
-        if(moving){c->PopLayer();c->SetTransform(base);}
-        if(!moving) {
-            if(!row.action.empty() && row.count<=1)
-                spot(row.kind==HomeNoticeRow::Entry?row.entry.more:row.card.more,row.action,&row.targets);
-            spot(row.box,row.count>1?row.action:L"",&row.targets);
-        }
+        if (DrawHomeNoticeRow(c, area, viewBottom, viewTop, base, spot, row)) continue;
     }
     c->SetTransform(saved);
     if(opacity<.999f)c->PopLayer();

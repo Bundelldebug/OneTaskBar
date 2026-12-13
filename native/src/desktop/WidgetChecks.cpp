@@ -66,40 +66,44 @@ double Resting(int milliseconds) {
 
 }  // namespace
 
-std::string DesktopWidgets::Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen) {
-    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) == 0) return "";
-    std::string report;
-    auto step = [&](const char* name, bool ok) {
-        report += ok ? "1" : "0";
-        Log("widgets-test", std::string(name) + (ok ? ": ok" : ": FAILED"));
+void DesktopWidgets::RecordWidgetCost() {
+    // Cost: the time of one drawing of each kind, then the processor time of thirty quiet seconds with all shown.
+    LARGE_INTEGER frequency, from, to;
+    QueryPerformanceFrequency(&frequency);
+    for (const auto& widget : widgets) {
+        double before = ProcessSeconds();
+        QueryPerformanceCounter(&from);
+        for (int i = 0; i < 20; ++i) Paint(*widget);
+        QueryPerformanceCounter(&to);
+        char line[96];
+        snprintf(line, sizeof(line), " paint %.2f ms, cpu %.2f ms", (to.QuadPart - from.QuadPart) * 50.0 / frequency.QuadPart, (ProcessSeconds() - before) * 50);
+        Log("widgets-cost", Narrow(widget->tile.family) + line);
+    }
+    auto drawn = [&](const char* when) {
+        std::string counts = when;
+        for (const auto& widget : widgets) {
+            if (widget->painted) counts += " " + Narrow(widget->tile.family) + "=" + std::to_string(widget->painted);
+            widget->painted = 0;
+        }
+        Log("widgets-cost", counts);
     };
-    auto pictures = [&](const wchar_t* name) {
-        std::wstring into = folder + L"\\" + name;
-        CreateDirectoryW(into.c_str(), nullptr);
-        return SavePictures(into);
-    };
-    auto again = [&] {
-        Forget();
-        Rebuild();
-        Pump(1500);
-    };
-    auto apart = [&] {
-        for (size_t a = 0; a < widgets.size(); ++a)
-            for (size_t b = a + 1; b < widgets.size(); ++b) {
-                const Widget &p = *widgets[a], &q = *widgets[b];
-                if (p.screen == q.screen && p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height) return false;
-            }
-        return true;
-    };
+    for (const auto& widget : widgets) widget->painted = 0;
+    char line[64];
+    snprintf(line, sizeof(line), "all kinds, 30 s: cpu %.3f s", Resting(30000));
+    Log("widgets-cost", line);
+    drawn("drawn:");
+    assumeCovered = true;
+    snprintf(line, sizeof(line), "all kinds covered, 30 s: cpu %.3f s", Resting(30000));
+    Log("widgets-cost", line);
+    drawn("drawn covered:");
+    assumeCovered = false;
+    for (const auto& kind : widgets::Kinds()) {
+        std::wstring target = widgets::DefaultTarget(kind.key);
+        Log("widgets-test", Narrow(std::wstring(kind.key) + L" opens " + (target.empty() ? L"(nothing)" : target)));
+    }
+}
 
-    // The default arrangement.
-    screens = ReadWidgetScreens();
-    step("default written", WriteDefault());
-    again();
-    Pump(2500);  // the load and the network rates need a second reading
-    step("default shown apart", widgets.size() >= 6 && apart());
-    pictures(L"default");
-
+void DesktopWidgets::VerifySelection(auto& step, auto& pictures, auto& again, auto& apart) {
     // A rectangle over the first two selects them and no other.
     if (widgets.size() >= 4) {
         Widget &first = *widgets[1], &second = *widgets[2];
@@ -130,69 +134,9 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
             if (widget->id == id) kept = widget->color == L"orange" && widget->open == L"none";
         step("colour and target kept", kept);
     }
+}
 
-    // Every kind in its first size, tidied into columns.
-    {
-        Json empty = Json::Array();
-        data::Save(L"desktop-widgets.json", empty);
-        again();
-        screens = ReadWidgetScreens();
-        for (const auto& kind : widgets::Kinds()) {
-            Add(kind.key, kind.spans.front(), 0, 24, 24);
-            again();
-        }
-        step("every kind shown", widgets.size() == widgets::Kinds().size());
-        Pump(4000);
-        pictures(L"kinds");
-        // Cost: the time of one drawing of each kind, then the processor time of thirty quiet seconds with all shown.
-        LARGE_INTEGER frequency, from, to;
-        QueryPerformanceFrequency(&frequency);
-        for (const auto& widget : widgets) {
-            double before = ProcessSeconds();
-            QueryPerformanceCounter(&from);
-            for (int i = 0; i < 20; ++i) Paint(*widget);
-            QueryPerformanceCounter(&to);
-            char line[96];
-            snprintf(line, sizeof(line), " paint %.2f ms, cpu %.2f ms", (to.QuadPart - from.QuadPart) * 50.0 / frequency.QuadPart, (ProcessSeconds() - before) * 50);
-            Log("widgets-cost", Narrow(widget->tile.family) + line);
-        }
-        auto drawn = [&](const char* when) {
-            std::string counts = when;
-            for (const auto& widget : widgets) {
-                if (widget->painted) counts += " " + Narrow(widget->tile.family) + "=" + std::to_string(widget->painted);
-                widget->painted = 0;
-            }
-            Log("widgets-cost", counts);
-        };
-        for (const auto& widget : widgets) widget->painted = 0;
-        char line[64];
-        snprintf(line, sizeof(line), "all kinds, 30 s: cpu %.3f s", Resting(30000));
-        Log("widgets-cost", line);
-        drawn("drawn:");
-        assumeCovered = true;
-        snprintf(line, sizeof(line), "all kinds covered, 30 s: cpu %.3f s", Resting(30000));
-        Log("widgets-cost", line);
-        drawn("drawn covered:");
-        assumeCovered = false;
-        for (const auto& kind : widgets::Kinds()) {
-            std::wstring target = widgets::DefaultTarget(kind.key);
-            Log("widgets-test", Narrow(std::wstring(kind.key) + L" opens " + (target.empty() ? L"(nothing)" : target)));
-        }
-    }
-
-    // The arrival motion, caught on the way.
-    for (const auto& widget : widgets) {
-        widget->appear = 0;
-        widget->delay = 0;
-        Animate(*widget);
-    }
-    Pump(170);
-    pictures(L"arrival-a");
-    Pump(160);
-    pictures(L"arrival-b");
-    Pump(900);
-    step("arrival settles", std::all_of(widgets.begin(), widgets.end(), [](const auto& widget) { return widget->appear >= 1 && !FrameClock::Instance().Running(widget.get()); }));
-
+std::string DesktopWidgets::CaptureWidgetPicker(const std::wstring& folder, auto& shootScreen, std::string& report) {
     // A widget's right-click menu, pictured and dismissed.
     if (!widgets.empty()) {
         static std::function<void()> shot;
@@ -219,6 +163,83 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
     shootScreen(folder + L"\\picker.png");
     picker->Hide();
     return report;
+}
+
+void DesktopWidgets::CheckWidgetKinds(auto& step, auto& pictures, auto& again) {
+    // Every kind in its first size, tidied into columns.
+    {
+        Json empty = Json::Array();
+        data::Save(L"desktop-widgets.json", empty);
+        again();
+        screens = ReadWidgetScreens();
+        for (const auto& kind : widgets::Kinds()) {
+            Add(kind.key, kind.spans.front(), 0, 24, 24);
+            again();
+        }
+        step("every kind shown", widgets.size() == widgets::Kinds().size());
+        Pump(4000);
+        pictures(L"kinds");
+        RecordWidgetCost();
+    }
+
+    // The arrival motion, caught on the way.
+    for (const auto& widget : widgets) {
+        widget->appear = 0;
+        widget->delay = 0;
+        Animate(*widget);
+    }
+    Pump(170);
+    pictures(L"arrival-a");
+    Pump(160);
+    pictures(L"arrival-b");
+    Pump(900);
+}
+
+bool DesktopWidgets::VerifyWidgetScreens() {
+    for (size_t a = 0; a < widgets.size(); ++a)
+        for (size_t b = a + 1; b < widgets.size(); ++b) {
+            const Widget &p = *widgets[a], &q = *widgets[b];
+            if (p.screen == q.screen && p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height) return true;
+        }
+    return false;
+}
+
+std::string DesktopWidgets::Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen) {
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) == 0) return "";
+    std::string report;
+    auto step = [&](const char* name, bool ok) {
+        report += ok ? "1" : "0";
+        Log("widgets-test", std::string(name) + (ok ? ": ok" : ": FAILED"));
+    };
+    auto pictures = [&](const wchar_t* name) {
+        std::wstring into = folder + L"\\" + name;
+        CreateDirectoryW(into.c_str(), nullptr);
+        return SavePictures(into);
+    };
+    auto again = [&] {
+        Forget();
+        Rebuild();
+        Pump(1500);
+    };
+    auto apart = [&] {
+        if (VerifyWidgetScreens()) return false;
+        return true;
+    };
+
+    // The default arrangement.
+    screens = ReadWidgetScreens();
+    step("default written", WriteDefault());
+    again();
+    Pump(2500);  // the load and the network rates need a second reading
+    step("default shown apart", widgets.size() >= 6 && apart());
+    pictures(L"default");
+
+    VerifySelection(step, pictures, again, apart);
+
+    CheckWidgetKinds(step, pictures, again);
+    step("arrival settles", std::all_of(widgets.begin(), widgets.end(), [](const auto& widget) { return widget->appear >= 1 && !FrameClock::Instance().Running(widget.get()); }));
+
+    return CaptureWidgetPicker(folder, shootScreen, report);
 }
 
 }  // namespace otb

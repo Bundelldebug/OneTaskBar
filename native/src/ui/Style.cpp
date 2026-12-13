@@ -83,18 +83,8 @@ HMONITOR style::PanelMonitor() {
 }
 void style::UsePanelMonitor(HMONITOR monitor) { panelMonitor = monitor; }
 
-void style::Reload() {
-    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    // PreferenceData: UIVersion defaults to 85.
-    version = update::EffectiveUi(int(settings["UIVersion"].Number(85)));
-    companionBar = settings["CompanionTopBar"].Bool(false);
-    dexStyle = !companionBar && version >= 95 && settings["DexDesktop"].Bool(false);
-    dockEdge = dexStyle || companionBar ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
-    dockAlignLeft = settings["DockAlignLeft"].Bool(false);
-    const float topBand = companionBar ? 48.f : dexStyle ? (version == 95 ? 26.f : 36.f) : settings["TopStatusBar"].Bool(false) ? 26.f : 0.f;
-    dockInset = std::max(topBand, !companionBar && settings["DynamicIsland"].Bool(false) ? 32.f : 0.f);
-    dockDisplay = settings["DockMonitor"].String();
-    pace = version >= 100 ? std::clamp(settings["FluidSpeedPercent"].Number(100), 50.0, 200.0) / 100 : 1;
+namespace style {
+static void ReadMotionSettings(Json& settings) {
     // Motion.Enabled: the app's setting and Windows' own "animation effects".
     BOOL system = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &system, 0);
@@ -123,6 +113,22 @@ void style::Reload() {
     liquid = panelBackdrop && version >= 95 && (version >= 100 || settings["LiquidGlass"].Bool(false));
     dockZoom = float(std::clamp(settings["DockScalePercent"].Number(100), 60.0, 140.0) / 100);
     if (version >= 100) fluid::Reload(settings);
+}
+}  // namespace style
+
+void style::Reload() {
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    // PreferenceData: UIVersion defaults to 85.
+    version = update::EffectiveUi(int(settings["UIVersion"].Number(85)));
+    companionBar = settings["CompanionTopBar"].Bool(false);
+    dexStyle = !companionBar && version >= 95 && settings["DexDesktop"].Bool(false);
+    dockEdge = dexStyle || companionBar ? 3 : std::clamp(int(settings["DockEdge"].Number(3)), 0, 3);
+    dockAlignLeft = settings["DockAlignLeft"].Bool(false);
+    const float topBand = companionBar ? 48.f : dexStyle ? (version == 95 ? 26.f : 36.f) : settings["TopStatusBar"].Bool(false) ? 26.f : 0.f;
+    dockInset = std::max(topBand, !companionBar && settings["DynamicIsland"].Bool(false) ? 32.f : 0.f);
+    dockDisplay = settings["DockMonitor"].String();
+    pace = version >= 100 ? std::clamp(settings["FluidSpeedPercent"].Number(100), 50.0, 200.0) / 100 : 1;
+    ReadMotionSettings(settings);
 }
 
 int style::Version() { return version; }

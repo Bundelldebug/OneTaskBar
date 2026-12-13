@@ -41,6 +41,9 @@ private:
     ULONGLONG began = 0;
     bool panning = false, horizontal = false, dragged = false;
     double wheelRemainder = 0;
+
+    void EmitLastSample(auto& sample);
+    void ResolveTouchMode(auto& sample);
 };
 
 // Input handlers use the active contact; ordinary mouse input still reads the cursor/button normally.

@@ -169,52 +169,75 @@ int DockOverflowPanel::HitTest(float x, float y) const {
     return index < int(entries.size()) ? index : -1;
 }
 
-bool DockOverflowPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
-    auto react = [this] {
-        FrameClock::Instance().Run(&presses, [this](double seconds) {
-            bool moving = false;
-            for (auto& [index, press] : presses) {
-                press.scale.Step(seconds);
-                press.opacity.Step(seconds);
-                moving = moving || press.scale.Moving() || press.opacity.Moving();
-            }
-            if (surface.Visible()) Render();
-            return moving;
-        });
-    };
+bool DockOverflowPanel::TrackOverflowPointer(float& x, float& y, auto& react) {
+    if (leaving) return true;
+    KeepOpen();
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    int next = HitTest(x, y);
+    if (next != hover) {
+        if (hover >= 0) presses[hover].Leave();
+        hover = next;
+        if (hover >= 0) presses[hover].Enter();
+        react();
+    }
+    return true;
+}
+
+void DockOverflowPanel::DragOverflowItem() {
+    FrameClock::Instance().Run(&presses, [this](double seconds) {
+        bool moving = false;
+        for (auto& [index, press] : presses) {
+            press.scale.Step(seconds);
+            press.opacity.Step(seconds);
+            moving = moving || press.scale.Moving() || press.opacity.Moving();
+        }
+        if (surface.Visible()) Render();
+        return moving;
+    });
+}
+
+void DockOverflowPanel::CheckOverflowBounds() {
+    KillTimer(surface.Handle(), kCloseTimer);
+    POINT at;
+    GetCursorPos(&at);
+    RECT window;
+    GetWindowRect(surface.Handle(), &window);
+    if (!PtInRect(&window, at) && !PtInRect(&anchor, at)) Close();
+}
+
+bool DockOverflowPanel::ReleaseOverflowItem(UINT& message, float& x, float& y, auto& react) {
+    int at = HitTest(x, y);
+    bool menu = message == WM_RBUTTONUP;
+    if (!leaving && at >= 0 && (menu || at == down)) {
+        down = -1;
+        End();
+        if (chosen) chosen(size_t(at), menu);
+    } else if (down >= 0) {
+        presses[down].Up(false);
+        down = -1;
+        react();
+    }
+    return true;
+}
+
+std::optional<bool> DockOverflowPanel::HandleOverflowEvents(UINT& message, WPARAM& wParam, float& x, float& y, auto& react) {
     switch (message) {
     case kOutsideMessage:
         Close();
         return true;
     case WM_TIMER:
-        if (w == kCloseTimer) {
-            KillTimer(surface.Handle(), kCloseTimer);
-            POINT at;
-            GetCursorPos(&at);
-            RECT window;
-            GetWindowRect(surface.Handle(), &window);
-            if (!PtInRect(&window, at) && !PtInRect(&anchor, at)) Close();
-        } else if (w == kHideTimer) {
+        if (wParam == kCloseTimer) {
+            CheckOverflowBounds();
+        } else if (wParam == kHideTimer) {
             End();
         }
         return true;
     case WM_MOUSEMOVE: {
-        if (leaving) return true;
-        KeepOpen();
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int next = HitTest(x, y);
-        if (next != hover) {
-            if (hover >= 0) presses[hover].Leave();
-            hover = next;
-            if (hover >= 0) presses[hover].Enter();
-            react();
-        }
-        return true;
+        return TrackOverflowPointer(x, y, react);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -226,9 +249,20 @@ bool DockOverflowPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& resul
         ScheduleClose();
         return true;
     case WM_MOUSEWHEEL:
-        scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA) * kCellHeight, 0.f, scrollMost);
+        scroll = std::clamp(scroll - GET_WHEEL_DELTA_WPARAM(wParam) / float(WHEEL_DELTA) * kCellHeight, 0.f, scrollMost);
         Render();
         return true;
+    }
+    return std::nullopt;
+}
+
+bool DockOverflowPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    auto react = [this] {
+        DragOverflowItem();
+    };
+    if (auto handled = HandleOverflowEvents(message, w, x, y, react)) return *handled;
+    switch (message) {
     case WM_LBUTTONDOWN:
         down = HitTest(x, y);
         if (down >= 0 && !leaving) {
@@ -238,18 +272,7 @@ bool DockOverflowPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& resul
         return true;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP: {
-        int at = HitTest(x, y);
-        bool menu = message == WM_RBUTTONUP;
-        if (!leaving && at >= 0 && (menu || at == down)) {
-            down = -1;
-            End();
-            if (chosen) chosen(size_t(at), menu);
-        } else if (down >= 0) {
-            presses[down].Up(false);
-            down = -1;
-            react();
-        }
-        return true;
+        return ReleaseOverflowItem(message, x, y, react);
     }
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;

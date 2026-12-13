@@ -41,6 +41,9 @@ private:
     POINT pressedAt{};
     bool dropping = false;
     HHOOK outside = nullptr;
+
+    bool InvokeStashAction(const float& x, const float& y);
+    bool MoveStashFile(LPARAM& lParam, const float& scale, const float& x, const float& y);
 };
 
 }  // namespace otb

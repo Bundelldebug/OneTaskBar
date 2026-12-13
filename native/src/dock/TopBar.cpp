@@ -215,33 +215,7 @@ D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
     return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
 }
 
-void TopBar::Layout() {
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
-    float s = right->Scale();
-    float wide = (info.rcMonitor.right - info.rcMonitor.left) / s;
-
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
-    clock = ClockText(now);
-    date = loc::Date(now, L"M월 d일 dddd");
-
-    if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
-    ResetFinderWing();
-    if(companionClockClipped){left->SetPresentation(1,true);companionClockClipped=false;}
-    if(companionControlsClipped){right->SetPresentation(1,true);companionControlsClipped=false;}
-
-    left->SetSmoothViewport(false);
-    right->SetSmoothViewport(false);
-    left->SetBackdropHidden(true);
-    right->SetBackdropHidden(true);
-
-    if (compactMaterial) {
-        compactMaterial = false;
-        left->DrawPlate([](ID2D1DeviceContext*) {});
-        right->DrawPlate([](ID2D1DeviceContext*) {});
-    }
-
+void TopBar::PlaceTopPill(MONITORINFO& info, float& scale, float& wide) {
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
     if (style::companionBar) pill = std::clamp(draw::TextWidth(ForegroundName(), 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 38, 64.f, std::min(212.f, std::max(64.f, wide * .24f)));
@@ -270,14 +244,44 @@ void TopBar::Layout() {
     add(kStatus, statusSize);
     float rightWidth = x + 4;
 
-    int top = info.rcMonitor.top, band = int(Height() * s + .5f);
-    left->Place(info.rcMonitor.left + int(6 * s + .5f), top, int((pill + 8) * s + .5f), band);
-    right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * s + .5f), top, int(rightWidth * s + .5f), band);
+    int top = info.rcMonitor.top, band = int(Height() * scale + .5f);
+    left->Place(info.rcMonitor.left + int(6 * scale + .5f), top, int((pill + 8) * scale + .5f), band);
+    right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * scale + .5f), top, int(rightWidth * scale + .5f), band);
     left->SetInputArea(D2D1::RectF(0,0,pill+8,Height()));
     right->SetInputArea(D2D1::RectF(0,0,rightWidth,Height()));
     LayoutGlance(info.rcMonitor);
     DrawLeft();
     DrawRight();
+}
+
+void TopBar::Layout() {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(style::companionBar ? style::DockMonitor() : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    float scale = right->Scale();
+    float wide = (info.rcMonitor.right - info.rcMonitor.left) / scale;
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    clock = ClockText(now);
+    date = loc::Date(now, L"M월 d일 dddd");
+
+    if(style::companionBar){LayoutReference(info.rcMonitor,now);return;}
+    ResetFinderWing();
+    if(companionClockClipped){left->SetPresentation(1,true);companionClockClipped=false;}
+    if(companionControlsClipped){right->SetPresentation(1,true);companionControlsClipped=false;}
+
+    left->SetSmoothViewport(false);
+    right->SetSmoothViewport(false);
+    left->SetBackdropHidden(true);
+    right->SetBackdropHidden(true);
+
+    if (compactMaterial) {
+        compactMaterial = false;
+        left->DrawPlate([](ID2D1DeviceContext*) {});
+        right->DrawPlate([](ID2D1DeviceContext*) {});
+    }
+
+    PlaceTopPill(info, scale, wide);
 }
 
 void TopBar::DrawLeft() {
@@ -310,6 +314,115 @@ void TopBar::SetPinnedTray(std::shared_ptr<PinnedTraySource> source, std::functi
     Layout();
 }
 
+void TopBar::DrawTopNetwork(ID2D1DeviceContext*& context, float& centerY, auto& part, D2D1_RECT_F& capsule) {
+    float at = capsule.left + 8;
+    if (charging >= 0)
+        context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                           D2D1::IdentityMatrix(), std::clamp(1 - charge.morph, 0.f, 1.f)), nullptr);
+    WifiMark mark;
+    mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
+    mark.generation = network.generation;
+    if (network.present)
+        glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", Ink(1, network.connected ? 1.f : .55f), D2D1::Point2F(at + 7.5f, centerY), 15, &mark);
+    else
+        glyphs::Draw(context, "network", Ink(1, .55f), D2D1::Point2F(at + 7.5f, centerY), 15);
+    at += 20;
+    const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
+    glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, centerY), 14);
+    at += 14 + 7;
+    if (charging >= 0)
+        context->PopLayer();
+    if (batteryLevel >= 0) {
+        auto motion = charge;
+        motion.expandedWidth = std::max(46.f, part.width - 10);
+        motion.expandedHeight = 22;
+        DrawBatteryPill(context, D2D1::RectF(at, centerY - 9, at + 46, centerY + 9), batteryLevel, batteryConnected, charging >= 0 ? &motion : nullptr);
+    }
+}
+
+void TopBar::DrawNoticeCapsule(ID2D1DeviceContext*& context, float& centerY, D2D1_RECT_F& capsule) {
+    if (noticeIcons.empty()) {
+        glyphs::Draw(context, "notification", Ink(1), D2D1::Point2F((capsule.left + capsule.right) / 2, centerY), 12);
+        return;
+    }
+    float at = capsule.left + 7;
+    for (const auto& icon : noticeArt) {
+        if (icon.bitmap)
+            context->DrawBitmap(icon.bitmap.Get(), D2D1::RectF(at, centerY - 6.5f, at + 13, centerY + 6.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        at += 17;
+    }
+    if (moreNotices) {
+        Com<ID2D1SolidColorBrush> dot;
+        context->CreateSolidColorBrush(Ink(1), dot.Put());
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(at + 2.6f, centerY), 1.6f, 1.6f), dot.Get());
+    }
+    return;
+}
+
+void TopBar::DrawActivityTitle(ID2D1DeviceContext*& context, float& centerY, auto& part, float& x) {
+    D2D1_RECT_F chip = D2D1::RectF(x + 10, centerY - 9, x + part.width, centerY + 9);
+    Capsule(context, chip, chipTone);
+    D2D1_RECT_F art = D2D1::RectF(chip.left + 3, centerY - 6.5f, chip.left + 16, centerY + 6.5f);
+    if (coverArt.bitmap)
+        draw::Cover(context, coverArt.bitmap.Get(), art, 4);
+    std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
+    draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, centerY - 9, chip.right - 9, centerY + 9),
+                D2D1::ColorF(0xFFFFFF), false);
+    return;
+}
+
+void TopBar::DrawTopChevron(ID2D1DeviceContext*& context, float& centerY, float& half, auto& part, float& x) {
+    D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, centerY);
+    Capsule(context, D2D1::RectF(x, centerY - half, x + part.width, centerY + half), D2D1::ColorF(0, .012f));
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Rotation(90, centre) * outer);
+    glyphs::Draw(context, "chevron", Ink(1), centre, 11);
+    context->SetTransform(outer);
+    return;
+}
+
+void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float& half, D2D1_COLOR_F& tint, D2D1_COLOR_F& lit) {
+    for (const Part& part : parts) {
+        if (DrawActivityPart(context, part, centerY)) continue;
+        float x = part.left;
+        bool over = hover == part.id;
+        switch (part.id) {
+        case kClock:
+            draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, 0, x + part.width, Height()), Ink(1), false);
+            break;
+        case kChip: {
+            DrawActivityTitle(context, centerY, part, x);
+            break;
+        }
+        case kCapture:
+            Capsule(context, D2D1::RectF(x + 4, centerY - half, x + part.width - 4, centerY + half), over ? tint : D2D1::ColorF(0, .012f));
+            glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, centerY), 15);
+            break;
+        case kLanguage:
+            Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? tint : D2D1::ColorF(0, .012f));
+            draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, centerY - half, x + part.width, centerY + half), Ink(1), false);
+            break;
+        case kNotices: {
+            D2D1_RECT_F capsule = D2D1::RectF(x + 3, centerY - half, x + part.width - 3, centerY + half);
+            Capsule(context, capsule, over ? lit : tint);
+            DrawNoticeCapsule(context, centerY, capsule);
+            break;
+        }
+        case kTray: {
+            DrawTopChevron(context, centerY, half, part, x);
+            break;
+        }
+        case kStatus: {
+            D2D1_RECT_F capsule = D2D1::RectF(x + 3, centerY - half, x + part.width - 3, centerY + half);
+            Capsule(context, capsule, over ? lit : tint);
+            DrawTopNetwork(context, centerY, part, capsule);
+            break;
+        }
+        }
+    }
+}
+
 void TopBar::DrawRight() {
     if(style::companionBar){DrawReferenceRight();return;}
     if (concealed)
@@ -324,93 +437,7 @@ void TopBar::DrawRight() {
             tint=D2D1::ColorF(0xFFFFFF,.055f);lit=D2D1::ColorF(0xFFFFFF,.13f);
         }
         pinnedTray.Draw(context, Ink(1));
-        for (const Part& part : parts) {
-            if (DrawActivityPart(context, part, cy)) continue;
-            float x = part.left;
-            bool over = hover == part.id;
-            switch (part.id) {
-            case kClock:
-                draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, 0, x + part.width, Height()), Ink(1), false);
-                break;
-            case kChip: {
-                D2D1_RECT_F chip = D2D1::RectF(x + 10, cy - 9, x + part.width, cy + 9);
-                Capsule(context, chip, chipTone);
-                D2D1_RECT_F art = D2D1::RectF(chip.left + 3, cy - 6.5f, chip.left + 16, cy + 6.5f);
-                if (coverArt.bitmap)
-                    draw::Cover(context, coverArt.bitmap.Get(), art, 4);
-                std::wstring title = media.artist.empty() ? media.title : media.title + L" · " + media.artist;
-                draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(art.right + 6, cy - 9, chip.right - 9, cy + 9),
-                            D2D1::ColorF(0xFFFFFF), false);
-                break;
-            }
-            case kCapture:
-                Capsule(context, D2D1::RectF(x + 4, cy - half, x + part.width - 4, cy + half), over ? tint : D2D1::ColorF(0, .012f));
-                glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, cy), 15);
-                break;
-            case kLanguage:
-                Capsule(context, D2D1::RectF(x + 2, cy - half, x + part.width - 2, cy + half), over ? tint : D2D1::ColorF(0, .012f));
-                draw::Label(context, language, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, cy - half, x + part.width, cy + half), Ink(1), false);
-                break;
-            case kNotices: {
-                D2D1_RECT_F capsule = D2D1::RectF(x + 3, cy - half, x + part.width - 3, cy + half);
-                Capsule(context, capsule, over ? lit : tint);
-                if (noticeIcons.empty()) {
-                    glyphs::Draw(context, "notification", Ink(1), D2D1::Point2F((capsule.left + capsule.right) / 2, cy), 12);
-                    break;
-                }
-                float at = capsule.left + 7;
-                for (const auto& icon : noticeArt) {
-                    if (icon.bitmap)
-                        context->DrawBitmap(icon.bitmap.Get(), D2D1::RectF(at, cy - 6.5f, at + 13, cy + 6.5f), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                    at += 17;
-                }
-                if (moreNotices) {
-                    Com<ID2D1SolidColorBrush> dot;
-                    context->CreateSolidColorBrush(Ink(1), dot.Put());
-                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(at + 2.6f, cy), 1.6f, 1.6f), dot.Get());
-                }
-                break;
-            }
-            case kTray: {
-                D2D1_POINT_2F centre = D2D1::Point2F(x + part.width / 2, cy);
-                Capsule(context, D2D1::RectF(x, cy - half, x + part.width, cy + half), D2D1::ColorF(0, .012f));
-                D2D1_MATRIX_3X2_F outer;
-                context->GetTransform(&outer);
-                context->SetTransform(D2D1::Matrix3x2F::Rotation(90, centre) * outer);
-                glyphs::Draw(context, "chevron", Ink(1), centre, 11);
-                context->SetTransform(outer);
-                break;
-            }
-            case kStatus: {
-                D2D1_RECT_F capsule = D2D1::RectF(x + 3, cy - half, x + part.width - 3, cy + half);
-                Capsule(context, capsule, over ? lit : tint);
-                float at = capsule.left + 8;
-                if (charging >= 0)
-                    context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                       D2D1::IdentityMatrix(), std::clamp(1 - charge.morph, 0.f, 1.f)), nullptr);
-                WifiMark mark;
-                mark.bars = network.quality >= 75 ? 3 : network.quality >= 40 ? 2 : network.quality > 0 ? 1 : 0;
-                mark.generation = network.generation;
-                if (network.present)
-                    glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", Ink(1, network.connected ? 1.f : .55f), D2D1::Point2F(at + 7.5f, cy), 15, &mark);
-                else
-                    glyphs::Draw(context, "network", Ink(1, .55f), D2D1::Point2F(at + 7.5f, cy), 15);
-                at += 20;
-                const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
-                glyphs::Draw(context, sound, Ink(1), D2D1::Point2F(at + 7, cy), 14);
-                at += 14 + 7;
-                if (charging >= 0)
-                    context->PopLayer();
-                if (batteryLevel >= 0) {
-                    auto motion = charge;
-                    motion.expandedWidth = std::max(46.f, part.width - 10);
-                    motion.expandedHeight = 22;
-                    DrawBatteryPill(context, D2D1::RectF(at, cy - 9, at + 46, cy + 9), batteryLevel, batteryConnected, charging >= 0 ? &motion : nullptr);
-                }
-                break;
-            }
-            }
-        }
+        DrawDexCapture(context, cy, half, tint, lit);
     });
 }
 
@@ -592,28 +619,57 @@ void TopBar::CloseMedia() {
     Layout();
 }
 
-void TopBar::Press(int id) {
-    if (style::companionBar && !fullscreenInteractive) return;
-    // Peer dismissal can synchronously repack the row in reduced motion. Keep the slot that actually received the click.
-    struct EndPress{int& id;~EndPress(){id=0;}} endPress{pressedFixedId};
-    if(style::companionBar&&(id==5||id==7||id==kCompanionClipboard)){pressedFixedBounds=CompanionButtonBounds(id);pressedFixedId=id;}
-    if (style::companionBar && beforeCompanionOpen) {
-        if(id==kClock)beforeCompanionOpen(CompanionPanel::Calendar);
-        else if(id==kNotices)beforeCompanionOpen(CompanionPanel::Notifications);
-        else if(id==kStatus)beforeCompanionOpen(CompanionPanel::Quick);
-        else if(id==kClipboard)beforeCompanionOpen(CompanionPanel::Clipboard);
-        else if(id==kChip)beforeCompanionOpen(CompanionPanel::Media);
+void TopBar::PressDropTarget() {
+    if (!drop) {
+        drop = std::make_unique<MediaDrop>();
+        drop->openSound = openSound;
+        drop->openFullscreen = openFullscreen;
+        drop->openOutput = openOutput;
+        drop->source = session.get();
+        drop->SetOwnedArea([this](POINT at) { return Contains(at); });
     }
-    if (PressActivity(id)) return;
-    HideActivities();
-    if (id != kChip && drop) drop->HideNow();
+    RECT box{};
+    GetWindowRect(right->Handle(), &box);
+    for (const Part& part : parts) {
+        if (part.id == kChip) {
+            drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
+            drop->anchorCenter = float(box.left) + (part.left + part.width / 2) * right->Scale();
+        }
+    }
+    if (style::companionBar && glance->Visible()) {
+        glance->VisibleFootprint(box);
+        drop->anchorPixels=float(box.right-box.left);
+        drop->anchorCenter = (box.left + box.right) * .5f;
+        drop->anchorRight = float(box.right);
+    }
+    drop->companion = style::companionBar;
+    drop->openWithoutFocus=style::companionBar && glanceHoverOpening;
+    drop->FromTop(3);
+    drop->SetOutput(audio->DeviceName());
+    drop->Play(media);
+}
+
+void TopBar::PrepareCompanionPanel(int& id) {
+    if(id==kClock)beforeCompanionOpen(CompanionPanel::Calendar);
+    else if(id==kNotices)beforeCompanionOpen(CompanionPanel::Notifications);
+    else if(id==kStatus)beforeCompanionOpen(CompanionPanel::Quick);
+    else if(id==kClipboard)beforeCompanionOpen(CompanionPanel::Clipboard);
+    else if(id==kChip)beforeCompanionOpen(CompanionPanel::Media);
+}
+
+void TopBar::OpenCalendarCapsule() {
+    RECT capsule{};
+    if (style::companionBar && openCalendarFromCapsule && left && left->VisibleFootprint(capsule) && !IsRectEmpty(&capsule))
+        openCalendarFromCapsule(capsule);
+    else if (openCalendar)
+        openCalendar();
+    return;
+}
+
+void TopBar::HandleTopAction(int& id) {
     switch (id) {
     case kClock: {
-        RECT capsule{};
-        if (style::companionBar && openCalendarFromCapsule && left && left->VisibleFootprint(capsule) && !IsRectEmpty(&capsule))
-            openCalendarFromCapsule(capsule);
-        else if (openCalendar)
-            openCalendar();
+        OpenCalendarCapsule();
         break;
     }
     case kChip: {
@@ -621,33 +677,7 @@ void TopBar::Press(int id) {
             drop->Close();
             break;
         }
-        if (!drop) {
-            drop = std::make_unique<MediaDrop>();
-            drop->openSound = openSound;
-            drop->openFullscreen = openFullscreen;
-            drop->openOutput = openOutput;
-            drop->source = session.get();
-            drop->SetOwnedArea([this](POINT at) { return Contains(at); });
-        }
-        RECT box{};
-        GetWindowRect(right->Handle(), &box);
-        for (const Part& part : parts) {
-            if (part.id == kChip) {
-                drop->anchorRight = float(box.left) + (part.left + part.width) * right->Scale();
-                drop->anchorCenter = float(box.left) + (part.left + part.width / 2) * right->Scale();
-            }
-        }
-        if (style::companionBar && glance->Visible()) {
-            glance->VisibleFootprint(box);
-            drop->anchorPixels=float(box.right-box.left);
-            drop->anchorCenter = (box.left + box.right) * .5f;
-            drop->anchorRight = float(box.right);
-        }
-        drop->companion = style::companionBar;
-        drop->openWithoutFocus=style::companionBar && glanceHoverOpening;
-        drop->FromTop(3);
-        drop->SetOutput(audio->DeviceName());
-        drop->Play(media);
+        PressDropTarget();
         break;
     }
     case kCapture:
@@ -674,48 +704,105 @@ void TopBar::Press(int id) {
     }
 }
 
-bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    if (!isLeft && message == PinnedTraySource::kChanged) {
-        size_t before = pinnedTray.Count();
-        if (pinnedTray.Update() && !concealed) {
-            if (before != pinnedTray.Count())
-                Layout();
-            else
-                DrawRight();
-        }
-        return true;
+void TopBar::Press(int id) {
+    if (style::companionBar && !fullscreenInteractive) return;
+    // Peer dismissal can synchronously repack the row in reduced motion. Keep the slot that actually received the click.
+    struct EndPress{int& id;~EndPress(){id=0;}} endPress{pressedFixedId};
+    if(style::companionBar&&(id==5||id==7||id==kCompanionClipboard)){pressedFixedBounds=CompanionButtonBounds(id);pressedFixedId=id;}
+    if (style::companionBar && beforeCompanionOpen) {
+        PrepareCompanionPanel(id);
     }
-    if (!isLeft && !style::companionBar && pinnedTray.Message(message, l, right->Scale()))
-        return true;
-    Surface& piece = isLeft ? *left : *right;
-    const std::vector<Part>& row = isLeft ? leftParts : parts;
-    auto at = [&] {
-        float x = GET_X_LPARAM(l) / piece.Scale();
-        for (const Part& part : row)
-            if (x >= part.left && x < part.left + part.width) return part.id;
-        return 0;
-    };
-    auto repaint = [&] {
-        if (isLeft) DrawLeft();
-        else DrawRight();
-    };
-    bool& tracking = isLeft ? trackingLeft : trackingRight;
+    if (PressActivity(id)) return;
+    HideActivities();
+    if (id != kChip && drop) drop->HideNow();
+    HandleTopAction(id);
+}
+
+void TopBar::UpdateCompanionTime() {
+    if (fullscreenWatch && style::companionBar) ObserveFullscreen(GetForegroundWindow());
+    RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    if (!probe&&!activities.empty()) ReadActivities();
+    const DWORD previous = foregroundPid;
+    if (!concealed && style::companionBar) ForegroundName();
+    if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||
+        (style::companionBar && HomeInMotion()))) {
+        Layout();
+    } else if(!concealed && style::companionBar) {
+        const auto shown=companion_clock::Time(now);
+        if(referenceTime!=shown) {
+            referenceTime=shown;
+            DrawReferenceStatus();
+        }
+    }
+}
+
+bool TopBar::ResolveTopPiece(WPARAM& wParam, LPARAM& lParam) {
+    const int piece = int(wParam - 2);
+    if (piece == 2) compactInkBusy = false;
+    if (lParam < 0 || concealed || !style::companionBar || !dock_look::AdaptiveInkEnabled()) return true;
+    const bool known = compactInkKnown[piece];
+    const bool prev = known ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
+    const bool dark = dock_look::SampleDarkInk(lParam / 10000.0, known, prev);
+    compactInkKnown[piece] = true;
+    compactDarkInk[piece] = dark;
+    if (dark == prev) return true;
+    if (piece == 0) DrawReferenceStatus();
+    else if (piece == 1) DrawReferenceRight();
+    else DrawGlance();
+    return false;
+}
+
+void TopBar::UpdateInputLanguage() {
+    std::wstring next = InputLanguageName();
+    if (!concealed && next != language) {
+        language = next;
+        Layout();
+    }
+}
+
+bool TopBar::RefreshPinnedTray() {
+    size_t before = pinnedTray.Count();
+    if (pinnedTray.Update() && !concealed) {
+        if (before != pinnedTray.Count())
+            Layout();
+        else
+            DrawRight();
+    }
+    return true;
+}
+
+bool TopBar::TrackTopPiece(auto& piece, auto& at, auto& repaint, bool& tracking) {
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, piece.Handle(), 0};
+        tracking = TrackMouseEvent(&track) != FALSE;
+    }
+    int id = at();
+    if(id!=companionHoverId || companionHoverHost!=piece.Handle())ArmCompanionHover(piece.Handle(),id);
+    if (id != hover) {
+        hover = id;
+        repaint();
+    }
+    return true;
+}
+
+bool TopBar::UpdateChargeVisibility(LRESULT& result) {
+    StopCharge();
+    if (!concealed)
+        DrawRight();
+    result = TRUE;
+    return true;
+}
+
+std::optional<bool> TopBar::HandleTopPointer(UINT& message, LRESULT& result, auto& piece, auto& at, auto& repaint,
+    bool& tracking) {
     switch (message) {
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;
         return true;
     case WM_MOUSEMOVE: {
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, piece.Handle(), 0};
-            tracking = TrackMouseEvent(&track) != FALSE;
-        }
-        int id = at();
-        if(id!=companionHoverId || companionHoverHost!=piece.Handle())ArmCompanionHover(piece.Handle(),id);
-        if (id != hover) {
-            hover = id;
-            repaint();
-        }
-        return true;
+        return TrackTopPiece(piece, at, repaint, tracking);
     }
     case WM_MOUSELEAVE:
         CancelCompanionHover(piece.Handle());
@@ -733,36 +820,22 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         down = 0;
         return true;
     }
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> TopBar::HandleTopTimer(UINT& message, WPARAM& wParam, auto& piece) {
+    switch (message) {
     case WM_TIMER:
-        if(w==kCompanionHoverTimer)return InvokeCompanionHover(piece.Handle());
-        if (w == kClockTimer) {
-            if (fullscreenWatch && style::companionBar) ObserveFullscreen(GetForegroundWindow());
-            RefreshPower(true);  // cheap fallback if a device/driver missed the power broadcast
-            SYSTEMTIME now{};
-            GetLocalTime(&now);
-            if (!probe&&!activities.empty()) ReadActivities();
-            const DWORD previous = foregroundPid;
-            if (!concealed && style::companionBar) ForegroundName();
-            if (!concealed && (!activities.empty() || clock != ClockText(now) || previous != foregroundPid ||
-                (style::companionBar && HomeInMotion()))) {
-                Layout();
-            } else if(!concealed && style::companionBar) {
-                const auto shown=companion_clock::Time(now);
-                if(referenceTime!=shown) {
-                    referenceTime=shown;
-                    DrawReferenceStatus();
-                }
-            }
-        } else if (w == kLanguageTimer) {
-            std::wstring next = InputLanguageName();
-            if (!concealed && next != language) {
-                language = next;
-                Layout();
-            }
-        } else if (w == kWifiTimer) {
+        if(wParam==kCompanionHoverTimer)return InvokeCompanionHover(piece.Handle());
+        if (wParam == kClockTimer) {
+            UpdateCompanionTime();
+        } else if (wParam == kLanguageTimer) {
+            UpdateInputLanguage();
+        } else if (wParam == kWifiTimer) {
             network = wifi->Read();
             if (!concealed) DrawRight();
-        } else if (w == kInkTimer) {
+        } else if (wParam == kInkTimer) {
             // A slow fallback after the first reading.
             SetTimer(right->Handle(), kInkTimer, style::companionBar ? (OnBattery() ? 2000 : 1000)
                                                                      : (OnBattery() ? 300000 : 120000), nullptr);
@@ -771,53 +844,50 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
             return false;
         }
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> TopBar::HandleTopSystemEvent(UINT& message, bool& isLeft, WPARAM& wParam, LPARAM& lParam, LRESULT& result) {
+    switch (message) {
     case WM_POWERBROADCAST:
         if (isLeft)
             return false;
-        if (w == PBT_APMPOWERSTATUSCHANGE || w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
+        if (wParam == PBT_APMPOWERSTATUSCHANGE || wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND) {
             RefreshPower(true);
             if(style::companionBar && !concealed) Layout();
             result = TRUE;
             return true;
         }
-        if (w == PBT_APMSUSPEND) {
-            StopCharge();
-            if (!concealed)
-                DrawRight();
-            result = TRUE;
-            return true;
+        if (wParam == PBT_APMSUSPEND) {
+            return UpdateChargeVisibility(result);
         }
         return false;
     case kInkMessage:
-        if (w >= 2 && w <= 4) {
-            const int piece = int(w - 2);
-            if (piece == 2) compactInkBusy = false;
-            if (l < 0 || concealed || !style::companionBar || !dock_look::AdaptiveInkEnabled()) return true;
-            const bool known = compactInkKnown[piece];
-            const bool prev = known ? compactDarkInk[piece] : dock_look::DefaultDarkInk();
-            const bool dark = dock_look::SampleDarkInk(l / 10000.0, known, prev);
-            compactInkKnown[piece] = true;
-            compactDarkInk[piece] = dark;
-            if (dark == prev) return true;
-            if (piece == 0) DrawReferenceStatus();
-            else if (piece == 1) DrawReferenceRight();
-            else DrawGlance();
-        } else if (l >= 0 && !style::companionBar) UseInk(w ? 1 : 0, l / 10000.0);
+        if (wParam >= 2 && wParam <= 4) {
+            if (ResolveTopPiece(wParam, lParam)) return true;
+        } else if (lParam >= 0 && !style::companionBar) UseInk(wParam ? 1 : 0, lParam / 10000.0);
         return true;
     case kFullscreenObserve:
         fullscreenQueued = false;
         ObserveFullscreen(GetForegroundWindow());
         return true;
     case kBarMessage:
-        if (w == ABN_FULLSCREENAPP) {
+        if (wParam == ABN_FULLSCREENAPP) {
             if (style::companionBar) ObserveFullscreen(GetForegroundWindow());
-            else Conceal(l != 0);
+            else Conceal(lParam != 0);
         }
-        else if (w == ABN_POSCHANGED) Reserve(true);
+        else if (wParam == ABN_POSCHANGED) Reserve(true);
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> TopBar::HandleTopDeviceEvent(UINT& message, WPARAM& wParam, LPARAM& lParam) {
+    switch (message) {
     case AudioWatcher::kVolumeMessage:
-        volume = int(w);
-        muted = l != 0;
+        volume = int(wParam);
+        muted = lParam != 0;
         DrawRight();
         if(style::companionBar && !concealed && HomeInMotion()) DrawReferenceHome();
         return true;
@@ -840,6 +910,34 @@ bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& res
         ReadMedia();
         if (!concealed) Layout();
         return true;
+    }
+    return std::nullopt;
+}
+
+bool TopBar::Message(bool isLeft, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (!isLeft && message == PinnedTraySource::kChanged) {
+        return RefreshPinnedTray();
+    }
+    if (!isLeft && !style::companionBar && pinnedTray.Message(message, l, right->Scale()))
+        return true;
+    Surface& piece = isLeft ? *left : *right;
+    const std::vector<Part>& row = isLeft ? leftParts : parts;
+    auto at = [&] {
+        float x = GET_X_LPARAM(l) / piece.Scale();
+        for (const Part& part : row)
+            if (x >= part.left && x < part.left + part.width) return part.id;
+        return 0;
+    };
+    auto repaint = [&] {
+        if (isLeft) DrawLeft();
+        else DrawRight();
+    };
+    bool& tracking = isLeft ? trackingLeft : trackingRight;
+    if (auto handled = HandleTopPointer(message, result, piece, at, repaint, tracking)) return *handled;
+    if (auto handled = HandleTopTimer(message, w, piece)) return *handled;
+    if (auto handled = HandleTopSystemEvent(message, isLeft, w, l, result)) return *handled;
+    if (auto handled = HandleTopDeviceEvent(message, w, l)) return *handled;
+    switch (message) {
     case activity::kChangedMessage:
         if(probe)return true;
         ReadActivities();

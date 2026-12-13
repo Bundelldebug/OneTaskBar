@@ -95,6 +95,55 @@ void TouchInput::Pan(POINT at) {
     }
 }
 
+void TouchInput::EmitLastSample(auto& sample) {
+    bool wasPanning = panning;
+    contact = 0;
+    if (current == this)
+        current = nullptr;
+    last = sample.point;
+    double slop = 8 * GetDpiForWindow(window) / 96.0;
+    bool moved = std::max(std::abs(last.x - origin.x), std::abs(last.y - origin.y)) >= slop;
+    if (!wasPanning) {
+        if (!dragged && ((moved && mode != TouchScroll::None) || sample.time - began >= kContextHold)) {
+            Emit(WM_CANCELMODE, 0, last);
+            if (!moved)
+                Emit(WM_RBUTTONUP, 0, last);
+        } else {
+            if (moved && !dragged)
+                Emit(WM_MOUSEMOVE, MK_LBUTTON, last);
+            Emit(WM_LBUTTONUP, 0, last);
+        }
+    }
+    if (GetCapture() == window)
+        ReleaseCapture();
+    Emit(WM_MOUSELEAVE, 0, last);
+    panning = false;
+}
+
+void TouchInput::ResolveTouchMode(auto& sample) {
+    int dx = sample.point.x - origin.x, dy = sample.point.y - origin.y;
+    double slop = 8 * GetDpiForWindow(window) / 96.0;
+    bool moved = std::max(std::abs(dx), std::abs(dy)) >= slop;
+    ULONGLONG elapsed = sample.time - began;
+    if (!panning && !dragged && mode != TouchScroll::None && moved && elapsed < kHold &&
+        (mode == TouchScroll::Pages || std::abs(dy) >= std::abs(dx))) {
+        panning = true;
+        horizontal = mode == TouchScroll::Pages && std::abs(dx) > std::abs(dy);
+        Emit(WM_CANCELMODE, 0, origin);
+        if (GetCapture() == window)
+            ReleaseCapture();
+    }
+    if (panning) {
+        Pan(sample.point);
+    } else if (mode == TouchScroll::None || elapsed >= kHold ||
+               (mode == TouchScroll::Swipe && std::abs(dx) > std::abs(dy))) {
+        dragged = dragged || moved;
+        Emit(WM_MOUSEMOVE, MK_LBUTTON, sample.point);
+    }
+    last = sample.point;
+    return;
+}
+
 void TouchInput::Feed(const Sample& sample) {
     if (!window || !sample.id)
         return;
@@ -124,51 +173,10 @@ void TouchInput::Feed(const Sample& sample) {
         return;
     }
     if (sample.message == WM_POINTERUPDATE && (sample.flags & POINTER_FLAG_INCONTACT)) {
-        int dx = sample.point.x - origin.x, dy = sample.point.y - origin.y;
-        double slop = 8 * GetDpiForWindow(window) / 96.0;
-        bool moved = std::max(std::abs(dx), std::abs(dy)) >= slop;
-        ULONGLONG elapsed = sample.time - began;
-        if (!panning && !dragged && mode != TouchScroll::None && moved && elapsed < kHold &&
-            (mode == TouchScroll::Pages || std::abs(dy) >= std::abs(dx))) {
-            panning = true;
-            horizontal = mode == TouchScroll::Pages && std::abs(dx) > std::abs(dy);
-            Emit(WM_CANCELMODE, 0, origin);
-            if (GetCapture() == window)
-                ReleaseCapture();
-        }
-        if (panning) {
-            Pan(sample.point);
-        } else if (mode == TouchScroll::None || elapsed >= kHold ||
-                   (mode == TouchScroll::Swipe && std::abs(dx) > std::abs(dy))) {
-            dragged = dragged || moved;
-            Emit(WM_MOUSEMOVE, MK_LBUTTON, sample.point);
-        }
-        last = sample.point;
-        return;
+        return ResolveTouchMode(sample);
     }
     if (sample.message == WM_POINTERUP) {
-        bool wasPanning = panning;
-        contact = 0;
-        if (current == this)
-            current = nullptr;
-        last = sample.point;
-        double slop = 8 * GetDpiForWindow(window) / 96.0;
-        bool moved = std::max(std::abs(last.x - origin.x), std::abs(last.y - origin.y)) >= slop;
-        if (!wasPanning) {
-            if (!dragged && ((moved && mode != TouchScroll::None) || sample.time - began >= kContextHold)) {
-                Emit(WM_CANCELMODE, 0, last);
-                if (!moved)
-                    Emit(WM_RBUTTONUP, 0, last);
-            } else {
-                if (moved && !dragged)
-                    Emit(WM_MOUSEMOVE, MK_LBUTTON, last);
-                Emit(WM_LBUTTONUP, 0, last);
-            }
-        }
-        if (GetCapture() == window)
-            ReleaseCapture();
-        Emit(WM_MOUSELEAVE, 0, last);
-        panning = false;
+        EmitLastSample(sample);
     }
 }
 

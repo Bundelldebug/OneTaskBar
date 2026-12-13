@@ -63,6 +63,108 @@ double Contrast(const RECT& region) {
 }
 }
 
+static void CheckPageScroll(Json& original, bool& passed, Json& controls, Json& navigation, Json& pictures) {
+    SettingsWindow window;
+    window.action = [](const std::string&, int) { return std::wstring(); };
+    window.state = [](const std::string&) { return false; };
+    window.Open();
+    controls = window.ProbeControls();
+    for (const auto& control : controls.Items())
+        passed = control["passed"].Bool() && passed;
+    passed = data::Save(L"settings.json", original) && passed;
+    window.Reload();
+    style::Reload();
+    navigation = window.ProbeNavigation();
+    for (const auto& check : navigation.Items())
+        passed = check["passed"].Bool() && passed;
+    SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    for (int page = 0; page < window.ProbePages(); ++page) {
+        if (!window.ProbePage(page, 0))
+            continue;
+        for (int scroll : {0, 100000}) {
+            window.ProbePage(page, float(scroll));
+            Pump(80);
+            std::wstring name = L"settings-" + std::to_wstring(page) + (scroll ? L"-bottom.png" : L"-top.png");
+            bool saved = SaveProbeWindow(window.Handle(), DataFolder() + L"\\" + name);
+            passed = passed && saved;
+            pictures.Push(Json::Of(name));
+        }
+    }
+    window.Hide();
+}
+
+static void CheckContrastCache(bool& passed, Json& materials, Surface& glass, double& weak, double& strong, int& radius,
+    bool& consumers) {
+    glass.SetBackdropBlur(dock_look::StartBlur());
+    glass.SetBackdropHidden(!dock_look::StartBlurred());
+    glass.DrawPlate([](ID2D1DeviceContext*) {});
+    glass.Show();
+    Pump(220);
+    double contrast = Contrast(RECT{200, 200, 700, 330});
+    if (radius == 2) {
+        weak = contrast;
+        // Keep the displayed brush alive while more variants than the cache can retain are created.
+        auto live = wc::Compositor::Instance().HostBackdrop();
+        bool brushes = bool(live);
+        for (int value = 0; value <= 40; ++value)
+            brushes = bool(wc::VividBackdrop(live.Get(), float(value), 1.f)) && brushes;
+        size_t retained = wc::BackdropFactoryCount();
+        wc::ClearBackdropFactories();
+        Pump(220);
+        double after = Contrast(RECT{200, 200, 700, 330});
+        bool valid = brushes && retained <= 8 && wc::BackdropFactoryCount() == 0 &&
+                     contrast > 1 && std::abs(after - contrast) < contrast * .05;
+        Json cache = Json::Object();
+        cache.Set("variantsCreated", Json::Of(41.0));
+        cache.Set("factoriesRetained", Json::Of(double(retained)));
+        cache.Set("displayedBrushAfterEvictionAndClear", Json::Of(valid));
+        cache.Set("contrastAfter", Json::Of(after));
+        materials.Push(std::move(cache));
+        passed = valid && passed;
+    }
+    if (radius == 40)
+        strong = contrast;
+    std::wstring name = L"material-blur-" + std::to_wstring(radius) + L".png";
+    passed = SaveProbeScreen(DataFolder() + L"\\" + name) && consumers && passed;
+    Json row = Json::Object();
+    row.Set("radius", Json::Of(double(radius)));
+    row.Set("consumersPassed", Json::Of(consumers));
+    row.Set("contrast", Json::Of(contrast));
+    materials.Push(std::move(row));
+}
+
+static void CheckFieldRadius(Json& original, bool& passed, Json& materials) {
+    // A real composition surface above a known contrast field. Positive slider values must differ on screen.
+    Surface field(L"One TaskBar material field", true);
+    Surface glass(L"One TaskBar material check", true, true);
+    field.Place(100, 100, 800, 400);
+    field.Draw([](ID2D1DeviceContext* context) {
+        for (int x = 0; x < 800; x += 100) {
+            Com<ID2D1SolidColorBrush> brush;
+            float shade = (x / 100) % 2 ? 1.f : 0.f;
+            context->CreateSolidColorBrush(D2D1::ColorF(shade, shade, shade, 1.f), brush.Put());
+            context->FillRectangle(D2D1::RectF(float(x), 0, float(x + 100), 400), brush.Get());
+        }
+    });
+    field.Show();
+    glass.Place(150, 150, 600, 250);
+    glass.SetGlassShape(D2D1::RectF(0, 0, 600 / glass.Scale(), 250 / glass.Scale()), 20);
+    double weak = -1, strong = -1;
+    for (int radius : {0, 2, 16, 40}) {
+        Json fixture = original;
+        fixture.Set("DockMaterialCustom", Json::Of(true));
+        fixture.Set("StartMaterialCustom", Json::Of(true));
+        fixture.Set("DockMaterialBlur", Json::Of(double(radius)));
+        fixture.Set("StartMaterialBlur", Json::Of(double(radius)));
+        passed = data::Save(L"settings.json", fixture) && passed;
+        style::Reload();
+        bool consumers = dock_look::Blur() == radius && dock_look::StartBlur() == radius &&
+                         dock_look::Blurred() == (radius != 0) && dock_look::StartBlurred() == (radius != 0);
+        CheckContrastCache(passed, materials, glass, weak, strong, radius, consumers);
+    }
+    passed = weak > 1 && strong >= 0 && strong < weak * .95 && passed;
+}
+
 bool ProbeWindow() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -72,99 +174,10 @@ bool ProbeWindow() {
     bool passed = true;
     Json pictures = Json::Array(), materials = Json::Array(), controls = Json::Array(), navigation = Json::Array();
     {
-        SettingsWindow window;
-        window.action = [](const std::string&, int) { return std::wstring(); };
-        window.state = [](const std::string&) { return false; };
-        window.Open();
-        controls = window.ProbeControls();
-        for (const auto& control : controls.Items())
-            passed = control["passed"].Bool() && passed;
-        passed = data::Save(L"settings.json", original) && passed;
-        window.Reload();
-        style::Reload();
-        navigation = window.ProbeNavigation();
-        for (const auto& check : navigation.Items())
-            passed = check["passed"].Bool() && passed;
-        SetWindowPos(window.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        for (int page = 0; page < window.ProbePages(); ++page) {
-            if (!window.ProbePage(page, 0))
-                continue;
-            for (int scroll : {0, 100000}) {
-                window.ProbePage(page, float(scroll));
-                Pump(80);
-                std::wstring name = L"settings-" + std::to_wstring(page) + (scroll ? L"-bottom.png" : L"-top.png");
-                bool saved = SaveProbeWindow(window.Handle(), DataFolder() + L"\\" + name);
-                passed = passed && saved;
-                pictures.Push(Json::Of(name));
-            }
-        }
-        window.Hide();
+        CheckPageScroll(original, passed, controls, navigation, pictures);
     }
     {
-        // A real composition surface above a known contrast field. Positive slider values must differ on screen.
-        Surface field(L"One TaskBar material field", true);
-        Surface glass(L"One TaskBar material check", true, true);
-        field.Place(100, 100, 800, 400);
-        field.Draw([](ID2D1DeviceContext* context) {
-            for (int x = 0; x < 800; x += 100) {
-                Com<ID2D1SolidColorBrush> brush;
-                float shade = (x / 100) % 2 ? 1.f : 0.f;
-                context->CreateSolidColorBrush(D2D1::ColorF(shade, shade, shade, 1.f), brush.Put());
-                context->FillRectangle(D2D1::RectF(float(x), 0, float(x + 100), 400), brush.Get());
-            }
-        });
-        field.Show();
-        glass.Place(150, 150, 600, 250);
-        glass.SetGlassShape(D2D1::RectF(0, 0, 600 / glass.Scale(), 250 / glass.Scale()), 20);
-        double weak = -1, strong = -1;
-        for (int radius : {0, 2, 16, 40}) {
-            Json fixture = original;
-            fixture.Set("DockMaterialCustom", Json::Of(true));
-            fixture.Set("StartMaterialCustom", Json::Of(true));
-            fixture.Set("DockMaterialBlur", Json::Of(double(radius)));
-            fixture.Set("StartMaterialBlur", Json::Of(double(radius)));
-            passed = data::Save(L"settings.json", fixture) && passed;
-            style::Reload();
-            bool consumers = dock_look::Blur() == radius && dock_look::StartBlur() == radius &&
-                             dock_look::Blurred() == (radius != 0) && dock_look::StartBlurred() == (radius != 0);
-            glass.SetBackdropBlur(dock_look::StartBlur());
-            glass.SetBackdropHidden(!dock_look::StartBlurred());
-            glass.DrawPlate([](ID2D1DeviceContext*) {});
-            glass.Show();
-            Pump(220);
-            double contrast = Contrast(RECT{200, 200, 700, 330});
-            if (radius == 2) {
-                weak = contrast;
-                // Keep the displayed brush alive while more variants than the cache can retain are created.
-                auto live = wc::Compositor::Instance().HostBackdrop();
-                bool brushes = bool(live);
-                for (int value = 0; value <= 40; ++value)
-                    brushes = bool(wc::VividBackdrop(live.Get(), float(value), 1.f)) && brushes;
-                size_t retained = wc::BackdropFactoryCount();
-                wc::ClearBackdropFactories();
-                Pump(220);
-                double after = Contrast(RECT{200, 200, 700, 330});
-                bool valid = brushes && retained <= 8 && wc::BackdropFactoryCount() == 0 &&
-                             contrast > 1 && std::abs(after - contrast) < contrast * .05;
-                Json cache = Json::Object();
-                cache.Set("variantsCreated", Json::Of(41.0));
-                cache.Set("factoriesRetained", Json::Of(double(retained)));
-                cache.Set("displayedBrushAfterEvictionAndClear", Json::Of(valid));
-                cache.Set("contrastAfter", Json::Of(after));
-                materials.Push(std::move(cache));
-                passed = valid && passed;
-            }
-            if (radius == 40)
-                strong = contrast;
-            std::wstring name = L"material-blur-" + std::to_wstring(radius) + L".png";
-            passed = SaveProbeScreen(DataFolder() + L"\\" + name) && consumers && passed;
-            Json row = Json::Object();
-            row.Set("radius", Json::Of(double(radius)));
-            row.Set("consumersPassed", Json::Of(consumers));
-            row.Set("contrast", Json::Of(contrast));
-            materials.Push(std::move(row));
-        }
-        passed = weak > 1 && strong >= 0 && strong < weak * .95 && passed;
+        CheckFieldRadius(original, passed, materials);
     }
     passed = data::Save(L"settings.json", original) && passed;
     style::Reload();

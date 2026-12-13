@@ -164,6 +164,21 @@ float BlockPainter::ColumnRange(const std::vector<Block>& blocks, size_t begin, 
     return y;
 }
 
+void BlockPainter::DrawTimeCard(float& left, float& right, float& y, int& arrived, float& preceding, D2D1_RECT_F& box,
+    auto& body) {
+    double time = state.arrival - .12 * arrived;
+    if (arrived && time > 0 && time < .24) {
+        float centre = (left + right) * .5f;
+        float thickness = 9 * (1 - float(time / .24));
+        fluid_look::Thread(context, D2D1::RectF(centre - 30, preceding - 12, centre + 30, preceding),
+                           D2D1::RectF(centre - 28, y, centre + 28, y + 12), false, thickness, .8f);
+    }
+    size_t before = spots.size();
+    fluid_look::Arrive(context, box, 24, time, body);
+    if (time < fluid_look::kArriveSeconds)
+        spots.resize(before);
+}
+
 float BlockPainter::Cards(const std::vector<Block>& blocks, float left, float right, float y) {
     int arrived = 0;
     float preceding = 0;
@@ -188,17 +203,7 @@ float BlockPainter::Cards(const std::vector<Block>& blocks, float left, float ri
                     ColumnRange(blocks, begin, end, left + 4, right - 4, y + 4);
                 };
                 if (style::Fluid() && style::Animations() && state.arrival < 1.1) {
-                    double time = state.arrival - .12 * arrived;
-                    if (arrived && time > 0 && time < .24) {
-                        float centre = (left + right) * .5f;
-                        float thickness = 9 * (1 - float(time / .24));
-                        fluid_look::Thread(context, D2D1::RectF(centre - 30, preceding - 12, centre + 30, preceding),
-                                           D2D1::RectF(centre - 28, y, centre + 28, y + 12), false, thickness, .8f);
-                    }
-                    size_t before = spots.size();
-                    fluid_look::Arrive(context, box, 24, time, body);
-                    if (time < fluid_look::kArriveSeconds)
-                        spots.resize(before);
+                    DrawTimeCard(left, right, y, arrived, preceding, box, body);
                 } else {
                     body();
                 }
@@ -212,16 +217,20 @@ float BlockPainter::Cards(const std::vector<Block>& blocks, float left, float ri
     return y;
 }
 
+float BlockPainter::DrawBlockText(auto& block, float& left, float& right, float& y) {
+    std::wstring text = block.text ? block.text() : block.detail.empty() ? block.title : block.detail;
+    float x = left + block.left, width = right - block.right - x;
+    float height = Paragraph(context, text, block.size, x, y + block.top, width, block.muted ? palette.muted : palette.text, 0,
+                             Align::Leading, block.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
+    return y + block.top + (text.empty() ? 16 : height) + block.bottom;
+}
+
 float BlockPainter::One(const Block& block, float left, float right, float y, bool first) {
     switch (block.kind) {
     case Kind::Heading:
         return Heading(block, left, right, y, first);
     case Kind::Note: {
-        std::wstring text = block.text ? block.text() : block.detail.empty() ? block.title : block.detail;
-        float x = left + block.left, width = right - block.right - x;
-        float height = Paragraph(context, text, block.size, x, y + block.top, width, block.muted ? palette.muted : palette.text, 0,
-                                 Align::Leading, block.bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
-        return y + block.top + (text.empty() ? 16 : height) + block.bottom;
+        return DrawBlockText(block, left, right, y);
     }
     case Kind::Toggle:
         return Toggle(block, left, right, y);
@@ -323,6 +332,19 @@ float BlockPainter::Choice(const Block& block, float left, float right, float y)
     return y + 30 + tall;
 }
 
+void BlockPainter::DrawChipOptions(auto& block, float& x, float& centerY, auto& self) {
+    centerY += 8;
+    float cx = x + 2;
+    for (int i = 0; i < int(block.extra.size()); ++i) {
+        float width = ChipWidth(block.extra[size_t(i)]);
+        Chip(D2D1::RectF(cx, centerY, cx + width, centerY + kChip), {self, 100 + i}, block.extra[size_t(i)], false, [self, i] {
+            if (self->extraSet) self->extraSet(i);
+        });
+        cx += width + 1;
+    }
+    centerY += kChip;
+}
+
 float BlockPainter::Chips(const Block& block, float left, float right, float y) {
     float x = left + 15, end = right - 15;
     float cy = y + 14;
@@ -358,16 +380,7 @@ float BlockPainter::Chips(const Block& block, float left, float right, float y) 
         cy += kChip + 8;
     }
     if (!block.extra.empty()) {
-        cy += 8;
-        float cx = x + 2;
-        for (int i = 0; i < int(block.extra.size()); ++i) {
-            float width = ChipWidth(block.extra[size_t(i)]);
-            Chip(D2D1::RectF(cx, cy, cx + width, cy + kChip), {self, 100 + i}, block.extra[size_t(i)], false, [self, i] {
-                if (self->extraSet) self->extraSet(i);
-            });
-            cx += width + 1;
-        }
-        cy += kChip;
+        DrawChipOptions(block, x, cy, self);
     }
     return cy + (block.columns > 0 || !block.extra.empty() ? 14 : 6);
 }

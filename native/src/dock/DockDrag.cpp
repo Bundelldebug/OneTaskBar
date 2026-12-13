@@ -40,15 +40,15 @@ bool Dock::DragStart(int x, int y) {
     slides.clear();
     preview = DockDrop{};
     if (!ghost) ghost.reset(new Surface(L"One TaskBar · drag", true));
-    float s = ghost->Scale();
-    int size = int(kGhost * s + .5f);
+    float scale = ghost->Scale();
+    int size = int(kGhost * scale + .5f);
     POINT at;
     input::PointerPosition(&at);
     ghost->Place(at.x - size / 2, at.y - size / 2, size, size);
     for (const auto& item : items)
         if (SameKey(item.pin.key, dragKey))
             ghost->Draw([&](ID2D1DeviceContext* context) {
-                if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * s * 1.08f + .5f), DockIconIdentity(item.pin)))
+                if (auto* bitmap = Icons::Get(context, DockIconSource(item.pin), int(30 * scale * 1.08f + .5f), DockIconIdentity(item.pin)))
                     context->DrawBitmap(bitmap, D2D1::RectF(6, 6, 36, 36), .94f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             });
     ghost->Show();
@@ -89,10 +89,10 @@ Dock::DockDrop Dock::DropAt(POINT screen) const {
     DockDrop drop;
     POINT local = screen;
     ScreenToClient(apps.Handle(), &local);
-    float s = apps.Scale(), x = local.x / s, y = local.y / s;
+    float scale = apps.Scale(), x = local.x / scale, y = local.y / scale;
     if (style::DockVertical()) {
-        x = local.y / s;
-        y = 44 - local.x / s;
+        x = local.y / scale;
+        y = 44 - local.x / scale;
     }
     // The C# margins around the apps canvas.
     if (x < -12 || x > appsWidth + 12 || y < -12 || y > 44 + 18) return drop;
@@ -187,16 +187,7 @@ void Dock::ProbeDrag(int from, int to) {
     PreviewDrop(drop);
 }
 
-void Dock::DragEnd(bool commit) {
-    if (dragKey.empty()) return;
-    std::wstring key = dragKey;
-    DockDrop drop;
-    if (commit) {
-        POINT at;
-        input::PointerPosition(&at);
-        drop = DropAt(at);
-    }
-    auto order = Arranged(drop);
+void Dock::CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& order) {
     // The drag is over before the capture goes: releasing it reports WM_CAPTURECHANGED at once.
     dragKey.clear();
     UnregisterHotKey(apps.Handle(), kEscapeHotkey);
@@ -233,6 +224,19 @@ void Dock::DragEnd(bool commit) {
     } else {
         DrawApps();
     }
+}
+
+void Dock::DragEnd(bool commit) {
+    if (dragKey.empty()) return;
+    std::wstring key = dragKey;
+    DockDrop drop;
+    if (commit) {
+        POINT at;
+        input::PointerPosition(&at);
+        drop = DropAt(at);
+    }
+    auto order = Arranged(drop);
+    CommitPinDrop(commit, key, drop, order);
 }
 
 void Dock::PlaceApp(const std::wstring& key, const WindowDropPlan& plan, HWND partner) {

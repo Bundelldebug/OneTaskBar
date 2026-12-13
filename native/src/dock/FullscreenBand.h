@@ -30,6 +30,9 @@ private:
     RECT band{};
     bool active = false, revealed = false, pinned = false;
     ULONGLONG leftAt = 0;
+
+    void AnimateCurtain();
+    void CreateCurtain();
 };
 
 }  // namespace otb

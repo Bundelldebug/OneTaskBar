@@ -117,6 +117,141 @@ void DockDisplays::FoldMedia(NowBar* keep) {
             entry.media->Fold();
 }
 
+void DockDisplays::CreatePrimaryDock(auto& dock) {
+    dock->master = &primary;
+    dock->startAction = [this] {
+        if (primary.startAction)
+            primary.startAction();
+    };
+    dock->searchAction = [this] {
+        if (primary.searchAction)
+            primary.searchAction();
+    };
+    dock->quickAction = [this] {
+        if (primary.quickAction)
+            primary.quickAction();
+    };
+    dock->noticeAction = [this] {
+        if (primary.noticeAction)
+            primary.noticeAction();
+    };
+    dock->trayAction = [this] {
+        if (primary.trayAction)
+            primary.trayAction();
+    };
+    dock->desktopsAction = [this] {
+        if (primary.desktopsAction)
+            primary.desktopsAction();
+    };
+    dock->appsAction = [this] {
+        if (primary.appsAction)
+            primary.appsAction();
+    };
+    dock->shortcut = [this](const std::wstring& key) {
+        if (primary.shortcut)
+            primary.shortcut(key);
+    };
+    dock->panelsOpen = [this] { return primary.panelsOpen && primary.panelsOpen(); };
+    dock->SetNoticeCount(primary.noticeCount);
+    dock->SetAutoHide(primary.autoHide);
+}
+
+void DockDisplays::ConnectDisplayBar(auto& entry, auto& dock, auto& bar) {
+    bar->monitor = [dock] { return dock->Monitor(); };
+    bar->insideLeft = [dock] { return dock->StatusLeft(); };
+    bar->insideChanged = [dock](float width) { dock->SetMediaInside(width); };
+    dock->statusMoved = [bar] { bar->Follow(); };
+    dock->mediaLeadPressed = [bar] { bar->Open(); };
+    bar->freeSpan = [dock](float& left, float& right) {
+        if (!dock->AppsLeft() || dock->AppsRight() < 0 || dock->StatusLeft() < 0) return false;
+        left = dock->AppsRight();
+        right = dock->StatusLeft();
+        return true;
+    };
+    bar->spaceChanged = [dock](float length) { dock->SetMediaSpace(length); };
+    bar->openOutput = media.openOutput;
+    bar->openSound = [this] {
+        if (media.openSound)
+            media.openSound();
+    };
+    bar->openFullscreen = [this, bar] {
+        if (fullscreen)
+            fullscreen(bar->Handle());
+    };
+    bar->expanding = [this, bar] { FoldMedia(bar); };
+    dock->panelsOpen = [this, bar] { return (primary.panelsOpen && primary.panelsOpen()) || bar->Expanded(); };
+    dock->shownChanged = [bar](bool shown) { bar->Conceal(!shown); };
+    dock->fullscreenChanged = [bar](bool full) { bar->Conceal(full); };
+    entry.chips = std::make_unique<ActivityChips>([bar] {
+        const auto line = bar->DockLine();
+        ActivityChips::Place at{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+        at.origin = line.origin;
+        at.centre = line.centre;
+        at.middle = line.middle;
+        at.roomLeft = line.roomLeft;
+        at.roomRight = line.roomRight;
+        at.mediaWidth = line.mediaWidth;
+        return at;
+    }, [dock] { return dock->Monitor(); });
+}
+
+void DockDisplays::ConnectDisplayChips(auto& entry, auto& parts, auto& dock, auto& bar) {
+    auto* chips = entry.chips.get();
+    bar->reserve = [chips](float gap, bool playing) { return chips->Reserved(gap, playing); };
+    bar->spaceChanged = [dock, chips](float length) { dock->SetMediaSpace(length + chips->SideLength(length > 0)); };
+    bar->placed = [chips] { chips->Refresh(); };
+    bar->unfolding = [chips] { chips->Fold(); };
+    bar->folded = [chips] { chips->Fold(); };
+    bar->starting = [] { activity::OpenClock(); };
+    chips->changed = [bar] { bar->Reload(); };
+    chips->mediaPresent = [bar] { return bar->MediaWanted(); };
+    chips->raiseMedia = [bar] { bar->Raise(); };
+    bar->moved = [chips] { chips->Follow(); };
+    bar->slot = [chips] { return chips->MediaSlot(); };
+    bar->round = [chips] { return chips->MediaRound(); };
+    bar->canDrag = [chips] { return chips->CanDragMedia(); };
+    bar->dragging = [chips](float offset) { chips->MediaDrag(offset); };
+    bar->dragged = [chips] { chips->MediaDragEnd(); };
+    chips->mediaMoved = [bar] { bar->Replace(); };
+    chips->mediaOpen = [bar] { return bar->Opened(); };
+    bar->yielded = [chips] { return chips->MediaYields(); };
+    bar->switchTo = [chips](int direction, bool horizontal) { chips->Switch(direction, horizontal); };
+    bar->stackDots = [chips] { return chips->Stacked() ? chips->Dots() : std::pair<int, int>{0, 0}; };
+    bar->dotsAlpha = [chips] { return chips->DotsAlpha(); };
+    dock->laidOut = [bar] {
+        bar->Reload();
+        bar->ReloadSoon();
+    };
+    chips->expanding = [this, bar] { bar->Fold(); FoldMedia(bar); };
+    bar->SetDisplayAllowed(parts.media);
+    bar->Conceal(primary.concealedTray);
+    others.push_back(std::move(entry));
+}
+
+void DockDisplays::CreateDisplayEntry(auto& partsAt, auto& wanted, bool& watch) {
+    // Old animation, appbar and backdrop owners retire before replacements are created.
+    if (!others.empty() && beforeRebuild)
+        beforeRebuild();
+    others.clear();
+    style::UsePanelMonitor(primary.Monitor());
+    for (const auto& display : wanted) {
+        Entry entry;
+        entry.display = display;
+        const auto parts = partsAt(display.handle);
+        entry.dock = std::make_unique<Dock>(replace, display.handle, parts.apps, parts.status);
+        Dock* dock = entry.dock.get();
+        CreatePrimaryDock(dock);
+        dock->Conceal(false, primary.concealedTray);
+        entry.media = std::make_unique<NowBar>([dock] { return dock->StartX(); }, [dock] { return dock->Top(); }, &media);
+        NowBar* bar = entry.media.get();
+        ConnectDisplayBar(entry, dock, bar);
+        ConnectDisplayChips(entry, parts, dock, bar);
+    }
+    Log("dock-displays", "secondary hosts=" + std::to_string(others.size()));
+    WatchPlacement(watch);
+    WatchComponents();
+}
+
 void DockDisplays::Rebuild() {
     if (rebuilding)
         return;
@@ -152,126 +287,7 @@ void DockDisplays::Rebuild() {
     rebuilding = true;
     struct Reset { bool& flag; ~Reset() { flag = false; } } reset{rebuilding};
     configured = primary.Monitor();
-    // Old animation, appbar and backdrop owners retire before replacements are created.
-    if (!others.empty() && beforeRebuild)
-        beforeRebuild();
-    others.clear();
-    style::UsePanelMonitor(primary.Monitor());
-    for (const auto& display : wanted) {
-        Entry entry;
-        entry.display = display;
-        const auto parts = partsAt(display.handle);
-        entry.dock = std::make_unique<Dock>(replace, display.handle, parts.apps, parts.status);
-        Dock* dock = entry.dock.get();
-        dock->master = &primary;
-        dock->startAction = [this] {
-            if (primary.startAction)
-                primary.startAction();
-        };
-        dock->searchAction = [this] {
-            if (primary.searchAction)
-                primary.searchAction();
-        };
-        dock->quickAction = [this] {
-            if (primary.quickAction)
-                primary.quickAction();
-        };
-        dock->noticeAction = [this] {
-            if (primary.noticeAction)
-                primary.noticeAction();
-        };
-        dock->trayAction = [this] {
-            if (primary.trayAction)
-                primary.trayAction();
-        };
-        dock->desktopsAction = [this] {
-            if (primary.desktopsAction)
-                primary.desktopsAction();
-        };
-        dock->appsAction = [this] {
-            if (primary.appsAction)
-                primary.appsAction();
-        };
-        dock->shortcut = [this](const std::wstring& key) {
-            if (primary.shortcut)
-                primary.shortcut(key);
-        };
-        dock->panelsOpen = [this] { return primary.panelsOpen && primary.panelsOpen(); };
-        dock->SetNoticeCount(primary.noticeCount);
-        dock->SetAutoHide(primary.autoHide);
-        dock->Conceal(false, primary.concealedTray);
-        entry.media = std::make_unique<NowBar>([dock] { return dock->StartX(); }, [dock] { return dock->Top(); }, &media);
-        NowBar* bar = entry.media.get();
-        bar->monitor = [dock] { return dock->Monitor(); };
-        bar->insideLeft = [dock] { return dock->StatusLeft(); };
-        bar->insideChanged = [dock](float width) { dock->SetMediaInside(width); };
-        dock->statusMoved = [bar] { bar->Follow(); };
-        dock->mediaLeadPressed = [bar] { bar->Open(); };
-        bar->freeSpan = [dock](float& left, float& right) {
-            if (!dock->AppsLeft() || dock->AppsRight() < 0 || dock->StatusLeft() < 0) return false;
-            left = dock->AppsRight();
-            right = dock->StatusLeft();
-            return true;
-        };
-        bar->spaceChanged = [dock](float length) { dock->SetMediaSpace(length); };
-        bar->openOutput = media.openOutput;
-        bar->openSound = [this] {
-            if (media.openSound)
-                media.openSound();
-        };
-        bar->openFullscreen = [this, bar] {
-            if (fullscreen)
-                fullscreen(bar->Handle());
-        };
-        bar->expanding = [this, bar] { FoldMedia(bar); };
-        dock->panelsOpen = [this, bar] { return (primary.panelsOpen && primary.panelsOpen()) || bar->Expanded(); };
-        dock->shownChanged = [bar](bool shown) { bar->Conceal(!shown); };
-        dock->fullscreenChanged = [bar](bool full) { bar->Conceal(full); };
-        entry.chips = std::make_unique<ActivityChips>([bar] {
-            const auto line = bar->DockLine();
-            ActivityChips::Place at{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
-            at.origin = line.origin;
-            at.centre = line.centre;
-            at.middle = line.middle;
-            at.roomLeft = line.roomLeft;
-            at.roomRight = line.roomRight;
-            at.mediaWidth = line.mediaWidth;
-            return at;
-        }, [dock] { return dock->Monitor(); });
-        auto* chips = entry.chips.get();
-        bar->reserve = [chips](float gap, bool playing) { return chips->Reserved(gap, playing); };
-        bar->spaceChanged = [dock, chips](float length) { dock->SetMediaSpace(length + chips->SideLength(length > 0)); };
-        bar->placed = [chips] { chips->Refresh(); };
-        bar->unfolding = [chips] { chips->Fold(); };
-        bar->folded = [chips] { chips->Fold(); };
-        bar->starting = [] { activity::OpenClock(); };
-        chips->changed = [bar] { bar->Reload(); };
-        chips->mediaPresent = [bar] { return bar->MediaWanted(); };
-        chips->raiseMedia = [bar] { bar->Raise(); };
-        bar->moved = [chips] { chips->Follow(); };
-        bar->slot = [chips] { return chips->MediaSlot(); };
-        bar->round = [chips] { return chips->MediaRound(); };
-        bar->canDrag = [chips] { return chips->CanDragMedia(); };
-        bar->dragging = [chips](float offset) { chips->MediaDrag(offset); };
-        bar->dragged = [chips] { chips->MediaDragEnd(); };
-        chips->mediaMoved = [bar] { bar->Replace(); };
-        chips->mediaOpen = [bar] { return bar->Opened(); };
-        bar->yielded = [chips] { return chips->MediaYields(); };
-        bar->switchTo = [chips](int direction, bool horizontal) { chips->Switch(direction, horizontal); };
-        bar->stackDots = [chips] { return chips->Stacked() ? chips->Dots() : std::pair<int, int>{0, 0}; };
-        bar->dotsAlpha = [chips] { return chips->DotsAlpha(); };
-        dock->laidOut = [bar] {
-            bar->Reload();
-            bar->ReloadSoon();
-        };
-        chips->expanding = [this, bar] { bar->Fold(); FoldMedia(bar); };
-        bar->SetDisplayAllowed(parts.media);
-        bar->Conceal(primary.concealedTray);
-        others.push_back(std::move(entry));
-    }
-    Log("dock-displays", "secondary hosts=" + std::to_string(others.size()));
-    WatchPlacement(watch);
-    WatchComponents();
+    CreateDisplayEntry(partsAt, wanted, watch);
 }
 void DockDisplays::WatchPlacement(bool enabled) {
     if (!enabled) {

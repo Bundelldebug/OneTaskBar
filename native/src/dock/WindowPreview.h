@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -91,6 +92,14 @@ private:
     float tileWidth = 300, width = 0;
     D2D1_RECT_F back{}, next{};
     int pages = 1;
+
+    void BuildPreviewPage();
+    void ApplyThumbnailProperties(const float& scale, auto& tile, auto& props);
+    void DrawPreviewTile(ID2D1DeviceContext*& context, auto& brush);
+    bool TrackPreviewClose(float& x, float& y);
+    bool SwitchPreviewPage(LRESULT& result, float& x, float& y);
+    void MatchMorphBounds(auto& previous, bool& animate, const float& direction);
+    std::optional<bool> HandlePreviewEvents(UINT& message, WPARAM& wParam, float& x, float& y);
 };
 
 }  // namespace otb

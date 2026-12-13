@@ -93,6 +93,51 @@ struct Box {
     float x, y, w, h;
 };
 
+static std::vector<Box> FitWindowBoxes(float& height, auto& boxes) {
+    float bottom = 0;
+    for (const auto& box : boxes) bottom = std::max(bottom, box.y + box.h);
+    float shift = std::max(0.f, (height - bottom) / 2);
+    for (auto& box : boxes) box.y += shift;
+    return boxes;
+}
+
+static bool ArrangeRows(auto& aspects, float& width, float& height, const float& kSide, const float& kGap,
+    const float& kStretch, const float& kVertical, auto& boxes, float& row) {
+    std::vector<std::vector<size_t>> rows(1);
+    float used = 0;
+    for (size_t i = 0; i < aspects.size(); ++i) {
+        float w = row * aspects[i] + kSide;
+        if (!rows.back().empty() && used + kGap + w > width) {
+            rows.emplace_back();
+            used = 0;
+        }
+        used += (rows.back().empty() ? 0 : kGap) + w;
+        rows.back().push_back(i);
+    }
+    float y = 0;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        const auto& items = rows[r];
+        float sum = kGap * (items.size() - 1), preview = 0;
+        for (size_t i : items) {
+            sum += row * aspects[i] + kSide;
+            preview += row * aspects[i];
+        }
+        float scale = 1;
+        if (rows.size() > 1 && (r + 1 < rows.size() || sum >= width * .6f))
+            scale = std::max(1.f, std::min(kStretch, (width - kGap * (items.size() - 1) - kSide * items.size()) / preview));
+        float x = std::max(0.f, (width - (preview * scale + kSide * items.size() + kGap * (items.size() - 1))) / 2);
+        float tall = row * scale + kVertical;
+        for (size_t i : items) {
+            float w = row * aspects[i] * scale + kSide;
+            boxes[i] = Box{x, y, w, tall};
+            x += w + kGap;
+        }
+        y += tall + kGap;
+    }
+    if (y - kGap <= height) return true;
+    return false;
+}
+
 // DesktopPacking: rows of cards that keep their windows' shapes, at the biggest row height that fits; a nearly full
 // row is stretched so its edges line up.
 std::vector<Box> Pack(const std::vector<float>& aspects, float width, float height) {
@@ -102,44 +147,9 @@ std::vector<Box> Pack(const std::vector<float>& aspects, float width, float heig
     float widest = *std::max_element(aspects.begin(), aspects.end());
     float ceiling = std::min(560.f, std::max(40.f, (width - kSide) / std::max(.3f, widest)));
     for (float row = ceiling; row >= 40; row -= 4) {
-        std::vector<std::vector<size_t>> rows(1);
-        float used = 0;
-        for (size_t i = 0; i < aspects.size(); ++i) {
-            float w = row * aspects[i] + kSide;
-            if (!rows.back().empty() && used + kGap + w > width) {
-                rows.emplace_back();
-                used = 0;
-            }
-            used += (rows.back().empty() ? 0 : kGap) + w;
-            rows.back().push_back(i);
-        }
-        float y = 0;
-        for (size_t r = 0; r < rows.size(); ++r) {
-            const auto& items = rows[r];
-            float sum = kGap * (items.size() - 1), preview = 0;
-            for (size_t i : items) {
-                sum += row * aspects[i] + kSide;
-                preview += row * aspects[i];
-            }
-            float scale = 1;
-            if (rows.size() > 1 && (r + 1 < rows.size() || sum >= width * .6f))
-                scale = std::max(1.f, std::min(kStretch, (width - kGap * (items.size() - 1) - kSide * items.size()) / preview));
-            float x = std::max(0.f, (width - (preview * scale + kSide * items.size() + kGap * (items.size() - 1))) / 2);
-            float tall = row * scale + kVertical;
-            for (size_t i : items) {
-                float w = row * aspects[i] * scale + kSide;
-                boxes[i] = Box{x, y, w, tall};
-                x += w + kGap;
-            }
-            y += tall + kGap;
-        }
-        if (y - kGap <= height) break;
+        if (ArrangeRows(aspects, width, height, kSide, kGap, kStretch, kVertical, boxes, row)) break;
     }
-    float bottom = 0;
-    for (const auto& box : boxes) bottom = std::max(bottom, box.y + box.h);
-    float shift = std::max(0.f, (height - bottom) / 2);
-    for (auto& box : boxes) box.y += shift;
-    return boxes;
+    return FitWindowBoxes(height, boxes);
 }
 
 std::wstring Source(const AppWindow& window) { return !window.appId.empty() ? L"shell:AppsFolder\\" + window.appId : window.executable; }
@@ -203,7 +213,7 @@ void Overview::Open() {
     Animate();
 }
 
-void Overview::Read() {
+void Overview::ReadDesktopPage() {
     desktops.clear();
     current = CurrentDesktop();
     for (const auto& id : Decode(Binary(kRoot, L"VirtualDesktopIDs"))) {
@@ -240,6 +250,10 @@ void Overview::Read() {
         }
         page->windows.push_back(window);
     }
+}
+
+void Overview::Read() {
+    ReadDesktopPage();
     selected = 0;
     for (size_t i = 0; i < desktops.size(); ++i)
         if (IsEqualGUID(desktops[i].id, current)) selected = int(i);
@@ -386,6 +400,121 @@ void Overview::HideNow() {
     if (surface.Visible()) surface.Hide();
 }
 
+void Overview::DrawOverviewCard(auto& page, ID2D1DeviceContext*& context, auto& fill, auto& button, auto& icon) {
+    // The workspace: caption, window pages, cards.
+    float left = 28 + 16, top = 18 + 132 + 8 + 16;
+    int count = int(page.windows.size());
+    draw::Label(context, page.name + L" · " + std::to_wstring(count) + L"개 창", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                D2D1::RectF(left, top, width / 2, top + 20), material::Text(), false);
+    if (count > 12) {
+        D2D1_RECT_F previous = D2D1::RectF(width - left - 66, top - 4, width - left - 36, top + 26);
+        D2D1_RECT_F next = D2D1::RectF(width - left - 30, top - 4, width - left, top + 26);
+        button(kPrevious, previous, 15, pageStart > 0);
+        glyphs::Draw(context, "previous", material::Text(pageStart > 0 ? 1.f : .4f), D2D1::Point2F(previous.left + 15, top + 11), 14);
+        button(kNext, next, 15, pageStart + 12 < count);
+        glyphs::Draw(context, "next", material::Text(pageStart + 12 < count ? 1.f : .4f), D2D1::Point2F(next.left + 15, top + 11), 14);
+    }
+    if (!count)
+        draw::Label(context, L"열려 있는 창이 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, height / 2 - 12, width, height / 2 + 30), material::Text(), false);
+    for (size_t i = 0; i < cards.size(); ++i) {
+        const Card& card = cards[i];
+        if (card.window >= page.windows.size()) continue;
+        const AppWindow& item = page.windows[card.window];
+        spots.push_back({card.box, kCard + int(i)});
+        material::Film(context, card.box, 18, 1);
+        if (hover == kCard + int(i)) fill(card.box, 18, 1, 1, 1, .08f);
+        icon(item, card.box.left + 9, card.box.top + 9 + 5, 19);
+        draw::Label(context, item.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                    D2D1::RectF(card.box.left + 9 + 24, card.box.top + 9, card.box.right - 9 - 28, card.box.top + 39), material::Text(), false);
+        spots.push_back({card.close, kClose + int(i)});
+        if (hover == kClose + int(i)) fill(card.close, 12, 1, 1, 1, .14f);
+        glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((card.close.left + card.close.right) / 2, (card.close.top + card.close.bottom) / 2), 12);
+        fill(card.image, 12, 0, 0, 0, 0x23 / 255.f);
+        if (!card.thumbnail) icon(item, (card.image.left + card.image.right) / 2 - 19, (card.image.top + card.image.bottom) / 2 - 19, 38);
+    }
+}
+
+void Overview::DrawWindowImage(ID2D1DeviceContext*& context, auto& brush, auto& fill, auto& icon, float& middle,
+    float& stripLeft, float& stripRight, auto& widths, float& x, size_t& index) {
+    D2D1_RECT_F box = D2D1::RectF(x + 4, middle - 59, x + 4 + widths[index], middle + 59);
+    bool chosen = int(index) == selected;
+    fill(box, 18, 1, 1, 1, chosen ? 0x42 / 255.f : 0x12 / 255.f);
+    if (hover == kDesktop + int(index) && !chosen) fill(box, 18, 1, 1, 1, .08f);
+    if (chosen) {
+        brush->SetColor(D2D1::ColorF(1, 1, 1, 0xB0 / 255.f));
+        context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f), 18, 18), brush.Get(), 1);
+    }
+    if (box.right > stripLeft && box.left < stripRight)
+        spots.push_back({D2D1::RectF(std::max(box.left, stripLeft), box.top, std::min(box.right, stripRight), box.bottom), kDesktop + int(index)});
+    D2D1_RECT_F image = D2D1::RectF(box.left + 7, box.top + 7, box.right - 7, box.top + 93);
+    fill(image, 10, 0x86 / 255.f, 0x97 / 255.f, 0x9C / 255.f, 0x25 / 255.f);
+    auto picture = std::find_if(pictures.begin(), pictures.end(), [&](const Picture& p) { return IsEqualGUID(p.id, desktops[index].id); });
+    Com<ID2D1Bitmap> bitmap;
+    if (picture != pictures.end()) {
+        D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        context->CreateBitmap(D2D1::SizeU(picture->width, picture->height), picture->pixels.data(), picture->width * 4, &properties, bitmap.Put());
+    }
+    if (bitmap) {
+        draw::Cover(context, bitmap.Get(), image, 10);
+    } else {
+        // A desktop not yet seen in front shows its apps instead.
+        size_t shown = std::min<size_t>(3, desktops[index].windows.size());
+        float start = (image.left + image.right) / 2 - shown * 34.f / 2;
+        for (size_t n = 0; n < shown; ++n) icon(desktops[index].windows[n], start + n * 34 + 4, (image.top + image.bottom) / 2 - 13, 26);
+    }
+    draw::Label(context, desktops[index].name, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(box.left, box.top + 97, box.right, box.top + 112), material::Text(), false);
+    x += widths[index] + 8;
+}
+
+void Overview::DrawDesktopStrip(float& away, ID2D1DeviceContext*& context, auto& brush, auto& fill, auto& button, auto& icon) {
+    // Header: previous, the desktops, new desktop.
+    float middle = 18 - away + 66;
+    D2D1_RECT_F back = D2D1::RectF(28 + 12, middle - 20, 28 + 52, middle + 20);
+    button(kBack, back, 20, selected > 0);
+    glyphs::Draw(context, "previous", material::Text(selected > 0 ? 1.f : .4f), D2D1::Point2F(back.left + 20, middle), 18);
+    D2D1_RECT_F add = D2D1::RectF(width - 28 - 52, middle - 20, width - 28 - 12, middle + 20);
+    button(kAdd, add, 20, true);
+    draw::Label(context, L"+", 25, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, Offset(add, -2), material::Text(), false);
+
+    float stripLeft = 28 + 64, stripRight = width - 28 - 64, total = 0;
+    std::vector<float> widths;
+    for (const auto& desktop : desktops) {
+        auto picture = std::find_if(pictures.begin(), pictures.end(), [&](const Picture& p) { return IsEqualGUID(p.id, desktop.id); });
+        float thumb = picture != pictures.end() ? std::round(86.f * picture->width / picture->height) : 152;
+        widths.push_back(thumb + 14);
+        total += thumb + 14 + 8;
+    }
+    float visible = stripRight - stripLeft;
+    // A strip wider than its place scrolls to keep the chosen desktop in view.
+    float x = total <= visible ? stripLeft + (visible - total) / 2 : stripLeft;
+    if (total > visible) {
+        float before = 0;
+        for (int i = 0; i < selected; ++i) before += widths[size_t(i)] + 8;
+        x -= std::clamp(before + widths[size_t(selected)] / 2 - visible / 2, 0.f, total - visible);
+    }
+    context->PushAxisAlignedClip(D2D1::RectF(stripLeft, 0, stripRight, 18 + 132 + 20), D2D1_ANTIALIAS_MODE_ALIASED);
+    for (size_t i = 0; i < desktops.size(); ++i) {
+        DrawWindowImage(context, brush, fill, icon, middle, stripLeft, stripRight, widths, x, i);
+    }
+    context->PopAxisAlignedClip();
+}
+
+void Overview::DrawOverviewAction(float& away, ID2D1DeviceContext*& context, auto& button) {
+    // Footer: close desktop, switch, close.
+    float low = height - 24 - 40 + away;
+    auto action = [&](int id, float x0, const wchar_t* text, bool enabled) {
+        float w = draw::TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 36;
+        if (x0 < 0) x0 = width / 2 - w / 2;
+        else if (id == kDismiss) x0 = width - 28 - w;
+        D2D1_RECT_F box = D2D1::RectF(x0, low, x0 + w, low + 36);
+        button(id, box, 18, enabled);
+        draw::Label(context, text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, material::Text(enabled ? 1.f : .4f), false);
+    };
+    action(kRemove, 28, L"데스크톱 닫기", desktops.size() > 1);
+    action(kSwitch, -1, L"이 데스크톱으로 전환", true);
+    action(kDismiss, 0, L"닫기", true);
+}
+
 void Overview::Render() {
     if (selected < 0 || selected >= int(desktops.size())) return;
     spots.clear();
@@ -412,109 +541,11 @@ void Overview::Render() {
                 context->DrawBitmap(bitmap, D2D1::RectF(x, y, x + size, y + size), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         };
 
-        // Header: previous, the desktops, new desktop.
-        float middle = 18 - away + 66;
-        D2D1_RECT_F back = D2D1::RectF(28 + 12, middle - 20, 28 + 52, middle + 20);
-        button(kBack, back, 20, selected > 0);
-        glyphs::Draw(context, "previous", material::Text(selected > 0 ? 1.f : .4f), D2D1::Point2F(back.left + 20, middle), 18);
-        D2D1_RECT_F add = D2D1::RectF(width - 28 - 52, middle - 20, width - 28 - 12, middle + 20);
-        button(kAdd, add, 20, true);
-        draw::Label(context, L"+", 25, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, Offset(add, -2), material::Text(), false);
+        DrawDesktopStrip(away, context, brush, fill, button, icon);
 
-        float stripLeft = 28 + 64, stripRight = width - 28 - 64, total = 0;
-        std::vector<float> widths;
-        for (const auto& desktop : desktops) {
-            auto picture = std::find_if(pictures.begin(), pictures.end(), [&](const Picture& p) { return IsEqualGUID(p.id, desktop.id); });
-            float thumb = picture != pictures.end() ? std::round(86.f * picture->width / picture->height) : 152;
-            widths.push_back(thumb + 14);
-            total += thumb + 14 + 8;
-        }
-        float visible = stripRight - stripLeft;
-        // A strip wider than its place scrolls to keep the chosen desktop in view.
-        float x = total <= visible ? stripLeft + (visible - total) / 2 : stripLeft;
-        if (total > visible) {
-            float before = 0;
-            for (int i = 0; i < selected; ++i) before += widths[size_t(i)] + 8;
-            x -= std::clamp(before + widths[size_t(selected)] / 2 - visible / 2, 0.f, total - visible);
-        }
-        context->PushAxisAlignedClip(D2D1::RectF(stripLeft, 0, stripRight, 18 + 132 + 20), D2D1_ANTIALIAS_MODE_ALIASED);
-        for (size_t i = 0; i < desktops.size(); ++i) {
-            D2D1_RECT_F box = D2D1::RectF(x + 4, middle - 59, x + 4 + widths[i], middle + 59);
-            bool chosen = int(i) == selected;
-            fill(box, 18, 1, 1, 1, chosen ? 0x42 / 255.f : 0x12 / 255.f);
-            if (hover == kDesktop + int(i) && !chosen) fill(box, 18, 1, 1, 1, .08f);
-            if (chosen) {
-                brush->SetColor(D2D1::ColorF(1, 1, 1, 0xB0 / 255.f));
-                context->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f), 18, 18), brush.Get(), 1);
-            }
-            if (box.right > stripLeft && box.left < stripRight)
-                spots.push_back({D2D1::RectF(std::max(box.left, stripLeft), box.top, std::min(box.right, stripRight), box.bottom), kDesktop + int(i)});
-            D2D1_RECT_F image = D2D1::RectF(box.left + 7, box.top + 7, box.right - 7, box.top + 93);
-            fill(image, 10, 0x86 / 255.f, 0x97 / 255.f, 0x9C / 255.f, 0x25 / 255.f);
-            auto picture = std::find_if(pictures.begin(), pictures.end(), [&](const Picture& p) { return IsEqualGUID(p.id, desktops[i].id); });
-            Com<ID2D1Bitmap> bitmap;
-            if (picture != pictures.end()) {
-                D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                context->CreateBitmap(D2D1::SizeU(picture->width, picture->height), picture->pixels.data(), picture->width * 4, &properties, bitmap.Put());
-            }
-            if (bitmap) {
-                draw::Cover(context, bitmap.Get(), image, 10);
-            } else {
-                // A desktop not yet seen in front shows its apps instead.
-                size_t shown = std::min<size_t>(3, desktops[i].windows.size());
-                float start = (image.left + image.right) / 2 - shown * 34.f / 2;
-                for (size_t n = 0; n < shown; ++n) icon(desktops[i].windows[n], start + n * 34 + 4, (image.top + image.bottom) / 2 - 13, 26);
-            }
-            draw::Label(context, desktops[i].name, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(box.left, box.top + 97, box.right, box.top + 112), material::Text(), false);
-            x += widths[i] + 8;
-        }
-        context->PopAxisAlignedClip();
+        DrawOverviewCard(page, context, fill, button, icon);
 
-        // The workspace: caption, window pages, cards.
-        float left = 28 + 16, top = 18 + 132 + 8 + 16;
-        int count = int(page.windows.size());
-        draw::Label(context, page.name + L" · " + std::to_wstring(count) + L"개 창", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                    D2D1::RectF(left, top, width / 2, top + 20), material::Text(), false);
-        if (count > 12) {
-            D2D1_RECT_F previous = D2D1::RectF(width - left - 66, top - 4, width - left - 36, top + 26);
-            D2D1_RECT_F next = D2D1::RectF(width - left - 30, top - 4, width - left, top + 26);
-            button(kPrevious, previous, 15, pageStart > 0);
-            glyphs::Draw(context, "previous", material::Text(pageStart > 0 ? 1.f : .4f), D2D1::Point2F(previous.left + 15, top + 11), 14);
-            button(kNext, next, 15, pageStart + 12 < count);
-            glyphs::Draw(context, "next", material::Text(pageStart + 12 < count ? 1.f : .4f), D2D1::Point2F(next.left + 15, top + 11), 14);
-        }
-        if (!count)
-            draw::Label(context, L"열려 있는 창이 없습니다", 16, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(0, height / 2 - 12, width, height / 2 + 30), material::Text(), false);
-        for (size_t i = 0; i < cards.size(); ++i) {
-            const Card& card = cards[i];
-            if (card.window >= page.windows.size()) continue;
-            const AppWindow& item = page.windows[card.window];
-            spots.push_back({card.box, kCard + int(i)});
-            material::Film(context, card.box, 18, 1);
-            if (hover == kCard + int(i)) fill(card.box, 18, 1, 1, 1, .08f);
-            icon(item, card.box.left + 9, card.box.top + 9 + 5, 19);
-            draw::Label(context, item.title, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                        D2D1::RectF(card.box.left + 9 + 24, card.box.top + 9, card.box.right - 9 - 28, card.box.top + 39), material::Text(), false);
-            spots.push_back({card.close, kClose + int(i)});
-            if (hover == kClose + int(i)) fill(card.close, 12, 1, 1, 1, .14f);
-            glyphs::Draw(context, "close", material::Text(), D2D1::Point2F((card.close.left + card.close.right) / 2, (card.close.top + card.close.bottom) / 2), 12);
-            fill(card.image, 12, 0, 0, 0, 0x23 / 255.f);
-            if (!card.thumbnail) icon(item, (card.image.left + card.image.right) / 2 - 19, (card.image.top + card.image.bottom) / 2 - 19, 38);
-        }
-
-        // Footer: close desktop, switch, close.
-        float low = height - 24 - 40 + away;
-        auto action = [&](int id, float x0, const wchar_t* text, bool enabled) {
-            float w = draw::TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 36;
-            if (x0 < 0) x0 = width / 2 - w / 2;
-            else if (id == kDismiss) x0 = width - 28 - w;
-            D2D1_RECT_F box = D2D1::RectF(x0, low, x0 + w, low + 36);
-            button(id, box, 18, enabled);
-            draw::Label(context, text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, material::Text(enabled ? 1.f : .4f), false);
-        };
-        action(kRemove, 28, L"데스크톱 닫기", desktops.size() > 1);
-        action(kSwitch, -1, L"이 데스크톱으로 전환", true);
-        action(kDismiss, 0, L"닫기", true);
+        DrawOverviewAction(away, context, button);
     });
 }
 
@@ -538,6 +569,42 @@ void Overview::ChangePage(int direction) {
     Render();
 }
 
+void Overview::ExecuteDesktopCommand(const int& operation, const HWND& window, const GUID& target, const bool& single,
+    const int& wait) {
+    Sleep(DWORD(wait));
+    auto held = [] {
+        for (int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN})
+            if (GetAsyncKeyState(key) & 0x8000) return true;
+        return false;
+    };
+    for (int i = 0; i < 50 && held(); ++i) Sleep(20);
+    if (held()) return;
+    if (operation == 1) {
+        StartKey::DesktopChord('D');
+        return;
+    }
+    auto order = Decode(Binary(kRoot, L"VirtualDesktopIDs"));
+    GUID now = CurrentDesktop();
+    int a = -1, b = -1;
+    for (size_t i = 0; i < order.size(); ++i) {
+        if (IsEqualGUID(order[i], now)) a = int(i);
+        if (IsEqualGUID(order[i], target)) b = int(i);
+    }
+    if (a < 0 || b < 0) {
+        if (!(operation == 0 && single)) return;
+        a = b = 0;
+    }
+    for (int i = 0; i < std::abs(b - a); ++i) {
+        if (!StartKey::DesktopChord(b < a ? VK_LEFT : VK_RIGHT)) return;
+        Sleep(140);
+    }
+    if (operation == 2) {
+        StartKey::DesktopChord(VK_F4);
+    } else if (window && IsWindow(window)) {
+        ActivateWindow(window);
+    }
+}
+
 void Overview::Execute(int operation, HWND window) {
     if (!Visible() || selected >= int(desktops.size())) return;
     GUID target = desktops[size_t(selected)].id;
@@ -547,38 +614,7 @@ void Overview::Execute(int operation, HWND window) {
     int wait = style::Animations() ? 200 : 30;
     // SystemPanels.DesktopCommand, off the UI thread: wait out held modifiers, step to the desktop, then the command.
     std::thread([operation, window, target, single, wait] {
-        Sleep(DWORD(wait));
-        auto held = [] {
-            for (int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN})
-                if (GetAsyncKeyState(key) & 0x8000) return true;
-            return false;
-        };
-        for (int i = 0; i < 50 && held(); ++i) Sleep(20);
-        if (held()) return;
-        if (operation == 1) {
-            StartKey::DesktopChord('D');
-            return;
-        }
-        auto order = Decode(Binary(kRoot, L"VirtualDesktopIDs"));
-        GUID now = CurrentDesktop();
-        int a = -1, b = -1;
-        for (size_t i = 0; i < order.size(); ++i) {
-            if (IsEqualGUID(order[i], now)) a = int(i);
-            if (IsEqualGUID(order[i], target)) b = int(i);
-        }
-        if (a < 0 || b < 0) {
-            if (!(operation == 0 && single)) return;
-            a = b = 0;
-        }
-        for (int i = 0; i < std::abs(b - a); ++i) {
-            if (!StartKey::DesktopChord(b < a ? VK_LEFT : VK_RIGHT)) return;
-            Sleep(140);
-        }
-        if (operation == 2) {
-            StartKey::DesktopChord(VK_F4);
-        } else if (window && IsWindow(window)) {
-            ActivateWindow(window);
-        }
+        ExecuteDesktopCommand(operation, window, target, single, wait);
     }).detach();
 }
 
@@ -592,42 +628,98 @@ int Overview::HitTest(float x, float y) const {
     return kNone;
 }
 
-bool Overview::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
-    switch (message) {
-    case WM_TIMER: {
-        if (w != kRefresh) return false;
-        if (!Visible() || selected >= int(desktops.size())) return true;
-        const auto& windows = desktops[size_t(selected)].windows;
-        if (std::any_of(windows.begin(), windows.end(), [](const AppWindow& item) { return !IsWindow(item.handle); })) {
+void Overview::SelectWindowCard(int& hit) {
+    size_t card = size_t(hit - kClose);
+    if (card < cards.size() && selected < int(desktops.size())) {
+        auto& windows = desktops[size_t(selected)].windows;
+        if (cards[card].window < windows.size()) {
+            admin::Close(windows[cards[card].window].handle);
+            windows.erase(windows.begin() + cards[card].window);
             Arrange();
             Apply(1);
             Render();
         }
-        return true;
+    }
+}
+
+bool Overview::ActivateOverviewHit(LRESULT& result, float& x, float& y) {
+    result = 0;
+    if (leaving) return true;
+    int hit = HitTest(x, y);
+    down = kNone;
+    if (hit == kNone) {
+        Dismiss();
+    } else if (hit == kBack) {
+        Select(selected - 1);
+    } else if (hit == kAdd) {
+        Execute(1);
+    } else if (hit == kPrevious) {
+        ChangePage(-1);
+    } else if (hit == kNext) {
+        ChangePage(1);
+    } else if (hit == kDismiss) {
+        Dismiss();
+    } else if (hit == kSwitch) {
+        Execute(0);
+    } else if (hit == kRemove) {
+        Execute(2);
+    } else if (hit >= kClose) {
+        SelectWindowCard(hit);
+    } else if (hit >= kCard) {
+        size_t card = size_t(hit - kCard);
+        if (card < cards.size() && selected < int(desktops.size()) && cards[card].window < desktops[size_t(selected)].windows.size())
+            Execute(0, desktops[size_t(selected)].windows[cards[card].window].handle);
+    } else if (hit >= kDesktop) {
+        // A second click on the chosen desktop (the C# double click) switches to it.
+        if (hit - kDesktop == selected) Execute(0);
+        else Select(hit - kDesktop);
+    }
+    return true;
+}
+
+bool Overview::TrackOverviewHit(float& x, float& y) {
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    int hit = HitTest(x, y);
+    if (hit != hover) {
+        hover = hit;
+        Render();
+    }
+    return true;
+}
+
+bool Overview::MoveWindowSelection(WPARAM& wParam) {
+    if (wParam != kRefresh) return false;
+    if (!Visible() || selected >= int(desktops.size())) return true;
+    const auto& windows = desktops[size_t(selected)].windows;
+    if (std::any_of(windows.begin(), windows.end(), [](const AppWindow& item) { return !IsWindow(item.handle); })) {
+        Arrange();
+        Apply(1);
+        Render();
+    }
+    return true;
+}
+
+std::optional<bool> Overview::DispatchOverviewInput(UINT& message, WPARAM& wParam, LRESULT& result, float& x, float& y) {
+    switch (message) {
+    case WM_TIMER: {
+        return MoveWindowSelection(wParam);
     }
     case WM_KEYDOWN:
-        if (w == VK_ESCAPE) Dismiss();
-        else if (w == VK_LEFT) Select(selected - 1);
-        else if (w == VK_RIGHT) Select(selected + 1);
-        else if (w == VK_RETURN) Execute(0);
+        if (wParam == VK_ESCAPE) Dismiss();
+        else if (wParam == VK_LEFT) Select(selected - 1);
+        else if (wParam == VK_RIGHT) Select(selected + 1);
+        else if (wParam == VK_RETURN) Execute(0);
         result = 0;
         return true;
     case WM_ACTIVATE:
-        if (LOWORD(w) == WA_INACTIVE && !probing) Dismiss();
+        if (LOWORD(wParam) == WA_INACTIVE && !probing) Dismiss();
         return false;
     case WM_MOUSEMOVE: {
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int hit = HitTest(x, y);
-        if (hit != hover) {
-            hover = hit;
-            Render();
-        }
-        return true;
+        return TrackOverviewHit(x, y);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -639,50 +731,17 @@ bool Overview::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Render();
         result = 0;
         return true;
+    }
+    return std::nullopt;
+}
+
+bool Overview::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    if (auto handled = DispatchOverviewInput(message, w, result, x, y)) return *handled;
+    switch (message) {
     case WM_LBUTTONDBLCLK:
     case WM_LBUTTONUP: {
-        result = 0;
-        if (leaving) return true;
-        int hit = HitTest(x, y);
-        down = kNone;
-        if (hit == kNone) {
-            Dismiss();
-        } else if (hit == kBack) {
-            Select(selected - 1);
-        } else if (hit == kAdd) {
-            Execute(1);
-        } else if (hit == kPrevious) {
-            ChangePage(-1);
-        } else if (hit == kNext) {
-            ChangePage(1);
-        } else if (hit == kDismiss) {
-            Dismiss();
-        } else if (hit == kSwitch) {
-            Execute(0);
-        } else if (hit == kRemove) {
-            Execute(2);
-        } else if (hit >= kClose) {
-            size_t card = size_t(hit - kClose);
-            if (card < cards.size() && selected < int(desktops.size())) {
-                auto& windows = desktops[size_t(selected)].windows;
-                if (cards[card].window < windows.size()) {
-                    admin::Close(windows[cards[card].window].handle);
-                    windows.erase(windows.begin() + cards[card].window);
-                    Arrange();
-                    Apply(1);
-                    Render();
-                }
-            }
-        } else if (hit >= kCard) {
-            size_t card = size_t(hit - kCard);
-            if (card < cards.size() && selected < int(desktops.size()) && cards[card].window < desktops[size_t(selected)].windows.size())
-                Execute(0, desktops[size_t(selected)].windows[cards[card].window].handle);
-        } else if (hit >= kDesktop) {
-            // A second click on the chosen desktop (the C# double click) switches to it.
-            if (hit - kDesktop == selected) Execute(0);
-            else Select(hit - kDesktop);
-        }
-        return true;
+        return ActivateOverviewHit(result, x, y);
     }
     case WM_MOUSEWHEEL:
         ChangePage(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1);

@@ -60,6 +60,8 @@ private:
     int lastValue = 0;
     Tween fade;
     FluidArrival arrival;  // the Fluid UI's entrance
+
+    void PlaceHudOnScreen(bool& brightness, int& value, bool& muted, bool& visible);
 };
 
 }  // namespace otb

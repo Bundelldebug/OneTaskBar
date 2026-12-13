@@ -79,15 +79,57 @@ void TopBar::HideSatellites(){
         s.key.clear();s.paintToken.clear();s.rect={};
     }
 }
-bool TopBar::LayoutSatellites(){
-    bool changed=false;
-    if(concealed||!style::companionBar||HomeInMotion()||homeDetailOwnsSource||!IsRectEmpty(&homeDetailFootprint)){HideSatellites();return true;}
-    MONITORINFO mi{sizeof(mi)};
-    const auto display=MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST);
-    if(!GetMonitorInfoW(display,&mi)){HideSatellites();return true;}
-    const float scale=glance->Scale();
-    const LONG side=std::max(1L,LONG(std::lround(32*scale)));
-    const LONG gap=std::max(1L,LONG(std::lround(6*scale)));
+void TopBar::PlaceSatellite(const size_t& index, auto& sat, auto& row, const bool& fresh, const bool& redrawDpi) {
+    const auto tint=SourceTint(*row);
+    const auto token=row->key+L":"+std::to_wstring(RGB(int(tint.r*255),int(tint.g*255),int(tint.b*255)))+
+        (row->key==L"@media"?std::to_wstring(reinterpret_cast<uintptr_t>(media.cover.Get())):L"")+
+        (sourceDropKey==row->key?L"+":L"");
+    if(fresh||sat.paintToken!=token||redrawDpi){
+        sat.paintToken=token;
+        sat.face->Draw([&](ID2D1DeviceContext* c){
+            SourceBadge(c,*row,32);
+            if(sourceDropKey==row->key)companion_look::Solid(c,{0,0,32,32},16,D2D1::ColorF(1,1,1,.24f));
+        });
+    }
+    if(!sat.face->Visible())sat.face->Show();
+    if(fresh){
+        FrameClock::Instance().Stop(&sat);
+        if(style::Animations()){
+            sat.arrive.value=.68f;sat.arrive.Start(1,.22,.90);
+            sat.face->SetContentMotion(.7f,.7f,.5f,.5f,0);
+            FrameClock::Instance().Run(&sat,[this,index](double dt){
+                auto& s=satellites[index];if(!s.face||!s.face->Visible())return false;
+                s.arrive.Step(companion_motion::UpperDelta(dt, style::Pace()));
+                s.face->SetContentMotion(std::min(1.f,s.arrive.value),s.arrive.value,.5f,.5f,0);
+                return s.arrive.Moving();
+            });
+        }else sat.face->SetContentMotion(1,1,.5f,.5f,0);
+    }
+}
+
+void TopBar::CreateSatelliteFace(const size_t& index, auto& sat) {
+    sat.face=std::make_unique<Surface>(L"One TaskBar activity satellite",false);
+    sat.face->SetSmoothViewport(true);
+    sat.face->OnMessage([this,index](UINT m,WPARAM,LPARAM l,LRESULT& r){
+        auto& s=satellites[index];
+        if(m==WM_MOUSEACTIVATE){r=MA_NOACTIVATE;return true;}
+        if(m==WM_RBUTTONUP){ShowReferenceHome(true);return true;}
+        return SourcePointer(s.face->Handle(),s.key,m,l,r,false);
+    });
+}
+
+void TopBar::PaintSatellite(const HMONITOR& display, const float& scale, const LONG& side, auto& sat,
+    const LONG& visibleSide, const RECT& target) {
+    sat.face->UseMonitorDpi(display);
+    sat.face->Place(target.left,target.top,side,side);
+    // Keep the texture 32 DIP and animate the true round paint/input footprint,
+    // not just opacity on a full-sized invisible mouse target.
+    float d=visibleSide/scale;
+    sat.face->ElasticPose(0,0,d,d,32,32,16);
+}
+
+bool TopBar::MoveSatellite(bool& changed, MONITORINFO& mi, const HMONITOR& display, const float& scale,
+    const LONG& side, const LONG& gap) {
     const LONG half=LONG(std::ceil(referenceChipWidth*scale*.5f));
     const RECT detail=FixedObstacle();
     for(size_t i=0;i<satellites.size();++i){
@@ -111,14 +153,7 @@ bool TopBar::LayoutSatellites(){
             FrameClock::Instance().Stop(&sat);sat.key.clear();sat.rect={};sat.paintToken.clear();continue;
         }
         if(!sat.face){
-            sat.face=std::make_unique<Surface>(L"One TaskBar activity satellite",false);
-            sat.face->SetSmoothViewport(true);
-            sat.face->OnMessage([this,i](UINT m,WPARAM,LPARAM l,LRESULT& r){
-                auto& s=satellites[i];
-                if(m==WM_MOUSEACTIVATE){r=MA_NOACTIVATE;return true;}
-                if(m==WM_RBUTTONUP){ShowReferenceHome(true);return true;}
-                return SourcePointer(s.face->Handle(),s.key,m,l,r,false);
-            });
+            CreateSatelliteFace(i, sat);
         }
         const bool fresh=sat.key!=row->key||!sat.face->Visible();
         const bool moved=!EqualRect(&sat.rect,&target);
@@ -126,39 +161,22 @@ bool TopBar::LayoutSatellites(){
         const bool redrawDpi=sat.face->PixelWidth()!=side;
         sat.key=row->key;sat.rect=target;
         if(moved||fresh){
-            sat.face->UseMonitorDpi(display);
-            sat.face->Place(target.left,target.top,side,side);
-            // Keep the texture 32 DIP and animate the true round paint/input footprint,
-            // not just opacity on a full-sized invisible mouse target.
-            float d=visibleSide/scale;
-            sat.face->ElasticPose(0,0,d,d,32,32,16);
+            PaintSatellite(display, scale, side, sat, visibleSide, target);
         }
-        const auto tint=SourceTint(*row);
-        const auto token=row->key+L":"+std::to_wstring(RGB(int(tint.r*255),int(tint.g*255),int(tint.b*255)))+
-            (row->key==L"@media"?std::to_wstring(reinterpret_cast<uintptr_t>(media.cover.Get())):L"")+
-            (sourceDropKey==row->key?L"+":L"");
-        if(fresh||sat.paintToken!=token||redrawDpi){
-            sat.paintToken=token;
-            sat.face->Draw([&](ID2D1DeviceContext* c){
-                SourceBadge(c,*row,32);
-                if(sourceDropKey==row->key)companion_look::Solid(c,{0,0,32,32},16,D2D1::ColorF(1,1,1,.24f));
-            });
-        }
-        if(!sat.face->Visible())sat.face->Show();
-        if(fresh){
-            FrameClock::Instance().Stop(&sat);
-            if(style::Animations()){
-                sat.arrive.value=.68f;sat.arrive.Start(1,.22,.90);
-                sat.face->SetContentMotion(.7f,.7f,.5f,.5f,0);
-                FrameClock::Instance().Run(&sat,[this,i](double dt){
-                    auto& s=satellites[i];if(!s.face||!s.face->Visible())return false;
-                    s.arrive.Step(companion_motion::UpperDelta(dt, style::Pace()));
-                    s.face->SetContentMotion(std::min(1.f,s.arrive.value),s.arrive.value,.5f,.5f,0);
-                    return s.arrive.Moving();
-                });
-            }else sat.face->SetContentMotion(1,1,.5f,.5f,0);
-        }
+        PlaceSatellite(i, sat, row, fresh, redrawDpi);
     }
     return changed;
+}
+
+bool TopBar::LayoutSatellites(){
+    bool changed=false;
+    if(concealed||!style::companionBar||HomeInMotion()||homeDetailOwnsSource||!IsRectEmpty(&homeDetailFootprint)){HideSatellites();return true;}
+    MONITORINFO mi{sizeof(mi)};
+    const auto display=MonitorFromWindow(glance->Handle(),MONITOR_DEFAULTTONEAREST);
+    if(!GetMonitorInfoW(display,&mi)){HideSatellites();return true;}
+    const float scale=glance->Scale();
+    const LONG side=std::max(1L,LONG(std::lround(32*scale)));
+    const LONG gap=std::max(1L,LONG(std::lround(6*scale)));
+    return MoveSatellite(changed, mi, display, scale, side, gap);
 }
 }

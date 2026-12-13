@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <functional>
@@ -412,6 +413,223 @@ private:
     bool batteryConnected = false;
     BatteryCharge charge;
     double charging = -1;
+
+    static void CheckDockReference(std::string& report, auto& expect, auto& bar, auto& pieces, RECT& initial,
+        HWND& center, COLORREF& closedColor);
+    static void CheckCompactControlSpacing(std::string& report, auto& expect, auto& bar, auto& capture, auto& wide,
+        const float& old, auto& originalRows);
+    static void CheckThemeAction(auto& expect, auto& bar, HWND& center, auto& face, std::wstring& opened,
+        int& bellNotices, auto& centerOf);
+    static bool CheckDetailFootprint(auto& bar, auto& referenceWidgets, auto& rightWidgets, const RECT& footprint);
+    static void CheckExpandedNoticeItem(auto& expect, auto& bar, auto& notice, LRESULT& ignored);
+    static void CapturePausedMedia(auto& expect, auto& bar);
+    static void CheckHomePose(std::string& report, auto& expect, auto& bar, RECT& moved, auto& referenceWidgets,
+        auto& rightWidgets);
+    static void CheckActiveMonitor(auto& expect, RECT& initial, HWND& center);
+    static bool CheckNoticeGroups(auto& expect, auto& bar, auto& pieces, HWND& center, auto& notice, auto& newer,
+        auto& other);
+    static void CheckDetailOrientation(std::string& report, auto& expect, auto& bar, auto& referenceWidgets,
+        auto& rightWidgets, RECT& home, auto& detailCollision);
+    static void CheckControlDrag(auto& expect, auto& bar, HWND& center);
+    static void CheckLiveBackdrop(auto& expect, auto& bar, auto& span, auto& getMatteSpan);
+    static void SendHomePointer(auto& expect, auto& bar);
+    static bool SampleFrameSpan(std::string& report, auto& bar, HWND& center, auto& span, const wchar_t*& name);
+    static void CheckCompanionCalendar(auto& expect, auto& bar);
+    static void CheckRetiredControls(auto& expect, auto& migratedStatus, const HWND& statusHost, auto& bar);
+    static void CheckWeekdayClock(auto& expect, SYSTEMTIME& first, SYSTEMTIME& second);
+    static void CheckIdleDock(auto& expect, auto& migratedStatus, const HWND& statusHost, auto& bar,
+        RECT& moved);
+    static void CheckHomeClick(std::string& report, auto& expect, auto& bar, RECT& initial, HWND& center,
+        RECT& home, const LONG& designedBottom);
+    static void CheckFixtureRegion(auto& expect, auto& sample);
+    static void CheckUpperPacing(auto& expect);
+    static void CheckOpeningSpring(auto& expect);
+    static void CheckExpandedColors(std::string& report, auto& expect, auto& bar, HWND& center, RECT& hr,
+        auto& quickPlate, const float& scale, const int& dx, const int& dy);
+    static void ConnectReferenceWidgets(auto& bar, auto& referenceWidgets, auto& rightWidgets);
+    static void CheckSampleNotices(auto& expect, auto& bar, auto& notice);
+    static void CheckHomeTargets(auto& bar);
+    static void CheckNarrowDisplay(auto& expect, auto& sample);
+    static void CheckExpandedMedia(auto& expect, auto& bar);
+    static void SetUpHomeSample(auto& expect, auto& sample);
+    static void CreateFixtureNotices(auto& notice);
+    static void CheckCompactParts(auto& expect, auto& bar, HWND& center);
+    static void CheckHomeMount(auto& expect, auto& bar, HWND& center);
+    static void CheckPlayerSample(auto& expect, auto& sample);
+    static void CheckOpeningPosition(auto& expect, auto& bar, auto& pieces, HWND& center);
+    static void CheckMigratedStatus(auto& expect, auto& migratedStatus, auto& bar, RECT& moved);
+    static void CheckRoundedRegion(auto& expect, HWND& center, auto& region, RECT& relative);
+    static void CheckLiveMaterial(std::string& report, auto& expect, auto& bar, auto& span, auto& getMatteSpan,
+        const bool& hasLive);
+    static void CheckClockStack(auto& expect, auto& sample, auto& clock, const RECT& before,
+        const float& originalSpace);
+    static void CheckHomeClose(auto& expect, auto& fixture, auto& bar, HWND& center, RECT& home);
+    static void CheckLargePlayer(auto& expect, auto& sample, auto& artSize, const float& small, auto& savePlayer,
+        const float& large);
+    static void CaptureDarkHome(auto& expect, auto& bar, auto& pieces, HWND& center, COLORREF& openColor,
+        auto& samplePlate);
+    static void CheckExpandedBounds(auto& expect, auto& bar, auto& pieces, RECT& initial, HWND& center,
+        COLORREF& openColor, const POINT& sample, auto& captureHome, RECT& home, RECT& status);
+    static void CheckIntermediateNotice(auto& expect, auto& bar, HWND& center, const RECT& first, const float& small,
+        RECT& hostMid, RECT& hostAtStart);
+    void PlaceTopPill(MONITORINFO& info, float& scale, float& wide);
+    void DrawTopNetwork(ID2D1DeviceContext*& context, float& centerY, auto& part, D2D1_RECT_F& capsule);
+    void DrawNoticeCapsule(ID2D1DeviceContext*& context, float& centerY, D2D1_RECT_F& capsule);
+    void DrawActivityTitle(ID2D1DeviceContext*& context, float& centerY, auto& part, float& x);
+    void DrawTopChevron(ID2D1DeviceContext*& context, float& centerY, float& half, auto& part, float& x);
+    void DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float& half, D2D1_COLOR_F& tint, D2D1_COLOR_F& lit);
+    void PressDropTarget();
+    void PrepareCompanionPanel(int& id);
+    void OpenCalendarCapsule();
+    void HandleTopAction(int& id);
+    void UpdateCompanionTime();
+    bool ResolveTopPiece(WPARAM& wParam, LPARAM& lParam);
+    void UpdateInputLanguage();
+    bool RefreshPinnedTray();
+    bool TrackTopPiece(auto& piece, auto& at, auto& repaint, bool& tracking);
+    bool UpdateChargeVisibility(LRESULT& result);
+    void UpdateActivitySlots(int& autoExpandIndex, std::wstring& autoExpandKey);
+    bool OpenActivityDrop(int& id, size_t& selected);
+    void ReconcileNoticeIcons();
+    static void CheckArtworkBeforeOpen(auto& record, auto& cachedBuilds, auto& chargeKey, bool& connected, auto& bar,
+        auto& notices, auto& builds);
+    static void CheckOwnedArtwork(auto& record, auto& cachedBuilds, auto& chargeKey);
+    void AdvanceCompactSpace();
+    void DrawGlanceShape(auto& row, const float& height, const float& mid, const std::wstring& caption, float& width);
+    void DrawSourceMedia(ID2D1DeviceContext*& context, auto& row, const std::wstring& caption, float& width, float& a,
+        const float& mid, const float& height, auto& tone, auto& source, auto& face, D2D1_COLOR_F& ink);
+    bool DrawGlanceIcon(ID2D1DeviceContext*& context, auto& row, const std::wstring& caption, float& width, float& a,
+        const float& mid, const float& height, D2D1_COLOR_F& ink);
+    bool DrawGlanceCover(ID2D1DeviceContext*& context, float& width, const float& height, const float& mid, D2D1_COLOR_F& ink);
+    bool SelectGlanceSource();
+    bool TrackHomeSlider(WPARAM& wParam, LRESULT& result);
+    bool DismissGlancePreview();
+    std::optional<bool> HandleCompanionGlance(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
+    RECT ResolveBlockedSpace(const LONG& gap, const RECT& detail, auto& surface, const RECT& base,
+        bool& leftSide, const LONG& width, auto& show, const LONG& lo, const LONG& hi);
+    void OffsetSideGroup(const RECT& mon, const LONG& gap, const LONG& gutter, RECT& center,
+        const RECT& detail, RECT& status);
+    void MoveCompanionSlot(const RECT& mon, const LONG& gap, RECT& center, const RECT& detail,
+        const LONG& clipboardW, const LONG& rightEdge, RECT& status);
+    void StartFinderAnimation();
+    void UpdateWingWindow(MONITORINFO& mon, const HMONITOR& display, const int& height, auto& block, auto& borrowed,
+        const LONG& room, const int& gap, auto& edge, auto& order);
+    static void CheckWingOverlap(auto& check, auto& bar, auto& key, RECT& full);
+    static void CheckFixedSource(auto& check, auto& status, auto& bar, const HWND& host, auto& panels,
+        auto& keys, RECT& actual, int& trayPress, auto& sourceOf);
+    static void CheckStatusRoute(auto& status, auto& bar, auto& quick, auto& notices, auto& clip, RECT& actual);
+    static void CheckFlippedWing(auto& check, auto& settings);
+    static void CreateFullscreenSource(auto& expect, const HMONITOR& monitor, const RECT& m);
+    static void CheckFullscreenExit(auto& expect, auto& settings, auto& bar, float& opacity, bool& parked,
+        bool& input, auto& all);
+    static void CheckFullscreenInput(auto& bar, auto& left, auto& right, float& opacity, bool& input,
+        bool& parked);
+    static bool SetFullscreenFixture(auto& settings);
+    static void CheckInterruptedTransition(auto& expect, auto& bar, float& opacity, bool& input, bool& parked,
+        auto& all);
+    static void CheckFullscreenFootprint(auto& expect, auto& bar, auto& left, auto& right, float& opacity,
+        bool& input, bool& parked, auto& all, auto& hit);
+    void CountHomeRows(const float& left, const float& right, float& y, auto& entry, auto& group);
+    bool DrawHomeNoticeRow(ID2D1DeviceContext*& context, D2D1_RECT_F& area, const float& viewBottom,
+        const float& viewTop, const D2D1_MATRIX_3X2_F& base, auto& spot, auto& row);
+    void SyncSourceOrder(bool& animate);
+    void DrawStackItem(ID2D1DeviceContext*& context, auto& card, D2D1_RECT_F& local, auto& spot);
+    bool OpenInlineApp(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    static void CheckRetainedSource(auto& fixture, auto& check, auto& bar, auto& tap, auto& items, const HWND& old);
+    static bool CheckClockSources(auto& original, auto& fixture, bool& passed, auto& checks, auto& check);
+    static void CheckDexTimer(auto& check);
+    static void CheckExistingAudioRoute(auto& check, auto& bar, int& opened);
+    static void CheckOutputCard(auto& check);
+    static void CheckRestoredBattery(auto& fixture, auto& record, auto& animationKey, bool& external, int& level,
+        auto& bar, auto& power);
+    static void SavePowerFrame(bool& passed, auto& frames, auto& bar, auto& bounds, const wchar_t*& name);
+    static bool FinishTopPowerReport(bool& passed, auto& checks, auto& frames, double& eventMilliseconds);
+    static void CheckExternalPower(auto& record, auto& bar, int& windows, auto& bounds, auto& power, auto& capture);
+    static void PreparePowerFixture(auto& fixture);
+    static void MeasurePowerAnimation(double& eventMilliseconds, auto& power);
+    static void CheckPowerBar(auto& animationKey, auto& bar);
+    static void CheckUnplugAnimation(bool& external, auto& power, auto& capture);
+    static void CheckRealClock(auto& record, bool& external, auto& bar, auto& power);
+    static void CheckConcealedPower(auto& record, bool& external, auto& bar, int& windows, auto& power);
+    void AnimateReferenceHome(bool& open, bool& immediate);
+    void DrawHomeFrame(const float& scale, ID2D1DeviceContext*& context, auto& state);
+    void AnimateNoticeSpace();
+    void PopulateHomeState(auto& state);
+    void DrawHomeControls(const float& scale, const float& width, auto& face, const float& height, const float& compact,
+        const float& centerX, const D2D1_RECT_F& shape, const float& ink, const float& corner, ID2D1DeviceContext*& context);
+    void ApplyHomeShape(const float& scale, const float& w, auto& face, const float& h, const float& hostW,
+        const float& hostH, const int& x);
+    bool CompleteHomeSlider(auto& layout, const float& x, auto& hit, auto& commitVolume, const int& down);
+    bool UpdateNoticeSwipe(const float& x, const float& y);
+    void CommitHomeVolume(auto& layout, const float& x, auto& liveLevel);
+    void InvokeHomeAction(auto& layout, const float& x, auto& hit, std::wstring& liveKey, int& liveAction,
+        std::wstring& noticeAction, auto& commitVolume, auto& pressedLive, auto& pressedAction, auto& noticePressed);
+    bool ReleaseNoticeSwipe();
+    std::optional<bool> BeginHomeInput(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    void PressHomeSlider(auto& layout, const float& x, auto& hit, auto& liveLevel);
+    void BeginNoticeSwipe(const float& x, const float& y, const float& mx, const float& my, auto& hit,
+        auto& noticeSpot);
+    void ApplyLiveLevel(auto& commitVolume, auto& id, int& level, bool& force, const ULONGLONG& now);
+    void ArrangeReferenceSlots(const RECT& monitor, const float& scale, auto& slots, auto& place);
+    static void CheckSatelliteDrop(auto& verify, auto& sample, auto& refresh, auto& faces);
+    static void CheckSatelliteFaces(auto& verify, auto& sample, auto& boxes, auto& faces);
+    bool MoveDraggedSource(const std::wstring& key, UINT& msg, LRESULT& result, bool& main, POINT& at);
+    void HitTestSource(HWND& hwnd, POINT& at);
+    bool StopSourceDrag(HWND& hwnd, UINT& msg, bool& main);
+    void PlaceSatellite(const size_t& index, auto& sat, auto& row, const bool& fresh, const bool& redrawDpi);
+    void CreateSatelliteFace(const size_t& index, auto& sat);
+    void PaintSatellite(const HMONITOR& display, const float& scale, const LONG& side, auto& sat,
+        const LONG& visibleSide, const RECT& target);
+    bool MoveSatellite(bool& changed, MONITORINFO& mi, const HMONITOR& display, const float& scale,
+        const LONG& side, const LONG& gap);
+    static void CheckHomeStackMotion(auto& expect, auto& fixture, auto& hidden, auto& sample, const RECT& empty,
+        const float& emptyHeight, auto& track, auto& clock);
+    static void CheckQuickPlate(std::string& report, auto& expect, auto& fixture, auto& bar, HWND& center,
+        auto& captureHome);
+    static void CheckNoticeSpacing(auto& expect, auto& fixture, auto& bar, HWND& center, auto& face,
+        std::wstring& opened, auto& notice, auto& other);
+    static void CheckCapsuleDrop(auto& expect, auto& bar);
+    static void CheckCompanionTheme(std::string& report, bool& passed, auto& expect, auto& fixture);
+    static bool CheckNoticeChanges(auto& expect, auto& fixture, auto& bar, auto& pieces, HWND& center);
+    static void CheckCompanionConcealment(std::string& report, auto& expect, auto& fixture, auto& migratedStatus,
+        const HWND& statusHost, auto& bar, RECT& moved, auto& referenceWidgets, auto& rightWidgets, auto& pieces,
+        RECT& initial, HWND& center, COLORREF& closedColor, COLORREF& openColor, RECT& home);
+    static bool CaptureMediaFixture(auto& bar, HWND& center, const wchar_t*& name, auto& savedMedia);
+    static void CheckPlayerContraction(auto& expect, auto& fixture, auto& sample, auto& artSize, const float& small,
+        const float& large);
+    static void CheckNetworkFixture(auto& expect, auto& fixture, auto& sample, auto& artSize, const float& small,
+        auto& savePlayer, const float& large);
+    static void CheckShiftedWidgets(auto& expect, auto& bar, auto& referenceWidgets, auto& pieces, RECT& initial,
+        HWND& center, COLORREF& openColor, const POINT& sample, auto& captureHome, RECT& home, RECT& status,
+        RECT& shiftedWidget, RECT& shiftedClock);
+    static bool CheckHomeDetails(auto& report, auto& expect, auto& bar, auto& referenceWidgets,
+        auto& rightWidgets, auto& pieces, auto& initial, auto& center, auto& openColor, auto& sample, auto& captureHome,
+        auto& home, auto& status, auto& fixture);
+    static bool CheckCompanionScene(auto& report, auto& expect, auto& fixture, auto& migratedStatus,
+        auto& statusHost, auto& bar, auto& moved, auto& referenceWidgets, auto& rightWidgets, auto& pieces);
+    static bool CheckCompanionHosts(auto& report, auto& expect, auto& fixture);
+    static void CheckExpandedHome(auto& expect, auto& fixture, auto& hidden);
+    std::optional<bool> HandleTopPointer(UINT& message, LRESULT& result, auto& piece, auto& at, auto& repaint,
+        bool& tracking);
+    std::optional<bool> HandleTopTimer(UINT& message, WPARAM& wParam, auto& piece);
+    std::optional<bool> HandleTopSystemEvent(UINT& message, bool& isLeft, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
+    std::optional<bool> HandleTopDeviceEvent(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleGlancePointer(UINT& message, WPARAM& wParam, LRESULT& result);
+    static void ExerciseFullscreenPresentation(auto& expect, auto& settings, auto& bar, auto& upper);
+    static void ExerciseTopPower(auto& fixture, bool& passed, auto& frames, auto& record, auto& animationKey,
+        double& eventMilliseconds);
+    std::optional<bool> HandleHomePointer(UINT& message, WPARAM& wParam, LRESULT& result, auto& layout, const float& x,
+        const float& y, const float& mx, auto& hit, auto& liveLevel);
+    bool ReleaseHomePress(auto& layout, auto& x, auto& mx, auto& hit, auto& liveKey, auto& liveAction,
+        auto& noticeAction, auto& commitVolume);
+    bool PressHomeControl(auto& layout, auto& x, auto& y, auto& mx, auto& my, auto& hit, auto& noticeSpot,
+        auto& liveKey, auto& liveAction, auto& noticeAction, auto& liveLevel);
+    void ResolveHomeHit(auto& x, auto& y, auto& hit, auto& liveKey, auto& liveAction, auto& noticeAction,
+        auto& noticeSpot);
+    static void CheckSatelliteMotion(auto& verify, auto& sample, auto& refresh, auto& all, RECT& solo,
+        const float& scale, auto& advance);
+    static bool CheckPausedMedia(bool& passed, auto& verify, auto& sample, auto& refresh);
+    static void CheckSourceArrival(auto& settings, auto& verify, auto& sample, auto& refresh);
 };
 
 }  // namespace otb

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <memory>
@@ -108,6 +109,42 @@ private:
     static constexpr double kArrive = .75, kDepart = .3;
     // Seconds since the sheet began to rise, and since it began to sink (-1 while it stays).
     double since = kArrive, depart = -1;
+
+    void DrawZoomLayer(float& openProgress, ID2D1DeviceContext*& context, bool& poster, float& tall, float& zoom, D2D1_RECT_F& big,
+        D2D1_RECT_F& card, float& cardRound, float& shownPlayer);
+    void DrawGlassCard(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& card, float& cardRound,
+        float& turn);
+    D2D1_POINT_2F DrawChannelFace(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, float& turn, D2D1_POINT_2F& from,
+        D2D1_POINT_2F& end, float& radius, float& head, float& alpha);
+    void DrawMediaCover(ID2D1DeviceContext*& context);
+    void DrawPlaybackPill(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, auto& words, D2D1_RECT_F& pill, float& turn);
+    void DrawHeaderTransition(bool& arriving, ID2D1DeviceContext*& context, double& from, auto& body);
+    void DrawCloseAndLock(float& openProgress, bool& fluid, bool& arriving, bool& sheeted, ID2D1DeviceContext*& context, auto& sheet,
+        auto& outline, D2D1_COLOR_F& ink);
+    void DrawRoundedArt(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& art, float& round, float& turn,
+        float& flying);
+    D2D1_COLOR_F DrawExpandedMedia(float& openProgress, bool& fluid, float& alpha);
+    void DrawZoomPill(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, auto& words, auto& ride, bool& poster,
+        float& tall, float& zoom, D2D1_RECT_F& big, D2D1_RECT_F& pill);
+    void FillBackdrop(float& openProgress, bool& fluid, ID2D1DeviceContext*& context, D2D1_RECT_F& all);
+    bool DrawSheetOutline(ID2D1DeviceContext*& context, auto& sheet, auto& outline);
+    void DrawSideArea(float& openProgress, ID2D1DeviceContext*& context, auto& ride, const bool& hub, const bool& side,
+        const float& rail);
+    void DrawFoldedDate(float& openProgress, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& ride, auto& time,
+        std::wstring& date, bool& reference, float& foldedTop, float& size, float& line);
+    void HandleOutputDevice();
+    bool HandleTileCommand();
+    bool HandleMediaApp();
+    bool HandleSeekRelease();
+    bool HandleVisibleMessage(UINT& message, WPARAM& wParam);
+    void PrepareMediaSurface();
+    void DrawHubTile(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, bool& side, float& a, float& t, auto& brush,
+        auto& ink, auto& label, const float& avail, const size_t& n);
+    void PaintMediaScene(float& openProgress, bool& fluid, bool& arriving, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink,
+        auto& words);
+    std::optional<bool> DispatchTileActions(UINT& message, WPARAM& wParam, float& x, float& y, float& px, float& py);
+    std::optional<bool> DispatchMediaPointer(UINT& message, float& x, float& y, float& px);
+    std::optional<bool> DispatchMediaKeys(UINT& message, WPARAM& wParam);
 };
 
 }  // namespace otb

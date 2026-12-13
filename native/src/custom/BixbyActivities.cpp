@@ -21,6 +21,18 @@ bool IsBixbyWindow(const std::wstring& appId, const std::wstring& executable) {
     return leaf == L"uwpbixbyclient.exe";
 }
 
+static void FindBixbyWindow(ULONGLONG& checked, AppWindow& window, bool& visible, const ULONGLONG& now) {
+    checked = now;
+    AppWindow found;
+    for (const auto& candidate : ListAppWindows(false)) {
+        if (!IsBixbyWindow(candidate.appId, candidate.executable)) continue;
+        found = candidate;
+        break;
+    }
+    visible = found.handle != nullptr;
+    window = std::move(found);
+}
+
 std::vector<activity::Item> BixbyItems(const Json& settings, bool listening) {
     static ULONGLONG checked = 0, since = 0;
     static AppWindow window;
@@ -33,15 +45,7 @@ std::vector<activity::Item> BixbyItems(const Json& settings, bool listening) {
     }
     const auto now = GetTickCount64();
     if (!checked || now - checked >= 2000) {
-        checked = now;
-        AppWindow found;
-        for (const auto& candidate : ListAppWindows(false)) {
-            if (!IsBixbyWindow(candidate.appId, candidate.executable)) continue;
-            found = candidate;
-            break;
-        }
-        visible = found.handle != nullptr;
-        window = std::move(found);
+        FindBixbyWindow(checked, window, visible, now);
     }
     if (!visible && !listening) {
         since = 0;

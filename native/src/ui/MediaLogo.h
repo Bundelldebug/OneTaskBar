@@ -13,5 +13,8 @@ public:
 private:
     std::wstring wanted, source;
     ULONGLONG retry = 0;
+
+    static void DrawLogoGallery(std::wstring& inert, auto& record, auto& logo);
+    static bool CheckMissingLogo(std::wstring& inert, bool& passed, auto& checks, auto& record);
 };
 }  // namespace otb

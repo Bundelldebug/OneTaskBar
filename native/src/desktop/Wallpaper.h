@@ -19,6 +19,10 @@ struct Wallpaper {
     bool valid = false;
 
     static Wallpaper Read(const RECT& monitor);
+
+private:
+    static void ScaleWallpaper(auto& position, UINT& cw, UINT& ch, auto& canvas, auto& wic, auto& frame);
+    static void ComposeBackground(COLORREF& background, auto& canvas);
 };
 
 }  // namespace otb

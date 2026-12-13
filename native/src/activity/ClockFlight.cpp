@@ -51,21 +51,7 @@ KeyTarget Targets(std::function<std::vector<ActivityChips*>()> chips, std::funct
         return best >= 0;
     };
 }
-void Extend(MediaFlight::Hooks& hooks, std::function<std::vector<ActivityChips*>()> chips, std::function<Island*()> island,
-            KeyTarget keyed, std::function<bool()> hasMedia, std::function<std::vector<activity::Item>()> sources) {
-    auto state = std::make_shared<Sources>();
-    auto recipient = std::make_shared<HWND>(nullptr);
-    hooks.activityChanged = [state, sources] {
-        state->clock = false;
-        state->windows.clear();
-        for (auto& item : sources()) {
-            if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) state->clock = true;
-            if (item.sourceWindow && item.sourceStarted && !item.launchTarget.empty() && !item.notice)
-                state->windows.push_back(std::move(item));
-        }
-    };
-    const auto enabled = hooks.enabled;
-    hooks.enabled = [enabled, hasMedia, state] { return (state->clock || !state->windows.empty() || hasMedia()) && enabled(); };
+static void ResolveClockOwner(auto& hooks, auto& chips, auto& island, auto& keyed, auto& state, auto& recipient) {
     const auto media = hooks.media;
     hooks.media = [media, state](HWND window) {
         for (const auto& item : state->windows) if (Bound(item, window)) return true;
@@ -100,6 +86,24 @@ void Extend(MediaFlight::Hooks& hooks, std::function<std::vector<ActivityChips*>
         }
         return false;
     };
+}
+
+void Extend(MediaFlight::Hooks& hooks, std::function<std::vector<ActivityChips*>()> chips, std::function<Island*()> island,
+            KeyTarget keyed, std::function<bool()> hasMedia, std::function<std::vector<activity::Item>()> sources) {
+    auto state = std::make_shared<Sources>();
+    auto recipient = std::make_shared<HWND>(nullptr);
+    hooks.activityChanged = [state, sources] {
+        state->clock = false;
+        state->windows.clear();
+        for (auto& item : sources()) {
+            if (item.kind == activity::Kind::Timer || item.kind == activity::Kind::Stopwatch) state->clock = true;
+            if (item.sourceWindow && item.sourceStarted && !item.launchTarget.empty() && !item.notice)
+                state->windows.push_back(std::move(item));
+        }
+    };
+    const auto enabled = hooks.enabled;
+    hooks.enabled = [enabled, hasMedia, state] { return (state->clock || !state->windows.empty() || hasMedia()) && enabled(); };
+    ResolveClockOwner(hooks, chips, island, keyed, state, recipient);
     const auto receive = hooks.receive;
     hooks.receive = [receive, chips, recipient](double progress, POINT from) {
         if (!*recipient) {

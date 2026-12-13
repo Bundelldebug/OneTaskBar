@@ -72,6 +72,38 @@ bool BudsSymbol::Output(ID2D1DeviceContext* context, const std::wstring& output,
     return true;
 }
 
+bool BudsSymbol::LoadBudsSymbol(ID2D1DeviceContext*& context, const std::wstring& appId, const std::wstring& output,
+    size_t& bang, auto& current) {
+    knownApp = appId;
+    knownOutput = output;
+    device = current.Get();
+    mask = {};
+    retry = GetTickCount64() + 5000;
+    std::wstring folder = PackageFolder(appId.substr(0, bang));
+    if (folder.empty()) return true;
+    folder += L"\\Assets\\Battery\\";
+    file = folder + SymbolFile(output);
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) file = folder + L"ic_buds_pair_dark.png";
+    auto* wic = Graphics::Instance().Wic();
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICFormatConverter> converter;
+    Com<IWICBitmapScaler> scaler;
+    if (FAILED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.Put())) ||
+        FAILED(decoder->GetFrame(0, frame.Put())) || FAILED(wic->CreateBitmapScaler(scaler.Put())))
+        return true;
+    UINT width = 0, height = 0;
+    if (FAILED(frame->GetSize(&width, &height)) || !width || !height)
+        return true;
+    double scale = std::min(1.0, 96.0 / std::max(width, height));
+    if (FAILED(scaler->Initialize(frame.Get(), std::max(1u, UINT(width * scale)), std::max(1u, UINT(height * scale)), WICBitmapInterpolationModeFant)) ||
+        FAILED(wic->CreateFormatConverter(converter.Put())) ||
+        FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
+        FAILED(context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, mask.Put())))
+        return true;
+    return false;
+}
+
 bool BudsSymbol::Draw(ID2D1DeviceContext* context, const std::wstring& appId, const std::wstring& output, const D2D1_COLOR_F& ink, D2D1_POINT_2F center,
                       float size) {
     size_t bang = appId.find(L'!');
@@ -79,33 +111,7 @@ bool BudsSymbol::Draw(ID2D1DeviceContext* context, const std::wstring& appId, co
     Com<ID2D1Device> current;
     context->GetDevice(current.Put());
     if (appId != knownApp || output != knownOutput || current.Get() != device || (!mask && GetTickCount64() >= retry)) {
-        knownApp = appId;
-        knownOutput = output;
-        device = current.Get();
-        mask = {};
-        retry = GetTickCount64() + 5000;
-        std::wstring folder = PackageFolder(appId.substr(0, bang));
-        if (folder.empty()) return false;
-        folder += L"\\Assets\\Battery\\";
-        file = folder + SymbolFile(output);
-        if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) file = folder + L"ic_buds_pair_dark.png";
-        auto* wic = Graphics::Instance().Wic();
-        Com<IWICBitmapDecoder> decoder;
-        Com<IWICBitmapFrameDecode> frame;
-        Com<IWICFormatConverter> converter;
-        Com<IWICBitmapScaler> scaler;
-        if (FAILED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.Put())) ||
-            FAILED(decoder->GetFrame(0, frame.Put())) || FAILED(wic->CreateBitmapScaler(scaler.Put())))
-            return false;
-        UINT width = 0, height = 0;
-        if (FAILED(frame->GetSize(&width, &height)) || !width || !height)
-            return false;
-        double scale = std::min(1.0, 96.0 / std::max(width, height));
-        if (FAILED(scaler->Initialize(frame.Get(), std::max(1u, UINT(width * scale)), std::max(1u, UINT(height * scale)), WICBitmapInterpolationModeFant)) ||
-            FAILED(wic->CreateFormatConverter(converter.Put())) ||
-            FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
-            FAILED(context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, mask.Put())))
-            return false;
+        if (LoadBudsSymbol(context, appId, output, bang, current)) return false;
     }
     if (!mask) return false;
     D2D1_SIZE_F source = mask->GetSize();

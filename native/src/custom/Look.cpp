@@ -165,6 +165,35 @@ void CALLBACK Event(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG, 
     if (!pendingTimer) pendingTimer = SetTimer(nullptr, 0, 150, &Settle);
 }
 
+static void AddLookEntry(auto& result, auto& folder) {
+    FolderItems* items = nullptr;
+    if (SUCCEEDED(folder->Items(&items)) && items) {
+        long count = 0;
+        items->get_Count(&count);
+        for (long i = 0; i < count && i < 64; ++i) {
+            VARIANT index;
+            VariantInit(&index);
+            index.vt = VT_I4;
+            index.lVal = i;
+            FolderItem* item = nullptr;
+            if (FAILED(items->Item(index, &item)) || !item) continue;
+            VARIANT_BOOL isFolder = VARIANT_FALSE;
+            BSTR path = nullptr, name = nullptr;
+            if (SUCCEEDED(item->get_IsFolder(&isFolder)) && isFolder && SUCCEEDED(item->get_Path(&path)) && SUCCEEDED(item->get_Name(&name)) && path && name &&
+                *path && *name) {
+                std::wstring p = path;
+                bool known = std::any_of(result.begin(), result.end(), [&](const Place& place) { return lstrcmpiW(place.path.c_str(), p.c_str()) == 0; });
+                if (!known) result.push_back({name, p});
+            }
+            if (path) SysFreeString(path);
+            if (name) SysFreeString(name);
+            item->Release();
+        }
+        items->Release();
+    }
+    folder->Release();
+}
+
 std::vector<Place> Enumerate(const wchar_t* location) {
     std::vector<Place> result;
     IShellDispatch* shell = nullptr;
@@ -175,32 +204,7 @@ std::vector<Place> Enumerate(const wchar_t* location) {
     where.bstrVal = SysAllocString(location);
     Folder* folder = nullptr;
     if (SUCCEEDED(shell->NameSpace(where, &folder)) && folder) {
-        FolderItems* items = nullptr;
-        if (SUCCEEDED(folder->Items(&items)) && items) {
-            long count = 0;
-            items->get_Count(&count);
-            for (long i = 0; i < count && i < 64; ++i) {
-                VARIANT index;
-                VariantInit(&index);
-                index.vt = VT_I4;
-                index.lVal = i;
-                FolderItem* item = nullptr;
-                if (FAILED(items->Item(index, &item)) || !item) continue;
-                VARIANT_BOOL isFolder = VARIANT_FALSE;
-                BSTR path = nullptr, name = nullptr;
-                if (SUCCEEDED(item->get_IsFolder(&isFolder)) && isFolder && SUCCEEDED(item->get_Path(&path)) && SUCCEEDED(item->get_Name(&name)) && path && name &&
-                    *path && *name) {
-                    std::wstring p = path;
-                    bool known = std::any_of(result.begin(), result.end(), [&](const Place& place) { return lstrcmpiW(place.path.c_str(), p.c_str()) == 0; });
-                    if (!known) result.push_back({name, p});
-                }
-                if (path) SysFreeString(path);
-                if (name) SysFreeString(name);
-                item->Release();
-            }
-            items->Release();
-        }
-        folder->Release();
+        AddLookEntry(result, folder);
     }
     VariantClear(&where);
     shell->Release();

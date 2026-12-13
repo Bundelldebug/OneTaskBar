@@ -10,30 +10,8 @@ namespace {
 constexpr int kRename = 200, kDissolve = 201, kExtract = 202, kCreate = 203, kHide = 204, kGroup = 205, kGroupTargets = 1000;
 }
 
-TileMenuResult RunTileMenu(const TileMenuContext& where, const StartTile& tile) {
-    TileMenuResult result;
-    bool writable = data::Writable();
-    if (tile.Folder()) {
-        POINT at;
-        input::PointerPosition(&at);
-        int choice = glass_menu::Run({{kRename, L"폴더 이름 변경", nullptr, writable}, {kDissolve, L"폴더 풀기 · 앱 유지", nullptr, writable}}, at);
-        if (choice == kRename) {
-            result.kind = TileMenuResult::Rename;
-            result.folder = tile.key;
-        } else if (choice == kDissolve && data::DissolveFolder(where.file, tile.key)) {
-            result.kind = TileMenuResult::Changed;
-        }
-        return result;
-    }
-    std::vector<GlassMenuItem> extra;
-    bool isHidden = where.drawer && where.hidden && where.hidden(tile.key);
-    if (where.drawer) {
-        extra.push_back({kHide, isHidden ? L"모든 앱에 다시 표시" : L"모든 앱에서 숨기기", nullptr, writable});
-        if (where.openFolder.empty()) {
-            extra.push_back({});
-            extra.push_back({kCreate, L"새 폴더 만들기", nullptr, writable});
-        }
-    }
+static TileMenuResult ApplyTileMenuChoice(auto& where, auto& tile, auto& result, bool& writable, auto& extra,
+    bool& isHidden) {
     std::vector<const StartTile*> targets;
     if (!where.openFolder.empty()) {
         if (!extra.empty()) extra.push_back({});
@@ -68,6 +46,33 @@ TileMenuResult RunTileMenu(const TileMenuContext& where, const StartTile& tile) 
         if (data::CombineInFolder(where.file, tile.key, targets[size_t(choice - kGroupTargets)]->key)) result.kind = TileMenuResult::Changed;
     }
     return result;
+}
+
+TileMenuResult RunTileMenu(const TileMenuContext& where, const StartTile& tile) {
+    TileMenuResult result;
+    bool writable = data::Writable();
+    if (tile.Folder()) {
+        POINT at;
+        input::PointerPosition(&at);
+        int choice = glass_menu::Run({{kRename, L"폴더 이름 변경", nullptr, writable}, {kDissolve, L"폴더 풀기 · 앱 유지", nullptr, writable}}, at);
+        if (choice == kRename) {
+            result.kind = TileMenuResult::Rename;
+            result.folder = tile.key;
+        } else if (choice == kDissolve && data::DissolveFolder(where.file, tile.key)) {
+            result.kind = TileMenuResult::Changed;
+        }
+        return result;
+    }
+    std::vector<GlassMenuItem> extra;
+    bool isHidden = where.drawer && where.hidden && where.hidden(tile.key);
+    if (where.drawer) {
+        extra.push_back({kHide, isHidden ? L"모든 앱에 다시 표시" : L"모든 앱에서 숨기기", nullptr, writable});
+        if (where.openFolder.empty()) {
+            extra.push_back({});
+            extra.push_back({kCreate, L"새 폴더 만들기", nullptr, writable});
+        }
+    }
+    return ApplyTileMenuChoice(where, tile, result, writable, extra, isHidden);
 }
 
 }  // namespace otb

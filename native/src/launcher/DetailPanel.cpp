@@ -112,6 +112,15 @@ void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::
     Open();
 }
 
+void DetailPanel::CheckHomeFrame(auto& page, RECT& lastPublished, auto& aligned, RECT& frame, bool& passed) {
+    const auto deadline=GetTickCount64()+1000;
+    while(IsWindowVisible(page.Handle()) && GetTickCount64()<deadline){
+        if(FrameClock::Instance().Active())FrameClock::Instance().Tick();
+        if(IsWindowVisible(page.Handle()))passed&=page.VisibleFootprint(frame)&&aligned(frame)&&EqualRect(&lastPublished,&frame);
+        Sleep(8);
+    }
+}
+
 bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report,
                                     std::function<void(bool)> ownership,std::function<bool(const RECT&)> outline){
     // Use the real popup path but no radio requests, scans, input, activation, or live contents.
@@ -145,12 +154,7 @@ bool DetailPanel::CheckHomeGeometry(const RECT& source,const std::wstring& name,
         +" final="+std::to_string(frame.left)+","+std::to_string(frame.top)+","+std::to_string(frame.right-frame.left)+","+std::to_string(frame.bottom-frame.top)+"\n";
     ok&=page.Back() && backs==1;
     if(style::Animations()){
-        const auto deadline=GetTickCount64()+1000;
-        while(IsWindowVisible(page.Handle()) && GetTickCount64()<deadline){
-            if(FrameClock::Instance().Active())FrameClock::Instance().Tick();
-            if(IsWindowVisible(page.Handle()))ok&=page.VisibleFootprint(frame)&&aligned(frame)&&EqualRect(&lastPublished,&frame);
-            Sleep(8);
-        }
+        CheckHomeFrame(page, lastPublished, aligned, frame, ok);
     }
     ok&=!IsWindowVisible(page.Handle())&&!page.Back()&&takes==1&&gives==1;
     report+="Detail footprint callbacks: "+std::to_string(poses)+" live, "+std::to_string(releases)+" release\n";
@@ -194,6 +198,24 @@ std::wstring DetailPanel::Title() const {
     return L"디스플레이";
 }
 
+void DetailPanel::LoadSamsungApp(const HWND& window) {
+    samsungInstalled = false;
+    for (const auto& app : LoadCatalog())
+        if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) samsungInstalled = true;
+    changingSamsung = false;
+    LoadPower();
+    status = L"Windows의 실제 전원 관리 옵션을 표시합니다.";
+    // The ticker re-reads the selections every second while the page shows; the Samsung service is asked whether
+    // it takes changes from here (CheckSamsungAccess).
+    SetTimer(window, kTickTimer, 1000, nullptr);
+    if (samsungState.available) {
+        std::thread([window] {
+            samsung::Probe(false);
+            PostMessageW(window, kSamsungMessage, 0, 0);
+        }).detach();
+    }
+}
+
 void DetailPanel::Load() {
     scroll = 0;
     appsPage = false;
@@ -215,21 +237,7 @@ void DetailPanel::Load() {
     // Opening a wireless page scans (DetailWindow.IsVisibleChanged -> Reload).
     if (Wireless()) Rescan();
     if (page == L"power") {
-        samsungInstalled = false;
-        for (const auto& app : LoadCatalog())
-            if (app.appId.rfind(L"SAMSUNGELECTRONICSCO.LTD.SamsungSettings", 0) == 0) samsungInstalled = true;
-        changingSamsung = false;
-        LoadPower();
-        status = L"Windows의 실제 전원 관리 옵션을 표시합니다.";
-        // The ticker re-reads the selections every second while the page shows; the Samsung service is asked whether
-        // it takes changes from here (CheckSamsungAccess).
-        SetTimer(window, kTickTimer, 1000, nullptr);
-        if (samsungState.available) {
-            std::thread([window] {
-                samsung::Probe(false);
-                PostMessageW(window, kSamsungMessage, 0, 0);
-            }).detach();
-        }
+        LoadSamsungApp(window);
     }
     if (page == L"sound") {
         if (!audio) audio.reset(new AudioWatcher(window));
@@ -321,6 +329,139 @@ void DetailPanel::ToggleRadio() {
     radios->Toggle(isWifi);
 }
 
+void DetailPanel::AddLevelText(float& actionHeight, auto& add, auto& text) const {
+    bool connected = false;
+    int level = BatteryLevel(connected);
+    if (level >= 0 || desktopWatts > 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
+    // the current charge/discharge power, and the live estimate on a PC without a battery.
+    std::wstring flowText;
+    if (level >= 0) {
+        double flow = custom::BatteryFlow();
+        if (!std::isnan(flow)) flowText = std::wstring(L" · 현재 ") + (connected ? L"충전 " : L"방전 ") + custom::PowerText(flow);
+    }
+    text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") + flowText : std::wstring(L"배터리가 없는 PC · Windows 전원 관리를 사용합니다"), 12, 10, 10);
+    if (level < 0 && desktopWatts > 0) {
+        double draw = custom::DesktopDraw(desktopWatts);
+        text(draw >= 0 ? L"현재 약 " + custom::PowerText(draw) + L" (센서 또는 CPU·그래픽카드 사용률로 추정한 값입니다. 설정의 전력 보정으로 맞출 수 있습니다)"
+                       : std::wstring(L"표시된 W 값은 사용자가 직접 입력한 값이며 실시간 소비전력 측정값이 아닙니다."), 12, 10, 10);
+    }
+    if (samsungState.available) {
+        text(L"삼성 성능 모드", 12, 10, 10);
+        add(Row::Samsung, L"", -1, 13 + 43 + 7 + TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 12, 0, 0);
+        if (samsungState.selected == 3)
+            text(L"최대 팬 모드 · " + std::wstring(samsungState.stale ? L"상태 확인 중" : samsungState.maximumFan < 0 ? L"정보 없음" : samsungState.maximumFan ? L"켜짐" : L"꺼짐"), 11, 9, 0);
+        text(samsungStatus, 11, 9, 5);
+        add(Row::Action, L"삼성 설정에서 성능 모드 열기  ›", kSamsungOpen, actionHeight, 5, 5);
+    }
+    text(L"Windows 성능 모드", 12, 10, 10);
+    if (modeKnown) {
+        float choiceHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 22;
+        for (size_t i = 0; i < modes.size(); ++i) add(Row::Choice, modes[i].name, int(i), choiceHeight, 3, 3);
+    } else {
+        text(L"이 Windows 환경은 성능 모드 변경을 지원하지 않습니다.", 12, 10, 10);
+    }
+    text(L"전원 관리 옵션", 12, 10, 10);
+    for (size_t i = 0; i < plans.size(); ++i) add(Row::Action, (plans[i].current ? L"✓  " : L"") + plans[i].name, kPlans + int(i), actionHeight, 5, 5);
+}
+
+void DetailPanel::MeasureDetailCard(auto& lines, float& actionHeight, auto& add) const {
+    float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    if (hotspot) add(Row::Hotspot, L"인스턴트 핫스팟", -1, std::max(28.f, nameHeight + detailHeight) + 24, 4, 7);
+    bool on = radio.known ? radio.wifiOn : true;
+    add(Row::Action, on ? L"Wi-Fi 끄기" : L"Wi-Fi 켜기", -1, actionHeight, 5, 5);
+    for (size_t i = 0; i < networks.size(); ++i) {
+        if (int(i) == asking) {
+            // The password card under the radio key (body.Insert(1)): the name, a 15 pt box (padding 8, 10 apart),
+            // and "연결".
+            float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+            float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
+            Line card;
+            card.kind = Row::Password;
+            card.text = networks[i].name + L" 비밀번호";
+            card.index = int(i);
+            card.height = 26 + labelHeight + 20 + boxHeight + actionHeight;
+            card.before = card.after = 5;
+            lines.insert(lines.begin() + (hotspot ? 2 : 1), card);
+        }
+    }
+    for (size_t i = 0; i < networks.size(); ++i) add(Row::Network, networks[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+}
+
+void DetailPanel::AddOutputRows(float& inner, float& actionHeight, auto& add) const {
+    // AudioOutputView: what plays (34 cover or the volume glyph, title and artist, play key; 4 in, 18 under it),
+    // then the outputs with the current one first on its own #303236 card (82 high: name, then the volume bar
+    // and mute key), the others as rows of at least 56 with a separator; then "앱별 음량  ›".
+    float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), artistHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    if (media.active) add(Row::Media, media.title.empty() ? L"미디어" : media.title, -1, std::max(34.f, titleHeight + artistHeight), 0, 18);
+    std::vector<int> order;
+    for (size_t i = 0; i < outputs.size(); ++i)
+        if (outputs[i].current) order.push_back(int(i));
+    for (size_t i = 0; i < outputs.size(); ++i)
+        if (!outputs[i].current) order.push_back(int(i));
+    for (int i : order) {
+        float label = std::min(38.f, TextHeight(outputs[i].name, 13, outputs[i].current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, inner - 5 - 42 - 12, 38));
+        float height = outputs[i].current ? std::max(82.f, 9 + label + 9 + 22 + 1 + 9) : std::max(56.f, label + 18);
+        add(Row::Output, outputs[i].name, i, height, 2, outputs[i].current ? 2 : 2.7f);
+    }
+    if (outputs.empty()) add(Row::Text, L"사용 가능한 출력 장치가 없습니다", -1, TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 0);
+    add(Row::Action, L"앱별 음량  ›", kAppVolumes, actionHeight, 5, 5);
+}
+
+void DetailPanel::AddRegisteredPeers(float& inner, float& actionHeight, auto& add) const {
+    // RadioAction, then "등록된 기기" and "새 기기", each with its rows (BluetoothDeviceView: as a network row).
+    bool on = radio.known && radio.bluetoothOn;
+    add(Row::Action, on ? L"블루투스 끄기" : L"블루투스 켜기", -1, actionHeight, 5, 5);
+    float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    for (bool registered : {true, false}) {
+        bool any = false;
+        for (const auto& peer : peers) any |= peer.paired == registered;
+        if (!any) continue;
+        std::wstring heading = registered ? L"등록된 기기" : L"새 기기";
+        add(Row::Text, heading, -1, TextHeight(heading, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 60) + 20, 0, 0);
+        for (size_t i = 0; i < peers.size(); ++i)
+            if (peers[i].paired == registered) add(Row::Peer, peers[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
+    }
+}
+
+std::vector<DetailPanel::Line> DetailPanel::AddWifiRows(float& inner, auto& lines, float& actionHeight, auto& add) const {
+    if (page == L"wifi") {
+        MeasureDetailCard(lines, actionHeight, add);
+    } else if (page == L"power") {
+        // DetailWindow.Reload("power"): the battery on a card, where the power comes from, Samsung's performance mode
+        // (picker, fan and access lines, its own key), the Windows performance modes, the power plans.
+        auto text = [&](const std::wstring& words, float size, float top, float bottom) {
+            if (words.empty()) return;
+            add(Row::Text, words, -1, TextHeight(words, size, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + top + bottom, 0, 0);
+            lines.back().textSize = size;
+            lines.back().padTop = top;
+            lines.back().padBottom = bottom;
+        };
+        AddLevelText(actionHeight, add, text);
+    } else if (page == L"bluetooth") {
+        AddRegisteredPeers(inner, actionHeight, add);
+    } else if (page == L"sound" && appsPage) {
+        // AppVolumeView: a hint (12) over one #303236 card (radius 23, 5 in) of the apps' rows (50, 2 apart), or a note.
+        if (appVolumes.empty()) {
+            std::wstring none = L"소리를 내는 앱이 없습니다. 앱에서 소리를 재생하면 여기에 나타납니다";
+            add(Row::AppHint, none, -1, TextHeight(none, 13, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120), 10, 4);
+        } else {
+            add(Row::AppHint, L"앱 아이콘을 누르면 그 앱만 음소거됩니다", 0, TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 8);
+            for (size_t i = 0; i < appVolumes.size(); ++i) add(Row::App, appVolumes[i].name, int(i), 50, i ? 1.f : 6.f, i + 1 == appVolumes.size() ? 6.f : 1.f);
+        }
+    } else if (page == L"sound") {
+        AddOutputRows(inner, actionHeight, add);
+    } else {
+        add(Row::Text, L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", -1, TextHeight(L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + 20, 0, 0);
+    }
+    float y = 0;
+    for (auto& line : lines) {
+        y += line.before;
+        line.top = y;
+        y += line.height + line.after;
+    }
+    return lines;
+}
+
 std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
     // The rows with their margins, as the C# StackPanel lays them out.
     std::vector<Line> lines;
@@ -335,120 +476,7 @@ std::vector<DetailPanel::Line> DetailPanel::Lines(float inner) const {
         line.after = after;
         lines.push_back(line);
     };
-    if (page == L"wifi") {
-        float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-        if (hotspot) add(Row::Hotspot, L"인스턴트 핫스팟", -1, std::max(28.f, nameHeight + detailHeight) + 24, 4, 7);
-        bool on = radio.known ? radio.wifiOn : true;
-        add(Row::Action, on ? L"Wi-Fi 끄기" : L"Wi-Fi 켜기", -1, actionHeight, 5, 5);
-        for (size_t i = 0; i < networks.size(); ++i) {
-            if (int(i) == asking) {
-                // The password card under the radio key (body.Insert(1)): the name, a 15 pt box (padding 8, 10 apart),
-                // and "연결".
-                float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-                float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
-                Line card;
-                card.kind = Row::Password;
-                card.text = networks[i].name + L" 비밀번호";
-                card.index = int(i);
-                card.height = 26 + labelHeight + 20 + boxHeight + actionHeight;
-                card.before = card.after = 5;
-                lines.insert(lines.begin() + (hotspot ? 2 : 1), card);
-            }
-        }
-        for (size_t i = 0; i < networks.size(); ++i) add(Row::Network, networks[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
-    } else if (page == L"power") {
-        // DetailWindow.Reload("power"): the battery on a card, where the power comes from, Samsung's performance mode
-        // (picker, fan and access lines, its own key), the Windows performance modes, the power plans.
-        auto text = [&](const std::wstring& words, float size, float top, float bottom) {
-            if (words.empty()) return;
-            add(Row::Text, words, -1, TextHeight(words, size, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + top + bottom, 0, 0);
-            lines.back().textSize = size;
-            lines.back().padTop = top;
-            lines.back().padBottom = bottom;
-        };
-        bool connected = false;
-        int level = BatteryLevel(connected);
-        if (level >= 0 || desktopWatts > 0) add(Row::Battery, L"", -1, 40 + 26, 5, 5);
-        // the current charge/discharge power, and the live estimate on a PC without a battery.
-        std::wstring flowText;
-        if (level >= 0) {
-            double flow = custom::BatteryFlow();
-            if (!std::isnan(flow)) flowText = std::wstring(L" · 현재 ") + (connected ? L"충전 " : L"방전 ") + custom::PowerText(flow);
-        }
-        text(level >= 0 ? (connected ? L"전원에 연결되어 있습니다" : L"배터리를 사용하고 있습니다") + flowText : std::wstring(L"배터리가 없는 PC · Windows 전원 관리를 사용합니다"), 12, 10, 10);
-        if (level < 0 && desktopWatts > 0) {
-            double draw = custom::DesktopDraw(desktopWatts);
-            text(draw >= 0 ? L"현재 약 " + custom::PowerText(draw) + L" (센서 또는 CPU·그래픽카드 사용률로 추정한 값입니다. 설정의 전력 보정으로 맞출 수 있습니다)"
-                           : std::wstring(L"표시된 W 값은 사용자가 직접 입력한 값이며 실시간 소비전력 측정값이 아닙니다."), 12, 10, 10);
-        }
-        if (samsungState.available) {
-            text(L"삼성 성능 모드", 12, 10, 10);
-            add(Row::Samsung, L"", -1, 13 + 43 + 7 + TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 12, 0, 0);
-            if (samsungState.selected == 3)
-                text(L"최대 팬 모드 · " + std::wstring(samsungState.stale ? L"상태 확인 중" : samsungState.maximumFan < 0 ? L"정보 없음" : samsungState.maximumFan ? L"켜짐" : L"꺼짐"), 11, 9, 0);
-            text(samsungStatus, 11, 9, 5);
-            add(Row::Action, L"삼성 설정에서 성능 모드 열기  ›", kSamsungOpen, actionHeight, 5, 5);
-        }
-        text(L"Windows 성능 모드", 12, 10, 10);
-        if (modeKnown) {
-            float choiceHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 22;
-            for (size_t i = 0; i < modes.size(); ++i) add(Row::Choice, modes[i].name, int(i), choiceHeight, 3, 3);
-        } else {
-            text(L"이 Windows 환경은 성능 모드 변경을 지원하지 않습니다.", 12, 10, 10);
-        }
-        text(L"전원 관리 옵션", 12, 10, 10);
-        for (size_t i = 0; i < plans.size(); ++i) add(Row::Action, (plans[i].current ? L"✓  " : L"") + plans[i].name, kPlans + int(i), actionHeight, 5, 5);
-    } else if (page == L"bluetooth") {
-        // RadioAction, then "등록된 기기" and "새 기기", each with its rows (BluetoothDeviceView: as a network row).
-        bool on = radio.known && radio.bluetoothOn;
-        add(Row::Action, on ? L"블루투스 끄기" : L"블루투스 켜기", -1, actionHeight, 5, 5);
-        float nameHeight = TextHeight(L"가", 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-        for (bool registered : {true, false}) {
-            bool any = false;
-            for (const auto& peer : peers) any |= peer.paired == registered;
-            if (!any) continue;
-            std::wstring heading = registered ? L"등록된 기기" : L"새 기기";
-            add(Row::Text, heading, -1, TextHeight(heading, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 60) + 20, 0, 0);
-            for (size_t i = 0; i < peers.size(); ++i)
-                if (peers[i].paired == registered) add(Row::Peer, peers[i].name, int(i), std::max(39.f, nameHeight + 3 + detailHeight) + 20, 4, 4);
-        }
-    } else if (page == L"sound" && appsPage) {
-        // AppVolumeView: a hint (12) over one #303236 card (radius 23, 5 in) of the apps' rows (50, 2 apart), or a note.
-        if (appVolumes.empty()) {
-            std::wstring none = L"소리를 내는 앱이 없습니다. 앱에서 소리를 재생하면 여기에 나타납니다";
-            add(Row::AppHint, none, -1, TextHeight(none, 13, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120), 10, 4);
-        } else {
-            add(Row::AppHint, L"앱 아이콘을 누르면 그 앱만 음소거됩니다", 0, TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 8);
-            for (size_t i = 0; i < appVolumes.size(); ++i) add(Row::App, appVolumes[i].name, int(i), 50, i ? 1.f : 6.f, i + 1 == appVolumes.size() ? 6.f : 1.f);
-        }
-    } else if (page == L"sound") {
-        // AudioOutputView: what plays (34 cover or the volume glyph, title and artist, play key; 4 in, 18 under it),
-        // then the outputs with the current one first on its own #303236 card (82 high: name, then the volume bar
-        // and mute key), the others as rows of at least 56 with a separator; then "앱별 음량  ›".
-        float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), artistHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-        if (media.active) add(Row::Media, media.title.empty() ? L"미디어" : media.title, -1, std::max(34.f, titleHeight + artistHeight), 0, 18);
-        std::vector<int> order;
-        for (size_t i = 0; i < outputs.size(); ++i)
-            if (outputs[i].current) order.push_back(int(i));
-        for (size_t i = 0; i < outputs.size(); ++i)
-            if (!outputs[i].current) order.push_back(int(i));
-        for (int i : order) {
-            float label = std::min(38.f, TextHeight(outputs[i].name, 13, outputs[i].current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, inner - 5 - 42 - 12, 38));
-            float height = outputs[i].current ? std::max(82.f, 9 + label + 9 + 22 + 1 + 9) : std::max(56.f, label + 18);
-            add(Row::Output, outputs[i].name, i, height, 2, outputs[i].current ? 2 : 2.7f);
-        }
-        if (outputs.empty()) add(Row::Text, L"사용 가능한 출력 장치가 없습니다", -1, TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), 0, 0);
-        add(Row::Action, L"앱별 음량  ›", kAppVolumes, actionHeight, 5, 5);
-    } else {
-        add(Row::Text, L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", -1, TextHeight(L"이 페이지는 아직 네이티브로 옮기지 않았습니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 200) + 20, 0, 0);
-    }
-    float y = 0;
-    for (auto& line : lines) {
-        y += line.before;
-        line.top = y;
-        y += line.height + line.after;
-    }
-    return lines;
+    return AddWifiRows(inner, lines, actionHeight, add);
 }
 
 void DetailPanel::Current(const D2D1_RECT_F& box, float corner, int key) {
@@ -457,27 +485,195 @@ void DetailPanel::Current(const D2D1_RECT_F& box, float corner, int key) {
     currentKey = key;
 }
 
-void DetailPanel::Content(ID2D1DeviceContext* context) {
-    currentBox = D2D1_RECT_F{};
-    currentKey = 0;
-    if (ReferenceOutput()) {
-        DrawReferenceOutput(context);
-        return;
+void DetailPanel::DrawBudsBox(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box, auto& output, bool& current,
+    auto& has) {
+    const char* kind = has(L"buds") || has(L"airpods") || has(L"earphone") || has(L"이어") || has(L"버즈") || has(L"headphone") || has(L"headset") ||
+                               has(L"헤드")
+                           ? "headphones"
+                           : "volume";
+    auto weight = current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+    float textLeft = box.left + 5 + 42, textRight = box.right - 12;
+    float label = std::min(38.f, TextHeight(output.name, 13, weight, textRight - textLeft, 38));
+    if (current) {
+        Com<ID2D1SolidColorBrush> card;
+        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
+        float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
+        D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
+        if (!DrawOutputBuds(context, output.name, OutputInk(), mark, 28, muted || volume <= 0))
+            glyphs::Draw(context, muted || volume <= 0 ? "mute" : kind, OutputInk(), mark, 23);
+        Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputInk(), true, true);
+        volumeRect = D2D1::RectF(textLeft, top + label + 9, textRight - 34, top + label + 9 + 22);
+        Spot(kVolume, volumeRect);
+        DrawGlassSlider(context, volumeRect, muted ? 0 : volume, nullptr);
+        D2D1_RECT_F mute = D2D1::RectF(box.right - 2 - 30, box.bottom - 7 - 30, box.right - 2, box.bottom - 7);
+        Press(context, kMute, mute, [&] {
+            auto center = D2D1::Point2F(mute.left + 15, mute.top + 15);
+            if (!DrawOutputBuds(context, output.name, OutputInk(), center, 19, muted))
+                glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), center, 17);
+        });
+    } else {
+        Press(context, kOutputs + line.index, box, [&] {
+            D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
+            if (!DrawOutputBuds(context, output.name, OutputMuted(), mark, 28)) glyphs::Draw(context, kind, OutputMuted(), mark, 23);
+            float top = (box.top + box.bottom - label) / 2;
+            Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
+        });
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(style::Day() ? material::Wash(.2f) : Argb(255, 0x38, 0x3B, 0x40), line.Put());
+        context->FillRectangle(D2D1::RectF(box.left + 47, box.bottom + 2, box.right - 8, box.bottom + 2.7f), line.Get());
     }
-    viewer.Bar(0);
-    // The sound page is always dark (AudioOutputView.Ink / Muted).
-    D2D1_COLOR_F ink = page == L"sound" ? OutputInk() : material::Text(), soft = page == L"sound" ? OutputMuted() : material::Muted();
-    float left = kMargin, right = width - kMargin, inner = right - left;
-    if (page == L"sound") DrawWash(context);
-    // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
-    float headerTop = kMargin, cy = headerTop + kHeader / 2;
-    D2D1_RECT_F backKey = D2D1::RectF(left, cy - 17, left + 34, cy + 17);
-    bool connection = ReferenceConnection();
-    D2D1_RECT_F connectionView{};
-    if (connection) connectionView = DrawReferenceConnection(context);
-    // Motion.Reveal on the page's DockPanel: the header, the status line, then the list.
-    if (!connection) RevealRow(context, 0, [&] {
-    Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, cy), 18); });
+}
+
+void DetailPanel::DrawVolumeBox(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box) {
+    const AppVolume& app = appVolumes[line.index];
+    if (line.index == 0) {
+        // The card under all the rows.
+        float rows = float(appVolumes.size()) * 50 + float(appVolumes.size() - 1) * 2;
+        Com<ID2D1SolidColorBrush> card;
+        context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top - 6, box.right, box.top + rows + 6), 23, 23), card.Get());
+    }
+    float mid = (box.top + box.bottom) / 2, cx = box.left + 5 + 24;
+    Press(context, kAppMutes + line.index, D2D1::RectF(cx - 20, mid - 20, cx + 20, mid + 20), [&] {
+        ID2D1Bitmap* icon = Icons::Get(context, app.path, int(std::lround(26 * surface.Scale())), L"", false);
+        if (icon)
+            context->DrawBitmap(icon, D2D1::RectF(cx - 13, mid - 13, cx + 13, mid + 13), app.muted ? .45f : 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        else
+            glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(cx, mid), 20);
+        if (app.muted) glyphs::Draw(context, "mute", OutputInk(), D2D1::Point2F(cx + 10, mid + 10), 16);
+    });
+    float textLeft = box.left + 5 + 48, textRight = box.right - 5 - 8;
+    float nameHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    float top = mid - (nameHeight + 3 + 22) / 2;
+    Label(context, app.name, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + nameHeight), OutputInk(), false, true);
+    D2D1_RECT_F slider = D2D1::RectF(textLeft, top + nameHeight + 3, textRight, top + nameHeight + 25);
+    appRects[line.index] = slider;
+    Spot(kVolume, slider);
+    DrawGlassSlider(context, slider, app.muted ? 0 : int(std::lround(app.level * 100)), nullptr);
+}
+
+void DetailPanel::DrawNetworkBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
+    auto& network) {
+    material::Film(context, box, 18);
+    float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
+    if (network.connected) {
+        Com<ID2D1SolidColorBrush> white;
+        context->CreateSolidColorBrush(material::OnFace(), white.Put());
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
+    }
+    WifiMark mark;
+    mark.bars = network.signal >= 75 ? 3 : network.signal >= 40 ? 2 : network.signal > 0 ? 1 : 0;
+    mark.generation = network.generation;
+    glyphs::Draw(context, "wifi", network.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 29, &mark);
+    std::wstring state = std::wstring(network.connected ? L"연결됨 · " : L"") +
+                         (network.generation >= 4 ? L"Wi-Fi " + std::to_wstring(network.generation) : L"Wi-Fi") + L" · " +
+                         (network.secure ? L"보안" : L"공개");
+    auto weight = network.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+    float nameHeight = TextHeight(network.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
+    Label(context, network.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
+    Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+          D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
+}
+
+void DetailPanel::DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_RECT_F& box, bool& whole) {
+    // SamsungModePicker: a card (radius 32, padding 8 13 8 12) of four columns: a 43 key (white when selected, else
+    // #30000000) with the mode's glyph (23) over its name (11); unsupported modes are left out of their column.
+    material::Film(context, box, 32);
+    float cell = (box.right - box.left - 16) / 4;
+    const char* glyphsFor[] = {"moon", "volume-low", "leaf", "bolt"};
+    const wchar_t* names[] = {L"조용함", L"저소음", L"최적화", L"고성능"};
+    bool ready = samsung::CurrentAccess() == samsung::Access::Ready;
+    for (int id = 0; id < 4; ++id) {
+        bool supported = false;
+        for (const auto& mode : samsungState.modes) supported |= mode.id == id;
+        if (!supported) continue;
+        float cx = box.left + 8 + cell * (id + .5f), top = box.top + 13;
+        bool selected = samsungState.selected == id, enabled = ready && !changingSamsung;
+        D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
+        if (selected && whole && !touchedPlanMode) Current(key, 21.5f, 300 + id);
+        Press(context, kSamsungModes + id, key, [&] {
+            Com<ID2D1SolidColorBrush> face;
+            context->CreateSolidColorBrush(selected ? material::OnFace() : Argb(0x30, 0, 0, 0), face.Put());
+            face->SetOpacity(enabled || selected ? 1 : .55f);
+            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
+            glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
+        }, 21.5f);
+        Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
+    }
+}
+
+void DetailPanel::DrawPasswordField(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box) {
+    // DetailWindow.Card (radius 22, padding 13) with the name, the password box and "연결".
+    material::Film(context, box, 22);
+    float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
+    float x0 = box.left + 13, x1 = box.right - 13, y = box.top + 13;
+    Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x0, y, x1, y + labelHeight), ink, false, true);
+    y += labelHeight + 10;
+    // The WPF PasswordBox: white with a grey border, dark text.
+    D2D1_RECT_F field = D2D1::RectF(x0, y, x1, y + boxHeight);
+    Spot(kPasswordBox, field);
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(Argb(255, 255, 255, 255), brush.Put());
+    context->FillRectangle(field, brush.Get());
+    brush->SetColor(password.Focused() ? Argb(255, 0x00, 0x78, 0xD4) : Argb(255, 0xAB, 0xAD, 0xB3));
+    context->DrawRectangle(draw::Inset(field, .5f, .5f), brush.Get(), 1);
+    password.Draw(context, D2D1::RectF(field.left + 9, field.top + 1, field.right - 9, field.bottom - 1), 15, Argb(255, 0, 0, 0), L"", Argb(255, 120, 120, 120));
+    y += boxHeight + 10;
+    float actionHeight = box.bottom - 13 - y;
+    D2D1_RECT_F connect = D2D1::RectF(x0, y, x1, box.bottom - 13);
+    Press(context, kPasswordConnect, connect, [&] {
+        material::Card(context, connect, actionHeight / 2);
+        Label(context, L"연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, connect, ink, false);
+    }, actionHeight / 2);
+}
+
+void DetailPanel::DrawPeerBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
+    auto& peer) {
+    material::Film(context, box, 18);
+    float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
+    if (peer.connected) {
+        Com<ID2D1SolidColorBrush> white;
+        context->CreateSolidColorBrush(material::OnFace(), white.Put());
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
+    }
+    glyphs::Draw(context, peer.icon, peer.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 27);
+    std::wstring state = peer.State();
+    auto weight = peer.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+    float nameHeight = TextHeight(peer.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
+    Label(context, peer.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
+    Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+          D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
+}
+
+void DetailPanel::DrawVolumeSlider(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box) {
+    D2D1_RECT_F inside = D2D1::RectF(box.left + 4, box.top, box.right - 4, box.bottom);
+    float mid = (inside.top + inside.bottom) / 2;
+    if (coverBitmap) {
+        draw::Cover(context, coverBitmap.Get(), D2D1::RectF(inside.left, mid - 17, inside.left + 34, mid + 17), 9);
+    } else {
+        glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(inside.left + 17, mid), 25);
+    }
+    D2D1_RECT_F words = D2D1::RectF(inside.left + 43, inside.top, inside.right - 38, inside.bottom);
+    Press(context, kMediaApp, words, [&] {
+        float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);  // one line, trimmed
+        float artistHeight = media.artist.empty() ? 0 : TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+        float top = mid - (titleHeight + artistHeight) / 2;
+        Label(context, line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(words.left, top, words.right, top + titleHeight), OutputInk(), false, true);
+        if (!media.artist.empty())
+            Label(context, media.artist, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(words.left, top + titleHeight, words.right, top + titleHeight + artistHeight),
+                  OutputMuted(), false, true);
+    });
+    D2D1_RECT_F play = D2D1::RectF(inside.right - 36, mid - 17, inside.right - 2, mid + 17);
+    Press(context, kMediaPlay, play, [&] { glyphs::Draw(context, media.playing ? "pause" : "play", OutputInk(), D2D1::Point2F(play.left + 17, mid), 19); });
+}
+
+void DetailPanel::DrawDetailHeader(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, float& centerY,
+    float& headerTop, D2D1_RECT_F& backKey) {
+    Press(context, kBack, backKey, [&] { glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 17, centerY), 18); });
     // the page title opens the matching Windows Settings page (the app volume list: its own page).
     if (!SettingsUri().empty()) {
         float titleWidth = std::min(right - 30 - (left + 40), draw::TextWidth(Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 4);
@@ -487,40 +683,216 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         });
     } else
     Label(context, Title(), 21, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left + 40, headerTop, right - 30, headerTop + kHeader), ink, false);
-    D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, cy - 17, right, cy + 17);
+    D2D1_RECT_F rescanKey = D2D1::RectF(right - 34, centerY - 17, right, centerY + 17);
     float angle = scanning ? float((GetTickCount64() - spinStart) % 850) / 850 * 360 : 0;
-    Press(context, kRescan, rescanKey, [&] { DrawScanIndicator(context, D2D1::Point2F(right - 17, cy), 20, angle); });
-    });
+    Press(context, kRescan, rescanKey, [&] { DrawScanIndicator(context, D2D1::Point2F(right - 17, centerY), 20, angle); });
+}
 
-    // The status line at the bottom (12, muted, wrapped; 10 above it, 5 in from the sides).
-    float statusHeight = status.empty() ? 0 : TextHeight(status, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120);
-    float statusTop = height - kMargin - statusHeight;
-    if (!status.empty()) RevealRow(context, 1, [&] { Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true); });
-
-    float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
-    if (connection) {
-        left = connectionView.left;
-        right = connectionView.right;
-        inner = right - left;
-        listTop = connectionView.top;
-        listBottom = connectionView.bottom;
+void DetailPanel::DrawDetailRow(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box,
+    bool& selected) {
+    if (selected) {
+        Com<ID2D1SolidColorBrush> white;
+        context->CreateSolidColorBrush(material::OnFace(), white.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, line.height / 2, line.height / 2), white.Get());
+    } else {
+        material::Film(context, box, line.height / 2);
     }
-    peerRects.clear();
-    appRects.assign(appVolumes.size(), D2D1_RECT_F{});
-    auto lines = Lines(inner);
+    Label(context, (selected ? L"✓  " : L"") + line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom),
+          selected ? material::OnInk() : ink, false);
+}
+
+void DetailPanel::DrawPhoneBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+    D2D1_RECT_F& box) {
+    material::Film(context, box, 18);
+    float mid = (box.top + box.bottom) / 2;
+    glyphs::Draw(context, "phone", ink, D2D1::Point2F(box.left + 13 + 14, mid), 28);
+    float nameHeight = TextHeight(line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
+    float wordsTop = mid - (nameHeight + detailHeight) / 2;
+    Label(context, line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 55, wordsTop, box.right - 13, wordsTop + nameHeight), ink, false, true);
+    Label(context, L"Windows에서 기기 선택 · 연결", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+          D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
+}
+
+void DetailPanel::DrawDetailLines(auto& lines) {
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [](const Line& line) { return line.kind == Row::Action && line.index < 0; }), lines.end());
+    float top = 0;
+    for (auto& line : lines) {
+        top += line.before;
+        line.top = top;
+        top += line.height + line.after;
+    }
+}
+
+void DetailPanel::DrawConnectedDevice(ID2D1DeviceContext*& context, D2D1_RECT_F& box) {
+    // DetailWindow.Card(BatteryPill 140 x 40): radius 22, padding 13.
+    material::Film(context, box, 22);
+    bool connected = false;
+    int level = BatteryLevel(connected);
+    const float middle = (box.left + box.right) / 2;
+    DrawBatteryPill(context, D2D1::RectF(middle - 70, box.top + 13, middle + 70, box.top + 13 + 40), level, connected);
+    return;
+}
+
+bool DetailPanel::DrawCurrentOutput(ID2D1DeviceContext*& context) {
+    currentBox = D2D1_RECT_F{};
+    currentKey = 0;
+    if (ReferenceOutput()) {
+        DrawReferenceOutput(context);
+        return true;
+    }
+    viewer.Bar(0);
+    return false;
+}
+
+void DetailPanel::DrawConnectionBody(float& left, float& right, float& inner, D2D1_RECT_F& connectionView, float& listTop,
+    float& listBottom) {
+    left = connectionView.left;
+    right = connectionView.right;
+    inner = right - left;
+    listTop = connectionView.top;
+    listBottom = connectionView.bottom;
+}
+
+void DetailPanel::DrawLineAt(auto& line, D2D1_RECT_F& box, bool& whole) {
+    if (whole && line.kind == Row::App && line.index == touchedApp) Current(box, 23, 200 + line.index);
+    if (whole && line.kind == Row::Output && outputs[line.index].current) Current(box, 23, 100 + line.index);
+    if (whole && line.kind == Row::Network && networks[line.index].connected) Current(box, 18, 400 + line.index);
+    if (whole && line.kind == Row::Peer && peers[line.index].connected && currentKey == 0) Current(box, 18, 500 + line.index);
+    if (whole && line.kind == Row::Choice && modeKnown && IsEqualGUID(modes[line.index].id, selectedMode) && (touchedPlanMode || currentKey == 0))
+        Current(box, line.height / 2, 600 + line.index);
+}
+
+void DetailPanel::DrawSelectedLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box) {
+    // A Windows performance mode: white with "✓" and dark words when selected, else the card face.
+    bool selected = modeKnown && IsEqualGUID(modes[line.index].id, selectedMode);
+    Press(context, kModes + line.index, box, [&] {
+        DrawDetailRow(context, ink, line, box, selected);
+    }, line.height / 2);
+}
+
+void DetailPanel::DrawIndexedLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+    D2D1_RECT_F& box) {
+    // BluetoothDeviceView: the device's glyph (27) on a 39 badge, white while connected; name over its state.
+    const auto& peer = peers[line.index];
+    peerRects.emplace_back(box, line.index);
+    Press(context, kPeers + line.index, box, [&] {
+        DrawPeerBox(context, ink, soft, box, peer);
+    }, 18);
+}
+
+void DetailPanel::DrawConnectedNetwork(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+    D2D1_RECT_F& box) {
+    // WifiNetworkView: a 39 badge (white while connected) with the Wi-Fi glyph (29, generation and signal) in a 49
+    // column, padding 12 10 14 10; the name (14, semibold when connected) over "연결됨 · Wi-Fi 6 · 보안" (11).
+    const auto& network = networks[line.index];
+    Press(context, kRows + line.index, box, [&] {
+        DrawNetworkBox(context, ink, soft, box, network);
+    });
+}
+
+void DetailPanel::MeasureDetailList(bool& connection, float& listBottom, float& listTop, auto& lines) {
     if (connection) {
-        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const Line& line) { return line.kind == Row::Action && line.index < 0; }), lines.end());
-        float top = 0;
-        for (auto& line : lines) {
-            top += line.before;
-            line.top = top;
-            top += line.height + line.after;
-        }
+        DrawDetailLines(lines);
     }
     listHeight = lines.empty() ? 0 : lines.back().top + lines.back().height + lines.back().after;
     viewHeight = listBottom - listTop;
     scroll = std::clamp(scroll, 0.f, std::max(0.f, listHeight - viewHeight));
-    RevealRow(context, 2, [&] {
+}
+
+void DetailPanel::DrawConnectionRows(float& left, float& right, float& inner, bool& connection, D2D1_RECT_F& connectionView,
+    float& listTop, float& listBottom) {
+    if (connection) {
+        DrawConnectionBody(left, right, inner, connectionView, listTop, listBottom);
+    }
+    peerRects.clear();
+    appRects.assign(appVolumes.size(), D2D1_RECT_F{});
+}
+
+void DetailPanel::DrawConnectionPanel(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, float& centerY,
+    float& headerTop, D2D1_RECT_F& backKey, bool& connection, D2D1_RECT_F& connectionView) {
+    if (connection) connectionView = DrawReferenceConnection(context);
+    // Motion.Reveal on the page's DockPanel: the header, the status line, then the list.
+    if (!connection) RevealRow(context, 0, [&] {
+        DrawDetailHeader(context, ink, left, right, centerY, headerTop, backKey);
+    });
+}
+
+bool DetailPanel::DrawMediaRows(auto& line, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_RECT_F& box) {
+    switch (line.kind) {
+    case Row::AppHint:
+        Label(context, line.text, line.index == 0 ? 12.f : 13.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top, box.right - 5, box.bottom),
+              OutputMuted(), true, true);
+        break;
+    case Row::App: {
+        DrawVolumeBox(context, line, box);
+        break;
+    }
+    case Row::Action:
+        // Paint.Action: a pill card (Glass95 card and rim), 13 pt words 13 in.
+        Press(context, line.index >= 0 ? line.index : kRadio, box, [&] {
+            material::Card(context, box, line.height / 2);
+            Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom), ink, false);
+        }, line.height / 2);
+        break;
+    case Row::Media: {
+        DrawVolumeSlider(context, line, box);
+        break;
+    }
+    case Row::Output: {
+        const auto& output = outputs[line.index];
+        bool current = output.current;
+        // OutputIcons.Kind: earbuds and headphones get the headphones glyph, displays the computer, others volume.
+        std::wstring lower = output.name;
+        for (auto& c : lower) c = towlower(c);
+        auto has = [&](const wchar_t* word) { return lower.find(word) != std::wstring::npos; };
+        DrawBudsBox(context, line, box, output, current, has);
+        break;
+    }
+    default: return false;
+    }
+    return true;
+}
+
+bool DetailPanel::DrawDeviceRows(auto& line, ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink,
+    D2D1_RECT_F& box, bool& whole) {
+    switch (line.kind) {
+    case Row::Text:
+        Label(context, line.text, line.textSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top + line.padTop, box.right - 5, box.bottom - line.padBottom), soft, true, true);
+        break;
+    case Row::Hotspot:
+        // RadioAction's Instant Hotspot row: the phone glyph (28) in a 42 column, the name (14) and "Windows에서 기기
+        // 선택 · 연결" (11).
+        Press(context, kHotspot, box, [&] {
+            DrawPhoneBox(context, ink, soft, line, box);
+        }, 18);
+        break;
+    case Row::Battery: {
+        DrawConnectedDevice(context, box);
+        break;
+    }
+    case Row::Samsung: {
+        DrawModeChoice(context, ink, box, whole);
+        break;
+    }
+    case Row::Choice: {
+        DrawSelectedLine(context, ink, line, box);
+        break;
+    }
+    case Row::Peer: {
+        DrawIndexedLine(context, ink, soft, line, box);
+        break;
+    }
+    case Row::Network: {
+        DrawConnectedNetwork(context, ink, soft, line, box);
+        break;
+    }
+    default: return false;
+    }
+    return true;
+}
+
+void DetailPanel::DrawVisibleLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left,
+    float& right, float& listTop, float& listBottom, auto& lines) {
     const size_t scrolled = SpotCount();
     const D2D1_RECT_F scrolledView = D2D1::RectF(0, listTop, width, listBottom);
     viewer.Begin(context, scrolledView, scroll, listHeight);
@@ -531,270 +903,46 @@ void DetailPanel::Content(ID2D1DeviceContext* context) {
         if (box.bottom < listTop || box.top > listBottom) continue;
         // Only what is wholly in view can be framed.
         bool whole = box.top >= listTop - 1 && box.bottom <= listBottom + 1;
-        if (whole && line.kind == Row::App && line.index == touchedApp) Current(box, 23, 200 + line.index);
-        if (whole && line.kind == Row::Output && outputs[line.index].current) Current(box, 23, 100 + line.index);
-        if (whole && line.kind == Row::Network && networks[line.index].connected) Current(box, 18, 400 + line.index);
-        if (whole && line.kind == Row::Peer && peers[line.index].connected && currentKey == 0) Current(box, 18, 500 + line.index);
-        if (whole && line.kind == Row::Choice && modeKnown && IsEqualGUID(modes[line.index].id, selectedMode) && (touchedPlanMode || currentKey == 0))
-            Current(box, line.height / 2, 600 + line.index);
+        DrawLineAt(line, box, whole);
         if (firstCard.right <= 0 && line.kind != Row::Text && line.kind != Row::AppHint && box.top >= listTop && box.bottom <= listBottom) firstCard = box;
-        switch (line.kind) {
-        case Row::AppHint:
-            Label(context, line.text, line.index == 0 ? 12.f : 13.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top, box.right - 5, box.bottom),
-                  OutputMuted(), true, true);
-            break;
-        case Row::App: {
-            const AppVolume& app = appVolumes[line.index];
-            if (line.index == 0) {
-                // The card under all the rows.
-                float rows = float(appVolumes.size()) * 50 + float(appVolumes.size() - 1) * 2;
-                Com<ID2D1SolidColorBrush> card;
-                context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top - 6, box.right, box.top + rows + 6), 23, 23), card.Get());
+        if (!DrawMediaRows(line, context, ink, box) &&
+            !DrawDeviceRows(line, context, soft, ink, box, whole)) {
+            switch (line.kind) {
+            case Row::Password: {
+                DrawPasswordField(context, ink, line, box);
+                break;
             }
-            float mid = (box.top + box.bottom) / 2, cx = box.left + 5 + 24;
-            Press(context, kAppMutes + line.index, D2D1::RectF(cx - 20, mid - 20, cx + 20, mid + 20), [&] {
-                ID2D1Bitmap* icon = Icons::Get(context, app.path, int(std::lround(26 * surface.Scale())), L"", false);
-                if (icon)
-                    context->DrawBitmap(icon, D2D1::RectF(cx - 13, mid - 13, cx + 13, mid + 13), app.muted ? .45f : 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-                else
-                    glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(cx, mid), 20);
-                if (app.muted) glyphs::Draw(context, "mute", OutputInk(), D2D1::Point2F(cx + 10, mid + 10), 16);
-            });
-            float textLeft = box.left + 5 + 48, textRight = box.right - 5 - 8;
-            float nameHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-            float top = mid - (nameHeight + 3 + 22) / 2;
-            Label(context, app.name, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + nameHeight), OutputInk(), false, true);
-            D2D1_RECT_F slider = D2D1::RectF(textLeft, top + nameHeight + 3, textRight, top + nameHeight + 25);
-            appRects[line.index] = slider;
-            Spot(kVolume, slider);
-            DrawGlassSlider(context, slider, app.muted ? 0 : int(std::lround(app.level * 100)), nullptr);
-            break;
-        }
-        case Row::Action:
-            // Paint.Action: a pill card (Glass95 card and rim), 13 pt words 13 in.
-            Press(context, line.index >= 0 ? line.index : kRadio, box, [&] {
-                material::Card(context, box, line.height / 2);
-                Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom), ink, false);
-            }, line.height / 2);
-            break;
-        case Row::Media: {
-            D2D1_RECT_F inside = D2D1::RectF(box.left + 4, box.top, box.right - 4, box.bottom);
-            float mid = (inside.top + inside.bottom) / 2;
-            if (coverBitmap) {
-                draw::Cover(context, coverBitmap.Get(), D2D1::RectF(inside.left, mid - 17, inside.left + 34, mid + 17), 9);
-            } else {
-                glyphs::Draw(context, "volume", OutputInk(), D2D1::Point2F(inside.left + 17, mid), 25);
             }
-            D2D1_RECT_F words = D2D1::RectF(inside.left + 43, inside.top, inside.right - 38, inside.bottom);
-            Press(context, kMediaApp, words, [&] {
-                float titleHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);  // one line, trimmed
-                float artistHeight = media.artist.empty() ? 0 : TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-                float top = mid - (titleHeight + artistHeight) / 2;
-                Label(context, line.text, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(words.left, top, words.right, top + titleHeight), OutputInk(), false, true);
-                if (!media.artist.empty())
-                    Label(context, media.artist, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(words.left, top + titleHeight, words.right, top + titleHeight + artistHeight),
-                          OutputMuted(), false, true);
-            });
-            D2D1_RECT_F play = D2D1::RectF(inside.right - 36, mid - 17, inside.right - 2, mid + 17);
-            Press(context, kMediaPlay, play, [&] { glyphs::Draw(context, media.playing ? "pause" : "play", OutputInk(), D2D1::Point2F(play.left + 17, mid), 19); });
-            break;
-        }
-        case Row::Output: {
-            const auto& output = outputs[line.index];
-            bool current = output.current;
-            // OutputIcons.Kind: earbuds and headphones get the headphones glyph, displays the computer, others volume.
-            std::wstring lower = output.name;
-            for (auto& c : lower) c = towlower(c);
-            auto has = [&](const wchar_t* word) { return lower.find(word) != std::wstring::npos; };
-            const char* kind = has(L"buds") || has(L"airpods") || has(L"earphone") || has(L"이어") || has(L"버즈") || has(L"headphone") || has(L"headset") ||
-                                       has(L"헤드")
-                                   ? "headphones"
-                                   : "volume";
-            auto weight = current ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
-            float textLeft = box.left + 5 + 42, textRight = box.right - 12;
-            float label = std::min(38.f, TextHeight(output.name, 13, weight, textRight - textLeft, 38));
-            if (current) {
-                Com<ID2D1SolidColorBrush> card;
-                context->CreateSolidColorBrush(style::Fluid() ? fluid_look::Card() : Argb(255, 0x30, 0x32, 0x36), card.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(box, 23, 23), card.Get());
-                float bodyHeight = label + 9 + 22 + 1, top = (box.top + box.bottom - bodyHeight) / 2;
-                D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
-                if (!DrawOutputBuds(context, output.name, OutputInk(), mark, 28, muted || volume <= 0))
-                    glyphs::Draw(context, muted || volume <= 0 ? "mute" : kind, OutputInk(), mark, 23);
-                Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputInk(), true, true);
-                volumeRect = D2D1::RectF(textLeft, top + label + 9, textRight - 34, top + label + 9 + 22);
-                Spot(kVolume, volumeRect);
-                DrawGlassSlider(context, volumeRect, muted ? 0 : volume, nullptr);
-                D2D1_RECT_F mute = D2D1::RectF(box.right - 2 - 30, box.bottom - 7 - 30, box.right - 2, box.bottom - 7);
-                Press(context, kMute, mute, [&] {
-                    auto center = D2D1::Point2F(mute.left + 15, mute.top + 15);
-                    if (!DrawOutputBuds(context, output.name, OutputInk(), center, 19, muted))
-                        glyphs::Draw(context, muted ? "mute" : "volume", OutputInk(), center, 17);
-                });
-            } else {
-                Press(context, kOutputs + line.index, box, [&] {
-                    D2D1_POINT_2F mark = D2D1::Point2F(box.left + 5 + 21, (box.top + box.bottom) / 2);
-                    if (!DrawOutputBuds(context, output.name, OutputMuted(), mark, 28)) glyphs::Draw(context, kind, OutputMuted(), mark, 23);
-                    float top = (box.top + box.bottom - label) / 2;
-                    Label(context, output.name, 13, weight, Align::Leading, D2D1::RectF(textLeft, top, textRight, top + label), OutputMuted(), true, true);
-                });
-                Com<ID2D1SolidColorBrush> line;
-                context->CreateSolidColorBrush(style::Day() ? material::Wash(.2f) : Argb(255, 0x38, 0x3B, 0x40), line.Put());
-                context->FillRectangle(D2D1::RectF(box.left + 47, box.bottom + 2, box.right - 8, box.bottom + 2.7f), line.Get());
-            }
-            break;
-        }
-        case Row::Text:
-            Label(context, line.text, line.textSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 5, box.top + line.padTop, box.right - 5, box.bottom - line.padBottom), soft, true, true);
-            break;
-        case Row::Hotspot:
-            // RadioAction's Instant Hotspot row: the phone glyph (28) in a 42 column, the name (14) and "Windows에서 기기
-            // 선택 · 연결" (11).
-            Press(context, kHotspot, box, [&] {
-                material::Film(context, box, 18);
-                float mid = (box.top + box.bottom) / 2;
-                glyphs::Draw(context, "phone", ink, D2D1::Point2F(box.left + 13 + 14, mid), 28);
-                float nameHeight = TextHeight(line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, 300, 60), detailHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-                float wordsTop = mid - (nameHeight + detailHeight) / 2;
-                Label(context, line.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 55, wordsTop, box.right - 13, wordsTop + nameHeight), ink, false, true);
-                Label(context, L"Windows에서 기기 선택 · 연결", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(box.left + 55, wordsTop + nameHeight, box.right - 13, wordsTop + nameHeight + detailHeight), soft, false, true);
-            }, 18);
-            break;
-        case Row::Battery: {
-            // DetailWindow.Card(BatteryPill 140 x 40): radius 22, padding 13.
-            material::Film(context, box, 22);
-            bool connected = false;
-            int level = BatteryLevel(connected);
-            const float middle = (box.left + box.right) / 2;
-            DrawBatteryPill(context, D2D1::RectF(middle - 70, box.top + 13, middle + 70, box.top + 13 + 40), level, connected);
-            break;
-        }
-        case Row::Samsung: {
-            // SamsungModePicker: a card (radius 32, padding 8 13 8 12) of four columns: a 43 key (white when selected, else
-            // #30000000) with the mode's glyph (23) over its name (11); unsupported modes are left out of their column.
-            material::Film(context, box, 32);
-            float cell = (box.right - box.left - 16) / 4;
-            const char* glyphsFor[] = {"moon", "volume-low", "leaf", "bolt"};
-            const wchar_t* names[] = {L"조용함", L"저소음", L"최적화", L"고성능"};
-            bool ready = samsung::CurrentAccess() == samsung::Access::Ready;
-            for (int id = 0; id < 4; ++id) {
-                bool supported = false;
-                for (const auto& mode : samsungState.modes) supported |= mode.id == id;
-                if (!supported) continue;
-                float cx = box.left + 8 + cell * (id + .5f), top = box.top + 13;
-                bool selected = samsungState.selected == id, enabled = ready && !changingSamsung;
-                D2D1_RECT_F key = D2D1::RectF(cx - 21.5f, top, cx + 21.5f, top + 43);
-                if (selected && whole && !touchedPlanMode) Current(key, 21.5f, 300 + id);
-                Press(context, kSamsungModes + id, key, [&] {
-                    Com<ID2D1SolidColorBrush> face;
-                    context->CreateSolidColorBrush(selected ? material::OnFace() : Argb(0x30, 0, 0, 0), face.Put());
-                    face->SetOpacity(enabled || selected ? 1 : .55f);
-                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, top + 21.5f), 21.5f, 21.5f), face.Get());
-                    glyphs::Draw(context, glyphsFor[id], selected ? material::OnInk() : ink, D2D1::Point2F(cx, top + 21.5f), 23);
-                }, 21.5f);
-                Label(context, names[id], 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(cx - cell / 2, top + 43 + 7, cx + cell / 2, box.bottom - 12), ink, false, true);
-            }
-            break;
-        }
-        case Row::Choice: {
-            // A Windows performance mode: white with "✓" and dark words when selected, else the card face.
-            bool selected = modeKnown && IsEqualGUID(modes[line.index].id, selectedMode);
-            Press(context, kModes + line.index, box, [&] {
-                if (selected) {
-                    Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
-                    context->FillRoundedRectangle(D2D1::RoundedRect(box, line.height / 2, line.height / 2), white.Get());
-                } else {
-                    material::Film(context, box, line.height / 2);
-                }
-                Label(context, (selected ? L"✓  " : L"") + line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(box.left + 13, box.top, box.right - 13, box.bottom),
-                      selected ? material::OnInk() : ink, false);
-            }, line.height / 2);
-            break;
-        }
-        case Row::Peer: {
-            // BluetoothDeviceView: the device's glyph (27) on a 39 badge, white while connected; name over its state.
-            const auto& peer = peers[line.index];
-            peerRects.emplace_back(box, line.index);
-            Press(context, kPeers + line.index, box, [&] {
-                material::Film(context, box, 18);
-                float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
-                if (peer.connected) {
-                    Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
-                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
-                }
-                glyphs::Draw(context, peer.icon, peer.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 27);
-                std::wstring state = peer.State();
-                auto weight = peer.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
-                float nameHeight = TextHeight(peer.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-                float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
-                Label(context, peer.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
-                Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
-            }, 18);
-            break;
-        }
-        case Row::Network: {
-            // WifiNetworkView: a 39 badge (white while connected) with the Wi-Fi glyph (29, generation and signal) in a 49
-            // column, padding 12 10 14 10; the name (14, semibold when connected) over "연결됨 · Wi-Fi 6 · 보안" (11).
-            const auto& network = networks[line.index];
-            Press(context, kRows + line.index, box, [&] {
-                material::Film(context, box, 18);
-                float mid = (box.top + box.bottom) / 2, bx = box.left + 12 + 19.5f;
-                if (network.connected) {
-                    Com<ID2D1SolidColorBrush> white;
-                    context->CreateSolidColorBrush(material::OnFace(), white.Put());
-                    context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, mid), 19.5f, 19.5f), white.Get());
-                }
-                WifiMark mark;
-                mark.bars = network.signal >= 75 ? 3 : network.signal >= 40 ? 2 : network.signal > 0 ? 1 : 0;
-                mark.generation = network.generation;
-                glyphs::Draw(context, "wifi", network.connected ? material::OnInk() : ink, D2D1::Point2F(bx, mid), 29, &mark);
-                std::wstring state = std::wstring(network.connected ? L"연결됨 · " : L"") +
-                                     (network.generation >= 4 ? L"Wi-Fi " + std::to_wstring(network.generation) : L"Wi-Fi") + L" · " +
-                                     (network.secure ? L"보안" : L"공개");
-                auto weight = network.connected ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
-                float nameHeight = TextHeight(network.name, 14, weight, 300, 60), detailHeight = TextHeight(state, 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-                float wordsTop = mid - (nameHeight + 3 + detailHeight) / 2, wordsLeft = box.left + 12 + 49;
-                Label(context, network.name, 14, weight, Align::Leading, D2D1::RectF(wordsLeft, wordsTop, box.right - 14, wordsTop + nameHeight), ink, false, true);
-                Label(context, state, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(wordsLeft, wordsTop + nameHeight + 3, box.right - 14, wordsTop + nameHeight + 3 + detailHeight), soft, false, true);
-            });
-            break;
-        }
-        case Row::Password: {
-            // DetailWindow.Card (radius 22, padding 13) with the name, the password box and "연결".
-            material::Film(context, box, 22);
-            float labelHeight = TextHeight(L"가", 13, DWRITE_FONT_WEIGHT_NORMAL, 300, 60);
-            float boxHeight = TextHeight(L"가", 15, DWRITE_FONT_WEIGHT_NORMAL, 300, 60) + 18;
-            float x0 = box.left + 13, x1 = box.right - 13, y = box.top + 13;
-            Label(context, line.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x0, y, x1, y + labelHeight), ink, false, true);
-            y += labelHeight + 10;
-            // The WPF PasswordBox: white with a grey border, dark text.
-            D2D1_RECT_F field = D2D1::RectF(x0, y, x1, y + boxHeight);
-            Spot(kPasswordBox, field);
-            Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(Argb(255, 255, 255, 255), brush.Put());
-            context->FillRectangle(field, brush.Get());
-            brush->SetColor(password.Focused() ? Argb(255, 0x00, 0x78, 0xD4) : Argb(255, 0xAB, 0xAD, 0xB3));
-            context->DrawRectangle(draw::Inset(field, .5f, .5f), brush.Get(), 1);
-            password.Draw(context, D2D1::RectF(field.left + 9, field.top + 1, field.right - 9, field.bottom - 1), 15, Argb(255, 0, 0, 0), L"", Argb(255, 120, 120, 120));
-            y += boxHeight + 10;
-            float actionHeight = box.bottom - 13 - y;
-            D2D1_RECT_F connect = D2D1::RectF(x0, y, x1, box.bottom - 13);
-            Press(context, kPasswordConnect, connect, [&] {
-                material::Card(context, connect, actionHeight / 2);
-                Label(context, L"연결", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, connect, ink, false);
-            }, actionHeight / 2);
-            break;
-        }
         }
     }
     viewer.End(context);
     ClipSpots(scrolled, scrolledView);
+}
+
+void DetailPanel::Content(ID2D1DeviceContext* context) {
+    if (DrawCurrentOutput(context)) return;
+    // The sound page is always dark (AudioOutputView.Ink / Muted).
+    D2D1_COLOR_F ink = page == L"sound" ? OutputInk() : material::Text(), soft = page == L"sound" ? OutputMuted() : material::Muted();
+    float left = kMargin, right = width - kMargin, inner = right - left;
+    if (page == L"sound") DrawWash(context);
+    // Header: back (34, glyph 18), the title 40 in (21 semibold), the re-scan key (34) at the right.
+    float headerTop = kMargin, cy = headerTop + kHeader / 2;
+    D2D1_RECT_F backKey = D2D1::RectF(left, cy - 17, left + 34, cy + 17);
+    bool connection = ReferenceConnection();
+    D2D1_RECT_F connectionView{};
+    DrawConnectionPanel(context, ink, left, right, cy, headerTop, backKey, connection, connectionView);
+
+    // The status line at the bottom (12, muted, wrapped; 10 above it, 5 in from the sides).
+    float statusHeight = status.empty() ? 0 : TextHeight(status, 12, DWRITE_FONT_WEIGHT_NORMAL, inner - 10, 120);
+    float statusTop = height - kMargin - statusHeight;
+    if (!status.empty()) RevealRow(context, 1, [&] { Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 5, statusTop, right - 5, height - kMargin), soft, true, true); });
+
+    float listTop = headerTop + kHeader + kHeaderGap, listBottom = statusTop - (status.empty() ? 0 : 10);
+    DrawConnectionRows(left, right, inner, connection, connectionView, listTop, listBottom);
+    auto lines = Lines(inner);
+    MeasureDetailList(connection, listBottom, listTop, lines);
+    RevealRow(context, 2, [&] {
+        DrawVisibleLine(context, ink, soft, left, right, listTop, listBottom, lines);
     });
 }
 
@@ -927,6 +1075,30 @@ void DetailPanel::DrawWash(ID2D1DeviceContext* context) {
     context->PopLayer();
 }
 
+bool DetailPanel::ReleaseDetailPointer(UINT& message, float& x) {
+    if (draggedApp >= 0) {
+        if (message != WM_MOUSEMOVE && message != WM_LBUTTONUP) return false;
+        AppVolumeAt(x);
+        if (message == WM_LBUTTONUP) {
+            draggedApp = -1;
+            if (GetCapture() == surface.Handle()) ReleaseCapture();
+        }
+        return true;
+    }
+    if (!dragging) return false;
+    if (message == WM_MOUSEMOVE) {
+        VolumeAt(x);
+        return true;
+    }
+    if (message == WM_LBUTTONUP) {
+        VolumeAt(x);
+        dragging = false;
+        if (GetCapture() == surface.Handle()) ReleaseCapture();
+        return true;
+    }
+    return false;
+}
+
 bool DetailPanel::Pointer(UINT message, float x, float y) {
     if (message == WM_CANCELMODE) {
         draggedApp = -1;
@@ -954,27 +1126,7 @@ bool DetailPanel::Pointer(UINT message, float x, float y) {
         }
         return false;
     }
-    if (draggedApp >= 0) {
-        if (message != WM_MOUSEMOVE && message != WM_LBUTTONUP) return false;
-        AppVolumeAt(x);
-        if (message == WM_LBUTTONUP) {
-            draggedApp = -1;
-            if (GetCapture() == surface.Handle()) ReleaseCapture();
-        }
-        return true;
-    }
-    if (!dragging) return false;
-    if (message == WM_MOUSEMOVE) {
-        VolumeAt(x);
-        return true;
-    }
-    if (message == WM_LBUTTONUP) {
-        VolumeAt(x);
-        dragging = false;
-        if (GetCapture() == surface.Handle()) ReleaseCapture();
-        return true;
-    }
-    return false;
+    return ReleaseDetailPointer(message, x);
 }
 
 void DetailPanel::SelectPeer(int index, bool menu) {
@@ -1011,7 +1163,7 @@ void DetailPanel::SelectPeer(int index, bool menu) {
     }).detach();
 }
 
-void DetailPanel::Pressed(int id) {
+bool DetailPanel::SelectVolumeApp(int& id) {
     if (id >= kAppMutes) {
         size_t index = id - kAppMutes;
         if (index < appVolumes.size()) {
@@ -1019,7 +1171,7 @@ void DetailPanel::Pressed(int id) {
             appVolumes[index].Apply(appVolumes[index].level, !appVolumes[index].muted);
             Render();
         }
-        return;
+        return true;
     }
     if (id >= kPlans) {
         size_t index = id - kPlans;
@@ -1028,7 +1180,7 @@ void DetailPanel::Pressed(int id) {
             LoadPower();
             Render();
         }
-        return;
+        return true;
     }
     if (id >= kModes) {
         size_t index = id - kModes;
@@ -1039,25 +1191,33 @@ void DetailPanel::Pressed(int id) {
             LoadPower();
             Render();
         }
-        return;
+        return true;
     }
     if (id >= kSamsungModes) {
         touchedPlanMode = false;
         ChangeSamsung(id - kSamsungModes);
-        return;
+        return true;
     }
+    return false;
+}
+
+bool DetailPanel::SelectDevice(int& id) {
     if (id >= kPeers) {
         SelectPeer(id - kPeers, false);
-        return;
+        return true;
     }
     if (id >= kOutputs) {
         ChooseOutput(id - kOutputs);
-        return;
+        return true;
     }
     if (id >= kRows) {
         Select(id - kRows);
-        return;
+        return true;
     }
+    return false;
+}
+
+bool DetailPanel::HandleDetailNavigation(int& id) {
     switch (id) {
     case kTitleSettings: {
         std::wstring uri = SettingsUri();
@@ -1085,6 +1245,13 @@ void DetailPanel::Pressed(int id) {
         Close();
         shell::Open(page == L"wifi" ? L"ms-settings:network-wifi" : L"ms-settings:bluetooth");
         break;
+    default: return false;
+    }
+    return true;
+}
+
+bool DetailPanel::HandleDetailAction(int& id) {
+    switch (id) {
     case kHotspot:
         Close();
         shell::Open(L"ms-availablenetworks:");
@@ -1112,11 +1279,23 @@ void DetailPanel::Pressed(int id) {
     case kAppVolumes:
         ShowApps(true);
         break;
-    case kPasswordConnect:
-        Connect(asking, password.Committed());
-        break;
-    default:
-        break;
+    default: return false;
+    }
+    return true;
+}
+
+void DetailPanel::Pressed(int id) {
+    if (SelectVolumeApp(id)) return;
+    if (SelectDevice(id)) return;
+    if (!HandleDetailNavigation(id) &&
+        !HandleDetailAction(id)) {
+        switch (id) {
+        case kPasswordConnect:
+            Connect(asking, password.Committed());
+            break;
+        default:
+            break;
+        }
     }
 }
 
@@ -1142,112 +1321,148 @@ void DetailPanel::Wheel(int delta) {
     Render();
 }
 
-bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+bool DetailPanel::CompletePeerScan(LPARAM& lParam) {
+    if (!scan || reinterpret_cast<Scan*>(lParam) != scan.get()) return true;  // an older scan
+    auto done = scan;
+    scan.reset();
+    scanning = false;
+    KillTimer(surface.Handle(), kSpinTimer);
+    if (done->cancel) return true;
+    if (done->bluetooth) {
+        peers = std::move(done->peers.devices);
+        Log("bluetooth", "devices " + std::to_string(peers.size()) + (done->peers.notice.empty() ? "" : " (notice)"));
+        status = !done->peers.notice.empty() ? done->peers.notice
+                 : peers.empty()             ? L"주변 기기를 찾지 못했습니다. 기기의 페어링 모드를 켜고 다시 검색해 주세요."
+                                             : L"새 기기를 눌러 페어링합니다. 등록된 기기는 메뉴에서 연결 관리 또는 제거를 선택할 수 있습니다.";
+        ResetPresses();
+        Render();
+        return true;
+    }
+    networks = std::move(done->result.networks);
+    if (asking >= int(networks.size())) asking = -1;
+    status = !done->result.notice.empty() ? done->result.notice
+             : networks.empty()           ? L"사용 가능한 네트워크가 없습니다. Wi-Fi 상태를 확인해 주세요."
+                                          : L"저장된 네트워크는 바로 연결합니다. 새 네트워크는 비밀번호를 입력해 연결할 수 있습니다.";
+    ResetPresses();
+    Render();
+    return true;
+}
+
+bool DetailPanel::HandleConnectionError(LPARAM& lParam) {
+    std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
+    if (error && !error->empty()) {
+        status = *error;
+        Render();
+        return true;
+    }
+    // DetailWindow.Connect: the list comes again 1.5 s later.
+    SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
+    return true;
+}
+
+bool DetailPanel::RefreshPowerDetails() {
+    if (!surface.Visible() || page != L"power") {
+        KillTimer(surface.Handle(), kTickTimer);
+    } else if (!changingSamsung) {
+        LoadPower();
+        Render();
+    }
+    return true;
+}
+
+bool DetailPanel::HandlePowerError(WPARAM& wParam, LPARAM& lParam) {
+    if (wParam == 1) {
+        std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
+        changingSamsung = false;
+        status = error && !error->empty() ? *error : L"삼성 성능 모드를 적용했습니다.";
+    }
+    if (page == L"power") LoadPower();
+    if (surface.Visible()) Render();
+    return true;
+}
+
+bool DetailPanel::ShowPeerActions(WPARAM& wParam, LPARAM& lParam) {
+    std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lParam));
+    peerActions = std::max(0, peerActions - 1);
+    if (text) status = *text;
+    Render();
+    // A link change takes the device a moment (C# waits 1.8 s); a pairing is read again at once.
+    SetTimer(surface.Handle(), kReloadTimer, wParam == 0 ? 1800 : 1, nullptr);
+    return true;
+}
+
+bool DetailPanel::ResolveVolumeHit(LPARAM& lParam) {
+    float scale = surface.Scale(), x = GET_X_LPARAM(lParam) / scale, y = GET_Y_LPARAM(lParam) / scale - originY;
+    for (const auto& [rect, index] : peerRects)
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom && peers[index].paired) {
+            SelectPeer(index, true);
+            return true;
+        }
+    return false;
+}
+
+std::optional<bool> DetailPanel::HandleDetailVisibility(UINT& message, WPARAM& wParam) {
     switch (message) {
     case WM_SHOWWINDOW:
-        if(w && expandedHomeRoute && !holdingHomeSource){holdingHomeSource=true;if(homeSourceOwnership)homeSourceOwnership(true);}
-        if(!w && holdingHomeSource){holdingHomeSource=false;if(homeSourceOwnership)homeSourceOwnership(false);}
-        if (!w && scan) {
+        if(wParam && expandedHomeRoute && !holdingHomeSource){holdingHomeSource=true;if(homeSourceOwnership)homeSourceOwnership(true);}
+        if(!wParam && holdingHomeSource){holdingHomeSource=false;if(homeSourceOwnership)homeSourceOwnership(false);}
+        if (!wParam && scan) {
             // DetailWindow: hiding the page stops its scan.
             scan->cancel = true;
             scanning = false;
             KillTimer(surface.Handle(), kSpinTimer);
         }
         return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> DetailPanel::HandleScanResult(UINT& message, WPARAM& wParam, LPARAM& lParam) {
+    switch (message) {
     case WM_TIMER:
-        if (w == kSpinTimer) {
+        if (wParam == kSpinTimer) {
             if (!scanning || !surface.Visible() || HasLoadingClock()) KillTimer(surface.Handle(), kSpinTimer);
             else if (!FrameClock::Instance().Running(this)) Render();
             return true;
         }
-        if (w == kTickTimer) {
-            if (!surface.Visible() || page != L"power") {
-                KillTimer(surface.Handle(), kTickTimer);
-            } else if (!changingSamsung) {
-                LoadPower();
-                Render();
-            }
-            return true;
+        if (wParam == kTickTimer) {
+            return RefreshPowerDetails();
         }
-        if (w == kReloadTimer) {
+        if (wParam == kReloadTimer) {
             KillTimer(surface.Handle(), kReloadTimer);
             if (surface.Visible()) Rescan();
             return true;
         }
-        if (w == kBlinkTimer) {
+        if (wParam == kBlinkTimer) {
             if (!password.Focused() || !surface.Visible()) KillTimer(surface.Handle(), kBlinkTimer);
             else Render();
             return true;
         }
         return false;
     case kScanMessage: {
-        if (!scan || reinterpret_cast<Scan*>(l) != scan.get()) return true;  // an older scan
-        auto done = scan;
-        scan.reset();
-        scanning = false;
-        KillTimer(surface.Handle(), kSpinTimer);
-        if (done->cancel) return true;
-        if (done->bluetooth) {
-            peers = std::move(done->peers.devices);
-            Log("bluetooth", "devices " + std::to_string(peers.size()) + (done->peers.notice.empty() ? "" : " (notice)"));
-            status = !done->peers.notice.empty() ? done->peers.notice
-                     : peers.empty()             ? L"주변 기기를 찾지 못했습니다. 기기의 페어링 모드를 켜고 다시 검색해 주세요."
-                                                 : L"새 기기를 눌러 페어링합니다. 등록된 기기는 메뉴에서 연결 관리 또는 제거를 선택할 수 있습니다.";
-            ResetPresses();
-            Render();
-            return true;
-        }
-        networks = std::move(done->result.networks);
-        if (asking >= int(networks.size())) asking = -1;
-        status = !done->result.notice.empty() ? done->result.notice
-                 : networks.empty()           ? L"사용 가능한 네트워크가 없습니다. Wi-Fi 상태를 확인해 주세요."
-                                              : L"저장된 네트워크는 바로 연결합니다. 새 네트워크는 비밀번호를 입력해 연결할 수 있습니다.";
-        ResetPresses();
-        Render();
-        return true;
+        return CompletePeerScan(lParam);
     }
     case kConnectMessage: {
-        std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(l));
-        if (error && !error->empty()) {
-            status = *error;
-            Render();
-            return true;
-        }
-        // DetailWindow.Connect: the list comes again 1.5 s later.
-        SetTimer(surface.Handle(), kReloadTimer, 1500, nullptr);
-        return true;
+        return HandleConnectionError(lParam);
     }
     case kSamsungMessage: {
-        if (w == 1) {
-            std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(l));
-            changingSamsung = false;
-            status = error && !error->empty() ? *error : L"삼성 성능 모드를 적용했습니다.";
-        }
-        if (page == L"power") LoadPower();
-        if (surface.Visible()) Render();
-        return true;
+        return HandlePowerError(wParam, lParam);
     }
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> DetailPanel::HandleOutputEvent(UINT& message, WPARAM& wParam, LPARAM& lParam) {
+    switch (message) {
     case kLinkMessage: {
-        std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(l));
-        peerActions = std::max(0, peerActions - 1);
-        if (text) status = *text;
-        Render();
-        // A link change takes the device a moment (C# waits 1.8 s); a pairing is read again at once.
-        SetTimer(surface.Handle(), kReloadTimer, w == 0 ? 1800 : 1, nullptr);
-        return true;
+        return ShowPeerActions(wParam, lParam);
     }
     case WM_RBUTTONUP: {
-        float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s - originY;
-        for (const auto& [rect, index] : peerRects)
-            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom && peers[index].paired) {
-                SelectPeer(index, true);
-                return true;
-            }
-        return false;
+        return ResolveVolumeHit(lParam);
     }
     case kOutputMessage:
         switching = false;
-        status = w ? L"" : L"출력 장치를 바꾸지 못했습니다.";
+        status = wParam ? L"" : L"출력 장치를 바꾸지 못했습니다.";
         if (audio) audio->Rebind();
         if (audio) audio->Read(volume, muted);
         LoadOutputs();
@@ -1255,8 +1470,8 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     case AudioWatcher::kVolumeMessage:
         if (!dragging) {
-            volume = int(w);
-            muted = l != 0;
+            volume = int(wParam);
+            muted = lParam != 0;
         }
         if (surface.Visible() && !dragging) Render();
         return true;
@@ -1267,6 +1482,15 @@ bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Render();
         }
         return true;
+    }
+    return std::nullopt;
+}
+
+bool DetailPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (auto handled = HandleDetailVisibility(message, w)) return *handled;
+    if (auto handled = HandleScanResult(message, w, l)) return *handled;
+    if (auto handled = HandleOutputEvent(message, w, l)) return *handled;
+    switch (message) {
     case MediaSession::kMediaMessage:
         if (session) media = session->Read();
         if (surface.Visible() && page == L"sound") {

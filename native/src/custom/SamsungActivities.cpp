@@ -33,6 +33,30 @@ double CachedNumber(IUIAutomationElement* element, PROPERTYID property) {
     VariantClear(&value);
     return number;
 }
+static std::vector<SamsungSignal> ReadSamsungElement(auto& result, auto& elements) {
+    int length = 0;
+    elements->get_Length(&length);
+    for (int i = 0; i < length && i < 400; ++i) {
+        Com<IUIAutomationElement> element;
+        if (FAILED(elements->GetElement(i, element.Put())) || !element) continue;
+        BOOL hidden = TRUE, enabled = FALSE;
+        if (FAILED(element->get_CachedIsOffscreen(&hidden)) || hidden || FAILED(element->get_CachedIsEnabled(&enabled)) || !enabled) continue;
+        SamsungSignal signal;
+        signal.text = CachedText(element.Get());
+        CONTROLTYPEID type = 0;
+        element->get_CachedControlType(&type);
+        if (type == UIA_ProgressBarControlTypeId) {
+            const double value = CachedNumber(element.Get(), UIA_RangeValueValuePropertyId);
+            const double low = CachedNumber(element.Get(), UIA_RangeValueMinimumPropertyId);
+            const double high = CachedNumber(element.Get(), UIA_RangeValueMaximumPropertyId);
+            if (std::isfinite(value) && std::isfinite(low) && std::isfinite(high) && high > low && value >= low && value <= high)
+                signal.progress = (value - low) / (high - low);
+        }
+        if (!signal.text.empty() || signal.progress >= 0) result.push_back(std::move(signal));
+    }
+    return result;
+}
+
 std::vector<SamsungSignal> ReadSignals(IUIAutomation* automation, HWND window) {
     std::vector<SamsungSignal> result;
     if (!automation || !window) return result;
@@ -58,27 +82,7 @@ std::vector<SamsungSignal> ReadSignals(IUIAutomation* automation, HWND window) {
                                UIA_RangeValueValuePropertyId, UIA_RangeValueMinimumPropertyId, UIA_RangeValueMaximumPropertyId}) cache->AddProperty(property);
     Com<IUIAutomationElementArray> elements;
     if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, wanted.Get(), cache.Get(), elements.Put())) || !elements) return result;
-    int length = 0;
-    elements->get_Length(&length);
-    for (int i = 0; i < length && i < 400; ++i) {
-        Com<IUIAutomationElement> element;
-        if (FAILED(elements->GetElement(i, element.Put())) || !element) continue;
-        BOOL hidden = TRUE, enabled = FALSE;
-        if (FAILED(element->get_CachedIsOffscreen(&hidden)) || hidden || FAILED(element->get_CachedIsEnabled(&enabled)) || !enabled) continue;
-        SamsungSignal signal;
-        signal.text = CachedText(element.Get());
-        CONTROLTYPEID type = 0;
-        element->get_CachedControlType(&type);
-        if (type == UIA_ProgressBarControlTypeId) {
-            const double value = CachedNumber(element.Get(), UIA_RangeValueValuePropertyId);
-            const double low = CachedNumber(element.Get(), UIA_RangeValueMinimumPropertyId);
-            const double high = CachedNumber(element.Get(), UIA_RangeValueMaximumPropertyId);
-            if (std::isfinite(value) && std::isfinite(low) && std::isfinite(high) && high > low && value >= low && value <= high)
-                signal.progress = (value - low) / (high - low);
-        }
-        if (!signal.text.empty() || signal.progress >= 0) result.push_back(std::move(signal));
-    }
-    return result;
+    return ReadSamsungElement(result, elements);
 }
 }
 
@@ -117,9 +121,41 @@ SamsungStatus SamsungOperation(activity::Kind kind, const std::vector<SamsungSig
     return state;
 }
 
+namespace {
+struct SamsungSession { ULONGLONG since; activity::Item item; };
+}
+
+static void UpdateSamsungSession(auto& automation, const Json& settings, auto& sessions, ULONGLONG& checked,
+    const ULONGLONG& now) {
+    checked = now;
+    std::map<HWND, SamsungSession> next;
+    for (const auto& window : ListAppWindows(true)) {
+        activity::Kind kind;
+        const char* setting = nullptr;
+        if (!activity::SamsungSource(window.appId, window.executable, kind, setting) || !settings[setting].Bool(true)) continue;
+        const auto status = SamsungOperation(kind, ReadSignals(automation, window.handle));
+        if (!status.active) continue;
+        const auto old = sessions.find(window.handle);
+        const auto since = old == sessions.end() ? now : old->second.since;
+        activity::Item item;
+        item.kind = kind;
+        item.title = loc::T(activity::Title(kind));
+        item.detail = status.detail;
+        item.progress = status.progress;
+        item.running = false;
+        item.key = L"samsung:" + std::to_wstring(int(kind)) + L"|" + std::to_wstring(ULONG_PTR(window.handle)) + L"|" + std::to_wstring(since);
+        item.icon = item.launchTarget = window.executable;
+        item.appId = window.appId;
+        item.sourceWindow = window.handle;
+        item.sourceStarted = window.started;
+        next.emplace(window.handle, SamsungSession{since, std::move(item)});
+        if (next.size() == 8) break;
+    }
+    sessions = std::move(next);
+}
+
 std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& settings) {
-    struct Session { ULONGLONG since; activity::Item item; };
-    static std::map<HWND, Session> sessions;
+    static std::map<HWND, SamsungSession> sessions;
     static ULONGLONG checked = 0;
     const bool enabled = settings["LiveGalaxyConnect"].Bool(true) || settings["LiveQuickShare"].Bool(true) || settings["LiveInternetHelper"].Bool(true);
     if (!enabled) {
@@ -129,31 +165,7 @@ std::vector<activity::Item> SamsungItems(IUIAutomation* automation, const Json& 
     }
     const auto now = GetTickCount64();
     if (!checked || now - checked >= 3000) {
-        checked = now;
-        std::map<HWND, Session> next;
-        for (const auto& window : ListAppWindows(true)) {
-            activity::Kind kind;
-            const char* setting = nullptr;
-            if (!activity::SamsungSource(window.appId, window.executable, kind, setting) || !settings[setting].Bool(true)) continue;
-            const auto status = SamsungOperation(kind, ReadSignals(automation, window.handle));
-            if (!status.active) continue;
-            const auto old = sessions.find(window.handle);
-            const auto since = old == sessions.end() ? now : old->second.since;
-            activity::Item item;
-            item.kind = kind;
-            item.title = loc::T(activity::Title(kind));
-            item.detail = status.detail;
-            item.progress = status.progress;
-            item.running = false;
-            item.key = L"samsung:" + std::to_wstring(int(kind)) + L"|" + std::to_wstring(ULONG_PTR(window.handle)) + L"|" + std::to_wstring(since);
-            item.icon = item.launchTarget = window.executable;
-            item.appId = window.appId;
-            item.sourceWindow = window.handle;
-            item.sourceStarted = window.started;
-            next.emplace(window.handle, Session{since, std::move(item)});
-            if (next.size() == 8) break;
-        }
-        sessions = std::move(next);
+        UpdateSamsungSession(automation, settings, sessions, checked, now);
     }
     std::vector<activity::Item> result;
     for (const auto& [window, session] : sessions) {

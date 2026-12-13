@@ -57,15 +57,16 @@ DWORD ReadNumber(HKEY key, const wchar_t* name) {
     return value;
 }
 
-// The uninstall command of the desktop program in Windows' uninstall list: the entry with the app's name, else the one
-// whose install folder holds the program (the deepest).
-std::wstring FindUninstallCommand(const std::wstring& name, const std::wstring& executable) {
-    struct Root {
-        HKEY hive;
-        const wchar_t* path;
-        REGSAM view;
-    };
-    static const Root roots[] = {{HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_WOW64_64KEY},
+namespace {
+struct UninstallRegistryRoot {
+    HKEY hive;
+    const wchar_t* path;
+    REGSAM view;
+};
+}
+
+static std::wstring FindUninstallEntry(const std::wstring& name, const std::wstring& executable) {
+    static const UninstallRegistryRoot roots[] = {{HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_WOW64_64KEY},
                                  {HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", KEY_WOW64_32KEY},
                                  {HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", 0}};
     const std::wstring folder = Folder(executable);
@@ -100,6 +101,12 @@ std::wstring FindUninstallCommand(const std::wstring& name, const std::wstring& 
         RegCloseKey(list);
     }
     return !byName.empty() ? byName : byFolder;
+}
+
+// The uninstall command of the desktop program in Windows' uninstall list: the entry with the app's name, else the one
+// whose install folder holds the program (the deepest).
+std::wstring FindUninstallCommand(const std::wstring& name, const std::wstring& executable) {
+    return FindUninstallEntry(name, executable);
 }
 
 // The program and its arguments from a command line, as ShellExecute takes them (it asks for elevation if the program wants it).

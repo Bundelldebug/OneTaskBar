@@ -224,6 +224,54 @@ LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
+static bool PressMenuRow(int& index, auto& level, float& x, float& y) {
+    if (!level.tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, level.surface->Handle(), 0};
+        TrackMouseEvent(&track);
+        level.tracking = true;
+    }
+    int row = RowAt(level, x, y);
+    if (row != level.hover) {
+        level.hover = row;
+        if (index == 0) {
+            // Another row of the main menu: its submenu (if any) after the menu delay; the open one closes then.
+            KillTimer(level.surface->Handle(), kSubmenuTimer);
+            active->pendingParent = -1;
+            if (row >= 0 && row != active->openParent) {
+                UINT delay = 400;
+                SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0);
+                active->pendingParent = row;
+                if (level.items[row].children.empty()) {
+                    if (active->openParent >= 0) SetTimer(level.surface->Handle(), kSubmenuTimer, delay, nullptr);
+                } else {
+                    SetTimer(level.surface->Handle(), kSubmenuTimer, delay, nullptr);
+                }
+            }
+        }
+        Render(index);
+    }
+    return false;
+}
+
+static void TrackMenuLevel(auto& level, int& row) {
+    if (!level.items[row].children.empty()) {
+        OpenSubmenu(row);
+    } else {
+        active->chosen = level.items[row].id;
+        active->done = true;
+    }
+}
+
+static bool OpenPendingSubmenu(auto& level) {
+    KillTimer(level.surface->Handle(), kSubmenuTimer);
+    if (active->pendingParent >= 0 && active->pendingParent == level.hover) {
+        if (level.items[active->pendingParent].children.empty()) CloseSubmenu();
+        else OpenSubmenu(active->pendingParent);
+    }
+    active->pendingParent = -1;
+    return true;
+}
+
 bool Message(int index, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (!active) return false;
     Level& level = active->levels[index];
@@ -231,42 +279,11 @@ bool Message(int index, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     switch (message) {
     case WM_TIMER:
         if (w == kSubmenuTimer && index == 0) {
-            KillTimer(level.surface->Handle(), kSubmenuTimer);
-            if (active->pendingParent >= 0 && active->pendingParent == level.hover) {
-                if (level.items[active->pendingParent].children.empty()) CloseSubmenu();
-                else OpenSubmenu(active->pendingParent);
-            }
-            active->pendingParent = -1;
-            return true;
+            return OpenPendingSubmenu(level);
         }
         return false;
     case WM_MOUSEMOVE: {
-        if (!level.tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, level.surface->Handle(), 0};
-            TrackMouseEvent(&track);
-            level.tracking = true;
-        }
-        int row = RowAt(level, x, y);
-        if (row != level.hover) {
-            level.hover = row;
-            if (index == 0) {
-                // Another row of the main menu: its submenu (if any) after the menu delay; the open one closes then.
-                KillTimer(level.surface->Handle(), kSubmenuTimer);
-                active->pendingParent = -1;
-                if (row >= 0 && row != active->openParent) {
-                    UINT delay = 400;
-                    SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0);
-                    active->pendingParent = row;
-                    if (level.items[row].children.empty()) {
-                        if (active->openParent >= 0) SetTimer(level.surface->Handle(), kSubmenuTimer, delay, nullptr);
-                    } else {
-                        SetTimer(level.surface->Handle(), kSubmenuTimer, delay, nullptr);
-                    }
-                }
-            }
-            Render(index);
-        }
-        return false;
+        return PressMenuRow(index, level, x, y);
     }
     case WM_MOUSELEAVE:
         level.tracking = false;
@@ -279,12 +296,7 @@ bool Message(int index, UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     case WM_RBUTTONUP: {
         int row = RowAt(level, x, y);
         if (row >= 0 && level.items[row].enabled) {
-            if (!level.items[row].children.empty()) {
-                OpenSubmenu(row);
-            } else {
-                active->chosen = level.items[row].id;
-                active->done = true;
-            }
+            TrackMenuLevel(level, row);
         }
         result = 0;
         return true;
@@ -307,28 +319,24 @@ void glass_menu::Cancel() {
     PostMessageW(active->levels[0].surface->Handle(), WM_NULL, 0, 0);
 }
 
-int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
-    if (active || items.empty()) return 0;
-    State state;
-    for (int i = 0; i < 2; ++i) {
-        if (!spare[i]) spare[i].reset(new Surface(L"One TaskBar · 메뉴", false, true));
-        state.levels[i].surface = std::move(spare[i]);
-        state.levels[i].surface->OnMessage([i](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(i, message, w, l, result); });
+namespace glass_menu {
+static void PumpMenuEvents(auto& state, auto& message, bool& quit, int& code, auto& clock) {
+    while (!state.done && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        if (message.message == WM_QUIT) {
+            quit = true;
+            code = int(message.wParam);
+            state.done = true;
+            break;
+        }
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
     }
-    state.levels[0].items = items;
-    active = &state;
-    ++modalLoops;
-    Measure(state.levels[0]);
-    // Below and right of the point (the C# template's 10 margin), above or left of it when there is no room.
-    MONITORINFO info{sizeof(info)};
-    GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &info);
-    float scale = ScaleAt(at);
-    int pw = int(state.levels[0].width * scale + .5f), ph = int(state.levels[0].height * scale + .5f), gap = int(10 * scale + .5f);
-    int x = at.x + gap, top = at.y + gap;
-    if (x + pw > info.rcMonitor.right) x = at.x - gap - pw;
-    if (top + ph > info.rcMonitor.bottom) top = at.y - gap - ph;
-    POINT cursor = at;
-    Show(0, x, top, at, false, 0);
+    clock.Tick();
+    FramePacer::Instance().Wait();
+    return;
+}
+
+static int CreateMenuSurface(auto& state, POINT& cursor) {
     Level& main = state.levels[0];
     ScreenToClient(main.surface->Handle(), &cursor);
     main.hover = RowAt(main, cursor.x / main.surface->Scale(), cursor.y / main.surface->Scale());
@@ -341,18 +349,7 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
     while (!state.done) {
         auto& clock = FrameClock::Instance();
         if (clock.Active()) {
-            while (!state.done && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                if (message.message == WM_QUIT) {
-                    quit = true;
-                    code = int(message.wParam);
-                    state.done = true;
-                    break;
-                }
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            clock.Tick();
-            FramePacer::Instance().Wait();
+            PumpMenuEvents(state, message, quit, code, clock);
             continue;
         }
         BOOL got = GetMessageW(&message, nullptr, 0, 0);
@@ -376,6 +373,32 @@ int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
     active = nullptr;
     if (quit) PostQuitMessage(code);
     return state.chosen;
+}
+}  // namespace glass_menu
+
+int glass_menu::Run(const std::vector<GlassMenuItem>& items, POINT at) {
+    if (active || items.empty()) return 0;
+    State state;
+    for (int i = 0; i < 2; ++i) {
+        if (!spare[i]) spare[i].reset(new Surface(L"One TaskBar · 메뉴", false, true));
+        state.levels[i].surface = std::move(spare[i]);
+        state.levels[i].surface->OnMessage([i](UINT message, WPARAM w, LPARAM l, LRESULT& result) { return Message(i, message, w, l, result); });
+    }
+    state.levels[0].items = items;
+    active = &state;
+    ++modalLoops;
+    Measure(state.levels[0]);
+    // Below and right of the point (the C# template's 10 margin), above or left of it when there is no room.
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &info);
+    float scale = ScaleAt(at);
+    int pw = int(state.levels[0].width * scale + .5f), ph = int(state.levels[0].height * scale + .5f), gap = int(10 * scale + .5f);
+    int x = at.x + gap, top = at.y + gap;
+    if (x + pw > info.rcMonitor.right) x = at.x - gap - pw;
+    if (top + ph > info.rcMonitor.bottom) top = at.y - gap - ph;
+    POINT cursor = at;
+    Show(0, x, top, at, false, 0);
+    return CreateMenuSurface(state, cursor);
 }
 
 }  // namespace otb

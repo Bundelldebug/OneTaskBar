@@ -31,6 +31,28 @@ LRESULT CALLBACK Dock::EdgeProcedure(HWND window, UINT message, WPARAM w, LPARAM
     return DefWindowProcW(window, message, w, l);
 }
 
+void Dock::ConfigureAutoHideEdge() {
+    if (!edge) {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSEXW type{sizeof(type)};
+            type.lpfnWndProc = &Dock::EdgeProcedure;
+            type.hInstance = GetModuleHandleW(nullptr);
+            type.lpszClassName = kEdgeClass;
+            registered = RegisterClassExW(&type) != 0;
+        }
+        edge = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEdgeClass, L"One TaskBar · reveal edge",
+                               WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (edge) {
+            SetWindowLongPtrW(edge, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            SetLayeredWindowAttributes(edge, 0, 1, LWA_ALPHA);  // all but invisible, yet it takes the pointer
+        }
+    }
+    Layout();
+    usedAt = GetTickCount64();
+    SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+}
+
 void Dock::SetAutoHide(bool value) {
     value = value && displayApps;
     if (value == autoHide) return;
@@ -38,25 +60,7 @@ void Dock::SetAutoHide(bool value) {
     if (autoHideMirror) autoHideMirror(value);
     Log("dock", value ? "auto-hide on" : "auto-hide off");
     if (autoHide) {
-        if (!edge) {
-            static bool registered = false;
-            if (!registered) {
-                WNDCLASSEXW type{sizeof(type)};
-                type.lpfnWndProc = &Dock::EdgeProcedure;
-                type.hInstance = GetModuleHandleW(nullptr);
-                type.lpszClassName = kEdgeClass;
-                registered = RegisterClassExW(&type) != 0;
-            }
-            edge = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kEdgeClass, L"One TaskBar · reveal edge",
-                                   WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-            if (edge) {
-                SetWindowLongPtrW(edge, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-                SetLayeredWindowAttributes(edge, 0, 1, LWA_ALPHA);  // all but invisible, yet it takes the pointer
-            }
-        }
-        Layout();
-        usedAt = GetTickCount64();
-        SetTimer(apps.Handle(), kAutoHideTimer, 150, nullptr);
+        ConfigureAutoHideEdge();
     } else {
         KillTimer(apps.Handle(), kAutoHideTimer);
         if (edge) DestroyWindow(edge);
@@ -96,9 +100,9 @@ bool Dock::InUse() {
         if(!GetWindowRect(apps.Handle(),&left))return false;
         right=left;
     }else if(!GetWindowRect(start.Handle(),&left)||!GetWindowRect(status.Handle(),&right))return false;
-    const float s=apps.Scale();
+    const float scale=apps.Scale();
     const LONG y=right.top;
-    RECT area{left.left - LONG(12 * s),y-LONG(12*s),right.right+LONG(12*s),y+LONG(56*s)};
+    RECT area{left.left - LONG(12 * scale),y-LONG(12*scale),right.right+LONG(12*scale),y+LONG(56*scale)};
     POINT pointer;
     return GetCursorPos(&pointer) && PtInRect(&area, pointer);
 }
@@ -112,27 +116,7 @@ void Dock::CheckAutoHide() {
     else if (GetTickCount64() - usedAt >= kHideDelay) Present(false);
 }
 
-void Dock::Present(bool show) {
-    if (!show) SettleRow();
-    away = !show;
-    if (show) {
-        if (edge) ShowWindow(edge, SW_HIDE);
-        presence = std::min(presence, 1.f);
-        ApplyPresence();
-        if (displayApps) apps.Show();
-        ShowSides();
-        if (shownChanged) shownChanged(true);
-    } else {
-        previews.Close();
-        if (overflow) overflow->Close();
-        HideTip();
-        KillTimer(apps.Handle(), kAutoHideTimer);
-        if (shownChanged) shownChanged(false);
-    }
-    if(style::companionBar&&lowerLaneChanged)lowerLaneChanged();
-    presenceTween = Tween{};
-    presenceTween.value = presence;
-    presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
+void Dock::AnimatePresence() {
     auto finish = [this] {
         if (!away) return;
         start.Hide();
@@ -156,9 +140,33 @@ void Dock::Present(bool show) {
     });
 }
 
+void Dock::Present(bool show) {
+    if (!show) SettleRow();
+    away = !show;
+    if (show) {
+        if (edge) ShowWindow(edge, SW_HIDE);
+        presence = std::min(presence, 1.f);
+        ApplyPresence();
+        if (displayApps) apps.Show();
+        ShowSides();
+        if (shownChanged) shownChanged(true);
+    } else {
+        previews.Close();
+        if (overflow) overflow->Close();
+        HideTip();
+        KillTimer(apps.Handle(), kAutoHideTimer);
+        if (shownChanged) shownChanged(false);
+    }
+    if(style::companionBar&&lowerLaneChanged)lowerLaneChanged();
+    presenceTween = Tween{};
+    presenceTween.value = presence;
+    presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
+    return AnimatePresence();
+}
+
 void Dock::ApplyPresence() {
-    float s = apps.Scale();
-    int shift = int((1 - presence) * 8 * s + .5f) * (style::DockAtTop() ? -1 : 1);
+    float scale = apps.Scale();
+    int shift = int((1 - presence) * 8 * scale + .5f) * (style::DockAtTop() ? -1 : 1);
     struct Piece {
         Surface* surface;
         int top;
@@ -168,8 +176,8 @@ void Dock::ApplyPresence() {
         RECT box;
         if (!GetWindowRect(piece.surface->Handle(), &box)) continue;
         if (style::DockVertical()) {
-            int x = sideLeft + int((1 - presence) * 8 * s + .5f) * (style::dockEdge == 0 ? -1 : 1);
-            if (piece.surface == &start) x += int(2 * s);
+            int x = sideLeft + int((1 - presence) * 8 * scale + .5f) * (style::dockEdge == 0 ? -1 : 1);
+            if (piece.surface == &start) x += int(2 * scale);
             int y = piece.surface == &start ? startTop : piece.surface == &status ? sideStatusTop : pillTop;
             SetWindowPos(piece.surface->Handle(), nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         } else {

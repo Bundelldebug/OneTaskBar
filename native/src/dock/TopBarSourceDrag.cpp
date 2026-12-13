@@ -10,13 +10,53 @@ void TopBar::CancelSourceDrag(){
     if(sourceGhost&&sourceGhost->Visible())sourceGhost->Hide();
     if(capture&&GetCapture()==capture)ReleaseCapture();
 }
-bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,LRESULT& r,bool main){
+bool TopBar::MoveDraggedSource(const std::wstring& key, UINT& msg, LRESULT& result, bool& main, POINT& at) {
+    std::wstring target;
+    if(glance->ElasticContains(at))target=glanceKey;
+    else for(const auto& s:satellites)if(s.face&&s.face->Visible()&&s.face->ElasticContains(at)){target=s.key;break;}
+    if(msg==WM_MOUSEMOVE){
+        if(sourceGhost&&sourceGhost->Visible()){
+            const int d=sourceGhost->PixelWidth();
+            SetWindowPos(sourceGhost->Handle(),HWND_TOPMOST,at.x-d/2,at.y-d/2,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+        }
+        if(sourceDropKey!=target){sourceDropKey=target;DrawGlance();}
+        result=0;return true;
+    }
+    const bool dragged=sourceDragging;
+    const bool tapSatellite=!main&&!dragged&&key==sourcePressKey&&target==key;
+    const auto source=sourcePressKey;
+    const int armed=compactDownKey;
+    CancelSourceDrag();
+    if(main&&!dragged)compactDownKey=armed; // native capture cancellation clears its press bookkeeping
+    if((dragged||tapSatellite)&&sourceOrder.Swap(source,tapSatellite?glanceKey:target)){
+        ArrangeSources();DrawGlance();
+    }else if(dragged)DrawGlance();
+    return dragged||!main;
+}
+
+void TopBar::HitTestSource(HWND& hwnd, POINT& at) {
+    // Satellite client messages, like the primary compact face, arrive in 32 DIP
+    // design coordinates even while the real round footprint is growing.
+    auto slot=std::find_if(satellites.begin(),satellites.end(),[&](const auto& s){return s.face&&s.face->Handle()==hwnd;});
+    if(slot!=satellites.end()&&!IsRectEmpty(&slot->rect)){
+        const auto& r=slot->rect;
+        float basis=32.f*slot->face->Scale();
+        at={r.left+LONG(std::lround(at.x*(r.right-r.left)/basis)),r.top+LONG(std::lround(at.y*(r.bottom-r.top)/basis))};
+    }else ClientToScreen(hwnd,&at);
+}
+
+bool TopBar::StopSourceDrag(HWND& hwnd, UINT& msg, bool& main) {
     if(msg==WM_CANCELMODE||msg==WM_CAPTURECHANGED){
         if(sourcePressWindow==hwnd){CancelSourceDrag();if(!main)DrawGlance();}
-        return false;
+        return true;
     }
-    if(msg!=WM_LBUTTONDOWN&&msg!=WM_LBUTTONUP&&msg!=WM_MOUSEMOVE)return false;
-    if(HomeInMotion()||concealed||!style::companionBar)return false;
+    if(msg!=WM_LBUTTONDOWN&&msg!=WM_LBUTTONUP&&msg!=WM_MOUSEMOVE)return true;
+    if(HomeInMotion()||concealed||!style::companionBar)return true;
+    return false;
+}
+
+bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,LRESULT& r,bool main){
+    if (StopSourceDrag(hwnd, msg, main)) return false;
     if(!inlineNotice.live.empty())return true;
     POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
     const auto center=CompanionSlotBounds();
@@ -25,14 +65,7 @@ bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,L
         at.x=center.left+LONG(std::lround(at.x*(center.right-center.left)/(glanceDrawWidth*glance->Scale())));
         at.y+=center.top;
     }else if(!main){
-        // Satellite client messages, like the primary compact face, arrive in 32 DIP
-        // design coordinates even while the real round footprint is growing.
-        auto slot=std::find_if(satellites.begin(),satellites.end(),[&](const auto& s){return s.face&&s.face->Handle()==hwnd;});
-        if(slot!=satellites.end()&&!IsRectEmpty(&slot->rect)){
-            const auto& r=slot->rect;
-            float basis=32.f*slot->face->Scale();
-            at={r.left+LONG(std::lround(at.x*(r.right-r.left)/basis)),r.top+LONG(std::lround(at.y*(r.bottom-r.top)/basis))};
-        }else ClientToScreen(hwnd,&at);
+        HitTestSource(hwnd, at);
     }else ClientToScreen(hwnd,&at);
     if(msg==WM_LBUTTONDOWN){
         if(key.empty()||key==L"@day"||sourceOrder.shown.size()<2)return false;
@@ -58,26 +91,6 @@ bool TopBar::SourcePointer(HWND hwnd,const std::wstring& key,UINT msg,LPARAM l,L
         sourceGhost->Draw([&](ID2D1DeviceContext* c){SourceBadge(c,*row,32);});
         sourceGhost->SetPresentation(.88f,false);sourceGhost->Show();
     }
-    std::wstring target;
-    if(glance->ElasticContains(at))target=glanceKey;
-    else for(const auto& s:satellites)if(s.face&&s.face->Visible()&&s.face->ElasticContains(at)){target=s.key;break;}
-    if(msg==WM_MOUSEMOVE){
-        if(sourceGhost&&sourceGhost->Visible()){
-            const int d=sourceGhost->PixelWidth();
-            SetWindowPos(sourceGhost->Handle(),HWND_TOPMOST,at.x-d/2,at.y-d/2,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
-        }
-        if(sourceDropKey!=target){sourceDropKey=target;DrawGlance();}
-        r=0;return true;
-    }
-    const bool dragged=sourceDragging;
-    const bool tapSatellite=!main&&!dragged&&key==sourcePressKey&&target==key;
-    const auto source=sourcePressKey;
-    const int armed=compactDownKey;
-    CancelSourceDrag();
-    if(main&&!dragged)compactDownKey=armed; // native capture cancellation clears its press bookkeeping
-    if((dragged||tapSatellite)&&sourceOrder.Swap(source,tapSatellite?glanceKey:target)){
-        ArrangeSources();DrawGlance();
-    }else if(dragged)DrawGlance();
-    return dragged||!main;
+    return MoveDraggedSource(key, msg, r, main, at);
 }
 }

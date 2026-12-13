@@ -110,19 +110,7 @@ int DesktopWidgets::SavePictures(const std::wstring& folder) const {
     return saved;
 }
 
-void DesktopWidgets::Start(bool probing) {
-    beside = probing;
-    if (!beside && ClassicRunning()) return;
-    // The C# settings: DesktopWidgets on; the widgets of the primary monitor from desktop-widgets.json.
-    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    if (!settings["DesktopWidgets"].Bool(false)) return;
-    HWND view = DesktopView();
-    if (!view) {
-        Log("widgets", "no desktop view");
-        return;
-    }
-    screens = ReadWidgetScreens();
-    if (screens.empty()) return;
+void DesktopWidgets::ReadWidgetProfile(auto& settings) {
     // WidgetMaterial.Glass / Blur / Tinted.
     glass = style::Glass95() && settings["WidgetGlass"].Bool(true);
     int percent = std::clamp(int(settings["WidgetOpacity"].Number(100)), 10, 100);
@@ -151,6 +139,45 @@ void DesktopWidgets::Start(bool probing) {
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.lpszClassName = kClass;
     RegisterClassExW(&type);
+}
+
+bool DesktopWidgets::PrepareScreenWidgets(HWND& view, auto& slot, auto& widget) {
+    // Disconnected displays retain their own layout without appearing on another monitor.
+    widget->screen = FindWidgetScreen(screens, slot["Monitor"].String());
+    if (!widget->tile.Known() || widget->screen < 0 || !screens[size_t(widget->screen)].enabled) {
+        return true;
+    }
+    const WidgetScreen& screen = screens[size_t(widget->screen)];
+    widget->x = float(slot["X"].Number());
+    widget->y = float(slot["Y"].Number());
+    widget->width = float(slot["Width"].Number(widget->tile.Width()));
+    widget->height = float(slot["Height"].Number(widget->tile.Height()));
+    widget->x = std::clamp(widget->x, 0.f, std::max(0.f, screen.width - widget->width));
+    widget->y = std::clamp(widget->y, 0.f, std::max(0.f, screen.height - widget->height));
+    Place(*widget);
+    POINT at{widget->px, widget->py};
+    MapWindowPoints(nullptr, view, &at, 1);
+    widget->window = CreateWindowExW(WS_EX_LAYERED, kClass, L"One TaskBar · 바탕화면 위젯", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, at.x, at.y, widget->pw, widget->ph, view,
+                                     nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!widget->window) {
+        Log("widgets", "window refused " + std::to_string(GetLastError()));
+        return true;
+    }
+    SetWindowLongPtrW(widget->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(widget.get()));
+    widget->touch.Bind(widget->window);
+    widget->tile.host = widget->window;
+    // Above the icon list, which would otherwise take its presses.
+    SetWindowPos(widget->window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (widget->tile.family == L"player" && !session) {
+        // One media session for the player, owned by its window (MediaSession posts kMediaMessage there).
+        session.reset(new MediaSession(widget->window));
+        media = session->Read();
+    }
+    if (widget->tile.family == L"player") widget->tile.media = &media;
+    return false;
+}
+
+void DesktopWidgets::CreateWidgetSlot(auto& settings, HWND& view) {
     // A first run shows the default arrangement.
     if (GetFileAttributesW((LegacyDataFolder() + L"\\desktop-widgets.json").c_str()) == INVALID_FILE_ATTRIBUTES && data::Writable()) WriteDefault();
     Json slots = Json::ReadFile(LegacyDataFolder() + L"\\desktop-widgets.json");
@@ -170,38 +197,7 @@ void DesktopWidgets::Start(bool probing) {
         widget->color = slot["Color"].String();
         widget->open = slot["Open"].String();
         widget->selected = chosen.count(widget->id) != 0;
-        // Disconnected displays retain their own layout without appearing on another monitor.
-        widget->screen = FindWidgetScreen(screens, slot["Monitor"].String());
-        if (!widget->tile.Known() || widget->screen < 0 || !screens[size_t(widget->screen)].enabled) {
-            continue;
-        }
-        const WidgetScreen& screen = screens[size_t(widget->screen)];
-        widget->x = float(slot["X"].Number());
-        widget->y = float(slot["Y"].Number());
-        widget->width = float(slot["Width"].Number(widget->tile.Width()));
-        widget->height = float(slot["Height"].Number(widget->tile.Height()));
-        widget->x = std::clamp(widget->x, 0.f, std::max(0.f, screen.width - widget->width));
-        widget->y = std::clamp(widget->y, 0.f, std::max(0.f, screen.height - widget->height));
-        Place(*widget);
-        POINT at{widget->px, widget->py};
-        MapWindowPoints(nullptr, view, &at, 1);
-        widget->window = CreateWindowExW(WS_EX_LAYERED, kClass, L"One TaskBar · 바탕화면 위젯", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, at.x, at.y, widget->pw, widget->ph, view,
-                                         nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (!widget->window) {
-            Log("widgets", "window refused " + std::to_string(GetLastError()));
-            continue;
-        }
-        SetWindowLongPtrW(widget->window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(widget.get()));
-        widget->touch.Bind(widget->window);
-        widget->tile.host = widget->window;
-        // Above the icon list, which would otherwise take its presses.
-        SetWindowPos(widget->window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        if (widget->tile.family == L"player" && !session) {
-            // One media session for the player, owned by its window (MediaSession posts kMediaMessage there).
-            session.reset(new MediaSession(widget->window));
-            media = session->Read();
-        }
-        if (widget->tile.family == L"player") widget->tile.media = &media;
+        if (PrepareScreenWidgets(view, slot, widget)) continue;
         widget->tile.action = [this](int id) { Act(id); };
         // A widget not shown before arrives, one after another.
         bool arrives = seen.insert(widget->id).second && style::Fluid() && style::Animations() && !style::Light() && !beside;
@@ -215,6 +211,23 @@ void DesktopWidgets::Start(bool probing) {
     }
     if (!widgets.empty() && !beside) WatchDesktop();
     Log("widgets", "shown " + std::to_string(widgets.size()));
+}
+
+void DesktopWidgets::Start(bool probing) {
+    beside = probing;
+    if (!beside && ClassicRunning()) return;
+    // The C# settings: DesktopWidgets on; the widgets of the primary monitor from desktop-widgets.json.
+    Json settings = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    if (!settings["DesktopWidgets"].Bool(false)) return;
+    HWND view = DesktopView();
+    if (!view) {
+        Log("widgets", "no desktop view");
+        return;
+    }
+    screens = ReadWidgetScreens();
+    if (screens.empty()) return;
+    ReadWidgetProfile(settings);
+    CreateWidgetSlot(settings, view);
 }
 
 // The widget's pixels from its place on its monitor.
@@ -270,22 +283,99 @@ void DesktopWidgets::Act(int id) {
     else if (id == 30 && openSearch) openSearch();
 }
 
-LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
-    auto* widget = reinterpret_cast<Widget*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!widget) return DefWindowProcW(window, message, w, l);
-    if (widget->touch.Message(message, w, l))
-        return 0;
+void DesktopWidgets::HandleWidgetTimer(auto& widget) {
+    if (!widget->held) return;
+    POINT now;
+    input::PointerPosition(&now);
+    int dx = now.x - widget->grabbed.x, dy = now.y - widget->grabbed.y;
+    DesktopWidgets* owner = widget->owner;
+    if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) {
+        widget->dragging = data::Writable();
+        if (widget->dragging) {
+            owner->Press(*widget, false);
+            if (!widget->selected) owner->ClearSelection();
+        }
+    }
+    if (!widget->dragging) return;
+    POINT corner{widget->startPixel.x + dx, widget->startPixel.y + dy};
+    if (widget->selected && owner->Selection().size() > 1) owner->DragGroup(*widget, corner, now);
+    else owner->DragTo(*widget, corner, now);
+    return;
+}
+
+void DesktopWidgets::UpdateWidgetVisibility(HWND& window, auto& widget) {
+    MSG pending;
+    while (PeekMessageW(&pending, window, MediaSession::kMediaMessage, MediaSession::kMediaMessage, PM_REMOVE)) {}
+    DesktopWidgets* owner = widget->owner;
+    if (owner->session) {
+        MediaSession::State next = owner->session->Read();
+        // The player shows no position: only a change in what it does show is drawn.
+        const MediaSession::State& shown = owner->media;
+        bool same = next.active == shown.active && next.playing == shown.playing && next.title == shown.title && next.artist == shown.artist &&
+                    next.appId == shown.appId && next.cover.Get() == shown.cover.Get();
+        owner->media = std::move(next);
+        if (same) return;
+    }
+    for (const auto& each : owner->widgets)
+        if (each->tile.family == L"player") owner->Paint(*each);
+    return;
+}
+
+void DesktopWidgets::HandleWidgetPointer(HWND& window, LPARAM& lParam, auto& widget) {
+    bool dragged = widget->dragging, held = widget->held;
+    DesktopWidgets* owner = widget->owner;
+    widget->held = widget->dragging = false;
+    if (GetCapture() == window) ReleaseCapture();
+    if (held) owner->Press(*widget, false);
+    if (dragged) {
+        if (widget->selected && owner->Selection().size() > 1) owner->DropGroup();
+        else owner->Drop(*widget);
+        return;
+    }
+    if (held) owner->Click(*widget, POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+    return;
+}
+
+void DesktopWidgets::UpdateWidgetPress(HWND& window, auto& widget) {
+    // Nobody sees a covered widget: a live one looks again later instead of drawing.
+    if (Live(widget->tile.family) && (widget->owner->assumeCovered || CoveredBy(window))) {
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        SetTimer(window, kTimer, widget->tile.NextChange(now), nullptr);
+        return;
+    }
+    widget->owner->Paint(*widget);
+    return;
+}
+
+void DesktopWidgets::HandleWidgetDrag(HWND& window, auto& widget) {
+    input::PointerPosition(&widget->grabbed);
+    widget->startPixel = POINT{widget->px, widget->py};
+    widget->held = true;
+    widget->dragging = false;
+    SetCapture(window);
+    // The others keep their places relative to the one grabbed.
+    for (Widget* each : widget->owner->Selection()) each->groupStart = POINT{each->px, each->py};
+    widget->owner->Press(*widget, true);
+    return;
+}
+
+void DesktopWidgets::ReleaseWidgetPress(auto& widget) {
+    bool dropped = widget->held && widget->dragging, held = widget->held;
+    widget->held = widget->dragging = false;
+    if (held) widget->owner->Press(*widget, false);
+    if (dropped) {
+        if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->DropGroup();
+        else widget->owner->Drop(*widget);
+    }
+    return;
+}
+
+std::optional<LRESULT> DesktopWidgets::HandleWidgetEvents(UINT& message, HWND& window, WPARAM& wParam, auto& widget) {
     switch (message) {
     case WM_TIMER:
-        if (w == kTimer) {
-            // Nobody sees a covered widget: a live one looks again later instead of drawing.
-            if (Live(widget->tile.family) && (widget->owner->assumeCovered || CoveredBy(window))) {
-                SYSTEMTIME now;
-                GetLocalTime(&now);
-                SetTimer(window, kTimer, widget->tile.NextChange(now), nullptr);
-                return 0;
-            }
-            widget->owner->Paint(*widget);
+        if (wParam == kTimer) {
+            UpdateWidgetPress(window, widget);
             return 0;
         }
         break;
@@ -293,67 +383,37 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         widget->owner->Paint(*widget);
         return 0;
     case MediaSession::kMediaMessage: {
-        MSG pending;
-        while (PeekMessageW(&pending, window, MediaSession::kMediaMessage, MediaSession::kMediaMessage, PM_REMOVE)) {}
-        DesktopWidgets* owner = widget->owner;
-        if (owner->session) {
-            MediaSession::State next = owner->session->Read();
-            // The player shows no position: only a change in what it does show is drawn.
-            const MediaSession::State& shown = owner->media;
-            bool same = next.active == shown.active && next.playing == shown.playing && next.title == shown.title && next.artist == shown.artist &&
-                        next.appId == shown.appId && next.cover.Get() == shown.cover.Get();
-            owner->media = std::move(next);
-            if (same) return 0;
-        }
-        for (const auto& each : owner->widgets)
-            if (each->tile.family == L"player") owner->Paint(*each);
+        UpdateWidgetVisibility(window, widget);
         return 0;
     }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_LBUTTONDOWN: {
-        input::PointerPosition(&widget->grabbed);
-        widget->startPixel = POINT{widget->px, widget->py};
-        widget->held = true;
-        widget->dragging = false;
-        SetCapture(window);
-        // The others keep their places relative to the one grabbed.
-        for (Widget* each : widget->owner->Selection()) each->groupStart = POINT{each->px, each->py};
-        widget->owner->Press(*widget, true);
+        HandleWidgetDrag(window, widget);
         return 0;
     }
     case WM_MOUSEMOVE: {
-        if (!widget->held) return 0;
-        POINT now;
-        input::PointerPosition(&now);
-        int dx = now.x - widget->grabbed.x, dy = now.y - widget->grabbed.y;
-        DesktopWidgets* owner = widget->owner;
-        if (!widget->dragging && (std::abs(dx) > 6 || std::abs(dy) > 6)) {
-            widget->dragging = data::Writable();
-            if (widget->dragging) {
-                owner->Press(*widget, false);
-                if (!widget->selected) owner->ClearSelection();
-            }
-        }
-        if (!widget->dragging) return 0;
-        POINT corner{widget->startPixel.x + dx, widget->startPixel.y + dy};
-        if (widget->selected && owner->Selection().size() > 1) owner->DragGroup(*widget, corner, now);
-        else owner->DragTo(*widget, corner, now);
+        HandleWidgetTimer(widget);
         return 0;
     }
     case WM_CAPTURECHANGED: {
-        bool dropped = widget->held && widget->dragging, held = widget->held;
-        widget->held = widget->dragging = false;
-        if (held) widget->owner->Press(*widget, false);
-        if (dropped) {
-            if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->DropGroup();
-            else widget->owner->Drop(*widget);
-        }
+        ReleaseWidgetPress(widget);
         return 0;
     }
     case WM_MOUSEWHEEL:
-        if (widget->tile.Scroll(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA)) widget->owner->Paint(*widget);
+        if (widget->tile.Scroll(GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA)) widget->owner->Paint(*widget);
         return 0;
+    }
+    return std::nullopt;
+}
+
+LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    auto* widget = reinterpret_cast<Widget*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (!widget) return DefWindowProcW(window, message, w, l);
+    if (widget->touch.Message(message, w, l))
+        return 0;
+    if (auto handled = HandleWidgetEvents(message, window, w, widget)) return *handled;
+    switch (message) {
     case WM_RBUTTONUP:
         if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->GroupMenu();
         else {
@@ -362,17 +422,7 @@ LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, 
         }
         return 0;
     case WM_LBUTTONUP: {
-        bool dragged = widget->dragging, held = widget->held;
-        DesktopWidgets* owner = widget->owner;
-        widget->held = widget->dragging = false;
-        if (GetCapture() == window) ReleaseCapture();
-        if (held) owner->Press(*widget, false);
-        if (dragged) {
-            if (widget->selected && owner->Selection().size() > 1) owner->DropGroup();
-            else owner->Drop(*widget);
-            return 0;
-        }
-        if (held) owner->Click(*widget, POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+        HandleWidgetPointer(window, l, widget);
         return 0;
     }
     case WM_DESTROY:

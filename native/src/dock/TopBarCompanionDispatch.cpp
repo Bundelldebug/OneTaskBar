@@ -94,6 +94,89 @@ void TopBar::ReflowFromStudio(bool rightWing, const RECT& visible) {
     current=visible;
     UpdateCompanionOffsets();
 }
+RECT TopBar::ResolveBlockedSpace(const LONG& gap, const RECT& detail, auto& surface, const RECT& base,
+    bool& leftSide, const LONG& width, auto& show, const LONG& lo, const LONG& hi) {
+    if (lo+width>hi) {show(false);return RECT{};}
+    const LONG preferred=leftSide?hi-width:lo;
+    using Interval=std::pair<LONG,LONG>;
+    std::vector<Interval> free{{lo,hi}};
+    const auto avoid=[&](const RECT& blocked){
+        if(IsRectEmpty(&blocked)||blocked.top>=base.bottom||blocked.bottom<=base.top)return;
+        std::vector<Interval> next;
+        for (auto [a,b]:free) {
+            if (blocked.right+gap<=a || blocked.left-gap>=b) next.emplace_back(a,b);
+            else {
+                if(a<blocked.left-gap)next.emplace_back(a,blocked.left-gap);
+                if(blocked.right+gap<b)next.emplace_back(blocked.right+gap,b);
+            }
+        }
+        free=std::move(next);
+    };
+    avoid(externalFootprint);
+    for (const auto& widget:studioFootprints) avoid(widget);
+    avoid(detail);
+    LONG x=preferred;
+    LONG distance=LONG_MAX;
+    for (auto [a,b]:free) {
+        if(b-a<width)continue;
+        const LONG candidate=std::clamp(preferred,a,b-width);
+        if(std::abs(candidate-preferred)<distance){x=candidate;distance=std::abs(candidate-preferred);}
+    }
+    if(distance==LONG_MAX){show(false);return RECT{};}
+    RECT at{};
+    if (!GetWindowRect(surface.Handle(),&at)) return RECT{};
+    if (at.left!=x)
+        SetWindowPos(surface.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    show(true);
+    return RECT{x,base.top,x+width,base.bottom};
+}
+
+void TopBar::OffsetSideGroup(const RECT& mon, const LONG& gap, const LONG& gutter, RECT& center,
+    const RECT& detail, RECT& status) {
+    const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
+        const LONG width=base.right-base.left;
+        if(leftSide && calendarSourceHidden)return RECT{};
+        auto& clipped=leftSide?companionClockClipped:companionControlsClipped;
+        const auto show=[&](bool visible){
+            if(visible && !clipped)return;
+            clipped=!visible;
+            surface.SetPresentation(visible?1.f:0.f,visible);
+        };
+        if(width<=1){show(false);return RECT{};}
+        const LONG rightBegin=IsRectEmpty(&status)?center.right+gap:status.right+gap;
+        const LONG lo=leftSide?mon.left+gutter:rightBegin;
+        const LONG hi=leftSide?center.left-gap:mon.right-gutter;
+        return ResolveBlockedSpace(gap, detail, surface, base, leftSide, width, show, lo, hi);
+    };
+    const RECT clock=band(*left,referenceLeftBase,true);
+    const RECT clipboard=fixedSourceSuppressed?RECT{}:band(*right,referenceRightBase,false);
+    RECT controls=clipboard;
+    if(!IsRectEmpty(&status))UnionRect(&controls,&clipboard,&status);
+    // Lane anchors follow the desired Home edge continuously. The actual control
+    // positions are separate obstacles, so an outward jump does not discard a lane.
+    const LONG clockW=referenceLeftBase.right-referenceLeftBase.left;
+    referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,center.left-2*gap-clockW),referenceLeftBase.bottom};
+    referenceWorldLane={std::min(mon.right-gutter,std::max(center.right+gap,controls.right)+gap),referenceY,mon.right-gutter,referenceRightBase.bottom};
+    if(companionLaneGeometry)companionLaneGeometry(clock,controls,detail);
+}
+
+void TopBar::MoveCompanionSlot(const RECT& mon, const LONG& gap, RECT& center, const RECT& detail,
+    const LONG& clipboardW, const LONG& rightEdge, RECT& status) {
+    const LONG begin=std::min(rightEdge,std::max(mon.left,center.right+gap));
+    RECT slot{begin,referenceY,std::max(begin,rightEdge-clipboardW-gap),referenceRightBase.bottom};
+    const auto avoid=[&](const RECT& other){
+        if(IsRectEmpty(&other)||other.top>=slot.bottom||other.bottom<=slot.top||
+           other.right+gap<=slot.left||other.left-gap>=slot.right)return;
+        const LONG before=other.left-gap-slot.left,after=slot.right-other.right-gap;
+        if(before>=after)slot.right=std::max(slot.left,other.left-gap);
+        else slot.left=std::min(slot.right,other.right+gap);
+    };
+    avoid(detail);
+    avoid(externalFootprint);
+    for(const auto& widget:studioFootprints)avoid(widget);
+    status=placeCompanionDockStatus(slot);
+}
+
 void TopBar::UpdateCompanionOffsets() {
     if (!style::companionBar || concealed || !left || !right || IsRectEmpty(&referenceLeftBase)) return;
     MONITORINFO display{sizeof(display)};
@@ -122,76 +205,8 @@ void TopBar::UpdateCompanionOffsets() {
     const LONG rightEdge=mon.right-gutter;
     RECT status{};
     if(placeCompanionDockStatus) {
-        const LONG begin=std::min(rightEdge,std::max(mon.left,center.right+gap));
-        RECT slot{begin,referenceY,std::max(begin,rightEdge-clipboardW-gap),referenceRightBase.bottom};
-        const auto avoid=[&](const RECT& other){
-            if(IsRectEmpty(&other)||other.top>=slot.bottom||other.bottom<=slot.top||
-               other.right+gap<=slot.left||other.left-gap>=slot.right)return;
-            const LONG before=other.left-gap-slot.left,after=slot.right-other.right-gap;
-            if(before>=after)slot.right=std::max(slot.left,other.left-gap);
-            else slot.left=std::min(slot.right,other.right+gap);
-        };
-        avoid(detail);
-        avoid(externalFootprint);
-        for(const auto& widget:studioFootprints)avoid(widget);
-        status=placeCompanionDockStatus(slot);
+        MoveCompanionSlot(mon, gap, center, detail, clipboardW, rightEdge, status);
     }
-    const auto band=[&](Surface& surface,const RECT& base,bool leftSide){
-        const LONG width=base.right-base.left;
-        if(leftSide && calendarSourceHidden)return RECT{};
-        auto& clipped=leftSide?companionClockClipped:companionControlsClipped;
-        const auto show=[&](bool visible){
-            if(visible && !clipped)return;
-            clipped=!visible;
-            surface.SetPresentation(visible?1.f:0.f,visible);
-        };
-        if(width<=1){show(false);return RECT{};}
-        const LONG rightBegin=IsRectEmpty(&status)?center.right+gap:status.right+gap;
-        const LONG lo=leftSide?mon.left+gutter:rightBegin;
-        const LONG hi=leftSide?center.left-gap:mon.right-gutter;
-        if (lo+width>hi) {show(false);return RECT{};}
-        const LONG preferred=leftSide?hi-width:lo;
-        using Interval=std::pair<LONG,LONG>;
-        std::vector<Interval> free{{lo,hi}};
-        const auto avoid=[&](const RECT& blocked){
-            if(IsRectEmpty(&blocked)||blocked.top>=base.bottom||blocked.bottom<=base.top)return;
-            std::vector<Interval> next;
-            for (auto [a,b]:free) {
-                if (blocked.right+gap<=a || blocked.left-gap>=b) next.emplace_back(a,b);
-                else {
-                    if(a<blocked.left-gap)next.emplace_back(a,blocked.left-gap);
-                    if(blocked.right+gap<b)next.emplace_back(blocked.right+gap,b);
-                }
-            }
-            free=std::move(next);
-        };
-        avoid(externalFootprint);
-        for (const auto& widget:studioFootprints) avoid(widget);
-        avoid(detail);
-        LONG x=preferred;
-        LONG distance=LONG_MAX;
-        for (auto [a,b]:free) {
-            if(b-a<width)continue;
-            const LONG candidate=std::clamp(preferred,a,b-width);
-            if(std::abs(candidate-preferred)<distance){x=candidate;distance=std::abs(candidate-preferred);}
-        }
-        if(distance==LONG_MAX){show(false);return RECT{};}
-        RECT at{};
-        if (!GetWindowRect(surface.Handle(),&at)) return RECT{};
-        if (at.left!=x)
-            SetWindowPos(surface.Handle(),nullptr,x,base.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        show(true);
-        return RECT{x,base.top,x+width,base.bottom};
-    };
-    const RECT clock=band(*left,referenceLeftBase,true);
-    const RECT clipboard=fixedSourceSuppressed?RECT{}:band(*right,referenceRightBase,false);
-    RECT controls=clipboard;
-    if(!IsRectEmpty(&status))UnionRect(&controls,&clipboard,&status);
-    // Lane anchors follow the desired Home edge continuously. The actual control
-    // positions are separate obstacles, so an outward jump does not discard a lane.
-    const LONG clockW=referenceLeftBase.right-referenceLeftBase.left;
-    referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,center.left-2*gap-clockW),referenceLeftBase.bottom};
-    referenceWorldLane={std::min(mon.right-gutter,std::max(center.right+gap,controls.right)+gap),referenceY,mon.right-gutter,referenceRightBase.bottom};
-    if(companionLaneGeometry)companionLaneGeometry(clock,controls,detail);
+    OffsetSideGroup(mon, gap, gutter, center, detail, status);
 }
 } // namespace otb

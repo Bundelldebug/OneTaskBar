@@ -66,6 +66,20 @@ const std::vector<FullscreenFamily>& FullscreenFamilies() {
     return families;
 }
 
+void FullscreenTiles::FindFreeCells(auto& columns, auto& rows, auto& used, auto& result, size_t& index, float& best, int& c) {
+    for (int r = 0; r + rows[index] <= 2; ++r) {
+        float rank = c + r * 1.5f;
+        unsigned mask = ((1u << rows[index]) - 1) << r;
+        bool free = true;
+        for (int x = c; x < c + columns[index]; ++x)
+            free = free && !(used[size_t(x)] & mask);
+        if (!free || rank >= best)
+            continue;
+        best = rank;
+        result[index] = {c, float(r)};
+    }
+}
+
 std::vector<FullscreenTiles::Cell> FullscreenTiles::Place(const std::vector<int>& columns, const std::vector<int>& rows, int limit) {
     limit = std::clamp(limit, 0, 128);
     std::vector<unsigned> used(size_t(limit), 0);
@@ -77,17 +91,7 @@ std::vector<FullscreenTiles::Cell> FullscreenTiles::Place(const std::vector<int>
             continue;
         float best = 1e9f;
         for (int c = 0; c + columns[i] <= limit; ++c) {
-            for (int r = 0; r + rows[i] <= 2; ++r) {
-                float rank = c + r * 1.5f;
-                unsigned mask = ((1u << rows[i]) - 1) << r;
-                bool free = true;
-                for (int x = c; x < c + columns[i]; ++x)
-                    free = free && !(used[size_t(x)] & mask);
-                if (!free || rank >= best)
-                    continue;
-                best = rank;
-                result[i] = {c, float(r)};
-            }
+            FindFreeCells(columns, rows, used, result, i, best, c);
         }
         if (result[i].column < 0)
             continue;
@@ -156,26 +160,46 @@ void FullscreenTiles::Retire() {
     host = nullptr;
 }
 
-void FullscreenTiles::Draw(ID2D1DeviceContext* context, float width, float top, float room, float opacity,
-                           const TileScheme& scheme, const SYSTEMTIME& now, const MediaSession::State& media) {
-    spots.clear();
-    interactive = enabled && opacity > .9f;
-    for (auto& entry : entries)
-        entry.visible = false;
-    if (!enabled || opacity <= .001f)
-        return;
-    fit = std::min(1.f, (room - (editing ? 64 : 0)) / WidgetTile::Span(2));
-    if (fit < .6f)
-        return;
-    std::vector<int> columns, rows;
-    for (const auto& entry : entries) {
-        columns.push_back(entry.tile.columns);
-        rows.push_back(entry.tile.rows);
+void FullscreenTiles::DrawTileEntry(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, auto& media,
+    size_t& index, D2D1_RECT_F& box) {
+    Entry& entry = entries[index];
+    entry.box = box;
+    entry.visible = true;
+    if (dragging && int(index) == selected) {
+        box.left += pointer.x - pressAt.x;
+        box.right += pointer.x - pressAt.x;
+        box.top += pointer.y - pressAt.y;
+        box.bottom += pointer.y - pressAt.y;
     }
+    float radius = (entry.action || entry.tile.Pill() ? 44.f : 28.f) * fit;
+    Round(context, box, radius, scheme.surface);
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit) * D2D1::Matrix3x2F::Translation(box.left, box.top) * before);
+    if (entry.action) {
+        const auto* spec = toggles::Find(entry.token);
+        glyphs::Draw(context, spec->icon, scheme.ink, D2D1::Point2F(44, 44), 28);
+    } else {
+        entry.tile.media = &media;
+        entry.tile.Draw(context, scheme, now);
+        entry.tile.media = nullptr;
+    }
+    context->SetTransform(before);
+    spots.push_back({box, kEntry, int(index)});
     if (editing) {
-        columns.push_back(1);
-        rows.push_back(1);
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(kWhite, brush.Put());
+        if (brush)
+            context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get(), selected == int(index) ? 2.5f : 1.f);
+        D2D1_RECT_F badge = D2D1::RectF(box.left - 8, box.top - 8, box.left + 16, box.top + 16);
+        Round(context, badge, 12, D2D1::ColorF(0xD64545));
+        glyphs::Draw(context, "close", kWhite, D2D1::Point2F(box.left + 4, box.top + 4), 11);
+        spots.push_back({badge, kRemove, int(index)});
     }
+}
+
+void FullscreenTiles::FitTileCells(ID2D1DeviceContext*& context, float& width, float& top, float& room, float& opacity,
+    auto& scheme, const SYSTEMTIME& now, auto& media, auto& columns, auto& rows) {
     auto cells = Place(columns, rows, int(((width - 96) / fit + WidgetTile::kGap) / kStride));
     int occupied = 0;
     for (size_t i = 0; i < cells.size(); ++i)
@@ -200,40 +224,7 @@ void FullscreenTiles::Draw(ID2D1DeviceContext* context, float width, float top, 
             spots.push_back({box, kAdd});
             continue;
         }
-        Entry& entry = entries[i];
-        entry.box = box;
-        entry.visible = true;
-        if (dragging && int(i) == selected) {
-            box.left += pointer.x - pressAt.x;
-            box.right += pointer.x - pressAt.x;
-            box.top += pointer.y - pressAt.y;
-            box.bottom += pointer.y - pressAt.y;
-        }
-        float radius = (entry.action || entry.tile.Pill() ? 44.f : 28.f) * fit;
-        Round(context, box, radius, scheme.surface);
-        D2D1_MATRIX_3X2_F before;
-        context->GetTransform(&before);
-        context->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit) * D2D1::Matrix3x2F::Translation(box.left, box.top) * before);
-        if (entry.action) {
-            const auto* spec = toggles::Find(entry.token);
-            glyphs::Draw(context, spec->icon, scheme.ink, D2D1::Point2F(44, 44), 28);
-        } else {
-            entry.tile.media = &media;
-            entry.tile.Draw(context, scheme, now);
-            entry.tile.media = nullptr;
-        }
-        context->SetTransform(before);
-        spots.push_back({box, kEntry, int(i)});
-        if (editing) {
-            Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(kWhite, brush.Put());
-            if (brush)
-                context->DrawRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get(), selected == int(i) ? 2.5f : 1.f);
-            D2D1_RECT_F badge = D2D1::RectF(box.left - 8, box.top - 8, box.left + 16, box.top + 16);
-            Round(context, badge, 12, D2D1::ColorF(0xD64545));
-            glyphs::Draw(context, "close", kWhite, D2D1::Point2F(box.left + 4, box.top + 4), 11);
-            spots.push_back({badge, kRemove, int(i)});
-        }
+        DrawTileEntry(context, scheme, now, media, i, box);
     }
     float bottom = top + WidgetTile::Span(2) * fit;
     if (editing)
@@ -242,6 +233,29 @@ void FullscreenTiles::Draw(ID2D1DeviceContext* context, float width, float top, 
         Chooser(context, width, top, top + room);
     if (layer)
         context->PopLayer();
+}
+
+void FullscreenTiles::Draw(ID2D1DeviceContext* context, float width, float top, float room, float opacity,
+                           const TileScheme& scheme, const SYSTEMTIME& now, const MediaSession::State& media) {
+    spots.clear();
+    interactive = enabled && opacity > .9f;
+    for (auto& entry : entries)
+        entry.visible = false;
+    if (!enabled || opacity <= .001f)
+        return;
+    fit = std::min(1.f, (room - (editing ? 64 : 0)) / WidgetTile::Span(2));
+    if (fit < .6f)
+        return;
+    std::vector<int> columns, rows;
+    for (const auto& entry : entries) {
+        columns.push_back(entry.tile.columns);
+        rows.push_back(entry.tile.rows);
+    }
+    if (editing) {
+        columns.push_back(1);
+        rows.push_back(1);
+    }
+    return FitTileCells(context, width, top, room, opacity, scheme, now, media, columns, rows);
 }
 
 void FullscreenTiles::Editor(ID2D1DeviceContext* c, float width, float bottom) {
@@ -272,6 +286,15 @@ void FullscreenTiles::Editor(ID2D1DeviceContext* c, float width, float bottom) {
     }
 }
 
+void FullscreenTiles::AddTileChoice(auto& options) {
+    for (const auto& key : toggles::Order()) {
+        const auto* spec = toggles::Find(key);
+        if (!spec || std::find(savedActions.begin(), savedActions.end(), key) != savedActions.end())
+            continue;
+        options.push_back({spec->title, key});
+    }
+}
+
 void FullscreenTiles::Chooser(ID2D1DeviceContext* c, float width, float top, float bottom) {
     float wide = std::min(440.f, width - 24), tall = std::min(460.f, bottom - top), x = (width - wide) / 2, y = top;
     D2D1_RECT_F box = D2D1::RectF(x, y, x + wide, y + tall);
@@ -294,12 +317,7 @@ void FullscreenTiles::Chooser(ID2D1DeviceContext* c, float width, float top, flo
         options.push_back({family.title, std::wstring(family.key) + L":" + (span == family.spans.end() ? family.spans.front() : *span)});
     }
     if (std::count_if(savedActions.begin(), savedActions.end(), [](const std::wstring& key) { return toggles::Find(key) != nullptr; }) < 2) {
-        for (const auto& key : toggles::Order()) {
-            const auto* spec = toggles::Find(key);
-            if (!spec || std::find(savedActions.begin(), savedActions.end(), key) != savedActions.end())
-                continue;
-            options.push_back({spec->title, key});
-        }
+        AddTileChoice(options);
     }
     D2D1_RECT_F list = D2D1::RectF(x + 14, y + 54, x + wide - 14, y + tall - 14);
     pickerScroll = std::clamp(pickerScroll, 0.f, std::max(0.f, float((options.size() + 1) / 2) * 42 - (list.bottom - list.top)));
@@ -405,6 +423,23 @@ void FullscreenTiles::Drop(int index, float x, float y) {
     Move(index, to - index);
 }
 
+void FullscreenTiles::ActivateEntry(auto& spot) {
+    Entry& entry = entries[size_t(spot.entry)];
+    if (entry.action) {
+        std::wstring key = entry.token;
+        if (invoke)
+            invoke(key);
+    } else {
+        float x = (pointer.x - entry.box.left) / fit, y = (pointer.y - entry.box.top) / fit;
+        for (const auto& key : entry.tile.spots) {
+            if (!Inside(key.rect, x, y))
+                continue;
+            entry.tile.Press(key.id);
+            break;
+        }
+    }
+}
+
 void FullscreenTiles::Activate(const Spot& spot) {
     if (spot.role == kEntry) {
         if (spot.entry < 0 || spot.entry >= int(entries.size()))
@@ -412,20 +447,7 @@ void FullscreenTiles::Activate(const Spot& spot) {
         if (editing)
             selected = spot.entry;
         else {
-            Entry& entry = entries[size_t(spot.entry)];
-            if (entry.action) {
-                std::wstring key = entry.token;
-                if (invoke)
-                    invoke(key);
-            } else {
-                float x = (pointer.x - entry.box.left) / fit, y = (pointer.y - entry.box.top) / fit;
-                for (const auto& key : entry.tile.spots) {
-                    if (!Inside(key.rect, x, y))
-                        continue;
-                    entry.tile.Press(key.id);
-                    break;
-                }
-            }
+            ActivateEntry(spot);
         }
     } else if (spot.role == kRemove)
         Remove(spot.entry);
@@ -528,8 +550,45 @@ bool FullscreenTiles::Escape() {
     return true;
 }
 
-bool FullscreenTiles::Message(UINT m, WPARAM w, LPARAM l, float scale) {
-    if (m == WM_TIMER && w == kHold) {
+bool FullscreenTiles::ResolveTileClick(UINT& message, WPARAM& wParam, LPARAM& lParam, float& scale, float& x, float& y, int& hot) {
+    if (message == WM_LBUTTONUP && pressed >= 0) {
+        Spot clicked = pressSpot;
+        bool moved = dragging, longPress = held;
+        pointer = D2D1::Point2F(x, y);
+        float cx = (clicked.box.left + clicked.box.right) / 2 + x - pressAt.x;
+        float cy = (clicked.box.top + clicked.box.bottom) / 2 + y - pressAt.y;
+        bool click = hot >= 0 && spots[size_t(hot)].role == clicked.role && spots[size_t(hot)].entry == clicked.entry;
+        CancelPress();
+        if (moved)
+            Drop(clicked.entry, cx, cy);
+        else if (click && !longPress)
+            Activate(clicked);
+        if (redraw)
+            redraw();
+        return true;
+    }
+    if (message == WM_MOUSEWHEEL) {
+        if (choosing) {
+            pickerScroll -= GET_WHEEL_DELTA_WPARAM(wParam) / float(WHEEL_DELTA) * 84;
+            if (redraw)
+                redraw();
+            return true;
+        }
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        ScreenToClient(host, &point);
+        hot = Hit(point.x / scale, point.y / scale);
+        if (hot >= 0 && spots[size_t(hot)].role == kEntry) {
+            auto& entry = entries[size_t(spots[size_t(hot)].entry)];
+            if (!entry.action && entry.tile.Scroll(GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA) && redraw)
+                redraw();
+            return true;
+        }
+    }
+    return choosing && (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_RBUTTONUP);
+}
+
+std::optional<bool> FullscreenTiles::HandleTileHold(UINT& message, WPARAM& wParam) {
+    if (message == WM_TIMER && wParam == kHold) {
         KillTimer(host, kHold);
         if (pressed >= 0 && pressSpot.role == kEntry) {
             held = true;
@@ -537,23 +596,28 @@ bool FullscreenTiles::Message(UINT m, WPARAM w, LPARAM l, float scale) {
         }
         return true;
     }
-    if (m == WM_CAPTURECHANGED || m == WM_CANCELMODE) {
+    if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) {
         CancelPress();
         return false;
     }
     if (!interactive)
         return false;
-    if (m == WM_KEYDOWN && editing) {
-        if (w == VK_DELETE)
+    if (message == WM_KEYDOWN && editing) {
+        if (wParam == VK_DELETE)
             Remove(selected);
-        else if (w == VK_LEFT || w == VK_RIGHT)
-            Move(selected, w == VK_LEFT ? -1 : 1);
+        else if (wParam == VK_LEFT || wParam == VK_RIGHT)
+            Move(selected, wParam == VK_LEFT ? -1 : 1);
         else
             return false;
         if (redraw)
             redraw();
         return true;
     }
+    return std::nullopt;
+}
+
+bool FullscreenTiles::Message(UINT m, WPARAM w, LPARAM l, float scale) {
+    if (auto outcome = HandleTileHold(m, w)) return *outcome;
     float x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     int hot = Hit(x, y);
     if (m == WM_RBUTTONUP && hot >= 0 && spots[size_t(hot)].role == kEntry) {
@@ -587,39 +651,6 @@ bool FullscreenTiles::Message(UINT m, WPARAM w, LPARAM l, float scale) {
             redraw();
         return true;
     }
-    if (m == WM_LBUTTONUP && pressed >= 0) {
-        Spot clicked = pressSpot;
-        bool moved = dragging, longPress = held;
-        pointer = D2D1::Point2F(x, y);
-        float cx = (clicked.box.left + clicked.box.right) / 2 + x - pressAt.x;
-        float cy = (clicked.box.top + clicked.box.bottom) / 2 + y - pressAt.y;
-        bool click = hot >= 0 && spots[size_t(hot)].role == clicked.role && spots[size_t(hot)].entry == clicked.entry;
-        CancelPress();
-        if (moved)
-            Drop(clicked.entry, cx, cy);
-        else if (click && !longPress)
-            Activate(clicked);
-        if (redraw)
-            redraw();
-        return true;
-    }
-    if (m == WM_MOUSEWHEEL) {
-        if (choosing) {
-            pickerScroll -= GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA) * 84;
-            if (redraw)
-                redraw();
-            return true;
-        }
-        POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        ScreenToClient(host, &point);
-        hot = Hit(point.x / scale, point.y / scale);
-        if (hot >= 0 && spots[size_t(hot)].role == kEntry) {
-            auto& entry = entries[size_t(spots[size_t(hot)].entry)];
-            if (!entry.action && entry.tile.Scroll(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA) && redraw)
-                redraw();
-            return true;
-        }
-    }
-    return choosing && (m == WM_LBUTTONDOWN || m == WM_LBUTTONUP || m == WM_RBUTTONUP);
+    return ResolveTileClick(m, w, l, scale, x, y, hot);
 }
 }  // namespace otb

@@ -51,6 +51,18 @@ private:
     RECT anchor{};
     bool upperStatusAnchor=false;
     SYSTEMTIME shown{}, selected{}, today{};
+
+    static void CheckAnimatedCalendar(auto& check, auto& calendar, RECT& projected, RECT& projectedSource,
+        auto& ownsPixels, RECT& start, RECT& actual, RECT& half, RECT& returning, RECT& again, auto& tapCalendar);
+    static void ReadCalendarFrame(HWND& w, RECT& actual, auto& tap);
+    static void CheckInstantCalendar(auto& check, auto& calendar, RECT& actual, auto& tapCalendar, RECT& instant);
+    static void CaptureSettledCalendar(auto& check, auto& calendar, int& broadcasts, RECT& projected, auto& ownsPixels,
+        auto& calendarImage, auto& clockImage, RECT& end, RECT& actual, RECT& crop);
+    void DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, int& day, bool& isToday, bool& chosen,
+        bool& current, int& column, D2D1_RECT_F& cell);
+    void DrawCalendarGrid(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top, float& right,
+        float& left, D2D1_RECT_F& todayKey);
+    static void CheckCalendarOrigin(auto& check, auto& settings, auto& bar, auto& calendar, int& requested);
 };
 
 }  // namespace otb

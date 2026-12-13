@@ -67,7 +67,7 @@ AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · apps", 32) {
 AppDrawer::~AppDrawer() { FrameClock::Instance().Stop(&offset); }
 
 void AppDrawer::Warm() {
-    float s = surface.Scale();
+    float scale = surface.Scale();
     std::vector<std::pair<std::wstring, int>> wanted;
     const float edge = DexReference() ? 52.f : 48.f;
     int slots = 0;
@@ -75,14 +75,14 @@ void AppDrawer::Warm() {
         if (++slots > 42)
             break;
         if (!tile.Folder()) {
-            wanted.emplace_back(tile.IconSource(), int(edge * s + .5f));
+            wanted.emplace_back(tile.IconSource(), int(edge * scale + .5f));
             continue;
         }
         // Use the same pixel sizes as DrawFolderIcon.
         bool category = tile.key.rfind(L"folder:auto:", 0) == 0;
         size_t shown = category ? 9 : 4;
         for (size_t i = 0; i < tile.children.size() && i < shown; ++i)
-            wanted.emplace_back(tile.children[i].IconSource(), int(edge * (category ? .25f : .325f) * s + .5f));
+            wanted.emplace_back(tile.children[i].IconSource(), int(edge * (category ? .25f : .325f) * scale + .5f));
     }
     Icons::Prefetch(wanted);
 }
@@ -247,57 +247,7 @@ int AppDrawer::LeafCount() const {
     return count;
 }
 
-void AppDrawer::Content(ID2D1DeviceContext* context) {
-    if (DexReference()) {
-        DrawReferenceGrid(context);
-        return;
-    }
-    float right = width - kLeft;
-    // Header: "앱" (22 semibold) and the "닫기" pill (Paint.Action, 13 pt, 32 high).
-    float headerTop = kTop;
-    Label(context, L"앱", 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 12, headerTop, right - 12, headerTop + kHeader),
-          material::Text(), false);
-    std::wstring closeText = L"닫기";
-    float pill = TextWidth(closeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
-    D2D1_RECT_F close = D2D1::RectF(right - 12 - pill, headerTop + 5, right - 12, headerTop + 37);
-    Press(context, kClose, close, [&] {
-        material::Card(context, close, 16);
-        Label(context, closeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, close, material::Text(), false);
-    }, 16);
-    // "숨긴 앱 N개" / "숨긴 앱 감추기" (Paint.Action, 32 high, 8 left of the close pill) while there are hidden apps.
-    int hiddenCount = HiddenPresent();
-    if (hiddenCount > 0 || showHidden) {
-        std::wstring toggleText = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + (loc::Korean() ? L"개" : L"");
-        float togglePill = TextWidth(toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
-        D2D1_RECT_F toggle = D2D1::RectF(close.left - 8 - togglePill, headerTop + 5, close.left - 8, headerTop + 37);
-        Press(context, kHiddenToggle, toggle, [&] {
-            material::Card(context, toggle, 16);
-            Label(context, toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, toggle, material::Text(), false);
-        }, 16);
-    }
-
-    // Bottom: the app count, and the search field above it.
-    std::wstring countText = std::to_wstring(openFolder.empty() ? LeafCount() : int(Current().size())) + L"개 앱";
-    float countHeight = std::max(16.f, TextHeight(countText, 12, DWRITE_FONT_WEIGHT_NORMAL, 400, 40));
-    float countTop = height - kBottom - countHeight;
-    Label(context, countText, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(kLeft, countTop, right, countTop + countHeight),
-          material::Muted(), false);
-    float searchWidth = std::max(200.f, std::min(kSearchWidth, width - 112));
-    float searchTop = countTop - 8 - kSearchHeight;
-    D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + kSearchHeight);
-    searchField.Draw(context, field, Arrived());
-    Spot(kSearch, field);
-
-    // The grid between the header and the search field; an open folder puts its heading (42, 8 below) on top.
-    float top = headerTop + kHeader + kHeaderGap, bottom = searchTop - 16;
-    if (!openFolder.empty()) {
-        D2D1_RECT_F back = D2D1::RectF(kLeft + 6, top, kLeft + 42, top + 42);
-        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(back.left + 18, top + 21), 20); });
-        D2D1_RECT_F nameBox = D2D1::RectF(kLeft + 6 + 40 + 5, top + 1, right - 6, top + 41);
-        folderName.Draw(context, nameBox);
-        Spot(kFolderName, nameBox);
-        top += 42 + 8;
-    }
+void AppDrawer::DrawAppColumns(ID2D1DeviceContext*& context, float& right, float& bottom, float& top) {
     const auto& list = Current();
     int columns = std::max(1, std::min(kColumns, int(std::floor((width - 64) / 104))));
     float cellWidth = std::max(64.f, (width - 64) / columns);
@@ -331,6 +281,64 @@ void AppDrawer::Content(ID2D1DeviceContext* context) {
     }
     viewer.End(context);
     ClipSpots(scrolled, scrolledView);
+}
+
+void AppDrawer::DrawDrawerHeader(ID2D1DeviceContext*& context, float& right, float& headerTop) {
+    Label(context, L"앱", 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 12, headerTop, right - 12, headerTop + kHeader),
+          material::Text(), false);
+    std::wstring closeText = L"닫기";
+    float pill = TextWidth(closeText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+    D2D1_RECT_F close = D2D1::RectF(right - 12 - pill, headerTop + 5, right - 12, headerTop + 37);
+    Press(context, kClose, close, [&] {
+        material::Card(context, close, 16);
+        Label(context, closeText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, close, material::Text(), false);
+    }, 16);
+    // "숨긴 앱 N개" / "숨긴 앱 감추기" (Paint.Action, 32 high, 8 left of the close pill) while there are hidden apps.
+    int hiddenCount = HiddenPresent();
+    if (hiddenCount > 0 || showHidden) {
+        std::wstring toggleText = showHidden ? L"숨긴 앱 감추기" : L"숨긴 앱 " + std::to_wstring(hiddenCount) + (loc::Korean() ? L"개" : L"");
+        float togglePill = TextWidth(toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
+        D2D1_RECT_F toggle = D2D1::RectF(close.left - 8 - togglePill, headerTop + 5, close.left - 8, headerTop + 37);
+        Press(context, kHiddenToggle, toggle, [&] {
+            material::Card(context, toggle, 16);
+            Label(context, toggleText, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, toggle, material::Text(), false);
+        }, 16);
+    }
+}
+
+void AppDrawer::Content(ID2D1DeviceContext* context) {
+    if (DexReference()) {
+        DrawReferenceGrid(context);
+        return;
+    }
+    float right = width - kLeft;
+    // Header: "앱" (22 semibold) and the "닫기" pill (Paint.Action, 13 pt, 32 high).
+    float headerTop = kTop;
+    DrawDrawerHeader(context, right, headerTop);
+
+    // Bottom: the app count, and the search field above it.
+    std::wstring countText = std::to_wstring(openFolder.empty() ? LeafCount() : int(Current().size())) + L"개 앱";
+    float countHeight = std::max(16.f, TextHeight(countText, 12, DWRITE_FONT_WEIGHT_NORMAL, 400, 40));
+    float countTop = height - kBottom - countHeight;
+    Label(context, countText, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(kLeft, countTop, right, countTop + countHeight),
+          material::Muted(), false);
+    float searchWidth = std::max(200.f, std::min(kSearchWidth, width - 112));
+    float searchTop = countTop - 8 - kSearchHeight;
+    D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + kSearchHeight);
+    searchField.Draw(context, field, Arrived());
+    Spot(kSearch, field);
+
+    // The grid between the header and the search field; an open folder puts its heading (42, 8 below) on top.
+    float top = headerTop + kHeader + kHeaderGap, bottom = searchTop - 16;
+    if (!openFolder.empty()) {
+        D2D1_RECT_F back = D2D1::RectF(kLeft + 6, top, kLeft + 42, top + 42);
+        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(back.left + 18, top + 21), 20); });
+        D2D1_RECT_F nameBox = D2D1::RectF(kLeft + 6 + 40 + 5, top + 1, right - 6, top + 41);
+        folderName.Draw(context, nameBox);
+        Spot(kFolderName, nameBox);
+        top += 42 + 8;
+    }
+    DrawAppColumns(context, right, bottom, top);
 }
 
 void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, const D2D1_RECT_F& cell) {
@@ -380,25 +388,7 @@ bool AppDrawer::Back() {
     return true;
 }
 
-void AppDrawer::Pressed(int id) {
-    if (id == kFolderName) {
-        EditName();
-        return;
-    }
-    CommitName();
-    const auto& list = Current();
-    if (id >= kTiles) {
-        int index = id - kTiles;
-        if (index >= int(list.size())) return;
-        const StartTile tile = list[index];
-        if (tile.Folder()) {
-            OpenFolder(tile.key);
-            return;
-        }
-        Close();
-        LaunchApp(AppsFolderId(tile.appId) ? tile.appId : L"", tile.target.empty() ? tile.executable : tile.target);
-        return;
-    }
+void AppDrawer::HandleDrawerAction(int& id) {
     switch (id) {
     case kClose:
         Close();
@@ -422,6 +412,28 @@ void AppDrawer::Pressed(int id) {
     default:
         break;
     }
+}
+
+void AppDrawer::Pressed(int id) {
+    if (id == kFolderName) {
+        EditName();
+        return;
+    }
+    CommitName();
+    const auto& list = Current();
+    if (id >= kTiles) {
+        int index = id - kTiles;
+        if (index >= int(list.size())) return;
+        const StartTile tile = list[index];
+        if (tile.Folder()) {
+            OpenFolder(tile.key);
+            return;
+        }
+        Close();
+        LaunchApp(AppsFolderId(tile.appId) ? tile.appId : L"", tile.target.empty() ? tile.executable : tile.target);
+        return;
+    }
+    HandleDrawerAction(id);
 }
 
 void AppDrawer::Context(int id) {

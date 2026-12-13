@@ -258,31 +258,7 @@ Command ParseCommand(const std::wstring& query) {
     return command;
 }
 
-bool CheckCommands(std::string& report) {
-    bool ok = true;
-    auto sum = [&](const wchar_t* q, double expected) {
-        Command c = ParseCommand(q);
-        bool pass = c.type == Command::Sum && std::fabs(c.value - expected) < 1e-9 * std::max(1.0, std::fabs(expected));
-        char line[200];
-        snprintf(line, sizeof(line), "%s sum %ls = %.10g\n", pass ? "PASS" : "FAIL", q, c.value);
-        report += line;
-        ok = ok && pass;
-    };
-    auto length = [&](const wchar_t* q, Command::Type type, double seconds) {
-        Command c = ParseCommand(q);
-        bool pass = c.type == type && std::fabs(c.seconds - seconds) < .01;
-        char line[200];
-        snprintf(line, sizeof(line), "%s length %ls = %d %.0f\n", pass ? "PASS" : "FAIL", q, int(c.type), c.seconds);
-        report += line;
-        ok = ok && pass;
-    };
-    auto none = [&](const wchar_t* q) {
-        bool pass = ParseCommand(q).type == Command::None;
-        char line[200];
-        snprintf(line, sizeof(line), "%s none %ls\n", pass ? "PASS" : "FAIL", q);
-        report += line;
-        ok = ok && pass;
-    };
+static bool CheckCommandResult(std::string& report, bool& passed, auto& sum, auto& length, auto& none) {
     sum(L"12*3+4", 40);
     sum(L"(2+3)^2", 25);
     sum(L"2^3^2", 512);
@@ -312,8 +288,36 @@ bool CheckCommands(std::string& report) {
     none(L"xbox");
     none(L"windows 11");
     report += FormatNumber(1234567.5) == L"1,234,567.5" ? "PASS format\n" : "FAIL format\n";
-    ok = ok && FormatNumber(1234567.5) == L"1,234,567.5";
-    return ok;
+    passed = passed && FormatNumber(1234567.5) == L"1,234,567.5";
+    return passed;
+}
+
+bool CheckCommands(std::string& report) {
+    bool ok = true;
+    auto sum = [&](const wchar_t* q, double expected) {
+        Command c = ParseCommand(q);
+        bool pass = c.type == Command::Sum && std::fabs(c.value - expected) < 1e-9 * std::max(1.0, std::fabs(expected));
+        char line[200];
+        snprintf(line, sizeof(line), "%s sum %ls = %.10g\n", pass ? "PASS" : "FAIL", q, c.value);
+        report += line;
+        ok = ok && pass;
+    };
+    auto length = [&](const wchar_t* q, Command::Type type, double seconds) {
+        Command c = ParseCommand(q);
+        bool pass = c.type == type && std::fabs(c.seconds - seconds) < .01;
+        char line[200];
+        snprintf(line, sizeof(line), "%s length %ls = %d %.0f\n", pass ? "PASS" : "FAIL", q, int(c.type), c.seconds);
+        report += line;
+        ok = ok && pass;
+    };
+    auto none = [&](const wchar_t* q) {
+        bool pass = ParseCommand(q).type == Command::None;
+        char line[200];
+        snprintf(line, sizeof(line), "%s none %ls\n", pass ? "PASS" : "FAIL", q);
+        report += line;
+        ok = ok && pass;
+    };
+    return CheckCommandResult(report, ok, sum, length, none);
 }
 
 }  // namespace otb::search

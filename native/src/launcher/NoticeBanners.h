@@ -62,6 +62,18 @@ private:
     std::vector<std::unique_ptr<Banner>> retired;
     std::set<std::wstring> known;
     bool baseline = false;
+
+    bool PrepareBanner(auto& banner, UINT& message, WPARAM& wParam, LRESULT& result, float& x, float& y);
+    void PaintBannerFace(auto& banner, float& height, float& width, D2D1_RECT_F& shape, int& legibility, bool& pill,
+        ID2D1DeviceContext*& context);
+    void PaintBannerIcon(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
+        D2D1_COLOR_F& title, D2D1_COLOR_F& words, auto& entry, size_t& count, ID2D1DeviceContext*& context,
+        auto& picture);
+    bool AnimateBannerSurface(auto& banner, double& seconds);
+    static bool CheckOrdinaryBanner(bool& passed, auto& expect, auto& feed, RECT& area);
+    static void CheckIslandRoute(auto& expect, auto& host, auto& feed, auto& firstNotice, auto& secondNotice, auto& thirdNotice, auto& updated);
+    static bool ExerciseHomeFeed(bool& passed, auto& expect, auto& settings, auto& host, const HWND& center,
+        auto& feed, auto& firstNotice, auto& secondNotice, RECT& area);
 };
 
 }  // namespace otb

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -110,6 +111,11 @@ private:
 
     std::vector<Spot>& spots;
     D2D1_RECT_F clip;
+
+    void DrawTimeCard(float& left, float& right, float& y, int& arrived, float& preceding, D2D1_RECT_F& box,
+        auto& body);
+    float DrawBlockText(auto& block, float& left, float& right, float& y);
+    void DrawChipOptions(auto& block, float& x, float& centerY, auto& self);
 };
 
 }  // namespace otb::settings

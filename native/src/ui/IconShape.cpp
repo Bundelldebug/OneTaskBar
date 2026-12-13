@@ -327,7 +327,7 @@ Com<IWICBitmapSource> LoadImageFile(const std::wstring& path) {
     Com<IWICBitmap> copy;
     if (SUCCEEDED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
         SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(wic->CreateBitmapFromSource(frame.Get(), WICBitmapCacheOnLoad, copy.Put())))
-        result = copy.As<IWICBitmapSource>();
+        result = copy.template As<IWICBitmapSource>();
     return result;
 }
 
@@ -339,6 +339,32 @@ Com<ID2D1Bitmap> Plain(ID2D1DeviceContext* context, IWICBitmapSource* source) {
         SUCCEEDED(converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)))
         context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, plain.Put());
     return plain;
+}
+
+static Com<ID2D1Bitmap> RenderIconLight(ID2D1DeviceContext*& draw, auto& target, auto& shape) {
+    // The bevel: three widening strokes, light along the top and shade along the bottom, inside the outline.
+    const float widths[] = {11, 6.5f, 3}, light[] = {.10f, .16f, .26f}, shade[] = {.06f, .10f, .16f};
+    for (int i = 0; i < 3; ++i) {
+        D2D1_GRADIENT_STOP stops[] = {
+            {0.f, D2D1::ColorF(1, 1, 1, std::min(1.f, light[i] * 2.2f))},
+            {.35f, D2D1::ColorF(1, 1, 1, light[i] * .5f)},
+            {.55f, D2D1::ColorF(0, 0, 0, 0)},
+            {1.f, D2D1::ColorF(0, 0, 0, shade[i])},
+        };
+        Com<ID2D1GradientStopCollection> collection;
+        Com<ID2D1LinearGradientBrush> rim;
+        if (FAILED(draw->CreateGradientStopCollection(stops, 4, collection.Put()))) continue;
+        // Relative to the outline's bounds (2..98): (.3, 0) -> (.7, 1).
+        draw->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(2 + 96 * .3f, 2), D2D1::Point2F(2 + 96 * .7f, 98)),
+                                        collection.Get(), rim.Put());
+        if (rim) draw->DrawGeometry(shape.Get(), rim.Get(), widths[i]);
+    }
+    draw->PopLayer();
+    draw->SetTransform(D2D1::Matrix3x2F::Identity());
+    HRESULT done = draw->EndDraw();
+    draw->SetTarget(nullptr);
+    if (FAILED(done)) return {};
+    return Com<ID2D1Bitmap>(target.template As<ID2D1Bitmap>());
 }
 
 // Draws `source` into a squircle tile of `tint` at `pixels`. `image` is where the artwork goes in the 100-unit drawing.
@@ -364,29 +390,7 @@ Com<ID2D1Bitmap> RenderTile(IWICBitmapSource* source, int pixels, D2D1_COLOR_F t
     draw->FillGeometry(shape.Get(), fill.Get());
     draw->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), shape.Get()), nullptr);
     draw->DrawBitmap(art.Get(), image, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-    // The bevel: three widening strokes, light along the top and shade along the bottom, inside the outline.
-    const float widths[] = {11, 6.5f, 3}, light[] = {.10f, .16f, .26f}, shade[] = {.06f, .10f, .16f};
-    for (int i = 0; i < 3; ++i) {
-        D2D1_GRADIENT_STOP stops[] = {
-            {0.f, D2D1::ColorF(1, 1, 1, std::min(1.f, light[i] * 2.2f))},
-            {.35f, D2D1::ColorF(1, 1, 1, light[i] * .5f)},
-            {.55f, D2D1::ColorF(0, 0, 0, 0)},
-            {1.f, D2D1::ColorF(0, 0, 0, shade[i])},
-        };
-        Com<ID2D1GradientStopCollection> collection;
-        Com<ID2D1LinearGradientBrush> rim;
-        if (FAILED(draw->CreateGradientStopCollection(stops, 4, collection.Put()))) continue;
-        // Relative to the outline's bounds (2..98): (.3, 0) -> (.7, 1).
-        draw->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(2 + 96 * .3f, 2), D2D1::Point2F(2 + 96 * .7f, 98)),
-                                        collection.Get(), rim.Put());
-        if (rim) draw->DrawGeometry(shape.Get(), rim.Get(), widths[i]);
-    }
-    draw->PopLayer();
-    draw->SetTransform(D2D1::Matrix3x2F::Identity());
-    HRESULT done = draw->EndDraw();
-    draw->SetTarget(nullptr);
-    if (FAILED(done)) return {};
-    return Com<ID2D1Bitmap>(target.As<ID2D1Bitmap>());
+    return RenderIconLight(draw, target, shape);
 }
 
 D2D1_SIZE_F SizeOf(IWICBitmapSource* source) {

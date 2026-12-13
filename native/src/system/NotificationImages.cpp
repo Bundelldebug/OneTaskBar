@@ -83,18 +83,7 @@ std::wstring Unescape(std::wstring text) {
     return text;
 }
 
-// NativeToastAssets.Resolve: files, the sender's package files, and web pictures Windows already holds.
-std::wstring Resolve(const std::wstring& appId, const std::wstring& src) {
-    if (src.size() > 4096) return {};
-    auto starts = [&](const wchar_t* prefix) { return _wcsnicmp(src.c_str(), prefix, std::wcslen(prefix)) == 0; };
-    if (starts(L"http://") || starts(L"https://")) {
-        DWORD size = 0;
-        GetUrlCacheEntryInfoW(src.c_str(), nullptr, &size);
-        if (!size || size > 1048576) return {};
-        std::vector<BYTE> buffer(size);
-        auto* info = reinterpret_cast<INTERNET_CACHE_ENTRY_INFOW*>(buffer.data());
-        return GetUrlCacheEntryInfoW(src.c_str(), info, &size) && info->lpszLocalFileName ? std::wstring(info->lpszLocalFileName) : std::wstring();
-    }
+static std::wstring ResolveLocalImage(const std::wstring& appId, const std::wstring& src, auto& starts) {
     if (starts(L"file:")) {
         wchar_t path[2084];
         DWORD length = 2084;
@@ -129,6 +118,21 @@ std::wstring Resolve(const std::wstring& appId, const std::wstring& src) {
                 return Within(std::wstring(local) + L"\\Packages\\" + family, state[1] + relative.substr(std::wcslen(state[0])));
     }
     return {};
+}
+
+// NativeToastAssets.Resolve: files, the sender's package files, and web pictures Windows already holds.
+std::wstring Resolve(const std::wstring& appId, const std::wstring& src) {
+    if (src.size() > 4096) return {};
+    auto starts = [&](const wchar_t* prefix) { return _wcsnicmp(src.c_str(), prefix, std::wcslen(prefix)) == 0; };
+    if (starts(L"http://") || starts(L"https://")) {
+        DWORD size = 0;
+        GetUrlCacheEntryInfoW(src.c_str(), nullptr, &size);
+        if (!size || size > 1048576) return {};
+        std::vector<BYTE> buffer(size);
+        auto* info = reinterpret_cast<INTERNET_CACHE_ENTRY_INFOW*>(buffer.data());
+        return GetUrlCacheEntryInfoW(src.c_str(), info, &size) && info->lpszLocalFileName ? std::wstring(info->lpszLocalFileName) : std::wstring();
+    }
+    return ResolveLocalImage(appId, src, starts);
 }
 
 // A centred square of at most 192 pixels, round or with soft corners.

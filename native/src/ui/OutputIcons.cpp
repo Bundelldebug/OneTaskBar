@@ -65,6 +65,27 @@ void Slash(ID2D1DeviceContext* context, D2D1_COLOR_F ink, D2D1_POINT_2F center, 
                        brush.Get(), std::max(1.35f, (size - 2) * .075f), round.Get());
 }
 
+static bool DrawOutputSymbol(ID2D1DeviceContext*& context, const std::string& kind) {
+    auto circle = [&](float x, float y, float r) { context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), r, r), brush.Get(), 1.25f); };
+    if (kind == "output-speakers" || kind == "output-bookshelf" || kind == "output-bookshelf-sloped" || kind == "output-monitor-speakers" || kind == "output-m60" || kind == "output-g2000") {
+        float y = kind == "output-m60" ? 14.f : 15.f;
+        circle(12, y, 4.f);
+        if (kind != "output-speakers" && kind != "output-g2000") {
+            circle(12, 6.5f, kind == "output-monitor-speakers" ? 2.f : 1.2f);
+        }
+    } else if (kind.rfind("output-pebble", 0) == 0) {
+        bool nova = kind == "output-pebble-nova";
+        circle(12, nova ? 7.5f : 10.5f, nova ? 4.6f : 5.f);
+        if (kind == "output-pebble-rgb" || kind == "output-pebble-x" || kind == "output-pebble-x-plus") {
+            circle(12, 11.5f, 7.f);
+        }
+    } else if (kind == "output-dac" || kind == "output-fiio-k11" || kind == "output-zen-dac") {
+        circle(17, 13, kind == "output-zen-dac" ? 3.8f : 3.1f);
+        circle(5, 18, .55f);
+    }
+    return true;
+}
+
 bool Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F ink) {
     if (kind.rfind("output-", 0) != 0)
         return false;
@@ -88,23 +109,6 @@ bool Draw(ID2D1DeviceContext* context, const std::string& kind, D2D1_COLOR_F ink
         found = paths.emplace(shape, glyphs::Path(shape)).first;
     if (found->second)
         context->DrawGeometry(found->second.Get(), brush.Get(), 1.45f, round.Get());
-    auto circle = [&](float x, float y, float r) { context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), r, r), brush.Get(), 1.25f); };
-    if (kind == "output-speakers" || kind == "output-bookshelf" || kind == "output-bookshelf-sloped" || kind == "output-monitor-speakers" || kind == "output-m60" || kind == "output-g2000") {
-        float y = kind == "output-m60" ? 14.f : 15.f;
-        circle(12, y, 4.f);
-        if (kind != "output-speakers" && kind != "output-g2000") {
-            circle(12, 6.5f, kind == "output-monitor-speakers" ? 2.f : 1.2f);
-        }
-    } else if (kind.rfind("output-pebble", 0) == 0) {
-        bool nova = kind == "output-pebble-nova";
-        circle(12, nova ? 7.5f : 10.5f, nova ? 4.6f : 5.f);
-        if (kind == "output-pebble-rgb" || kind == "output-pebble-x" || kind == "output-pebble-x-plus") {
-            circle(12, 11.5f, 7.f);
-        }
-    } else if (kind == "output-dac" || kind == "output-fiio-k11" || kind == "output-zen-dac") {
-        circle(17, 13, kind == "output-zen-dac" ? 3.8f : 3.1f);
-        circle(5, 18, .55f);
-    }
-    return true;
+    return DrawOutputSymbol(context, kind);
 }
 }

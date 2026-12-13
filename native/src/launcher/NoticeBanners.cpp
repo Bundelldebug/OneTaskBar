@@ -206,6 +206,45 @@ void NoticeBanners::Observe(const NotificationFeed::State& state) {
     Layout();
 }
 
+bool NoticeBanners::PrepareBanner(auto& banner, UINT& message, WPARAM& wParam, LRESULT& result, float& x, float& y) {
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        result = MA_NOACTIVATE;
+        return true;
+    case WM_MOUSEMOVE:
+        if (!banner->tracking) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, banner->surface.Handle(), 0};
+            TrackMouseEvent(&track);
+            banner->tracking = true;
+        }
+        banner->hovered = true;
+        return true;
+    case WM_MOUSELEAVE:
+        banner->tracking = banner->hovered = false;
+        return true;
+    case WM_LBUTTONUP: {
+        if (banner->closing) return true;
+        const auto& key = banner->closeKey;
+        if (x >= key.left && x < key.right && y >= key.top && y < key.bottom) {
+            Close(banner, true);  // the X: the history keeps the notification
+        } else {
+            NotificationFeed::Item entry = banner->Entry();
+            Close(banner, false);
+            if (open) open(entry);
+        }
+        return true;
+    }
+    case WM_TIMER:
+        if (wParam != kExpiryTimer) return false;
+        // NotificationBanners.Expire: a hovered banner gets 2 s more.
+        if (banner->hovered) banner->expires = std::max(banner->expires, GetTickCount64() + 2000);
+        else if (GetTickCount64() >= banner->expires && !banner->closing) Close(banner, true);
+        return true;
+    default:
+        return false;
+    }
+}
+
 void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
     if(audible)Cue(item);
     if (activity::OwnsNotification(item)) return;
@@ -226,42 +265,7 @@ void NoticeBanners::Show(const NotificationFeed::Item& item,bool audible) {
     banner->expires = GetTickCount64() + 7000;
     banner->surface.OnMessage([this, banner](UINT message, WPARAM w, LPARAM l, LRESULT& result) -> bool {
         float s = banner->surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
-        switch (message) {
-        case WM_MOUSEACTIVATE:
-            result = MA_NOACTIVATE;
-            return true;
-        case WM_MOUSEMOVE:
-            if (!banner->tracking) {
-                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, banner->surface.Handle(), 0};
-                TrackMouseEvent(&track);
-                banner->tracking = true;
-            }
-            banner->hovered = true;
-            return true;
-        case WM_MOUSELEAVE:
-            banner->tracking = banner->hovered = false;
-            return true;
-        case WM_LBUTTONUP: {
-            if (banner->closing) return true;
-            const auto& key = banner->closeKey;
-            if (x >= key.left && x < key.right && y >= key.top && y < key.bottom) {
-                Close(banner, true);  // the X: the history keeps the notification
-            } else {
-                NotificationFeed::Item entry = banner->Entry();
-                Close(banner, false);
-                if (open) open(entry);
-            }
-            return true;
-        }
-        case WM_TIMER:
-            if (w != kExpiryTimer) return false;
-            // NotificationBanners.Expire: a hovered banner gets 2 s more.
-            if (banner->hovered) banner->expires = std::max(banner->expires, GetTickCount64() + 2000);
-            else if (GetTickCount64() >= banner->expires && !banner->closing) Close(banner, true);
-            return true;
-        default:
-            return false;
-        }
+        return PrepareBanner(banner, message, w, result, x, y);
     });
     visible.push_back(std::move(made));
     SetTimer(banner->surface.Handle(), kExpiryTimer, 500, nullptr);
@@ -287,12 +291,53 @@ void IconSpill(ID2D1DeviceContext* context, IWICBitmapSource* logo, const D2D1_R
 
 }  // namespace
 
+void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D2D1_RECT_F& shape, int& legibility,
+    bool& pill, ID2D1DeviceContext*& context) {
+    // LiquidRefraction: the whole card is the still of what was behind it.
+    if (banner->still) {
+        refraction::Draw(context, banner->still.Get(), shape);
+        return;
+    }
+    if (!pill) {
+        material::GlassPlate(context, shape, banner->compact ? 22.f : kRadius, true, legibility);
+        return;
+    }
+    Com<ID2D1SolidColorBrush> face;
+    context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
+    float r = std::min(banner->Corner(), height / 2);
+    if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());        Com<ID2D1SolidColorBrush> edge;        context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());        auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);        if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(within, r - .6f, r - .6f), edge.Get(), 1.2f);
+}
+
+void NoticeBanners::PaintBannerIcon(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
+    D2D1_COLOR_F& title, D2D1_COLOR_F& words, auto& entry, size_t& count, ID2D1DeviceContext*& context, auto& picture) {
+    bool icon = picture != nullptr;
+    float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
+    std::wstring sender = entry.app + (count > 1 ? L"  ·  알림 " + std::to_wstring(count) + (loc::Korean() ? L"개" : L"") : L"");
+    // The words sit together, centred in the card between its paddings (the button centres its content).
+    float senderHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float titleBlock = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
+    float bodyBlock = entry.body.empty() ? 0 : std::min(34.f, TextHeight(entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, right - 4 - left), 200));
+    float block = std::max(icon ? 39.f : 0.f, senderHeight + 5 + titleBlock + 3 + bodyBlock);
+    float y = 14 + std::max(0.f, (height - 27 - block) / 2);
+    if (pill && entry.Face() && fluid::IconGlows()) IconSpill(context, entry.Face().Get(), shape, std::min(Radius(), height / 2));
+    // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
+    if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), muted, false, true);
+    y += senderHeight + 5;
+    float titleHeight = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
+    Label(context, entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, y, right - 12, y + titleHeight), title, true, true);
+    y += titleHeight + 3;
+    if (!entry.body.empty())
+        Label(context, entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 4, std::min(height - 13, y + 34)), words, true,
+              true);
+}
+
 void NoticeBanners::Paint(Banner* banner) {
     // The card: #E6101216 with a .7 #36FFFFFF rim; the icon (32) in a 45 column, 4 down; the app (11, "· 알림 N개"),
     // the title (14 semibold, up to 39 high, 5 above and 3 below) and the body (12, up to 34 high); padding 17 14 33 13;
     // the X (13 in a 28 key) 7 from the top right.
     Surface& surface = banner->surface;
-    float s = surface.Scale(), width = banner->width, height = banner->height;
+    float scale = surface.Scale(), width = banner->width, height = banner->height;
     D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
     surface.SetGlassShape(shape, banner->Corner());
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
@@ -301,19 +346,7 @@ void NoticeBanners::Paint(Banner* banner) {
     bool pill = style::Fluid();
     surface.SetBackdropHidden(bool(banner->still));
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
-        // LiquidRefraction: the whole card is the still of what was behind it.
-        if (banner->still) {
-            refraction::Draw(context, banner->still.Get(), shape);
-            return;
-        }
-        if (!pill) {
-            material::GlassPlate(context, shape, banner->compact ? 22.f : kRadius, true, legibility);
-            return;
-        }
-        Com<ID2D1SolidColorBrush> face;
-        context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
-        float r = std::min(banner->Corner(), height / 2);
-        if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());        Com<ID2D1SolidColorBrush> edge;        context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());        auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);        if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(within, r - .6f, r - .6f), edge.Get(), 1.2f);
+        PaintBannerFace(banner, height, width, shape, legibility, pill, context);
     });
     D2D1_COLOR_F muted = pill ? fluid_look::Faded() : Argb(255, 0xC4, 0xC7, 0xCE), title = pill ? fluid_look::Ink() : Argb(255, 0xF6, 0xF7, 0xF9),
                  words = pill ? fluid_look::Ink(.82f) : Argb(255, 0xD3, 0xD6, 0xDC);
@@ -327,32 +360,13 @@ void NoticeBanners::Paint(Banner* banner) {
             context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
             picture = made.Get();
         } else if (!entry.appId.empty()) {
-            picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * s + .5f));
+            picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * scale + .5f));
         }
         if (banner->compact) {
             PaintCompact(banner, context, picture);
             return;
         }
-        bool icon = picture != nullptr;
-        float left = 17 + (icon ? 45.f : 0.f), right = width - 33;
-        std::wstring sender = entry.app + (count > 1 ? L"  ·  알림 " + std::to_wstring(count) + (loc::Korean() ? L"개" : L"") : L"");
-        // The words sit together, centred in the card between its paddings (the button centres its content).
-        float senderHeight = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-        float titleBlock = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
-        float bodyBlock = entry.body.empty() ? 0 : std::min(34.f, TextHeight(entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, std::max(1.f, right - 4 - left), 200));
-        float block = std::max(icon ? 39.f : 0.f, senderHeight + 5 + titleBlock + 3 + bodyBlock);
-        float y = 14 + std::max(0.f, (height - 27 - block) / 2);
-        if (pill && entry.Face() && fluid::IconGlows()) IconSpill(context, entry.Face().Get(), shape, std::min(Radius(), height / 2));
-        // The icon (32 in its 35 box) 4 under the block's top, 10 before the words.
-        if (picture) context->DrawBitmap(picture, D2D1::RectF(17 + 1.5f, y + 5.5f, 17 + 33.5f, y + 37.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-        Label(context, sender, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + senderHeight), muted, false, true);
-        y += senderHeight + 5;
-        float titleHeight = std::min(39.f, TextHeight(entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, std::max(1.f, right - 12 - left), 200));
-        Label(context, entry.title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, y, right - 12, y + titleHeight), title, true, true);
-        y += titleHeight + 3;
-        if (!entry.body.empty())
-            Label(context, entry.body, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 4, std::min(height - 13, y + 34)), words, true,
-                  true);
+        PaintBannerIcon(width, height, shape, pill, muted, title, words, entry, count, context, picture);
         banner->closeKey = D2D1::RectF(width - 7 - 28, 7, width - 7, 35);
         glyphs::Draw(context, "close", muted, D2D1::Point2F(width - 7 - 14, 21), 13);
     });
@@ -474,6 +488,42 @@ void NoticeBanners::Layout() {
     if (!visible.empty()) LayoutCompact();
 }
 
+bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
+    banner->elapsed += seconds * style::Pace();
+    bool unfolding = banner->unfold != nullptr;
+    double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
+    double t = style::Animations() ? std::min(1.0, banner->elapsed / length) : 1.0;
+    if (unfolding) {
+        double at = banner->to == 1 ? t * FluidUnfold::kTotal : FluidUnfold::kBack * (1 - t);
+        banner->unfold->Frame(at);
+        banner->surface.SetContentMotion(banner->unfold->PillContent(at), 1, .5f, .5f, 0);
+    } else {
+        banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
+    }
+    banner->Move();
+    if (t < 1) return true;
+    if (unfolding) {
+        banner->progress = banner->to;
+        if (banner->to == 1) {
+            banner->surface.SetPlateOpacity(1);
+            banner->surface.SetBackdropOpacity(1);
+        }
+        if (banner->to == 1) banner->surface.SetContentMotion(1, 1, .5f, .5f, 0);
+        banner->unfold->Hide();
+    }
+    if (banner->to == 0) {
+        banner->surface.Hide();
+        // Parked; freed on the next snapshot, outside this step.
+        auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
+        if (found != visible.end()) {
+            retired.push_back(std::move(*found));
+            visible.erase(found);
+            Layout();
+        }
+    }
+    return false;
+}
+
 void NoticeBanners::Animate(Banner* banner, bool in) {
     // NotificationBanner.Animate: SpringEase.Out over 280 ms in, 160 ms out.
     banner->from = banner->progress;
@@ -489,39 +539,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
         SetWindowPos(banner->surface.Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     FrameClock::Instance().Run(banner, [this, banner](double seconds) {
-        banner->elapsed += seconds * style::Pace();
-        bool unfolding = banner->unfold != nullptr;
-        double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
-        double t = style::Animations() ? std::min(1.0, banner->elapsed / length) : 1.0;
-        if (unfolding) {
-            double at = banner->to == 1 ? t * FluidUnfold::kTotal : FluidUnfold::kBack * (1 - t);
-            banner->unfold->Frame(at);
-            banner->surface.SetContentMotion(banner->unfold->PillContent(at), 1, .5f, .5f, 0);
-        } else {
-            banner->progress = banner->from + (banner->to - banner->from) * SpringPosition(t, 1);
-        }
-        banner->Move();
-        if (t < 1) return true;
-        if (unfolding) {
-            banner->progress = banner->to;
-            if (banner->to == 1) {
-                banner->surface.SetPlateOpacity(1);
-                banner->surface.SetBackdropOpacity(1);
-            }
-            if (banner->to == 1) banner->surface.SetContentMotion(1, 1, .5f, .5f, 0);
-            banner->unfold->Hide();
-        }
-        if (banner->to == 0) {
-            banner->surface.Hide();
-            // Parked; freed on the next snapshot, outside this step.
-            auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
-            if (found != visible.end()) {
-                retired.push_back(std::move(*found));
-                visible.erase(found);
-                Layout();
-            }
-        }
-        return false;
+        return AnimateBannerSurface(banner, seconds);
     });
 }
 
@@ -547,6 +565,56 @@ void NoticeBanners::Close(Banner* banner, bool animate) {
 }  // namespace otb
 
 namespace otb {
+
+bool NoticeBanners::CheckOrdinaryBanner(bool& passed, auto& expect, auto& feed, RECT& area) {
+    if(!feed.visible.empty()){
+        const auto work=Primary().rcWork;
+        auto& popup=feed.visible.front();popup->progress=1;popup->Move();GetWindowRect(popup->surface.Handle(),&area);
+        expect(area.top>(work.top+work.bottom)/2&&area.right>=work.right-50,"ordinary banner keeps its original bottom-right position");
+    }
+    return passed;
+}
+
+void NoticeBanners::CheckIslandRoute(auto& expect, auto& host, auto& feed, auto& firstNotice, auto& secondNotice, auto& thirdNotice, auto& updated) {
+    host.SetNotices({firstNotice,updated});
+    expect(host.inlineRow.detail==updated.body&&host.inlineLogoSource.Get()==updated.logo.Get(),"a live edit and late app logo update the existing notice, without a second popup");
+    feed.Probe(thirdNotice);
+    expect(host.inlineRow.title.size()==72&&host.inlineRow.detail.size()==144,"island has bounded single-line text even for oversized incoming messages");
+    host.SetNotices({firstNotice,secondNotice});
+}
+
+bool NoticeBanners::ExerciseHomeFeed(bool& passed, auto& expect, auto& settings, auto& host, const HWND& center,
+    auto& feed, auto& firstNotice, auto& secondNotice, RECT& area) {
+    activity::Item owner;owner.kind=activity::Kind::External;owner.key=L"synthetic-live";owner.notice=std::make_shared<NotificationFeed::Item>(firstNotice);
+    host.activities={owner};feed.Probe(firstNotice);
+    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"notification already owned by a live activity produces no second face or popup");
+    host.activities.clear();
+    host.probeInlineAllowed=false;feed.Probe(secondNotice);
+    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"blocked notification policy has no island or duplicate fallback");
+    host.probeInlineAllowed=true;feed.Probe(secondNotice);host.probeInlineAllowed=false;
+    host.CheckInlineLeaseExpiry(GetTickCount64());
+    expect(host.inlineRow.title.empty()&&host.inlineRow.detail.empty()&&!host.inlineLogoSource&&host.inlineNotice.live.empty(),"a policy change drops preview text and artwork rather than replaying after unlock");
+    host.probeInlineAllowed=true;feed.Probe(secondNotice);
+    std::wstring opened;UINT32 id=0;host.openInlineNotice=[&](const auto& app,auto n){opened=app;id=n;};
+    host.glance->VisibleFootprint(area);POINT pt{(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
+    const LPARAM at=MAKELPARAM(pt.x,pt.y);SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(center,WM_LBUTTONUP,0,at);
+    expect(opened==secondNotice.appId&&id==secondNotice.id&&host.inlineNotice.live.empty(),"clicking the drawn center notification identifies only the pressed sender and id");
+    feed.Probe(secondNotice);SendMessageW(center,WM_KEYDOWN,VK_ESCAPE,0);
+    expect(host.inlineNotice.live.empty()&&id==secondNotice.id,"Escape dismisses the transient notice without activating it");
+    feed.Probe(firstNotice);host.glance->VisibleFootprint(area);pt={(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
+    SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(pt.x,pt.y));host.SetNotices({});
+    SendMessageW(center,WM_LBUTTONUP,0,MAKELPARAM(pt.x,pt.y));
+    expect(!host.HomeInMotion()&&host.inlineNotice.live.empty()&&GetCapture()!=center&&id==secondNotice.id,"withdrawal during a press cannot activate the underlying player or stale sender");
+    host.ShowReferenceHome(true,true);feed.Probe(firstNotice);
+    expect(host.HomeInMotion()&&host.inlineNotice.live.empty()&&feed.visible.empty(),"an expanded Home already owns its history and receives no duplicate popup");
+    host.ShowReferenceHome(false,true);
+    settings.Set("Animations",Json::Of(true));data::Save(L"settings.json",settings);style::Reload();
+    feed.Probe(firstNotice);expect(!style::Animations()||FrameClock::Instance().Running(&host.glanceAmount),"arrival uses the existing live-activity morph rather than creating another surface");
+    host.inlineHover=false;host.CheckInlineLeaseExpiry(GetTickCount64()+30000);
+    host.glance->Hide();feed.Probe(secondNotice);
+    expect(feed.visible.size()==1&&feed.visible.front()->surface.Handle()!=center,"a missing compact Home still routes to the ordinary banner");
+    return CheckOrdinaryBanner(passed, expect, feed, area);
+}
 
 bool NoticeBanners::CheckHomeRoute(std::string& report) {
     if(!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER",nullptr,0) || !GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER",nullptr,0)) return false;
@@ -574,11 +642,7 @@ bool NoticeBanners::CheckHomeRoute(std::string& report) {
     expect(host.inlineRow.title==b.title&&host.inlineRow.detail==L"Tap to see the changelog"&&host.inlineLogoSource.Get()==b.picture.Get()&&
         host.glanceWidthToken.find(b.title)==std::wstring::npos,"normal notification uses the actual title, body and supplied local image without caching the text as a layout key");
     auto updated=b;updated.picture.Reset();updated.logo=a.picture;updated.body=L"New detail";
-    host.SetNotices({a,updated});
-    expect(host.inlineRow.detail==updated.body&&host.inlineLogoSource.Get()==updated.logo.Get(),"a live edit and late app logo update the existing notice, without a second popup");
-    feed.Probe(c);
-    expect(host.inlineRow.title.size()==72&&host.inlineRow.detail.size()==144,"island has bounded single-line text even for oversized incoming messages");
-    host.SetNotices({a,b});
+    CheckIslandRoute(expect, host, feed, a, b, c, updated);
     auto a2=a;a2.id=3;feed.Probe(a2);
     expect(host.inlineRow.title.find(L"2")!=std::wstring::npos,"same-sender notices share one counted face");
     host.SetNotices({a,b});expect(host.inlineNotice.live.size()==2&&host.inlineNotice.live.front().id==b.id,"withdrawn notice immediately yields to the next valid lease");
@@ -586,40 +650,7 @@ bool NoticeBanners::CheckHomeRoute(std::string& report) {
     host.CheckInlineLeaseExpiry(end);
     expect(host.inlineNotice.live.empty()&&host.glanceKey==L"@media"&&host.sourceOrder.shown==order&&feed.visible.empty(),
            "expiry clears the inline face and restores the underlying real playback on the same HWND");
-    activity::Item owner;owner.kind=activity::Kind::External;owner.key=L"synthetic-live";owner.notice=std::make_shared<NotificationFeed::Item>(a);
-    host.activities={owner};feed.Probe(a);
-    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"notification already owned by a live activity produces no second face or popup");
-    host.activities.clear();
-    host.probeInlineAllowed=false;feed.Probe(b);
-    expect(host.inlineNotice.live.empty()&&feed.visible.empty(),"blocked notification policy has no island or duplicate fallback");
-    host.probeInlineAllowed=true;feed.Probe(b);host.probeInlineAllowed=false;
-    host.CheckInlineLeaseExpiry(GetTickCount64());
-    expect(host.inlineRow.title.empty()&&host.inlineRow.detail.empty()&&!host.inlineLogoSource&&host.inlineNotice.live.empty(),"a policy change drops preview text and artwork rather than replaying after unlock");
-    host.probeInlineAllowed=true;feed.Probe(b);
-    std::wstring opened;UINT32 id=0;host.openInlineNotice=[&](const auto& app,auto n){opened=app;id=n;};
-    host.glance->VisibleFootprint(area);POINT pt{(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
-    const LPARAM at=MAKELPARAM(pt.x,pt.y);SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(center,WM_LBUTTONUP,0,at);
-    expect(opened==b.appId&&id==b.id&&host.inlineNotice.live.empty(),"clicking the drawn center notification identifies only the pressed sender and id");
-    feed.Probe(b);SendMessageW(center,WM_KEYDOWN,VK_ESCAPE,0);
-    expect(host.inlineNotice.live.empty()&&id==b.id,"Escape dismisses the transient notice without activating it");
-    feed.Probe(a);host.glance->VisibleFootprint(area);pt={(area.left+area.right)/2,(area.top+area.bottom)/2};ScreenToClient(center,&pt);
-    SendMessageW(center,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(pt.x,pt.y));host.SetNotices({});
-    SendMessageW(center,WM_LBUTTONUP,0,MAKELPARAM(pt.x,pt.y));
-    expect(!host.HomeInMotion()&&host.inlineNotice.live.empty()&&GetCapture()!=center&&id==b.id,"withdrawal during a press cannot activate the underlying player or stale sender");
-    host.ShowReferenceHome(true,true);feed.Probe(a);
-    expect(host.HomeInMotion()&&host.inlineNotice.live.empty()&&feed.visible.empty(),"an expanded Home already owns its history and receives no duplicate popup");
-    host.ShowReferenceHome(false,true);
-    settings.Set("Animations",Json::Of(true));data::Save(L"settings.json",settings);style::Reload();
-    feed.Probe(a);expect(!style::Animations()||FrameClock::Instance().Running(&host.glanceAmount),"arrival uses the existing live-activity morph rather than creating another surface");
-    host.inlineHover=false;host.CheckInlineLeaseExpiry(GetTickCount64()+30000);
-    host.glance->Hide();feed.Probe(b);
-    expect(feed.visible.size()==1&&feed.visible.front()->surface.Handle()!=center,"a missing compact Home still routes to the ordinary banner");
-    if(!feed.visible.empty()){
-        const auto work=Primary().rcWork;
-        auto& popup=feed.visible.front();popup->progress=1;popup->Move();GetWindowRect(popup->surface.Handle(),&area);
-        expect(area.top>(work.top+work.bottom)/2&&area.right>=work.right-50,"ordinary banner keeps its original bottom-right position");
-    }
-    return ok;
+    return ExerciseHomeFeed(ok, expect, settings, host, center, feed, a, b, area);
 }
 
 void NoticeBanners::Probe(const NotificationFeed::Item& item) {

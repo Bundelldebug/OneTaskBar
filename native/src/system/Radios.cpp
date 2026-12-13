@@ -80,6 +80,24 @@ void ReadStates(const std::shared_ptr<Radios::Shared>& shared) {
 
 }  // namespace
 
+void Radios::CollectRadios(auto& result, auto& wifi, auto& bluetooth) {
+    auto* list = reinterpret_cast<winrt::IVectorView*>(result);
+    UINT32 count = 0;
+    list->get_Size(&count);
+    for (UINT32 i = 0; i < count; ++i) {
+        Com<IInspectable> item;
+        if (FAILED(list->GetAt(i, item.Put())) || !item) continue;
+        auto* radio = reinterpret_cast<IRadio*>(item.Get());
+        INT32 kind = 0;
+        radio->get_Kind(&kind);
+        Com<IRadio>& slot = kind == kWifi ? wifi : kind == kBluetooth ? bluetooth : wifi;
+        if ((kind == kWifi || kind == kBluetooth) && !slot) {
+            radio->AddRef();
+            slot = Com<IRadio>(radio);
+        }
+    }
+}
+
 Radios::Radios(HWND target,bool requestSwitchAccess) : shared(std::make_shared<Shared>()) {
     shared->target = target;
     auto statics = winrt::Statics<IRadioStatics>(L"Windows.Devices.Radios.Radio", IID_RadioStatics);
@@ -98,21 +116,7 @@ Radios::Radios(HWND target,bool requestSwitchAccess) : shared(std::make_shared<S
         if (!s) return;
         Com<IRadio> wifi, bluetooth;
         if (result) {
-            auto* list = reinterpret_cast<winrt::IVectorView*>(result);
-            UINT32 count = 0;
-            list->get_Size(&count);
-            for (UINT32 i = 0; i < count; ++i) {
-                Com<IInspectable> item;
-                if (FAILED(list->GetAt(i, item.Put())) || !item) continue;
-                auto* radio = reinterpret_cast<IRadio*>(item.Get());
-                INT32 kind = 0;
-                radio->get_Kind(&kind);
-                Com<IRadio>& slot = kind == kWifi ? wifi : kind == kBluetooth ? bluetooth : wifi;
-                if ((kind == kWifi || kind == kBluetooth) && !slot) {
-                    radio->AddRef();
-                    slot = Com<IRadio>(radio);
-                }
-            }
+            CollectRadios(result, wifi, bluetooth);
         }
         EventToken wifiToken{}, bluetoothToken{};
         for (auto* radio : {wifi.Get(), bluetooth.Get()}) {

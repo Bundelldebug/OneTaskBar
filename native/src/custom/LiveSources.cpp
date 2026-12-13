@@ -249,6 +249,36 @@ double SinceFiletime(ULONGLONG start) {
     return ticks > start ? double(ticks - start) / 1e7 : 0;
 }
 
+static void InspectCaptureSession(auto& found, auto& firstSeen, auto& now, auto& sessions, int& sessionCount) {
+    for (int j = 0; j < sessionCount && j < 64; ++j) {
+        Com<IAudioSessionControl> control;
+        Com<IAudioSessionControl2> control2;
+        if (FAILED(sessions->GetSession(j, control.Put())) || FAILED(control->QueryInterface(__uuidof(IAudioSessionControl2), control2.PutVoid())))
+            continue;
+        AudioSessionState state = AudioSessionStateInactive;
+        DWORD process = 0;
+        if (FAILED(control2->GetState(&state)) || state != AudioSessionStateActive || FAILED(control2->GetProcessId(&process)) || !process) continue;
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        if (!handle) continue;
+        wchar_t image[MAX_PATH] = L"";
+        DWORD size = MAX_PATH;
+        bool named = QueryFullProcessImageNameW(handle, 0, image, &size) != FALSE;
+        CloseHandle(handle);
+        if (!named) continue;
+        std::wstring path = image;
+        std::wstring leaf = Lower(Leaf(path));
+        if (now.count(leaf)) continue;
+        now.insert(leaf);
+        bool known = std::any_of(found.begin(), found.end(), [&](const Use& use) { return Lower(Leaf(use.app)) == leaf; });
+        FILETIME stamp{};
+        GetSystemTimeAsFileTime(&stamp);
+        ULONGLONG ticks = (ULONGLONG(stamp.dwHighDateTime) << 32) | stamp.dwLowDateTime;
+        ULONGLONG& first = firstSeen[leaf];
+        if (!first) first = ticks;
+        if (!known) found.push_back(Use{path, first});
+    }
+}
+
 // the programs recording sound right now, from the audio devices themselves (an active capture session
 // on any recording device) — the consent record above is not always written (Discord's voice was not, here). A
 // program first seen recording is given the time it was first seen.
@@ -272,33 +302,7 @@ void Capturing(std::vector<Use>& found) {
             continue;
         int sessionCount = 0;
         sessions->GetCount(&sessionCount);
-        for (int j = 0; j < sessionCount && j < 64; ++j) {
-            Com<IAudioSessionControl> control;
-            Com<IAudioSessionControl2> control2;
-            if (FAILED(sessions->GetSession(j, control.Put())) || FAILED(control->QueryInterface(__uuidof(IAudioSessionControl2), control2.PutVoid())))
-                continue;
-            AudioSessionState state = AudioSessionStateInactive;
-            DWORD process = 0;
-            if (FAILED(control2->GetState(&state)) || state != AudioSessionStateActive || FAILED(control2->GetProcessId(&process)) || !process) continue;
-            HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-            if (!handle) continue;
-            wchar_t image[MAX_PATH] = L"";
-            DWORD size = MAX_PATH;
-            bool named = QueryFullProcessImageNameW(handle, 0, image, &size) != FALSE;
-            CloseHandle(handle);
-            if (!named) continue;
-            std::wstring path = image;
-            std::wstring leaf = Lower(Leaf(path));
-            if (now.count(leaf)) continue;
-            now.insert(leaf);
-            bool known = std::any_of(found.begin(), found.end(), [&](const Use& use) { return Lower(Leaf(use.app)) == leaf; });
-            FILETIME stamp{};
-            GetSystemTimeAsFileTime(&stamp);
-            ULONGLONG ticks = (ULONGLONG(stamp.dwHighDateTime) << 32) | stamp.dwLowDateTime;
-            ULONGLONG& first = firstSeen[leaf];
-            if (!first) first = ticks;
-            if (!known) found.push_back(Use{path, first});
-        }
+        InspectCaptureSession(found, firstSeen, now, sessions, sessionCount);
     }
     for (auto it = firstSeen.begin(); it != firstSeen.end();) it = now.count(it->first) ? std::next(it) : firstSeen.erase(it);
 }
@@ -310,62 +314,7 @@ struct Download {
     long long received = 0, total = 0;
 };
 
-std::vector<Download> BrowserDownloads() {
-    std::vector<Download> found;
-    Sqlite& sql = Sqlite::Library();
-    if (!sql.ready) return found;
-    std::wstring local = LocalAppData();
-    const wchar_t* roots[][2] = {{L"\\Naver\\Naver Whale\\User Data", L"whale.exe"}, {L"\\Google\\Chrome\\User Data", L"chrome.exe"},
-                                 {L"\\Microsoft\\Edge\\User Data", L"msedge.exe"}};
-    for (const auto& pair : roots) {
-        const wchar_t* root = pair[0];
-        std::wstring data = local + root;
-        if (GetFileAttributesW(data.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-        // "Local State" is large: its profile is read once a minute.
-        static std::map<std::wstring, std::pair<std::wstring, ULONGLONG>> profiles;
-        auto& known = profiles[data];
-        if (!known.second || GetTickCount64() - known.second > 60000) known = {Json::ReadFile(data + L"\\Local State")["profile"]["last_used"].String(), GetTickCount64()};
-        std::wstring profile = known.first;
-        if (profile.empty() || profile.find_first_of(L"\\/.") != std::wstring::npos) profile = L"Default";
-        std::wstring file = data + L"\\" + profile + L"\\History";
-        if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-        wchar_t address[2084]{};
-        DWORD length = 2084;
-        if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) continue;
-        std::string path = Utf8(address) + "?mode=ro&nolock=1";
-        void* database = nullptr;
-        void* statement = nullptr;
-        if (sql.open(path.c_str(), &database, 65, nullptr) == 0 &&
-            sql.prepare(database, "SELECT current_path, target_path, total_bytes, state FROM downloads WHERE state=0 OR state=2 ORDER BY start_time DESC LIMIT 8", -1,
-                        &statement, nullptr) == 0) {
-            while (sql.step(statement) == 100) {
-                Download item;
-                item.path = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 0)));
-                std::wstring target = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 1)));
-                const char* total = reinterpret_cast<const char*>(sql.columnText(statement, 2));
-                item.total = total ? _atoi64(total) : 0;
-                item.received = item.path.empty() ? -1 : FileSize(item.path);
-                if (item.received < 0) continue;  // a row left from an earlier run
-                // a download that was paused or broke off is written down as interrupted (2), and stays
-                // so for a while after it goes on again: such a row counts while its file is still being written.
-                const char* state = reinterpret_cast<const char*>(sql.columnText(statement, 3));
-                if (state && state[0] == '2') {
-                    WIN32_FILE_ATTRIBUTE_DATA data{};
-                    FILETIME now{};
-                    GetSystemTimeAsFileTime(&now);
-                    if (!GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) continue;
-                    ULONGLONG written = (ULONGLONG(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
-                    ULONGLONG ticks = (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
-                    if (ticks > written && ticks - written > 20ULL * 10000000ULL) continue;
-                }
-                item.name = Leaf(target.empty() ? item.path : target);
-                item.browser = pair[1];
-                found.push_back(item);
-            }
-        }
-        if (statement) sql.finalize(statement);
-        if (database) sql.close(database);
-    }
+static std::vector<Download> ReadDownloadEntry(auto& found) {
     // A download the browser has not written down yet: a .crdownload being written in Downloads.
     PWSTR downloads = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &downloads))) {
@@ -401,6 +350,69 @@ std::vector<Download> BrowserDownloads() {
     return found;
 }
 
+static void ParseDownloadName(auto& found, auto& sql, auto& pair, auto& statement) {
+    while (sql.step(statement) == 100) {
+        Download item;
+        item.path = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 0)));
+        std::wstring target = Wide(reinterpret_cast<const char*>(sql.columnText(statement, 1)));
+        const char* total = reinterpret_cast<const char*>(sql.columnText(statement, 2));
+        item.total = total ? _atoi64(total) : 0;
+        item.received = item.path.empty() ? -1 : FileSize(item.path);
+        if (item.received < 0) continue;  // a row left from an earlier run
+        // a download that was paused or broke off is written down as interrupted (2), and stays
+        // so for a while after it goes on again: such a row counts while its file is still being written.
+        const char* state = reinterpret_cast<const char*>(sql.columnText(statement, 3));
+        if (state && state[0] == '2') {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            if (!GetFileAttributesExW(item.path.c_str(), GetFileExInfoStandard, &data)) continue;
+            ULONGLONG written = (ULONGLONG(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
+            ULONGLONG ticks = (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+            if (ticks > written && ticks - written > 20ULL * 10000000ULL) continue;
+        }
+        item.name = Leaf(target.empty() ? item.path : target);
+        item.browser = pair[1];
+        found.push_back(item);
+    }
+}
+
+std::vector<Download> BrowserDownloads() {
+    std::vector<Download> found;
+    Sqlite& sql = Sqlite::Library();
+    if (!sql.ready) return found;
+    std::wstring local = LocalAppData();
+    const wchar_t* roots[][2] = {{L"\\Naver\\Naver Whale\\User Data", L"whale.exe"}, {L"\\Google\\Chrome\\User Data", L"chrome.exe"},
+                                 {L"\\Microsoft\\Edge\\User Data", L"msedge.exe"}};
+    for (const auto& pair : roots) {
+        const wchar_t* root = pair[0];
+        std::wstring data = local + root;
+        if (GetFileAttributesW(data.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        // "Local State" is large: its profile is read once a minute.
+        static std::map<std::wstring, std::pair<std::wstring, ULONGLONG>> profiles;
+        auto& known = profiles[data];
+        if (!known.second || GetTickCount64() - known.second > 60000) known = {Json::ReadFile(data + L"\\Local State")["profile"]["last_used"].String(), GetTickCount64()};
+        std::wstring profile = known.first;
+        if (profile.empty() || profile.find_first_of(L"\\/.") != std::wstring::npos) profile = L"Default";
+        std::wstring file = data + L"\\" + profile + L"\\History";
+        if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        wchar_t address[2084]{};
+        DWORD length = 2084;
+        if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) continue;
+        std::string path = Utf8(address) + "?mode=ro&nolock=1";
+        void* database = nullptr;
+        void* statement = nullptr;
+        if (sql.open(path.c_str(), &database, 65, nullptr) == 0 &&
+            sql.prepare(database, "SELECT current_path, target_path, total_bytes, state FROM downloads WHERE state=0 OR state=2 ORDER BY start_time DESC LIMIT 8", -1,
+                        &statement, nullptr) == 0) {
+            ParseDownloadName(found, sql, pair, statement);
+        }
+        if (statement) sql.finalize(statement);
+        if (database) sql.close(database);
+    }
+    return ReadDownloadEntry(found);
+}
+
 // --- Steam: a game being downloaded or updated (its appmanifest, which Steam keeps writing meanwhile) ---
 
 struct SteamDownload {
@@ -418,32 +430,7 @@ std::wstring SteamValue(const std::string& text, const char* key) {
     return Wide(text.substr(open + 1, close - open - 1).c_str());
 }
 
-std::vector<SteamDownload> SteamDownloads() {
-    std::vector<SteamDownload> found;
-    wchar_t root[MAX_PATH] = L"";
-    DWORD size = sizeof(root);
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, root, &size) != ERROR_SUCCESS) return found;
-    std::wstring steam = root;
-    std::replace(steam.begin(), steam.end(), L'/', L'\\');
-    std::vector<std::wstring> libraries{steam};
-    {
-        HANDLE file = CreateFileW((steam + L"\\steamapps\\libraryfolders.vdf").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                  OPEN_EXISTING, 0, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
-            std::string text(65536, '\0');
-            DWORD read = 0;
-            ReadFile(file, text.data(), DWORD(text.size()), &read, nullptr);
-            CloseHandle(file);
-            text.resize(read);
-            for (size_t at = 0; (at = text.find("\"path\"", at)) != std::string::npos; at += 6) {
-                size_t open = text.find('"', at + 6), close = open == std::string::npos ? open : text.find('"', open + 1);
-                if (close == std::string::npos) break;
-                std::wstring path = Wide(text.substr(open + 1, close - open - 1).c_str());
-                for (size_t slash; (slash = path.find(L"\\\\")) != std::wstring::npos;) path.erase(slash, 1);
-                if (_wcsicmp(path.c_str(), steam.c_str()) != 0) libraries.push_back(path);
-            }
-        }
-    }
+static std::vector<SteamDownload> ParseSteamGame(auto& found, auto& libraries) {
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
     ULONGLONG ticks = (ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime;
@@ -474,6 +461,35 @@ std::vector<SteamDownload> SteamDownloads() {
         FindClose(search);
     }
     return found;
+}
+
+std::vector<SteamDownload> SteamDownloads() {
+    std::vector<SteamDownload> found;
+    wchar_t root[MAX_PATH] = L"";
+    DWORD size = sizeof(root);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, root, &size) != ERROR_SUCCESS) return found;
+    std::wstring steam = root;
+    std::replace(steam.begin(), steam.end(), L'/', L'\\');
+    std::vector<std::wstring> libraries{steam};
+    {
+        HANDLE file = CreateFileW((steam + L"\\steamapps\\libraryfolders.vdf").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_EXISTING, 0, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            std::string text(65536, '\0');
+            DWORD read = 0;
+            ReadFile(file, text.data(), DWORD(text.size()), &read, nullptr);
+            CloseHandle(file);
+            text.resize(read);
+            for (size_t at = 0; (at = text.find("\"path\"", at)) != std::string::npos; at += 6) {
+                size_t open = text.find('"', at + 6), close = open == std::string::npos ? open : text.find('"', open + 1);
+                if (close == std::string::npos) break;
+                std::wstring path = Wide(text.substr(open + 1, close - open - 1).c_str());
+                for (size_t slash; (slash = path.find(L"\\\\")) != std::wstring::npos;) path.erase(slash, 1);
+                if (_wcsicmp(path.c_str(), steam.c_str()) != 0) libraries.push_back(path);
+            }
+        }
+    }
+    return ParseSteamGame(found, libraries);
 }
 
 // Explorer's copy / move dialog: "45% 완료" in its title.
@@ -541,28 +557,7 @@ int ExplorerOperation(IUIAutomation* automation) {
 
 HWND DiscordWindow();
 
-// Discord's mute and deafen switches in its window — on when checked, or when named for undoing it.
-// Windows' taskbar buttons (hidden under the dock, still there) and whether each carries a badge.
-std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<std::wstring, std::wstring>& lastWords) {
-    std::map<std::wstring, bool> alerts;
-    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (!automation || !bar) return alerts;
-    Com<IUIAutomationElement> root;
-    if (FAILED(automation->ElementFromHandle(bar, root.Put())) || !root) return alerts;
-    VARIANT kind;
-    VariantInit(&kind);
-    kind.vt = VT_I4;
-    kind.lVal = UIA_ButtonControlTypeId;
-    Com<IUIAutomationCondition> buttons;
-    Com<IUIAutomationCacheRequest> cache;
-    Com<IUIAutomationElementArray> found;
-    if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, kind, buttons.Put())) || FAILED(automation->CreateCacheRequest(cache.Put())))
-        return alerts;
-    cache->AddProperty(UIA_NamePropertyId);
-    cache->AddProperty(UIA_AutomationIdPropertyId);
-    cache->AddProperty(UIA_HelpTextPropertyId);
-    cache->AddProperty(UIA_ItemStatusPropertyId);
-    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return alerts;
+static std::map<std::wstring, bool> InspectTaskbarButton(auto& lastWords, auto& alerts, auto& found) {
     int count = 0;
     found->get_Length(&count);
     auto text = [](IUIAutomationElement* element, PROPERTYID id) {
@@ -595,6 +590,31 @@ std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<s
         alerts[app] = badge;
     }
     return alerts;
+}
+
+// Discord's mute and deafen switches in its window — on when checked, or when named for undoing it.
+// Windows' taskbar buttons (hidden under the dock, still there) and whether each carries a badge.
+std::map<std::wstring, bool> TaskbarAlerts(IUIAutomation* automation, std::map<std::wstring, std::wstring>& lastWords) {
+    std::map<std::wstring, bool> alerts;
+    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!automation || !bar) return alerts;
+    Com<IUIAutomationElement> root;
+    if (FAILED(automation->ElementFromHandle(bar, root.Put())) || !root) return alerts;
+    VARIANT kind;
+    VariantInit(&kind);
+    kind.vt = VT_I4;
+    kind.lVal = UIA_ButtonControlTypeId;
+    Com<IUIAutomationCondition> buttons;
+    Com<IUIAutomationCacheRequest> cache;
+    Com<IUIAutomationElementArray> found;
+    if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, kind, buttons.Put())) || FAILED(automation->CreateCacheRequest(cache.Put())))
+        return alerts;
+    cache->AddProperty(UIA_NamePropertyId);
+    cache->AddProperty(UIA_AutomationIdPropertyId);
+    cache->AddProperty(UIA_HelpTextPropertyId);
+    cache->AddProperty(UIA_ItemStatusPropertyId);
+    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, buttons.Get(), cache.Get(), found.Put())) || !found) return alerts;
+    return InspectTaskbarButton(lastWords, alerts, found);
 }
 
 // the icon a real item of this kind would show, for a test item: the app (running, else where it is
@@ -639,11 +659,7 @@ bool DisconnectControl(const std::wstring& text) {
     return text == L"disconnect" || text == L"leave call" || text == L"disconnect call" ||
            text == L"\uc5f0\uacb0 \uc885\ub8cc" || text == L"\ud1b5\ud654 \uc885\ub8cc";
 }
-void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deafened, bool& canLeave) {
-    muted = deafened = canLeave = false;
-    if (!automation || !window) return;
-    Com<IUIAutomationElement> root;
-    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return;
+static void ReadDiscordControls(auto& automation, bool& muted, bool& deafened, bool& canLeave, auto& root) {
     VARIANT button, check;
     VariantInit(&button);
     VariantInit(&check);
@@ -680,6 +696,14 @@ void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deaf
         if (deafen && (on || undo)) deafened = true;
         if (mute && (on || undo)) muted = true;
     }
+}
+
+void ReadDiscord(IUIAutomation* automation, HWND window, bool& muted, bool& deafened, bool& canLeave) {
+    muted = deafened = canLeave = false;
+    if (!automation || !window) return;
+    Com<IUIAutomationElement> root;
+    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return;
+    return ReadDiscordControls(automation, muted, deafened, canLeave, root);
 }
 
 HWND ClaudeWindow(std::wstring& title) {
@@ -756,14 +780,596 @@ std::wstring ClaudeChat(std::wstring title) {
 
 bool Wanted(const Json& settings, const char* key) { return settings[key].Bool(true); }
 
-void Work() {
-    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    Com<IUIAutomation> automation;
-    std::map<std::wstring, std::pair<long long, ULONGLONG>> lastSize;  // download path → bytes, tick
-    std::map<std::wstring, double> speeds;
-    bool wasAc = true, acKnown = false;
-    ULONGLONG chargeShown = 0, claudeSince = 0, lastClaude = 0, lastDownloads = 0;
-    bool claudeAnswering = false;
+static void AddQuietMode(ULONGLONG& now, auto& items) {
+    static std::unique_ptr<DoNotDisturb> quiet;
+    static ULONGLONG quietRead = 0, quietSince = 0;
+    if (!quiet) quiet = std::make_unique<DoNotDisturb>(nullptr);
+    if (now - quietRead >= 2000) {
+        quietRead = now;
+        quiet->Refresh();
+    }
+    DoNotDisturb::State state = quiet->Read();
+    // not while only an automatic rule holds it (a video in full screen turned it on).
+    if (state.available && state.enabled && !state.automatic) {
+        if (!quietSince) quietSince = now;
+        Item item;
+        item.kind = Kind::Quiet;
+        item.seconds = double(now - quietSince) / 1000;
+        item.title = loc::Say(L"방해 금지", L"Do not disturb", L"応答不可", L"勿扰");
+        long long minutes = (long long)(item.seconds / 60);
+        item.detail = minutes >= 60 ? Count(minutes / 60, L"%d시간째 켜짐", L"On for %d h", L"%d 時間オン", L"已开启 %d 小时")
+                     : minutes > 0  ? Count(minutes, L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟")
+                                    : loc::Say(L"켜짐", L"On", L"オン", L"已开启");
+        item.key = L"quiet|" + std::to_wstring(quietSince);
+        items.push_back(item);
+    } else {
+        quietSince = 0;
+    }
+    std::lock_guard<std::mutex> lock(gate);
+    quietSwitch = [] {
+        if (quiet) quiet->Toggle();
+    };
+}
+
+static void AddPrivacyIndicators(Json& settings, auto& items, auto& mic, auto& cam, bool& call) {
+    // Microphone and camera (other than Discord's call microphone).
+    if (Wanted(settings, "LivePrivacy")) {
+        std::vector<std::wstring> apps;
+        bool micOn = false, camOn = false;
+        std::wstring firstPath;
+        for (const auto& use : mic) {
+            if (call && Lower(Leaf(use.app)) == L"discord.exe") continue;
+            if (Wanted(settings, "LivePhone") && phone_calls::Identify(use.app) != phone_calls::Client::None) continue;
+            if (firstPath.empty() && use.app.find(L'\\') != std::wstring::npos) firstPath = use.app;
+            micOn = true;
+            std::wstring name = AppName(use.app);
+            if (std::find(apps.begin(), apps.end(), name) == apps.end()) apps.push_back(name);
+        }
+        for (const auto& use : cam) {
+            if (firstPath.empty() && use.app.find(L'\\') != std::wstring::npos) firstPath = use.app;
+            camOn = true;
+            std::wstring name = AppName(use.app);
+            if (std::find(apps.begin(), apps.end(), name) == apps.end()) apps.push_back(name);
+        }
+        if (micOn || camOn) {
+            Item item;
+            item.kind = Kind::Privacy;
+            item.title = micOn && camOn ? loc::Say(L"마이크·카메라 사용 중", L"Microphone and camera in use", L"マイク・カメラ使用中", L"麦克风和摄像头使用中")
+                        : micOn        ? loc::Say(L"마이크 사용 중", L"Microphone in use", L"マイク使用中", L"麦克风使用中")
+                                       : loc::Say(L"카메라 사용 중", L"Camera in use", L"カメラ使用中", L"摄像头使用中");
+            for (size_t i = 0; i < apps.size(); ++i) item.detail += (i ? L", " : L"") + apps[i];
+            item.key = item.title + L"|" + item.detail;
+            item.icon = firstPath;
+            items.push_back(item);
+        }
+    }
+}
+
+static void AddDiscordCall(HRESULT& init, auto& automation, ULONGLONG& now, auto& items, bool& call) {
+    // Discord's mute and deafen, read every 2 s during a call.
+    {
+        static ULONGLONG discordRead = 0;
+        static AppWindow discordOwner;
+        if (call && now - discordRead >= 2000) {
+            discordRead = now;
+            if (!automation && SUCCEEDED(init))
+                automation = CreateAutomationClient();
+            bool muted = false, deafened = false, canLeave = false;
+            const HWND source = DiscordWindow();
+            ReadDiscord(automation.Get(), source, muted, deafened, canLeave);
+            discordOwner = canLeave ? WindowIdentity(source) : AppWindow{};
+            discordMuted = muted;
+            discordDeafened = deafened;
+        } else if (!call) {
+            discordMuted = discordDeafened = false;
+            discordOwner = {};
+            discordRead = 0;
+        }
+        if (call && discordOwner.handle) {
+            for (auto& item : items) if (item.kind == Kind::Call) {
+                item.sourceWindow = discordOwner.handle;
+                item.launchTarget = discordOwner.executable;
+                item.sourceStarted = discordOwner.started;
+                break;
+            }
+        }
+    }
+    {
+        static bool wasCall = false;
+        if (call != wasCall) {
+            wasCall = call;
+            Log("live", call ? "Discord call found" : "Discord call ended");
+        }
+    }
+}
+
+static void AddCallActivity(Json& settings, auto& items, auto& mic, bool& call) {
+    if (Wanted(settings, "LiveCall"))
+        for (const auto& use : mic)
+            if (Lower(Leaf(use.app)) == L"discord.exe") {
+                Item item;
+                item.kind = Kind::Call;
+                item.seconds = SinceFiletime(use.since);
+                item.title = loc::Say(L"디스코드 통화 중", L"Discord call", L"Discord 通話中", L"Discord 通话中");
+                item.detail = Clock(item.seconds);
+                item.icon = use.app;
+                item.key = L"discord|" + std::to_wstring(use.since);
+                items.push_back(item);
+                call = true;
+                break;
+            }
+
+    // Both clients report capture through their package or the actual recording executable.
+    if (Wanted(settings, "LivePhone")) {
+        std::set<phone_calls::Client> phones;
+        for (const auto& use : mic) {
+            const auto client = phone_calls::Identify(use.app);
+            if (client != phone_calls::Client::None && phones.insert(client).second) {
+                Item item;
+                item.kind = Kind::Phone;
+                item.seconds = SinceFiletime(use.since);
+                item.title = client == phone_calls::Client::Samsung
+                    ? loc::Say(L"삼성 전화 통화 중", L"Samsung Phone call", L"Samsung 電話で通話中", L"三星电话通话中")
+                    : loc::Say(L"휴대폰과 연결 통화 중", L"Phone Link call", L"スマートフォン連携で通話中", L"手机连接通话中");
+                item.detail = Clock(item.seconds);
+                item.key = std::wstring(client == phone_calls::Client::Samsung ? L"phone:samsung|" : L"phone:link|") + std::to_wstring(use.since);
+                item.icon = L"shell:AppsFolder\\" + std::wstring(phone_calls::AppId(client));
+                items.push_back(item);
+            }
+        }
+    }
+}
+
+static void CreateSampleActivity(auto& items, int& dummies, double& age, auto& clock, auto& kinds, int& added) {
+    for (const auto& dummy : kinds) {
+        if (added >= dummies) break;
+        bool taken = std::any_of(items.begin(), items.end(), [&](const Item& real) { return real.kind == dummy.kind; });
+        if (taken || (dummyGone & (1u << unsigned(dummy.kind)))) continue;
+        Item item;
+        item.kind = dummy.kind;
+        item.title = dummy.title;
+        item.key = L"dummy|" + std::to_wstring(int(dummy.kind));
+        item.seconds = age;
+        item.icon = DummyIcon(dummy.kind);
+        switch (dummy.kind) {
+        case Kind::Transfer: {
+            item.progress = std::fmod(age / 20, 1.0);
+            item.detail = std::to_wstring(int(item.progress * 100)) + L"% · 12.4MB/s";
+            break;
+        }
+        case Kind::Steam:
+            item.progress = std::fmod(age / 30, 1.0);
+            item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + Left(clock(30 - std::fmod(age, 30)));
+            break;
+        case Kind::Claude: item.detail = Count(int(age / 60), L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟"); break;
+        case Kind::Privacy: item.detail = L"테스트 앱"; break;
+        case Kind::Charging:
+            item.progress = std::fmod(.35 + age / 120, 1.0);
+            item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + UntilFull((long long)(60 * (1 - item.progress)));
+            break;
+        case Kind::Buds: item.detail = BudsLevels(80, 75, 60); break;
+        case Kind::Focus: item.detail = Left(clock(std::max(0.0, 1500 - age))); break;
+        case Kind::Quiet: item.detail = Count(int(age / 60), L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟"); break;
+        default: item.detail = clock(age); break;
+        }
+        items.push_back(item);
+        ++added;
+    }
+}
+
+static void AddSampleActivities(ULONGLONG& now, Json& settings, auto& items) {
+    // test items (settings: 테스트용 더미 Now Bar), each of a kind nothing real shows now, with moving
+    // progress and times; their card keys do nothing.
+    {
+        int dummies = std::clamp(int(settings["NowBarDummy"].Number(0)), 0, 10);
+        // a higher count than before brings the closed ones back.
+        static int dummiesBefore = 0;
+        if (dummies > dummiesBefore) dummyGone = 0;
+        dummiesBefore = dummies;
+        static ULONGLONG dummyFrom = 0;
+        if (!dummies) dummyFrom = 0;
+        else if (!dummyFrom) dummyFrom = now;
+        double age = double(now - dummyFrom) / 1000;
+        wchar_t windows[MAX_PATH] = L"";
+        GetWindowsDirectoryW(windows, MAX_PATH);
+        auto clock = [](double seconds) {
+            long long s = (long long)seconds;
+            wchar_t text[16];
+            swprintf(text, 16, L"%lld:%02lld", s / 60, s % 60);
+            return std::wstring(text);
+        };
+        struct Dummy {
+            Kind kind;
+            std::wstring title;
+        };
+        // up to ten, one of each live kind (a Now Bar item is told apart by its kind).
+        const Dummy kinds[] = {{Kind::Transfer, L"테스트 파일.zip"},     {Kind::Call, L"디스코드 통화 중 (테스트)"}, {Kind::Claude, L"테스트 채팅"},
+                               {Kind::Steam, L"테스트 게임 업데이트"},     {Kind::Privacy, L"마이크 사용 중"},          {Kind::Phone, L"휴대폰 통화 (테스트)"},
+                               {Kind::Focus, L"집중 모드 (테스트)"},       {Kind::Charging, L"충전 중 (테스트)"},       {Kind::Buds, L"Galaxy Buds (테스트)"},
+                               {Kind::Quiet, L"방해 금지 (테스트)"}};
+        int added = 0;
+        CreateSampleActivity(items, dummies, age, clock, kinds, added);
+    }
+}
+
+static void AddSteamActivity(ULONGLONG& now, auto& items, ULONGLONG& steamRead, auto& steamNow, auto& steamLast) {
+    static std::map<std::wstring, double> steamSpeed;
+    if (now - steamRead >= 3000) {
+        steamRead = now;
+        steamNow = SteamDownloads();
+        for (const auto& game : steamNow) {
+            auto& last = steamLast[game.id];
+            if (last.second && now > last.second && game.done > last.first) {
+                double rate = double(game.done - last.first) * 1000.0 / double(now - last.second);
+                double& speed = steamSpeed[game.id];
+                speed = speed > 0 ? speed * .6 + rate * .4 : rate;
+            }
+            if (game.done != last.first) last = {game.done, now};
+        }
+    }
+    if (!steamNow.empty()) {
+        const SteamDownload& game = steamNow.front();
+        Item item;
+        item.kind = Kind::Steam;
+        item.title = steamNow.size() > 1 ? Count(steamNow.size(), L"게임 %d개 받는 중", L"Downloading %d games", L"%d 本のゲームをダウンロード中", L"正在下载 %d 个游戏") : game.name;
+        item.progress = std::clamp(double(game.done) / double(game.total), 0.0, 1.0);
+        double speed = steamSpeed[game.id];
+        item.detail = std::to_wstring(int(item.progress * 100)) + L"%" + (speed > 0 ? L" · " + Bytes(speed) + L"/s" : L"");
+        item.key = L"steam|" + game.id;
+        wchar_t exe[MAX_PATH] = L"";
+        DWORD size = sizeof(exe);
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe", RRF_RT_REG_SZ, nullptr, exe, &size) == ERROR_SUCCESS) {
+            item.icon = exe;
+            std::replace(item.icon.begin(), item.icon.end(), L'/', L'\\');
+        }
+        items.push_back(item);
+        std::lock_guard<std::mutex> lock(gate);
+        appProgress[L"steam.exe"] = item.progress;
+    } else {
+        std::lock_guard<std::mutex> lock(gate);
+        appProgress.erase(L"steam.exe");
+    }
+}
+
+static void ReadQuietMode(bool& acKnown, bool& wasAc, ULONGLONG& chargeShown, ULONGLONG& now, Json& settings, auto& items) {
+    // do not disturb, while it is on.
+    if (Wanted(settings, "LiveQuiet")) {
+        AddQuietMode(now, items);
+    }
+    // The charger, for 10 s after it is connected.
+    SYSTEM_POWER_STATUS power{};
+    if (GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255) {
+        bool ac = power.ACLineStatus == 1;
+        if (acKnown && ac && !wasAc && Wanted(settings, "LiveCharging")) chargeShown = now;
+        if (!ac) {
+            chargeShown = 0;
+            keepCharge = false;
+        }
+        if (ULONGLONG let = letChargeGo.exchange(0); let && chargeShown) chargeShown = let;
+        wasAc = ac;
+        acKnown = true;
+        if (chargeShown && (keepCharge || now - chargeShown < 10000)) {
+            Item item;
+            item.kind = Kind::Charging;
+            int level = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : -1;
+            item.title = std::wstring(loc::Say(L"충전 중", L"Charging", L"充電中", L"正在充电")) + (level >= 0 ? L" · " + std::to_wstring(level) + L"%" : L"");
+            SYSTEM_BATTERY_STATE state{};
+            item.detail = loc::Say(L"충전기 연결됨", L"Charger connected", L"充電器接続済み", L"已连接充电器");
+            if (CallNtPowerInformation(SystemBatteryState, nullptr, 0, &state, sizeof(state)) == 0 && state.Charging && LONG(state.Rate) > 0 &&
+                state.MaxCapacity > state.RemainingCapacity) {
+                double hours = double(state.MaxCapacity - state.RemainingCapacity) / double(LONG(state.Rate));
+                long long minutes = (long long)std::ceil(hours * 60);
+                item.detail = UntilFull(minutes);
+            }
+            item.progress = level >= 0 ? level / 100.0 : -1;
+            item.key = L"charge|" + std::to_wstring(chargeShown);
+            items.push_back(item);
+        }
+    }
+}
+
+static void AddTransferProgress(auto& speeds, auto& downloads, auto& items) {
+    const Download& first = downloads.front();
+    Item item;
+    item.kind = Kind::Transfer;
+    item.title = downloads.size() > 1 ? Count(downloads.size(), L"파일 %d개 받는 중", L"Downloading %d files", L"%d 個のファイルをダウンロード中", L"正在下载 %d 个文件") : first.name;
+    double speed = 0;
+    long long received = 0, total = 0;
+    for (const auto& download : downloads) {
+        speed += speeds[download.path];
+        received += download.received;
+        total = total >= 0 && download.total > 0 ? total + download.total : -1;
+    }
+    std::wstring rate = speed > 0 ? L" · " + Bytes(speed) + L"/s" : L"";
+    if (total > 0) {
+        item.progress = std::clamp(double(received) / double(total), 0.0, 1.0);
+        item.detail = std::to_wstring(int(item.progress * 100)) + L"%" + rate;
+    } else {
+        item.detail = Bytes(double(received)) + rate;
+    }
+    item.key = L"download|" + first.path;
+    item.icon = first.browser.empty() ? L"" : ProcessPath(first.browser.c_str());
+    items.push_back(item);
+}
+
+static void UpdateAssistantStatus(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
+    bool& claudeAnswering, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now) {
+    lastClaude = now;
+    std::wstring title;
+    HWND window = ClaudeWindow(title);
+    bool answering = false;
+    if (window) {
+        if (!automation && SUCCEEDED(init))
+            automation = CreateAutomationClient();
+        ULONGLONG asked = GetTickCount64();
+        answering = ClaudeAnswering(automation.Get(), window);
+        static bool slowLogged = false;
+        if (GetTickCount64() - asked > 400 && !slowLogged) {
+            slowLogged = true;
+            Log("live", "Claude window read took " + std::to_string(GetTickCount64() - asked) + " ms");
+        }
+    }
+    // a hidden Claude window stops updating what UI Automation sees, so its stop key stays after
+    // the answer is done. Its flash or notification ends it; the stop key then counts again only once
+    // the window has been in front (read fresh) or shows no stop key.
+    static bool staleStop = false;
+    if (claudeAnswering && claudeSignal.load() > claudeSince) {
+        claudeAnswering = false;
+        staleStop = true;
+        Log("live", "Claude answer ended (its window flashed or it sent a notification)");
+    }
+    if (staleStop) {
+        bool front = window && GetForegroundWindow() == window;
+        if (!answering || front) staleStop = false;  // read fresh: what it shows counts again
+        else answering = false;
+    }
+    if (answering && !claudeAnswering) claudeSince = now;
+    claudeAnswering = answering;
+    claudeTitle = ClaudeChat(title);
+    claudeOwner = answering ? WindowIdentity(window) : AppWindow{};
+}
+
+static void AddFileOperation(auto& items, HWND& singleCopy, int& copy, int& operation) {
+    Item item;
+    item.kind = Kind::Transfer;
+    item.title = operation == 2   ? loc::Say(L"파일 삭제 중", L"Deleting files", L"ファイルを削除中", L"正在删除文件")
+                 : operation == 1 ? loc::Say(L"파일 이동 중", L"Moving files", L"ファイルを移動中", L"正在移动文件")
+                 : operation == 0 ? loc::Say(L"파일 복사 중", L"Copying files", L"ファイルをコピー中", L"正在复制文件")
+                                  : loc::Say(L"파일 작업 중", L"Working on files", L"ファイルを処理中", L"正在处理文件");
+    item.progress = copy / 100.0;
+    item.detail = Count(copy, L"%d% 완료", L"%d% done", L"%d% 完了", L"已完成 %d%");
+    item.key = L"copy|" + std::to_wstring(operation);
+    {
+        wchar_t windows[MAX_PATH] = L"";
+        GetWindowsDirectoryW(windows, MAX_PATH);
+        item.icon = std::wstring(windows) + L"\\explorer.exe";
+        const auto source = WindowIdentity(singleCopy);
+        if (source.handle && _wcsicmp(source.executable.c_str(), item.icon.c_str()) == 0) {
+            item.sourceWindow = source.handle;
+            item.sourceStarted = source.started;
+            item.launchTarget = source.executable;
+        }
+    }
+    items.push_back(item);
+}
+
+static void CollectDownloads(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, auto& downloads, ULONGLONG& now,
+    auto& items) {
+    HWND singleCopy = nullptr;
+    int copy = ExplorerCopy(singleCopy);
+    // copying, moving or deleting (read every 2 s while the dialog is there).
+    static int operation = -1;
+    static ULONGLONG operationRead = 0;
+    if (copy < 0) {
+        operation = -1;
+    } else if (now - operationRead >= 2000 || operation < 0) {
+        operationRead = now;
+        if (!automation && SUCCEEDED(init))
+            automation = CreateAutomationClient();
+        int read = ExplorerOperation(automation.Get());
+        if (read >= 0) operation = read;
+    }
+    {
+        std::map<std::wstring, double> progress;
+        std::map<std::wstring, std::pair<long long, long long>> sums;
+        for (const auto& download : downloads)
+            if (!download.browser.empty() && download.total > 0) {
+                sums[download.browser].first += download.received;
+                sums[download.browser].second += download.total;
+            }
+        for (const auto& [program, sum] : sums) progress[program] = std::clamp(double(sum.first) / double(sum.second), 0.0, 1.0);
+        if (copy >= 0) progress[L"explorer.exe"] = copy / 100.0;
+        std::lock_guard<std::mutex> lock(gate);
+        auto steam = appProgress.find(L"steam.exe");
+        if (steam != appProgress.end()) progress[L"steam.exe"] = steam->second;
+        appProgress = progress;
+    }
+    if (!downloads.empty()) {
+        AddTransferProgress(speeds, downloads, items);
+    } else if (copy >= 0) {
+        AddFileOperation(items, singleCopy, copy, operation);
+    }
+    for (auto it = lastSize.begin(); it != lastSize.end();)
+        it = std::any_of(downloads.begin(), downloads.end(), [&](const Download& d) { return d.path == it->first; }) ? std::next(it) : lastSize.erase(it);
+}
+
+static void AddFocusSession(ULONGLONG& now, auto& items) {
+    std::lock_guard<std::mutex> lock(gate);
+    if (focusLength && now - focusStart >= focusLength) {
+        focusLength = 0;
+        MessageBeep(MB_ICONASTERISK);
+    }
+    if (focusLength) {
+        Item item;
+        item.kind = Kind::Focus;
+        item.seconds = double(focusLength - (now - focusStart)) / 1000;
+        item.total = double(focusLength) / 1000;
+        item.progress = 1 - item.seconds / item.total;
+        item.title = loc::Say(L"집중 세션", L"Focus session", L"集中セッション", L"专注时段");
+        item.detail = Left(Clock(std::ceil(item.seconds)));
+        item.key = L"focus|" + std::to_wstring(focusStart);
+        items.push_back(item);
+    }
+}
+
+static void PublishChanges(std::wstring& signature, auto& items) {
+    // Dismissed ones stay away until their key changes.
+    std::vector<Item> shown;
+    std::wstring next;
+    {
+        std::lock_guard<std::mutex> lock(gate);
+        for (auto& item : items) {
+            auto put = dismissed.find(item.kind);
+            if (put != dismissed.end() && put->second == item.key) continue;
+            shown.push_back(item);
+        }
+        std::stable_sort(shown.begin(), shown.end(), [](const Item& a, const Item& b) { return a.kind < b.kind; });
+        // The times and amounts move by the watchers' own clocks: only what is there, and its name, count.
+        for (const auto& item : shown) next += std::to_wstring(int(item.kind)) + L"|" + item.key + L"|" + item.title + L"|" + std::to_wstring(ULONG_PTR(item.sourceWindow)) + L":" + std::to_wstring(item.sourceStarted) + L"\n";
+        current = shown;
+    }
+    if (next != signature) {
+        signature = next;
+        activity::LiveChanged();
+    }
+}
+
+static void CollectAssistantActivity(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, ULONGLONG& lastDownloads,
+    auto& downloads, ULONGLONG& now, Json& settings, auto& items, auto& mic) {
+    if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") ||
+        Wanted(settings, "LiveStrata") || Wanted(settings, "LiveLMStudio") || Wanted(settings, "LiveOpenCode") ||
+        Wanted(settings, "LiveGalaxyConnect") || Wanted(settings, "LiveQuickShare") || Wanted(settings, "LiveInternetHelper")) {
+        if (!automation && SUCCEEDED(init))
+            automation = CreateAutomationClient();
+    }
+    for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
+    for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
+    for (auto& item : PrismOverrideItems(settings)) items.push_back(std::move(item));
+    {
+        bool bixbyListening = false;
+        for (const auto& use : mic) bixbyListening = bixbyListening || IsBixbyWindow(L"", use.app);
+        for (auto& item : BixbyItems(settings, bixbyListening)) items.push_back(std::move(item));
+    }
+
+    // Downloads and copies.
+    if (Wanted(settings, "LiveTransfer")) {
+        if (now - lastDownloads >= 2000) {
+            lastDownloads = now;
+            downloads = BrowserDownloads();
+        }
+        for (auto& download : downloads) {
+            long long size = FileSize(download.path);
+            if (size >= 0) download.received = size;
+            auto& last = lastSize[download.path];
+            if (last.second && now > last.second && download.received >= last.first) {
+                double rate = double(download.received - last.first) * 1000.0 / double(now - last.second);
+                double& speed = speeds[download.path];
+                speed = speed > 0 ? speed * .6 + rate * .4 : rate;
+            }
+            last = {download.received, now};
+        }
+        CollectDownloads(init, automation, lastSize, speeds, downloads, now, items);
+    }
+}
+
+static void InspectTaskbar(HRESULT& init, auto& automation, ULONGLONG& now) {
+    static ULONGLONG taskbarRead = 0;
+    static std::map<std::wstring, std::wstring> lastWords;
+    if (now - taskbarRead >= 3000) {
+        taskbarRead = now;
+        if (!automation && SUCCEEDED(init))
+            automation = CreateAutomationClient();
+        std::map<std::wstring, bool> found = TaskbarAlerts(automation.Get(), lastWords);
+        std::lock_guard<std::mutex> lock(gate);
+        appAlerts = std::move(found);
+    }
+}
+
+static void AddTransferDetails(ULONGLONG& claudeSince, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now,
+    auto& items) {
+    Item item;
+    item.kind = Kind::Claude;
+    item.seconds = double(now - claudeSince) / 1000;
+    item.title = claudeTitle;
+    item.icon = claudeOwner.handle ? claudeOwner.executable : ProcessPath(L"claude.exe");
+    item.sourceWindow = claudeOwner.handle;
+    item.sourceStarted = claudeOwner.started;
+    item.launchTarget = claudeOwner.executable;
+    long long minutes = (long long)(item.seconds / 60);
+    item.detail = minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
+                               : Count((long long)item.seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
+    item.key = L"claude|" + std::to_wstring(claudeSince);
+    items.push_back(item);
+}
+
+static void RememberMicrophoneUse(auto& mic) {
+    // who holds the microphone, written down when that changes (to check the call's detection).
+    {
+        static std::wstring heard = L"-";
+        std::wstring now;
+        for (const auto& use : mic) now += Leaf(use.app) + L" ";
+        if (now != heard) {
+            heard = now;
+            Log("live", "microphone in use by: " + (now.empty() ? std::string("nobody") : Utf8(now)));
+        }
+    }
+}
+
+static void CollectGameActivity(HRESULT& init, auto& automation, ULONGLONG& now, Json& settings, auto& items) {
+    // Steam downloading or updating a game (read every 3 s).
+    if (Wanted(settings, "LiveSteam")) {
+        static ULONGLONG steamRead = 0;
+        static std::vector<SteamDownload> steamNow;
+        static std::map<std::wstring, std::pair<long long, ULONGLONG>> steamLast;
+        AddSteamActivity(now, items, steamRead, steamNow, steamLast);
+    }
+    // the badges apps put on their Windows taskbar buttons (Discord's red dot for unread messages is an
+    // overlay icon, given only to Windows' own taskbar): its hidden buttons are read every 3 s through UI
+    // Automation — a button whose words or status carry more than "<app> - N windows" has one.
+    {
+        InspectTaskbar(init, automation, now);
+    }
+}
+
+static void CollectClaudeActivity(HRESULT& init, auto& automation, ULONGLONG& lastClaude, ULONGLONG& claudeSince,
+    bool& claudeAnswering, std::wstring& claudeTitle, AppWindow& claudeOwner, ULONGLONG& now, Json& settings, auto& items) {
+    // Claude answering (the UI is read every 3 s).
+    if (Wanted(settings, "LiveClaude")) {
+        if (now - lastClaude >= 3000) {
+            UpdateAssistantStatus(init, automation, lastClaude, claudeSince, claudeAnswering, claudeTitle, claudeOwner, now);
+        }
+        if (claudeAnswering) {
+            AddTransferDetails(claudeSince, claudeTitle, claudeOwner, now, items);
+        }
+    } else {
+        claudeAnswering = false;
+    }
+}
+
+static void ReadCaptureDevices(Json& settings, auto& mic, auto& cam) {
+    if (Wanted(settings, "LiveCall") || Wanted(settings, "LivePhone") || Wanted(settings, "LivePrivacy")) {
+        InUse(L"microphone", mic);
+        InUse(L"webcam", cam);
+        Capturing(mic);
+    }
+}
+
+static void CollectLiveItems(bool& acKnown, bool& wasAc, ULONGLONG& chargeShown, std::wstring& signature, ULONGLONG& now,
+    Json& settings, auto& items) {
+    // The focus session.
+    {
+        AddFocusSession(now, items);
+    }
+
+    ReadQuietMode(acKnown, wasAc, chargeShown, now, settings, items);
+
+    AddSampleActivities(now, settings, items);
+
+    PublishChanges(signature, items);
+}
+
+static void ClearInactiveTransfers(HRESULT& init, auto& automation, auto& lastSize, auto& speeds, bool& acKnown, bool& wasAc,
+    ULONGLONG& lastClaude, ULONGLONG& claudeSince, ULONGLONG& lastDownloads, ULONGLONG& chargeShown, bool& claudeAnswering) {
     std::wstring claudeTitle;
     AppWindow claudeOwner;
     std::vector<Download> downloads;
@@ -780,520 +1386,37 @@ void Work() {
 
         // Microphone / camera, and Discord's call from its microphone.
         std::vector<Use> mic, cam;
-        if (Wanted(settings, "LiveCall") || Wanted(settings, "LivePhone") || Wanted(settings, "LivePrivacy")) {
-            InUse(L"microphone", mic);
-            InUse(L"webcam", cam);
-            Capturing(mic);
-        }
+        ReadCaptureDevices(settings, mic, cam);
         bool call = false;
-        // who holds the microphone, written down when that changes (to check the call's detection).
-        {
-            static std::wstring heard = L"-";
-            std::wstring now;
-            for (const auto& use : mic) now += Leaf(use.app) + L" ";
-            if (now != heard) {
-                heard = now;
-                Log("live", "microphone in use by: " + (now.empty() ? std::string("nobody") : Utf8(now)));
-            }
-        }
-        if (Wanted(settings, "LiveCall"))
-            for (const auto& use : mic)
-                if (Lower(Leaf(use.app)) == L"discord.exe") {
-                    Item item;
-                    item.kind = Kind::Call;
-                    item.seconds = SinceFiletime(use.since);
-                    item.title = loc::Say(L"디스코드 통화 중", L"Discord call", L"Discord 通話中", L"Discord 通话中");
-                    item.detail = Clock(item.seconds);
-                    item.icon = use.app;
-                    item.key = L"discord|" + std::to_wstring(use.since);
-                    items.push_back(item);
-                    call = true;
-                    break;
-                }
+        RememberMicrophoneUse(mic);
+        AddCallActivity(settings, items, mic, call);
+        CollectGameActivity(init, automation, now, settings, items);
+        AddDiscordCall(init, automation, now, items, call);
+        CollectClaudeActivity(init, automation, lastClaude, claudeSince, claudeAnswering, claudeTitle, claudeOwner, now, settings, items);
 
-        // Both clients report capture through their package or the actual recording executable.
-        if (Wanted(settings, "LivePhone")) {
-            std::set<phone_calls::Client> phones;
-            for (const auto& use : mic) {
-                const auto client = phone_calls::Identify(use.app);
-                if (client != phone_calls::Client::None && phones.insert(client).second) {
-                    Item item;
-                    item.kind = Kind::Phone;
-                    item.seconds = SinceFiletime(use.since);
-                    item.title = client == phone_calls::Client::Samsung
-                        ? loc::Say(L"삼성 전화 통화 중", L"Samsung Phone call", L"Samsung 電話で通話中", L"三星电话通话中")
-                        : loc::Say(L"휴대폰과 연결 통화 중", L"Phone Link call", L"スマートフォン連携で通話中", L"手机连接通话中");
-                    item.detail = Clock(item.seconds);
-                    item.key = std::wstring(client == phone_calls::Client::Samsung ? L"phone:samsung|" : L"phone:link|") + std::to_wstring(use.since);
-                    item.icon = L"shell:AppsFolder\\" + std::wstring(phone_calls::AppId(client));
-                    items.push_back(item);
-                }
-            }
-        }
-        // Steam downloading or updating a game (read every 3 s).
-        if (Wanted(settings, "LiveSteam")) {
-            static ULONGLONG steamRead = 0;
-            static std::vector<SteamDownload> steamNow;
-            static std::map<std::wstring, std::pair<long long, ULONGLONG>> steamLast;
-            static std::map<std::wstring, double> steamSpeed;
-            if (now - steamRead >= 3000) {
-                steamRead = now;
-                steamNow = SteamDownloads();
-                for (const auto& game : steamNow) {
-                    auto& last = steamLast[game.id];
-                    if (last.second && now > last.second && game.done > last.first) {
-                        double rate = double(game.done - last.first) * 1000.0 / double(now - last.second);
-                        double& speed = steamSpeed[game.id];
-                        speed = speed > 0 ? speed * .6 + rate * .4 : rate;
-                    }
-                    if (game.done != last.first) last = {game.done, now};
-                }
-            }
-            if (!steamNow.empty()) {
-                const SteamDownload& game = steamNow.front();
-                Item item;
-                item.kind = Kind::Steam;
-                item.title = steamNow.size() > 1 ? Count(steamNow.size(), L"게임 %d개 받는 중", L"Downloading %d games", L"%d 本のゲームをダウンロード中", L"正在下载 %d 个游戏") : game.name;
-                item.progress = std::clamp(double(game.done) / double(game.total), 0.0, 1.0);
-                double speed = steamSpeed[game.id];
-                item.detail = std::to_wstring(int(item.progress * 100)) + L"%" + (speed > 0 ? L" · " + Bytes(speed) + L"/s" : L"");
-                item.key = L"steam|" + game.id;
-                wchar_t exe[MAX_PATH] = L"";
-                DWORD size = sizeof(exe);
-                if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe", RRF_RT_REG_SZ, nullptr, exe, &size) == ERROR_SUCCESS) {
-                    item.icon = exe;
-                    std::replace(item.icon.begin(), item.icon.end(), L'/', L'\\');
-                }
-                items.push_back(item);
-                std::lock_guard<std::mutex> lock(gate);
-                appProgress[L"steam.exe"] = item.progress;
-            } else {
-                std::lock_guard<std::mutex> lock(gate);
-                appProgress.erase(L"steam.exe");
-            }
-        }
-        // the badges apps put on their Windows taskbar buttons (Discord's red dot for unread messages is an
-        // overlay icon, given only to Windows' own taskbar): its hidden buttons are read every 3 s through UI
-        // Automation — a button whose words or status carry more than "<app> - N windows" has one.
-        {
-            static ULONGLONG taskbarRead = 0;
-            static std::map<std::wstring, std::wstring> lastWords;
-            if (now - taskbarRead >= 3000) {
-                taskbarRead = now;
-                if (!automation && SUCCEEDED(init))
-                    automation = CreateAutomationClient();
-                std::map<std::wstring, bool> found = TaskbarAlerts(automation.Get(), lastWords);
-                std::lock_guard<std::mutex> lock(gate);
-                appAlerts = std::move(found);
-            }
-        }
-        // Discord's mute and deafen, read every 2 s during a call.
-        {
-            static ULONGLONG discordRead = 0;
-            static AppWindow discordOwner;
-            if (call && now - discordRead >= 2000) {
-                discordRead = now;
-                if (!automation && SUCCEEDED(init))
-                    automation = CreateAutomationClient();
-                bool muted = false, deafened = false, canLeave = false;
-                const HWND source = DiscordWindow();
-                ReadDiscord(automation.Get(), source, muted, deafened, canLeave);
-                discordOwner = canLeave ? WindowIdentity(source) : AppWindow{};
-                discordMuted = muted;
-                discordDeafened = deafened;
-            } else if (!call) {
-                discordMuted = discordDeafened = false;
-                discordOwner = {};
-                discordRead = 0;
-            }
-            if (call && discordOwner.handle) {
-                for (auto& item : items) if (item.kind == Kind::Call) {
-                    item.sourceWindow = discordOwner.handle;
-                    item.launchTarget = discordOwner.executable;
-                    item.sourceStarted = discordOwner.started;
-                    break;
-                }
-            }
-        }
-        {
-            static bool wasCall = false;
-            if (call != wasCall) {
-                wasCall = call;
-                Log("live", call ? "Discord call found" : "Discord call ended");
-            }
-        }
-        // Claude answering (the UI is read every 3 s).
-        if (Wanted(settings, "LiveClaude")) {
-            if (now - lastClaude >= 3000) {
-                lastClaude = now;
-                std::wstring title;
-                HWND window = ClaudeWindow(title);
-                bool answering = false;
-                if (window) {
-                    if (!automation && SUCCEEDED(init))
-                        automation = CreateAutomationClient();
-                    ULONGLONG asked = GetTickCount64();
-                    answering = ClaudeAnswering(automation.Get(), window);
-                    static bool slowLogged = false;
-                    if (GetTickCount64() - asked > 400 && !slowLogged) {
-                        slowLogged = true;
-                        Log("live", "Claude window read took " + std::to_string(GetTickCount64() - asked) + " ms");
-                    }
-                }
-                // a hidden Claude window stops updating what UI Automation sees, so its stop key stays after
-                // the answer is done. Its flash or notification ends it; the stop key then counts again only once
-                // the window has been in front (read fresh) or shows no stop key.
-                static bool staleStop = false;
-                if (claudeAnswering && claudeSignal.load() > claudeSince) {
-                    claudeAnswering = false;
-                    staleStop = true;
-                    Log("live", "Claude answer ended (its window flashed or it sent a notification)");
-                }
-                if (staleStop) {
-                    bool front = window && GetForegroundWindow() == window;
-                    if (!answering || front) staleStop = false;  // read fresh: what it shows counts again
-                    else answering = false;
-                }
-                if (answering && !claudeAnswering) claudeSince = now;
-                claudeAnswering = answering;
-                claudeTitle = ClaudeChat(title);
-                claudeOwner = answering ? WindowIdentity(window) : AppWindow{};
-            }
-            if (claudeAnswering) {
-                Item item;
-                item.kind = Kind::Claude;
-                item.seconds = double(now - claudeSince) / 1000;
-                item.title = claudeTitle;
-                item.icon = claudeOwner.handle ? claudeOwner.executable : ProcessPath(L"claude.exe");
-                item.sourceWindow = claudeOwner.handle;
-                item.sourceStarted = claudeOwner.started;
-                item.launchTarget = claudeOwner.executable;
-                long long minutes = (long long)(item.seconds / 60);
-                item.detail = minutes > 0 ? Count(minutes, L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟")
-                                           : Count((long long)item.seconds, L"%d초째 생각 중", L"Thinking for %d s", L"%d 秒考え中", L"已思考 %d 秒");
-                item.key = L"claude|" + std::to_wstring(claudeSince);
-                items.push_back(item);
-            }
-        } else {
-            claudeAnswering = false;
-        }
-
-        if (Wanted(settings, "LiveAntigravity") || Wanted(settings, "LiveChatGPT") || Wanted(settings, "LiveGemini") ||
-            Wanted(settings, "LiveStrata") || Wanted(settings, "LiveLMStudio") || Wanted(settings, "LiveOpenCode") ||
-            Wanted(settings, "LiveGalaxyConnect") || Wanted(settings, "LiveQuickShare") || Wanted(settings, "LiveInternetHelper")) {
-            if (!automation && SUCCEEDED(init))
-                automation = CreateAutomationClient();
-        }
-        for (auto& item : AssistantItems(automation.Get(), settings)) items.push_back(std::move(item));
-        for (auto& item : SamsungItems(automation.Get(), settings)) items.push_back(std::move(item));
-        for (auto& item : PrismOverrideItems(settings)) items.push_back(std::move(item));
-        {
-            bool bixbyListening = false;
-            for (const auto& use : mic) bixbyListening = bixbyListening || IsBixbyWindow(L"", use.app);
-            for (auto& item : BixbyItems(settings, bixbyListening)) items.push_back(std::move(item));
-        }
-
-        // Downloads and copies.
-        if (Wanted(settings, "LiveTransfer")) {
-            if (now - lastDownloads >= 2000) {
-                lastDownloads = now;
-                downloads = BrowserDownloads();
-            }
-            for (auto& download : downloads) {
-                long long size = FileSize(download.path);
-                if (size >= 0) download.received = size;
-                auto& last = lastSize[download.path];
-                if (last.second && now > last.second && download.received >= last.first) {
-                    double rate = double(download.received - last.first) * 1000.0 / double(now - last.second);
-                    double& speed = speeds[download.path];
-                    speed = speed > 0 ? speed * .6 + rate * .4 : rate;
-                }
-                last = {download.received, now};
-            }
-            HWND singleCopy = nullptr;
-            int copy = ExplorerCopy(singleCopy);
-            // copying, moving or deleting (read every 2 s while the dialog is there).
-            static int operation = -1;
-            static ULONGLONG operationRead = 0;
-            if (copy < 0) {
-                operation = -1;
-            } else if (now - operationRead >= 2000 || operation < 0) {
-                operationRead = now;
-                if (!automation && SUCCEEDED(init))
-                    automation = CreateAutomationClient();
-                int read = ExplorerOperation(automation.Get());
-                if (read >= 0) operation = read;
-            }
-            {
-                std::map<std::wstring, double> progress;
-                std::map<std::wstring, std::pair<long long, long long>> sums;
-                for (const auto& download : downloads)
-                    if (!download.browser.empty() && download.total > 0) {
-                        sums[download.browser].first += download.received;
-                        sums[download.browser].second += download.total;
-                    }
-                for (const auto& [program, sum] : sums) progress[program] = std::clamp(double(sum.first) / double(sum.second), 0.0, 1.0);
-                if (copy >= 0) progress[L"explorer.exe"] = copy / 100.0;
-                std::lock_guard<std::mutex> lock(gate);
-                auto steam = appProgress.find(L"steam.exe");
-                if (steam != appProgress.end()) progress[L"steam.exe"] = steam->second;
-                appProgress = progress;
-            }
-            if (!downloads.empty()) {
-                const Download& first = downloads.front();
-                Item item;
-                item.kind = Kind::Transfer;
-                item.title = downloads.size() > 1 ? Count(downloads.size(), L"파일 %d개 받는 중", L"Downloading %d files", L"%d 個のファイルをダウンロード中", L"正在下载 %d 个文件") : first.name;
-                double speed = 0;
-                long long received = 0, total = 0;
-                for (const auto& download : downloads) {
-                    speed += speeds[download.path];
-                    received += download.received;
-                    total = total >= 0 && download.total > 0 ? total + download.total : -1;
-                }
-                std::wstring rate = speed > 0 ? L" · " + Bytes(speed) + L"/s" : L"";
-                if (total > 0) {
-                    item.progress = std::clamp(double(received) / double(total), 0.0, 1.0);
-                    item.detail = std::to_wstring(int(item.progress * 100)) + L"%" + rate;
-                } else {
-                    item.detail = Bytes(double(received)) + rate;
-                }
-                item.key = L"download|" + first.path;
-                item.icon = first.browser.empty() ? L"" : ProcessPath(first.browser.c_str());
-                items.push_back(item);
-            } else if (copy >= 0) {
-                Item item;
-                item.kind = Kind::Transfer;
-                item.title = operation == 2   ? loc::Say(L"파일 삭제 중", L"Deleting files", L"ファイルを削除中", L"正在删除文件")
-                             : operation == 1 ? loc::Say(L"파일 이동 중", L"Moving files", L"ファイルを移動中", L"正在移动文件")
-                             : operation == 0 ? loc::Say(L"파일 복사 중", L"Copying files", L"ファイルをコピー中", L"正在复制文件")
-                                              : loc::Say(L"파일 작업 중", L"Working on files", L"ファイルを処理中", L"正在处理文件");
-                item.progress = copy / 100.0;
-                item.detail = Count(copy, L"%d% 완료", L"%d% done", L"%d% 完了", L"已完成 %d%");
-                item.key = L"copy|" + std::to_wstring(operation);
-                {
-                    wchar_t windows[MAX_PATH] = L"";
-                    GetWindowsDirectoryW(windows, MAX_PATH);
-                    item.icon = std::wstring(windows) + L"\\explorer.exe";
-                    const auto source = WindowIdentity(singleCopy);
-                    if (source.handle && _wcsicmp(source.executable.c_str(), item.icon.c_str()) == 0) {
-                        item.sourceWindow = source.handle;
-                        item.sourceStarted = source.started;
-                        item.launchTarget = source.executable;
-                    }
-                }
-                items.push_back(item);
-            }
-            for (auto it = lastSize.begin(); it != lastSize.end();)
-                it = std::any_of(downloads.begin(), downloads.end(), [&](const Download& d) { return d.path == it->first; }) ? std::next(it) : lastSize.erase(it);
-        }
+        CollectAssistantActivity(init, automation, lastSize, speeds, lastDownloads, downloads, now, settings, items, mic);
 
         if (!Wanted(settings, "LiveTransfer")) {
             std::lock_guard<std::mutex> lock(gate);
             for (auto it = appProgress.begin(); it != appProgress.end();) it = it->first == L"steam.exe" ? std::next(it) : appProgress.erase(it);
         }
-        // Microphone and camera (other than Discord's call microphone).
-        if (Wanted(settings, "LivePrivacy")) {
-            std::vector<std::wstring> apps;
-            bool micOn = false, camOn = false;
-            std::wstring firstPath;
-            for (const auto& use : mic) {
-                if (call && Lower(Leaf(use.app)) == L"discord.exe") continue;
-                if (Wanted(settings, "LivePhone") && phone_calls::Identify(use.app) != phone_calls::Client::None) continue;
-                if (firstPath.empty() && use.app.find(L'\\') != std::wstring::npos) firstPath = use.app;
-                micOn = true;
-                std::wstring name = AppName(use.app);
-                if (std::find(apps.begin(), apps.end(), name) == apps.end()) apps.push_back(name);
-            }
-            for (const auto& use : cam) {
-                if (firstPath.empty() && use.app.find(L'\\') != std::wstring::npos) firstPath = use.app;
-                camOn = true;
-                std::wstring name = AppName(use.app);
-                if (std::find(apps.begin(), apps.end(), name) == apps.end()) apps.push_back(name);
-            }
-            if (micOn || camOn) {
-                Item item;
-                item.kind = Kind::Privacy;
-                item.title = micOn && camOn ? loc::Say(L"마이크·카메라 사용 중", L"Microphone and camera in use", L"マイク・カメラ使用中", L"麦克风和摄像头使用中")
-                            : micOn        ? loc::Say(L"마이크 사용 중", L"Microphone in use", L"マイク使用中", L"麦克风使用中")
-                                           : loc::Say(L"카메라 사용 중", L"Camera in use", L"カメラ使用中", L"摄像头使用中");
-                for (size_t i = 0; i < apps.size(); ++i) item.detail += (i ? L", " : L"") + apps[i];
-                item.key = item.title + L"|" + item.detail;
-                item.icon = firstPath;
-                items.push_back(item);
-            }
-        }
+        AddPrivacyIndicators(settings, items, mic, cam, call);
 
-        // The focus session.
-        {
-            std::lock_guard<std::mutex> lock(gate);
-            if (focusLength && now - focusStart >= focusLength) {
-                focusLength = 0;
-                MessageBeep(MB_ICONASTERISK);
-            }
-            if (focusLength) {
-                Item item;
-                item.kind = Kind::Focus;
-                item.seconds = double(focusLength - (now - focusStart)) / 1000;
-                item.total = double(focusLength) / 1000;
-                item.progress = 1 - item.seconds / item.total;
-                item.title = loc::Say(L"집중 세션", L"Focus session", L"集中セッション", L"专注时段");
-                item.detail = Left(Clock(std::ceil(item.seconds)));
-                item.key = L"focus|" + std::to_wstring(focusStart);
-                items.push_back(item);
-            }
-        }
-
-        // do not disturb, while it is on.
-        if (Wanted(settings, "LiveQuiet")) {
-            static std::unique_ptr<DoNotDisturb> quiet;
-            static ULONGLONG quietRead = 0, quietSince = 0;
-            if (!quiet) quiet = std::make_unique<DoNotDisturb>(nullptr);
-            if (now - quietRead >= 2000) {
-                quietRead = now;
-                quiet->Refresh();
-            }
-            DoNotDisturb::State state = quiet->Read();
-            // not while only an automatic rule holds it (a video in full screen turned it on).
-            if (state.available && state.enabled && !state.automatic) {
-                if (!quietSince) quietSince = now;
-                Item item;
-                item.kind = Kind::Quiet;
-                item.seconds = double(now - quietSince) / 1000;
-                item.title = loc::Say(L"방해 금지", L"Do not disturb", L"応答不可", L"勿扰");
-                long long minutes = (long long)(item.seconds / 60);
-                item.detail = minutes >= 60 ? Count(minutes / 60, L"%d시간째 켜짐", L"On for %d h", L"%d 時間オン", L"已开启 %d 小时")
-                             : minutes > 0  ? Count(minutes, L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟")
-                                            : loc::Say(L"켜짐", L"On", L"オン", L"已开启");
-                item.key = L"quiet|" + std::to_wstring(quietSince);
-                items.push_back(item);
-            } else {
-                quietSince = 0;
-            }
-            std::lock_guard<std::mutex> lock(gate);
-            quietSwitch = [] {
-                if (quiet) quiet->Toggle();
-            };
-        }
-        // The charger, for 10 s after it is connected.
-        SYSTEM_POWER_STATUS power{};
-        if (GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255) {
-            bool ac = power.ACLineStatus == 1;
-            if (acKnown && ac && !wasAc && Wanted(settings, "LiveCharging")) chargeShown = now;
-            if (!ac) {
-                chargeShown = 0;
-                keepCharge = false;
-            }
-            if (ULONGLONG let = letChargeGo.exchange(0); let && chargeShown) chargeShown = let;
-            wasAc = ac;
-            acKnown = true;
-            if (chargeShown && (keepCharge || now - chargeShown < 10000)) {
-                Item item;
-                item.kind = Kind::Charging;
-                int level = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : -1;
-                item.title = std::wstring(loc::Say(L"충전 중", L"Charging", L"充電中", L"正在充电")) + (level >= 0 ? L" · " + std::to_wstring(level) + L"%" : L"");
-                SYSTEM_BATTERY_STATE state{};
-                item.detail = loc::Say(L"충전기 연결됨", L"Charger connected", L"充電器接続済み", L"已连接充电器");
-                if (CallNtPowerInformation(SystemBatteryState, nullptr, 0, &state, sizeof(state)) == 0 && state.Charging && LONG(state.Rate) > 0 &&
-                    state.MaxCapacity > state.RemainingCapacity) {
-                    double hours = double(state.MaxCapacity - state.RemainingCapacity) / double(LONG(state.Rate));
-                    long long minutes = (long long)std::ceil(hours * 60);
-                    item.detail = UntilFull(minutes);
-                }
-                item.progress = level >= 0 ? level / 100.0 : -1;
-                item.key = L"charge|" + std::to_wstring(chargeShown);
-                items.push_back(item);
-            }
-        }
-
-        // test items (settings: 테스트용 더미 Now Bar), each of a kind nothing real shows now, with moving
-        // progress and times; their card keys do nothing.
-        {
-            int dummies = std::clamp(int(settings["NowBarDummy"].Number(0)), 0, 10);
-            // a higher count than before brings the closed ones back.
-            static int dummiesBefore = 0;
-            if (dummies > dummiesBefore) dummyGone = 0;
-            dummiesBefore = dummies;
-            static ULONGLONG dummyFrom = 0;
-            if (!dummies) dummyFrom = 0;
-            else if (!dummyFrom) dummyFrom = now;
-            double age = double(now - dummyFrom) / 1000;
-            wchar_t windows[MAX_PATH] = L"";
-            GetWindowsDirectoryW(windows, MAX_PATH);
-            auto clock = [](double seconds) {
-                long long s = (long long)seconds;
-                wchar_t text[16];
-                swprintf(text, 16, L"%lld:%02lld", s / 60, s % 60);
-                return std::wstring(text);
-            };
-            struct Dummy {
-                Kind kind;
-                std::wstring title;
-            };
-            // up to ten, one of each live kind (a Now Bar item is told apart by its kind).
-            const Dummy kinds[] = {{Kind::Transfer, L"테스트 파일.zip"},     {Kind::Call, L"디스코드 통화 중 (테스트)"}, {Kind::Claude, L"테스트 채팅"},
-                                   {Kind::Steam, L"테스트 게임 업데이트"},     {Kind::Privacy, L"마이크 사용 중"},          {Kind::Phone, L"휴대폰 통화 (테스트)"},
-                                   {Kind::Focus, L"집중 모드 (테스트)"},       {Kind::Charging, L"충전 중 (테스트)"},       {Kind::Buds, L"Galaxy Buds (테스트)"},
-                                   {Kind::Quiet, L"방해 금지 (테스트)"}};
-            int added = 0;
-            for (const auto& dummy : kinds) {
-                if (added >= dummies) break;
-                bool taken = std::any_of(items.begin(), items.end(), [&](const Item& real) { return real.kind == dummy.kind; });
-                if (taken || (dummyGone & (1u << unsigned(dummy.kind)))) continue;
-                Item item;
-                item.kind = dummy.kind;
-                item.title = dummy.title;
-                item.key = L"dummy|" + std::to_wstring(int(dummy.kind));
-                item.seconds = age;
-                item.icon = DummyIcon(dummy.kind);
-                switch (dummy.kind) {
-                case Kind::Transfer: {
-                    item.progress = std::fmod(age / 20, 1.0);
-                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · 12.4MB/s";
-                    break;
-                }
-                case Kind::Steam:
-                    item.progress = std::fmod(age / 30, 1.0);
-                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + Left(clock(30 - std::fmod(age, 30)));
-                    break;
-                case Kind::Claude: item.detail = Count(int(age / 60), L"%d분째 생각 중", L"Thinking for %d min", L"%d 分考え中", L"已思考 %d 分钟"); break;
-                case Kind::Privacy: item.detail = L"테스트 앱"; break;
-                case Kind::Charging:
-                    item.progress = std::fmod(.35 + age / 120, 1.0);
-                    item.detail = std::to_wstring(int(item.progress * 100)) + L"% · " + UntilFull((long long)(60 * (1 - item.progress)));
-                    break;
-                case Kind::Buds: item.detail = BudsLevels(80, 75, 60); break;
-                case Kind::Focus: item.detail = Left(clock(std::max(0.0, 1500 - age))); break;
-                case Kind::Quiet: item.detail = Count(int(age / 60), L"%d분째 켜짐", L"On for %d min", L"%d 分オン", L"已开启 %d 分钟"); break;
-                default: item.detail = clock(age); break;
-                }
-                items.push_back(item);
-                ++added;
-            }
-        }
-
-        // Dismissed ones stay away until their key changes.
-        std::vector<Item> shown;
-        std::wstring next;
-        {
-            std::lock_guard<std::mutex> lock(gate);
-            for (auto& item : items) {
-                auto put = dismissed.find(item.kind);
-                if (put != dismissed.end() && put->second == item.key) continue;
-                shown.push_back(item);
-            }
-            std::stable_sort(shown.begin(), shown.end(), [](const Item& a, const Item& b) { return a.kind < b.kind; });
-            // The times and amounts move by the watchers' own clocks: only what is there, and its name, count.
-            for (const auto& item : shown) next += std::to_wstring(int(item.kind)) + L"|" + item.key + L"|" + item.title + L"|" + std::to_wstring(ULONG_PTR(item.sourceWindow)) + L":" + std::to_wstring(item.sourceStarted) + L"\n";
-            current = shown;
-        }
-        if (next != signature) {
-            signature = next;
-            activity::LiveChanged();
-        }
+        CollectLiveItems(acKnown, wasAc, chargeShown, signature, now, settings, items);
     }
     automation = {};
     if (SUCCEEDED(init)) CoUninitialize();
+}
+
+void Work() {
+    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    Com<IUIAutomation> automation;
+    std::map<std::wstring, std::pair<long long, ULONGLONG>> lastSize;  // download path → bytes, tick
+    std::map<std::wstring, double> speeds;
+    bool wasAc = true, acKnown = false;
+    ULONGLONG chargeShown = 0, claudeSince = 0, lastClaude = 0, lastDownloads = 0;
+    bool claudeAnswering = false;
+    ClearInactiveTransfers(init, automation, lastSize, speeds, acKnown, wasAc, lastClaude, claudeSince, lastDownloads, chargeShown, claudeAnswering);
 }
 
 void Start() {
@@ -1372,32 +1495,36 @@ void OpenLive(const activity::Item& item) {
     OpenLive(item.kind);
 }
 
+static bool FindLiveWindow(const wchar_t*& exe) {
+    struct Look {
+        const wchar_t* exe;
+        HWND found = nullptr;
+    } look{exe};
+    EnumWindows([](HWND window, LPARAM data) {
+        auto* into = reinterpret_cast<Look*>(data);
+        if (!IsWindowVisible(window) && !IsIconic(window)) return TRUE;
+        if (GetWindow(window, GW_OWNER) || GetWindowTextLengthW(window) == 0) return TRUE;
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+        if (!handle) return TRUE;
+        wchar_t image[MAX_PATH] = L"";
+        DWORD size = MAX_PATH;
+        bool match = QueryFullProcessImageNameW(handle, 0, image, &size) && _wcsicmp(Leaf(image).c_str(), into->exe) == 0;
+        CloseHandle(handle);
+        if (!match) return TRUE;
+        into->found = window;
+        return FALSE;
+    }, LPARAM(&look));
+    if (!look.found) return false;
+    if (IsIconic(look.found)) ShowWindow(look.found, SW_RESTORE);
+    SetForegroundWindow(look.found);
+    return true;
+}
+
 void OpenLive(Kind kind) {
     auto bring = [](const wchar_t* exe) {
-        struct Look {
-            const wchar_t* exe;
-            HWND found = nullptr;
-        } look{exe};
-        EnumWindows([](HWND window, LPARAM data) {
-            auto* into = reinterpret_cast<Look*>(data);
-            if (!IsWindowVisible(window) && !IsIconic(window)) return TRUE;
-            if (GetWindow(window, GW_OWNER) || GetWindowTextLengthW(window) == 0) return TRUE;
-            DWORD process = 0;
-            GetWindowThreadProcessId(window, &process);
-            HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-            if (!handle) return TRUE;
-            wchar_t image[MAX_PATH] = L"";
-            DWORD size = MAX_PATH;
-            bool match = QueryFullProcessImageNameW(handle, 0, image, &size) && _wcsicmp(Leaf(image).c_str(), into->exe) == 0;
-            CloseHandle(handle);
-            if (!match) return TRUE;
-            into->found = window;
-            return FALSE;
-        }, LPARAM(&look));
-        if (!look.found) return false;
-        if (IsIconic(look.found)) ShowWindow(look.found, SW_RESTORE);
-        SetForegroundWindow(look.found);
-        return true;
+        return FindLiveWindow(exe);
     };
     if (kind == Kind::Call) bring(L"Discord.exe");
     else if (kind == Kind::Claude) bring(L"claude.exe");
@@ -1456,29 +1583,7 @@ bool DiscordMuteName(const std::wstring& text) {
     return text.rfind(L"음소거", 0) == 0 || text.rfind(L"마이크", 0) == 0 || text.rfind(L"mute", 0) == 0 || text.rfind(L"unmute", 0) == 0;
 }
 
-bool DiscordButton(const std::function<bool(const std::wstring&)>& match) {
-    HWND window = DiscordWindow();
-    if (!window) return false;
-    auto automation = CreateAutomationClient();
-    if (!automation)
-        return false;
-    Com<IUIAutomationElement> root;
-    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
-    VARIANT button, check;
-    VariantInit(&button);
-    VariantInit(&check);
-    button.vt = check.vt = VT_I4;
-    button.lVal = UIA_ButtonControlTypeId;
-    check.lVal = UIA_CheckBoxControlTypeId;
-    Com<IUIAutomationCondition> buttons, checks, either;
-    Com<IUIAutomationCacheRequest> cache;
-    Com<IUIAutomationElementArray> found;
-    if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, button, buttons.Put())) ||
-        FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, check, checks.Put())) ||
-        FAILED(automation->CreateOrCondition(buttons.Get(), checks.Get(), either.Put())) || FAILED(automation->CreateCacheRequest(cache.Put())))
-        return false;
-    cache->AddProperty(UIA_NamePropertyId);
-    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, either.Get(), cache.Get(), found.Put())) || !found) return false;
+static bool FindDiscordAction(auto& match, auto& found) {
     int count = 0;
     found->get_Length(&count);
     std::string seen;
@@ -1510,6 +1615,32 @@ bool DiscordButton(const std::function<bool(const std::wstring&)>& match) {
     // Written down, so the names Discord really uses can be matched.
     Log("live", "Discord control not found among: " + (seen.empty() ? std::string("(none)") : seen));
     return false;
+}
+
+bool DiscordButton(const std::function<bool(const std::wstring&)>& match) {
+    HWND window = DiscordWindow();
+    if (!window) return false;
+    auto automation = CreateAutomationClient();
+    if (!automation)
+        return false;
+    Com<IUIAutomationElement> root;
+    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root) return false;
+    VARIANT button, check;
+    VariantInit(&button);
+    VariantInit(&check);
+    button.vt = check.vt = VT_I4;
+    button.lVal = UIA_ButtonControlTypeId;
+    check.lVal = UIA_CheckBoxControlTypeId;
+    Com<IUIAutomationCondition> buttons, checks, either;
+    Com<IUIAutomationCacheRequest> cache;
+    Com<IUIAutomationElementArray> found;
+    if (FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, button, buttons.Put())) ||
+        FAILED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, check, checks.Put())) ||
+        FAILED(automation->CreateOrCondition(buttons.Get(), checks.Get(), either.Put())) || FAILED(automation->CreateCacheRequest(cache.Put())))
+        return false;
+    cache->AddProperty(UIA_NamePropertyId);
+    if (FAILED(root->FindAllBuildCache(TreeScope_Descendants, either.Get(), cache.Get(), found.Put())) || !found) return false;
+    return FindDiscordAction(match, found);
 }
 
 void DiscordKeys(WORD key) {
@@ -1579,6 +1710,43 @@ bool CameraBlocked() {
     return _wcsicmp(value, L"Deny") == 0;
 }
 
+static void DispatchLiveAction(auto& action) {
+    switch (action) {
+    case LiveAction::DiscordMute:
+        if (!DiscordButton(DiscordMuteName)) DiscordKeys('M');
+        break;
+    case LiveAction::DiscordDeafen:
+        if (!DiscordButton(DiscordDeafenName)) DiscordKeys('D');
+        break;
+    case LiveAction::DiscordLeave:
+        if (!DiscordButton([](const std::wstring& text) {
+                return text.rfind(L"연결 끊기", 0) == 0 || text.rfind(L"통화 나가기", 0) == 0 || text.rfind(L"disconnect", 0) == 0 || text.rfind(L"leave call", 0) == 0;
+            }))
+            Log("live", "Discord disconnect button not found");
+        break;
+    case LiveAction::Microphone: {
+        Com<IAudioEndpointVolume> volume = MicrophoneVolume();
+        BOOL muted = FALSE;
+        if (volume && SUCCEEDED(volume->GetMute(&muted))) {
+            volume->SetMute(!muted, nullptr);
+            Log("live", muted ? "microphone unmuted" : "microphone muted");
+        }
+        break;
+    }
+    case LiveAction::Camera: {
+        bool blocked = CameraBlocked();
+        const wchar_t* next = blocked ? L"Allow" : L"Deny";
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, kCameraConsent, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
+            RegSetValueExW(key, L"Value", 0, REG_SZ, reinterpret_cast<const BYTE*>(next), DWORD((wcslen(next) + 1) * sizeof(wchar_t)));
+            RegCloseKey(key);
+            Log("live", blocked ? "camera allowed" : "camera denied");
+        }
+        break;
+    }
+    }
+}
+
 void RunLive(LiveAction action) {
     std::lock_guard<std::mutex> lock(gate);
     if (stopping) {
@@ -1586,40 +1754,7 @@ void RunLive(LiveAction action) {
     }
     actions.emplace_back([action] {
         HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        switch (action) {
-        case LiveAction::DiscordMute:
-            if (!DiscordButton(DiscordMuteName)) DiscordKeys('M');
-            break;
-        case LiveAction::DiscordDeafen:
-            if (!DiscordButton(DiscordDeafenName)) DiscordKeys('D');
-            break;
-        case LiveAction::DiscordLeave:
-            if (!DiscordButton([](const std::wstring& text) {
-                    return text.rfind(L"연결 끊기", 0) == 0 || text.rfind(L"통화 나가기", 0) == 0 || text.rfind(L"disconnect", 0) == 0 || text.rfind(L"leave call", 0) == 0;
-                }))
-                Log("live", "Discord disconnect button not found");
-            break;
-        case LiveAction::Microphone: {
-            Com<IAudioEndpointVolume> volume = MicrophoneVolume();
-            BOOL muted = FALSE;
-            if (volume && SUCCEEDED(volume->GetMute(&muted))) {
-                volume->SetMute(!muted, nullptr);
-                Log("live", muted ? "microphone unmuted" : "microphone muted");
-            }
-            break;
-        }
-        case LiveAction::Camera: {
-            bool blocked = CameraBlocked();
-            const wchar_t* next = blocked ? L"Allow" : L"Deny";
-            HKEY key = nullptr;
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, kCameraConsent, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
-                RegSetValueExW(key, L"Value", 0, REG_SZ, reinterpret_cast<const BYTE*>(next), DWORD((wcslen(next) + 1) * sizeof(wchar_t)));
-                RegCloseKey(key);
-                Log("live", blocked ? "camera allowed" : "camera denied");
-            }
-            break;
-        }
-        }
+        DispatchLiveAction(action);
         if (SUCCEEDED(init)) CoUninitialize();
         activity::LiveChanged();
     });

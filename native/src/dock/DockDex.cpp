@@ -17,6 +17,27 @@ constexpr float kBar = dex::Bar, kPillHeight = dex::PillHeight;
 
 }  // namespace
 
+void Dock::ReserveDexBand(const MONITORINFO& info, int& height) {
+    int band = behindDock || autoHide ? 0 : height;
+    if (appbar && (reservedSide != ABE_BOTTOM || reservedMonitor != Monitor())) Reserve(0);
+    reservedSide = ABE_BOTTOM;
+    reservedMonitor = Monitor();
+    if (NeedsReservation(band, info.rcMonitor)) Reserve(band);
+}
+
+void Dock::PlaceDexMonitor(const MONITORINFO& info, float& scale, int& height) {
+    if (replace) {
+        ReserveDexBand(info, height);
+    }
+    if (edge) {
+        int strip = std::max(2, int(2 * scale / style::DockZoom() + .5f));
+        SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
+                     SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
+    }
+    start.Hide();
+    if(!style::companionBar)status.Hide(); // Companion owns the other (upper) status HWND.
+}
+
 void Dock::LayoutDex(const MONITORINFO& info) {
     if(!displayApps){apps.Hide();start.Hide();if(appbar)Reserve(0);if(lowerLaneChanged)lowerLaneChanged();return;}
     float scale = apps.Scale();
@@ -43,20 +64,7 @@ void Dock::LayoutDex(const MONITORINFO& info) {
     appsRightDip=dexRow.right*style::DockZoom();
     style::dockLift=0;
     topDip = float(top - info.rcMonitor.top) / (scale / style::DockZoom());
-    if (replace) {
-        int band = behindDock || autoHide ? 0 : height;
-        if (appbar && (reservedSide != ABE_BOTTOM || reservedMonitor != Monitor())) Reserve(0);
-        reservedSide = ABE_BOTTOM;
-        reservedMonitor = Monitor();
-        if (NeedsReservation(band, info.rcMonitor)) Reserve(band);
-    }
-    if (edge) {
-        int strip = std::max(2, int(2 * scale / style::DockZoom() + .5f));
-        SetWindowPos(edge, HWND_TOPMOST, info.rcMonitor.left, info.rcMonitor.bottom - strip, info.rcMonitor.right - info.rcMonitor.left, strip,
-                     SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
-    }
-    start.Hide();
-    if(!style::companionBar)status.Hide(); // Companion owns the other (upper) status HWND.
+    PlaceDexMonitor(info, scale, height);
     RECT before{},desired{info.rcMonitor.left,top,info.rcMonitor.right,top+height};GetWindowRect(apps.Handle(),&before);
     if(!EqualRect(&before,&desired))apps.Place(desired.left,desired.top,desired.right-desired.left,height);
     apps.SetGlassShape(D2D1::RectF(0, 0, appsWidth, kBar), 0);
@@ -83,6 +91,23 @@ D2D1_RECT_F Dock::DexSlot(int slot) const {
     return {dexLeft+x,0,dexLeft+x+w,kBar};
 }
 
+void Dock::DrawDexSearch(ID2D1DeviceContext*& context, auto& brush) {
+    const float kPillWidth=dexRow.pill;
+    const DockPress* search = PressOf(kSearchSlot);
+    float grow = search ? search->cell.scale.value * search->Scale() : 1.f;
+    D2D1_POINT_2F centre = D2D1::Point2F(dexLeft + kPillWidth / 2, kBar / 2);
+    D2D1_MATRIX_3X2_F outer;
+    context->GetTransform(&outer);
+    context->SetTransform(D2D1::Matrix3x2F::Scale(grow, grow, centre) * outer);
+    brush->SetColor(D2D1::ColorF(0xFFFFFF, 0x59 / 255.f));
+    D2D1_RECT_F pill = D2D1::RectF(dexLeft, (kBar - kPillHeight) / 2, dexLeft + kPillWidth, (kBar + kPillHeight) / 2);
+    context->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillHeight / 2, kPillHeight / 2), brush.Get());
+    glyphs::Draw(context, "search", D2D1::ColorF(0x2F7FE0), D2D1::Point2F(dexLeft + 11 + 7.5f, kBar / 2), 15);
+    if(kPillWidth>60)draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
+                D2D1::ColorF(0x4E5A66), false);
+    context->SetTransform(outer);
+}
+
 // Behind the apps: the bar's tint and top edge, the finder pill and the keys.
 void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     Com<ID2D1SolidColorBrush> brush;
@@ -101,20 +126,7 @@ void Dock::DrawDexBar(ID2D1DeviceContext* context) {
     };
     // The finder pill keeps its own colours on any wallpaper.
     if(dexRow.pill>0){
-    const float kPillWidth=dexRow.pill;
-    const DockPress* search = PressOf(kSearchSlot);
-    float grow = search ? search->cell.scale.value * search->Scale() : 1.f;
-    D2D1_POINT_2F centre = D2D1::Point2F(dexLeft + kPillWidth / 2, kBar / 2);
-    D2D1_MATRIX_3X2_F outer;
-    context->GetTransform(&outer);
-    context->SetTransform(D2D1::Matrix3x2F::Scale(grow, grow, centre) * outer);
-    brush->SetColor(D2D1::ColorF(0xFFFFFF, 0x59 / 255.f));
-    D2D1_RECT_F pill = D2D1::RectF(dexLeft, (kBar - kPillHeight) / 2, dexLeft + kPillWidth, (kBar + kPillHeight) / 2);
-    context->FillRoundedRectangle(D2D1::RoundedRect(pill, kPillHeight / 2, kPillHeight / 2), brush.Get());
-    glyphs::Draw(context, "search", D2D1::ColorF(0x2F7FE0), D2D1::Point2F(dexLeft + 11 + 7.5f, kBar / 2), 15);
-    if(kPillWidth>60)draw::Label(context, L"파인더", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(dexLeft + 33, pill.top, pill.right - 8, pill.bottom),
-                D2D1::ColorF(0x4E5A66), false);
-    context->SetTransform(outer);
+    DrawDexSearch(context, brush);
     }
     const auto startBox=DexSlot(kDexStartSlot),gridBox=DexSlot(kDexAppsSlot);
     key(kDexStartSlot,"windows-start",(startBox.left+startBox.right)/2,19);

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -220,6 +221,56 @@ private:
     bool DrawBuds(ID2D1DeviceContext* context, const std::wstring& key, const D2D1_COLOR_F& ink, D2D1_POINT_2F center, float size);
     bool BudsOutput() const;
     friend struct ReferenceUiChecks;
+
+    static void CheckQuickShare(auto& check, auto& state);
+    static bool CheckWorkerLifetime(bool& passed, auto& checks, auto& check, auto& state);
+    static void CheckLogTail(auto& check);
+    void DrawClassicConnections(ID2D1DeviceContext*& context, auto& fill, auto& disc, auto& action, auto& half, float& y);
+    void DrawClassicVolume(ID2D1DeviceContext*& context, float& inner, float& left, auto& fill, auto& disc,
+        auto& action, float& actionHeight, float& y);
+    void DrawClassicSliderSection(ID2D1DeviceContext*& context, float& left, float& right, auto& fill, auto& disc,
+        auto& action, float& y, auto& section);
+    void DrawClassicDevices(auto& wide, auto& half, float& y);
+    void MeasureClassicBoard(ID2D1DeviceContext*& context, float& boardTop, float& boardBottom, auto& heightOf);
+    void DrawClassicLabel(ID2D1DeviceContext*& context, auto& action, const std::wstring& key, const char*& icon,
+        const wchar_t*& title, const D2D1_RECT_F& box);
+    void DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float& left, float& top);
+    bool HandleToggleDrag(float& x, float& y);
+    bool HitTestQuickAction(auto& over);
+    bool DragQuickScroll();
+    bool UpdateClockTimer();
+    bool UpdateLinkedState();
+    void DrawFooterPill(ID2D1DeviceContext*& context, float& footer, bool& connected, int& level);
+    void PlaceQuickFooter(ID2D1DeviceContext*& context, float& kHeader, float& kHeaderGap, float& right, bool& reference,
+        float& headerTop, bool& classic, float& footer);
+    void DrawMiddleAction(ID2D1DeviceContext*& context, auto& tools, bool& classic, float& tool, auto& id, auto& glyph,
+        D2D1_RECT_F& key);
+    void BuildQuickTools(auto& tools);
+    void DrawQuickTool(ID2D1DeviceContext*& context, float& kHeader, float& headerRight, float& headerTop,
+        auto& tools, bool& classic);
+    void DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer);
+    void DrawBoardSlot(ID2D1DeviceContext*& context, auto& shown);
+    void DrawToggleFace(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect);
+    bool ApplyToggleOpacity(ID2D1DeviceContext*& context, float& opacity, auto& draw);
+    void LayoutToggleCell(ID2D1DeviceContext*& context, bool& tall, float& cell, float& size, float& fading,
+        auto& faded, auto& spec, float& centerX, float& centerY);
+    bool DrawDraggedToggle(bool& tall, float& size, float& clipTop, float& clipBottom, int& index, float& centerX, float& centerY);
+    void ResolveShortcut(const std::wstring& key);
+    bool SelectBoardItem(int& id, auto& shown);
+    bool SelectVisibleItem(int& id, auto& shown);
+    void SelectQuickKey(int& id);
+    bool HandleSoundPointer(float& x, float& y, auto& along);
+    void ScrollToggleGroup(int& delta, auto& over);
+    void DrawClassicSections(ID2D1DeviceContext*& context, float& boardTop, float& boardBottom, float& inner,
+        float& left, float& right, auto& fill, auto& disc, auto& action, float& actionHeight, float& mediaHeight,
+        auto& heightOf, auto& wide);
+    std::optional<bool> HandleQuickEvents(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleQuickDeviceChange(UINT& message, WPARAM& wParam);
+    void DrawToggleMembers(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, bool& tall, float& cell,
+        float& size, bool& unfolding, float& moved, float& fading, auto& centres, auto& faded, int& index, auto& spec,
+        float& centerX, float& centerY);
+    bool HandleHeaderPress(int& id);
+    bool HandleShortcutPress(int& id);
 };
 
 }  // namespace otb

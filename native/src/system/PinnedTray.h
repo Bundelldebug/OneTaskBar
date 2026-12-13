@@ -28,5 +28,16 @@ private:
     explicit PinnedTraySource(HWND fixture);
     struct State;
     std::shared_ptr<State> state;
+
+    static void CheckTrayNameChange(auto& record, auto& fixture, HWND& root, HWND& beta, auto& host, auto& view, auto& source,
+        auto& click, std::wstring& stale);
+    static bool FinishTrayReport(bool& passed, auto& checks, HWND& root, auto& host, auto& source);
+    static void CheckStalledTray(auto& record, HWND& root);
+    static void CheckTrayPress(auto& record, auto& fixture, HWND& beta, auto& host, auto& source, auto& click);
+    static void CheckTrayRead(auto& record, auto& fixture, HWND& root, HWND& beta, auto& host, auto& view, auto& source,
+        auto& draw);
+    static void PumpTrayView(auto& host, auto& view, auto& draw);
+    static void CheckPeerFilter(auto& record);
+    static bool ExerciseClassicTray(bool& passed, auto& checks, auto& record);
 };
 }

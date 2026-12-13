@@ -11,79 +11,7 @@ namespace otb {
 using namespace settings;
 using namespace settings::layout;
 
-Json SettingsWindow::ProbeNavigation() {
-    Json checks = Json::Array();
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-        return checks;
-    // The pointer probes below run synchronously; pump the opening frames that a real user sees
-    // before Fluid allows pointer input.
-    if (style::Fluid() && style::Animations()) {
-        const auto deadline = GetTickCount64() + 400;
-        while (opening < .2 && GetTickCount64() < deadline) {
-            Sleep(10);
-            FrameClock::Instance().Tick();
-        }
-    }
-    Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-    auto record = [&](const wchar_t* name, bool passed) {
-        Json check = Json::Object();
-        check.Set("name", Json::Of(std::wstring(name)));
-        check.Set("passed", Json::Of(passed));
-        checks.Push(std::move(check));
-    };
-    auto click = [&](Key key) {
-        // The real page deliberately withholds input while an outgoing sheet is visible.
-        // Wait only for the finite transition; a missing target after it settles is a failure.
-        const auto until = GetTickCount64() + 1200;
-        while ((previous >= 0 || (style::Fluid() && style::Animations() && view.arrival < .4)) &&
-               GetTickCount64() < until && FrameClock::Instance().Active()) {
-            Sleep(8);
-            FrameClock::Instance().Tick();
-        }
-        auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
-        if (found == spots.end())
-            return false;
-        D2D1_RECT_F box = found->rect;
-        LPARAM point = MAKELPARAM(int((box.left + box.right) * .5f * surface.Scale()), int((box.top + box.bottom) * .5f * surface.Scale()));
-        SendMessageW(Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
-        SendMessageW(Handle(), WM_LBUTTONUP, 0, point);
-        Render();
-        return true;
-    };
-    auto find = [&](const std::wstring& text, int expected) {
-        search.SetText(text);
-        Search();
-        bool found = !matching.empty() && matching.front() == expected;
-        return found && click({&kEntryKey, expected + 1}) && page == expected;
-    };
-    Json korean = original;
-    korean.Set("Language", Json::Of(std::wstring(L"ko")));
-    loc::Reload(korean);
-    RebuildSearchIndex();
-    const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"미디어와 전체화면"),
-              widgets = SectionIndex(L"바탕화면 위젯");
-    record(L"Phone keyword opens the Start controls", find(L"phone", launcher));
-    record(L"Korean initials open Start and search", find(L"ㅅㅈㄱㄱㅅ", launcher));
-    record(L"Media alias ranks the media page first", find(L"미디어", media));
-    record(L"Words typed with the English layout find Korean media", find(L"aleldj", media));
-    record(L"Multiple words find weather controls", find(L"weather location", widgets));
-    {
-        // A single setting: found by its own words, listed under its page, and a press shows it lit.
-        search.SetText(L"시계 초 표시");
-        Search();
-        const int taskbar = SectionIndex(L"수치와 실행 표시");
-        bool listed = !settingMatches.empty() && settingIndex[size_t(settingMatches.front())].section == taskbar;
-        const Block* wanted = listed ? settingIndex[size_t(settingMatches.front())].block : nullptr;
-        bool shown = listed && click({&kEntryKey, 1000}) && page == taskbar && view.flash == wanted && view.locate == wanted;
-        Render();
-        bool placed = shown && view.locatedTop > 0;
-        record(L"A single setting is listed and opens on its page, lit", shown && placed);
-    }
-    search.SetText(L"no-result-987654321");
-    Search();
-    record(L"An empty result has no stale category target", matching.empty() &&
-           std::none_of(spots.begin(), spots.end(), [](const Spot& spot) { return spot.key.first == &kEntryKey; }));
-    search.SetText(L"");
+void SettingsWindow::CheckVersionPreview(auto& record, auto& click, auto& find) {
     Search();
     ProbePage(SectionIndex(L"UI 버전"), 0);
     versionPreview = false;
@@ -120,6 +48,10 @@ Json SettingsWindow::ProbeNavigation() {
     if (!settingMatches.empty()) click({&kEntryKey, 1000});
     record(L"Search results retain context until chosen, and then restore the root navigation",
            searchStayed && page != oldPage && query.empty() && matching.size() == 7);
+}
+
+Json SettingsWindow::CheckRemovedService(auto& checks, auto& original, auto& record, auto& click, auto& find,
+    const int& launcher) {
     search.SetText(L"외부 서비스");
     Search();
     record(L"Removed service setup is not indexed", matching.empty() && settingMatches.empty());
@@ -153,5 +85,102 @@ Json SettingsWindow::ProbeNavigation() {
            Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize() == original.Serialize());
     ProbePage(0, 0);
     return checks;
+}
+
+bool SettingsWindow::FindControlBounds(auto& key) {
+    // The real page deliberately withholds input while an outgoing sheet is visible.
+    // Wait only for the finite transition; a missing target after it settles is a failure.
+    const auto until = GetTickCount64() + 1200;
+    while ((previous >= 0 || (style::Fluid() && style::Animations() && view.arrival < .4)) &&
+           GetTickCount64() < until && FrameClock::Instance().Active()) {
+        Sleep(8);
+        FrameClock::Instance().Tick();
+    }
+    auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
+    if (found == spots.end())
+        return false;
+    D2D1_RECT_F box = found->rect;
+    LPARAM point = MAKELPARAM(int((box.left + box.right) * .5f * surface.Scale()), int((box.top + box.bottom) * .5f * surface.Scale()));
+    SendMessageW(Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(Handle(), WM_LBUTTONUP, 0, point);
+    Render();
+    return true;
+}
+
+void SettingsWindow::CheckListedPage(auto& record, auto& click) {
+    // A single setting: found by its own words, listed under its page, and a press shows it lit.
+    search.SetText(L"시계 초 표시");
+    Search();
+    const int taskbar = SectionIndex(L"수치와 실행 표시");
+    bool listed = !settingMatches.empty() && settingIndex[size_t(settingMatches.front())].section == taskbar;
+    const Block* wanted = listed ? settingIndex[size_t(settingMatches.front())].block : nullptr;
+    bool shown = listed && click({&kEntryKey, 1000}) && page == taskbar && view.flash == wanted && view.locate == wanted;
+    Render();
+    bool placed = shown && view.locatedTop > 0;
+    record(L"A single setting is listed and opens on its page, lit", shown && placed);
+}
+
+void SettingsWindow::PumpNavigation() {
+    const auto deadline = GetTickCount64() + 400;
+    while (opening < .2 && GetTickCount64() < deadline) {
+        Sleep(10);
+        FrameClock::Instance().Tick();
+    }
+}
+
+void SettingsWindow::HandleFluidPointer() {
+    // The pointer probes below run synchronously; pump the opening frames that a real user sees
+    // before Fluid allows pointer input.
+    if (style::Fluid() && style::Animations()) {
+        PumpNavigation();
+    }
+}
+
+void SettingsWindow::CheckMultiwordSearch(auto& record, auto& click, auto& find, const int& widgets) {
+    record(L"Multiple words find weather controls", find(L"weather location", widgets));
+    {
+        CheckListedPage(record, click);
+    }
+    search.SetText(L"no-result-987654321");
+    Search();
+    record(L"An empty result has no stale category target", matching.empty() &&
+           std::none_of(spots.begin(), spots.end(), [](const Spot& spot) { return spot.key.first == &kEntryKey; }));
+    search.SetText(L"");
+}
+
+Json SettingsWindow::ProbeNavigation() {
+    Json checks = Json::Array();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return checks;
+    HandleFluidPointer();
+    Json original = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+    auto record = [&](const wchar_t* name, bool passed) {
+        Json check = Json::Object();
+        check.Set("name", Json::Of(std::wstring(name)));
+        check.Set("passed", Json::Of(passed));
+        checks.Push(std::move(check));
+    };
+    auto click = [&](Key key) {
+        return FindControlBounds(key);
+    };
+    auto find = [&](const std::wstring& text, int expected) {
+        search.SetText(text);
+        Search();
+        bool found = !matching.empty() && matching.front() == expected;
+        return found && click({&kEntryKey, expected + 1}) && page == expected;
+    };
+    Json korean = original;
+    korean.Set("Language", Json::Of(std::wstring(L"ko")));
+    loc::Reload(korean);
+    RebuildSearchIndex();
+    const int launcher = SectionIndex(L"시작과 검색"), media = SectionIndex(L"미디어와 전체화면"),
+              widgets = SectionIndex(L"바탕화면 위젯");
+    record(L"Phone keyword opens the Start controls", find(L"phone", launcher));
+    record(L"Korean initials open Start and search", find(L"ㅅㅈㄱㄱㅅ", launcher));
+    record(L"Media alias ranks the media page first", find(L"미디어", media));
+    record(L"Words typed with the English layout find Korean media", find(L"aleldj", media));
+    CheckMultiwordSearch(record, click, find, widgets);
+    CheckVersionPreview(record, click, find);
+    return CheckRemovedService(checks, original, record, click, find, launcher);
 }
 }  // namespace otb

@@ -82,6 +82,43 @@ void TopBar::ReflowFromFixed(LauncherPanel* owner,int id,const RECT& source,cons
     UpdateFixedWings();
     UpdateCompanionOffsets();
 }
+void TopBar::UpdateWingWindow(MONITORINFO& mon, const HMONITOR& display, const int& height, auto& block, auto& borrowed,
+    const LONG& room, const int& gap, auto& edge, auto& order) {
+    for(int i:order){
+        auto& w=fixedWings[i];
+        const auto part=std::find_if(parts.begin(),parts.end(),[&](const auto& item){return item.id==keys[i];});
+        if(borrowed[i]||part==parts.end()){
+            if(w&&w->Visible()){CancelCompanionHover(w->Handle());w->Hide();}
+            continue;
+        }
+        const LONG preferred=edge(part->left),width=std::clamp<LONG>(edge(part->left+part->width)-preferred,1,room);
+        const LONG lo=mon.rcMonitor.left,hi=mon.rcMonitor.right-width;
+        std::vector<LONG> candidates{preferred,lo,hi};
+        for(const auto& b:block){candidates.push_back(b.left-width-gap);candidates.push_back(b.right+gap);}
+        LONG best=std::clamp(preferred,lo,hi);long long bestCost=std::numeric_limits<long long>::max();
+        for(LONG next:candidates){
+            LONG x=std::clamp(next,lo,hi);
+            long long penalty=0;
+            for(const auto& b:block)penalty+=std::max(0L,std::min(x+width,b.right+gap)-std::max(x,b.left-gap));
+            long long cost=penalty*100000+std::abs(long(x-preferred));
+            for(const auto& [owner,f]:fixedFaces){
+                if((keys[i]<f.id&&x>=f.drawn.right)||(keys[i]>f.id&&x+width<=f.drawn.left))cost+=room*2;
+            }
+            if(cost<bestCost){bestCost=cost;best=x;}
+        }
+        RECT next{best,fixedGroupBase.top,best+width,fixedGroupBase.bottom};block.push_back(next);
+        if(!w){
+            w=std::make_unique<Surface>(L"One TaskBar companion control",false,true);
+            w->OnMessage([this,i](UINT m,WPARAM a,LPARAM b,LRESULT& r){return FixedWingMessage(i,m,a,b,r);});
+        }
+        RECT old{};GetWindowRect(w->Handle(),&old);
+        if(!w->Visible()||old.right-old.left!=width||old.bottom-old.top!=height){
+            w->UseMonitorDpi(display);w->Place(best,next.top,width,height);DrawFixedWing(i);if(!w->Visible())w->Show();
+        }else if(!EqualRect(&old,&next))
+            SetWindowPos(w->Handle(),nullptr,best,next.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    }
+}
+
 void TopBar::UpdateFixedWings(){
     if(!right)return;
     if(fixedFaces.empty()||concealed||!style::companionBar){
@@ -116,38 +153,6 @@ void TopBar::UpdateFixedWings(){
     int active=0;for(int i=0;i<n;i++)if(borrowed[i]){active=i;break;}
     std::array<int,3> order{0,1,2};
     std::stable_sort(order.begin(),order.end(),[&](int a,int b){return std::abs(a-active)<std::abs(b-active);});
-    for(int i:order){
-        auto& w=fixedWings[i];
-        const auto part=std::find_if(parts.begin(),parts.end(),[&](const auto& item){return item.id==keys[i];});
-        if(borrowed[i]||part==parts.end()){
-            if(w&&w->Visible()){CancelCompanionHover(w->Handle());w->Hide();}
-            continue;
-        }
-        const LONG preferred=edge(part->left),width=std::clamp<LONG>(edge(part->left+part->width)-preferred,1,room);
-        const LONG lo=mon.rcMonitor.left,hi=mon.rcMonitor.right-width;
-        std::vector<LONG> candidates{preferred,lo,hi};
-        for(const auto& b:block){candidates.push_back(b.left-width-gap);candidates.push_back(b.right+gap);}
-        LONG best=std::clamp(preferred,lo,hi);long long bestCost=std::numeric_limits<long long>::max();
-        for(LONG next:candidates){
-            LONG x=std::clamp(next,lo,hi);
-            long long penalty=0;
-            for(const auto& b:block)penalty+=std::max(0L,std::min(x+width,b.right+gap)-std::max(x,b.left-gap));
-            long long cost=penalty*100000+std::abs(long(x-preferred));
-            for(const auto& [owner,f]:fixedFaces){
-                if((keys[i]<f.id&&x>=f.drawn.right)||(keys[i]>f.id&&x+width<=f.drawn.left))cost+=room*2;
-            }
-            if(cost<bestCost){bestCost=cost;best=x;}
-        }
-        RECT next{best,fixedGroupBase.top,best+width,fixedGroupBase.bottom};block.push_back(next);
-        if(!w){
-            w=std::make_unique<Surface>(L"One TaskBar companion control",false,true);
-            w->OnMessage([this,i](UINT m,WPARAM a,LPARAM b,LRESULT& r){return FixedWingMessage(i,m,a,b,r);});
-        }
-        RECT old{};GetWindowRect(w->Handle(),&old);
-        if(!w->Visible()||old.right-old.left!=width||old.bottom-old.top!=h){
-            w->UseMonitorDpi(display);w->Place(best,next.top,width,h);DrawFixedWing(i);if(!w->Visible())w->Show();
-        }else if(!EqualRect(&old,&next))
-            SetWindowPos(w->Handle(),nullptr,best,next.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-    }
+    UpdateWingWindow(mon, display, h, block, borrowed, room, gap, edge, order);
 }
 } // namespace otb

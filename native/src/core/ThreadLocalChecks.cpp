@@ -21,6 +21,55 @@ struct Payload {
 };
 }
 
+static void CheckThreadStorage(auto& failures, auto& storage, auto& batch) {
+    std::vector<std::thread> workers;
+    for (unsigned i = 0; i < 16; ++i) {
+        workers.emplace_back([&, id = batch * 16 + i + 1] {
+            if (storage.Peek()) {
+                ++failures;
+            }
+            auto& own = storage.Get();
+            own.identity = id;
+            for (unsigned n = 0; n < 8; ++n) {
+                own.strings.push_back(std::wstring(128, wchar_t(L'A' + n)));
+            }
+            SwitchToThread();
+            if (storage.Get().identity != id || own.strings.size() != 8) {
+                ++failures;
+            }
+            if (id % 3 == 0) {
+                storage.Reset();
+                if (storage.Peek()) {
+                    ++failures;
+                }
+                storage.Get().identity = id;
+            }
+        });
+    }
+    for (auto& worker : workers) {
+        worker.join();
+    }
+}
+
+static void CheckUnusedStorage(auto& check, auto& failures) {
+    ThreadLocal<Payload> storage;
+    check(L"Unaccessed storage does not construct a value", !storage.Peek() && created == 0);
+    auto& main = storage.Get();
+    main.identity = 9001;
+    main.strings.push_back(L"main-thread value");
+    check(L"Repeated access reuses the current thread's value", &storage.Get() == &main && created == 1);
+    for (unsigned batch = 0; batch < 64; ++batch) {
+        CheckThreadStorage(failures, storage, batch);
+    }
+    check(L"1024 exiting workers retain independent values and clean resets", failures == 0);
+    check(L"Every worker destroys its vectors and strings exactly once", created == destroyed + 1);
+    check(L"Worker exit cannot alter the main thread's value", main.identity == 9001 && main.strings.size() == 1);
+    storage.Reset();
+    storage.Reset();
+    check(L"Explicit reset releases the main value exactly once", !storage.Peek() && created == destroyed);
+    storage.Get();
+}
+
 bool CheckThreadLifetime() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
         return false;
@@ -37,48 +86,7 @@ bool CheckThreadLifetime() {
     };
     std::atomic<unsigned> failures{0};
     {
-        ThreadLocal<Payload> storage;
-        check(L"Unaccessed storage does not construct a value", !storage.Peek() && created == 0);
-        auto& main = storage.Get();
-        main.identity = 9001;
-        main.strings.push_back(L"main-thread value");
-        check(L"Repeated access reuses the current thread's value", &storage.Get() == &main && created == 1);
-        for (unsigned batch = 0; batch < 64; ++batch) {
-            std::vector<std::thread> workers;
-            for (unsigned i = 0; i < 16; ++i) {
-                workers.emplace_back([&, id = batch * 16 + i + 1] {
-                    if (storage.Peek()) {
-                        ++failures;
-                    }
-                    auto& own = storage.Get();
-                    own.identity = id;
-                    for (unsigned n = 0; n < 8; ++n) {
-                        own.strings.push_back(std::wstring(128, wchar_t(L'A' + n)));
-                    }
-                    SwitchToThread();
-                    if (storage.Get().identity != id || own.strings.size() != 8) {
-                        ++failures;
-                    }
-                    if (id % 3 == 0) {
-                        storage.Reset();
-                        if (storage.Peek()) {
-                            ++failures;
-                        }
-                        storage.Get().identity = id;
-                    }
-                });
-            }
-            for (auto& worker : workers) {
-                worker.join();
-            }
-        }
-        check(L"1024 exiting workers retain independent values and clean resets", failures == 0);
-        check(L"Every worker destroys its vectors and strings exactly once", created == destroyed + 1);
-        check(L"Worker exit cannot alter the main thread's value", main.identity == 9001 && main.strings.size() == 1);
-        storage.Reset();
-        storage.Reset();
-        check(L"Explicit reset releases the main value exactly once", !storage.Peek() && created == destroyed);
-        storage.Get();
+        CheckUnusedStorage(check, failures);
     }
     check(L"Releasing the slot cleans up its remaining current value", created == destroyed);
     Json report = Json::Object();

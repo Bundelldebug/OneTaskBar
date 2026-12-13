@@ -157,34 +157,7 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
     }
 }
 
-void QuickPanel::DrawPicker(ID2D1DeviceContext* context) {
-    // QuickWidgetPicker in a themed menu: 320 wide, "항목 추가", the search field, four 96-high items to a row, at most
-    // 360 of them showing.
-    std::wstring query = search.Shown();
-    while (!query.empty() && query.back() == L' ') query.pop_back();
-    while (!query.empty() && query.front() == L' ') query.erase(query.begin());
-    pickable.clear();
-    bool any = false;
-    for (const auto& slot : board.Items()) {
-        if (!slot.hidden) continue;
-        any = true;
-        std::wstring title = TitleOf(slot.key);
-        if (query.empty() || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | LINGUISTIC_IGNORECASE, title.c_str(), -1, query.c_str(), -1, nullptr, nullptr,
-                                             nullptr, 0) >= 0)
-            pickable.push_back(slot.key);
-    }
-    int lines = (int(pickable.size()) + 3) / 4;
-    pickRows = lines * 98.f;
-    pickView = any ? std::min(360.f, std::max(98.f, pickRows)) : 40.f;
-    pickScroll = std::clamp(pickScroll, 0.f, std::max(0.f, pickRows - pickView));
-    float boxHeight = 12 + 40 + 50 + pickView + 10;
-    float left = (width - 336) / 2, bottom = boardBottom + 4, top = std::max(40.f, bottom - boxHeight);
-    pickBox = D2D1::RectF(left, top, left + 336, top + boxHeight);
-    Fill(context, pickBox, 26, Argb(0xF4, 0x1B, 0x23, 0x30));
-    Com<ID2D1SolidColorBrush> rim;
-    context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), rim.Put());
-    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(pickBox, .5f, .5f), 26, 26), rim.Get(), 1);
-    Spot(kContentEdit + 40, pickBox);  // presses inside stay here
+void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float& left, float& top) {
     float x = left + 8, y = top + 12;
     Label(context, L"항목 추가", 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 8, y + 2, x + 300, y + 32), material::Text(), false);
     y += 40;
@@ -223,30 +196,38 @@ void QuickPanel::DrawPicker(ID2D1DeviceContext* context) {
     context->PopAxisAlignedClip();
 }
 
-bool QuickPanel::EditPointer(UINT message, float x, float y) {
-    if (picking) {
-        if (message == WM_LBUTTONDOWN && !Inside(pickBox, x, y)) {
-            OpenPicker(false);
-            Render();
-            return true;
-        }
-        return false;
+void QuickPanel::DrawPicker(ID2D1DeviceContext* context) {
+    // QuickWidgetPicker in a themed menu: 320 wide, "항목 추가", the search field, four 96-high items to a row, at most
+    // 360 of them showing.
+    std::wstring query = search.Shown();
+    while (!query.empty() && query.back() == L' ') query.pop_back();
+    while (!query.empty() && query.front() == L' ') query.erase(query.begin());
+    pickable.clear();
+    bool any = false;
+    for (const auto& slot : board.Items()) {
+        if (!slot.hidden) continue;
+        any = true;
+        std::wstring title = TitleOf(slot.key);
+        if (query.empty() || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | LINGUISTIC_IGNORECASE, title.c_str(), -1, query.c_str(), -1, nullptr, nullptr,
+                                             nullptr, 0) >= 0)
+            pickable.push_back(slot.key);
     }
-    if (!drag.key.empty()) {
-        if (message == WM_MOUSEMOVE) {
-            DragTo(x, y);
-            Render();
-            return true;
-        }
-        if (message == WM_LBUTTONUP) {
-            DragTo(x, y);
-            EndDrag(false);
-            Render();
-            return true;
-        }
-        return true;
-    }
-    if (message != WM_LBUTTONDOWN || y < boardTop || y >= boardBottom) return false;
+    int lines = (int(pickable.size()) + 3) / 4;
+    pickRows = lines * 98.f;
+    pickView = any ? std::min(360.f, std::max(98.f, pickRows)) : 40.f;
+    pickScroll = std::clamp(pickScroll, 0.f, std::max(0.f, pickRows - pickView));
+    float boxHeight = 12 + 40 + 50 + pickView + 10;
+    float left = (width - 336) / 2, bottom = boardBottom + 4, top = std::max(40.f, bottom - boxHeight);
+    pickBox = D2D1::RectF(left, top, left + 336, top + boxHeight);
+    Fill(context, pickBox, 26, Argb(0xF4, 0x1B, 0x23, 0x30));
+    Com<ID2D1SolidColorBrush> rim;
+    context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), rim.Put());
+    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(pickBox, .5f, .5f), 26, 26), rim.Get(), 1);
+    Spot(kContentEdit + 40, pickBox);  // presses inside stay here
+    return DrawPickerSearch(context, any, left, top);
+}
+
+bool QuickPanel::HandleToggleDrag(float& x, float& y) {
     Drag next;
     if (contents) {
         for (const auto& [key, rect] : memberRects)
@@ -280,6 +261,33 @@ bool QuickPanel::EditPointer(UINT message, float x, float y) {
     if (!drag.member) SetTimer(surface.Handle(), kScrollTimer, 35, nullptr);
     Render();
     return true;
+}
+
+bool QuickPanel::EditPointer(UINT message, float x, float y) {
+    if (picking) {
+        if (message == WM_LBUTTONDOWN && !Inside(pickBox, x, y)) {
+            OpenPicker(false);
+            Render();
+            return true;
+        }
+        return false;
+    }
+    if (!drag.key.empty()) {
+        if (message == WM_MOUSEMOVE) {
+            DragTo(x, y);
+            Render();
+            return true;
+        }
+        if (message == WM_LBUTTONUP) {
+            DragTo(x, y);
+            EndDrag(false);
+            Render();
+            return true;
+        }
+        return true;
+    }
+    if (message != WM_LBUTTONDOWN || y < boardTop || y >= boardBottom) return false;
+    return HandleToggleDrag(x, y);
 }
 
 void QuickPanel::DragTo(float x, float y) {

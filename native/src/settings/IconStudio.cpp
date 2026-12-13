@@ -210,6 +210,102 @@ void IconStudio::Preview() {
     }
 }
 
+void IconStudio::DrawIconTrack(ID2D1DeviceContext*& context, auto& button, float& right) {
+    button(D2D1::RectF(kRight + 216, 350, kRight + 332, 384), L"자동 바탕색", false, [this] {
+        draft.colour.reset();
+        Preview();
+    });
+    if (draft.colour) {
+        Disc(context, kRight + 356, 367, 11, *draft.colour);
+        Stroke(context, D2D1::RectF(kRight + 345, 356, kRight + 367, 378), 11, palette.stroke, 1);
+    }
+
+    // The artwork's size, for the two ways that make a tile.
+    bool sized = draft.mode == 2 || draft.mode == 3;
+    float fade = sized ? 1.f : .45f;
+    D2D1_COLOR_F ink = palette.muted;
+    ink.a *= fade;
+    Words(context, L"그림 크기 " + std::to_wstring(draft.percent) + L"%", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+          D2D1::RectF(kRight, 398, right, 420), ink);
+    D2D1_RECT_F track = D2D1::RectF(kRight + 8, 432, right - 8, 438);
+    Fill(context, track, 3, palette.off);
+    float knob = track.left + (track.right - track.left) * float(draft.percent - 40) / 60.f;
+    D2D1_COLOR_F accent = palette.accent;
+    accent.a *= fade;
+    Fill(context, D2D1::RectF(track.left, track.top, knob, track.bottom), 3, accent);
+    Disc(context, knob, 435, 9, accent);
+    if (sized) {
+        float from = track.left, span = track.right - track.left;
+        Spot slider{D2D1::RectF(track.left - 10, 422, track.right + 10, 448), [this, from, span](float x) {
+                        draft.percent = 40 + int(std::lround(std::clamp((x - from) / span, 0.f, 1.f) * 60));
+                        Preview();
+                    }};
+        slider.drags = true;
+        spots.push_back(slider);
+    }
+    button(D2D1::RectF(kRight, 458, kRight + 160, 492), L"PNG / ICO로 내보내기", false, [this] { Export(); });
+
+    Words(context, status, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kMargin, kHeight - 58, right - 130, kHeight - 22), palette.muted);
+    button(D2D1::RectF(right - 116, kHeight - 58, right, kHeight - 22), L"이 앱에 적용", true, [this] { Save(); });
+}
+
+void IconStudio::DrawIconEditor(ID2D1DeviceContext*& context, float& right) {
+    D2D1_RECT_F toggle = D2D1::RectF(kRight, 70, kRight + 40, 92);
+    Fill(context, toggle, 11, squircle ? palette.accent : palette.off);
+    Disc(context, squircle ? toggle.right - 11 : toggle.left + 11, 81, 8, palette.white);
+    Words(context, L"스퀘어클 앱 아이콘 사용", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kRight + 52, 68, right, 94), palette.text);
+    spots.push_back({D2D1::RectF(kRight, 68, kRight + 260, 94), [this](float) { Squircle(!squircle); }});
+
+    // The pictures.
+    float half = (right - kRight - 10) / 2;
+    const wchar_t* names[] = {L"원본", L"적용 미리보기"};
+    int pixels = int(96 * surface.Scale() + .5f);
+    if (selected >= 0) {
+        const App& app = apps[size_t(selected)];
+        if (original) iconshape::Draw(context, before, original.Get(), pixels, app.identity, iconshape::Choice{1}, nullptr, false);
+        iconshape::Draw(context, after, original.Get(), pixels, app.identity, draft, imported.Get(), squircle);
+    }
+    for (int i = 0; i < 2; ++i) {
+        float x = kRight + float(i) * (half + 10);
+        D2D1_RECT_F box = D2D1::RectF(x, 106, x + half, 258);
+        Fill(context, box, 18, palette.card);
+        ID2D1Bitmap* picture = i == 0 ? before.Get() : after.Get();
+        float cx = x + half / 2;
+        if (picture) {
+            D2D1_SIZE_F size = picture->GetSize();
+            float fit = 96 / std::max(size.width, size.height), w = size.width * fit, h = size.height * fit;
+            context->DrawBitmap(picture, D2D1::RectF(cx - w / 2, 169 - h / 2, cx + w / 2, 169 + h / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        }
+        Words(context, names[i], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, 228, x + half, 248), palette.muted);
+    }
+    Words(context, description, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kRight, 268, right, 292), palette.muted);
+}
+
+void IconStudio::DrawIconList(ID2D1DeviceContext*& context, auto& button) {
+    // The apps.
+    Fill(context, kSearchBox, 12, palette.card);
+    search.Draw(context, D2D1::RectF(kSearchBox.left + 12, kSearchBox.top + 8, kSearchBox.right - 10, kSearchBox.bottom - 8), 13, palette.text,
+                L"앱 검색", palette.muted);
+    Fill(context, kListBox, 14, palette.card);
+    context->PushAxisAlignedClip(kListBox, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float extent = float(shown.size()) * kRow + 8, view = kListBox.bottom - kListBox.top;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, extent - view));
+    for (size_t i = 0; i < shown.size(); ++i) {
+        float y = kListBox.top + 4 + float(i) * kRow - scroll;
+        if (y + kRow < kListBox.top || y > kListBox.bottom) continue;
+        D2D1_RECT_F row = D2D1::RectF(kListBox.left + 4, y, kListBox.right - 4, y + kRow);
+        bool on = shown[i] == selected;
+        if (on) Fill(context, row, 10, palette.accent);
+        Words(context, apps[size_t(shown[i])].name, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(row.left + 10, row.top, row.right - 6, row.bottom), on ? palette.white : palette.text);
+        int index = shown[i];
+        D2D1_RECT_F hit = D2D1::RectF(row.left, std::max(row.top, kListBox.top), row.right, std::min(row.bottom, kListBox.bottom));
+        spots.push_back({hit, [this, index](float) { Choose(index); }});
+    }
+    context->PopAxisAlignedClip();
+    button(D2D1::RectF(kMargin, kHeight - 108, kMargin + kList, kHeight - 74), L"목록에 없는 앱 선택", false, [this] { AddApp(); });
+}
+
 void IconStudio::Render() {
     spots.clear();
     surface.Draw([&](ID2D1DeviceContext* context) {
@@ -224,60 +320,11 @@ void IconStudio::Render() {
         Words(context, L"아이콘 편집기", 25, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kMargin, 18, 400, 56), palette.text);
         button(D2D1::RectF(kWidth - kMargin - 64, 22, kWidth - kMargin, 54), L"닫기", false, [this] { surface.Hide(); });
 
-        // The apps.
-        Fill(context, kSearchBox, 12, palette.card);
-        search.Draw(context, D2D1::RectF(kSearchBox.left + 12, kSearchBox.top + 8, kSearchBox.right - 10, kSearchBox.bottom - 8), 13, palette.text,
-                    L"앱 검색", palette.muted);
-        Fill(context, kListBox, 14, palette.card);
-        context->PushAxisAlignedClip(kListBox, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        float extent = float(shown.size()) * kRow + 8, view = kListBox.bottom - kListBox.top;
-        scroll = std::clamp(scroll, 0.f, std::max(0.f, extent - view));
-        for (size_t i = 0; i < shown.size(); ++i) {
-            float y = kListBox.top + 4 + float(i) * kRow - scroll;
-            if (y + kRow < kListBox.top || y > kListBox.bottom) continue;
-            D2D1_RECT_F row = D2D1::RectF(kListBox.left + 4, y, kListBox.right - 4, y + kRow);
-            bool on = shown[i] == selected;
-            if (on) Fill(context, row, 10, palette.accent);
-            Words(context, apps[size_t(shown[i])].name, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(row.left + 10, row.top, row.right - 6, row.bottom), on ? palette.white : palette.text);
-            int index = shown[i];
-            D2D1_RECT_F hit = D2D1::RectF(row.left, std::max(row.top, kListBox.top), row.right, std::min(row.bottom, kListBox.bottom));
-            spots.push_back({hit, [this, index](float) { Choose(index); }});
-        }
-        context->PopAxisAlignedClip();
-        button(D2D1::RectF(kMargin, kHeight - 108, kMargin + kList, kHeight - 74), L"목록에 없는 앱 선택", false, [this] { AddApp(); });
+        DrawIconList(context, button);
 
         // The switch.
         float right = kWidth - kMargin;
-        D2D1_RECT_F toggle = D2D1::RectF(kRight, 70, kRight + 40, 92);
-        Fill(context, toggle, 11, squircle ? palette.accent : palette.off);
-        Disc(context, squircle ? toggle.right - 11 : toggle.left + 11, 81, 8, palette.white);
-        Words(context, L"스퀘어클 앱 아이콘 사용", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kRight + 52, 68, right, 94), palette.text);
-        spots.push_back({D2D1::RectF(kRight, 68, kRight + 260, 94), [this](float) { Squircle(!squircle); }});
-
-        // The pictures.
-        float half = (right - kRight - 10) / 2;
-        const wchar_t* names[] = {L"원본", L"적용 미리보기"};
-        int pixels = int(96 * surface.Scale() + .5f);
-        if (selected >= 0) {
-            const App& app = apps[size_t(selected)];
-            if (original) iconshape::Draw(context, before, original.Get(), pixels, app.identity, iconshape::Choice{1}, nullptr, false);
-            iconshape::Draw(context, after, original.Get(), pixels, app.identity, draft, imported.Get(), squircle);
-        }
-        for (int i = 0; i < 2; ++i) {
-            float x = kRight + float(i) * (half + 10);
-            D2D1_RECT_F box = D2D1::RectF(x, 106, x + half, 258);
-            Fill(context, box, 18, palette.card);
-            ID2D1Bitmap* picture = i == 0 ? before.Get() : after.Get();
-            float cx = x + half / 2;
-            if (picture) {
-                D2D1_SIZE_F size = picture->GetSize();
-                float fit = 96 / std::max(size.width, size.height), w = size.width * fit, h = size.height * fit;
-                context->DrawBitmap(picture, D2D1::RectF(cx - w / 2, 169 - h / 2, cx + w / 2, 169 + h / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            }
-            Words(context, names[i], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(x, 228, x + half, 248), palette.muted);
-        }
-        Words(context, description, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kRight, 268, right, 292), palette.muted);
+        DrawIconEditor(context, right);
 
         // The five ways.
         float each = (right - kRight - 4 * 6) / 5;
@@ -294,42 +341,7 @@ void IconStudio::Render() {
         }
         button(D2D1::RectF(kRight, 350, kRight + 110, 384), L"이미지 선택", false, [this] { Import(draft.mode == 4); });
         button(D2D1::RectF(kRight + 118, 350, kRight + 208, 384), L"바탕색", false, [this] { ChooseColour(); });
-        button(D2D1::RectF(kRight + 216, 350, kRight + 332, 384), L"자동 바탕색", false, [this] {
-            draft.colour.reset();
-            Preview();
-        });
-        if (draft.colour) {
-            Disc(context, kRight + 356, 367, 11, *draft.colour);
-            Stroke(context, D2D1::RectF(kRight + 345, 356, kRight + 367, 378), 11, palette.stroke, 1);
-        }
-
-        // The artwork's size, for the two ways that make a tile.
-        bool sized = draft.mode == 2 || draft.mode == 3;
-        float fade = sized ? 1.f : .45f;
-        D2D1_COLOR_F ink = palette.muted;
-        ink.a *= fade;
-        Words(context, L"그림 크기 " + std::to_wstring(draft.percent) + L"%", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(kRight, 398, right, 420), ink);
-        D2D1_RECT_F track = D2D1::RectF(kRight + 8, 432, right - 8, 438);
-        Fill(context, track, 3, palette.off);
-        float knob = track.left + (track.right - track.left) * float(draft.percent - 40) / 60.f;
-        D2D1_COLOR_F accent = palette.accent;
-        accent.a *= fade;
-        Fill(context, D2D1::RectF(track.left, track.top, knob, track.bottom), 3, accent);
-        Disc(context, knob, 435, 9, accent);
-        if (sized) {
-            float from = track.left, span = track.right - track.left;
-            Spot slider{D2D1::RectF(track.left - 10, 422, track.right + 10, 448), [this, from, span](float x) {
-                            draft.percent = 40 + int(std::lround(std::clamp((x - from) / span, 0.f, 1.f) * 60));
-                            Preview();
-                        }};
-            slider.drags = true;
-            spots.push_back(slider);
-        }
-        button(D2D1::RectF(kRight, 458, kRight + 160, 492), L"PNG / ICO로 내보내기", false, [this] { Export(); });
-
-        Words(context, status, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kMargin, kHeight - 58, right - 130, kHeight - 22), palette.muted);
-        button(D2D1::RectF(right - 116, kHeight - 58, right, kHeight - 22), L"이 앱에 적용", true, [this] { Save(); });
+        DrawIconTrack(context, button, right);
     });
 }
 
@@ -378,28 +390,7 @@ void IconStudio::AddApp() {
     scroll = std::max(0, index - 4) * kRow;
 }
 
-void IconStudio::Save() {
-    if (selected < 0) return;
-    if (!data::Writable()) {
-        status = L"C# One TaskBar가 실행 중이어서 저장하지 않았습니다.";
-        return;
-    }
-    const App& app = apps[size_t(selected)];
-    CreateDirectoryW(Folder().c_str(), nullptr);
-    std::wstring name = imageName;
-    if (draft.mode >= 3) {
-        if (importedNew) {
-            name = ImageFile(app.identity);
-            auto picture = iconshape::Raster(imported.Get(), 512);
-            if (name.empty() || !WriteBytes(Folder() + L"\\" + name, Png(picture.Get()))) {
-                status = L"저장하지 못했습니다: 이미지를 쓰지 못했습니다.";
-                return;
-            }
-        } else if (!imported) {
-            status = L"사용할 이미지를 선택해 주세요.";
-            return;
-        }
-    }
+void IconStudio::SaveDraftIdentity(auto& app, std::wstring& name) {
     Json rules;
     if (!data::Load(L"icon-overrides\\icons.json", rules)) {
         status = L"저장하지 못했습니다: icons.json을 읽지 못했습니다.";
@@ -428,6 +419,59 @@ void IconStudio::Save() {
     if (changed) changed();
 }
 
+void IconStudio::Save() {
+    if (selected < 0) return;
+    if (!data::Writable()) {
+        status = L"C# One TaskBar가 실행 중이어서 저장하지 않았습니다.";
+        return;
+    }
+    const App& app = apps[size_t(selected)];
+    CreateDirectoryW(Folder().c_str(), nullptr);
+    std::wstring name = imageName;
+    if (draft.mode >= 3) {
+        if (importedNew) {
+            name = ImageFile(app.identity);
+            auto picture = iconshape::Raster(imported.Get(), 512);
+            if (name.empty() || !WriteBytes(Folder() + L"\\" + name, Png(picture.Get()))) {
+                status = L"저장하지 못했습니다: 이미지를 쓰지 못했습니다.";
+                return;
+            }
+        } else if (!imported) {
+            status = L"사용할 이미지를 선택해 주세요.";
+            return;
+        }
+    }
+    return SaveDraftIdentity(app, name);
+}
+
+void IconStudio::ExportIconImages(auto& picture, auto& bytes) {
+    const int sizes[] = {16, 20, 24, 32, 40, 48, 64, 128, 256};
+    std::vector<std::vector<BYTE>> images;
+    for (int size : sizes) images.push_back(picture(size));
+    auto word = [&](WORD value) {
+        bytes.push_back(BYTE(value));
+        bytes.push_back(BYTE(value >> 8));
+    };
+    auto dword = [&](DWORD value) {
+        word(WORD(value));
+        word(WORD(value >> 16));
+    };
+    word(0);
+    word(1);
+    word(WORD(images.size()));
+    DWORD offset = DWORD(6 + 16 * images.size());
+    for (size_t i = 0; i < images.size(); ++i) {
+        BYTE side = BYTE(sizes[i] == 256 ? 0 : sizes[i]);
+        bytes.insert(bytes.end(), {side, side, 0, 0});
+        word(1);
+        word(32);
+        dword(DWORD(images[i].size()));
+        dword(offset);
+        offset += DWORD(images[i].size());
+    }
+    for (const auto& image : images) bytes.insert(bytes.end(), image.begin(), image.end());
+}
+
 void IconStudio::Export() {
     if (selected < 0) return;
     wchar_t file[MAX_PATH] = L"app-icon";
@@ -445,31 +489,7 @@ void IconStudio::Export() {
     if (!ico) {
         bytes = picture(512);
     } else {
-        const int sizes[] = {16, 20, 24, 32, 40, 48, 64, 128, 256};
-        std::vector<std::vector<BYTE>> images;
-        for (int size : sizes) images.push_back(picture(size));
-        auto word = [&](WORD value) {
-            bytes.push_back(BYTE(value));
-            bytes.push_back(BYTE(value >> 8));
-        };
-        auto dword = [&](DWORD value) {
-            word(WORD(value));
-            word(WORD(value >> 16));
-        };
-        word(0);
-        word(1);
-        word(WORD(images.size()));
-        DWORD offset = DWORD(6 + 16 * images.size());
-        for (size_t i = 0; i < images.size(); ++i) {
-            BYTE side = BYTE(sizes[i] == 256 ? 0 : sizes[i]);
-            bytes.insert(bytes.end(), {side, side, 0, 0});
-            word(1);
-            word(32);
-            dword(DWORD(images[i].size()));
-            dword(offset);
-            offset += DWORD(images[i].size());
-        }
-        for (const auto& image : images) bytes.insert(bytes.end(), image.begin(), image.end());
+        ExportIconImages(picture, bytes);
     }
     status = !bytes.empty() && WriteBytes(path, bytes) ? L"내보냈습니다." : L"내보내지 못했습니다.";
 }
@@ -484,6 +504,29 @@ void IconStudio::Squircle(bool on) {
     if (changed) changed();
 }
 
+bool IconStudio::HandleIconPress(float& x, float& y) {
+    SetFocus(surface.Handle());
+    search.Focus(surface.Handle(), Inside(kSearchBox, x, y));
+    for (size_t i = spots.size(); i-- > 0;) {
+        if (!Inside(spots[i].box, x, y)) continue;
+        auto press = spots[i].press;
+        dragging = spots[i].drags ? press : nullptr;
+        if (dragging) SetCapture(surface.Handle());
+        press(x);
+        break;
+    }
+    Render();
+    return true;
+}
+
+bool IconStudio::HandleScaleChange(LPARAM& lParam, LRESULT& result, float& scale) {
+    // The title moves the window.
+    POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    ScreenToClient(surface.Handle(), &point);
+    result = point.y / scale < 60 && point.x / scale < kWidth - 110 ? HTCAPTION : HTCLIENT;
+    return true;
+}
+
 bool IconStudio::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     if (search.Focused() && search.Message(surface.Handle(), message, w, l, result)) {
@@ -492,25 +535,10 @@ bool IconStudio::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     switch (message) {
     case WM_NCHITTEST: {
-        // The title moves the window.
-        POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        ScreenToClient(surface.Handle(), &point);
-        result = point.y / scale < 60 && point.x / scale < kWidth - 110 ? HTCAPTION : HTCLIENT;
-        return true;
+        return HandleScaleChange(l, result, scale);
     }
     case WM_LBUTTONDOWN: {
-        SetFocus(surface.Handle());
-        search.Focus(surface.Handle(), Inside(kSearchBox, x, y));
-        for (size_t i = spots.size(); i-- > 0;) {
-            if (!Inside(spots[i].box, x, y)) continue;
-            auto press = spots[i].press;
-            dragging = spots[i].drags ? press : nullptr;
-            if (dragging) SetCapture(surface.Handle());
-            press(x);
-            break;
-        }
-        Render();
-        return true;
+        return HandleIconPress(x, y);
     }
     case WM_MOUSEMOVE:
         if (!dragging) return false;

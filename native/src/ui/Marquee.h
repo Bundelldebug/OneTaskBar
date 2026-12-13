@@ -41,6 +41,10 @@ private:
     ULONGLONG powerChecked = 0;
     bool battery = false;
     unsigned layouts = 0, brushes = 0;
+
+    void DrawScrollingText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, D2D1_COLOR_F& color, const double& distance,
+        double& offset);
+    static void ExerciseTitleCache(auto& check);
 };
 
 }  // namespace otb

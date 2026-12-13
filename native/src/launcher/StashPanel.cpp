@@ -158,34 +158,66 @@ int StashPanel::Hit(float x, float y, bool& onRemove) const {
     return -1;
 }
 
+bool StashPanel::InvokeStashAction(const float& x, const float& y) {
+    if (GetCapture() == surface.Handle()) ReleaseCapture();
+    bool onRemove = false;
+    const int at = Hit(x, y, onRemove);
+    const int was = pressed;
+    pressed = -1;
+    if (at == -2) {
+        activity::oriel::StashClear();
+        Hide();
+    } else if (at >= 0 && at == was) {
+        if (onRemove) {
+            activity::oriel::StashRemove(rows[size_t(at)].path);
+            Read();
+            if (rows.empty()) Hide();
+            else {
+                Place();
+                Render();
+            }
+        } else {
+            const std::wstring path = rows[size_t(at)].path;
+            Hide();
+            ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
+    return true;
+}
+
+bool StashPanel::MoveStashFile(LPARAM& lParam, const float& scale, const float& x, const float& y) {
+    bool onRemove = false;
+    const int at = Hit(x, y, onRemove);
+    // A press held and moved takes the file out by dragging.
+    if (pressed >= 0 && (GetKeyState(VK_LBUTTON) < 0) &&
+        (std::abs(GET_X_LPARAM(lParam) - pressedAt.x) > 6 * scale || std::abs(GET_Y_LPARAM(lParam) - pressedAt.y) > 6 * scale)) {
+        const std::wstring path = rows[size_t(pressed)].path;
+        pressed = -1;
+        if (GetCapture() == surface.Handle()) ReleaseCapture();
+        // the outside hook would close the panel at the drop.
+        if (outside) UnhookWindowsHookEx(outside);
+        outside = nullptr;
+        bool moved = false;
+        if (file_drop::DragOut({path}, moved) && moved) activity::oriel::StashRemove(path);
+        Hide();
+        return true;
+    }
+    if (at != hover) {
+        hover = at;
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        Render();
+    }
+    return true;
+}
+
 bool StashPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    (void)result;
     const float scale = surface.Scale();
     const float x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     switch (message) {
     case WM_MOUSEMOVE: {
-        bool onRemove = false;
-        const int at = Hit(x, y, onRemove);
-        // A press held and moved takes the file out by dragging.
-        if (pressed >= 0 && (GetKeyState(VK_LBUTTON) < 0) &&
-            (std::abs(GET_X_LPARAM(l) - pressedAt.x) > 6 * scale || std::abs(GET_Y_LPARAM(l) - pressedAt.y) > 6 * scale)) {
-            const std::wstring path = rows[size_t(pressed)].path;
-            pressed = -1;
-            if (GetCapture() == surface.Handle()) ReleaseCapture();
-            // the outside hook would close the panel at the drop.
-            if (outside) UnhookWindowsHookEx(outside);
-            outside = nullptr;
-            bool moved = false;
-            if (file_drop::DragOut({path}, moved) && moved) activity::oriel::StashRemove(path);
-            Hide();
-            return true;
-        }
-        if (at != hover) {
-            hover = at;
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            Render();
-        }
-        return true;
+        return MoveStashFile(l, scale, x, y);
     }
     case WM_MOUSELEAVE:
         if (hover != -1) {
@@ -201,30 +233,7 @@ bool StashPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         return true;
     }
     case WM_LBUTTONUP: {
-        if (GetCapture() == surface.Handle()) ReleaseCapture();
-        bool onRemove = false;
-        const int at = Hit(x, y, onRemove);
-        const int was = pressed;
-        pressed = -1;
-        if (at == -2) {
-            activity::oriel::StashClear();
-            Hide();
-        } else if (at >= 0 && at == was) {
-            if (onRemove) {
-                activity::oriel::StashRemove(rows[size_t(at)].path);
-                Read();
-                if (rows.empty()) Hide();
-                else {
-                    Place();
-                    Render();
-                }
-            } else {
-                const std::wstring path = rows[size_t(at)].path;
-                Hide();
-                ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            }
-        }
-        return true;
+        return InvokeStashAction(x, y);
     }
     case WM_KEYDOWN:
         if (w == VK_ESCAPE) Hide();

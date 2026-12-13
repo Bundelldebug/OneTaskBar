@@ -117,12 +117,12 @@ D2D1_POINT_2F CalendarPanel::Position(float w, float h, float, float, const D2D1
     HMONITOR monitor = style::DockMonitor();
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    float s = surface.Scale();
+    float scale = surface.Scale();
     bool known = anchor.right > anchor.left;
-    float left = known ? (anchor.left - info.rcMonitor.left) / s : work.right, right = known ? (anchor.right - info.rcMonitor.left) / s : work.right;
-    float top = known ? (anchor.top - info.rcMonitor.top) / s : work.bottom - h;
+    float left = known ? (anchor.left - info.rcMonitor.left) / scale : work.right, right = known ? (anchor.right - info.rcMonitor.left) / scale : work.right;
+    float top = known ? (anchor.top - info.rcMonitor.top) / scale : work.bottom - h;
     if(known&&upperStatusAnchor){
-        const float below=(anchor.bottom-info.rcMonitor.top)/s+8;
+        const float below=(anchor.bottom-info.rcMonitor.top)/scale+8;
         return D2D1::Point2F(std::clamp(right-w,work.left,std::max(work.left,work.right-w)),
                              std::clamp(below,work.top,std::max(work.top,work.bottom-h)));
     }
@@ -149,6 +149,60 @@ void CalendarPanel::Move(int months) {
     shown.wDay = 1;
     ResetPresses();
     Render();
+}
+
+void CalendarPanel::DrawCalendarCell(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, int& day, bool& isToday, bool& chosen,
+    bool& current, int& column, D2D1_RECT_F& cell) {
+    // the today and chosen marks are true circles, not ovals.
+    float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2);
+    float cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
+    D2D1_RECT_F round = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
+    if (isToday) {
+        Com<ID2D1SolidColorBrush> accent;
+        context->CreateSolidColorBrush(Argb(0xFF, 0x34, 0x78, 0xFD), accent.Put());
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), accent.Get());
+    } else if (chosen) {
+        material::Card(context, round, r);
+    }
+    D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : column == 0 ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
+    if (!current) color.a *= .35f;
+    Label(context, std::to_wstring(day), 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, color, false);
+}
+
+void CalendarPanel::DrawCalendarGrid(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top,
+    float& right, float& left, D2D1_RECT_F& todayKey) {
+    // Seven rows of seven: the names (12, muted), then the days (13; buttons 2 apart, radius 18).
+    float gridTop = top + 54, gridBottom = todayKey.top - 10, cellW = (right - left) / 7, cellH = (gridBottom - gridTop) / 7;
+    const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
+    for (int c = 0; c < 7; ++c)
+        Label(context, names[c], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cellW, gridTop, left + (c + 1) * cellW, gridTop + cellH), soft, false);
+    int lead = Weekday(shown.wYear, shown.wMonth, 1);
+    int prevMonth = shown.wMonth == 1 ? 12 : shown.wMonth - 1, prevYear = shown.wMonth == 1 ? shown.wYear - 1 : shown.wYear;
+    int nextMonth = shown.wMonth == 12 ? 1 : shown.wMonth + 1, nextYear = shown.wMonth == 12 ? shown.wYear + 1 : shown.wYear;
+    int count = DaysIn(shown.wYear, shown.wMonth), before = DaysIn(prevYear, prevMonth);
+    todayCell = D2D1_RECT_F{};
+    for (int i = 0; i < 42; ++i) {
+        int year = shown.wYear, month = shown.wMonth, day = i - lead + 1;
+        if (day < 1) {
+            year = prevYear;
+            month = prevMonth;
+            day += before;
+        } else if (day > count) {
+            year = nextYear;
+            month = nextMonth;
+            day -= count;
+        }
+        bool current = month == shown.wMonth, isToday = Same(today, year, month, day), chosen = Same(selected, year, month, day);
+        int column = i % 7, row = i / 7 + 1;
+        D2D1_RECT_F cell = D2D1::RectF(left + column * cellW + 2, gridTop + row * cellH + 2, left + (column + 1) * cellW - 2, gridTop + (row + 1) * cellH - 2);
+        if (isToday) {
+            float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2), cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
+            todayCell = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
+        }
+        Press(context, kDays + i, cell, [&] {
+            DrawCalendarCell(context, ink, day, isToday, chosen, current, column, cell);
+        });
+    }
 }
 
 void CalendarPanel::Content(ID2D1DeviceContext* context) {
@@ -180,51 +234,7 @@ void CalendarPanel::Content(ID2D1DeviceContext* context) {
     }, 17);
     });
     RevealRow(context, 2, [&] {
-    // Seven rows of seven: the names (12, muted), then the days (13; buttons 2 apart, radius 18).
-    float gridTop = top + 54, gridBottom = todayKey.top - 10, cellW = (right - left) / 7, cellH = (gridBottom - gridTop) / 7;
-    const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
-    for (int c = 0; c < 7; ++c)
-        Label(context, names[c], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cellW, gridTop, left + (c + 1) * cellW, gridTop + cellH), soft, false);
-    int lead = Weekday(shown.wYear, shown.wMonth, 1);
-    int prevMonth = shown.wMonth == 1 ? 12 : shown.wMonth - 1, prevYear = shown.wMonth == 1 ? shown.wYear - 1 : shown.wYear;
-    int nextMonth = shown.wMonth == 12 ? 1 : shown.wMonth + 1, nextYear = shown.wMonth == 12 ? shown.wYear + 1 : shown.wYear;
-    int count = DaysIn(shown.wYear, shown.wMonth), before = DaysIn(prevYear, prevMonth);
-    todayCell = D2D1_RECT_F{};
-    for (int i = 0; i < 42; ++i) {
-        int year = shown.wYear, month = shown.wMonth, day = i - lead + 1;
-        if (day < 1) {
-            year = prevYear;
-            month = prevMonth;
-            day += before;
-        } else if (day > count) {
-            year = nextYear;
-            month = nextMonth;
-            day -= count;
-        }
-        bool current = month == shown.wMonth, isToday = Same(today, year, month, day), chosen = Same(selected, year, month, day);
-        int column = i % 7, row = i / 7 + 1;
-        D2D1_RECT_F cell = D2D1::RectF(left + column * cellW + 2, gridTop + row * cellH + 2, left + (column + 1) * cellW - 2, gridTop + (row + 1) * cellH - 2);
-        if (isToday) {
-            float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2), cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
-            todayCell = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
-        }
-        Press(context, kDays + i, cell, [&] {
-            // the today and chosen marks are true circles, not ovals.
-            float r = std::min(18.f, std::min(cell.right - cell.left, cell.bottom - cell.top) / 2);
-            float cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
-            D2D1_RECT_F round = D2D1::RectF(cx - r, cy - r, cx + r, cy + r);
-            if (isToday) {
-                Com<ID2D1SolidColorBrush> accent;
-                context->CreateSolidColorBrush(Argb(0xFF, 0x34, 0x78, 0xFD), accent.Put());
-                context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), accent.Get());
-            } else if (chosen) {
-                material::Card(context, round, r);
-            }
-            D2D1_COLOR_F color = isToday ? Argb(0xFF, 0xF4, 0xF8, 0xF5) : column == 0 ? Argb(0xFF, 0xE6, 0x6B, 0x71) : ink;
-            if (!current) color.a *= .35f;
-            Label(context, std::to_wstring(day), 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, color, false);
-        });
-    }
+        DrawCalendarGrid(context, soft, ink, top, right, left, todayKey);
     });
 }
 
@@ -260,6 +270,5 @@ void CalendarPanel::Pressed(int id) {
         Render();
     }
 }
-
 
 }  // namespace otb

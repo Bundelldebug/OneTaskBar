@@ -14,31 +14,7 @@ std::wstring Title(const activity::Item& item) {
     return loc::T(activity::Title(item.kind));
 }
 
-void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
-                const std::function<void(const D2D1_RECT_F&, Action)>& key) {
-    const auto ink = Ink(item);
-    Icon(context, item, D2D1::RectF(box.left + 15, box.top + 15, box.left + 47, box.top + 47));
-    draw::Label(context, Title(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                D2D1::RectF(box.left + 58, box.top + 10, box.right - 15, box.top + 34), ink, false);
-    auto secondary = ink;
-    secondary.a = .72f;
-    draw::Label(context, activity::Text(item), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                D2D1::RectF(box.left + 58, box.top + 33, box.right - 15, box.top + 57), secondary, false);
-    if (item.progress >= 0) {
-        Com<ID2D1SolidColorBrush> brush;
-        auto track = ink;
-        track.a = .18f;
-        context->CreateSolidColorBrush(track, brush.Put());
-        const auto bar = D2D1::RectF(box.left + 16, box.top + 68, box.right - 16, box.top + 72);
-        if (brush) {
-            context->FillRoundedRectangle(D2D1::RoundedRect(bar, 2, 2), brush.Get());
-            brush->SetColor(ink);
-            const float right = bar.left + (bar.right - bar.left) * float(std::clamp(item.progress, 0.0, 1.0));
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left, bar.top, right, bar.bottom), 2, 2), brush.Get());
-        }
-    }
-    struct Button { Action action; const char* glyph; bool active = false; };
-    std::vector<Button> buttons;
+static void DrawSourceActions(auto& item, auto& buttons) {
     using K = activity::Kind;
     if (item.kind == K::Call) {
         buttons = {{Action::Mute, "microphone", custom::DiscordMuted()}, {Action::Deafen, "headphones", custom::DiscordDeafened()}, {Action::Leave, "call", true}};
@@ -56,6 +32,38 @@ void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D
     } else if (item.kind != K::Focus) {
         buttons.push_back({Action::Open, item.kind == K::Quiet ? "notification" : "apps"});
     }
+}
+
+static void DrawSourceBar(ID2D1DeviceContext*& context, auto& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink) {
+    Com<ID2D1SolidColorBrush> brush;
+    auto track = ink;
+    track.a = .18f;
+    context->CreateSolidColorBrush(track, brush.Put());
+    const auto bar = D2D1::RectF(box.left + 16, box.top + 68, box.right - 16, box.top + 72);
+    if (brush) {
+        context->FillRoundedRectangle(D2D1::RoundedRect(bar, 2, 2), brush.Get());
+        brush->SetColor(ink);
+        const float right = bar.left + (bar.right - bar.left) * float(std::clamp(item.progress, 0.0, 1.0));
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left, bar.top, right, bar.bottom), 2, 2), brush.Get());
+    }
+}
+
+void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
+                const std::function<void(const D2D1_RECT_F&, Action)>& key) {
+    const auto ink = Ink(item);
+    Icon(context, item, D2D1::RectF(box.left + 15, box.top + 15, box.left + 47, box.top + 47));
+    draw::Label(context, Title(item), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                D2D1::RectF(box.left + 58, box.top + 10, box.right - 15, box.top + 34), ink, false);
+    auto secondary = ink;
+    secondary.a = .72f;
+    draw::Label(context, activity::Text(item), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                D2D1::RectF(box.left + 58, box.top + 33, box.right - 15, box.top + 57), secondary, false);
+    if (item.progress >= 0) {
+        DrawSourceBar(context, item, box, ink);
+    }
+    struct Button { Action action; const char* glyph; bool active = false; };
+    std::vector<Button> buttons;
+    DrawSourceActions(item, buttons);
     buttons.push_back({Action::Close, "close"});
     const float pitch = 50, first = (box.left + box.right) / 2 - float(buttons.size() - 1) * pitch / 2;
     const float y = box.bottom - 31;

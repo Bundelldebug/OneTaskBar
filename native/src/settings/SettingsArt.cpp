@@ -63,23 +63,8 @@ void SectionPreview(ID2D1DeviceContext* c, const char* icon, const D2D1_RECT_F& 
     }
 }
 
-void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F& at) {
-    if (!context) return;
-    bool glass = version >= 95, modern = version >= 90, fluidUi = version >= 100;
-    D2D1_MATRIX_3X2_F before;
-    context->GetTransform(&before);
-    context->SetTransform(D2D1::Matrix3x2F::Translation(at.left, at.top) * before);
-    Fill(context, Box(0, 0, 130, 132), 16, Rgb(glass ? 0x456A7A : 0x454B50));
-    if (glass) {
-        D2D1_RECT_F glow = Box(4, 4, 122, 124);
-        D2D1_COLOR_F light = fluid::Glow(255);
-        if (fluidUi) Gradient(context, glow, 13, D2D1::Point2F(34, 4), D2D1::Point2F(96, 128), Rgb(0x7C5CB8), light.a > 0 ? light : Rgb(0x586A9A));
-        else Gradient(context, glow, 13, D2D1::Point2F(4, 4), D2D1::Point2F(126, 90), Rgb(0x008080), Rgb(0x6495ED));
-        if (fluidUi) {
-            Lamp(context, glow, 13, .15f, .04f, D2D1::ColorF(1, 1, 1, 150 / 255.f));
-            Lamp(context, glow, 13, .92f, 1, fluid::Glow(190));
-        }
-    }
+static void DrawVersionCard(ID2D1DeviceContext*& context, bool& fluidUi, bool& glass, bool& modern,
+    D2D1_MATRIX_3X2_F& before) {
     D2D1_COLOR_F card = Hex(fluidUi ? 0x66F4EEF8 : glass ? 0x589BA6B1 : 0x747E878C);
     D2D1_COLOR_F rim = fluidUi ? fluid::Pale(176) : Hex(0x78FFFFFF);
     float rimWidth = fluidUi ? .9f : .7f;
@@ -114,6 +99,26 @@ void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F&
         Text::Draw(context, L"BETA", Text::Format(8.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), tag, brush.Get());
     }
     context->SetTransform(before);
+}
+
+void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F& at) {
+    if (!context) return;
+    bool glass = version >= 95, modern = version >= 90, fluidUi = version >= 100;
+    D2D1_MATRIX_3X2_F before;
+    context->GetTransform(&before);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(at.left, at.top) * before);
+    Fill(context, Box(0, 0, 130, 132), 16, Rgb(glass ? 0x456A7A : 0x454B50));
+    if (glass) {
+        D2D1_RECT_F glow = Box(4, 4, 122, 124);
+        D2D1_COLOR_F light = fluid::Glow(255);
+        if (fluidUi) Gradient(context, glow, 13, D2D1::Point2F(34, 4), D2D1::Point2F(96, 128), Rgb(0x7C5CB8), light.a > 0 ? light : Rgb(0x586A9A));
+        else Gradient(context, glow, 13, D2D1::Point2F(4, 4), D2D1::Point2F(126, 90), Rgb(0x008080), Rgb(0x6495ED));
+        if (fluidUi) {
+            Lamp(context, glow, 13, .15f, .04f, D2D1::ColorF(1, 1, 1, 150 / 255.f));
+            Lamp(context, glow, 13, .92f, 1, fluid::Glow(190));
+        }
+    }
+    DrawVersionCard(context, fluidUi, glass, modern, before);
 }
 
 void DesktopStylePreview(ID2D1DeviceContext* context, int style, const D2D1_RECT_F& at) {

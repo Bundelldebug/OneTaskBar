@@ -65,19 +65,7 @@ int PinnedTrayView::Hit(float x, float y) const {
     float at = (vertical ? y : x) - start, across = vertical ? x : y;
     return at >= 0 && at < Length() && across >= 0 && across < cross ? int(at / 24) : -1;
 }
-void PinnedTrayView::Draw(ID2D1DeviceContext* context, D2D1_COLOR_F ink, float shift) {
-    Com<ID2D1Device> native;
-    context->GetDevice(native.Put());
-    auto identity = native.As<IUnknown>();
-    if (identity.Get() != device.Get()) {
-        device = std::move(identity);
-        artwork.assign(items.size(), Art{});
-        hoverBrush.Reset();
-    }
-    if (!hoverBrush)
-        context->CreateSolidColorBrush(D2D1::ColorF(ink.r, ink.g, ink.b, .12f), hoverBrush.Put());
-    else
-        hoverBrush->SetColor(D2D1::ColorF(ink.r, ink.g, ink.b, .12f));
+void PinnedTrayView::DrawTrayArtwork(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& shift) {
     for (int i = 0; i < slots; ++i) {
         auto cell = Cell(i, shift);
         D2D1_POINT_2F centre = D2D1::Point2F((cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2);
@@ -107,6 +95,22 @@ void PinnedTrayView::Draw(ID2D1DeviceContext* context, D2D1_COLOR_F ink, float s
             draw::Label(context, L"•", 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, cell, ink, false);
         }
     }
+}
+
+void PinnedTrayView::Draw(ID2D1DeviceContext* context, D2D1_COLOR_F ink, float shift) {
+    Com<ID2D1Device> native;
+    context->GetDevice(native.Put());
+    auto identity = native.As<IUnknown>();
+    if (identity.Get() != device.Get()) {
+        device = std::move(identity);
+        artwork.assign(items.size(), Art{});
+        hoverBrush.Reset();
+    }
+    if (!hoverBrush)
+        context->CreateSolidColorBrush(D2D1::ColorF(ink.r, ink.g, ink.b, .12f), hoverBrush.Put());
+    else
+        hoverBrush->SetColor(D2D1::ColorF(ink.r, ink.g, ink.b, .12f));
+    DrawTrayArtwork(context, ink, shift);
 }
 void PinnedTrayView::Cancel() {
     bool held = down >= 0;
@@ -139,28 +143,7 @@ void PinnedTrayView::Tip(int index) {
         SendMessageW(tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
     }
 }
-bool PinnedTrayView::Message(UINT message, LPARAM point, float scale) {
-    int at = Hit(GET_X_LPARAM(point) / scale, GET_Y_LPARAM(point) / scale);
-    if (message == WM_CANCELMODE || message == WM_CAPTURECHANGED || message == WM_SHOWWINDOW) {
-        if (down >= 0 || hover >= 0)
-            Cancel();
-        return false;
-    }
-    if (message == WM_MOUSELEAVE || message == WM_MOUSEMOVE) {
-        int next = message == WM_MOUSELEAVE ? -1 : at;
-        if (next != hover) {
-            hover = next;
-            Tip(next);
-            if (repaint)
-                repaint();
-        }
-        if (at >= 0 && message == WM_MOUSEMOVE) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
-            TrackMouseEvent(&track);
-        }
-        // The host still clears its other hover state.
-        return false;
-    }
+bool PinnedTrayView::ActivateTrayCell(UINT& message, float& scale, int& at) {
     if (message == WM_LBUTTONDOWN && at >= 0) {
         down = at;
         heldKey = HasMore() && at == slots - 1 ? L"" : items[size_t(at)].key;
@@ -195,5 +178,30 @@ bool PinnedTrayView::Message(UINT message, LPARAM point, float scale) {
         return true;
     }
     return false;
+}
+
+bool PinnedTrayView::Message(UINT message, LPARAM point, float scale) {
+    int at = Hit(GET_X_LPARAM(point) / scale, GET_Y_LPARAM(point) / scale);
+    if (message == WM_CANCELMODE || message == WM_CAPTURECHANGED || message == WM_SHOWWINDOW) {
+        if (down >= 0 || hover >= 0)
+            Cancel();
+        return false;
+    }
+    if (message == WM_MOUSELEAVE || message == WM_MOUSEMOVE) {
+        int next = message == WM_MOUSELEAVE ? -1 : at;
+        if (next != hover) {
+            hover = next;
+            Tip(next);
+            if (repaint)
+                repaint();
+        }
+        if (at >= 0 && message == WM_MOUSEMOVE) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+            TrackMouseEvent(&track);
+        }
+        // The host still clears its other hover state.
+        return false;
+    }
+    return ActivateTrayCell(message, scale, at);
 }
 }

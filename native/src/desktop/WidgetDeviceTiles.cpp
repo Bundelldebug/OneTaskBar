@@ -78,11 +78,7 @@ void WidgetTile::DrawPowerList(ID2D1DeviceContext* context, const TileScheme& sc
     }
 }
 
-void WidgetTile::DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme) {
-    // CareTile: storage of the Windows drive and memory as two bars (named unless the tile is the narrow pill; "used /
-    // total" when four wide) beside or under the settings key, which opens Storage Sense.
-    float w = Width(), h = Height();
-    bool named = !(columns == 2 && rows == 1), wide = columns == 4;
+void WidgetTile::DrawCareSettings(ID2D1DeviceContext*& context, auto& scheme, float& width, float& height, bool& wide, bool& named) {
     float bar = rows == 2 ? 38.f : 30.f, key = columns == 2 && rows == 1 ? 36.f : 44.f, glyph = rows == 2 ? 30.f : 24.f;
     double storageShare = 0, memoryShare = 0;
     std::wstring storageText, memoryText;
@@ -104,21 +100,29 @@ void WidgetTile::DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme)
     D2D1_RECT_F keyBox;
     float barsLeft, barsRight, barsTop;
     if (columns == 2 && rows == 2) {
-        keyBox = D2D1::RectF((w - key) / 2, 14, (w + key) / 2, 14 + key);
+        keyBox = D2D1::RectF((width - key) / 2, 14, (width + key) / 2, 14 + key);
         barsLeft = 14;
-        barsRight = w - 14;
-        barsTop = h - 14 - (bar * 2 + 8);
+        barsRight = width - 14;
+        barsTop = height - 14 - (bar * 2 + 8);
     } else {
-        float lineHeight = std::max(key, bar * 2 + 8), lineTop = (h - lineHeight) / 2;
+        float lineHeight = std::max(key, bar * 2 + 8), lineTop = (height - lineHeight) / 2;
         keyBox = D2D1::RectF(14, lineTop + (lineHeight - key) / 2, 14 + key, lineTop + (lineHeight + key) / 2);
         barsLeft = keyBox.right + 8;
-        barsRight = w - 14;
+        barsRight = width - 14;
         barsTop = lineTop + (lineHeight - (bar * 2 + 8)) / 2;
     }
     glyphs::Draw(context, "settings", scheme.ink, D2D1::Point2F((keyBox.left + keyBox.right) / 2, (keyBox.top + keyBox.bottom) / 2), glyph);
     spots.push_back(Spot{keyBox, 10});
     LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop, barsRight, barsTop + bar), "computer", named ? L"저장공간" : L"", storageShare, storageText, scheme.Storage());
     LevelBar(context, scheme, D2D1::RectF(barsLeft, barsTop + bar + 8, barsRight, barsTop + bar * 2 + 8), "apps", named ? L"메모리" : L"", memoryShare, memoryText, scheme.Memory());
+}
+
+void WidgetTile::DrawCare(ID2D1DeviceContext* context, const TileScheme& scheme) {
+    // CareTile: storage of the Windows drive and memory as two bars (named unless the tile is the narrow pill; "used /
+    // total" when four wide) beside or under the settings key, which opens Storage Sense.
+    float w = Width(), h = Height();
+    bool named = !(columns == 2 && rows == 1), wide = columns == 4;
+    DrawCareSettings(context, scheme, w, h, wide, named);
 }
 
 }  // namespace otb

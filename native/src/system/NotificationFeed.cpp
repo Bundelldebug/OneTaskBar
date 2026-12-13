@@ -154,6 +154,31 @@ Com<IWICBitmapSource> DecodeStream(IInspectable* stream) {
     return result;
 }
 
+static void ReadAppLogo(const std::wstring& appId, auto& weak, auto& stream) {
+    auto s = weak.lock();
+    if (!s) return;
+    auto logo = DecodeStream(stream);
+    if (!logo) {
+        Log("notifications", std::string("logo not decoded") + (stream ? "" : " (no stream)"));
+        return;
+    }
+    // C# NotificationIcons.Best: under 128 px the installed app's own icon is the sharper picture (the panels draw
+    // it when an item has no logo).
+    UINT w = 0, h = 0;
+    logo->GetSize(&w, &h);
+    Com<IShellItem> installed;
+    if (std::min(w, h) < 128 && !appId.empty() &&
+        SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + appId).c_str(), nullptr, __uuidof(IShellItem), installed.PutVoid())))
+        return;
+    std::lock_guard<std::mutex> lock(s->gate);
+    if (s->state.access == NotificationFeed::Access::Denied || !s->alive) return;
+    s->logos[appId] = logo;
+    for (auto& item : s->state.items)
+        if (item.appId == appId) item.logo = logo;
+    ++s->state.version;
+    s->Post();
+}
+
 // The app's logo (C# NotificationService icon: AppDisplayInfo.GetLogo(256 x 256)), once per app.
 void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std::wstring& appId, IAppDisplayInfo* display) {
     {
@@ -174,29 +199,42 @@ void ReadLogo(const std::shared_ptr<NotificationFeed::Shared>& shared, const std
     }
     std::weak_ptr<NotificationFeed::Shared> weak = shared;
     winrt::Await(opening.Get(), IID_StreamHandler, [weak, appId](IInspectable* stream) {
-        auto s = weak.lock();
-        if (!s) return;
-        auto logo = DecodeStream(stream);
-        if (!logo) {
-            Log("notifications", std::string("logo not decoded") + (stream ? "" : " (no stream)"));
-            return;
-        }
-        // C# NotificationIcons.Best: under 128 px the installed app's own icon is the sharper picture (the panels draw
-        // it when an item has no logo).
-        UINT w = 0, h = 0;
-        logo->GetSize(&w, &h);
-        Com<IShellItem> installed;
-        if (std::min(w, h) < 128 && !appId.empty() &&
-            SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + appId).c_str(), nullptr, __uuidof(IShellItem), installed.PutVoid())))
-            return;
-        std::lock_guard<std::mutex> lock(s->gate);
-        if (s->state.access == NotificationFeed::Access::Denied || !s->alive) return;
-        s->logos[appId] = logo;
-        for (auto& item : s->state.items)
-            if (item.appId == appId) item.logo = logo;
-        ++s->state.version;
-        s->Post();
+        ReadAppLogo(appId, weak, stream);
     });
+}
+
+static void ResolvePictureEntry(auto& known, auto& kept, int& richCount, auto& item) {
+    auto entry = known[item.id];
+    const auto signature = item.appId + L"\n" + item.title + L"\n" + item.body + std::to_wstring(item.created);
+    std::wstring xml;
+    if (entry.signature != signature || entry.live.Ongoing() || entry.liveAttempts < 2) {
+        xml = activation::StoredXml(item.appId, item.id);
+        entry.live = LiveNotification::Parse(xml);
+        entry.liveAttempts = xml.empty() ? entry.liveAttempts + 1 : 2;
+        entry.signature = signature;
+    }
+    item.live = entry.live;
+    if (item.live.Ongoing() && !entry.liveLogo) entry.liveLogo = Icons::Original(L"shell:AppsFolder\\" + item.appId, 64).template As<IWICBitmapSource>();
+    item.liveLogo = entry.liveLogo;
+    // The newest six notifications keep their uncropped picture (hero or inline) for the unfolded view; Buds cards use it too.
+    bool rich = richCount < 6;
+    ++richCount;
+    if (!rich)
+        entry.artwork.Reset();
+    if ((!entry.icon || (rich && !entry.artwork)) && entry.attempts < 2 && !item.appId.empty()) {
+        ++entry.attempts;
+        Com<IWICBitmapSource> artwork;
+        if (xml.empty()) xml = activation::StoredXml(item.appId, item.id);
+        auto icon = notification_images::ReadXml(item.appId, xml, rich ? &artwork : nullptr);
+        if (icon)
+            entry.icon = std::move(icon);
+        if (artwork)
+            entry.artwork = std::move(artwork);
+        if (entry.icon) Log("notifications", "own image for " + std::to_string(item.id));
+    }
+    item.picture = entry.icon;
+    item.artwork = entry.artwork;
+    kept[item.id] = entry;
 }
 
 // Each notification's own image, looked for once or twice and forgotten with the notification.
@@ -209,37 +247,7 @@ void ReadPictures(const std::shared_ptr<NotificationFeed::Shared>& shared, std::
     }
     int richCount = 0;
     for (auto& item : items) {
-        auto entry = known[item.id];
-        const auto signature = item.appId + L"\n" + item.title + L"\n" + item.body + std::to_wstring(item.created);
-        std::wstring xml;
-        if (entry.signature != signature || entry.live.Ongoing() || entry.liveAttempts < 2) {
-            xml = activation::StoredXml(item.appId, item.id);
-            entry.live = LiveNotification::Parse(xml);
-            entry.liveAttempts = xml.empty() ? entry.liveAttempts + 1 : 2;
-            entry.signature = signature;
-        }
-        item.live = entry.live;
-        if (item.live.Ongoing() && !entry.liveLogo) entry.liveLogo = Icons::Original(L"shell:AppsFolder\\" + item.appId, 64).As<IWICBitmapSource>();
-        item.liveLogo = entry.liveLogo;
-        // The newest six notifications keep their uncropped picture (hero or inline) for the unfolded view; Buds cards use it too.
-        bool rich = richCount < 6;
-        ++richCount;
-        if (!rich)
-            entry.artwork.Reset();
-        if ((!entry.icon || (rich && !entry.artwork)) && entry.attempts < 2 && !item.appId.empty()) {
-            ++entry.attempts;
-            Com<IWICBitmapSource> artwork;
-            if (xml.empty()) xml = activation::StoredXml(item.appId, item.id);
-            auto icon = notification_images::ReadXml(item.appId, xml, rich ? &artwork : nullptr);
-            if (icon)
-                entry.icon = std::move(icon);
-            if (artwork)
-                entry.artwork = std::move(artwork);
-            if (entry.icon) Log("notifications", "own image for " + std::to_string(item.id));
-        }
-        item.picture = entry.icon;
-        item.artwork = entry.artwork;
-        kept[item.id] = entry;
+        ResolvePictureEntry(known, kept, richCount, item);
     }
     std::lock_guard<std::mutex> lock(shared->gate);
     shared->pictures = std::move(kept);
@@ -269,6 +277,65 @@ void Finish(const std::shared_ptr<NotificationFeed::Shared>& shared, std::vector
         shared->Post();
     }
     if (again) shared->Again();
+}
+
+static void ReadToastContent(auto& shared, auto& items, auto& notice, auto& item) {
+    Com<IInspectable> infoObject;
+    if (SUCCEEDED(notice->get_AppInfo(infoObject.Put())) && infoObject) {
+        auto* info = reinterpret_cast<IAppInfo*>(infoObject.Get());
+        HSTRING aumid = nullptr;
+        if (SUCCEEDED(info->get_AppUserModelId(&aumid))) item.appId = Text(aumid);
+        Com<IInspectable> displayObject;
+        if (SUCCEEDED(info->get_DisplayInfo(displayObject.Put())) && displayObject) {
+            auto* display = reinterpret_cast<IAppDisplayInfo*>(displayObject.Get());
+            HSTRING name = nullptr;
+            if (SUCCEEDED(display->get_DisplayName(&name))) item.app = Text(name);
+            ReadLogo(shared, item.appId, display);
+        }
+    }
+    Com<IInspectable> notificationObject, visualObject, bindingObject, textsObject;
+    if (SUCCEEDED(notice->get_Notification(notificationObject.Put())) && notificationObject &&
+        SUCCEEDED(reinterpret_cast<INotification*>(notificationObject.Get())->get_Visual(visualObject.Put())) && visualObject) {
+        HSTRING_HEADER header;
+        HSTRING name;
+        WindowsCreateStringReference(L"ToastGeneric", 12, &header, &name);
+        if (SUCCEEDED(reinterpret_cast<INotificationVisual*>(visualObject.Get())->GetBinding(name, bindingObject.Put())) && bindingObject &&
+            SUCCEEDED(reinterpret_cast<INotificationBinding*>(bindingObject.Get())->GetTextElements(textsObject.Put())) && textsObject) {
+            auto* texts = reinterpret_cast<winrt::IVectorView*>(textsObject.Get());
+            UINT32 lines = 0;
+            texts->get_Size(&lines);
+            for (UINT32 t = 0; t < lines; ++t) {
+                Com<IInspectable> textObject;
+                if (FAILED(texts->GetAt(t, textObject.Put())) || !textObject) continue;
+                HSTRING value = nullptr;
+                if (FAILED(reinterpret_cast<IAdaptiveText*>(textObject.Get())->get_Text(&value))) continue;
+                std::wstring line = Text(value);
+                if (t == 0) item.title = line;
+                else item.body += (item.body.empty() ? L"" : L"\n") + line;
+            }
+        }
+    }
+    items.push_back(std::move(item));
+}
+
+static void CollectNotificationItems(auto& weak, auto& result) {
+    auto s = weak.lock();
+    if (!s) return;
+    std::vector<NotificationFeed::Item> items;
+    auto* list = reinterpret_cast<winrt::IVectorView*>(result);
+    UINT32 count = 0;
+    if (list) list->get_Size(&count);
+    for (UINT32 i = 0; i < count; ++i) {
+        Com<IInspectable> entry;
+        if (FAILED(list->GetAt(i, entry.Put())) || !entry) continue;
+        auto* notice = reinterpret_cast<IUserNotification*>(entry.Get());
+        NotificationFeed::Item item;
+        notice->get_Id(&item.id);
+        notice->get_CreationTime(&item.created);
+        ReadToastContent(s, items, notice, item);
+    }
+    ReadPictures(s, items);
+    Finish(s, std::move(items), NotificationFeed::Access::Allowed);
 }
 
 // GetNotificationsAsync(Toast): every item's app, time and text (the ToastGeneric binding: the first text is the
@@ -301,58 +368,7 @@ void ReadAll(const std::shared_ptr<NotificationFeed::Shared>& shared) {
     }
     std::weak_ptr<NotificationFeed::Shared> weak = shared;
     winrt::Await(reading.Get(), IID_ListHandler, [weak](IInspectable* result) {
-        auto s = weak.lock();
-        if (!s) return;
-        std::vector<NotificationFeed::Item> items;
-        auto* list = reinterpret_cast<winrt::IVectorView*>(result);
-        UINT32 count = 0;
-        if (list) list->get_Size(&count);
-        for (UINT32 i = 0; i < count; ++i) {
-            Com<IInspectable> entry;
-            if (FAILED(list->GetAt(i, entry.Put())) || !entry) continue;
-            auto* notice = reinterpret_cast<IUserNotification*>(entry.Get());
-            NotificationFeed::Item item;
-            notice->get_Id(&item.id);
-            notice->get_CreationTime(&item.created);
-            Com<IInspectable> infoObject;
-            if (SUCCEEDED(notice->get_AppInfo(infoObject.Put())) && infoObject) {
-                auto* info = reinterpret_cast<IAppInfo*>(infoObject.Get());
-                HSTRING aumid = nullptr;
-                if (SUCCEEDED(info->get_AppUserModelId(&aumid))) item.appId = Text(aumid);
-                Com<IInspectable> displayObject;
-                if (SUCCEEDED(info->get_DisplayInfo(displayObject.Put())) && displayObject) {
-                    auto* display = reinterpret_cast<IAppDisplayInfo*>(displayObject.Get());
-                    HSTRING name = nullptr;
-                    if (SUCCEEDED(display->get_DisplayName(&name))) item.app = Text(name);
-                    ReadLogo(s, item.appId, display);
-                }
-            }
-            Com<IInspectable> notificationObject, visualObject, bindingObject, textsObject;
-            if (SUCCEEDED(notice->get_Notification(notificationObject.Put())) && notificationObject &&
-                SUCCEEDED(reinterpret_cast<INotification*>(notificationObject.Get())->get_Visual(visualObject.Put())) && visualObject) {
-                HSTRING_HEADER header;
-                HSTRING name;
-                WindowsCreateStringReference(L"ToastGeneric", 12, &header, &name);
-                if (SUCCEEDED(reinterpret_cast<INotificationVisual*>(visualObject.Get())->GetBinding(name, bindingObject.Put())) && bindingObject &&
-                    SUCCEEDED(reinterpret_cast<INotificationBinding*>(bindingObject.Get())->GetTextElements(textsObject.Put())) && textsObject) {
-                    auto* texts = reinterpret_cast<winrt::IVectorView*>(textsObject.Get());
-                    UINT32 lines = 0;
-                    texts->get_Size(&lines);
-                    for (UINT32 t = 0; t < lines; ++t) {
-                        Com<IInspectable> textObject;
-                        if (FAILED(texts->GetAt(t, textObject.Put())) || !textObject) continue;
-                        HSTRING value = nullptr;
-                        if (FAILED(reinterpret_cast<IAdaptiveText*>(textObject.Get())->get_Text(&value))) continue;
-                        std::wstring line = Text(value);
-                        if (t == 0) item.title = line;
-                        else item.body += (item.body.empty() ? L"" : L"\n") + line;
-                    }
-                }
-            }
-            items.push_back(std::move(item));
-        }
-        ReadPictures(s, items);
-        Finish(s, std::move(items), NotificationFeed::Access::Allowed);
+        CollectNotificationItems(weak, result);
     });
 }
 

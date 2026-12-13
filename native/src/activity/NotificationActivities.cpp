@@ -63,6 +63,74 @@ double Luminance(D2D1_COLOR_F color) {
 }
 }  // namespace
 
+static void ReconcileNotificationActivity(auto& next, bool& connectionChanged, auto& notification, auto& kind,
+    const std::wstring& key) {
+    const auto old = std::find_if(notices.begin(), notices.end(), [&](const auto& item) { return item.key == key; });
+    if (old != notices.end() && old->notice && old->notice->live.revision == notification.live.revision &&
+        old->notice->created == notification.created && old->notice->title == notification.title && old->notice->body == notification.body &&
+        old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get() &&
+        old->notice->artwork.Get() == notification.artwork.Get() && old->notice->picture.Get() == notification.picture.Get()) {
+        next.push_back(*old);
+    } else {
+        Item item;
+        item.kind = kind;
+        item.running = false;  // Source events drive updates; do not manufacture countdowns or polling clocks.
+        item.key = key;
+        item.notice = std::make_shared<NotificationFeed::Item>(notification);
+        const bool sameArt = old != notices.end() && old->notice && old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get();
+        item.artwork = sameArt ? old->artwork : std::make_shared<LiveActivityArtwork>();
+        if (sameArt) {
+            item.accent = old->accent;
+            item.lightInk = old->lightInk;
+        }
+        const auto& icon = notification.liveLogo ? notification.liveLogo : notification.logo;
+        if (icon && !sameArt) {
+            const auto color = ArtworkPalette::Read(icon.Get()).dominant;
+            auto byte = [](float value) { return UINT(std::clamp(int(std::lround(value * 255)), 0, 255)); };
+            item.accent = (byte(color.r) << 16) | (byte(color.g) << 8) | byte(color.b);
+            item.lightInk = Luminance(color) < .179;
+        }
+        next.push_back(std::move(item));
+    }
+    if (kind == Kind::Buds && !connections.empty()) {
+        for (const auto& item : connections) leases.erase(item.key);
+        connections.clear();
+        connectionChanged = true;
+    }
+}
+
+static void AddNotificationActivity(auto& state, auto& next, auto& seen, const Json& settings, const ULONGLONG& now,
+    auto& utc, bool& connectionChanged) {
+    for (const auto& notification : state.items) {
+        Kind kind = Kind::External;
+        const char* setting = nullptr;
+        const bool device = DeviceNotice(notification, kind, setting);
+        const bool transient = !notification.live.Ongoing();
+        if (notification.appId.empty() || (transient && !device)) continue;
+        const auto key = Identity(notification);
+        if (!seen.insert(key).second) continue;
+        const auto revision = Revision(notification);
+        if (transient) {
+            auto found = leases.find(key);
+            if (found == leases.end()) {
+                const auto age = (utc - notification.created) / 10000;
+                const bool fresh = notification.created > 0 && age >= -2000 && age < INT64(kEventLife);
+                found = leases.emplace(key, Lease{revision, fresh ? now + kEventLife - ULONGLONG(std::max<INT64>(0, age)) : 0}).first;
+            } else if (found->second.revision != revision) {
+                found->second = Lease{revision, now + kEventLife};
+            }
+            if (!found->second.until || found->second.until <= now) continue;
+        } else {
+            leases.erase(key);
+        }
+        if (device && (!Enabled(settings) || !settings[setting].Bool(true))) continue;
+        const auto hidden = dismissed.find(key);
+        if (hidden != dismissed.end() && hidden->second == revision) continue;
+        ReconcileNotificationActivity(next, connectionChanged, notification, kind, key);
+        if (next.size() == 64) break;
+    }
+}
+
 void ObserveNotifications(const NotificationFeed::State& state) {
     oriel::ObserveCodes(state);
     std::vector<Item> next;
@@ -72,65 +140,7 @@ void ObserveNotifications(const NotificationFeed::State& state) {
     const auto utc = UtcNow();
     bool connectionChanged = false;
     if (state.access == NotificationFeed::Access::Allowed) {
-        for (const auto& notification : state.items) {
-            Kind kind = Kind::External;
-            const char* setting = nullptr;
-            const bool device = DeviceNotice(notification, kind, setting);
-            const bool transient = !notification.live.Ongoing();
-            if (notification.appId.empty() || (transient && !device)) continue;
-            const auto key = Identity(notification);
-            if (!seen.insert(key).second) continue;
-            const auto revision = Revision(notification);
-            if (transient) {
-                auto found = leases.find(key);
-                if (found == leases.end()) {
-                    const auto age = (utc - notification.created) / 10000;
-                    const bool fresh = notification.created > 0 && age >= -2000 && age < INT64(kEventLife);
-                    found = leases.emplace(key, Lease{revision, fresh ? now + kEventLife - ULONGLONG(std::max<INT64>(0, age)) : 0}).first;
-                } else if (found->second.revision != revision) {
-                    found->second = Lease{revision, now + kEventLife};
-                }
-                if (!found->second.until || found->second.until <= now) continue;
-            } else {
-                leases.erase(key);
-            }
-            if (device && (!Enabled(settings) || !settings[setting].Bool(true))) continue;
-            const auto hidden = dismissed.find(key);
-            if (hidden != dismissed.end() && hidden->second == revision) continue;
-            const auto old = std::find_if(notices.begin(), notices.end(), [&](const auto& item) { return item.key == key; });
-            if (old != notices.end() && old->notice && old->notice->live.revision == notification.live.revision &&
-                old->notice->created == notification.created && old->notice->title == notification.title && old->notice->body == notification.body &&
-                old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get() &&
-                old->notice->artwork.Get() == notification.artwork.Get() && old->notice->picture.Get() == notification.picture.Get()) {
-                next.push_back(*old);
-            } else {
-                Item item;
-                item.kind = kind;
-                item.running = false;  // Source events drive updates; do not manufacture countdowns or polling clocks.
-                item.key = key;
-                item.notice = std::make_shared<NotificationFeed::Item>(notification);
-                const bool sameArt = old != notices.end() && old->notice && old->notice->logo.Get() == notification.logo.Get() && old->notice->liveLogo.Get() == notification.liveLogo.Get();
-                item.artwork = sameArt ? old->artwork : std::make_shared<LiveActivityArtwork>();
-                if (sameArt) {
-                    item.accent = old->accent;
-                    item.lightInk = old->lightInk;
-                }
-                const auto& icon = notification.liveLogo ? notification.liveLogo : notification.logo;
-                if (icon && !sameArt) {
-                    const auto color = ArtworkPalette::Read(icon.Get()).dominant;
-                    auto byte = [](float value) { return UINT(std::clamp(int(std::lround(value * 255)), 0, 255)); };
-                    item.accent = (byte(color.r) << 16) | (byte(color.g) << 8) | byte(color.b);
-                    item.lightInk = Luminance(color) < .179;
-                }
-                next.push_back(std::move(item));
-            }
-            if (kind == Kind::Buds && !connections.empty()) {
-                for (const auto& item : connections) leases.erase(item.key);
-                connections.clear();
-                connectionChanged = true;
-            }
-            if (next.size() == 64) break;
-        }
+        AddNotificationActivity(state, next, seen, settings, now, utc, connectionChanged);
     }
     for (auto it = dismissed.begin(); it != dismissed.end();) {
         if (!seen.count(it->first)) it = dismissed.erase(it);

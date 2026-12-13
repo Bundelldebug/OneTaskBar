@@ -85,12 +85,7 @@ std::wstring Attribute(IXmlReader* reader, const wchar_t* name) {
     return result;
 }
 
-// NotificationPayload.Parse: a ToastGeneric toast whose words are the notification's.
-Payload Parse(const std::wstring& xml, const std::wstring& words) {
-    Payload payload;
-    if (xml.empty() || xml.size() > 524288) return payload;
-    auto reader = Reader(xml);
-    if (!reader) return payload;
+static Payload ParseToastPayload(const std::wstring& words, auto& payload, auto& reader) {
     std::wstring launch, type, shown;
     std::vector<Action> actions;
     bool generic = false, inText = false;
@@ -127,6 +122,15 @@ Payload Parse(const std::wstring& xml, const std::wstring& words) {
     payload.type = type.empty() ? L"foreground" : type;
     payload.actions = std::move(actions);
     return payload;
+}
+
+// NotificationPayload.Parse: a ToastGeneric toast whose words are the notification's.
+Payload Parse(const std::wstring& xml, const std::wstring& words) {
+    Payload payload;
+    if (xml.empty() || xml.size() > 524288) return payload;
+    auto reader = Reader(xml);
+    if (!reader) return payload;
+    return ParseToastPayload(words, payload, reader);
 }
 
 // NotificationPayload.Read: the one matching toast in the app's history; two different ones are no answer.
@@ -167,6 +171,45 @@ Payload Read(const std::wstring& appId, const std::wstring& words) {
     return result;
 }
 
+static void ReadStoredXml(UINT32& id, std::wstring& found, auto& sql, std::string& sender, auto& database,
+    auto& statement) {
+    sql.busy(database, 30);
+    // the sender's own record first; then the notification by its number alone (Phone Link posts each
+    // phone app's notifications under a handler of that app, not under the id Windows reports for it).
+    const char* queries[] = {
+        "SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId=h.RecordId "
+        "WHERE n.Id=?1 AND h.PrimaryId=?2 LIMIT 1",
+        "SELECT n.Payload FROM Notification n WHERE n.Id=?1 AND ?2 IS NOT NULL LIMIT 1"};
+    for (const char* query : queries) {
+        if (!found.empty()) break;
+        if (statement) {
+            sql.finalize(statement);
+            statement = nullptr;
+        }
+        if (sql.prepare(database, query, -1, &statement, nullptr) != 0) continue;
+        sql.bindNumber(statement, 1, static_cast<long long>(id));
+        sql.bind(statement, 2, sender.data(), int(sender.size()), Sqlite::Transient());
+        if (sql.step(statement) == 100) {
+            int size = sql.columnBytes(statement, 0);
+            const auto* bytes = static_cast<const unsigned char*>(sql.columnBlob(statement, 0));
+            if (bytes && size > 1 && size <= 524288) {
+                std::wstring xml;
+                if ((bytes[0] == 255 && bytes[1] == 254) || bytes[1] == 0) {
+                    xml.assign(reinterpret_cast<const wchar_t*>(bytes), size_t(size) / sizeof(wchar_t));
+                } else {
+                    const char* narrow = reinterpret_cast<const char*>(bytes);
+                    int length = MultiByteToWideChar(CP_UTF8, 0, narrow, size, nullptr, 0);
+                    xml.resize(size_t(std::max(0, length)));
+                    MultiByteToWideChar(CP_UTF8, 0, narrow, size, xml.data(), length);
+                }
+                if (!xml.empty() && xml.front() == 0xFEFF) xml.erase(0, 1);
+                while (!xml.empty() && !xml.back()) xml.pop_back();
+                found = xml;
+            }
+        }
+    }
+}
+
 // NativeToastAssets.Read: this notification's own XML from Windows' database, read only.
 std::wstring StoredText(const std::wstring& appId, UINT32 id) {
     std::wstring found;
@@ -184,41 +227,7 @@ std::wstring StoredText(const std::wstring& appId, UINT32 id) {
     void* database = nullptr;
     void* statement = nullptr;
     if (sql.open(file.c_str(), &database, 1, nullptr) == 0) {
-        sql.busy(database, 30);
-        // the sender's own record first; then the notification by its number alone (Phone Link posts each
-        // phone app's notifications under a handler of that app, not under the id Windows reports for it).
-        const char* queries[] = {
-            "SELECT n.Payload FROM Notification n JOIN NotificationHandler h ON n.HandlerId=h.RecordId "
-            "WHERE n.Id=?1 AND h.PrimaryId=?2 LIMIT 1",
-            "SELECT n.Payload FROM Notification n WHERE n.Id=?1 AND ?2 IS NOT NULL LIMIT 1"};
-        for (const char* query : queries) {
-            if (!found.empty()) break;
-            if (statement) {
-                sql.finalize(statement);
-                statement = nullptr;
-            }
-            if (sql.prepare(database, query, -1, &statement, nullptr) != 0) continue;
-            sql.bindNumber(statement, 1, static_cast<long long>(id));
-            sql.bind(statement, 2, sender.data(), int(sender.size()), Sqlite::Transient());
-            if (sql.step(statement) == 100) {
-                int size = sql.columnBytes(statement, 0);
-                const auto* bytes = static_cast<const unsigned char*>(sql.columnBlob(statement, 0));
-                if (bytes && size > 1 && size <= 524288) {
-                    std::wstring xml;
-                    if ((bytes[0] == 255 && bytes[1] == 254) || bytes[1] == 0) {
-                        xml.assign(reinterpret_cast<const wchar_t*>(bytes), size_t(size) / sizeof(wchar_t));
-                    } else {
-                        const char* narrow = reinterpret_cast<const char*>(bytes);
-                        int length = MultiByteToWideChar(CP_UTF8, 0, narrow, size, nullptr, 0);
-                        xml.resize(size_t(std::max(0, length)));
-                        MultiByteToWideChar(CP_UTF8, 0, narrow, size, xml.data(), length);
-                    }
-                    if (!xml.empty() && xml.front() == 0xFEFF) xml.erase(0, 1);
-                    while (!xml.empty() && !xml.back()) xml.pop_back();
-                    found = xml;
-                }
-            }
-        }
+        ReadStoredXml(id, found, sql, sender, database, statement);
     }
     if (statement) sql.finalize(statement);
     if (database) sql.close(database);

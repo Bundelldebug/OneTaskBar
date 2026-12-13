@@ -177,33 +177,26 @@ void WidgetTile::DrawClock(ID2D1DeviceContext* context, const TileScheme& scheme
     Label(context, time, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(0, top + periodHeight, w, top + periodHeight + clockHeight), scheme.ink, false, true);
 }
 
-void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
-    // CalendarTile (2 x 2): margin 8; "‹" (18 in a 24 key), the month (16 semibold; "yyyy년 M월" when another year is
-    // shown), "›"; the weekday names (11; Sunday and Saturday coloured, the rest faint); the month's weeks (12.5, today on
-    // the track colour, holidays red and semibold). 4 x 4 is a full page with larger type.
-    bool large = columns >= 3 || rows >= 3;
-    float w = Width(), h = Height(), margin = large ? 18.f : 8.f;
-    float titleSize = large ? 24.f : 16.f, nameSize = large ? 15.f : 11.f, daySize = large ? 20.f : 12.5f, key = large ? 38.f : 24.f, arrow = large ? 26.f : 18.f;
-    int month = now.wMonth - 1 + calendarShift, year = now.wYear + (month < 0 ? (month - 11) / 12 : month / 12);
+void WidgetTile::ResolveCalendarMonth(int& month, int& year) {
     month = (month % 12 + 12) % 12 + 1;
     if (holidayYear != year) {
         holidays = HolidaysFor(year);
         holidayYear = year;
     }
-    bool pale = Luminance(scheme.ink) > .5;
-    D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
-    D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
-    if (scheme.coloured) {
-        sunday = Argb(255, 0xFF, 0xE0, 0x9A);
-        saturday = Argb(255, 0xD2, 0xEA, 0xFF);
+}
+
+void WidgetTile::DrawTodayHighlight(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, bool& large,
+    auto& todayFill, int& day, D2D1_RECT_F& box) {
+    if (calendarShift == 0 && day == now.wDay) {
+        float r = large ? 12.f : 5.f;
+        // On a widget colour today is a white face with dark ink.
+        todayFill->SetColor(scheme.coloured ? Argb(240, 255, 255, 255) : scheme.track);
+        context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), todayFill.Get());
     }
-    float left = margin, right = w - margin, top = margin;
-    SYSTEMTIME first{};
-    first.wYear = WORD(year);
-    first.wMonth = WORD(month);
-    first.wDay = 1;
-    const std::wstring title = loc::Date(first, large || (calendarShift != 0 && year != now.wYear) ? L"yyyy년 M월" : L"M월");
-    float titleHeight = TextHeight(title, titleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), header = std::max(key, titleHeight);
+}
+
+void WidgetTile::HandleCalendarNavigation(ID2D1DeviceContext*& context, auto& scheme, float& key, float& arrow,
+    float& titleSize, float& left, float& top, float& right, const std::wstring& title, float& header) {
     D2D1_RECT_F previous = D2D1::RectF(left, top + (header - key) / 2, left + key, top + (header + key) / 2);
     D2D1_RECT_F next = D2D1::RectF(right - key, previous.top, right, previous.bottom);
     Label(context, L"‹", arrow, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, previous, scheme.ink, false);
@@ -213,34 +206,68 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
     spots.push_back(Spot{previous, 1});
     spots.push_back(Spot{titleBox, 2});
     spots.push_back(Spot{next, 3});
-    float namesTop = top + header + (large ? 8 : 2), nameHeight = TextHeight(L"일", nameSize, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
+}
+
+struct WidgetTile::CalendarLayout {
+    bool large;
+    float width, height, margin;
+    float titleSize, nameSize, daySize;
+    float key, arrow;
+};
+
+void WidgetTile::DrawCalendarDays(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now,
+    CalendarLayout& layout, int year, int month, bool pale, D2D1_COLOR_F sunday) {
+    D2D1_COLOR_F saturday = pale ? Argb(255, 0xA9, 0xCC, 0xFF) : Argb(255, 0x16, 0x47, 0x9B);
+    if (scheme.coloured) {
+        sunday = Argb(255, 0xFF, 0xE0, 0x9A);
+        saturday = Argb(255, 0xD2, 0xEA, 0xFF);
+    }
+    float left = layout.margin, right = layout.width - layout.margin, top = layout.margin;
+    SYSTEMTIME first{};
+    first.wYear = WORD(year);
+    first.wMonth = WORD(month);
+    first.wDay = 1;
+    const std::wstring title = loc::Date(first, layout.large || (calendarShift != 0 && year != now.wYear) ? L"yyyy년 M월" : L"M월");
+    float titleHeight = TextHeight(title, layout.titleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60), header = std::max(layout.key, titleHeight);
+    HandleCalendarNavigation(context, scheme, layout.key, layout.arrow, layout.titleSize, left, top, right, title, header);
+    float namesTop = top + header + (layout.large ? 8 : 2), nameHeight = TextHeight(L"일", layout.nameSize, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
     float cell = (right - left) / 7;
     const wchar_t* names[] = {L"일", L"월", L"화", L"수", L"목", L"금", L"토"};
     for (int c = 0; c < 7; ++c)
-        Label(context, names[c], nameSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cell, namesTop, left + (c + 1) * cell, namesTop + nameHeight),
+        Label(context, names[c], layout.nameSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(left + c * cell, namesTop, left + (c + 1) * cell, namesTop + nameHeight),
               c == 0 ? sunday : c == 6 ? saturday : scheme.muted, false);
     int offset = Weekday(year, month, 1), count = DaysIn(year, month), weeks = (offset + count + 6) / 7;
-    float gridTop = namesTop + nameHeight + (large ? 6 : 2), gridBottom = h - (large ? 14 : margin), row = (gridBottom - gridTop) / weeks;
+    float gridTop = namesTop + nameHeight + (layout.large ? 6 : 2), gridBottom = layout.height - (layout.large ? 14 : layout.margin), row = (gridBottom - gridTop) / weeks;
     Com<ID2D1SolidColorBrush> todayFill;
     context->CreateSolidColorBrush(scheme.track, todayFill.Put());
     for (int i = 0; i < weeks * 7; ++i) {
         int day = i - offset + 1;
         if (day < 1 || day > count) continue;
         int column = i % 7, line = i / 7;
-        float pad = large ? 2.f : 0.f;
+        float pad = layout.large ? 2.f : 0.f;
         D2D1_RECT_F box = D2D1::RectF(left + column * cell + pad, gridTop + line * row + pad, left + (column + 1) * cell - pad, gridTop + (line + 1) * row - pad);
         auto holiday = holidays.find(year * 10000 + month * 100 + day);
         bool isHoliday = holiday != holidays.end();
-        if (calendarShift == 0 && day == now.wDay) {
-            float r = large ? 12.f : 5.f;
-            // On a widget colour today is a white face with dark ink.
-            todayFill->SetColor(scheme.coloured ? Argb(240, 255, 255, 255) : scheme.track);
-            context->FillRoundedRectangle(D2D1::RoundedRect(box, r, r), todayFill.Get());
-        }
+        DrawTodayHighlight(context, scheme, now, layout.large, todayFill, day, box);
         D2D1_COLOR_F ink = isHoliday || column == 0 ? sunday : column == 6 ? saturday : scheme.ink;
         if (scheme.coloured && calendarShift == 0 && day == now.wDay) ink = Argb(255, 0x1B, 0x1D, 0x26);
-        Label(context, std::to_wstring(day), daySize, isHoliday ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, ink, false);
+        Label(context, std::to_wstring(day), layout.daySize, isHoliday ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, Align::Center, box, ink, false);
     }
+}
+
+void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now) {
+    // CalendarTile (2 x 2): margin 8; "‹" (18 in a 24 key), the month (16 semibold; "yyyy년 M월" when another year is
+    // shown), "›"; the weekday names (11; Sunday and Saturday coloured, the rest faint); the month's weeks (12.5, today on
+    // the track colour, holidays red and semibold). 4 x 4 is a full page with larger type.
+    bool large = columns >= 3 || rows >= 3;
+    CalendarLayout layout{large, Width(), Height(), large ? 18.f : 8.f,
+                          large ? 24.f : 16.f, large ? 15.f : 11.f, large ? 20.f : 12.5f,
+                          large ? 38.f : 24.f, large ? 26.f : 18.f};
+    int month = now.wMonth - 1 + calendarShift, year = now.wYear + (month < 0 ? (month - 11) / 12 : month / 12);
+    ResolveCalendarMonth(month, year);
+    bool pale = Luminance(scheme.ink) > .5;
+    D2D1_COLOR_F sunday = pale ? Argb(255, 0xFF, 0xA8, 0xA8) : Argb(255, 0x9A, 0x22, 0x33);
+    DrawCalendarDays(context, scheme, now, layout, year, month, pale, sunday);
 }
 
 bool WidgetTile::Press(int id) {

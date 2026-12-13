@@ -79,31 +79,8 @@ std::wstring ResolveElevationTarget(const std::wstring& appId, const std::wstrin
     return {};
 }
 
-int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
-    data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
-    bool writable = data::Writable(), onStart = data::StartPinned(ref), onDock = false;
-    for (const auto& pin : LoadDockPins())
-        if (Same(pin.key, tile.key) || Same(pin.Identity(), tile.Identity())) onDock = true;
-    std::vector<HWND> windows;
-    for (const auto& window : ListAppWindows())
-        if (Same(window.appId, tile.appId) || Same(window.executable, tile.executable)) windows.push_back(window.handle);
-    std::wstring program = !tile.target.empty() ? tile.target : tile.executable;
-    std::wstring elevated = ResolveElevationTarget(tile.appId, tile.target, tile.executable);
-    bool elevatable = !elevated.empty();
-    std::vector<GlassMenuItem> entries = {{1, L"새로 열기", "window"},
-                                          {2, L"관리자 권한으로 실행", "shield", elevatable},
-                                          {3, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable},
-                                          {4, onDock ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
-                                          {5, L"작업 관리자 열기", "window"}};
-    if (!windows.empty()) entries.push_back({6, L"창 닫기", "close"});
-    entries.push_back({7, L"앱 삭제", "close", CanUninstall(tile.appId, tile.target, tile.executable)});
-    if (!extra.empty()) {
-        entries.push_back({});
-        entries.insert(entries.end(), extra.begin(), extra.end());
-    }
-    POINT at;
-    input::PointerPosition(&at);
-    int choice = glass_menu::Run(entries, at);
+static int ExecuteAppMenuChoice(auto& tile, bool*& changed, auto& ref, bool& onStart, bool& onDock, auto& windows,
+    std::wstring& program, const std::wstring& elevated, bool& elevatable, int& choice) {
     switch (choice) {
     case 1:
         LaunchApp(AppsFolderId(tile.appId) ? tile.appId : L"", program);
@@ -135,6 +112,34 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
     default:
         return choice >= 100 ? choice : 0;
     }
+}
+
+int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
+    data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
+    bool writable = data::Writable(), onStart = data::StartPinned(ref), onDock = false;
+    for (const auto& pin : LoadDockPins())
+        if (Same(pin.key, tile.key) || Same(pin.Identity(), tile.Identity())) onDock = true;
+    std::vector<HWND> windows;
+    for (const auto& window : ListAppWindows())
+        if (Same(window.appId, tile.appId) || Same(window.executable, tile.executable)) windows.push_back(window.handle);
+    std::wstring program = !tile.target.empty() ? tile.target : tile.executable;
+    std::wstring elevated = ResolveElevationTarget(tile.appId, tile.target, tile.executable);
+    bool elevatable = !elevated.empty();
+    std::vector<GlassMenuItem> entries = {{1, L"새로 열기", "window"},
+                                          {2, L"관리자 권한으로 실행", "shield", elevatable},
+                                          {3, onStart ? L"시작 화면에서 고정 해제" : L"시작 화면에 고정", "pin", writable},
+                                          {4, onDock ? L"독에서 고정 해제" : L"독에 고정", "pin", writable},
+                                          {5, L"작업 관리자 열기", "window"}};
+    if (!windows.empty()) entries.push_back({6, L"창 닫기", "close"});
+    entries.push_back({7, L"앱 삭제", "close", CanUninstall(tile.appId, tile.target, tile.executable)});
+    if (!extra.empty()) {
+        entries.push_back({});
+        entries.insert(entries.end(), extra.begin(), extra.end());
+    }
+    POINT at;
+    input::PointerPosition(&at);
+    int choice = glass_menu::Run(entries, at);
+    return ExecuteAppMenuChoice(tile, changed, ref, onStart, onDock, windows, program, elevated, elevatable, choice);
 }
 
 }  // namespace otb

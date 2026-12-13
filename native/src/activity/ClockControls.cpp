@@ -76,23 +76,7 @@ bool Owns(HWND window) {
     return found;
 }
 
-static Tree Read(HWND window) {
-    Tree tree;
-    const ULONGLONG deadline = GetTickCount64() + 3000;
-    auto& controls = tree.controls;
-    Com<IUIAutomation> automation;
-    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), automation.PutVoid()))) return tree;
-    Com<IUIAutomation2> bounded;
-    if (SUCCEEDED(automation->QueryInterface(__uuidof(IUIAutomation2), bounded.PutVoid()))) {
-        bounded->put_ConnectionTimeout(1000);
-        bounded->put_TransactionTimeout(1000);
-    }
-    Com<IUIAutomationElement> root;
-    Com<IUIAutomationCondition> condition;
-    Com<IUIAutomationElementArray> all;
-    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root ||
-        FAILED(automation->CreateTrueCondition(condition.Put())) ||
-        FAILED(root->FindAll(TreeScope_Descendants, condition.Get(), all.Put())) || !all) return tree;
+static Tree ReadClockElements(auto& tree, const ULONGLONG& deadline, auto& controls, auto& automation, auto& all) {
     Com<IUIAutomationTreeWalker> walker;
     automation->get_ControlViewWalker(walker.Put());
     int count = 0;
@@ -124,6 +108,26 @@ static Tree Read(HWND window) {
         tree.elements.push_back(std::move(element));
     }
     return tree;
+}
+
+static Tree Read(HWND window) {
+    Tree tree;
+    const ULONGLONG deadline = GetTickCount64() + 3000;
+    auto& controls = tree.controls;
+    Com<IUIAutomation> automation;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), automation.PutVoid()))) return tree;
+    Com<IUIAutomation2> bounded;
+    if (SUCCEEDED(automation->QueryInterface(__uuidof(IUIAutomation2), bounded.PutVoid()))) {
+        bounded->put_ConnectionTimeout(1000);
+        bounded->put_TransactionTimeout(1000);
+    }
+    Com<IUIAutomationElement> root;
+    Com<IUIAutomationCondition> condition;
+    Com<IUIAutomationElementArray> all;
+    if (FAILED(automation->ElementFromHandle(window, root.Put())) || !root ||
+        FAILED(automation->CreateTrueCondition(condition.Put())) ||
+        FAILED(root->FindAll(TreeScope_Descendants, condition.Get(), all.Put())) || !all) return tree;
+    return ReadClockElements(tree, deadline, controls, automation, all);
 }
 
 std::vector<Control> Inspect(HWND window) { return Read(window).controls; }
@@ -165,6 +169,25 @@ int Pick(const std::vector<Control>& controls, const Target& target, Action acti
     return matched.empty() && candidates.size() == 1 && target.label.empty() && target.id.empty() ? candidates.front() : -1;
 }
 
+static bool InvokeClockControl(HWND& window, auto& target, auto& action, HANDLE& stop, auto& tree, int& selected) {
+    const std::wstring page = target.stopwatch ? L"StopwatchButton" : L"TimerButton";
+    for (size_t i = 0; i < tree.controls.size(); ++i) {
+        if (tree.controls[i].id != page || !tree.controls[i].enabled) continue;
+        auto choice = tree.elements[i].template As<IUIAutomationSelectionItemPattern>();
+        if (!choice) tree.elements[i]->GetCurrentPatternAs(UIA_SelectionItemPatternId, __uuidof(IUIAutomationSelectionItemPattern), choice.PutVoid());
+        if (!choice || FAILED(choice->Select())) return true;
+        for (int retry = 0; retry < 12; ++retry) {
+            if (stop && WaitForSingleObject(stop, 60) == WAIT_OBJECT_0) return true;
+            if (!stop) Sleep(60);
+            tree = Read(window);
+            selected = Pick(tree.controls, target, action);
+            if (selected >= 0) break;
+        }
+        break;
+    }
+    return false;
+}
+
 bool Invoke(HWND window, const Target& target, Action action, HANDLE stop, bool fixture) {
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
@@ -181,21 +204,7 @@ bool Invoke(HWND window, const Target& target, Action action, HANDLE stop, bool 
     }
     int selected = Pick(tree.controls, target, action);
     if (selected < 0 && !fixture) {
-        const std::wstring page = target.stopwatch ? L"StopwatchButton" : L"TimerButton";
-        for (size_t i = 0; i < tree.controls.size(); ++i) {
-            if (tree.controls[i].id != page || !tree.controls[i].enabled) continue;
-            auto choice = tree.elements[i].As<IUIAutomationSelectionItemPattern>();
-            if (!choice) tree.elements[i]->GetCurrentPatternAs(UIA_SelectionItemPatternId, __uuidof(IUIAutomationSelectionItemPattern), choice.PutVoid());
-            if (!choice || FAILED(choice->Select())) return false;
-            for (int retry = 0; retry < 12; ++retry) {
-                if (stop && WaitForSingleObject(stop, 60) == WAIT_OBJECT_0) return false;
-                if (!stop) Sleep(60);
-                tree = Read(window);
-                selected = Pick(tree.controls, target, action);
-                if (selected >= 0) break;
-            }
-            break;
-        }
+        if (InvokeClockControl(window, target, action, stop, tree, selected)) return false;
     }
     if (selected < 0 || (stop && WaitForSingleObject(stop, 0) == WAIT_OBJECT_0)) return false;
     // The accessible name can include an announcement before the final action ("paused, Start").

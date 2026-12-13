@@ -192,60 +192,7 @@ std::vector<DeviceLevel> ReadConnectedLevels() {
     std::lock_guard<std::mutex> lock(reading);
     return ReadConnectedLevelsNow();
 }
-std::vector<DeviceLevel> ReadConnectedLevelsNow() {
-    std::vector<DeviceLevel> result;
-    BLUETOOTH_DEVICE_SEARCH_PARAMS search{sizeof(search)};
-    search.fReturnConnected = TRUE;
-    search.fReturnAuthenticated = TRUE;
-    search.fReturnRemembered = TRUE;
-    BLUETOOTH_DEVICE_INFO device{sizeof(device)};
-    HBLUETOOTH_DEVICE_FIND find = BluetoothFindFirstDevice(&search, &device);
-    std::map<std::wstring, int> levels;
-    std::map<ULONGLONG, int> byAddress;
-    bool read = false;
-    std::string unread;
-    // with no classic device the Low Energy ones are still read (below).
-    if (find) do {
-        if (!device.fConnected) continue;
-        if (!read) {
-            levels = WindowsLevels(byAddress);
-            read = true;
-        }
-        std::wstring name = device.szName;
-        int percent = -1;
-        auto byPlace = byAddress.find(device.Address.ullLong & 0xFFFFFFFFFFFFull);
-        if (byPlace != byAddress.end()) {
-            percent = byPlace->second;
-        } else {
-            auto level = levels.find(Normalize(name));
-            if (level != levels.end()) percent = level->second;
-            // Windows often keeps the level on a service's node ("... Hands-Free AG"): the same name first.
-            if (percent < 0) {
-                std::wstring key = Normalize(name);
-                for (const auto& known : levels)
-                    if (key.size() >= 4 && known.first.compare(0, key.size(), key) == 0) {
-                        percent = known.second;
-                        break;
-                    }
-            }
-        }
-        if (percent < 0) {
-            // written down, so a device missing from the battery widget can be told apart.
-            unread += (unread.empty() ? "" : ", ") + Narrow(name);
-            device.dwSize = sizeof(device);
-            continue;
-        }
-        bool twice = std::any_of(result.begin(), result.end(), [&](const DeviceLevel& seen) { return Normalize(seen.name) == Normalize(name); });
-        if (twice) continue;
-        DeviceLevel entry;
-        entry.name = name;
-        entry.buds = IsBuds(name);
-        entry.icon = custom::RefineDeviceIcon(Icon(device.ulClassofDevice, name), name);
-        entry.level = percent;
-        result.push_back(entry);
-        device.dwSize = sizeof(device);
-    } while (BluetoothFindNextDevice(find, &device));
-    if (find) BluetoothFindDeviceClose(find);
+static std::vector<DeviceLevel> CollectBluetoothLevels(auto& result, std::string& unread) {
     // the Low Energy ones (mice, keyboards, pens) the classic list above leaves out.
     for (const auto& device : LowEnergyDevices()) {
         if (!device.connected) continue;
@@ -273,6 +220,72 @@ std::vector<DeviceLevel> ReadConnectedLevelsNow() {
         Log("bluetooth", line);
     }
     return result;
+}
+
+static void MatchLevelKey(auto& levels, std::wstring& name, int& percent) {
+    auto level = levels.find(Normalize(name));
+    if (level != levels.end()) percent = level->second;
+    // Windows often keeps the level on a service's node ("... Hands-Free AG"): the same name first.
+    if (percent < 0) {
+        std::wstring key = Normalize(name);
+        for (const auto& known : levels)
+            if (key.size() >= 4 && known.first.compare(0, key.size(), key) == 0) {
+                percent = known.second;
+                break;
+            }
+    }
+}
+
+static void MatchDeviceName(auto& result, auto& device, auto& find, auto& levels, auto& byAddress,
+    bool& read, std::string& unread) {
+    // with no classic device the Low Energy ones are still read (below).
+    if (find) do {
+        if (!device.fConnected) continue;
+        if (!read) {
+            levels = WindowsLevels(byAddress);
+            read = true;
+        }
+        std::wstring name = device.szName;
+        int percent = -1;
+        auto byPlace = byAddress.find(device.Address.ullLong & 0xFFFFFFFFFFFFull);
+        if (byPlace != byAddress.end()) {
+            percent = byPlace->second;
+        } else {
+            MatchLevelKey(levels, name, percent);
+        }
+        if (percent < 0) {
+            // written down, so a device missing from the battery widget can be told apart.
+            unread += (unread.empty() ? "" : ", ") + Narrow(name);
+            device.dwSize = sizeof(device);
+            continue;
+        }
+        bool twice = std::any_of(result.begin(), result.end(), [&](const DeviceLevel& seen) { return Normalize(seen.name) == Normalize(name); });
+        if (twice) continue;
+        DeviceLevel entry;
+        entry.name = name;
+        entry.buds = IsBuds(name);
+        entry.icon = custom::RefineDeviceIcon(Icon(device.ulClassofDevice, name), name);
+        entry.level = percent;
+        result.push_back(entry);
+        device.dwSize = sizeof(device);
+    } while (BluetoothFindNextDevice(find, &device));
+}
+
+std::vector<DeviceLevel> ReadConnectedLevelsNow() {
+    std::vector<DeviceLevel> result;
+    BLUETOOTH_DEVICE_SEARCH_PARAMS search{sizeof(search)};
+    search.fReturnConnected = TRUE;
+    search.fReturnAuthenticated = TRUE;
+    search.fReturnRemembered = TRUE;
+    BLUETOOTH_DEVICE_INFO device{sizeof(device)};
+    HBLUETOOTH_DEVICE_FIND find = BluetoothFindFirstDevice(&search, &device);
+    std::map<std::wstring, int> levels;
+    std::map<ULONGLONG, int> byAddress;
+    bool read = false;
+    std::string unread;
+    MatchDeviceName(result, device, find, levels, byAddress, read, unread);
+    if (find) BluetoothFindDeviceClose(find);
+    return CollectBluetoothLevels(result, unread);
 }
 }  // namespace
 
@@ -320,7 +333,6 @@ int PcBattery() {
     if (!GetSystemPowerStatus(&status) || (status.BatteryFlag & 128) || status.BatteryLifePercent > 100) return -1;
     return status.BatteryLifePercent;
 }
-
 
 std::vector<DeviceLevel> ConnectedDevices() {
     std::vector<DeviceLevel> all = ConnectedLevels();

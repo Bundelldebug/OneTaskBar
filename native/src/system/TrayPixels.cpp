@@ -74,50 +74,7 @@ int Spread(uint32_t a, uint32_t b) {
     return std::max(blue, std::max(green, red));
 }
 
-// TrayIconPixels.RemoveBackground: the connected background goes, and the edge pixels get a soft transparency from how far
-// each is from the background colour. `pixels` leaves as straight-alpha BGRA.
-void RemoveBackground(std::vector<uint32_t>& pixels, int side) {
-    const uint32_t back = pixels[0];
-    std::vector<char> seen(pixels.size()), cleared(pixels.size());
-    std::deque<int> queue;
-    for (int i = 0; i < side; ++i) {
-        queue.push_back(i);
-        queue.push_back((side - 1) * side + i);
-        queue.push_back(i * side);
-        queue.push_back(i * side + side - 1);
-    }
-    auto around = [side](int pixel, int (&next)[4]) {
-        int x = pixel % side, y = pixel / side;
-        next[0] = x > 0 ? pixel - 1 : -1;
-        next[1] = x + 1 < side ? pixel + 1 : -1;
-        next[2] = y > 0 ? pixel - side : -1;
-        next[3] = y + 1 < side ? pixel + side : -1;
-    };
-    std::vector<uint32_t> source = pixels;
-    for (auto& pixel : pixels) pixel |= 0xFF000000u;
-    while (!queue.empty()) {
-        int pixel = queue.front();
-        queue.pop_front();
-        if (seen[pixel]) continue;
-        seen[pixel] = 1;
-        if (Spread(source[pixel], back) > 6) continue;
-        pixels[pixel] = 0;
-        cleared[pixel] = 1;
-        int next[4];
-        around(pixel, next);
-        for (int other : next)
-            if (other >= 0) queue.push_back(other);
-    }
-    // How far solid artwork sits from the background: the upper quartile of what is left.
-    std::vector<int> distances;
-    for (size_t pixel = 0; pixel < pixels.size(); ++pixel) {
-        if (cleared[pixel]) continue;
-        int distance = Spread(source[pixel], back);
-        if (distance > 40) distances.push_back(distance);
-    }
-    if (distances.size() < 4) return;
-    std::sort(distances.begin(), distances.end());
-    double reference = std::max(48, distances[distances.size() * 3 / 4]);
+static void ClassifyBackground(auto& pixels, auto& back, auto& cleared, auto& around, auto& source, double& reference) {
     // Two pixels deep from the cleared area is where the shell's smoothing lies.
     std::vector<int> depth(pixels.size());
     std::deque<int> frontier;
@@ -152,6 +109,58 @@ void RemoveBackground(std::vector<uint32_t>& pixels, int side) {
         }
         pixels[pixel] = result;
     }
+}
+
+static void FloodBackground(auto& pixels, auto& back, auto& seen, auto& cleared, auto& queue, auto& around,
+    auto& source) {
+    while (!queue.empty()) {
+        int pixel = queue.front();
+        queue.pop_front();
+        if (seen[pixel]) continue;
+        seen[pixel] = 1;
+        if (Spread(source[pixel], back) > 6) continue;
+        pixels[pixel] = 0;
+        cleared[pixel] = 1;
+        int next[4];
+        around(pixel, next);
+        for (int other : next)
+            if (other >= 0) queue.push_back(other);
+    }
+}
+
+// TrayIconPixels.RemoveBackground: the connected background goes, and the edge pixels get a soft transparency from how far
+// each is from the background colour. `pixels` leaves as straight-alpha BGRA.
+void RemoveBackground(std::vector<uint32_t>& pixels, int side) {
+    const uint32_t back = pixels[0];
+    std::vector<char> seen(pixels.size()), cleared(pixels.size());
+    std::deque<int> queue;
+    for (int i = 0; i < side; ++i) {
+        queue.push_back(i);
+        queue.push_back((side - 1) * side + i);
+        queue.push_back(i * side);
+        queue.push_back(i * side + side - 1);
+    }
+    auto around = [side](int pixel, int (&next)[4]) {
+        int x = pixel % side, y = pixel / side;
+        next[0] = x > 0 ? pixel - 1 : -1;
+        next[1] = x + 1 < side ? pixel + 1 : -1;
+        next[2] = y > 0 ? pixel - side : -1;
+        next[3] = y + 1 < side ? pixel + side : -1;
+    };
+    std::vector<uint32_t> source = pixels;
+    for (auto& pixel : pixels) pixel |= 0xFF000000u;
+    FloodBackground(pixels, back, seen, cleared, queue, around, source);
+    // How far solid artwork sits from the background: the upper quartile of what is left.
+    std::vector<int> distances;
+    for (size_t pixel = 0; pixel < pixels.size(); ++pixel) {
+        if (cleared[pixel]) continue;
+        int distance = Spread(source[pixel], back);
+        if (distance > 40) distances.push_back(distance);
+    }
+    if (distances.size() < 4) return;
+    std::sort(distances.begin(), distances.end());
+    double reference = std::max(48, distances[distances.size() * 3 / 4]);
+    ClassifyBackground(pixels, back, cleared, around, source, reference);
 }
 
 // TrayIconPixels.Extract: the button's middle 82 %, background removed, cut to what is visible.
@@ -192,6 +201,5 @@ TrayIconImage Extract(const Frame& frame, const RECT& button) {
         }
     return image;
 }
-
 
 }  // namespace otb::tray_detail

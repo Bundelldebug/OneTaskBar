@@ -19,5 +19,7 @@ private:
     HANDLE stop = nullptr, wake = nullptr;
     std::atomic<bool> active{false};
     std::thread thread;
+
+    void ConsumeNotificationEntry(HANDLE& directory, HANDLE& ready);
 };
 }  // namespace otb

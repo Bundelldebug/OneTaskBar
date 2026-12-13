@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -90,6 +91,12 @@ private:
     D2D1_RECT_F frameFrom{}, frameTo{};
     LONG workLeft = 0;
     int stripY = 0, legibility = 0;
+
+    void ShapeSwitcher(float& scale, int& y);
+    void DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush, float& scale);
+    bool SelectSwitcherItem(WPARAM& wParam);
+    static bool CheckSwitcherStrip(const std::wstring& folder, bool& passed, auto& expect, auto& pump,
+        const bool& previousMode, auto& strip);
 };
 
 }  // namespace otb

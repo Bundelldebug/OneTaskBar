@@ -137,18 +137,7 @@ void __cdecl VideoKey(void* context, int count, void** values) {
 // A query that runs longer than 60 ms is given up (C#'s progress handler).
 int __cdecl TooLong(void* started) { return GetTickCount64() - *static_cast<ULONGLONG*>(started) > 60 ? 1 : 0; }
 
-// The one video whose history entry carries exactly this title; empty for none or several. `locked` reports that
-// the browser held the file, so a read without its locks may be tried.
-std::string Query(const std::wstring& file, const std::wstring& title, bool unlocked, bool& locked) {
-    Sqlite& sql = Sqlite::Library();
-    locked = false;
-    std::string path = Utf8(file);
-    if (unlocked) {
-        wchar_t address[2084]{};
-        DWORD length = 2084;
-        if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) return "";
-        path = Utf8(address) + "?mode=ro&nolock=1";
-    }
+static std::string QueryVideoRecord(const std::wstring& title, bool& unlocked, bool& locked, auto& sql, std::string& path) {
     void* database = nullptr;
     void* statement = nullptr;
     std::string video;
@@ -184,6 +173,21 @@ std::string Query(const std::wstring& file, const std::wstring& title, bool unlo
     if (statement) sql.finalize(statement);
     if (database) sql.close(database);
     return video;
+}
+
+// The one video whose history entry carries exactly this title; empty for none or several. `locked` reports that
+// the browser held the file, so a read without its locks may be tried.
+std::string Query(const std::wstring& file, const std::wstring& title, bool unlocked, bool& locked) {
+    Sqlite& sql = Sqlite::Library();
+    locked = false;
+    std::string path = Utf8(file);
+    if (unlocked) {
+        wchar_t address[2084]{};
+        DWORD length = 2084;
+        if (FAILED(UrlCreateFromPathW(file.c_str(), address, &length, 0))) return "";
+        path = Utf8(address) + "?mode=ro&nolock=1";
+    }
+    return QueryVideoRecord(title, unlocked, locked, sql, path);
 }
 
 // A rollback-mode database nobody is writing: its size, time and header. Empty otherwise.
@@ -236,6 +240,21 @@ std::string Find(const std::wstring& file, const std::wstring& title) {
     return StableStamp(file) == before ? video : "";
 }
 
+static void ReadArtworkResponse(auto& result, auto& request) {
+    std::vector<unsigned char> data;
+    unsigned char buffer[16384];
+    DWORD read = 0;
+    bool whole = false;
+    while (data.size() <= 2097152 && WinHttpReadData(request, buffer, sizeof(buffer), &read)) {
+        if (!read) {
+            whole = true;
+            break;
+        }
+        data.insert(data.end(), buffer, buffer + read);
+    }
+    if (whole && data.size() > 1024 && data.size() <= 2097152) result = std::move(data);
+}
+
 std::vector<unsigned char> Download(const std::string& id) {
     std::vector<unsigned char> result;
     if (!VideoCharacters(id)) return result;
@@ -258,18 +277,7 @@ std::vector<unsigned char> Download(const std::string& id) {
             WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) &&
             status == 200 && WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_TYPE, nullptr, type, &typeSize, nullptr) &&
             _wcsnicmp(type, L"image/", 6) == 0) {
-            std::vector<unsigned char> data;
-            unsigned char buffer[16384];
-            DWORD read = 0;
-            bool whole = false;
-            while (data.size() <= 2097152 && WinHttpReadData(request, buffer, sizeof(buffer), &read)) {
-                if (!read) {
-                    whole = true;
-                    break;
-                }
-                data.insert(data.end(), buffer, buffer + read);
-            }
-            if (whole && data.size() > 1024 && data.size() <= 2097152) result = std::move(data);
+            ReadArtworkResponse(result, request);
         }
         WinHttpCloseHandle(request);
     }

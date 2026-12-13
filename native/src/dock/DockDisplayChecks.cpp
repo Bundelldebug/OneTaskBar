@@ -22,108 +22,46 @@ void PumpDisplays(DWORD duration) {
     } while (GetTickCount64() < end);
 }
 }  // namespace
-bool DockDisplays::CheckParts() {
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
-    bool passed = true;
-    Json checks = Json::Array();
-    auto check = [&](const wchar_t* name, bool ok) {
-        Json row = Json::Object();
-        row.Set("name", Json::Of(std::wstring(name)));
-        row.Set("passed", Json::Of(ok));
-        checks.Push(std::move(row));
-        passed = passed && ok;
-    };
-    std::vector<Display> screens{{reinterpret_cast<HMONITOR>(1), L"one", true, L"id:one"},
-                                 {reinterpret_cast<HMONITOR>(2), L"two", false, L"id:two"}};
-    auto all = Plan(screens, L"", L"", L"");
-    check(L"Legacy unset selection preserves all dock components", all.size() == 2 && all[0].apps && all[0].media && all[0].status && all[1].apps && all[1].media && all[1].status);
-    auto separate = Plan(screens, L"@primary", L"id:TWO", L"@primary");
-    check(L"Selected media gets a host without duplicating dock apps", separate.size() == 2 && separate[0].apps && !separate[0].media && separate[0].status && !separate[1].apps && separate[1].media && !separate[1].status);
-    separate = Plan(screens, L"id:two", L"@primary", L"@primary");
-    check(L"Status and media can occupy a display without the taskbar", separate.size() == 2 && !separate[0].apps && separate[0].status && separate[0].media && separate[1].apps && !separate[1].media && !separate[1].status);
-    auto fallback = Plan(screens, L"@primary", L"id:unplugged", L"id:unplugged");
-    check(L"Disconnected component selection falls back to primary", fallback.size() == 1 && fallback[0].display.primary && fallback[0].media && fallback[0].status);
-    auto any = Plan(screens, L"@primary", L"@all", L"@all");
-    check(L"All displays can show components independently", any.size() == 2 && !any[1].apps && any[1].media && any[1].status);
-    std::reverse(screens.begin(), screens.end());
-    check(L"Stable identity survives enumeration order changes", Resolve(screens, L"id:two").front().device == L"two" && Resolve(screens, L"@primary").front().device == L"one");
-    check(L"No display produces no hosts", Plan({}, L"", L"@all", L"@primary").empty());
+void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, auto& manager, auto& chips) {
+    check(L"Standalone status shows without dock or reservation", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible() && dock.reservedBand == 0);
+    PumpDisplays(100);
+    check(L"Standalone status scene captured", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\display-status-only.png"));
+    dock.Conceal(true, false);
+    dock.Conceal(false, false);
+    check(L"Standalone status returns without resurrecting apps", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible());
+    WNDCLASSW coverType{};
+    coverType.lpfnWndProc = DefWindowProcW;
+    coverType.hInstance = GetModuleHandleW(nullptr);
+    coverType.lpszClassName = L"OneTaskBar.ComponentFullscreenFixture";
+    RegisterClassW(&coverType);
+    MONITORINFO screen{sizeof(screen)};
+    GetMonitorInfoW(dock.Monitor(), &screen);
+    HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned component cover", WS_POPUP,
+                                 screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
+                                 screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
+    ShowWindow(cover, SW_SHOWNOACTIVATE);
+    manager.RefreshComponentFullscreen(cover);
+    check(L"Component-only host hides behind a fullscreen owner without an appbar", dock.concealedFull && !dock.status.Visible());
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
+    check(L"Ordinary captioned maximize is not mistaken for fullscreen", !CoversComponent(cover, dock.Monitor()));
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_MAXIMIZE | WS_VISIBLE);
+    check(L"Borderless maximize still counts as a fullscreen cover", CoversComponent(cover, dock.Monitor()));
+    ShowWindow(cover, SW_HIDE);
+    manager.RefreshComponentFullscreen(cover);
+    check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
+    DestroyWindow(cover);
+    dock.SetDisplayParts(true, true);
+    bar.SetDisplayAllowed(true);
+    PumpDisplays(100);
+    check(L"Allowed media returns with shared media preserved", bar.shown && bar.media.active && bar.DockLine().shown);
+    check(L"Allowed media scene captured", SaveProbeWindow(bar.Handle(), DataFolder() + L"\\display-media-on.png"));
+    check(L"Allowed display restores timer and stopwatch chips", IsWindowVisible(chips.Handle()));
+    bar.SetDisplayAllowed(false);
+    activity::Probe(false);
+    bar.placed = nullptr;
+}
 
-    Json original;
-    data::Load(L"settings.json", original);
-    Json fixture = original;
-    fixture.Set("Animations", Json::Of(false));
-    fixture.Set("DexDesktop", Json::Of(false));
-    fixture.Set("DesktopStyle", Json::Of(0.0));
-    fixture.Set("ShowNowBar", Json::Of(true));
-    fixture.Set("DockMonitor", Json::Of(std::wstring(L"@primary")));
-    fixture.Set("NowBarMonitor", Json::Of(std::wstring(L"@primary")));
-    fixture.Set("StatusMonitor", Json::Of(std::wstring(L"@primary")));
-    check(L"Copied fixture settings saved", data::Save(L"settings.json", fixture));
-    style::Reload();
-    {
-        Dock dock(false);
-        NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
-        DockDisplays manager(dock, bar, false, nullptr);
-        ActivityChips chips([&] {
-            const auto line = bar.DockLine();
-            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
-        }, [&] { return dock.Monitor(); });
-        bar.placed = [&] { chips.Refresh(); };
-        activity::Probe(true);
-        bar.ProbeShow(false);
-        PumpDisplays(100);
-        dock.SetDisplayParts(true, false);
-        check(L"Status policy hides surface but retains apps", !dock.status.Visible() && dock.apps.Visible() && dock.start.Visible());
-        dock.Conceal(true, false);
-        dock.Conceal(false, false);
-        check(L"Fullscreen return cannot undo hidden status policy", !dock.status.Visible() && dock.apps.Visible());
-        check(L"Hidden status has no hit target", dock.HitStatus(100) == -1);
-        bar.SetDisplayAllowed(false);
-        check(L"Media policy hides capsule and activity line", !bar.shown && !IsWindowVisible(bar.Handle()) && !bar.DockLine().shown);
-        bar.Conceal(true);
-        bar.Conceal(false);
-        check(L"Conceal return cannot undo media display policy", !bar.shown && !bar.DockLine().shown);
-        check(L"Hidden display also hides timer and stopwatch chips", !IsWindowVisible(chips.Handle()));
-        check(L"Hidden media stops animation clocks", !FrameClock::Instance().Running(&bar) && !FrameClock::Instance().Running(&bar.activity) && !bar.titleTimer);
-        dock.SetDisplayParts(false, true);
-        check(L"Standalone status shows without dock or reservation", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible() && dock.reservedBand == 0);
-        PumpDisplays(100);
-        check(L"Standalone status scene captured", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\display-status-only.png"));
-        dock.Conceal(true, false);
-        dock.Conceal(false, false);
-        check(L"Standalone status returns without resurrecting apps", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible());
-        WNDCLASSW coverType{};
-        coverType.lpfnWndProc = DefWindowProcW;
-        coverType.hInstance = GetModuleHandleW(nullptr);
-        coverType.lpszClassName = L"OneTaskBar.ComponentFullscreenFixture";
-        RegisterClassW(&coverType);
-        MONITORINFO screen{sizeof(screen)};
-        GetMonitorInfoW(dock.Monitor(), &screen);
-        HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned component cover", WS_POPUP,
-                                     screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
-                                     screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
-        ShowWindow(cover, SW_SHOWNOACTIVATE);
-        manager.RefreshComponentFullscreen(cover);
-        check(L"Component-only host hides behind a fullscreen owner without an appbar", dock.concealedFull && !dock.status.Visible());
-        SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
-        check(L"Ordinary captioned maximize is not mistaken for fullscreen", !CoversComponent(cover, dock.Monitor()));
-        SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_MAXIMIZE | WS_VISIBLE);
-        check(L"Borderless maximize still counts as a fullscreen cover", CoversComponent(cover, dock.Monitor()));
-        ShowWindow(cover, SW_HIDE);
-        manager.RefreshComponentFullscreen(cover);
-        check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
-        DestroyWindow(cover);
-        dock.SetDisplayParts(true, true);
-        bar.SetDisplayAllowed(true);
-        PumpDisplays(100);
-        check(L"Allowed media returns with shared media preserved", bar.shown && bar.media.active && bar.DockLine().shown);
-        check(L"Allowed media scene captured", SaveProbeWindow(bar.Handle(), DataFolder() + L"\\display-media-on.png"));
-        check(L"Allowed display restores timer and stopwatch chips", IsWindowVisible(chips.Handle()));
-        bar.SetDisplayAllowed(false);
-        activity::Probe(false);
-        bar.placed = nullptr;
-    }
+bool DockDisplays::SetDisplayFixture(bool& passed, auto& checks, auto& check, auto& original) {
     activity::Shutdown();
     settings::Prefs prefs;
     prefs.Load();
@@ -152,5 +90,83 @@ bool DockDisplays::CheckParts() {
     report.Set("scope", Json::Of(std::wstring(L"Two synthetic display identities plus real owned component visibility/routing on one physical display; no input/appbar registration; physical second display not tested")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"display-parts.json", std::ios::binary) << report.Serialize();
     return passed;
+}
+
+void DockDisplays::CheckLegacyRouting(auto& check) {
+    std::vector<Display> screens{{reinterpret_cast<HMONITOR>(1), L"one", true, L"id:one"},
+                                 {reinterpret_cast<HMONITOR>(2), L"two", false, L"id:two"}};
+    auto all = Plan(screens, L"", L"", L"");
+    check(L"Legacy unset selection preserves all dock components", all.size() == 2 && all[0].apps && all[0].media && all[0].status && all[1].apps && all[1].media && all[1].status);
+    auto separate = Plan(screens, L"@primary", L"id:TWO", L"@primary");
+    check(L"Selected media gets a host without duplicating dock apps", separate.size() == 2 && separate[0].apps && !separate[0].media && separate[0].status && !separate[1].apps && separate[1].media && !separate[1].status);
+    separate = Plan(screens, L"id:two", L"@primary", L"@primary");
+    check(L"Status and media can occupy a display without the taskbar", separate.size() == 2 && !separate[0].apps && separate[0].status && separate[0].media && separate[1].apps && !separate[1].media && !separate[1].status);
+    auto fallback = Plan(screens, L"@primary", L"id:unplugged", L"id:unplugged");
+    check(L"Disconnected component selection falls back to primary", fallback.size() == 1 && fallback[0].display.primary && fallback[0].media && fallback[0].status);
+    auto any = Plan(screens, L"@primary", L"@all", L"@all");
+    check(L"All displays can show components independently", any.size() == 2 && !any[1].apps && any[1].media && any[1].status);
+    std::reverse(screens.begin(), screens.end());
+    check(L"Stable identity survives enumeration order changes", Resolve(screens, L"id:two").front().device == L"two" && Resolve(screens, L"@primary").front().device == L"one");
+    check(L"No display produces no hosts", Plan({}, L"", L"@all", L"@primary").empty());
+}
+
+void DockDisplays::CheckStatusPolicy(auto& check, auto& dock, auto& bar, auto& chips) {
+    bar.placed = [&] { chips.Refresh(); };
+    activity::Probe(true);
+    bar.ProbeShow(false);
+    PumpDisplays(100);
+    dock.SetDisplayParts(true, false);
+    check(L"Status policy hides surface but retains apps", !dock.status.Visible() && dock.apps.Visible() && dock.start.Visible());
+    dock.Conceal(true, false);
+    dock.Conceal(false, false);
+    check(L"Fullscreen return cannot undo hidden status policy", !dock.status.Visible() && dock.apps.Visible());
+    check(L"Hidden status has no hit target", dock.HitStatus(100) == -1);
+    bar.SetDisplayAllowed(false);
+    check(L"Media policy hides capsule and activity line", !bar.shown && !IsWindowVisible(bar.Handle()) && !bar.DockLine().shown);
+    bar.Conceal(true);
+    bar.Conceal(false);
+    check(L"Conceal return cannot undo media display policy", !bar.shown && !bar.DockLine().shown);
+    check(L"Hidden display also hides timer and stopwatch chips", !IsWindowVisible(chips.Handle()));
+}
+
+bool DockDisplays::CheckParts() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    bool passed = true;
+    Json checks = Json::Array();
+    auto check = [&](const wchar_t* name, bool ok) {
+        Json row = Json::Object();
+        row.Set("name", Json::Of(std::wstring(name)));
+        row.Set("passed", Json::Of(ok));
+        checks.Push(std::move(row));
+        passed = passed && ok;
+    };
+    CheckLegacyRouting(check);
+
+    Json original;
+    data::Load(L"settings.json", original);
+    Json fixture = original;
+    fixture.Set("Animations", Json::Of(false));
+    fixture.Set("DexDesktop", Json::Of(false));
+    fixture.Set("DesktopStyle", Json::Of(0.0));
+    fixture.Set("ShowNowBar", Json::Of(true));
+    fixture.Set("DockMonitor", Json::Of(std::wstring(L"@primary")));
+    fixture.Set("NowBarMonitor", Json::Of(std::wstring(L"@primary")));
+    fixture.Set("StatusMonitor", Json::Of(std::wstring(L"@primary")));
+    check(L"Copied fixture settings saved", data::Save(L"settings.json", fixture));
+    style::Reload();
+    {
+        Dock dock(false);
+        NowBar bar([&] { return dock.StartX(); }, [&] { return dock.Top(); });
+        DockDisplays manager(dock, bar, false, nullptr);
+        ActivityChips chips([&] {
+            const auto line = bar.DockLine();
+            return ActivityChips::Place{line.shown, line.media, line.right, line.bottom, line.top, line.gap};
+        }, [&] { return dock.Monitor(); });
+        CheckStatusPolicy(check, dock, bar, chips);
+        check(L"Hidden media stops animation clocks", !FrameClock::Instance().Running(&bar) && !FrameClock::Instance().Running(&bar.activity) && !bar.titleTimer);
+        dock.SetDisplayParts(false, true);
+        CheckStandaloneStatus(check, dock, bar, manager, chips);
+    }
+    return SetDisplayFixture(passed, checks, check, original);
 }
 }  // namespace otb

@@ -59,7 +59,6 @@ std::wstring KnownFolder(REFKNOWNFOLDERID id) {
     return result;
 }
 
-
 }  // namespace
 
 std::wstring Strip32Suffix(const std::wstring& lowerName) {
@@ -171,29 +170,7 @@ void SearchHistory::Save() const {
     data::Save(L"search-history.json", list);
 }
 
-std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {
-    std::vector<FoundFile> result;
-    std::wstring query = Trim(raw);
-    if (query.empty() || query.size() > 120) return result;
-    std::wstring home = KnownFolder(FOLDERID_Profile);
-    // The Windows Search index first; the walk over the usual folders only when it gives nothing.
-    {
-        HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        std::wstring prefix = Lower(home) + L"\\";
-        std::set<std::wstring> listed;
-        for (const auto& path : IndexedFiles(searchtext::Variants(query), home, cancelled)) {
-            if (Lower(path).rfind(prefix, 0) != 0 || !listed.insert(Lower(path)).second) continue;
-            DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES) continue;
-            std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
-            bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-            result.push_back(FoundFile{name, path, directory, !directory && Picture(name)});
-        }
-        if (SUCCEEDED(apartment)) CoUninitialize();
-        Log("search", "index " + std::to_string(result.size()));
-        if (cancelled) return {};
-        if (!result.empty()) return result;
-    }
+static std::vector<FoundFile> AddMatchingFile(auto& cancelled, auto& result, std::wstring& query, std::wstring& home) {
     std::deque<std::pair<std::wstring, int>> queue;
     std::set<std::wstring> seen;
     for (const auto& path : {KnownFolder(FOLDERID_Desktop), KnownFolder(FOLDERID_Documents), KnownFolder(FOLDERID_Pictures), home + L"\\Downloads"})
@@ -229,6 +206,32 @@ std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool
         FindClose(search);
     }
     return result;
+}
+
+std::vector<FoundFile> FindFiles(const std::wstring& raw, const std::atomic<bool>& cancelled) {
+    std::vector<FoundFile> result;
+    std::wstring query = Trim(raw);
+    if (query.empty() || query.size() > 120) return result;
+    std::wstring home = KnownFolder(FOLDERID_Profile);
+    // The Windows Search index first; the walk over the usual folders only when it gives nothing.
+    {
+        HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::wstring prefix = Lower(home) + L"\\";
+        std::set<std::wstring> listed;
+        for (const auto& path : IndexedFiles(searchtext::Variants(query), home, cancelled)) {
+            if (Lower(path).rfind(prefix, 0) != 0 || !listed.insert(Lower(path)).second) continue;
+            DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES) continue;
+            std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
+            bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            result.push_back(FoundFile{name, path, directory, !directory && Picture(name)});
+        }
+        if (SUCCEEDED(apartment)) CoUninitialize();
+        Log("search", "index " + std::to_string(result.size()));
+        if (cancelled) return {};
+        if (!result.empty()) return result;
+    }
+    return AddMatchingFile(cancelled, result, query, home);
 }
 
 bool LooksLikeSite(const std::wstring& raw) {

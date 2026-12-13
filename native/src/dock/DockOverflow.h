@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <functional>
@@ -53,6 +54,12 @@ private:
     std::map<int, ButtonPress> presses;
     Tween shown;
     HHOOK outside = nullptr;
+
+    bool TrackOverflowPointer(float& x, float& y, auto& react);
+    void DragOverflowItem();
+    void CheckOverflowBounds();
+    bool ReleaseOverflowItem(UINT& message, float& x, float& y, auto& react);
+    std::optional<bool> HandleOverflowEvents(UINT& message, WPARAM& wParam, float& x, float& y, auto& react);
 };
 
 }  // namespace otb

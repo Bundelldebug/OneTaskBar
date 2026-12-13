@@ -22,6 +22,25 @@ bool Down(int key);
 int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
 
+static bool PostSwitchKey(DWORD& key, bool& altKey) {
+    // Typing while Alt is held narrows the cards by name (Oriel's Alt+Tab): the key is ours, not the window's menu.
+    if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') || key == VK_SPACE) {
+        consumed[key] = true;
+        Post(StartKey::kSwitchType, LPARAM(key >= 'A' && key <= 'Z' ? key - 'A' + 'a' : key == VK_SPACE ? ' ' : key));
+        return true;
+    }
+    if (key == VK_BACK) {
+        consumed[key] = true;
+        Post(StartKey::kSwitchErase);
+        return true;
+    }
+    if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && !altKey) {
+        switching = false;
+        Post(StartKey::kSwitchFinish, 0);
+    }
+    return false;
+}
+
 // Returns true when the key is the switcher's and must not reach Windows.
 bool Switch(DWORD key, bool down) {
     if (key >= 256) return false;
@@ -58,22 +77,7 @@ bool Switch(DWORD key, bool down) {
         Post(StartKey::kSwitchNavigate, LPARAM(key));
         return true;
     }
-    // Typing while Alt is held narrows the cards by name (Oriel's Alt+Tab): the key is ours, not the window's menu.
-    if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') || key == VK_SPACE) {
-        consumed[key] = true;
-        Post(StartKey::kSwitchType, LPARAM(key >= 'A' && key <= 'Z' ? key - 'A' + 'a' : key == VK_SPACE ? ' ' : key));
-        return true;
-    }
-    if (key == VK_BACK) {
-        consumed[key] = true;
-        Post(StartKey::kSwitchErase);
-        return true;
-    }
-    if (key != VK_SHIFT && key != VK_LSHIFT && key != VK_RSHIFT && !altKey) {
-        switching = false;
-        Post(StartKey::kSwitchFinish, 0);
-    }
-    return false;
+    return PostSwitchKey(key, altKey);
 }
 
 bool Down(int key) {
@@ -145,6 +149,38 @@ StartKey::~StartKey() {
     hook = nullptr;
 }
 
+bool StartKey::TrackHeldKey(bool& down, DWORD& key, bool& modifiers) {
+    if (down) {
+        if (!held) {
+            held = key;
+            solo = !modifiers;
+        } else if (held != key) {
+            solo = false;
+        }
+    } else if (held == key) {
+        held = 0;
+        if (solo && !modifiers && takeStart) {
+            INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
+            SendInput(3, inputs, sizeof(INPUT));
+            Post(kStart);
+            return true;
+        }
+    }
+    return false;
+}
+
+void StartKey::HandleTabChord() {
+    // Win+Tab opens the app's own desktop overview (C# TaskViewGesture).
+    solo = false;
+    if (!tabHeld) {
+        tabHeld = true;
+        INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
+        SendInput(2, inputs, sizeof(INPUT));
+        Post(kTaskView);
+    }
+    return;
+}
+
 LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
     if (code != HC_ACTION || data->dwExtraInfo == kOwn) return CallNextHookEx(nullptr, code, w, l);
@@ -154,34 +190,12 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     if (!(data->flags & LLKHF_INJECTED) && Switch(key, down)) return 1;
     bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
     if (key == VK_LWIN || key == VK_RWIN) {
-        if (down) {
-            if (!held) {
-                held = key;
-                solo = !modifiers;
-            } else if (held != key) {
-                solo = false;
-            }
-        } else if (held == key) {
-            held = 0;
-            if (solo && !modifiers && takeStart) {
-                INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
-                SendInput(3, inputs, sizeof(INPUT));
-                Post(kStart);
-                return 1;
-            }
-        }
+        if (TrackHeldKey(down, key, modifiers)) return 1;
     } else if (key == VK_TAB && !down && tabHeld) {
         tabHeld = false;
         return 1;
     } else if (key == VK_TAB && down && held && !modifiers && taskView) {
-        // Win+Tab opens the app's own desktop overview (C# TaskViewGesture).
-        solo = false;
-        if (!tabHeld) {
-            tabHeld = true;
-            INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
-            SendInput(2, inputs, sizeof(INPUT));
-            Post(kTaskView);
-        }
+        HandleTabChord();
         return 1;
     } else if (key == 'S' && !down && searchHeld) {
         searchHeld = false;

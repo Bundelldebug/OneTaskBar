@@ -111,6 +111,34 @@ bool KeepFixtureBands(HDC dc, HBITMAP bitmap, int w, int h) {
     }
     return SetDIBits(dc, bitmap, 0, h, pixels.data(), &info, DIB_RGB_COLORS) == h;
 }
+static bool EncodeScreenCapture(const std::wstring& path, auto& before, const DWORD& gdiBefore, HBITMAP& bitmap) {
+    auto* wic = Graphics::Instance().Wic();
+    Com<IWICBitmap> source;
+    Com<IWICStream> stream;
+    Com<IWICBitmapEncoder> encoder;
+    Com<IWICBitmapFrameEncode> frame;
+    bool saved = SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, source.Put())) &&
+                 SUCCEEDED(wic->CreateStream(stream.Put())) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
+                 SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.Put())) &&
+                 SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(frame.Put(), nullptr)) &&
+                 SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->WriteSource(source.Get(), nullptr)) && SUCCEEDED(frame->Commit()) &&
+                 SUCCEEDED(encoder->Commit());
+    const bool deleted = DeleteObject(bitmap) != FALSE;
+    frame.Reset();
+    encoder.Reset();
+    stream.Reset();
+    source.Reset();
+    const bool retried = !deleted && DeleteObject(bitmap) != FALSE;
+    PROCESS_MEMORY_COUNTERS_EX after{sizeof(after)};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof(after));
+    Log("probe-capture", "bitmap=" + std::to_string(deleted) + " retry=" + std::to_string(retried) +
+        " gdi=" + std::to_string(gdiBefore) + "/" + std::to_string(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)) +
+        " privateMiB=" + std::to_string(before.PrivateUsage / 1048576) + "/" + std::to_string(after.PrivateUsage / 1048576));
+    if (!deleted && !retried)
+        return false;
+    return saved;
+}
+
 // The primary screen as a PNG, for looking at the panels afterwards.
 bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtureBands = false) {
     // A performance workload exercises the same panels without retaining screen-capture allocations.
@@ -142,31 +170,7 @@ bool SaveScreen(const std::wstring& path, const RECT* area = nullptr, bool fixtu
         DeleteObject(bitmap);
         return false;
     }
-    auto* wic = Graphics::Instance().Wic();
-    Com<IWICBitmap> source;
-    Com<IWICStream> stream;
-    Com<IWICBitmapEncoder> encoder;
-    Com<IWICBitmapFrameEncode> frame;
-    bool saved = SUCCEEDED(wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, source.Put())) &&
-                 SUCCEEDED(wic->CreateStream(stream.Put())) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-                 SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.Put())) &&
-                 SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(frame.Put(), nullptr)) &&
-                 SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->WriteSource(source.Get(), nullptr)) && SUCCEEDED(frame->Commit()) &&
-                 SUCCEEDED(encoder->Commit());
-    const bool deleted = DeleteObject(bitmap) != FALSE;
-    frame.Reset();
-    encoder.Reset();
-    stream.Reset();
-    source.Reset();
-    const bool retried = !deleted && DeleteObject(bitmap) != FALSE;
-    PROCESS_MEMORY_COUNTERS_EX after{sizeof(after)};
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof(after));
-    Log("probe-capture", "bitmap=" + std::to_string(deleted) + " retry=" + std::to_string(retried) +
-        " gdi=" + std::to_string(gdiBefore) + "/" + std::to_string(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)) +
-        " privateMiB=" + std::to_string(before.PrivateUsage / 1048576) + "/" + std::to_string(after.PrivateUsage / 1048576));
-    if (!deleted && !retried)
-        return false;
-    return saved;
+    return EncodeScreenCapture(path, before, gdiBefore, bitmap);
 }
 
 // Saves the screen while a modal glass menu is open, then dismisses it.
@@ -316,92 +320,34 @@ static bool SaveFlightBands(HWND plane, const std::wstring& path) {
     return GetWindowRect(plane, &box) && SaveScreen(path, &box, true);
 }
 
-bool RunFlightTest() {
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-        return false;
-    WNDCLASSW kind{};
-    kind.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
-        if (message != WM_PAINT) return DefWindowProcW(window, message, w, l);
-        PAINTSTRUCT paint{};
-        HDC dc = BeginPaint(window, &paint);
-        RECT all{};
-        GetClientRect(window, &all);
-        // Bands of colour, so the shape and tilt of the flying picture can be read from a recording.
-        const COLORREF colors[] = {RGB(235, 87, 87), RGB(242, 153, 74), RGB(242, 201, 76), RGB(33, 150, 83), RGB(47, 128, 237), RGB(155, 81, 224)};
-        for (int i = 0; i < 6; ++i) {
-            RECT band{all.right * i / 6, 0, all.right * (i + 1) / 6, all.bottom};
-            HBRUSH brush = CreateSolidBrush(colors[i]);
-            FillRect(dc, &band, brush);
-            DeleteObject(brush);
-        }
-        EndPaint(window, &paint);
-        return 0;
-    };
-    kind.hInstance = GetModuleHandleW(nullptr);
-    kind.lpszClassName = L"OneTaskBarFlightTest";
-    RegisterClassW(&kind);
-    activity::Probe(false); // Isolate live sources before a view can start their worker.
-    style::Reload();
-    NowBar bar([] { return 700.f; }, [] {
-        MONITORINFO info{sizeof(info)};
-        GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
-        UINT x = 96, y = 96;
-        GetDpiForMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &x, &y);
-        return (info.rcMonitor.bottom - info.rcMonitor.top) * 96.f / y - 56;
-    });
-    bar.ProbeShow(false);
-    HWND own = CreateWindowExW(WS_EX_TOPMOST, kind.lpszClassName, L"One TaskBar flight test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 500, 120, 1100, 760,
-                               nullptr, nullptr, kind.hInstance, nullptr);
-    SetForegroundWindow(own);
-    Pump(1500);
-    int bumps = 0;
-    bool enabled = true;
-    std::unique_ptr<Island> flightIsland;
-    std::unique_ptr<ActivityChips> flightChips;
-    int sourceTargets = 0;
-    MediaFlight::Hooks hooks;
-    hooks.enabled = [&enabled] { return enabled; };
-    hooks.media = [own](HWND window) { return window == own; };
-    hooks.target = [&bar, &flightIsland](HMONITOR on, RECT& rect, HWND& owner) {
-        if (flightIsland) {
-            owner = flightIsland->Handle();
-            return flightIsland->FlightTarget(on, rect);
-        }
-        owner = bar.Handle();
-        return bar.FlightTarget(on, rect);
-    };
-    hooks.targetForWindow = [target = hooks.target, &flightChips, &sourceTargets, own](HWND source, HMONITOR on, RECT& rect, HWND& owner) {
-        ++sourceTargets;
-        if (source != own) return false;
-        if (flightChips) {
-            owner = flightChips->Handle();
-            return flightChips->FlightTarget(on, rect);
-        }
-        return target(on, rect, owner);
-    };
-    hooks.receive = [&bar, &bumps, &flightChips](double progress, POINT from) {
-        if (progress >= 0) ++bumps;
-        if (flightChips) flightChips->FlightBump(progress);
-        else bar.FlightBump(progress, from);
-    };
-    bool passed = true;
-    auto previousFlight = std::make_unique<MediaFlight>(std::move(hooks));
-    auto& flight = *previousFlight;
-    for (int round = 0; round < 3; ++round) {
-        if (round == 1) {
-            flightIsland = std::make_unique<Island>();
-            flightIsland->ProbeMedia(MediaCard::Sample(), true);
-            Pump(900);
-        }
-        if (round == 2) {
-            flightIsland.reset();
-            activity::Probe(true);
-            flightChips = std::make_unique<ActivityChips>([] { return ActivityChips::Place{true, false, 0, 0, 700, 900}; }, [] {
-                return MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
-            });
-            Pump(500);
-        }
-        bool watched = flight.Watch(own);
+struct FlightChecks {
+    static void DrawFlightFixture(auto& kind) {
+        kind.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+            if (message != WM_PAINT) return DefWindowProcW(window, message, w, l);
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(window, &paint);
+            RECT all{};
+            GetClientRect(window, &all);
+            // Bands of colour, so the shape and tilt of the flying picture can be read from a recording.
+            const COLORREF colors[] = {RGB(235, 87, 87), RGB(242, 153, 74), RGB(242, 201, 76), RGB(33, 150, 83), RGB(47, 128, 237), RGB(155, 81, 224)};
+            for (int i = 0; i < 6; ++i) {
+                RECT band{all.right * i / 6, 0, all.right * (i + 1) / 6, all.bottom};
+                HBRUSH brush = CreateSolidBrush(colors[i]);
+                FillRect(dc, &band, brush);
+                DeleteObject(brush);
+            }
+            EndPaint(window, &paint);
+            return 0;
+        };
+        kind.hInstance = GetModuleHandleW(nullptr);
+        kind.lpszClassName = L"OneTaskBarFlightTest";
+        RegisterClassW(&kind);
+        activity::Probe(false); // Isolate live sources before a view can start their worker.
+        style::Reload();
+    }
+
+    static void CheckFlightTarget(NowBar& bar, HWND& own, int& bumps, auto& flightIsland, auto& flightChips, bool& passed,
+        auto& flight, int& round, bool& watched) {
         Pump(600);
         ShowWindow(own, SW_MINIMIZE);
         Pump(60);
@@ -439,83 +385,44 @@ bool RunFlightTest() {
                                (flightChips ? " target Clock chip" : flightIsland ? " target island" : " target Now Bar"));
         passed = passed && watched && left && landed && back && done;
     }
-    passed = passed && sourceTargets >= 6;
-    enabled = false;
-    flight.Refresh();
-    ShowWindow(own, SW_MINIMIZE);
-    Pump(180);
-    bool disabled = !flight.Flying() && !flight.PrepareRestore(own);
-    ShowWindow(own, SW_RESTORE);
-    Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
-    passed = disabled && passed;
-    previousFlight.reset(); // WinEvent hooks must never overlap the next probe.
-    flightChips.reset();
-    activity::Probe(false);
-    // All windows and the synthetic activity belong to this isolated probe. No real app is minimized, restored or launched.
-    const auto identity = WindowIdentity(own);
-    activity::Item item;
-    item.kind = activity::Kind::OpenCode;
-    item.key = L"fixture:owning-window";
-    item.title = L"OpenCode";
-    item.sourceWindow = own;
-    item.launchTarget = identity.executable;
-    item.sourceStarted = identity.started;
-    HWND sibling = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"Unrelated sibling", WS_OVERLAPPEDWINDOW,
-                                   0, 0, 200, 200, nullptr, nullptr, kind.hInstance, nullptr);
-    flightIsland = std::make_unique<Island>();
-    flightIsland->ProbeMedia(MediaCard::Sample(), true);
-    flightIsland->activities = {item};
-    flightIsland->preferred = Island::ItemSource(item);
-    flightIsland->Present(flightIsland->Resting(), 0);
-    flightIsland->Rearrange();
-    Pump(450);
-    bool available = true, motion = true;
-    auto none = [] { return std::vector<ActivityChips*>{}; };
-    auto selected = [&] { return flightIsland.get(); };
-    auto keyed = clock_flight::Targets(none, selected, {});
-    MediaFlight::Hooks routes;
-    routes.enabled = [&] { return motion; };
-    routes.media = [](HWND) { return false; };
-    routes.target = [](HMONITOR, RECT&, HWND&) { return false; };
-    clock_flight::Extend(routes, none, selected, keyed, [] { return false; }, [&] {
-        return available ? std::vector<activity::Item>{item} : std::vector<activity::Item>{};
-    });
-    auto checkpoint = [&](const char* name, bool value) {
-        passed = passed && value;
-        Log("flight-test", std::string(name) + (value ? " PASS" : " FAIL"));
-    };
-    routes.activityChanged();
-    const auto mon = MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST);
-    RECT origin{};
-    HWND recipient = nullptr;
-    checkpoint("keyed identity", identity.handle == own && routes.media(own) && !routes.media(sibling));
-    checkpoint("source keyed island, not wrong key", routes.targetForWindow(own, mon, origin, recipient) &&
-               recipient == flightIsland->Handle() && !keyed(L"fixture:other-card", mon, origin, recipient));
-    ++item.sourceStarted;
-    routes.activityChanged();
-    checkpoint("stale birth rejected", !routes.media(own) && !routes.targetForWindow(own, mon, origin, recipient));
-    --item.sourceStarted;
-    const auto path = item.launchTarget;
-    item.launchTarget = L"wrong.exe";
-    routes.activityChanged();
-    checkpoint("wrong process path rejected", !routes.media(own));
-    item.launchTarget = path;
-    const auto stamp = item.sourceStarted;
-    item.sourceStarted = 0;
-    routes.activityChanged();
-    checkpoint("aggregate evidence rejected", !routes.media(own));
-    item.sourceStarted = stamp;
-    {
-        MediaFlight keyedFlight(std::move(routes));
-        restoringWindow = [&](HWND window) { return keyedFlight.PrepareRestore(window); };
-        auto clicked = [&](const activity::Item& row) {
-            return clock_flight::OpenBound(row, keyed, motion, [&](HWND w, const RECT& r, HWND owner) {
-                return keyedFlight.PrepareRestoreFrom(w, r, owner);
-            });
-        };
-        activity::openSourceWindow = clicked;
-        keyedFlight.probeForeground = own;
-        keyedFlight.Refresh();
+
+    static void CheckFlightCorners(NowBar& bar, HWND& own, int& bumps, bool& enabled, auto& flightIsland, auto& flightChips,
+        int& sourceTargets, auto& hooks, bool& passed) {
+        auto previousFlight = std::make_unique<MediaFlight>(std::move(hooks));
+        auto& flight = *previousFlight;
+        for (int round = 0; round < 3; ++round) {
+            if (round == 1) {
+                flightIsland = std::make_unique<Island>();
+                flightIsland->ProbeMedia(MediaCard::Sample(), true);
+                Pump(900);
+            }
+            if (round == 2) {
+                flightIsland.reset();
+                activity::Probe(true);
+                flightChips = std::make_unique<ActivityChips>([] { return ActivityChips::Place{true, false, 0, 0, 700, 900}; }, [] {
+                    return MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
+                });
+                Pump(500);
+            }
+            bool watched = flight.Watch(own);
+            CheckFlightTarget(bar, own, bumps, flightIsland, flightChips, passed, flight, round, watched);
+        }
+        passed = passed && sourceTargets >= 6;
+        enabled = false;
+        flight.Refresh();
+        ShowWindow(own, SW_MINIMIZE);
+        Pump(180);
+        bool disabled = !flight.Flying() && !flight.PrepareRestore(own);
+        ShowWindow(own, SW_RESTORE);
+        Log("flight-test", disabled ? "disabled PASS" : "disabled FAIL");
+        passed = disabled && passed;
+        previousFlight.reset(); // WinEvent hooks must never overlap the next probe.
+        flightChips.reset();
+        activity::Probe(false);
+    }
+
+    static void CheckSourceRemoval(HWND& own, bool& passed, auto& item, bool& available, bool& motion, auto& keyed,
+        auto& checkpoint, const HMONITOR& mon, RECT& origin, HWND& recipient, auto& keyedFlight) {
         // Deliver an activity-change event while already foreground, without switching apps.
         available = false;
         SendMessageW(keyedFlight.messages, activity::kChangedMessage, 0, 0);
@@ -548,9 +455,153 @@ bool RunFlightTest() {
         activity::openSourceWindow = nullptr;
         restoringWindow = nullptr;
     }
-    DestroyWindow(sibling);
-    DestroyWindow(own);
-    return passed;
+
+    static bool CheckKeyedRoutes(HWND& own, auto& flightIsland, bool& passed, const AppWindow& identity, auto& item,
+        HWND& sibling, bool& motion, bool& available, auto& keyed, auto& routes, auto& checkpoint) {
+        const auto mon = MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST);
+        RECT origin{};
+        HWND recipient = nullptr;
+        checkpoint("keyed identity", identity.handle == own && routes.media(own) && !routes.media(sibling));
+        checkpoint("source keyed island, not wrong key", routes.targetForWindow(own, mon, origin, recipient) &&
+                   recipient == flightIsland->Handle() && !keyed(L"fixture:other-card", mon, origin, recipient));
+        ++item.sourceStarted;
+        routes.activityChanged();
+        checkpoint("stale birth rejected", !routes.media(own) && !routes.targetForWindow(own, mon, origin, recipient));
+        --item.sourceStarted;
+        const auto path = item.launchTarget;
+        item.launchTarget = L"wrong.exe";
+        routes.activityChanged();
+        checkpoint("wrong process path rejected", !routes.media(own));
+        item.launchTarget = path;
+        const auto stamp = item.sourceStarted;
+        item.sourceStarted = 0;
+        routes.activityChanged();
+        checkpoint("aggregate evidence rejected", !routes.media(own));
+        item.sourceStarted = stamp;
+        {
+            MediaFlight keyedFlight(std::move(routes));
+            restoringWindow = [&](HWND window) { return keyedFlight.PrepareRestore(window); };
+            auto clicked = [&](const activity::Item& row) {
+                return clock_flight::OpenBound(row, keyed, motion, [&](HWND w, const RECT& r, HWND owner) {
+                    return keyedFlight.PrepareRestoreFrom(w, r, owner);
+                });
+            };
+            activity::openSourceWindow = clicked;
+            keyedFlight.probeForeground = own;
+            keyedFlight.Refresh();
+            CheckSourceRemoval(own, passed, item, available, motion, keyed, checkpoint, mon, origin, recipient, keyedFlight);
+        }
+        DestroyWindow(sibling);
+        DestroyWindow(own);
+        return passed;
+    }
+
+    static void PlaceFlightChips(NowBar& bar, const HWND& own, int& bumps, auto& flightIsland, auto& flightChips,
+        int& sourceTargets, auto& hooks) {
+        hooks.media = [own](HWND window) { return window == own; };
+        hooks.target = [&bar, &flightIsland](HMONITOR on, RECT& rect, HWND& owner) {
+            if (flightIsland) {
+                owner = flightIsland->Handle();
+                return flightIsland->FlightTarget(on, rect);
+            }
+            owner = bar.Handle();
+            return bar.FlightTarget(on, rect);
+        };
+        hooks.targetForWindow = [target = hooks.target, &flightChips, &sourceTargets, own](HWND source, HMONITOR on, RECT& rect, HWND& owner) {
+            ++sourceTargets;
+            if (source != own) return false;
+            if (flightChips) {
+                owner = flightChips->Handle();
+                return flightChips->FlightTarget(on, rect);
+            }
+            return target(on, rect, owner);
+        };
+        hooks.receive = [&bar, &bumps, &flightChips](double progress, POINT from) {
+            if (progress >= 0) ++bumps;
+            if (flightChips) flightChips->FlightBump(progress);
+            else bar.FlightBump(progress, from);
+        };
+    }
+
+    static void ConfigureFlightIsland(auto& flightIsland, auto& item) {
+        flightIsland = std::make_unique<Island>();
+        flightIsland->ProbeMedia(MediaCard::Sample(), true);
+        flightIsland->activities = {item};
+        flightIsland->preferred = Island::ItemSource(item);
+        flightIsland->Present(flightIsland->Resting(), 0);
+        flightIsland->Rearrange();
+        Pump(450);
+    }
+
+    static void MakeFlightActivity(HWND& own, const AppWindow& identity, auto& item) {
+        item.kind = activity::Kind::OpenCode;
+        item.key = L"fixture:owning-window";
+        item.title = L"OpenCode";
+        item.sourceWindow = own;
+        item.launchTarget = identity.executable;
+        item.sourceStarted = identity.started;
+    }
+
+    static void BuildFlightRoutes(auto& item, bool& available, auto& none, auto& selected, auto& keyed, auto& routes) {
+        routes.media = [](HWND) { return false; };
+        routes.target = [](HMONITOR, RECT&, HWND&) { return false; };
+        clock_flight::Extend(routes, none, selected, keyed, [] { return false; }, [&] {
+            return available ? std::vector<activity::Item>{item} : std::vector<activity::Item>{};
+        });
+    }
+};
+
+static bool ExerciseWindowFlights(auto& kind, NowBar& bar) {
+    bar.ProbeShow(false);
+    HWND own = CreateWindowExW(WS_EX_TOPMOST, kind.lpszClassName, L"One TaskBar flight test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 500, 120, 1100, 760,
+                               nullptr, nullptr, kind.hInstance, nullptr);
+    SetForegroundWindow(own);
+    Pump(1500);
+    int bumps = 0;
+    bool enabled = true;
+    std::unique_ptr<Island> flightIsland;
+    std::unique_ptr<ActivityChips> flightChips;
+    int sourceTargets = 0;
+    MediaFlight::Hooks hooks;
+    hooks.enabled = [&enabled] { return enabled; };
+    FlightChecks::PlaceFlightChips(bar, own, bumps, flightIsland, flightChips, sourceTargets, hooks);
+    bool passed = true;
+    FlightChecks::CheckFlightCorners(bar, own, bumps, enabled, flightIsland, flightChips, sourceTargets, hooks, passed);
+    // All windows and the synthetic activity belong to this isolated probe. No real app is minimized, restored or launched.
+    const auto identity = WindowIdentity(own);
+    activity::Item item;
+    FlightChecks::MakeFlightActivity(own, identity, item);
+    HWND sibling = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"Unrelated sibling", WS_OVERLAPPEDWINDOW,
+                                   0, 0, 200, 200, nullptr, nullptr, kind.hInstance, nullptr);
+    FlightChecks::ConfigureFlightIsland(flightIsland, item);
+    bool available = true, motion = true;
+    auto none = [] { return std::vector<ActivityChips*>{}; };
+    auto selected = [&] { return flightIsland.get(); };
+    auto keyed = clock_flight::Targets(none, selected, {});
+    MediaFlight::Hooks routes;
+    routes.enabled = [&] { return motion; };
+    FlightChecks::BuildFlightRoutes(item, available, none, selected, keyed, routes);
+    auto checkpoint = [&](const char* name, bool value) {
+        passed = passed && value;
+        Log("flight-test", std::string(name) + (value ? " PASS" : " FAIL"));
+    };
+    routes.activityChanged();
+    return FlightChecks::CheckKeyedRoutes(own, flightIsland, passed, identity, item, sibling, motion, available, keyed, routes, checkpoint);
+}
+
+bool RunFlightTest() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return false;
+    WNDCLASSW kind{};
+    FlightChecks::DrawFlightFixture(kind);
+    NowBar bar([] { return 700.f; }, [] {
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+        UINT x = 96, y = 96;
+        GetDpiForMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &x, &y);
+        return (info.rcMonitor.bottom - info.rcMonitor.top) * 96.f / y - 56;
+    });
+    return ExerciseWindowFlights(kind, bar);
 }
 
 void RunNowBarInkTest() {
@@ -611,6 +662,31 @@ void PumpLongTitle(const wchar_t* name) {
 }
 }  // namespace
 
+static void ExerciseIslandActivities(Island& island) {
+    // Activities of its own only on a test data folder (it closes them again).
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
+    activity::Probe(true);
+    activity::oriel::Probe(true);
+    Pump(1200);
+    SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
+    island.SetExpanded(true);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-timercard.png");
+    island.SetExpanded(false);
+    Pump(900);
+    // The pill changes activity (the sliver of the squircle island, a circle of the other).
+    island.ProbeSwitch(1);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
+    island.ProbeSwitch(1);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-island-switched2.png");
+    activity::Probe(false);
+    activity::oriel::Probe(false);
+    Pump(600);
+    activity::Shutdown();
+}
+
 void RunIslandTest() {
     Island island;
     Pump(900);
@@ -647,28 +723,32 @@ void RunIslandTest() {
     PumpLongTitle(L"\\native-panel-island-card-run.png");
     island.SetExpanded(false);
     Pump(900);
-    // Activities of its own only on a test data folder (it closes them again).
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
-    activity::Probe(true);
-    activity::oriel::Probe(true);
-    Pump(1200);
-    SaveScreen(DataFolder() + L"\\native-panel-island-timer.png");
-    island.SetExpanded(true);
+    return ExerciseIslandActivities(island);
+}
+
+static void ExerciseLaunchAnimation(Pin& pin, RECT& icon, const HWND& own, auto& bloom) {
+    // The same for a minimised window brought back.
+    ShowWindow(own, SW_SHOWMINNOACTIVE);
     Pump(900);
-    SaveScreen(DataFolder() + L"\\native-panel-island-timercard.png");
-    island.SetExpanded(false);
-    Pump(900);
-    // The pill changes activity (the sliver of the squircle island, a circle of the other).
-    island.ProbeSwitch(1);
-    Pump(900);
-    SaveScreen(DataFolder() + L"\\native-panel-island-switched.png");
-    island.ProbeSwitch(1);
-    Pump(900);
-    SaveScreen(DataFolder() + L"\\native-panel-island-switched2.png");
-    activity::Probe(false);
-    activity::oriel::Probe(false);
+    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_SHOWNOACTIVATE); });
+    Pump(1800);
+    // A maximized window coming back: its sheet is as large as the work area.
+    ShowWindow(own, SW_SHOWMAXIMIZED);
     Pump(600);
-    activity::Shutdown();
+    ShowWindow(own, SW_SHOWMINNOACTIVE);
+    Pump(900);
+    Log("launch-test", "maximized restore");
+    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_RESTORE); });
+    Pump(1800);
+    // A window only behind another one (a cover pressed for an app that is open): its sheet goes to where it is.
+    HWND front = CreateWindowExW(0, L"Static", L"One TaskBar launch test cover", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 150, 1700, 1100, nullptr,
+                                 nullptr, GetModuleHandleW(nullptr), nullptr);
+    Pump(700);
+    Log("launch-test", "behind");
+    bloom.Open(pin, icon, own, [own] { SetWindowPos(own, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); });
+    Pump(1800);
+    DestroyWindow(front);
+    Log("launch-test", "done");
 }
 
 void RunLaunchTest() {
@@ -703,67 +783,13 @@ void RunLaunchTest() {
     ShowWindow(own, SW_SHOWNOACTIVATE);
     SetWindowPos(own, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     Pump(1500);
-    // The same for a minimised window brought back.
-    ShowWindow(own, SW_SHOWMINNOACTIVE);
-    Pump(900);
-    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_SHOWNOACTIVATE); });
-    Pump(1800);
-    // A maximized window coming back: its sheet is as large as the work area.
-    ShowWindow(own, SW_SHOWMAXIMIZED);
-    Pump(600);
-    ShowWindow(own, SW_SHOWMINNOACTIVE);
-    Pump(900);
-    Log("launch-test", "maximized restore");
-    bloom.Open(pin, icon, own, [own] { ShowWindow(own, SW_RESTORE); });
-    Pump(1800);
-    // A window only behind another one (a cover pressed for an app that is open): its sheet goes to where it is.
-    HWND front = CreateWindowExW(0, L"Static", L"One TaskBar launch test cover", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 150, 1700, 1100, nullptr,
-                                 nullptr, GetModuleHandleW(nullptr), nullptr);
-    Pump(700);
-    Log("launch-test", "behind");
-    bloom.Open(pin, icon, own, [own] { SetWindowPos(own, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); });
-    Pump(1800);
-    DestroyWindow(front);
-    Log("launch-test", "done");
+    ExerciseLaunchAnimation(pin, icon, own, bloom);
     SHAppBarMessage(ABM_REMOVE, &bar);
     DestroyWindow(listener);
     DestroyWindow(own);
 }
 
-void RunChipsTest() {
-    wchar_t recordings[MAX_PATH] = {};
-    // Only on a test data folder: it starts and closes activities.
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
-    Dock dock(false);
-    NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
-    ActivityChips chips(
-        [&bar] {
-            NowBar::Line line = bar.DockLine();
-            ActivityChips::Place at;
-            at.shown = line.shown;
-            at.media = line.media;
-            at.mediaRight = line.right;
-            at.mediaBottom = line.bottom;
-            at.top = line.top;
-            at.gap = line.gap;
-            return at;
-        },
-        [] { return style::DockMonitor(); });
-    bar.reserve = [&chips](float gap, bool playing) { return chips.Reserved(gap, playing); };
-    bar.spaceChanged = [&dock, &chips](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
-    bar.placed = [&chips] { chips.Refresh(); };
-    chips.changed = [&bar] { bar.Reload(); };
-    dock.laidOut = [&bar] { bar.Reload(); };
-    activity::Probe(true);
-    Pump(1500);
-    SaveScreen(DataFolder() + L"\\native-panel-chips.png");
-    chips.ProbeOpen(0);
-    Pump(900);
-    SaveScreen(DataFolder() + L"\\native-panel-chips-card.png");
-    chips.Fold();
-    Pump(500);
-    activity::oriel::Probe(true);
-    Pump(600);
+static void ExerciseLiveChips(auto& recordings, NowBar& bar, auto& chips) {
     // Oriel's code card: the digits in boxes, then green one after another once copied (no clipboard use).
     if (int code = chips.ProbeFind(activity::Kind::LoginCode); code >= 0) {
         chips.ProbeOpenWith([](const activity::Item&) { activity::oriel::ProbeCopied(); });
@@ -800,12 +826,85 @@ void RunChipsTest() {
         DeleteFileW(file.c_str());
     }
     activity::Probe(false);
+}
+
+static ActivityChips::Place DescribeChipRow(NowBar& bar) {
+    NowBar::Line line = bar.DockLine();
+    ActivityChips::Place at;
+    at.shown = line.shown;
+    at.media = line.media;
+    at.mediaRight = line.right;
+    at.mediaBottom = line.bottom;
+    at.top = line.top;
+    at.gap = line.gap;
+    return at;
+}
+
+void RunChipsTest() {
+    wchar_t recordings[MAX_PATH] = {};
+    // Only on a test data folder: it starts and closes activities.
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return;
+    Dock dock(false);
+    NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
+    ActivityChips chips(
+        [&bar] {
+            return DescribeChipRow(bar);
+        },
+        [] { return style::DockMonitor(); });
+    bar.reserve = [&chips](float gap, bool playing) { return chips.Reserved(gap, playing); };
+    bar.spaceChanged = [&dock, &chips](float length) { dock.SetMediaSpace(length + chips.SideLength(length > 0)); };
+    bar.placed = [&chips] { chips.Refresh(); };
+    chips.changed = [&bar] { bar.Reload(); };
+    dock.laidOut = [&bar] { bar.Reload(); };
+    activity::Probe(true);
+    Pump(1500);
+    SaveScreen(DataFolder() + L"\\native-panel-chips.png");
+    chips.ProbeOpen(0);
+    Pump(900);
+    SaveScreen(DataFolder() + L"\\native-panel-chips-card.png");
+    chips.Fold();
+    Pump(500);
+    activity::oriel::Probe(true);
+    Pump(600);
+    ExerciseLiveChips(recordings, bar, chips);
     Pump(600);
     bar.placed = nullptr;
     bar.reserve = nullptr;
     chips.changed = nullptr;
     dock.laidOut = nullptr;
     activity::Shutdown();
+}
+
+static void ExerciseDockDisplays(bool& passed, int& side) {
+    Dock dock(false);
+    NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
+    bar.spaceChanged = [&dock](float length) { dock.SetMediaSpace(length); };
+    DockDisplays displays(dock, bar, false, [](HWND) {});
+    displays.Rebuild();
+    displays.ApplySettings();
+    Log("dock-displays-test", "actual secondary hosts=" + std::to_string(displays.Count()));
+    bar.ProbeShow(false);
+    Pump(700);
+    std::string result = dock.CheckGeometry();
+    passed = passed && result == "PASS";
+    Log("dock-edges-test", std::to_string(side) + " " + result);
+    std::wstring stem = DataFolder() + L"\\native-dock-edge-" + std::to_wstring(side);
+    SaveScreen(stem + L".png");
+    bar.ProbeShow(true);
+    Pump(700);
+    SaveScreen(stem + L"-media.png");
+    bar.Fold();
+    dock.ProbeOverflow(4);
+    Pump(500);
+    SaveScreen(stem + L"-overflow.png");
+    dock.ProbeOverflow(0);
+    {
+        QuickPanel quick;
+        quick.Open();
+        Pump(2500);
+        SaveScreen(stem + L"-quick.png");
+        quick.HideNow();
+    }
 }
 
 bool RunDockEdgesTest() {
@@ -823,35 +922,7 @@ bool RunDockEdgesTest() {
         style::Reload();
         if (side == 0) passed = DockDisplays::CheckRouting() && passed;
         {
-            Dock dock(false);
-            NowBar bar([&dock] { return dock.StartX(); }, [&dock] { return dock.Top(); });
-            bar.spaceChanged = [&dock](float length) { dock.SetMediaSpace(length); };
-            DockDisplays displays(dock, bar, false, [](HWND) {});
-            displays.Rebuild();
-            displays.ApplySettings();
-            Log("dock-displays-test", "actual secondary hosts=" + std::to_string(displays.Count()));
-            bar.ProbeShow(false);
-            Pump(700);
-            std::string result = dock.CheckGeometry();
-            passed = passed && result == "PASS";
-            Log("dock-edges-test", std::to_string(side) + " " + result);
-            std::wstring stem = DataFolder() + L"\\native-dock-edge-" + std::to_wstring(side);
-            SaveScreen(stem + L".png");
-            bar.ProbeShow(true);
-            Pump(700);
-            SaveScreen(stem + L"-media.png");
-            bar.Fold();
-            dock.ProbeOverflow(4);
-            Pump(500);
-            SaveScreen(stem + L"-overflow.png");
-            dock.ProbeOverflow(0);
-            {
-                QuickPanel quick;
-                quick.Open();
-                Pump(2500);
-                SaveScreen(stem + L"-quick.png");
-                quick.HideNow();
-            }
+            ExerciseDockDisplays(passed, side);
         }
         Pump(100);
     }
@@ -893,32 +964,7 @@ bool RunReferenceTest() {
     return passed;
 }
 
-bool RunFullscreenTest() {
-    // C# first-fit placement: upper-row preference, fill a lower gap, centre a lone one-row tile, reject overflow.
-    auto cells = FullscreenTiles::Place({2, 1, 1, 1, 4}, {2, 1, 1, 1, 2}, 4);
-    auto lone = FullscreenTiles::Place({2, 1}, {2, 1}, 3);
-    bool packed = cells.size() == 5 && cells[0].column == 0 && cells[1].column == 2 && cells[1].row == 0 &&
-                  cells[2].column == 3 && cells[2].row == .5f && cells[3].column == 2 && cells[3].row == 1 && cells[4].column == -1 &&
-                  lone[1].column == 2 && lone[1].row == .5f;
-    Log("fullscreen-test", packed ? "placement PASS" : "placement FAIL");
-    style::Reload();
-    FullscreenMedia screen;
-    // ONETASKBAR_PROBE_FILM: the arrival, folding, opening and departure for a screen recording.
-    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
-        Pump(1500);
-        Log("fullscreen-test", "film start");
-        screen.Open(nullptr);
-        screen.Probe(false);
-        Pump(2000);
-        screen.ProbeAim(true);
-        Pump(1500);
-        screen.ProbeAim(false);
-        Pump(1500);
-        screen.Leave();
-        Pump(1200);
-        Log("fullscreen-test", "film done");
-        return packed;
-    }
+static bool ExerciseFullscreenMedia(bool& packed, FullscreenMedia& screen) {
     screen.Open(nullptr);
     std::string edits = screen.CheckEdits();
     Log("fullscreen-test", "edits " + edits);
@@ -951,6 +997,35 @@ bool RunFullscreenTest() {
     SaveScreen(DataFolder() + L"\\native-panel-full-portrait-folded.png");
     screen.Close();
     return packed && edits == "PASS";
+}
+
+bool RunFullscreenTest() {
+    // C# first-fit placement: upper-row preference, fill a lower gap, centre a lone one-row tile, reject overflow.
+    auto cells = FullscreenTiles::Place({2, 1, 1, 1, 4}, {2, 1, 1, 1, 2}, 4);
+    auto lone = FullscreenTiles::Place({2, 1}, {2, 1}, 3);
+    bool packed = cells.size() == 5 && cells[0].column == 0 && cells[1].column == 2 && cells[1].row == 0 &&
+                  cells[2].column == 3 && cells[2].row == .5f && cells[3].column == 2 && cells[3].row == 1 && cells[4].column == -1 &&
+                  lone[1].column == 2 && lone[1].row == .5f;
+    Log("fullscreen-test", packed ? "placement PASS" : "placement FAIL");
+    style::Reload();
+    FullscreenMedia screen;
+    // ONETASKBAR_PROBE_FILM: the arrival, folding, opening and departure for a screen recording.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
+        Pump(1500);
+        Log("fullscreen-test", "film start");
+        screen.Open(nullptr);
+        screen.Probe(false);
+        Pump(2000);
+        screen.ProbeAim(true);
+        Pump(1500);
+        screen.ProbeAim(false);
+        Pump(1500);
+        screen.Leave();
+        Pump(1200);
+        Log("fullscreen-test", "film done");
+        return packed;
+    }
+    return ExerciseFullscreenMedia(packed, screen);
 }
 
 void RunHudTest() {
@@ -1025,317 +1100,7 @@ void ProbePanelStress(LauncherPanel& panel, const std::wstring& file) {
 }
 }  // namespace
 
-void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {
-    // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
-    // input is sent anywhere.
-    LauncherPanel::KeepOnDeactivate(true);
-    Pump(4000);  // the icon prefetch finishes first
-    std::wstring folder = DataFolder();
-    // ONETASKBAR_PROBE_FILM: arrivals, a page change and departures at rest in between, for a screen recording.
-    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
-        Log("panel-probe", "film start");
-        // First the notification centre with a player and cards, then quick settings, from the dock as a press would.
-        notice.ProbeSample(false);
-        notice.Open();
-        Pump(3000);
-        notice.Close();
-        Pump(800);
-        quick.ProbeMedia();
-        quick.Open();
-        Pump(3000);
-        quick.Close();
-        Pump(800);
-        // 1 s: Start. 4 s: quick settings. 6.5 s: the sound page. 9 s: app volumes. 11 s: another row. 13.5 s: popup.
-        start.Open();
-        Pump(2000);
-        start.Close();
-        Pump(1000);
-        quick.Open();
-        Pump(2500);
-        detail.OpenPage(L"sound", &quick);
-        Pump(2500);
-        detail.ProbeApps(-1);
-        Pump(2000);
-        detail.ProbeApps(1);
-        Pump(1500);
-        detail.Close();
-        Pump(1000);
-        NotificationFeed::Item note;
-        note.id = 91;
-        note.app = L"One TaskBar";
-        note.appId = L"probe.film";
-        note.title = L"알림 팝업 점검";
-        note.body = L"글자가 끝까지 또렷하게 보여야 합니다.";
-        banners.Probe(note);
-        Pump(2500);
-        Log("panel-probe", "film done");
-        return;
-    }
-    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STRESS", nullptr, 0)) {
-        ProbePanelStress(start, folder + L"\\native-stress-start");
-        ProbePanelStress(drawer, folder + L"\\native-stress-apps");
-        ProbePanelStress(search, folder + L"\\native-stress-search");
-        Log("panel-probe", "stress done");
-        return;
-    }
-    // ONETASKBAR_PROBE_STYLE: the whole probe on a data copy (to see another UI version).
-    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && !GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STYLE", nullptr, 0)) {
-        auto pins = LoadStartTiles();
-        if (pins.size() > 2 && !pins[1].Folder() && !pins[2].Folder()) data::CombineInFolder(L"start-pins.json", pins[2].key, pins[1].key);
-        ProbeFolders(start, folder + L"\\native-panel-start");
-        ProbeFolders(drawer, folder + L"\\native-panel-drawer");
-        ProbeDragged(start, folder + L"\\native-panel-start");
-        ProbeDragged(drawer, folder + L"\\native-panel-drawer");
-        Log("panel-probe", "folders done");
-        Log("panel-probe", "widget edits " + widgets.EditTest());
-        if (dock) {
-            dock->ProbeDrag(1, 5);
-            Pump(500);
-            SaveScreen(folder + L"\\native-panel-start-dock-drag.png");
-            dock->ProbeDrag(-1, -1);
-            // Eight places only: the rest move to the "more" panel.
-            dock->ProbeOverflow(8);
-            Pump(700);
-            SaveScreen(folder + L"\\native-panel-dock-overflow.png");
-            dock->ProbeOverflow(0);
-        }
-        return;
-    }
-    if (dock) {
-        dock->PlayCharge();
-        Pump(1200);
-        SaveScreen(folder + L"\\native-panel-charge.png");
-        Pump(2900);
-        // The hidden icons panel from Explorer's overflow (nothing is pressed).
-        TrayPanel tray;
-        tray.Toggle(dock->TrayChevron(), false);
-        Pump(2500);
-        SaveScreen(folder + L"\\native-panel-tray.png");
-        Log("panel-probe", "tray icons " + std::to_string(tray.Visible() ? tray.Count() : 0));
-        tray.Close();
-        Pump(300);
-    }
-    {
-        // The volume and brightness bar with the current volume and a sample level; nothing is changed.
-        Hud hud;
-        AudioWatcher audio(hud.Handle());
-        int volume = 40;
-        bool muted = false;
-        audio.Read(volume, muted);
-        hud.Show(false, volume, muted);
-        Pump(500);
-        SaveScreen(folder + L"\x5cnative-panel-hud.png");
-        hud.Show(true, 64, false);
-        Pump(500);
-        SaveScreen(folder + L"\x5cnative-panel-hud-brightness.png");
-        Pump(1300);
-    }
-    start.Open();
-    Settle(start, "start", 1000);
-    bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
-    start.ProbeRecent();
-    Pump(300);
-    SaveScreen(folder + L"\\native-panel-start-recent.png");
-    start.HideNow();
-    drawer.Open();
-    Settle(drawer, "drawer", 1000);
-    bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
-    drawer.HideNow();
-    search.OpenWith(L"");
-    Settle(search, "search", 1000);
-    bool searchShot = SaveScreen(folder + L"\\native-panel-search.png");
-    search.OpenWith(L"qmfkdnwj");
-    Settle(search, "query", 1800);  // includes the delayed file search
-    bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
-    // Oriel's answers in the search: a sum and a timer.
-    search.OpenWith(L"18% of 240");
-    Settle(search, "sum", 900);
-    SaveScreen(folder + L"\\native-panel-search-sum.png");
-    search.OpenWith(L"타이머 10분");
-    Settle(search, "timer", 900);
-    SaveScreen(folder + L"\\native-panel-search-timer.png");
-    search.HideNow();
-    quick.Open();
-    Settle(quick, "quick");
-    bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
-    // The toggle group unfolding: on the way and settled, then folded again.
-    quick.ProbeExpand();
-    Pump(90);
-    SaveScreen(folder + L"\\native-panel-quick-unfolding.png");
-    Pump(700);
-    SaveScreen(folder + L"\\native-panel-quick-unfolded.png");
-    quick.ProbeExpand();
-    Pump(500);
-    // Edit mode, the group's contents and the add picker (nothing is saved).
-    const wchar_t* edits[] = {L"\\native-panel-quick-edit.png", L"\\native-panel-quick-contents.png", L"\\native-panel-quick-picker.png"};
-    for (int stage = 1; stage <= 3; ++stage) {
-        quick.ProbeEdit(stage);
-        Pump(600);
-        SaveScreen(folder + edits[stage - 1]);
-    }
-    quick.Close();
-    Pump(400);
-    // The media card with the C# media9 check's sample track (no real playback is touched).
-    quick.ProbeMedia();
-    quick.Open();
-    Settle(quick, "quick");
-    bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
-    quick.Close();
-    Pump(400);
-    // The Wi-Fi page after its scan (it reads the list; nothing is connected).
-    detail.OpenPage(L"wifi");
-    Pump(6000);  // the scan waits up to 4.5 s
-    bool wifiShot = SaveScreen(folder + L"\\native-panel-wifi.png");
-    detail.HideNow();
-    Pump(300);
-    // The sound page (it reads the outputs; nothing is switched).
-    detail.OpenPage(L"sound");
-    Pump(900);
-    bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
-    detail.ShowApps(true);
-    Pump(500);
-    SaveScreen(folder + L"\\native-panel-apps.png");
-    detail.HideNow();
-    Pump(300);
-    detail.OpenPage(L"power");
-    Pump(1500);
-    bool powerShot = SaveScreen(folder + L"\\native-panel-power.png");
-    detail.HideNow();
-    Pump(300);
-    // Quick settings -> the power page -> back, as PanelMorph.Replace: frames while the outline moves.
-    quick.Open();
-    Pump(900);
-    detail.OpenPage(L"power", &quick);
-    Pump(60);
-    SaveScreen(folder + L"\\native-panel-replace-1.png");
-    Pump(90);
-    SaveScreen(folder + L"\\native-panel-replace-2.png");
-    Pump(600);
-    SaveScreen(folder + L"\\native-panel-replace-3.png");
-    quick.OpenReplacing(detail);
-    Pump(60);
-    SaveScreen(folder + L"\\native-panel-replace-4.png");
-    Pump(90);
-    SaveScreen(folder + L"\\native-panel-replace-5.png");
-    Pump(600);
-    SaveScreen(folder + L"\\native-panel-replace-6.png");
-    quick.HideNow();
-    Pump(300);
-    // The notification centre as it is (this copy may have no identity), then the C# stack check's four items folded and
-    // with the three-item group unfolded.
-    notice.Open();
-    Settle(notice, "notice");
-    SaveScreen(folder + L"\\native-panel-notice.png");
-    notice.HideNow();
-    Pump(200);
-    notice.ProbeSample(false);
-    notice.Open();
-    Settle(notice, "notice");
-    SaveScreen(folder + L"\\native-panel-notice-stacked.png");
-    notice.HideNow();
-    Pump(200);
-    notice.ProbeSample(true);
-    notice.Open();
-    Settle(notice, "notice");
-    SaveScreen(folder + L"\\native-panel-notice-expanded.png");
-    // The group folding: on the way.
-    notice.ProbeGroup(L"id:browser");
-    Pump(70);
-    SaveScreen(folder + L"\\native-panel-notice-folding.png");
-    Pump(400);
-    SaveScreen(folder + L"\\native-panel-notice-folded.png");
-    notice.HideNow();
-    Pump(200);
-    notice.ProbeSample(false);
-    notice.ProbeDetail(4);
-    notice.Open();
-    Settle(notice, "notice");
-    SaveScreen(folder + L"\\native-panel-notice-detail.png");
-    notice.HideNow();
-    Pump(300);
-    notice.ProbeSample(false);
-    notice.Open();
-    Settle(notice, "notice");
-    notice.ProbeSwipe(-130);
-    Pump(300);
-    SaveScreen(folder + L"\\native-panel-notice-swipe.png");
-    notice.HideNow();
-    Pump(300);
-    // The calendar beside the notification centre, as its clock opens it.
-    notice.Open();
-    Pump(600);
-    if (notice.openCalendar) notice.openCalendar(notice.Handle());
-    Pump(800);
-    SaveScreen(folder + L"\\native-panel-calendar.png");
-    if (notice.openCalendar) notice.openCalendar(notice.Handle());
-    notice.HideNow();
-    Pump(400);
-    // The Now Bar with the sample track: the capsule, then the open player.
-    nowBar.ProbeShow(false);
-    Pump(900);
-    SaveScreen(folder + L"\\native-panel-nowbar.png");
-    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
-        Pump(2500);
-        SaveScreen(folder + L"\\native-panel-nowbar-scrolled.png");
-    }
-    nowBar.ProbeShow(true);
-    Pump(900);
-    SaveScreen(folder + L"\\native-panel-nowbar-open.png");
-    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
-        Pump(2500);
-        SaveScreen(folder + L"\\native-panel-nowbar-open-scrolled.png");
-    }
-    // A popup with the first sample item (no filters; its own 7 s expiry closes it).
-    banners.Probe(notice.SampleItem());
-    Pump(700);
-    SaveScreen(folder + L"\\native-panel-banner.png");
-    // And Galaxy Connect's small popup at the bottom centre.
-    {
-        NotificationFeed::Item connect = notice.SampleItem();
-        connect.id += 7;
-        connect.app = L"Galaxy Connect";
-        connect.appId = L"probe.galaxy.connect";
-        connect.title = L"새 사진이 도착했습니다";
-        connect.body = L"휴대전화에서 보낸 알림";
-        banners.Probe(connect);
-        Pump(700);
-        SaveScreen(folder + L"\\native-panel-banner-compact.png");
-    }
-    // The widget gallery (nothing is added).
-    widgets.ProbeGallery(true);
-    Pump(1500);
-    SaveScreen(folder + L"\\native-panel-widget-gallery.png");
-    widgets.ProbeGallery(false);
-    Pump(300);
-    // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
-    detail.OpenPage(L"bluetooth");
-    Pump(2000);
-    SaveScreen(folder + L"\\native-panel-bluetooth-scanning.png");
-    Pump(5000);
-    bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
-    detail.HideNow();
-    Pump(300);
-    // Window previews for the windows of the app in front (whatever the PC shows), above a stand-in button at the
-    // bottom centre.
-    {
-        WindowPreviews previews;
-        HWND front = GetForegroundWindow();
-        DWORD process = 0;
-        GetWindowThreadProcessId(front, &process);
-        std::vector<HWND> windows;
-        for (const auto& window : ListAppWindows()) {
-            DWORD owner = 0;
-            GetWindowThreadProcessId(window.handle, &owner);
-            if (owner == process) windows.push_back(window.handle);
-        }
-        if (windows.empty() && front) windows.push_back(front);
-        int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
-        previews.ProbeShow(L"미리보기", windows, RECT{cx / 2 - 30, cy - 70, cx / 2 + 30, cy - 10});
-        Pump(900);
-        SaveScreen(folder + L"\\native-panel-previews.png");
-        previews.Close();
-        Pump(200);
-    }
+static void SamplePanelMemory(std::wstring& folder) {
     // The desktop overview.
     {
         Overview sheet;
@@ -1372,9 +1137,401 @@ void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, Qui
     memory.cb = sizeof(memory);
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
         Log("panel-probe", "closed: private " + std::to_string(memory.PrivateUsage >> 20) + " MB, working set " + std::to_string(memory.WorkingSetSize >> 20) + " MB");
+}
+
+static void CaptureNotificationPanel(NoticePanel& notice, std::wstring& folder) {
+    // The notification centre as it is (this copy may have no identity), then the C# stack check's four items folded and
+    // with the three-item group unfolded.
+    notice.Open();
+    Settle(notice, "notice");
+    SaveScreen(folder + L"\\native-panel-notice.png");
+    notice.HideNow();
+    Pump(200);
+    notice.ProbeSample(false);
+    notice.Open();
+    Settle(notice, "notice");
+    SaveScreen(folder + L"\\native-panel-notice-stacked.png");
+    notice.HideNow();
+    Pump(200);
+    notice.ProbeSample(true);
+    notice.Open();
+    Settle(notice, "notice");
+    SaveScreen(folder + L"\\native-panel-notice-expanded.png");
+    // The group folding: on the way.
+    notice.ProbeGroup(L"id:browser");
+    Pump(70);
+    SaveScreen(folder + L"\\native-panel-notice-folding.png");
+    Pump(400);
+    SaveScreen(folder + L"\\native-panel-notice-folded.png");
+    notice.HideNow();
+    Pump(200);
+    notice.ProbeSample(false);
+    notice.ProbeDetail(4);
+    notice.Open();
+    Settle(notice, "notice");
+    SaveScreen(folder + L"\\native-panel-notice-detail.png");
+    notice.HideNow();
+    Pump(300);
+    notice.ProbeSample(false);
+    notice.Open();
+    Settle(notice, "notice");
+    notice.ProbeSwipe(-130);
+}
+
+static void CheckConnectionPanel(NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, std::wstring& folder) {
+    Pump(800);
+    SaveScreen(folder + L"\\native-panel-calendar.png");
+    if (notice.openCalendar) notice.openCalendar(notice.Handle());
+    notice.HideNow();
+    Pump(400);
+    // The Now Bar with the sample track: the capsule, then the open player.
+    nowBar.ProbeShow(false);
+    Pump(900);
+    SaveScreen(folder + L"\\native-panel-nowbar.png");
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-nowbar-scrolled.png");
+    }
+    nowBar.ProbeShow(true);
+    Pump(900);
+    SaveScreen(folder + L"\\native-panel-nowbar-open.png");
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_LONG", nullptr, 0)) {
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-nowbar-open-scrolled.png");
+    }
+    // A popup with the first sample item (no filters; its own 7 s expiry closes it).
+    banners.Probe(notice.SampleItem());
+    Pump(700);
+    SaveScreen(folder + L"\\native-panel-banner.png");
+    // And Galaxy Connect's small popup at the bottom centre.
+    {
+        NotificationFeed::Item connect = notice.SampleItem();
+        connect.id += 7;
+        connect.app = L"Galaxy Connect";
+        connect.appId = L"probe.galaxy.connect";
+        connect.title = L"새 사진이 도착했습니다";
+        connect.body = L"휴대전화에서 보낸 알림";
+        banners.Probe(connect);
+        Pump(700);
+        SaveScreen(folder + L"\\native-panel-banner-compact.png");
+    }
+}
+
+static void CaptureWindowPreviews(std::wstring& folder) {
+    // Window previews for the windows of the app in front (whatever the PC shows), above a stand-in button at the
+    // bottom centre.
+    {
+        WindowPreviews previews;
+        HWND front = GetForegroundWindow();
+        DWORD process = 0;
+        GetWindowThreadProcessId(front, &process);
+        std::vector<HWND> windows;
+        for (const auto& window : ListAppWindows()) {
+            DWORD owner = 0;
+            GetWindowThreadProcessId(window.handle, &owner);
+            if (owner == process) windows.push_back(window.handle);
+        }
+        if (windows.empty() && front) windows.push_back(front);
+        int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+        previews.ProbeShow(L"미리보기", windows, RECT{cx / 2 - 30, cy - 70, cx / 2 + 30, cy - 10});
+        Pump(900);
+        SaveScreen(folder + L"\\native-panel-previews.png");
+        previews.Close();
+        Pump(200);
+    }
+}
+
+static void CheckQuickPanel(StartMenu& start, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice,
+    NoticeBanners& banners) {
+    Log("panel-probe", "film start");
+    // First the notification centre with a player and cards, then quick settings, from the dock as a press would.
+    notice.ProbeSample(false);
+    notice.Open();
+    Pump(3000);
+    notice.Close();
+    Pump(800);
+    quick.ProbeMedia();
+    quick.Open();
+    Pump(3000);
+    quick.Close();
+    Pump(800);
+    // 1 s: Start. 4 s: quick settings. 6.5 s: the sound page. 9 s: app volumes. 11 s: another row. 13.5 s: popup.
+    start.Open();
+    Pump(2000);
+    start.Close();
+    Pump(1000);
+    quick.Open();
+    Pump(2500);
+    detail.OpenPage(L"sound", &quick);
+    Pump(2500);
+    detail.ProbeApps(-1);
+    Pump(2000);
+    detail.ProbeApps(1);
+    Pump(1500);
+    detail.Close();
+    Pump(1000);
+    NotificationFeed::Item note;
+    note.id = 91;
+    note.app = L"One TaskBar";
+    note.appId = L"probe.film";
+    note.title = L"알림 팝업 점검";
+    note.body = L"글자가 끝까지 또렷하게 보여야 합니다.";
+    banners.Probe(note);
+    Pump(2500);
+    Log("panel-probe", "film done");
+}
+
+static void CaptureTrayPanel(auto& dock, std::wstring& folder) {
+    if (dock) {
+        dock->PlayCharge();
+        Pump(1200);
+        SaveScreen(folder + L"\\native-panel-charge.png");
+        Pump(2900);
+        // The hidden icons panel from Explorer's overflow (nothing is pressed).
+        TrayPanel tray;
+        tray.Toggle(dock->TrayChevron(), false);
+        Pump(2500);
+        SaveScreen(folder + L"\\native-panel-tray.png");
+        Log("panel-probe", "tray icons " + std::to_string(tray.Visible() ? tray.Count() : 0));
+        tray.Close();
+        Pump(300);
+    }
+    {
+        // The volume and brightness bar with the current volume and a sample level; nothing is changed.
+        Hud hud;
+        AudioWatcher audio(hud.Handle());
+        int volume = 40;
+        bool muted = false;
+        audio.Read(volume, muted);
+        hud.Show(false, volume, muted);
+        Pump(500);
+        SaveScreen(folder + L"\x5cnative-panel-hud.png");
+        hud.Show(true, 64, false);
+        Pump(500);
+        SaveScreen(folder + L"\x5cnative-panel-hud-brightness.png");
+        Pump(1300);
+    }
+}
+
+static void CaptureQuickPages(QuickPanel& quick, std::wstring& folder) {
+    // The toggle group unfolding: on the way and settled, then folded again.
+    quick.ProbeExpand();
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-quick-unfolding.png");
+    Pump(700);
+    SaveScreen(folder + L"\\native-panel-quick-unfolded.png");
+    quick.ProbeExpand();
+    Pump(500);
+    // Edit mode, the group's contents and the add picker (nothing is saved).
+    const wchar_t* edits[] = {L"\\native-panel-quick-edit.png", L"\\native-panel-quick-contents.png", L"\\native-panel-quick-picker.png"};
+    for (int stage = 1; stage <= 3; ++stage) {
+        quick.ProbeEdit(stage);
+        Pump(600);
+        SaveScreen(folder + edits[stage - 1]);
+    }
+    quick.Close();
+    Pump(400);
+    // The media card with the C# media9 check's sample track (no real playback is touched).
+    quick.ProbeMedia();
+    quick.Open();
+    Settle(quick, "quick");
+}
+
+static void SamplePanelPower(QuickPanel& quick, DetailPanel& detail, std::wstring& folder) {
+    // Quick settings -> the power page -> back, as PanelMorph.Replace: frames while the outline moves.
+    quick.Open();
+    Pump(900);
+    detail.OpenPage(L"power", &quick);
+    Pump(60);
+    SaveScreen(folder + L"\\native-panel-replace-1.png");
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-replace-2.png");
+    Pump(600);
+    SaveScreen(folder + L"\\native-panel-replace-3.png");
+    quick.OpenReplacing(detail);
+    Pump(60);
+    SaveScreen(folder + L"\\native-panel-replace-4.png");
+    Pump(90);
+    SaveScreen(folder + L"\\native-panel-replace-5.png");
+    Pump(600);
+    SaveScreen(folder + L"\\native-panel-replace-6.png");
+    quick.HideNow();
+    Pump(300);
+}
+
+static void CheckPanelPins(StartMenu& start, AppDrawer& drawer, DesktopWidgets& widgets, auto& dock,
+    std::wstring& folder) {
+    auto pins = LoadStartTiles();
+    if (pins.size() > 2 && !pins[1].Folder() && !pins[2].Folder()) data::CombineInFolder(L"start-pins.json", pins[2].key, pins[1].key);
+    ProbeFolders(start, folder + L"\\native-panel-start");
+    ProbeFolders(drawer, folder + L"\\native-panel-drawer");
+    ProbeDragged(start, folder + L"\\native-panel-start");
+    ProbeDragged(drawer, folder + L"\\native-panel-drawer");
+    Log("panel-probe", "folders done");
+    Log("panel-probe", "widget edits " + widgets.EditTest());
+    if (dock) {
+        dock->ProbeDrag(1, 5);
+        Pump(500);
+        SaveScreen(folder + L"\\native-panel-start-dock-drag.png");
+        dock->ProbeDrag(-1, -1);
+        // Eight places only: the rest move to the "more" panel.
+        dock->ProbeOverflow(8);
+        Pump(700);
+        SaveScreen(folder + L"\\native-panel-dock-overflow.png");
+        dock->ProbeOverflow(0);
+    }
+    return;
+}
+
+static void CaptureBluetoothDetails(DetailPanel& detail, DesktopWidgets& widgets, std::wstring& folder) {
+    // The widget gallery (nothing is added).
+    widgets.ProbeGallery(true);
+    Pump(1500);
+    SaveScreen(folder + L"\\native-panel-widget-gallery.png");
+    widgets.ProbeGallery(false);
+    Pump(300);
+    // The Bluetooth page after its scan (registered devices and a short inquiry; nothing is paired or connected).
+    detail.OpenPage(L"bluetooth");
+    Pump(2000);
+    SaveScreen(folder + L"\\native-panel-bluetooth-scanning.png");
+    Pump(5000);
+}
+
+static void CheckSearchResults(SearchPanel& search, QuickPanel& quick, std::wstring& folder) {
+    // Oriel's answers in the search: a sum and a timer.
+    search.OpenWith(L"18% of 240");
+    Settle(search, "sum", 900);
+    SaveScreen(folder + L"\\native-panel-search-sum.png");
+    search.OpenWith(L"타이머 10분");
+    Settle(search, "timer", 900);
+    SaveScreen(folder + L"\\native-panel-search-timer.png");
+    search.HideNow();
+    quick.Open();
+    Settle(quick, "quick");
+}
+
+static void CheckNoticeStack(NoticePanel& notice, std::wstring& folder) {
+    Pump(300);
+    SaveScreen(folder + L"\\native-panel-notice-swipe.png");
+    notice.HideNow();
+    Pump(300);
+    // The calendar beside the notification centre, as its clock opens it.
+    notice.Open();
+    Pump(600);
+    if (notice.openCalendar) notice.openCalendar(notice.Handle());
+}
+
+static void StressPanels(StartMenu& start, AppDrawer& drawer, SearchPanel& search, std::wstring& folder) {
+    ProbePanelStress(start, folder + L"\\native-stress-start");
+    ProbePanelStress(drawer, folder + L"\\native-stress-apps");
+    ProbePanelStress(search, folder + L"\\native-stress-search");
+    Log("panel-probe", "stress done");
+    return;
+}
+
+static void CapturePowerDetails(DetailPanel& detail, std::wstring& folder) {
+    detail.ShowApps(true);
+    Pump(500);
+    SaveScreen(folder + L"\\native-panel-apps.png");
+    detail.HideNow();
+    Pump(300);
+    detail.OpenPage(L"power");
+    Pump(1500);
+}
+
+static void CaptureSoundDetails(DetailPanel& detail) {
+    detail.HideNow();
+    Pump(300);
+    // The sound page (it reads the outputs; nothing is switched).
+    detail.OpenPage(L"sound");
+    Pump(900);
+}
+
+static void CaptureWifiScan(QuickPanel& quick, DetailPanel& detail) {
+    quick.Close();
+    Pump(400);
+    // The Wi-Fi page after its scan (it reads the list; nothing is connected).
+    detail.OpenPage(L"wifi");
+    Pump(6000);  // the scan waits up to 4.5 s
+}
+
+static void CheckDrawerRecents(StartMenu& start, AppDrawer& drawer, std::wstring& folder) {
+    start.ProbeRecent();
+    Pump(300);
+    SaveScreen(folder + L"\\native-panel-start-recent.png");
+    start.HideNow();
+    drawer.Open();
+    Settle(drawer, "drawer", 1000);
+}
+
+static bool CheckAppArrivals(StartMenu& start, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice,
+    NoticeBanners& banners) {
+    // ONETASKBAR_PROBE_FILM: arrivals, a page change and departures at rest in between, for a screen recording.
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_FILM", nullptr, 0)) {
+        CheckQuickPanel(start, quick, detail, notice, banners);
+        return true;
+    }
+    return false;
+}
+
+static void RunPanelScenarios(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick,
+    DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets,
+    std::wstring& folder) {
+    Settle(start, "start", 1000);
+    bool startShot = SaveScreen(folder + L"\\native-panel-start.png");
+    CheckDrawerRecents(start, drawer, folder);
+    bool drawerShot = SaveScreen(folder + L"\\native-panel-drawer.png");
+    drawer.HideNow();
+    search.OpenWith(L"");
+    Settle(search, "search", 1000);
+    bool searchShot = SaveScreen(folder + L"\\native-panel-search.png");
+    search.OpenWith(L"qmfkdnwj");
+    Settle(search, "query", 1800);  // includes the delayed file search
+    bool queryShot = SaveScreen(folder + L"\\native-panel-query.png");
+    CheckSearchResults(search, quick, folder);
+    bool quickShot = SaveScreen(folder + L"\\native-panel-quick.png");
+    CaptureQuickPages(quick, folder);
+    bool mediaShot = SaveScreen(folder + L"\\native-panel-quick-media.png");
+    CaptureWifiScan(quick, detail);
+    bool wifiShot = SaveScreen(folder + L"\\native-panel-wifi.png");
+    CaptureSoundDetails(detail);
+    bool soundShot = SaveScreen(folder + L"\\native-panel-sound.png");
+    CapturePowerDetails(detail, folder);
+    bool powerShot = SaveScreen(folder + L"\\native-panel-power.png");
+    detail.HideNow();
+    Pump(300);
+    SamplePanelPower(quick, detail, folder);
+    CaptureNotificationPanel(notice, folder);
+    CheckNoticeStack(notice, folder);
+    CheckConnectionPanel(notice, banners, nowBar, folder);
+    CaptureBluetoothDetails(detail, widgets, folder);
+    bool bluetoothShot = SaveScreen(folder + L"\\native-panel-bluetooth.png");
+    detail.HideNow();
+    Pump(300);
+    CaptureWindowPreviews(folder);
+    SamplePanelMemory(folder);
     Log("panel-probe", "widgets saved " + std::to_string(widgets.SavePictures(folder)));
     Log("panel-probe", std::string("shots ") + (startShot ? "start " : "") + (drawerShot ? "drawer " : "") + (searchShot ? "search " : "") +
                            (queryShot ? "query " : "") + (quickShot ? "quick " : "") + (mediaShot ? "media " : "") + (wifiShot ? "wifi " : "") + (soundShot ? "sound " : "") + (bluetoothShot ? "bluetooth " : "") + (powerShot ? "power" : ""));
+}
+
+void RunPanelProbe(StartMenu& start, AppDrawer& drawer, SearchPanel& search, QuickPanel& quick, DetailPanel& detail, NoticePanel& notice, NoticeBanners& banners, NowBar& nowBar, DesktopWidgets& widgets, Dock* dock) {
+    // Opens Start, then all apps, the way the dock and "모든 앱" do, and saves the screen after each has settled. No
+    // input is sent anywhere.
+    LauncherPanel::KeepOnDeactivate(true);
+    Pump(4000);  // the icon prefetch finishes first
+    std::wstring folder = DataFolder();
+    if (CheckAppArrivals(start, quick, detail, notice, banners)) return;
+    if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STRESS", nullptr, 0)) {
+        return StressPanels(start, drawer, search, folder);
+    }
+    // ONETASKBAR_PROBE_STYLE: the whole probe on a data copy (to see another UI version).
+    if (GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) && !GetEnvironmentVariableW(L"ONETASKBAR_PROBE_STYLE", nullptr, 0)) {
+        return CheckPanelPins(start, drawer, widgets, dock, folder);
+    }
+    CaptureTrayPanel(dock, folder);
+    start.Open();
+    RunPanelScenarios(start, drawer, search, quick, detail, notice, banners, nowBar, widgets, folder);
 }
 
 }  // namespace otb

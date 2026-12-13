@@ -68,6 +68,13 @@ private:
     double progress = 0, from = 0, to = 0, elapsed = 0;
     RECT screen{};
     int legibility = 0;
+
+    void ReadBluetoothEntry(auto& info, std::wstring& name, ULONGLONG& now);
+    void PlaceBudsPopup();
+    void DrawModelBitmap(ID2D1DeviceContext*& context, float& left);
+    void DrawBudsHero(D2D1_RECT_F& shape, ID2D1DeviceContext*& context);
+    static void CheckSyntheticBuds(auto& record, auto& card, bool& tall);
+    static void CheckRetainedModel(auto& record, bool& modelAvailable);
 };
 
 }  // namespace otb

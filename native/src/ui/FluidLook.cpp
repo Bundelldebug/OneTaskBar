@@ -217,12 +217,8 @@ void fluid_look::Morph(ID2D1DeviceContext* context, D2D1_POINT_2F centre, float 
     Rim(context, shape, r, thickness, turn, opacity);
 }
 
-Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const Sheet& sheet) {
-    Com<ID2D1Factory> factory;
-    context->GetFactory(factory.Put());
-    Com<ID2D1PathGeometry> path;
-    Com<ID2D1GeometrySink> sink;
-    if (!factory || FAILED(factory->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return {};
+namespace fluid_look {
+static void BuildMembraneEdge(auto& sheet, auto& sink) {
     constexpr float k = .5523f;  // a quarter circle's control reach
     float l = sheet.box.left, t = sheet.box.top;
     float w = std::max(1.f, sheet.box.right - l), h = std::max(1.f, sheet.box.bottom - t);
@@ -259,6 +255,16 @@ Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const S
     sink->AddLine(point(l, t + rad));
     curve(point(l, t + rad - rad * k), point(l + rad - rad * k, t), point(l + rad, t));
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+}
+}  // namespace fluid_look
+
+Com<ID2D1PathGeometry> fluid_look::Membrane(ID2D1DeviceContext* context, const Sheet& sheet) {
+    Com<ID2D1Factory> factory;
+    context->GetFactory(factory.Put());
+    Com<ID2D1PathGeometry> path;
+    Com<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(path.Put())) || FAILED(path->Open(sink.Put()))) return {};
+    BuildMembraneEdge(sheet, sink);
     sink->Close();
     return path;
 }

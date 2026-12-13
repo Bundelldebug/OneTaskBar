@@ -79,45 +79,7 @@ bool Korea() {
 
 }  // namespace
 
-std::map<int, std::wstring> HolidaysFor(int year) {
-    std::map<int, std::wstring> dates;
-    if (!Korea()) return dates;
-    std::vector<Holiday> holidays;
-    auto add = [&](int m, int d, const wchar_t* name, Substitute rule, bool threeDays = false) {
-        long long day = DaysFrom(year, m, d);
-        holidays.push_back(Holiday{threeDays ? day - 1 : day, threeDays ? day + 1 : day, name, rule});
-    };
-    add(1, 1, L"신정", Substitute::None);
-    add(3, 1, L"삼일절", year >= 2021 ? Substitute::Weekend : Substitute::None);
-    add(5, 5, L"어린이날", year >= 2014 ? Substitute::Weekend : Substitute::None);
-    add(6, 6, L"현충일", Substitute::None);
-    add(8, 15, L"광복절", year >= 2021 ? Substitute::Weekend : Substitute::None);
-    add(10, 3, L"개천절", year >= 2021 ? Substitute::Weekend : Substitute::None);
-    add(12, 25, L"성탄절", year >= 2023 ? Substitute::Weekend : Substitute::None);
-    if (year >= 2013) add(10, 9, L"한글날", year >= 2021 ? Substitute::Weekend : Substitute::None);
-    if (year >= 2026) {
-        add(5, 1, L"노동절", Substitute::Weekend);
-        add(7, 17, L"제헌절", Substitute::Weekend);
-    }
-    if (year == 2026) add(6, 3, L"전국동시지방선거", Substitute::None);
-    // 설날, 부처님오신날, 추석 from the lunar calendar.
-    Substitute festival = year >= 2014 ? Substitute::Sunday : Substitute::None;
-    long long seol = Lunar(year, 1, 1, 1, 60), buddha = Lunar(year, 4, 8, 4, 75), chuseok = Lunar(year, 8, 15, 9, 50);
-    if (seol >= 0) holidays.push_back(Holiday{seol - 1, seol + 1, L"설날", festival});
-    if (buddha >= 0) holidays.push_back(Holiday{buddha, buddha, L"부처님오신날", year >= 2023 ? Substitute::Weekend : Substitute::None});
-    if (chuseok >= 0) holidays.push_back(Holiday{chuseok - 1, chuseok + 1, L"추석", festival});
-    std::map<long long, std::wstring> byDay;
-    std::set<long long> overlaps;
-    for (const auto& holiday : holidays)
-        for (long long day = holiday.first; day <= holiday.last; ++day) {
-            auto found = byDay.find(day);
-            if (found != byDay.end()) {
-                overlaps.insert(day);
-                found->second += L" · " + holiday.name;
-            } else {
-                byDay[day] = holiday.name;
-            }
-        }
+static std::map<int, std::wstring> AddCalendarHolidays(auto& dates, auto& holidays, auto& byDay, auto& overlaps) {
     // Substitute days, the holidays taken by their last day.
     std::vector<Holiday> ordered = holidays;
     std::stable_sort(ordered.begin(), ordered.end(), [](const Holiday& a, const Holiday& b) { return a.last < b.last; });
@@ -146,6 +108,52 @@ std::map<int, std::wstring> HolidaysFor(int year) {
     }
     for (const auto& [day, name] : byDay) dates[Key(day)] = name;
     return dates;
+}
+
+static void AddSubstituteDays(int& year, auto& holidays) {
+    auto add = [&](int m, int d, const wchar_t* name, Substitute rule, bool threeDays = false) {
+        long long day = DaysFrom(year, m, d);
+        holidays.push_back(Holiday{threeDays ? day - 1 : day, threeDays ? day + 1 : day, name, rule});
+    };
+    add(1, 1, L"신정", Substitute::None);
+    add(3, 1, L"삼일절", year >= 2021 ? Substitute::Weekend : Substitute::None);
+    add(5, 5, L"어린이날", year >= 2014 ? Substitute::Weekend : Substitute::None);
+    add(6, 6, L"현충일", Substitute::None);
+    add(8, 15, L"광복절", year >= 2021 ? Substitute::Weekend : Substitute::None);
+    add(10, 3, L"개천절", year >= 2021 ? Substitute::Weekend : Substitute::None);
+    add(12, 25, L"성탄절", year >= 2023 ? Substitute::Weekend : Substitute::None);
+    if (year >= 2013) add(10, 9, L"한글날", year >= 2021 ? Substitute::Weekend : Substitute::None);
+    if (year >= 2026) {
+        add(5, 1, L"노동절", Substitute::Weekend);
+        add(7, 17, L"제헌절", Substitute::Weekend);
+    }
+    if (year == 2026) add(6, 3, L"전국동시지방선거", Substitute::None);
+}
+
+std::map<int, std::wstring> HolidaysFor(int year) {
+    std::map<int, std::wstring> dates;
+    if (!Korea()) return dates;
+    std::vector<Holiday> holidays;
+    AddSubstituteDays(year, holidays);
+    // 설날, 부처님오신날, 추석 from the lunar calendar.
+    Substitute festival = year >= 2014 ? Substitute::Sunday : Substitute::None;
+    long long seol = Lunar(year, 1, 1, 1, 60), buddha = Lunar(year, 4, 8, 4, 75), chuseok = Lunar(year, 8, 15, 9, 50);
+    if (seol >= 0) holidays.push_back(Holiday{seol - 1, seol + 1, L"설날", festival});
+    if (buddha >= 0) holidays.push_back(Holiday{buddha, buddha, L"부처님오신날", year >= 2023 ? Substitute::Weekend : Substitute::None});
+    if (chuseok >= 0) holidays.push_back(Holiday{chuseok - 1, chuseok + 1, L"추석", festival});
+    std::map<long long, std::wstring> byDay;
+    std::set<long long> overlaps;
+    for (const auto& holiday : holidays)
+        for (long long day = holiday.first; day <= holiday.last; ++day) {
+            auto found = byDay.find(day);
+            if (found != byDay.end()) {
+                overlaps.insert(day);
+                found->second += L" · " + holiday.name;
+            } else {
+                byDay[day] = holiday.name;
+            }
+        }
+    return AddCalendarHolidays(dates, holidays, byDay, overlaps);
 }
 
 }  // namespace otb

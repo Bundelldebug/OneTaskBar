@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 #include <string>
 #include <vector>
@@ -76,6 +77,16 @@ private:
     D2D1_POINT_2F pressAt{}, pointer{};
     float fit = 1, pickerScroll = 0;
     bool enabled = true, editing = false, choosing = false, dragging = false, held = false, interactive = false;
+
+    void DrawTileEntry(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, auto& media, size_t& index,
+        D2D1_RECT_F& box);
+    void FitTileCells(ID2D1DeviceContext*& context, float& width, float& top, float& room, float& opacity, auto& scheme,
+        const SYSTEMTIME& now, auto& media, auto& columns, auto& rows);
+    void AddTileChoice(auto& options);
+    void ActivateEntry(auto& spot);
+    bool ResolveTileClick(UINT& message, WPARAM& wParam, LPARAM& lParam, float& scale, float& x, float& y, int& hot);
+    std::optional<bool> HandleTileHold(UINT& message, WPARAM& wParam);
+    static void FindFreeCells(auto& columns, auto& rows, auto& used, auto& result, size_t& index, float& best, int& c);
 };
 
 }  // namespace otb

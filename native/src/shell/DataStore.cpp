@@ -66,14 +66,9 @@ bool data::Load(const std::wstring& name, Json& value) {
     return true;
 }
 
-bool data::Save(const std::wstring& name, const Json& value) {
-    if (!Writable()) {
-        Log("data", "C# app running, not written: " + Narrow(name));
-        return false;
-    }
-    std::wstring folder = LegacyDataFolder(), path = folder + L"\\" + name;
-    std::wstring temporary = path + L".native-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                             std::to_wstring(GetCurrentThreadId()) + L".tmp";
+namespace data {
+static bool WriteDataFile(const std::wstring& name, const Json& value, std::wstring& folder, std::wstring& path,
+    std::wstring& temporary) {
     std::wstring backup = temporary + L".previous";
     CreateDirectoryW(folder.c_str(), nullptr);
     std::string text = value.Serialize();
@@ -109,6 +104,18 @@ bool data::Save(const std::wstring& name, const Json& value) {
     DeleteFileW(backup.c_str());
     Log("data", "saved " + Narrow(name));
     return true;
+}
+}  // namespace data
+
+bool data::Save(const std::wstring& name, const Json& value) {
+    if (!Writable()) {
+        Log("data", "C# app running, not written: " + Narrow(name));
+        return false;
+    }
+    std::wstring folder = LegacyDataFolder(), path = folder + L"\\" + name;
+    std::wstring temporary = path + L".native-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                             std::to_wstring(GetCurrentThreadId()) + L".tmp";
+    return WriteDataFile(name, value, folder, path, temporary);
 }
 
 bool data::SetDockPinned(const AppRef& app, bool pinned) {
@@ -284,28 +291,35 @@ std::vector<std::wstring> data::HiddenApps() {
     return keys;
 }
 
+namespace data {
+static bool MoveTileInList(const std::wstring& source, const std::wstring& target, bool& after, const Json& rows,
+    Json& next) {
+    const auto& items = rows.Items();
+    int old = -1, anchor = -1;
+    for (int i = 0; i < int(items.size()); ++i) {
+        if (Same(items[i]["Key"].String(), source)) old = i;
+        if (Same(items[i]["Key"].String(), target)) anchor = i;
+    }
+    if (old < 0 || anchor < 0) return false;
+    int index = anchor - (old < anchor ? 1 : 0) + (after ? 1 : 0);
+    if (index == old) return false;
+    std::vector<Json> order;
+    for (int i = 0; i < int(items.size()); ++i)
+        if (i != old) order.push_back(items[i]);
+    order.insert(order.begin() + index, items[old]);
+    next = Json::Array();
+    for (const auto& row : order) next.Push(row);
+    return true;
+}
+}  // namespace data
+
 bool data::MoveTile(const std::wstring& file, const std::wstring& folder, const std::wstring& source, const std::wstring& target, bool after) {
     if (!Writable() || Same(source, target)) return false;
     Json list;
     if (!Load(file, list)) return false;
     // The rows with `source` moved beside `target`; false when either is missing or nothing would change.
     auto moved = [&](const Json& rows, Json& next) {
-        const auto& items = rows.Items();
-        int old = -1, anchor = -1;
-        for (int i = 0; i < int(items.size()); ++i) {
-            if (Same(items[i]["Key"].String(), source)) old = i;
-            if (Same(items[i]["Key"].String(), target)) anchor = i;
-        }
-        if (old < 0 || anchor < 0) return false;
-        int index = anchor - (old < anchor ? 1 : 0) + (after ? 1 : 0);
-        if (index == old) return false;
-        std::vector<Json> order;
-        for (int i = 0; i < int(items.size()); ++i)
-            if (i != old) order.push_back(items[i]);
-        order.insert(order.begin() + index, items[old]);
-        next = Json::Array();
-        for (const auto& row : order) next.Push(row);
-        return true;
+        return MoveTileInList(source, target, after, rows, next);
     };
     Json next;
     if (folder.empty()) {
@@ -376,6 +390,23 @@ bool data::SaveCatalog(const std::vector<std::pair<std::wstring, std::wstring>>&
     return Save(L"apps.json", rows);
 }
 
+namespace data {
+static bool ReconcileFolderChildren(auto& stays, Json& next, const Json& node) {
+    if (IsFolder(node)) {
+        Json children = Json::Array();
+        for (const auto& child : node["Children"].Items())
+            if (stays(child)) children.Push(child);
+        if (children.Items().empty()) return true;
+        Json folder = node;
+        folder.Set("Children", children);
+        next.Push(folder);
+    } else if (stays(node)) {
+        next.Push(node);
+    }
+    return false;
+}
+}  // namespace data
+
 bool data::ReconcileAppScreen(const std::vector<AppRef>& installed) {
     if (installed.empty() || !Writable()) return false;
     Json list;
@@ -398,17 +429,7 @@ bool data::ReconcileAppScreen(const std::vector<AppRef>& installed) {
     };
     Json next = Json::Array();
     for (const auto& node : list.Items()) {
-        if (IsFolder(node)) {
-            Json children = Json::Array();
-            for (const auto& child : node["Children"].Items())
-                if (stays(child)) children.Push(child);
-            if (children.Items().empty()) continue;
-            Json folder = node;
-            folder.Set("Children", children);
-            next.Push(folder);
-        } else if (stays(node)) {
-            next.Push(node);
-        }
+        if (ReconcileFolderChildren(stays, next, node)) continue;
     }
     for (const auto& app : installed) {
         if (!present.insert(Lowered(app.key)).second) continue;
@@ -419,6 +440,47 @@ bool data::ReconcileAppScreen(const std::vector<AppRef>& installed) {
     }
     return changed && Save(L"apps-layout.json", next);
 }
+
+namespace data {
+static void BuildGroupedRows(const std::wstring& prefix, auto& groupOf, int& minimum, auto& rows) {
+    std::vector<std::wstring> order;
+    std::map<std::wstring, std::pair<std::wstring, std::vector<Json>>> groups;  // by lowered name
+    std::vector<std::wstring> groupOfRow(rows.size());
+    for (size_t i = 0; i < rows.size(); ++i) {
+        if (IsFolder(rows[i])) continue;
+        std::wstring name = groupOf(rows[i]["Key"].String());
+        if (name.empty()) continue;
+        std::wstring id = Lowered(name);
+        if (!groups.count(id)) {
+            groups[id].first = name;
+            order.push_back(id);
+        }
+        groups[id].second.push_back(rows[i]);
+        groupOfRow[i] = id;
+    }
+    std::vector<Json> next;
+    std::set<std::wstring> placed;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const std::wstring& id = groupOfRow[i];
+        if (id.empty() || int(groups[id].second.size()) < minimum) {
+            next.push_back(rows[i]);
+            continue;
+        }
+        if (!placed.insert(id).second) continue;
+        Json children = Json::Array();
+        for (const auto& child : groups[id].second) children.Push(child);
+        Json folder = Json::Object();
+        folder.Set("Key", Json::Of(FolderKey(prefix, groups[id].first)));
+        folder.Set("Name", Json::Of(FolderName(groups[id].first)));
+        folder.Set("AppID", Json());
+        folder.Set("Target", Json());
+        folder.Set("Executable", Json());
+        folder.Set("Children", children);
+        next.push_back(folder);
+    }
+    rows = std::move(next);
+}
+}  // namespace data
 
 bool data::ApplyGroups(const std::wstring& prefix, const std::function<std::wstring(const std::wstring&)>& groupOf, bool enabled, int minimum) {
     if (!Writable()) return false;
@@ -433,42 +495,7 @@ bool data::ApplyGroups(const std::wstring& prefix, const std::function<std::wstr
             rows.push_back(node);
     }
     if (enabled) {
-        std::vector<std::wstring> order;
-        std::map<std::wstring, std::pair<std::wstring, std::vector<Json>>> groups;  // by lowered name
-        std::vector<std::wstring> groupOfRow(rows.size());
-        for (size_t i = 0; i < rows.size(); ++i) {
-            if (IsFolder(rows[i])) continue;
-            std::wstring name = groupOf(rows[i]["Key"].String());
-            if (name.empty()) continue;
-            std::wstring id = Lowered(name);
-            if (!groups.count(id)) {
-                groups[id].first = name;
-                order.push_back(id);
-            }
-            groups[id].second.push_back(rows[i]);
-            groupOfRow[i] = id;
-        }
-        std::vector<Json> next;
-        std::set<std::wstring> placed;
-        for (size_t i = 0; i < rows.size(); ++i) {
-            const std::wstring& id = groupOfRow[i];
-            if (id.empty() || int(groups[id].second.size()) < minimum) {
-                next.push_back(rows[i]);
-                continue;
-            }
-            if (!placed.insert(id).second) continue;
-            Json children = Json::Array();
-            for (const auto& child : groups[id].second) children.Push(child);
-            Json folder = Json::Object();
-            folder.Set("Key", Json::Of(FolderKey(prefix, groups[id].first)));
-            folder.Set("Name", Json::Of(FolderName(groups[id].first)));
-            folder.Set("AppID", Json());
-            folder.Set("Target", Json());
-            folder.Set("Executable", Json());
-            folder.Set("Children", children);
-            next.push_back(folder);
-        }
-        rows = std::move(next);
+        BuildGroupedRows(prefix, groupOf, minimum, rows);
     }
     Json result = Json::Array();
     for (auto& row : rows) result.Push(row);

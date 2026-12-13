@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -415,6 +416,106 @@ private:
     // DockAdaptiveInk: per piece (start, apps, status) dark text over a light backdrop; known after the first reading.
     bool darkInk[3] = {false, false, false}, inkKnown[3] = {false, false, false};
     bool inkBusy = false;
+
+    static void CheckOverflowGeometry(auto& record, auto& dock);
+    static void PopulateDexPins(auto& dock);
+    static bool CheckWorkAreaRestored(auto& original, bool& passed, auto& checks, auto& record, HWND& active,
+        RECT& workBefore);
+    static void CheckPlannedRow(auto& record, auto& closeTo);
+    static void CheckDexHits(auto& record, auto& closeTo, auto& dock);
+    static void CheckDexPosition(auto& record, auto& dock, RECT& bounds, float& scale);
+    static void CheckLowerBounds(auto& record, auto& closeTo, auto& dock, RECT& bounds, float& scale, bool& saved,
+        MONITORINFO& where);
+    void PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTaken, auto& part);
+    void PaintStatusTime(ID2D1DeviceContext*& context, const bool& clockTaken, auto& brush, auto& part);
+    void PaintStatusPress(ID2D1DeviceContext*& context, int& index, float& centreX, auto& body);
+    void PaintStatusDot(ID2D1DeviceContext*& context, const bool& clockTaken);
+    void AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& entries, auto& places, std::wstring& program);
+    void AddPinnedActions(auto& entries, auto& places);
+    void ActivateDockProcess(int& index);
+    void ActivateItemWindow(auto& item);
+    bool TrackOverflowHover(WPARAM& wParam, LPARAM& lParam);
+    bool ReleaseAppPress(LPARAM& lParam, LRESULT& result);
+    bool UpdateWindowAttention(WPARAM& wParam, LPARAM& lParam);
+    bool RefreshFlashingApps();
+    bool RefreshVisibleApps();
+    bool UpdatePreviewItems(LPARAM& lParam, LRESULT& result);
+    bool OpenStartMenu();
+    bool TrackStartBounds(LPARAM& lParam);
+    void SendStartKeys();
+    bool ShowStatusMenu();
+    void UpdateBatteryState();
+    bool TrackStatusHover(LPARAM& lParam);
+    bool ReleaseStatusPress(LPARAM& lParam);
+    bool RefreshPinnedStatus();
+    bool UpdateInputLabel();
+    bool UpdateWifiStatus();
+    void LoadDockOptions(auto& settings);
+    void MatchPinnedApps(auto& next, auto& window);
+    void ApplyRuntimeOrder(auto& next);
+    void MeasureStatusClock(float& screenWidth);
+    void PlaceStartPiece(MONITORINFO& info, float& scale, float& statusX, float& x, int& height, const bool& atTop,
+        int& top, auto& px);
+    void MeasureStatusLimit(float& statusLimit);
+    void PositionDockBand(HMONITOR& monitor, MONITORINFO& info, float& scale, int& height, const bool& atTop, int& inset);
+    bool PlaceSearchPiece(MONITORINFO& info);
+    void ScaleDockPieces(MONITORINFO& info, float& scale, float& statusX, float& x, int& top);
+    void ReserveMediaSpace(float& screenWidth, float& statusLimit);
+    bool ResolveDockMonitor(MONITORINFO& info);
+    void DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brush, auto& item, float& fade,
+        D2D1_RECT_F& box);
+    void DrawLauncherButtons(ID2D1DeviceContext*& context, const bool& dex, auto& brush);
+    void DrawAppIndicator(const ULONGLONG& now, bool& animateLoading, ID2D1DeviceContext*& context, const bool& dex,
+        auto& brush, size_t& index, auto& item, float& centre, float& cell, float& fade);
+    void DrawAppBadge(ID2D1DeviceContext*& context, auto& brush, size_t& index, float& fade, D2D1_RECT_F& box,
+        int& count, bool& front, const std::wstring& key);
+    void DrawAppMotion(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context,
+        const bool& dex, auto& brush, const float& iconSize);
+    void DrawDexOverflow(const ULONGLONG& now, bool& animateLoading, float& scale, ID2D1DeviceContext*& context);
+    void ReserveAppBarEdge(int& heightPixels, auto& data, auto& send, MONITORINFO& info);
+    void AnimatePresence();
+    void ConfigureAutoHideEdge();
+    void ReserveDexBand(const MONITORINFO& info, int& height);
+    void PlaceDexMonitor(const MONITORINFO& info, float& scale, int& height);
+    void DrawDexSearch(ID2D1DeviceContext*& context, auto& brush);
+    void CommitPinDrop(bool& commit, std::wstring& key, auto& drop, auto& order);
+    static void CheckPowerClock(auto& fixture, auto& record, auto& dock, auto& broadcast, auto& capture,
+        auto& colourful);
+    static bool SamplePowerPixel(auto& dock);
+    static void CheckDisconnectState(auto& record, bool& plugged, auto& dock, auto& broadcast);
+    static bool CheckPowerChanges(auto& original, auto& fixture, bool& passed, auto& checks, auto& record);
+    static void CheckPendingLaunch(auto& check, auto& dock);
+    static void PrepareMotionTiles(auto& check, auto& pump, auto& rect, HWND& one, HWND& two, HWND& three, auto& previews,
+        MONITORINFO& info, LONG& cx);
+    static void CreateRowWindows(auto& check, auto& pump, auto& rect, auto& dock, RECT& newPlane,
+        RECT& planeButton);
+    static void PumpRowMotion(const ULONGLONG& end);
+    static bool FinishRowReport(bool& passed, auto& checks);
+    static void CheckAppPositions(auto& dock);
+    static void RestoreRowSettings(auto& original);
+    static void CheckLeftAlignedResize(auto& check, auto& pump, auto& rect, auto& dock, RECT& longer, RECT& newPlane,
+        RECT& planeButton);
+    static void CheckInterruptedResize(auto& check, auto& pump, auto& rect, auto& dock, const RECT& during,
+        RECT& shorter, RECT& shorterButton);
+    static void CheckButtonMovement(auto& check, auto& rect, auto& dock, const RECT& base, RECT& longer,
+        RECT& movedButton);
+    static void CheckWidthGrowth(auto& check, auto& rect, auto& dock, const RECT& base, const RECT& button,
+        RECT& longer, const RECT& during);
+    void DrawSideClock(ID2D1DeviceContext*& context, auto& ink, auto& part);
+    void DrawSideWifi(ID2D1DeviceContext*& context, auto& ink, auto& part, float& quickOffset);
+    void DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quickTaken, bool& clockTaken, auto& part);
+    void PlaceSideDock(const MONITORINFO& info, float& scale, float& length);
+    static void CheckDesktopCapture(auto& fixture, auto& record, auto& closeTo, auto& dock, RECT& bounds, float& scale,
+        auto& top);
+    static bool ExerciseDexScale(auto& original, auto& fixture);
+    std::optional<bool> HandleAppShortcuts(UINT& message, LPARAM& lParam);
+    std::optional<bool> HandleAppTimers(UINT& message, WPARAM& wParam);
+    std::optional<bool> HandleAppHover(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleAppButtons(UINT& message, LPARAM& lParam, LRESULT& result);
+    std::optional<bool> HandleStartPointer(UINT& message);
+    std::optional<bool> HandleStatusTimers(UINT& message, WPARAM& wParam);
+    std::optional<bool> HandleStatusPointer(UINT& message, LPARAM& lParam);
+    static void CheckSettledRow(auto& check, auto& pump, auto& rect);
 };
 
 }  // namespace otb

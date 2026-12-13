@@ -139,32 +139,42 @@ Com<IWICBitmapSource> DecodeDataUri(const std::wstring& uri) {
     return result;
 }
 
-PhoneSnapshot Parse(const std::string& json, FILETIME stamp) {
-    PhoneSnapshot empty;
-    if (json.empty() || json.size() > 1048576) return empty;
-    Json root = Json::Parse(json);
-    std::vector<const Json*> body;
-    for (const auto& node : root["body"].Items()) {
-        if (body.size() >= 12) break;
-        body.push_back(&node);
+static PhoneSnapshot ParsePhoneRoutes(Json& root, auto& body, int& nameIndex, auto& result) {
+    for (int i = 0; i < nameIndex && !result.image; ++i) {
+        std::vector<const Json*> nodes;
+        Nodes(*body[i], nodes);
+        for (const auto* node : nodes) {
+            std::wstring url = Text(*node, "url");
+            if (Text(*node, "type") == L"Image" && Lower(url).rfind(L"data:image/", 0) == 0 && url.size() <= 524288) {
+                result.image = DecodeDataUri(url);
+                break;
+            }
+        }
     }
-    int nameIndex = -1;
-    for (size_t i = 0; i < body.size(); ++i)
-        if (Text(*body[i], "type") == L"TextBlock" && !Clean(Text(*body[i], "text")).empty()) {
-            nameIndex = int(i);
-            break;
-        }
-    if (nameIndex < 0) return empty;
-    PhoneSnapshot result;
-    result.name = Clean(Text(*body[nameIndex], "text"), 80);
-    result.available = true;
-    result.updated = stamp;
-    std::vector<const Json*> status;
-    for (size_t i = nameIndex + 1; i < body.size(); ++i)
-        if (Text(*body[i], "type") == L"ColumnSet") {
-            Nodes(*body[i], status);
-            break;
-        }
+    std::vector<const Json*> all;
+    for (const auto* node : body) Nodes(*node, all);
+    int seen = 0;
+    for (const auto* node : all) {
+        if (++seen > 300) break;
+        std::wstring safe = SafeAction(Text((*node)["selectAction"], "url"));
+        if (safe.empty()) continue;
+        std::wstring route = RouteOf(safe);
+        if (route.empty() || route == L"remoting") continue;
+        if (!result.actions.count(route)) result.actions[route] = safe;
+    }
+    int companions = 0;
+    for (const auto& action : root["companionActions"].Items()) {
+        if (++companions > 12) break;
+        std::wstring safe = SafeAction(Text(action, "url"));
+        if (safe.empty()) continue;
+        std::wstring route = RouteOf(safe);
+        if (route.empty()) result.actions[L"open"] = safe;
+        else if (route == L"remoting") result.actions[L"screen"] = safe;
+    }
+    return result;
+}
+
+static void ReadPhoneConnection(auto& result, auto& status) {
     std::wstring connection, bluetooth;
     for (const auto* node : status) {
         if (Text(*node, "type") != L"Image") continue;
@@ -198,38 +208,36 @@ PhoneSnapshot Parse(const std::string& json, FILETIME stamp) {
         }
     }
     result.charging = ChargingState(descriptions);
-    for (int i = 0; i < nameIndex && !result.image; ++i) {
-        std::vector<const Json*> nodes;
-        Nodes(*body[i], nodes);
-        for (const auto* node : nodes) {
-            std::wstring url = Text(*node, "url");
-            if (Text(*node, "type") == L"Image" && Lower(url).rfind(L"data:image/", 0) == 0 && url.size() <= 524288) {
-                result.image = DecodeDataUri(url);
-                break;
-            }
+}
+
+PhoneSnapshot Parse(const std::string& json, FILETIME stamp) {
+    PhoneSnapshot empty;
+    if (json.empty() || json.size() > 1048576) return empty;
+    Json root = Json::Parse(json);
+    std::vector<const Json*> body;
+    for (const auto& node : root["body"].Items()) {
+        if (body.size() >= 12) break;
+        body.push_back(&node);
+    }
+    int nameIndex = -1;
+    for (size_t i = 0; i < body.size(); ++i)
+        if (Text(*body[i], "type") == L"TextBlock" && !Clean(Text(*body[i], "text")).empty()) {
+            nameIndex = int(i);
+            break;
         }
-    }
-    std::vector<const Json*> all;
-    for (const auto* node : body) Nodes(*node, all);
-    int seen = 0;
-    for (const auto* node : all) {
-        if (++seen > 300) break;
-        std::wstring safe = SafeAction(Text((*node)["selectAction"], "url"));
-        if (safe.empty()) continue;
-        std::wstring route = RouteOf(safe);
-        if (route.empty() || route == L"remoting") continue;
-        if (!result.actions.count(route)) result.actions[route] = safe;
-    }
-    int companions = 0;
-    for (const auto& action : root["companionActions"].Items()) {
-        if (++companions > 12) break;
-        std::wstring safe = SafeAction(Text(action, "url"));
-        if (safe.empty()) continue;
-        std::wstring route = RouteOf(safe);
-        if (route.empty()) result.actions[L"open"] = safe;
-        else if (route == L"remoting") result.actions[L"screen"] = safe;
-    }
-    return result;
+    if (nameIndex < 0) return empty;
+    PhoneSnapshot result;
+    result.name = Clean(Text(*body[nameIndex], "text"), 80);
+    result.available = true;
+    result.updated = stamp;
+    std::vector<const Json*> status;
+    for (size_t i = nameIndex + 1; i < body.size(); ++i)
+        if (Text(*body[i], "type") == L"ColumnSet") {
+            Nodes(*body[i], status);
+            break;
+        }
+    ReadPhoneConnection(result, status);
+    return ParsePhoneRoutes(root, body, nameIndex, result);
 }
 
 struct Cache {

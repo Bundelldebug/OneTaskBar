@@ -46,6 +46,28 @@ std::wstring ErrorText(DWORD code) {
     return text.empty() ? L"오류 " + std::to_wstring(code) : text;
 }
 
+static std::vector<WifiNetwork> AddWifiNetwork(auto& all) {
+    // C#: one entry per name (the connected one, else one with a profile), the connected first, then by signal.
+    std::map<std::wstring, WifiNetwork> best;
+    for (const auto& network : all) {
+        auto found = best.find(network.name);
+        if (found == best.end()) {
+            best[network.name] = network;
+            continue;
+        }
+        const auto& held = found->second;
+        bool better = network.connected != held.connected ? network.connected : (!network.profile.empty() && held.profile.empty());
+        if (better) found->second = network;
+    }
+    std::vector<WifiNetwork> result;
+    for (auto& entry : best) result.push_back(entry.second);
+    std::stable_sort(result.begin(), result.end(), [](const WifiNetwork& a, const WifiNetwork& b) {
+        if (a.connected != b.connected) return a.connected;
+        return a.signal > b.signal;
+    });
+    return result;
+}
+
 std::vector<WifiNetwork> ReadNetworks(HANDLE client, const std::vector<GUID>& adapters) {
     std::vector<WifiNetwork> all;
     for (const GUID& adapter : adapters) {
@@ -70,25 +92,7 @@ std::vector<WifiNetwork> ReadNetworks(HANDLE client, const std::vector<GUID>& ad
         }
         WlanFreeMemory(list);
     }
-    // C#: one entry per name (the connected one, else one with a profile), the connected first, then by signal.
-    std::map<std::wstring, WifiNetwork> best;
-    for (const auto& network : all) {
-        auto found = best.find(network.name);
-        if (found == best.end()) {
-            best[network.name] = network;
-            continue;
-        }
-        const auto& held = found->second;
-        bool better = network.connected != held.connected ? network.connected : (!network.profile.empty() && held.profile.empty());
-        if (better) found->second = network;
-    }
-    std::vector<WifiNetwork> result;
-    for (auto& entry : best) result.push_back(entry.second);
-    std::stable_sort(result.begin(), result.end(), [](const WifiNetwork& a, const WifiNetwork& b) {
-        if (a.connected != b.connected) return a.connected;
-        return a.signal > b.signal;
-    });
-    return result;
+    return AddWifiNetwork(all);
 }
 
 struct ScanWait {
@@ -117,20 +121,7 @@ void WINAPI ScanNotice(WLAN_NOTIFICATION_DATA* data, void* context) {
 
 }  // namespace
 
-WifiSnapshot ScanWifi(const std::atomic<bool>& cancel) {
-    WifiSnapshot snapshot;
-    HANDLE client = nullptr;
-    DWORD version = 0;
-    if (WlanOpenHandle(2, nullptr, &version, &client) != ERROR_SUCCESS) {
-        snapshot.notice = L"Wi-Fi 어댑터를 찾지 못했습니다.";
-        return snapshot;
-    }
-    WLAN_INTERFACE_INFO_LIST* interfaces = nullptr;
-    std::vector<GUID> adapters;
-    if (WlanEnumInterfaces(client, nullptr, &interfaces) == ERROR_SUCCESS && interfaces) {
-        for (DWORD i = 0; i < interfaces->dwNumberOfItems; ++i) adapters.push_back(interfaces->InterfaceInfo[i].InterfaceGuid);
-        WlanFreeMemory(interfaces);
-    }
+static WifiSnapshot WaitForWifiScan(auto& cancel, auto& snapshot, HANDLE& client, auto& adapters) {
     if (adapters.empty()) {
         WlanCloseHandle(client, nullptr);
         snapshot.notice = L"Wi-Fi 어댑터를 찾지 못했습니다.";
@@ -168,6 +159,47 @@ WifiSnapshot ScanWifi(const std::atomic<bool>& cancel) {
     return snapshot;
 }
 
+WifiSnapshot ScanWifi(const std::atomic<bool>& cancel) {
+    WifiSnapshot snapshot;
+    HANDLE client = nullptr;
+    DWORD version = 0;
+    if (WlanOpenHandle(2, nullptr, &version, &client) != ERROR_SUCCESS) {
+        snapshot.notice = L"Wi-Fi 어댑터를 찾지 못했습니다.";
+        return snapshot;
+    }
+    WLAN_INTERFACE_INFO_LIST* interfaces = nullptr;
+    std::vector<GUID> adapters;
+    if (WlanEnumInterfaces(client, nullptr, &interfaces) == ERROR_SUCCESS && interfaces) {
+        for (DWORD i = 0; i < interfaces->dwNumberOfItems; ++i) adapters.push_back(interfaces->InterfaceInfo[i].InterfaceGuid);
+        WlanFreeMemory(interfaces);
+    }
+    return WaitForWifiScan(cancel, snapshot, client, adapters);
+}
+
+static void ConnectNamedNetwork(auto& network, const std::wstring& password, HANDLE& client, DWORD& code, GUID& adapter,
+    std::wstring& profile) {
+    std::wstring auth = network.secure ? (network.authentication == 9 ? L"WPA3SAE" : L"WPA2PSK") : L"open";
+    std::wstring encryption = network.secure ? L"AES" : L"none";
+    profile = network.name;
+    std::wstring key = network.secure ? L"<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>" + Escape(password) +
+                                            L"</keyMaterial></sharedKey>"
+                                      : L"";
+    wchar_t hex[3];
+    std::wstring ssidHex;
+    for (unsigned char c : network.ssid) {
+        swprintf(hex, 3, L"%02X", c);
+        ssidHex += hex;
+    }
+    std::wstring xml = L"<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>" + Escape(profile) +
+                       L"</name><SSIDConfig><SSID><hex>" + ssidHex + L"</hex><name>" + Escape(network.name) +
+                       L"</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption><authentication>" +
+                       auth + L"</authentication><encryption>" + encryption + L"</encryption><useOneX>false</useOneX></authEncryption>" + key +
+                       L"</security></MSM></WLANProfile>";
+    DWORD reason = 0;
+    code = WlanSetProfile(client, &adapter, WLAN_PROFILE_USER, xml.c_str(), nullptr, TRUE, nullptr, &reason);
+    SecureZeroMemory(xml.data(), xml.size() * sizeof(wchar_t));
+}
+
 std::wstring ConnectWifi(const WifiNetwork& network, const std::wstring& password) {
     HANDLE client = nullptr;
     DWORD version = 0;
@@ -188,26 +220,7 @@ std::wstring ConnectWifi(const WifiNetwork& network, const std::wstring& passwor
             WlanCloseHandle(client, nullptr);
             return L"이 네트워크는 Windows에 저장된 연결 프로필이 필요합니다.";
         }
-        std::wstring auth = network.secure ? (network.authentication == 9 ? L"WPA3SAE" : L"WPA2PSK") : L"open";
-        std::wstring encryption = network.secure ? L"AES" : L"none";
-        profile = network.name;
-        std::wstring key = network.secure ? L"<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>" + Escape(password) +
-                                                L"</keyMaterial></sharedKey>"
-                                          : L"";
-        wchar_t hex[3];
-        std::wstring ssidHex;
-        for (unsigned char c : network.ssid) {
-            swprintf(hex, 3, L"%02X", c);
-            ssidHex += hex;
-        }
-        std::wstring xml = L"<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>" + Escape(profile) +
-                           L"</name><SSIDConfig><SSID><hex>" + ssidHex + L"</hex><name>" + Escape(network.name) +
-                           L"</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption><authentication>" +
-                           auth + L"</authentication><encryption>" + encryption + L"</encryption><useOneX>false</useOneX></authEncryption>" + key +
-                           L"</security></MSM></WLANProfile>";
-        DWORD reason = 0;
-        code = WlanSetProfile(client, &adapter, WLAN_PROFILE_USER, xml.c_str(), nullptr, TRUE, nullptr, &reason);
-        SecureZeroMemory(xml.data(), xml.size() * sizeof(wchar_t));
+        ConnectNamedNetwork(network, password, client, code, adapter, profile);
         if (code != ERROR_SUCCESS) {
             WlanCloseHandle(client, nullptr);
             return ErrorText(code);

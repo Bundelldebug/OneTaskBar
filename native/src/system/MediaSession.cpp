@@ -271,6 +271,60 @@ void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned reques
     });
 }
 
+static void ReadPlaybackControls(auto& next, auto& playback) {
+    INT32 status = 0;
+    if (SUCCEEDED(playback->get_PlaybackStatus(&status))) {
+        next.playing = status == 4;
+        next.active = status == 4 || status == 5;
+    }
+    Com<IInspectable> controlsObject;
+    if (SUCCEEDED(playback->get_Controls(controlsObject.Put())) && controlsObject) {
+        auto* controls = reinterpret_cast<IPlaybackControls*>(controlsObject.Get());
+        boolean value = 0;
+        if (SUCCEEDED(controls->get_IsPlayPauseToggleEnabled(&value))) next.canPlay = value;
+        if (SUCCEEDED(controls->get_IsNextEnabled(&value))) next.canNext = value;
+        if (SUCCEEDED(controls->get_IsPreviousEnabled(&value))) next.canPrevious = value;
+        if (SUCCEEDED(controls->get_IsShuffleEnabled(&value))) next.canShuffle = value;
+        if (SUCCEEDED(controls->get_IsRepeatEnabled(&value))) next.canRepeat = value;
+        if (SUCCEEDED(controls->get_IsPlaybackPositionEnabled(&value))) next.canSeek = value;
+    }
+    Com<IInspectable> shuffle;
+    boolean on = 0;
+    if (SUCCEEDED(playback->get_IsShuffleActive(shuffle.Put())) && shuffle &&
+        SUCCEEDED(reinterpret_cast<IReferenceBoolean*>(shuffle.Get())->get_Value(&on)))
+        next.shuffling = on;
+    Com<IInspectable> mode;
+    INT32 repeat = 0;
+    if (SUCCEEDED(playback->get_AutoRepeatMode(mode.Put())) && mode &&
+        SUCCEEDED(reinterpret_cast<IReferenceMode*>(mode.Get())->get_Value(&repeat)))
+        next.repeat = repeat;
+}
+
+static void ReadTimeline(auto& session, auto& next, auto& start, auto& end) {
+    Com<IInspectable> info;
+    auto* playback = SUCCEEDED(session->GetPlaybackInfo(info.Put())) && info ? reinterpret_cast<IPlaybackInfo*>(info.Get()) : nullptr;
+    if (playback) {
+        ReadPlaybackControls(next, playback);
+    }
+    Com<IInspectable> timelineObject;
+    if (SUCCEEDED(session->GetTimelineProperties(timelineObject.Put())) && timelineObject) {
+        auto* timeline = reinterpret_cast<ITimelineProperties*>(timelineObject.Get());
+        INT64 position = 0, updated = 0;
+        timeline->get_StartTime(&start);
+        timeline->get_EndTime(&end);
+        timeline->get_Position(&position);
+        timeline->get_LastUpdatedTime(&updated);
+        next.duration = std::max(0.0, (end - start) / 1e7);
+        next.position = std::max(0.0, (position - start) / 1e7);
+        FILETIME now;
+        GetSystemTimeAsFileTime(&now);
+        INT64 nowTicks = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+        // A date more than a day off is the app's clock being wrong; count from now instead (as C#).
+        next.sampled = updated > 0 && std::llabs(nowTicks - updated) < 864000000000LL ? updated : nowTicks;
+    }
+    next.canSeek = next.canSeek && next.duration > 0;
+}
+
 void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
     Com<ISession> session;
     {
@@ -281,53 +335,7 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
     MediaSession::State next;
     INT64 start = 0, end = 0;
     if (session) {
-        Com<IInspectable> info;
-        auto* playback = SUCCEEDED(session->GetPlaybackInfo(info.Put())) && info ? reinterpret_cast<IPlaybackInfo*>(info.Get()) : nullptr;
-        if (playback) {
-            INT32 status = 0;
-            if (SUCCEEDED(playback->get_PlaybackStatus(&status))) {
-                next.playing = status == 4;
-                next.active = status == 4 || status == 5;
-            }
-            Com<IInspectable> controlsObject;
-            if (SUCCEEDED(playback->get_Controls(controlsObject.Put())) && controlsObject) {
-                auto* controls = reinterpret_cast<IPlaybackControls*>(controlsObject.Get());
-                boolean value = 0;
-                if (SUCCEEDED(controls->get_IsPlayPauseToggleEnabled(&value))) next.canPlay = value;
-                if (SUCCEEDED(controls->get_IsNextEnabled(&value))) next.canNext = value;
-                if (SUCCEEDED(controls->get_IsPreviousEnabled(&value))) next.canPrevious = value;
-                if (SUCCEEDED(controls->get_IsShuffleEnabled(&value))) next.canShuffle = value;
-                if (SUCCEEDED(controls->get_IsRepeatEnabled(&value))) next.canRepeat = value;
-                if (SUCCEEDED(controls->get_IsPlaybackPositionEnabled(&value))) next.canSeek = value;
-            }
-            Com<IInspectable> shuffle;
-            boolean on = 0;
-            if (SUCCEEDED(playback->get_IsShuffleActive(shuffle.Put())) && shuffle &&
-                SUCCEEDED(reinterpret_cast<IReferenceBoolean*>(shuffle.Get())->get_Value(&on)))
-                next.shuffling = on;
-            Com<IInspectable> mode;
-            INT32 repeat = 0;
-            if (SUCCEEDED(playback->get_AutoRepeatMode(mode.Put())) && mode &&
-                SUCCEEDED(reinterpret_cast<IReferenceMode*>(mode.Get())->get_Value(&repeat)))
-                next.repeat = repeat;
-        }
-        Com<IInspectable> timelineObject;
-        if (SUCCEEDED(session->GetTimelineProperties(timelineObject.Put())) && timelineObject) {
-            auto* timeline = reinterpret_cast<ITimelineProperties*>(timelineObject.Get());
-            INT64 position = 0, updated = 0;
-            timeline->get_StartTime(&start);
-            timeline->get_EndTime(&end);
-            timeline->get_Position(&position);
-            timeline->get_LastUpdatedTime(&updated);
-            next.duration = std::max(0.0, (end - start) / 1e7);
-            next.position = std::max(0.0, (position - start) / 1e7);
-            FILETIME now;
-            GetSystemTimeAsFileTime(&now);
-            INT64 nowTicks = (INT64(now.dwHighDateTime) << 32) | now.dwLowDateTime;
-            // A date more than a day off is the app's clock being wrong; count from now instead (as C#).
-            next.sampled = updated > 0 && std::llabs(nowTicks - updated) < 864000000000LL ? updated : nowTicks;
-        }
-        next.canSeek = next.canSeek && next.duration > 0;
+        ReadTimeline(session, next, start, end);
     }
     std::lock_guard<std::mutex> lock(shared->gate);
     auto& state = shared->state;
@@ -355,6 +363,88 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
     shared->Post();
 }
 
+void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared);
+
+static void RefreshChangedTrack(auto& shared, const std::wstring& key, bool& newTrack) {
+    // a browser that goes on to the next track by itself names it first and changes the picture a
+    // moment later, without saying so: the picture is read again 0.5, 1.5, 3 and 6 s on.
+    if (newTrack) {
+        std::weak_ptr<MediaSession::Shared> weak = shared;
+        std::thread([weak, key] {
+            HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            for (DWORD wait : {500u, 1000u, 1500u, 3000u}) {
+                Sleep(wait);
+                auto alive = weak.lock();
+                if (!alive) break;
+                {
+                    std::lock_guard<std::mutex> lock(alive->gate);
+                    if (!alive->alive || alive->trackKey != key || alive->sharpCover) break;
+                }
+                ReadProperties(alive);
+            }
+            Sleep(1500);  // the last read finishes first
+            if (SUCCEEDED(init)) CoUninitialize();
+        }).detach();
+    }
+}
+
+static void CompleteArtworkRequest(auto& shared) {
+    // between two tracks (or Shorts) the bar would show the browser's logo for a moment; the
+    // last cover stays up to 1.5 s and only a track that still has no picture then drops it.
+    unsigned ticket = ++shared->bareTicket;
+    std::weak_ptr<MediaSession::Shared> weak = shared;
+    std::thread([weak, ticket] {
+        Sleep(1500);
+        auto alive = weak.lock();
+        if (!alive) return;
+        std::lock_guard<std::mutex> lock(alive->gate);
+        if (!alive->alive || alive->bareTicket != ticket) return;
+        alive->state.cover.Reset();
+        alive->coverHash = 0;
+        ++alive->state.version;
+        alive->Post();
+    }).detach();
+}
+
+static void ApplyMediaProperties(auto& shared, auto& request, auto& properties, auto& title, auto& artist) {
+    Com<IInspectable> thumbnail;
+    properties->get_Thumbnail(thumbnail.Put());
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        if (request != shared->request) {
+            WindowsDeleteString(title);
+            WindowsDeleteString(artist);
+            return;
+        }
+        shared->state.title = Text(title);
+        shared->state.artist = Text(artist);
+        const std::wstring app = shared->state.appId, name = shared->state.title;
+        std::wstring key = app + L"|" + name + L"|" + shared->state.artist;
+        bool permitted = !name.empty() && youtube::Allowed(app, name);
+        bool fresh = permitted && key != shared->sharpKey;
+        if (!permitted || fresh) shared->sharpCover.Reset();
+        shared->sharpKey = permitted ? key : L"";
+        // the last track's cover stays until this one's arrives (no flash of a bare bar); only a
+        // track without a picture drops it.
+        if (shared->sharpCover) shared->state.cover = shared->sharpCover;
+        else if (!thumbnail && shared->state.cover) {
+            CompleteArtworkRequest(shared);
+        } else if (thumbnail) {
+            ++shared->bareTicket;
+        }
+        bool newTrack = key != shared->trackKey;
+        if (newTrack) {
+            shared->trackKey = key;
+            shared->titleAt = GetTickCount64();
+        }
+        ++shared->state.version;
+        shared->Post();
+        if (fresh) Sharpen(shared, key, app, name);
+        RefreshChangedTrack(shared, key, newTrack);
+    }
+    Decode(shared, request, thumbnail.Get());
+}
+
 void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
     Com<ISession> session;
     unsigned request;
@@ -372,106 +462,11 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
         HSTRING title = nullptr, artist = nullptr;
         properties->get_Title(&title);
         properties->get_Artist(&artist);
-        Com<IInspectable> thumbnail;
-        properties->get_Thumbnail(thumbnail.Put());
-        {
-            std::lock_guard<std::mutex> lock(shared->gate);
-            if (request != shared->request) {
-                WindowsDeleteString(title);
-                WindowsDeleteString(artist);
-                return;
-            }
-            shared->state.title = Text(title);
-            shared->state.artist = Text(artist);
-            const std::wstring app = shared->state.appId, name = shared->state.title;
-            std::wstring key = app + L"|" + name + L"|" + shared->state.artist;
-            bool permitted = !name.empty() && youtube::Allowed(app, name);
-            bool fresh = permitted && key != shared->sharpKey;
-            if (!permitted || fresh) shared->sharpCover.Reset();
-            shared->sharpKey = permitted ? key : L"";
-            // the last track's cover stays until this one's arrives (no flash of a bare bar); only a
-            // track without a picture drops it.
-            if (shared->sharpCover) shared->state.cover = shared->sharpCover;
-            else if (!thumbnail && shared->state.cover) {
-                // between two tracks (or Shorts) the bar would show the browser's logo for a moment; the
-                // last cover stays up to 1.5 s and only a track that still has no picture then drops it.
-                unsigned ticket = ++shared->bareTicket;
-                std::weak_ptr<MediaSession::Shared> weak = shared;
-                std::thread([weak, ticket] {
-                    Sleep(1500);
-                    auto alive = weak.lock();
-                    if (!alive) return;
-                    std::lock_guard<std::mutex> lock(alive->gate);
-                    if (!alive->alive || alive->bareTicket != ticket) return;
-                    alive->state.cover.Reset();
-                    alive->coverHash = 0;
-                    ++alive->state.version;
-                    alive->Post();
-                }).detach();
-            } else if (thumbnail) {
-                ++shared->bareTicket;
-            }
-            bool newTrack = key != shared->trackKey;
-            if (newTrack) {
-                shared->trackKey = key;
-                shared->titleAt = GetTickCount64();
-            }
-            ++shared->state.version;
-            shared->Post();
-            if (fresh) Sharpen(shared, key, app, name);
-            // a browser that goes on to the next track by itself names it first and changes the picture a
-            // moment later, without saying so: the picture is read again 0.5, 1.5, 3 and 6 s on.
-            if (newTrack) {
-                std::weak_ptr<MediaSession::Shared> weak = shared;
-                std::thread([weak, key] {
-                    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-                    for (DWORD wait : {500u, 1000u, 1500u, 3000u}) {
-                        Sleep(wait);
-                        auto alive = weak.lock();
-                        if (!alive) break;
-                        {
-                            std::lock_guard<std::mutex> lock(alive->gate);
-                            if (!alive->alive || alive->trackKey != key || alive->sharpCover) break;
-                        }
-                        ReadProperties(alive);
-                    }
-                    Sleep(1500);  // the last read finishes first
-                    if (SUCCEEDED(init)) CoUninitialize();
-                }).detach();
-            }
-        }
-        Decode(shared, request, thumbnail.Get());
+        return ApplyMediaProperties(shared, request, properties, title, artist);
     });
 }
 
-// Follows the manager's current session: drops the old one's events, reads the new one, subscribes to it.
-void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
-    Com<IManager> manager;
-    Com<ISession> old;
-    EventToken propertiesToken, playbackToken, timelineToken;
-    {
-        std::lock_guard<std::mutex> lock(shared->gate);
-        manager = shared->manager;
-        old = shared->session;
-        propertiesToken = shared->propertiesToken;
-        playbackToken = shared->playbackToken;
-        timelineToken = shared->timelineToken;
-    }
-    if (old) {
-        old->remove_MediaPropertiesChanged(propertiesToken);
-        old->remove_PlaybackInfoChanged(playbackToken);
-        old->remove_TimelinePropertiesChanged(timelineToken);
-    }
-    Com<IInspectable> current;
-    if (manager) manager->GetCurrentSession(current.Put());
-    Com<ISession> session;
-    std::wstring appId;
-    if (current) {
-        session = Com<ISession>(reinterpret_cast<ISession*>(current.Get()));
-        current->AddRef();
-        HSTRING id = nullptr;
-        if (SUCCEEDED(session->get_SourceAppUserModelId(&id))) appId = Text(id);
-    }
+static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId) {
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         shared->session = session;
@@ -507,6 +502,37 @@ void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
     }
     ReadProperties(shared);
     ReadPlayback(shared);
+}
+
+// Follows the manager's current session: drops the old one's events, reads the new one, subscribes to it.
+void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
+    Com<IManager> manager;
+    Com<ISession> old;
+    EventToken propertiesToken, playbackToken, timelineToken;
+    {
+        std::lock_guard<std::mutex> lock(shared->gate);
+        manager = shared->manager;
+        old = shared->session;
+        propertiesToken = shared->propertiesToken;
+        playbackToken = shared->playbackToken;
+        timelineToken = shared->timelineToken;
+    }
+    if (old) {
+        old->remove_MediaPropertiesChanged(propertiesToken);
+        old->remove_PlaybackInfoChanged(playbackToken);
+        old->remove_TimelinePropertiesChanged(timelineToken);
+    }
+    Com<IInspectable> current;
+    if (manager) manager->GetCurrentSession(current.Put());
+    Com<ISession> session;
+    std::wstring appId;
+    if (current) {
+        session = Com<ISession>(reinterpret_cast<ISession*>(current.Get()));
+        current->AddRef();
+        HSTRING id = nullptr;
+        if (SUCCEEDED(session->get_SourceAppUserModelId(&id))) appId = Text(id);
+    }
+    return SubscribeToSession(shared, session, appId);
 }
 
 }  // namespace

@@ -133,6 +133,39 @@ bool TopBar::CheckInlineLeaseExpiry(ULONGLONG now){
     }
     return !inlineNotice.live.empty();
 }
+bool TopBar::OpenInlineApp(UINT& message, WPARAM& wParam, LPARAM& lParam) {
+    if(inlineNotice.live.empty()||HomeInMotion())return false;
+    if(message==WM_TIMER&&(wParam==81||wParam==kCompanionHoverTimer))return true;
+    if(message==WM_MOUSEMOVE){
+        if(!inlineHover){inlineHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);}
+        return true;
+    }
+    if(message==WM_MOUSELEAVE){inlineHover=false;return true;}
+    if(message==WM_KEYDOWN&&(wParam==VK_RETURN||wParam==VK_SPACE||wParam==VK_ESCAPE)){
+        if(lParam&(1L<<30))return true;
+        auto n=inlineNotice.live.front();
+        ClearInlineNotice();AnimateGlance();DrawGlance();
+        if(wParam!=VK_ESCAPE&&InlineAllowed(n.appId)&&openInlineNotice)openInlineNotice(n.appId,n.id);
+        return true;
+    }
+    if(message==WM_MOUSEWHEEL)return true;
+    if(message==WM_RBUTTONUP){ShowReferenceHome(true);return true;}
+    if(message==WM_CAPTURECHANGED){inlinePressed=false;inlinePressApp.clear();return false;}
+    if(message==WM_LBUTTONDOWN){
+        auto& n=inlineNotice.live.front();
+        inlinePressApp=n.appId;inlinePressId=n.id;inlinePressed=true;SetCapture(glance->Handle());return true;
+    }
+    if(message==WM_LBUTTONUP){
+        auto n=inlineNotice.live.front();
+        const float x=GET_X_LPARAM(lParam)/glance->Scale(),y=GET_Y_LPARAM(lParam)/glance->Scale();
+        const bool open=inlinePressed&&GetCapture()==glance->Handle()&&x>=0&&x<glanceDrawWidth&&y>=0&&y<34&&n.id==inlinePressId&&n.appId==inlinePressApp;
+        inlinePressed=false;if(GetCapture()==glance->Handle())ReleaseCapture();
+        if(open){ClearInlineNotice();AnimateGlance();DrawGlance();if(InlineAllowed(n.appId)&&openInlineNotice)openInlineNotice(n.appId,n.id);}
+        return true;
+    }
+    return false;
+}
+
 bool TopBar::InlineMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
     if(m==WM_LBUTTONDOWN)inlineEatRelease=false;
     if(m==WM_LBUTTONUP&&inlineEatRelease){inlineEatRelease=false;return true;}
@@ -143,35 +176,6 @@ bool TopBar::InlineMessage(UINT m,WPARAM w,LPARAM l,LRESULT& r) {
         if(!CheckInlineLeaseExpiry(GetTickCount64()))KillTimer(glance->Handle(),inlineExpiryTimer);
         r=0;return true;
     }
-    if(inlineNotice.live.empty()||HomeInMotion())return false;
-    if(m==WM_TIMER&&(w==81||w==kCompanionHoverTimer))return true;
-    if(m==WM_MOUSEMOVE){
-        if(!inlineHover){inlineHover=true;TRACKMOUSEEVENT e{sizeof(e),TME_LEAVE,glance->Handle(),0};TrackMouseEvent(&e);}
-        return true;
-    }
-    if(m==WM_MOUSELEAVE){inlineHover=false;return true;}
-    if(m==WM_KEYDOWN&&(w==VK_RETURN||w==VK_SPACE||w==VK_ESCAPE)){
-        if(l&(1L<<30))return true;
-        auto n=inlineNotice.live.front();
-        ClearInlineNotice();AnimateGlance();DrawGlance();
-        if(w!=VK_ESCAPE&&InlineAllowed(n.appId)&&openInlineNotice)openInlineNotice(n.appId,n.id);
-        return true;
-    }
-    if(m==WM_MOUSEWHEEL)return true;
-    if(m==WM_RBUTTONUP){ShowReferenceHome(true);return true;}
-    if(m==WM_CAPTURECHANGED){inlinePressed=false;inlinePressApp.clear();return false;}
-    if(m==WM_LBUTTONDOWN){
-        auto& n=inlineNotice.live.front();
-        inlinePressApp=n.appId;inlinePressId=n.id;inlinePressed=true;SetCapture(glance->Handle());return true;
-    }
-    if(m==WM_LBUTTONUP){
-        auto n=inlineNotice.live.front();
-        const float x=GET_X_LPARAM(l)/glance->Scale(),y=GET_Y_LPARAM(l)/glance->Scale();
-        const bool open=inlinePressed&&GetCapture()==glance->Handle()&&x>=0&&x<glanceDrawWidth&&y>=0&&y<34&&n.id==inlinePressId&&n.appId==inlinePressApp;
-        inlinePressed=false;if(GetCapture()==glance->Handle())ReleaseCapture();
-        if(open){ClearInlineNotice();AnimateGlance();DrawGlance();if(InlineAllowed(n.appId)&&openInlineNotice)openInlineNotice(n.appId,n.id);}
-        return true;
-    }
-    return false;
+    return OpenInlineApp(m, w, l);
 }
 }

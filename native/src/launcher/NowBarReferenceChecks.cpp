@@ -23,235 +23,64 @@ void PumpReference(DWORD duration) {
 }
 }  // namespace
 
-bool NowBar::CheckReference() {
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
-    bool passed = true;
-    double paintCpuUs = 0, paintWallUs = 0;
-    Json checks = Json::Array();
-    auto check = [&](const wchar_t* name, bool ok) {
-        Json row = Json::Object();
-        row.Set("name", Json::Of(std::wstring(name)));
-        row.Set("passed", Json::Of(ok));
-        checks.Push(std::move(row));
-        passed = passed && ok;
-    };
-    Json original;
-    data::Load(L"settings.json", original);
-    Json fixture = original;
-    fixture.Remove("NowBarStyle");
-    fixture.Set("Animations", Json::Of(true));
-    fixture.Set("LightEffects", Json::Of(false));
-    fixture.Set("ShowNowBar", Json::Of(true));
-    fixture.Set("DexDesktop", Json::Of(false));
-    fixture.Set("DockEdge", Json::Of(3.0));
-    fixture.Set("DockAlignLeft", Json::Of(true));
-    fixture.Set("NowBarLargeCover", Json::Of(false));
-    check(L"Copied reference settings saved", data::Save(L"settings.json", fixture));
+void NowBar::CheckInterruptedOpen(auto& check, auto& bar, const float& width, auto& capture, auto& commands, auto& click,
+    int& opened) {
+    check(L"Interrupted opening settles compactly without a retained canvas", !bar.moving && !bar.expanded && std::abs(bar.current.w - width) < 1);
+    bar.SetExpanded(true);
+    PumpReference(1000);
+    check(L"Folded thumbnail expands without opening an app", bar.expanded && opened == 0 && commands == std::vector<int>{kPrevious, kPlay, kNext});
+    check(L"Reference opens the normal full player", bar.expanded && bar.current.h > 44);
+    check(L"Expanded player captured", capture(L"nowbar-reference-expanded"));
+    check(L"Expanded media title opens its app only after folding", click(kArt) && opened == 1 && !bar.expanded);
+    PumpReference(1000);
+    bar.SetExpanded(true);
+    PumpReference(1000);
+    bar.Conceal(true);
+    check(L"Hiding an expanded owner clears its moving state", !bar.moving && !FrameClock::Instance().Running(&bar));
+    bar.Conceal(false);
+    PumpReference(1000);
+    check(L"Fullscreen return completes the full compact shape", bar.shown && !bar.expanded && !bar.moving && std::abs(bar.current.w - bar.Fit(false).w) < 1 && std::abs(bar.current.h - 44) < 1);
+    bar.SetExpanded(false);
+    PumpReference(1000);
+    bar.media.cover.Reset();
+    bar.Refresh();
+    PumpReference(200);
+    check(L"Missing cover retains fixed size", bar.Fit(false).w == width);
+    check(L"No-cover capsule captured", capture(L"nowbar-reference-no-cover"));
+    data::SetPreferenceNumber("NowBarStyle", 0);
     style::Reload();
-    {
-        auto& clock = FrameClock::Instance();
-        int passive = 0, interactive = 0;
-        double elapsed = 0;
-        clock.RunPassive(&passive, [&](double seconds) { ++passive; elapsed += seconds; return true; });
-        clock.Tick();
-        clock.Run(&interactive, [&](double) { ++interactive; return true; });
-        clock.Tick();
-        check(L"Interactive animation advances without a redundant passive redraw", passive == 1 && interactive == 1);
-        Sleep(23);
-        clock.Tick();
-        check(L"Passive motion advances with accumulated elapsed time", passive == 2 && interactive == 2 && elapsed > .020);
-        clock.Stop(&interactive);
-        clock.Stop(&passive);
-    }
-    {
-        MONITORINFO info{sizeof(info)};
-        GetMonitorInfoW(style::DockMonitor(), &info);
-        NowBar bar([] { return 700.f; }, [] { return 650.f; });
-        bar.ProbeShow(false);
-        // Keep the fixture near the bottom of the actual monitor, independently of its size/DPI.
-        bar.dockTop = [&] { return (info.rcMonitor.bottom - info.rcMonitor.top) / bar.surface->Scale() * style::DockZoom() - 100; };
-        bar.Refresh();
-        PumpReference(1000);
-        check(L"Reference style is default in95 and Fluid", bar.referenceStyle);
-        const float width = bar.Fit(false).w;
-        auto wavePixels = [&] {
-            std::vector<COLORREF> colours;
-            const auto scale = bar.surface->Scale();
-            POINT origin{0, 0};
-            ClientToScreen(bar.Handle(), &origin);
-            HDC screen = GetDC(nullptr);
-            for (int i = 1; i <= 20; ++i) {
-                const int x = origin.x + int((bar.current.x - bar.host.x + bar.current.w * (.15f + i * .035f)) * scale);
-                const int y = origin.y + int((bar.current.y - bar.host.y + bar.current.h - 2.5f) * scale);
-                colours.push_back(GetPixel(screen, x, y));
-            }
-            ReleaseDC(nullptr, screen);
-            return colours;
-        };
-        check(L"Reference is wide and matches the44DIP dock thickness", width > 150 && width <= 164 && bar.Fit(false).h == 44 && bar.Corner() == 22);
-        auto capture = [&](const wchar_t* name) {
-            const float scale = bar.surface->Scale();
-            const auto& box = bar.current;
-            RECT clip{LONG((box.x - bar.host.x) * scale), LONG((box.y - bar.host.y) * scale),
-                      LONG((box.x - bar.host.x + box.w) * scale), LONG((box.y - bar.host.y + box.h) * scale)};
-            return SaveProbePart(bar.Handle(), clip, DataFolder() + L"\\" + name + L".png");
-        };
-        bar.media.title = L"풍요로운 밤";
-        bar.Refresh();
-        PumpReference(300);
-        check(L"Short title keeps width and has no marquee timer", bar.Fit(false).w == width && !bar.capsuleTitle.Moving() && !bar.titleTimer);
-        check(L"Playing ribbon uses the display frame clock", FrameClock::Instance().Running(&bar.activity));
-        const double phase = bar.activityTime;
-        PumpReference(150);
-        check(L"Playing ribbon phase advances", bar.activityTime > phase);
-        check(L"Actual folded geometry matches the dock", std::abs(bar.current.h - 44) < 1 && std::abs(bar.current.w - width) < 1);
-        RECT resting{};
-        GetWindowRect(bar.Handle(), &resting);
-        check(L"Resting renderer retains no expanded-player canvas", resting.right - resting.left <= LONG(width * bar.surface->Scale() + 2) && resting.bottom - resting.top <= LONG(44 * bar.surface->Scale() + 2));
-        check(L"Playing short-title capsule captured", capture(L"nowbar-reference-playing"));
-        const auto playingPixels = wavePixels();
-        FILETIME created{}, exited{}, kernelA{}, userA{}, kernelB{}, userB{};
-        LARGE_INTEGER before{}, after{}, frequency{};
-        QueryPerformanceFrequency(&frequency);
-        QueryPerformanceCounter(&before);
-        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelA, &userA);
-        for (int i = 0; i < 240; ++i) { bar.activityTime += 1.0 / 144; bar.Paint(); }
-        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelB, &userB);
-        QueryPerformanceCounter(&after);
-        auto ticks = [](FILETIME value) { return (static_cast<unsigned long long>(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
-        paintCpuUs = (ticks(kernelB) + ticks(userB) - ticks(kernelA) - ticks(userA)) / 10.0 / 240;
-        paintWallUs = (after.QuadPart - before.QuadPart) * 1000000.0 / frequency.QuadPart / 240;
-        bool centredPlay = false;
-        for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - (bar.current.w / 2 + 6)) < .5f;
-        check(L"Title centre axis follows the play button six DIPs right", centredPlay);
-        bar.media.title = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
-        bar.Refresh();
-        PumpReference(250);
-        check(L"Long title keeps identical capsule width and scrolls", bar.Fit(false).w == width && bar.capsuleTitle.Moving());
-        check(L"Wave and title share one frame source", !bar.titleTimer && FrameClock::Instance().Running(&bar.activity));
-        bar.media.playing = false;
-        bar.Refresh();
-        const float fullWave = bar.waveAmount;
-        check(L"Pause starts from the visible wave instead of removing it", fullWave > .9f && FrameClock::Instance().Running(&bar.activity));
-        PumpReference(100);
-        check(L"Paused wave sinks smoothly while its phase slows", bar.waveAmount > 0 && bar.waveAmount < fullWave && FrameClock::Instance().Running(&bar.activity));
-        capture(L"nowbar-reference-pausing");
-        PumpReference(650);
-        const double pausedPhase = bar.activityTime;
-        PumpReference(100);
-        check(L"Settled pause releases the wave frame clock", bar.waveAmount == 0 && !FrameClock::Instance().Running(&bar.activity) && bar.activityTime == pausedPhase);
-        check(L"Paused long title retains its own marquee clock", bar.titleTimer && bar.Fit(false).w == width);
-        check(L"Paused capsule captured without a ribbon", capture(L"nowbar-reference-paused"));
-        const auto pausedPixels = wavePixels();
-        int changedPixels = 0;
-        for (size_t i = 0; i < pausedPixels.size(); ++i) {
-            const auto a = playingPixels[i], b = pausedPixels[i];
-            if (std::abs(int(GetRValue(a)) - int(GetRValue(b))) + std::abs(int(GetGValue(a)) - int(GetGValue(b))) + std::abs(int(GetBValue(a)) - int(GetBValue(b))) > 45) ++changedPixels;
-        }
-        check(L"Actual ribbon pixels disappear when paused", changedPixels >= 8);
-        PumpReference(1800);
-        check(L"Long title captured after real scrolling", capture(L"nowbar-reference-scrolled"));
-        std::vector<int> commands;
-        bar.probeCommand = [&](int id) { commands.push_back(id); };
-        auto click = [&](int id) {
-            for (const auto& spot : bar.spots) {
-                if (spot.id != id) continue;
-                const auto box = spot.rect;
-                const float scale = bar.surface->Scale();
-                const auto point = MAKELPARAM(int((box.left + box.right) / 2 * scale), int((box.top + box.bottom) / 2 * scale));
-                SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
-                SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, point);
-                return true;
-            }
-            return false;
-        };
-        check(L"Compact previous, play and next route independently of opening", click(kPrevious) && click(kPlay) && click(kNext) && commands == std::vector<int>{kPrevious, kPlay, kNext} && !bar.expanded);
-        bar.media.canPrevious = false;
-        bar.Refresh();
-        check(L"Unsupported previous command has no target", !click(kPrevious));
-        bar.media.canPrevious = true;
-        bar.media.canNext = false;
-        bar.Refresh();
-        check(L"Unsupported next command has no target", !click(kNext));
-        bar.media.title = L"풍요로운 밤";
-        bar.Refresh();
-        PumpReference(200);
-        check(L"Paused short title has no continuous animation", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity) && !FrameClock::Instance().Running(&bar));
-        bar.media.playing = true;
-        bar.Refresh();
-        check(L"Resume starts from a flat ribbon with one frame source", bar.waveAmount == 0 && FrameClock::Instance().Running(&bar.activity));
-        PumpReference(100);
-        check(L"Resuming ribbon grows through an intermediate height", bar.waveAmount > .1f && bar.waveAmount < .99f);
-        capture(L"nowbar-reference-resuming");
-        bar.media.playing = false;
-        bar.Refresh();
-        PumpReference(80);
-        const float reversingWave = bar.waveAmount;
-        bar.media.playing = true;
-        bar.Refresh();
-        check(L"Rapid resume preserves the current wave height", reversingWave > 0 && bar.waveAmount == reversingWave);
-        PumpReference(650);
-        bar.media.playing = false;
-        bar.Refresh();
-        PumpReference(750);
-        check(L"Rapid playback changes still retire the paused wave clock", bar.waveAmount == 0 && !FrameClock::Instance().Running(&bar.activity));
-        int opened = 0;
-        bar.media.appId = L"fixture.nowbar.media";
-        bar.probeOpenMedia = [&](const std::wstring& app) {
-            if (app == L"fixture.nowbar.media" && !bar.expanded) ++opened;
-        };
-        bar.Refresh();
-        const auto scale = bar.surface->Scale();
-        const auto artPoint = MAKELPARAM(int((bar.current.x - bar.host.x + 24) * scale), int((bar.current.y - bar.host.y + 22) * scale));
-        SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, artPoint);
-        SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, artPoint);
-        PumpReference(80);
-        check(L"Expansion has a visible intermediate shape and content fade", bar.moving && bar.current.w > width + 5 && bar.current.w < bar.target.w - 5 && bar.playerFade > 0 && bar.playerFade < 1);
-        capture(L"nowbar-reference-opening-080");
-        const auto interrupted = bar.current;
-        const auto fade = bar.compactFade;
-        bar.SetExpanded(false);
-        check(L"Reversal preserves actual bounds and content opacity", bar.current.x == interrupted.x && bar.current.y == interrupted.y && bar.current.w == interrupted.w && bar.current.h == interrupted.h && bar.compactFade == fade);
-        PumpReference(80);
-        capture(L"nowbar-reference-reversing-080");
-        PumpReference(700);
-        check(L"Interrupted opening settles compactly without a retained canvas", !bar.moving && !bar.expanded && std::abs(bar.current.w - width) < 1);
-        bar.SetExpanded(true);
-        PumpReference(1000);
-        check(L"Folded thumbnail expands without opening an app", bar.expanded && opened == 0 && commands == std::vector<int>{kPrevious, kPlay, kNext});
-        check(L"Reference opens the normal full player", bar.expanded && bar.current.h > 44);
-        check(L"Expanded player captured", capture(L"nowbar-reference-expanded"));
-        check(L"Expanded media title opens its app only after folding", click(kArt) && opened == 1 && !bar.expanded);
-        PumpReference(1000);
-        bar.SetExpanded(true);
-        PumpReference(1000);
-        bar.Conceal(true);
-        check(L"Hiding an expanded owner clears its moving state", !bar.moving && !FrameClock::Instance().Running(&bar));
-        bar.Conceal(false);
-        PumpReference(1000);
-        check(L"Fullscreen return completes the full compact shape", bar.shown && !bar.expanded && !bar.moving && std::abs(bar.current.w - bar.Fit(false).w) < 1 && std::abs(bar.current.h - 44) < 1);
-        bar.SetExpanded(false);
-        PumpReference(1000);
-        bar.media.cover.Reset();
-        bar.Refresh();
-        PumpReference(200);
-        check(L"Missing cover retains fixed size", bar.Fit(false).w == width);
-        check(L"No-cover capsule captured", capture(L"nowbar-reference-no-cover"));
-        data::SetPreferenceNumber("NowBarStyle", 0);
-        style::Reload();
-        bar.Refresh();
-        PumpReference(1000);
-        check(L"Classic style remains selectable and actually folded", !bar.referenceStyle && bar.Fit(false).h == 44 && std::abs(bar.current.h - 44) < 1 && !bar.expanded);
-        check(L"Classic capsule captured", capture(L"nowbar-classic"));
-        data::SetPreferenceNumber("NowBarStyle", 1);
-        data::SetPreference("Animations", false);
-        style::Reload();
-        bar.Refresh();
-        check(L"Disabled animations apply geometry immediately", bar.referenceStyle && !bar.moving && !FrameClock::Instance().Running(&bar));
-        check(L"Disabled animations stop title and wave clocks", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
-        bar.Conceal(true);
-        check(L"Hidden reference retires brushes and clocks", !bar.referenceDevice && !bar.waveBrushes[0] && !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
-    }
+    bar.Refresh();
+    PumpReference(1000);
+    check(L"Classic style remains selectable and actually folded", !bar.referenceStyle && bar.Fit(false).h == 44 && std::abs(bar.current.h - 44) < 1 && !bar.expanded);
+    check(L"Classic capsule captured", capture(L"nowbar-classic"));
+    data::SetPreferenceNumber("NowBarStyle", 1);
+    data::SetPreference("Animations", false);
+    style::Reload();
+    bar.Refresh();
+    check(L"Disabled animations apply geometry immediately", bar.referenceStyle && !bar.moving && !FrameClock::Instance().Running(&bar));
+    check(L"Disabled animations stop title and wave clocks", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
+    bar.Conceal(true);
+    check(L"Hidden reference retires brushes and clocks", !bar.referenceDevice && !bar.waveBrushes[0] && !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity));
+}
+
+void NowBar::CheckInteractiveMotion(auto& check) {
+    auto& clock = FrameClock::Instance();
+    int passive = 0, interactive = 0;
+    double elapsed = 0;
+    clock.RunPassive(&passive, [&](double seconds) { ++passive; elapsed += seconds; return true; });
+    clock.Tick();
+    clock.Run(&interactive, [&](double) { ++interactive; return true; });
+    clock.Tick();
+    check(L"Interactive animation advances without a redundant passive redraw", passive == 1 && interactive == 1);
+    Sleep(23);
+    clock.Tick();
+    check(L"Passive motion advances with accumulated elapsed time", passive == 2 && interactive == 2 && elapsed > .020);
+    clock.Stop(&interactive);
+    clock.Stop(&passive);
+}
+
+bool NowBar::SetReferenceStyle(bool& passed, double& paintCpuUs, double& paintWallUs, auto& checks, auto& check,
+    auto& original) {
     settings::Prefs prefs;
     prefs.Load();
     settings::Host host;
@@ -275,5 +104,235 @@ bool NowBar::CheckReference() {
     report.Set("scope", Json::Of(std::wstring(L"Real Now Bar geometry/rendering, controlled playing/paused states, owned-window inert command routing and settings callbacks; no real media command")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"nowbar-reference.json", std::ios::binary) << report.Serialize();
     return passed;
+}
+
+std::vector<COLORREF> NowBar::CaptureReferenceOrigin(auto& bar) {
+    std::vector<COLORREF> colours;
+    const auto scale = bar.surface->Scale();
+    POINT origin{0, 0};
+    ClientToScreen(bar.Handle(), &origin);
+    HDC screen = GetDC(nullptr);
+    for (int i = 1; i <= 20; ++i) {
+        const int x = origin.x + int((bar.current.x - bar.host.x + bar.current.w * (.15f + i * .035f)) * scale);
+        const int y = origin.y + int((bar.current.y - bar.host.y + bar.current.h - 2.5f) * scale);
+        colours.push_back(GetPixel(screen, x, y));
+    }
+    ReleaseDC(nullptr, screen);
+    return colours;
+}
+
+bool NowBar::MeasureReferenceBox(auto& bar, int& id) {
+    for (const auto& spot : bar.spots) {
+        if (spot.id != id) continue;
+        const auto box = spot.rect;
+        const float scale = bar.surface->Scale();
+        const auto point = MAKELPARAM(int((box.left + box.right) / 2 * scale), int((box.top + box.bottom) / 2 * scale));
+        SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, point);
+        return true;
+    }
+    return false;
+}
+
+void NowBar::SetBarFixture(auto& check, auto& original) {
+    data::Load(L"settings.json", original);
+    Json fixture = original;
+    fixture.Remove("NowBarStyle");
+    fixture.Set("Animations", Json::Of(true));
+    fixture.Set("LightEffects", Json::Of(false));
+    fixture.Set("ShowNowBar", Json::Of(true));
+    fixture.Set("DexDesktop", Json::Of(false));
+    fixture.Set("DockEdge", Json::Of(3.0));
+    fixture.Set("DockAlignLeft", Json::Of(true));
+    fixture.Set("NowBarLargeCover", Json::Of(false));
+    check(L"Copied reference settings saved", data::Save(L"settings.json", fixture));
+    style::Reload();
+    {
+        CheckInteractiveMotion(check);
+    }
+}
+
+void NowBar::CheckExpansionState(auto& check, auto& bar, const float& width, auto& capture, int& opened) {
+    bar.media.appId = L"fixture.nowbar.media";
+    bar.probeOpenMedia = [&](const std::wstring& app) {
+        if (app == L"fixture.nowbar.media" && !bar.expanded) ++opened;
+    };
+    bar.Refresh();
+    const auto scale = bar.surface->Scale();
+    const auto artPoint = MAKELPARAM(int((bar.current.x - bar.host.x + 24) * scale), int((bar.current.y - bar.host.y + 22) * scale));
+    SendMessageW(bar.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, artPoint);
+    SendMessageW(bar.Handle(), WM_LBUTTONUP, 0, artPoint);
+    PumpReference(80);
+    check(L"Expansion has a visible intermediate shape and content fade", bar.moving && bar.current.w > width + 5 && bar.current.w < bar.target.w - 5 && bar.playerFade > 0 && bar.playerFade < 1);
+    capture(L"nowbar-reference-opening-080");
+    const auto interrupted = bar.current;
+    const auto fade = bar.compactFade;
+    bar.SetExpanded(false);
+    check(L"Reversal preserves actual bounds and content opacity", bar.current.x == interrupted.x && bar.current.y == interrupted.y && bar.current.w == interrupted.w && bar.current.h == interrupted.h && bar.compactFade == fade);
+    PumpReference(80);
+    capture(L"nowbar-reference-reversing-080");
+    PumpReference(700);
+}
+
+void NowBar::CheckTitleCenter(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar) {
+    FILETIME created{}, exited{}, kernelA{}, userA{}, kernelB{}, userB{};
+    LARGE_INTEGER before{}, after{}, frequency{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&before);
+    GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelA, &userA);
+    for (int i = 0; i < 240; ++i) { bar.activityTime += 1.0 / 144; bar.Paint(); }
+    GetThreadTimes(GetCurrentThread(), &created, &exited, &kernelB, &userB);
+    QueryPerformanceCounter(&after);
+    auto ticks = [](FILETIME value) { return (static_cast<unsigned long long>(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
+    paintCpuUs = (ticks(kernelB) + ticks(userB) - ticks(kernelA) - ticks(userA)) / 10.0 / 240;
+    paintWallUs = (after.QuadPart - before.QuadPart) * 1000000.0 / frequency.QuadPart / 240;
+    bool centredPlay = false;
+    for (const auto& spot : bar.spots) if (spot.id == kPlay) centredPlay = std::abs((spot.rect.left + spot.rect.right) / 2 + bar.host.x - bar.current.x - (bar.current.w / 2 + 6)) < .5f;
+    check(L"Title centre axis follows the play button six DIPs right", centredPlay);
+    bar.media.title = L"긴 제목은 고정된 나우바 안에서 자동으로 흐릅니다 · A long media title remains inside a fixed width capsule";
+    bar.Refresh();
+    PumpReference(250);
+}
+
+void NowBar::CheckRibbonResume(auto& check, auto& bar, auto& capture) {
+    PumpReference(100);
+    check(L"Resuming ribbon grows through an intermediate height", bar.waveAmount > .1f && bar.waveAmount < .99f);
+    capture(L"nowbar-reference-resuming");
+    bar.media.playing = false;
+    bar.Refresh();
+    PumpReference(80);
+    const float reversingWave = bar.waveAmount;
+    bar.media.playing = true;
+    bar.Refresh();
+    check(L"Rapid resume preserves the current wave height", reversingWave > 0 && bar.waveAmount == reversingWave);
+    PumpReference(650);
+    bar.media.playing = false;
+    bar.Refresh();
+    PumpReference(750);
+}
+
+void NowBar::CheckUnsupportedAction(auto& check, auto& bar, auto& click) {
+    bar.media.canPrevious = false;
+    bar.Refresh();
+    check(L"Unsupported previous command has no target", !click(kPrevious));
+    bar.media.canPrevious = true;
+    bar.media.canNext = false;
+    bar.Refresh();
+    check(L"Unsupported next command has no target", !click(kNext));
+    bar.media.title = L"풍요로운 밤";
+    bar.Refresh();
+    PumpReference(200);
+}
+
+void NowBar::CheckPausedPixels(auto& check, auto& wavePixels, auto& capture, auto& playingPixels) {
+    check(L"Paused capsule captured without a ribbon", capture(L"nowbar-reference-paused"));
+    const auto pausedPixels = wavePixels();
+    int changedPixels = 0;
+    for (size_t i = 0; i < pausedPixels.size(); ++i) {
+        const auto a = playingPixels[i], b = pausedPixels[i];
+        if (std::abs(int(GetRValue(a)) - int(GetRValue(b))) + std::abs(int(GetGValue(a)) - int(GetGValue(b))) + std::abs(int(GetBValue(a)) - int(GetBValue(b))) > 45) ++changedPixels;
+    }
+    check(L"Actual ribbon pixels disappear when paused", changedPixels >= 8);
+    PumpReference(1800);
+    check(L"Long title captured after real scrolling", capture(L"nowbar-reference-scrolled"));
+}
+
+void NowBar::PlaceReferenceBar(auto& check, MONITORINFO& info, auto& bar) {
+    // Keep the fixture near the bottom of the actual monitor, independently of its size/DPI.
+    bar.dockTop = [&] { return (info.rcMonitor.bottom - info.rcMonitor.top) / bar.surface->Scale() * style::DockZoom() - 100; };
+    bar.Refresh();
+    PumpReference(1000);
+    check(L"Reference style is default in95 and Fluid", bar.referenceStyle);
+}
+
+void NowBar::CheckPlayingRibbon(auto& check, auto& bar, const float& width) {
+    const double phase = bar.activityTime;
+    PumpReference(150);
+    check(L"Playing ribbon phase advances", bar.activityTime > phase);
+    check(L"Actual folded geometry matches the dock", std::abs(bar.current.h - 44) < 1 && std::abs(bar.current.w - width) < 1);
+    RECT resting{};
+    GetWindowRect(bar.Handle(), &resting);
+    check(L"Resting renderer retains no expanded-player canvas", resting.right - resting.left <= LONG(width * bar.surface->Scale() + 2) && resting.bottom - resting.top <= LONG(44 * bar.surface->Scale() + 2));
+}
+
+void NowBar::ExerciseRibbonFrames(double& paintCpuUs, double& paintWallUs, auto& check, auto& bar, const float& width,
+    auto& wavePixels, auto& capture) {
+    check(L"Playing ribbon uses the display frame clock", FrameClock::Instance().Running(&bar.activity));
+    CheckPlayingRibbon(check, bar, width);
+    check(L"Playing short-title capsule captured", capture(L"nowbar-reference-playing"));
+    const auto playingPixels = wavePixels();
+    CheckTitleCenter(paintCpuUs, paintWallUs, check, bar);
+    check(L"Long title keeps identical capsule width and scrolls", bar.Fit(false).w == width && bar.capsuleTitle.Moving());
+    check(L"Wave and title share one frame source", !bar.titleTimer && FrameClock::Instance().Running(&bar.activity));
+    bar.media.playing = false;
+    bar.Refresh();
+    const float fullWave = bar.waveAmount;
+    check(L"Pause starts from the visible wave instead of removing it", fullWave > .9f && FrameClock::Instance().Running(&bar.activity));
+    PumpReference(100);
+    check(L"Paused wave sinks smoothly while its phase slows", bar.waveAmount > 0 && bar.waveAmount < fullWave && FrameClock::Instance().Running(&bar.activity));
+    capture(L"nowbar-reference-pausing");
+    PumpReference(650);
+    const double pausedPhase = bar.activityTime;
+    PumpReference(100);
+    check(L"Settled pause releases the wave frame clock", bar.waveAmount == 0 && !FrameClock::Instance().Running(&bar.activity) && bar.activityTime == pausedPhase);
+    check(L"Paused long title retains its own marquee clock", bar.titleTimer && bar.Fit(false).w == width);
+    CheckPausedPixels(check, wavePixels, capture, playingPixels);
+    std::vector<int> commands;
+    bar.probeCommand = [&](int id) { commands.push_back(id); };
+    auto click = [&](int id) {
+        return MeasureReferenceBox(bar, id);
+    };
+    check(L"Compact previous, play and next route independently of opening", click(kPrevious) && click(kPlay) && click(kNext) && commands == std::vector<int>{kPrevious, kPlay, kNext} && !bar.expanded);
+    CheckUnsupportedAction(check, bar, click);
+    check(L"Paused short title has no continuous animation", !bar.titleTimer && !FrameClock::Instance().Running(&bar.activity) && !FrameClock::Instance().Running(&bar));
+    bar.media.playing = true;
+    bar.Refresh();
+    check(L"Resume starts from a flat ribbon with one frame source", bar.waveAmount == 0 && FrameClock::Instance().Running(&bar.activity));
+    CheckRibbonResume(check, bar, capture);
+    check(L"Rapid playback changes still retire the paused wave clock", bar.waveAmount == 0 && !FrameClock::Instance().Running(&bar.activity));
+    int opened = 0;
+    CheckExpansionState(check, bar, width, capture, opened);
+    CheckInterruptedOpen(check, bar, width, capture, commands, click, opened);
+}
+
+bool NowBar::CheckReference() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    bool passed = true;
+    double paintCpuUs = 0, paintWallUs = 0;
+    Json checks = Json::Array();
+    auto check = [&](const wchar_t* name, bool ok) {
+        Json row = Json::Object();
+        row.Set("name", Json::Of(std::wstring(name)));
+        row.Set("passed", Json::Of(ok));
+        checks.Push(std::move(row));
+        passed = passed && ok;
+    };
+    Json original;
+    SetBarFixture(check, original);
+    {
+        MONITORINFO info{sizeof(info)};
+        GetMonitorInfoW(style::DockMonitor(), &info);
+        NowBar bar([] { return 700.f; }, [] { return 650.f; });
+        bar.ProbeShow(false);
+        PlaceReferenceBar(check, info, bar);
+        const float width = bar.Fit(false).w;
+        auto wavePixels = [&] {
+            return CaptureReferenceOrigin(bar);
+        };
+        check(L"Reference is wide and matches the44DIP dock thickness", width > 150 && width <= 164 && bar.Fit(false).h == 44 && bar.Corner() == 22);
+        auto capture = [&](const wchar_t* name) {
+            const float scale = bar.surface->Scale();
+            const auto& box = bar.current;
+            RECT clip{LONG((box.x - bar.host.x) * scale), LONG((box.y - bar.host.y) * scale),
+                      LONG((box.x - bar.host.x + box.w) * scale), LONG((box.y - bar.host.y + box.h) * scale)};
+            return SaveProbePart(bar.Handle(), clip, DataFolder() + L"\\" + name + L".png");
+        };
+        bar.media.title = L"풍요로운 밤";
+        bar.Refresh();
+        PumpReference(300);
+        check(L"Short title keeps width and has no marquee timer", bar.Fit(false).w == width && !bar.capsuleTitle.Moving() && !bar.titleTimer);
+        ExerciseRibbonFrames(paintCpuUs, paintWallUs, check, bar, width, wavePixels, capture);
+    }
+    return SetReferenceStyle(passed, paintCpuUs, paintWallUs, checks, check, original);
 }
 }  // namespace otb

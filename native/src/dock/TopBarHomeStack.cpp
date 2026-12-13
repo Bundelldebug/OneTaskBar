@@ -19,6 +19,29 @@ void TopBar::ReloadHomePlayerMode(){
         SyncHomeStack(style::Animations());DrawReferenceHome();
     }
 }
+void TopBar::SyncSourceOrder(bool& animate) {
+    // The expanded Home adopts the chosen compact order at its next opening. An
+    // in-flight resize keeps its own slots rather than snapping a departing card.
+    if(!animate && (!sourceOrder.manual.empty()||!sourceOrder.playing.empty())){
+        auto rank=[&](const auto& card){return std::find(sourceOrder.shown.begin(),sourceOrder.shown.end(),card.row.key);};
+        std::stable_sort(homeStack.cards.begin(),homeStack.cards.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
+    }
+    if(!homeStack.Moving()){
+        FrameClock::Instance().Stop(&homeStack);
+        if(!media.active)homeLastMedia={};
+        return;
+    }
+    if(FrameClock::Instance().Running(&homeStack))return;
+    FrameClock::Instance().Run(&homeStack,[this](double dt){
+        if(concealed||referenceHome.goal<=0||!style::companionBar)return false;
+        homeStack.Step(companion_motion::UpperDelta(dt, style::Pace()));
+        if(!media.active&&std::none_of(homeStack.cards.begin(),homeStack.cards.end(),[](const auto& c){return c.media;}))
+            homeLastMedia={};
+        DrawReferenceHome();
+        return homeStack.Moving();
+    });
+}
+
 void TopBar::SyncHomeStack(bool animate) {
     const bool trackChanged=homeLastMedia.active&&(!media.active || media.appId!=homeLastMedia.appId ||
                             media.title!=homeLastMedia.title || media.artist!=homeLastMedia.artist);
@@ -43,27 +66,36 @@ void TopBar::SyncHomeStack(bool animate) {
         room=((mi.rcWork.bottom-referenceY)/glance->Scale()-90)/scale;
     const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,std::min(room,now_player::controls+(referenceLimit>=610?225.f:166.f)));
     homeStack.Sync(glanceRows,activities,animate,edge,scale);
-    // The expanded Home adopts the chosen compact order at its next opening. An
-    // in-flight resize keeps its own slots rather than snapping a departing card.
-    if(!animate && (!sourceOrder.manual.empty()||!sourceOrder.playing.empty())){
-        auto rank=[&](const auto& card){return std::find(sourceOrder.shown.begin(),sourceOrder.shown.end(),card.row.key);};
-        std::stable_sort(homeStack.cards.begin(),homeStack.cards.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
-    }
-    if(!homeStack.Moving()){
-        FrameClock::Instance().Stop(&homeStack);
-        if(!media.active)homeLastMedia={};
-        return;
-    }
-    if(FrameClock::Instance().Running(&homeStack))return;
-    FrameClock::Instance().Run(&homeStack,[this](double dt){
-        if(concealed||referenceHome.goal<=0||!style::companionBar)return false;
-        homeStack.Step(companion_motion::UpperDelta(dt, style::Pace()));
-        if(!media.active&&std::none_of(homeStack.cards.begin(),homeStack.cards.end(),[](const auto& c){return c.media;}))
-            homeLastMedia={};
-        DrawReferenceHome();
-        return homeStack.Moving();
-    });
+    return SyncSourceOrder(animate);
 }
+void TopBar::DrawStackItem(ID2D1DeviceContext*& context, auto& card, D2D1_RECT_F& local, auto& spot) {
+    if(card.source){
+        const auto& item=*card.source;
+        companion_look::Solid(context,local,24,live_view::Background(item));
+        if(item.kind==activity::Kind::Timer||item.kind==activity::Kind::Stopwatch)
+            live_view::ClockCard(context,item,local,1,[&](const auto& r,activity::Control act){spot(r,clockAction+int(act));});
+        else if(activity::Live(item.kind))
+            live_view::SourceCard(context,item,local,[&](const auto& r,live_view::Action act){spot(r,sourceAction+int(act));});
+        else {
+            const auto ink=live_view::Ink(item);
+            live_view::Icon(context,item,{16,18,48,50});
+            draw::Label(context,live_view::Title(item)+L"  "+activity::Text(item),15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{58,14,local.right-15,62},ink,false);
+            if(item.kind==activity::Kind::Recording){
+                const D2D1_RECT_F action{16,local.bottom-48,local.right-16,local.bottom-10};
+                draw::Label(context,loc::T(L"\uB179\uD654 \uC911\uC9C0"),13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,action,ink,false);
+                spot(action,recordStop);
+            }
+        }
+    } else {
+        // Power/audio advisories and private codes/notices are safe, read-only rows.
+        // Never pass the original notification payload to ExternalCard on Home.
+        companion_look::Solid(context,local,22,D2D1::ColorF(0x191B20));
+        glyphs::Draw(context,card.row.glyph.c_str(),D2D1::ColorF(0xD8E4FF),{34,local.bottom*.5f},24);
+        draw::Label(context,card.row.title,15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{60,8,local.right-14,local.bottom*.55f},D2D1::ColorF(0xFFFFFF),false);
+        draw::Label(context,card.row.detail,12,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{60,local.bottom*.51f,local.right-14,local.bottom-6},D2D1::ColorF(0xCCD1D8),false);
+    }
+}
+
 void TopBar::DrawHomeStack(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacity,
                             const std::function<void(D2D1_RECT_F,float,bool,float)>& player) {
     float y=area.top;
@@ -100,31 +132,7 @@ void TopBar::DrawHomeStack(ID2D1DeviceContext* c,D2D1_RECT_F area,float opacity,
         auto spot=[&](const D2D1_RECT_F& r,int code){
             if(interactive)homeActivitySpots.push_back({card.row.key,code,{box.left+r.left*scale,box.top+r.top*scale,box.left+r.right*scale,box.top+r.bottom*scale}});
         };
-        if(card.source){
-            const auto& item=*card.source;
-            companion_look::Solid(c,local,24,live_view::Background(item));
-            if(item.kind==activity::Kind::Timer||item.kind==activity::Kind::Stopwatch)
-                live_view::ClockCard(c,item,local,1,[&](const auto& r,activity::Control act){spot(r,clockAction+int(act));});
-            else if(activity::Live(item.kind))
-                live_view::SourceCard(c,item,local,[&](const auto& r,live_view::Action act){spot(r,sourceAction+int(act));});
-            else {
-                const auto ink=live_view::Ink(item);
-                live_view::Icon(c,item,{16,18,48,50});
-                draw::Label(c,live_view::Title(item)+L"  "+activity::Text(item),15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{58,14,local.right-15,62},ink,false);
-                if(item.kind==activity::Kind::Recording){
-                    const D2D1_RECT_F action{16,local.bottom-48,local.right-16,local.bottom-10};
-                    draw::Label(c,loc::T(L"\uB179\uD654 \uC911\uC9C0"),13,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Center,action,ink,false);
-                    spot(action,recordStop);
-                }
-            }
-        } else {
-            // Power/audio advisories and private codes/notices are safe, read-only rows.
-            // Never pass the original notification payload to ExternalCard on Home.
-            companion_look::Solid(c,local,22,D2D1::ColorF(0x191B20));
-            glyphs::Draw(c,card.row.glyph.c_str(),D2D1::ColorF(0xD8E4FF),{34,local.bottom*.5f},24);
-            draw::Label(c,card.row.title,15,DWRITE_FONT_WEIGHT_SEMI_BOLD,Align::Leading,{60,8,local.right-14,local.bottom*.55f},D2D1::ColorF(0xFFFFFF),false);
-            draw::Label(c,card.row.detail,12,DWRITE_FONT_WEIGHT_NORMAL,Align::Leading,{60,local.bottom*.51f,local.right-14,local.bottom-6},D2D1::ColorF(0xCCD1D8),false);
-        }
+        DrawStackItem(c, card, local, spot);
         c->PopLayer();c->SetTransform(previous);c->PopAxisAlignedClip();
     }
 }

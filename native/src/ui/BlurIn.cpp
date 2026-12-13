@@ -27,6 +27,46 @@ void Release() {
     canvasWidth = canvasHeight = 0;
 }
 
+static bool DrawBlurLayer(ID2D1DeviceContext*& context, auto& draw, const UINT& width, const UINT& height) {
+    if (width > 4096 || height > 4096) {
+        draw(context);
+        return true;
+    }
+    Com<ID2D1Device> device;
+    context->GetDevice(device.Put());
+    if (!device) {
+        draw(context);
+        return true;
+    }
+    if (device.Get() != owner) {
+        Release();
+        if (FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, side.Put())) || !side) {
+            draw(context);
+            return true;
+        }
+        side->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        owner = device.Get();
+    }
+    if (!canvas || width > canvasWidth || height > canvasHeight) {
+        canvas.Reset();
+        canvasWidth = std::max(width, canvasWidth);
+        canvasHeight = std::max(height, canvasHeight);
+        D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (FAILED(side->CreateBitmap(D2D1::SizeU(canvasWidth, canvasHeight), nullptr, 0, properties, canvas.Put())) || !canvas) {
+            canvasWidth = canvasHeight = 0;
+            draw(context);
+            return true;
+        }
+    }
+    if (!blur && FAILED(context->CreateEffect(CLSID_D2D1GaussianBlur, blur.Put()))) {
+        draw(context);
+        return true;
+    }
+    side->SetTarget(canvas.Get());
+    side->BeginDraw();
+    return false;
+}
+
 void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float sigma, const std::function<void(ID2D1DeviceContext*)>& draw) {
     if (sigma < .25f) {
         draw(context);
@@ -43,42 +83,7 @@ void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& area, float sigma, con
     const float left = std::floor(std::min(a.x, b.x) - pad), top = std::floor(std::min(a.y, b.y) - pad);
     const UINT width = UINT(std::max(1.f, std::ceil(std::max(a.x, b.x) + pad - left)));
     const UINT height = UINT(std::max(1.f, std::ceil(std::max(a.y, b.y) + pad - top)));
-    if (width > 4096 || height > 4096) {
-        draw(context);
-        return;
-    }
-    Com<ID2D1Device> device;
-    context->GetDevice(device.Put());
-    if (!device) {
-        draw(context);
-        return;
-    }
-    if (device.Get() != owner) {
-        Release();
-        if (FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, side.Put())) || !side) {
-            draw(context);
-            return;
-        }
-        side->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        owner = device.Get();
-    }
-    if (!canvas || width > canvasWidth || height > canvasHeight) {
-        canvas.Reset();
-        canvasWidth = std::max(width, canvasWidth);
-        canvasHeight = std::max(height, canvasHeight);
-        D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        if (FAILED(side->CreateBitmap(D2D1::SizeU(canvasWidth, canvasHeight), nullptr, 0, properties, canvas.Put())) || !canvas) {
-            canvasWidth = canvasHeight = 0;
-            draw(context);
-            return;
-        }
-    }
-    if (!blur && FAILED(context->CreateEffect(CLSID_D2D1GaussianBlur, blur.Put()))) {
-        draw(context);
-        return;
-    }
-    side->SetTarget(canvas.Get());
-    side->BeginDraw();
+    if (DrawBlurLayer(context, draw, width, height)) return;
     side->Clear(D2D1::ColorF(0, 0, 0, 0));
     D2D1_MATRIX_3X2_F moved = transform;
     moved._31 -= left;

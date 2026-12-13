@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <functional>
@@ -64,6 +65,14 @@ private:
     // Where the caret was last drawn (DIPs in the window), for the candidate window.
     D2D1_POINT_2F caretPoint{};
     float caretHeight = 16, drawScale = 1;
+
+    bool HandleComposition(HWND& window, LPARAM& lParam, LRESULT& result);
+    bool HandleTextCharacter(WPARAM& wParam, LRESULT& result);
+    bool ApplyCaretMove(bool& shift, size_t& before);
+    void DrawTextLayout(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, float& size, D2D1_MATRIX_3X2_F& transform,
+        auto& brush, auto& layout);
+    std::optional<bool> HandleTextInput(UINT& message, HWND& window, WPARAM& wParam, LPARAM& lParam, LRESULT& result);
+    bool EditSelection(auto& window, auto& wParam, auto& control);
 };
 
 }  // namespace otb

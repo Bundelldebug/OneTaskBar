@@ -22,6 +22,45 @@ void SettleStart() {
 }
 }
 
+void StartMenu::CheckPhoneRow(bool& passed, auto& cases, auto& start, float& fullWidth, float& compactWidth,
+    size_t& fullSpots, size_t& compactSpots, int& step) {
+    const auto before = GetTickCount64();
+    start.Open();
+    const auto openMs = GetTickCount64() - before;
+    SettleStart();
+    bool visible = start.Visible();
+    bool enabled = step != 1;
+    bool valid = visible && start.phoneEnabled == enabled && !start.documents.Loading();
+    if (step == 0) {
+        fullWidth = start.width;
+        fullSpots = start.SpotCount();
+    } else if (step == 1) {
+        compactWidth = start.width;
+        compactSpots = start.SpotCount();
+        valid = valid && compactWidth <= fullWidth && !start.phone.image && !start.phoneImage && start.phone.actions.empty();
+        if (fullWidth >= 830)
+            valid = valid && compactWidth < fullWidth && compactSpots + 2 <= fullSpots;
+    } else {
+        valid = valid && start.width == fullWidth;
+        if (start.width >= 830)
+            valid = valid && start.SpotCount() >= compactSpots + 2;
+    }
+    const wchar_t* name = step == 0 ? L"start-phone-default.png" : step == 1 ? L"start-phone-off.png" : L"start-phone-on.png";
+    valid = SaveProbeWindow(start.Handle(), DataFolder() + L"\\" + name) && valid;
+    Json row = Json::Object();
+    row.Set("phase", Json::Of(double(step)));
+    row.Set("openMs", Json::Of(double(openMs)));
+    row.Set("recentSettled", Json::Of(!start.documents.Loading()));
+    row.Set("passed", Json::Of(valid));
+    row.Set("phoneEnabled", Json::Of(start.phoneEnabled));
+    row.Set("widthDip", Json::Of(double(start.width)));
+    row.Set("hitTargets", Json::Of(double(start.SpotCount())));
+    row.Set("phoneImageHeld", Json::Of(bool(start.phone.image) || bool(start.phoneImage)));
+    cases.Push(std::move(row));
+    passed = valid && passed;
+    start.HideNow();
+}
+
 bool StartMenu::CheckPhoneSetting() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
         return false;
@@ -44,41 +83,7 @@ bool StartMenu::CheckPhoneSetting() {
             else
                 fixture.Set("StartPhonePanel", Json::Of(step == 2));
             passed = data::Save(L"settings.json", fixture) && passed;
-            const auto before = GetTickCount64();
-            start.Open();
-            const auto openMs = GetTickCount64() - before;
-            SettleStart();
-            bool visible = start.Visible();
-            bool enabled = step != 1;
-            bool valid = visible && start.phoneEnabled == enabled && !start.documents.Loading();
-            if (step == 0) {
-                fullWidth = start.width;
-                fullSpots = start.SpotCount();
-            } else if (step == 1) {
-                compactWidth = start.width;
-                compactSpots = start.SpotCount();
-                valid = valid && compactWidth <= fullWidth && !start.phone.image && !start.phoneImage && start.phone.actions.empty();
-                if (fullWidth >= 830)
-                    valid = valid && compactWidth < fullWidth && compactSpots + 2 <= fullSpots;
-            } else {
-                valid = valid && start.width == fullWidth;
-                if (start.width >= 830)
-                    valid = valid && start.SpotCount() >= compactSpots + 2;
-            }
-            const wchar_t* name = step == 0 ? L"start-phone-default.png" : step == 1 ? L"start-phone-off.png" : L"start-phone-on.png";
-            valid = SaveProbeWindow(start.Handle(), DataFolder() + L"\\" + name) && valid;
-            Json row = Json::Object();
-            row.Set("phase", Json::Of(double(step)));
-            row.Set("openMs", Json::Of(double(openMs)));
-            row.Set("recentSettled", Json::Of(!start.documents.Loading()));
-            row.Set("passed", Json::Of(valid));
-            row.Set("phoneEnabled", Json::Of(start.phoneEnabled));
-            row.Set("widthDip", Json::Of(double(start.width)));
-            row.Set("hitTargets", Json::Of(double(start.SpotCount())));
-            row.Set("phoneImageHeld", Json::Of(bool(start.phone.image) || bool(start.phoneImage)));
-            cases.Push(std::move(row));
-            passed = valid && passed;
-            start.HideNow();
+            CheckPhoneRow(passed, cases, start, fullWidth, compactWidth, fullSpots, compactSpots, step);
         }
     }
     bool restored = data::Save(L"settings.json", original) &&

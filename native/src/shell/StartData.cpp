@@ -129,26 +129,15 @@ std::vector<StartTile> LoadStartTiles() {
     return tiles;
 }
 
-std::vector<RecentItem> ReadRecentItems(int limit) {
-    std::vector<RecentItem> result;
-    if (limit <= 0 || !TrackingEnabled()) return result;
-    wchar_t* folder = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_Recent, 0, nullptr, &folder))) return result;
-    std::wstring recent = folder;
-    CoTaskMemFree(folder);
-    struct Link {
-        std::wstring path;
-        FILETIME written;
-    };
-    std::vector<Link> links;
-    WIN32_FIND_DATAW found;
-    HANDLE search = FindFirstFileW((recent + L"\\*.lnk").c_str(), &found);
-    if (search == INVALID_HANDLE_VALUE) return result;
-    do {
-        links.push_back(Link{recent + L"\\" + found.cFileName, found.ftLastWriteTime});
-    } while (links.size() < 2048 && FindNextFileW(search, &found));
-    FindClose(search);
-    std::sort(links.begin(), links.end(), [](const Link& a, const Link& b) { return CompareFileTime(&a.written, &b.written) > 0; });
+namespace {
+struct RecentLink {
+    std::wstring path;
+    FILETIME written;
+};
+}
+
+static std::vector<RecentItem> ResolveRecentLinks(int& limit, auto& result, auto& links) {
+    std::sort(links.begin(), links.end(), [](const RecentLink& a, const RecentLink& b) { return CompareFileTime(&a.written, &b.written) > 0; });
     if (links.size() > 192) links.resize(192);
     std::wstring data = LegacyDataFolder();
     std::wstring root = data.substr(0, data.find_last_of(L'\\'));
@@ -178,6 +167,24 @@ std::vector<RecentItem> ReadRecentItems(int limit) {
         result.push_back(std::move(item));
     }
     return result;
+}
+
+std::vector<RecentItem> ReadRecentItems(int limit) {
+    std::vector<RecentItem> result;
+    if (limit <= 0 || !TrackingEnabled()) return result;
+    wchar_t* folder = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Recent, 0, nullptr, &folder))) return result;
+    std::wstring recent = folder;
+    CoTaskMemFree(folder);
+    std::vector<RecentLink> links;
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW((recent + L"\\*.lnk").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) return result;
+    do {
+        links.push_back(RecentLink{recent + L"\\" + found.cFileName, found.ftLastWriteTime});
+    } while (links.size() < 2048 && FindNextFileW(search, &found));
+    FindClose(search);
+    return ResolveRecentLinks(limit, result, links);
 }
 
 }  // namespace otb

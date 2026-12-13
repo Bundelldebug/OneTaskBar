@@ -114,18 +114,7 @@ std::wstring LinkNotifications(NoticePanel* notices) {
     return L"Windows 확인을 기다립니다";
 }
 
-std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value) {
-    DesktopWidgets* widgets = app.widgets ? app.widgets() : nullptr;
-    if (name == "replace") return (value != 0) == app.replacing ? L"" : RestartApp(value != 0, L" --settings");
-    if (name == "quit") {
-        PostQuitMessage(0);
-        return L"";
-    }
-    if (name == "autohide") {
-        takeover::SetAutoHide(value != 0);
-        if (app.dock && app.replacing) app.dock->SetAutoHide(value != 0);
-        return L"";
-    }
+static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& value, auto& widgets) {
     if (name == "icon-editor") {
         if (app.iconEditor) app.iconEditor();
         return L"";
@@ -159,6 +148,21 @@ std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int
     if (name == "releases") shell::Open(L"https://github.com/Bundelldebug/OneTaskBar/releases");
     if (name == "feedback") shell::Open(update::FeedbackAddress(value).c_str());
     return L"";
+}
+
+std::wstring SettingsAction(const SettingsApp& app, const std::string& name, int value) {
+    DesktopWidgets* widgets = app.widgets ? app.widgets() : nullptr;
+    if (name == "replace") return (value != 0) == app.replacing ? L"" : RestartApp(value != 0, L" --settings");
+    if (name == "quit") {
+        PostQuitMessage(0);
+        return L"";
+    }
+    if (name == "autohide") {
+        takeover::SetAutoHide(value != 0);
+        if (app.dock && app.replacing) app.dock->SetAutoHide(value != 0);
+        return L"";
+    }
+    return ApplyWidgetAction(app, name, value, widgets);
 }
 
 std::wstring ChangeOutside(SettingsWindow& window, const std::string& name, bool on) {

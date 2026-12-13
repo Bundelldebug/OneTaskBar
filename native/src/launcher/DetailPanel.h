@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -176,6 +177,78 @@ private:
     Com<ID2D1Bitmap> coverBitmap;
     Com<IWICBitmapSource> coverSource;
     ID2D1DeviceContext* coverContext = nullptr;
+
+    static void CheckOutputSource(auto& check, auto& pump, auto& detail, auto& source, RECT& origin,
+        RECT& panel);
+    static bool CheckStaleLease(bool& passed, auto& checks, auto& check, auto& original);
+    static void SetOutputFixture(auto& original);
+    static void CheckBottomOutput(auto& check, auto& pump, auto& detail, int& quickBack, auto& source,
+        RECT& origin, RECT& panel);
+    static void CheckOwnOutput(auto& check, auto& pump);
+    void DrawOutputSummary(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
+        const D2D1_RECT_F& card);
+    void DrawOutputSlider(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
+        const D2D1_RECT_F& view, size_t& index, auto& output, const D2D1_RECT_F& row);
+    void DrawOutputList(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
+        const D2D1_RECT_F& card, const D2D1_RECT_F& view);
+    bool SelectVolumeApp(int& id);
+    bool SelectDevice(int& id);
+    bool CompletePeerScan(LPARAM& lParam);
+    bool HandleConnectionError(LPARAM& lParam);
+    bool RefreshPowerDetails();
+    bool HandlePowerError(WPARAM& wParam, LPARAM& lParam);
+    bool ShowPeerActions(WPARAM& wParam, LPARAM& lParam);
+    bool ResolveVolumeHit(LPARAM& lParam);
+    static void CheckHomeFrame(auto& page, RECT& lastPublished, auto& aligned, RECT& frame, bool& passed);
+    void LoadSamsungApp(const HWND& window);
+    void AddLevelText(float& actionHeight, auto& add, auto& text) const;
+    void MeasureDetailCard(auto& lines, float& actionHeight, auto& add) const;
+    void AddOutputRows(float& inner, float& actionHeight, auto& add) const;
+    void AddRegisteredPeers(float& inner, float& actionHeight, auto& add) const;
+    std::vector<DetailPanel::Line> AddWifiRows(float& inner, auto& lines, float& actionHeight, auto& add) const;
+    void DrawBudsBox(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box, auto& output, bool& current,
+        auto& has);
+    void DrawVolumeBox(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box);
+    void DrawNetworkBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
+        auto& network);
+    void DrawModeChoice(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_RECT_F& box, bool& whole);
+    void DrawPasswordField(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box);
+    void DrawPeerBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, D2D1_RECT_F& box,
+        auto& peer);
+    void DrawVolumeSlider(ID2D1DeviceContext*& context, auto& line, D2D1_RECT_F& box);
+    void DrawDetailHeader(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, float& centerY,
+        float& headerTop, D2D1_RECT_F& backKey);
+    void DrawDetailRow(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box, bool& selected);
+    void DrawPhoneBox(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+        D2D1_RECT_F& box);
+    void DrawDetailLines(auto& lines);
+    void DrawConnectedDevice(ID2D1DeviceContext*& context, D2D1_RECT_F& box);
+    bool DrawCurrentOutput(ID2D1DeviceContext*& context);
+    void DrawConnectionBody(float& left, float& right, float& inner, D2D1_RECT_F& connectionView, float& listTop,
+        float& listBottom);
+    void DrawLineAt(auto& line, D2D1_RECT_F& box, bool& whole);
+    void DrawSelectedLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, auto& line, D2D1_RECT_F& box);
+    void DrawIndexedLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+        D2D1_RECT_F& box);
+    void DrawConnectedNetwork(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& line,
+        D2D1_RECT_F& box);
+    void MeasureDetailList(bool& connection, float& listBottom, float& listTop, auto& lines);
+    void DrawConnectionRows(float& left, float& right, float& inner, bool& connection, D2D1_RECT_F& connectionView,
+        float& listTop, float& listBottom);
+    void DrawConnectionPanel(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, float& left, float& right, float& centerY,
+        float& headerTop, D2D1_RECT_F& backKey, bool& connection, D2D1_RECT_F& connectionView);
+    bool ReleaseDetailPointer(UINT& message, float& x);
+    void DrawRescanControl(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink);
+    bool HandleDetailNavigation(int& id);
+    bool HandleDetailAction(int& id);
+    std::optional<bool> HandleDetailVisibility(UINT& message, WPARAM& wParam);
+    std::optional<bool> HandleScanResult(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleOutputEvent(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    bool DrawMediaRows(auto& line, ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_RECT_F& box);
+    bool DrawDeviceRows(auto& line, ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink,
+        D2D1_RECT_F& box, bool& whole);
+    void DrawVisibleLine(ID2D1DeviceContext*& context, D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& left, float& right,
+        float& listTop, float& listBottom, auto& lines);
 };
 
 }  // namespace otb

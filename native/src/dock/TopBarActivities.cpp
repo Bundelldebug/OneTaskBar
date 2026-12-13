@@ -13,6 +13,30 @@
 namespace otb {
 std::wstring LegacyDataFolder();
 namespace { constexpr int kActivity = 1000, kMoreActivities = 2000; }
+void TopBar::UpdateActivitySlots(int& autoExpandIndex, std::wstring& autoExpandKey) {
+    autoExpandedBuds.insert(autoExpandKey);
+    const auto item = activities[size_t(autoExpandIndex)];
+    RECT bounds{};
+    GetWindowRect(right->Handle(), &bounds);
+    float center = float(bounds.left + bounds.right) / 2;
+    if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
+    activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
+    activityDrop->companionPixels=0;
+    if(style::companionBar){
+        const RECT slot=CompanionSlotBounds();
+        if(!IsRectEmpty(&slot)){
+            center=(slot.left+slot.right)*.5f;
+            activityDrop->companionPixels=float(slot.right-slot.left);
+            activityDrop->openWithoutFocus=true;
+            if(!glanceReturnAt)glanceReturnTo=glanceKey;
+            glanceReturnAt=GetTickCount64()+5500;
+            glanceKey=activity::Key(item);
+            AnimateGlance();
+        }
+    }
+    activityDrop->Show(item, center);
+}
+
 void TopBar::ReadActivities() {
     activities = (style::companionBar || Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["ShowNowBar"].Bool(true)) ? activity::List() : std::vector<activity::Item>{};
     std::set<std::wstring> activeKeys;
@@ -32,27 +56,7 @@ void TopBar::ReadActivities() {
     }
     if (autoExpandIndex >= 0 && right && IsWindowVisible(right->Handle()) && !HomeInMotion() && !concealed && (!drop || !drop->Visible()) &&
         (!activityDrop || !activityDrop->Visible())) {
-        autoExpandedBuds.insert(autoExpandKey);
-        const auto item = activities[size_t(autoExpandIndex)];
-        RECT bounds{};
-        GetWindowRect(right->Handle(), &bounds);
-        float center = float(bounds.left + bounds.right) / 2;
-        if (!activityDrop) activityDrop = std::make_unique<LiveActivityDrop>();
-        activityDrop->SetOwnedArea([this](POINT at) { return Contains(at); });
-        activityDrop->companionPixels=0;
-        if(style::companionBar){
-            const RECT slot=CompanionSlotBounds();
-            if(!IsRectEmpty(&slot)){
-                center=(slot.left+slot.right)*.5f;
-                activityDrop->companionPixels=float(slot.right-slot.left);
-                activityDrop->openWithoutFocus=true;
-                if(!glanceReturnAt)glanceReturnTo=glanceKey;
-                glanceReturnAt=GetTickCount64()+5500;
-                glanceKey=activity::Key(item);
-                AnimateGlance();
-            }
-        }
-        activityDrop->Show(item, center);
+        UpdateActivitySlots(autoExpandIndex, autoExpandKey);
     }
 }
 void TopBar::AddActivities(float& x, float screenWidth) {
@@ -93,25 +97,7 @@ bool TopBar::DrawActivityPart(ID2D1DeviceContext* context, const Part& part, flo
                 D2D1::RectF(rect.left + 26, rect.top, rect.right - 6, rect.bottom), live_view::Ink(item), false);
     return true;
 }
-bool TopBar::PressActivity(int id) {
-    if (id < kActivity) return false;
-    size_t selected = size_t(id - kActivity);
-    if (id == kMoreActivities) {
-        std::vector<GlassMenuItem> entries;
-        std::vector<std::wstring> keys;
-        for (const auto& item : activities) {
-            entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + live_view::CompactText(item)});
-            keys.push_back(activity::Key(item));
-        }
-        POINT point{};
-        input::PointerPosition(&point);
-        const int choice = glass_menu::Run(entries, point) - 1;
-        if (choice < 0 || choice >= int(keys.size())) return true;
-        ReadActivities();
-        const auto found = std::find_if(activities.begin(), activities.end(), [&](const auto& item) { return activity::Key(item) == keys[size_t(choice)]; });
-        if (found == activities.end()) return true;
-        selected = size_t(found - activities.begin());
-    }
+bool TopBar::OpenActivityDrop(int& id, size_t& selected) {
     if (selected >= activities.size()) return true;
     const auto item = activities[selected];
     if (drop) drop->Close();
@@ -149,6 +135,28 @@ bool TopBar::PressActivity(int id) {
     return true;
 }
 
+bool TopBar::PressActivity(int id) {
+    if (id < kActivity) return false;
+    size_t selected = size_t(id - kActivity);
+    if (id == kMoreActivities) {
+        std::vector<GlassMenuItem> entries;
+        std::vector<std::wstring> keys;
+        for (const auto& item : activities) {
+            entries.push_back({int(entries.size() + 1), live_view::Title(item) + L" · " + live_view::CompactText(item)});
+            keys.push_back(activity::Key(item));
+        }
+        POINT point{};
+        input::PointerPosition(&point);
+        const int choice = glass_menu::Run(entries, point) - 1;
+        if (choice < 0 || choice >= int(keys.size())) return true;
+        ReadActivities();
+        const auto found = std::find_if(activities.begin(), activities.end(), [&](const auto& item) { return activity::Key(item) == keys[size_t(choice)]; });
+        if (found == activities.end()) return true;
+        selected = size_t(found - activities.begin());
+    }
+    return OpenActivityDrop(id, selected);
+}
+
 bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& rect, HWND& owner) const {
     if (concealed || key.empty()) return false;
     auto visible = [&](HWND w) { return w && IsWindowVisible(w) && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == on; };
@@ -163,9 +171,9 @@ bool TopBar::ActivityFlightTarget(const std::wstring& key, HMONITOR on, RECT& re
         owner = right->Handle();
         RECT bounds{};
         if (!GetWindowRect(owner, &bounds)) return false;
-        const float s = right->Scale();
-        rect = {bounds.left + LONG((part.left + 2) * s), bounds.top + LONG(2 * s),
-                bounds.left + LONG((part.left + part.width - 2) * s), bounds.top + LONG((Height() - 2) * s)};
+        const float scale = right->Scale();
+        rect = {bounds.left + LONG((part.left + 2) * scale), bounds.top + LONG(2 * scale),
+                bounds.left + LONG((part.left + part.width - 2) * scale), bounds.top + LONG((Height() - 2) * scale)};
         return !IsRectEmpty(&rect);
     }
     return false; // An overflow menu or another glance is not this activity.

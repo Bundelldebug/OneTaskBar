@@ -140,6 +140,33 @@ void WindowSwitcher::Open(int step, HWND foreground) {
     }
 }
 
+void WindowSwitcher::ShapeSwitcher(float& scale, int& y) {
+    if (!surface.Visible()) legibility = readability::At(surface.Handle(), surface.Scale());
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, drawnWidth, height);
+    surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), y, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
+    surface.SetInputArea(shape);
+    if (!surface.Visible()) {
+        arrival.Begin([this, shape] {
+            arrival.Glass(surface, shape, kRadius, legibility);
+            // The thumbnails are DWM's, so they are faded in with the rest.
+            DWM_THUMBNAIL_PROPERTIES properties{};
+            properties.dwFlags = DWM_TNP_OPACITY;
+            properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
+            for (auto& tile : tiles)
+                if (tile.thumbnail) DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
+            Render();
+        });
+    }
+    arrival.Glass(surface, shape, kRadius, legibility);
+    surface.SetPlateOpacity(1);
+    surface.SetBackdropOpacity(1);
+    surface.SetContentMotion(1, 1, .5f, 0, 0);
+    if (!surface.Visible()) surface.Show();
+    first = -1;
+    Page();
+    Render();
+}
+
 // SwitchLayout.Fit: the strip's size and place on the monitor of the window that was in front.
 void WindowSwitcher::Arrange() {
     HMONITOR monitor = MonitorFromWindow(origin, MONITOR_DEFAULTTOPRIMARY);
@@ -178,30 +205,7 @@ void WindowSwitcher::Arrange() {
         FrameClock::Instance().Stop(&widthAt);
         drawnWidth = width;
     }
-    if (!surface.Visible()) legibility = readability::At(surface.Handle(), surface.Scale());
-    D2D1_RECT_F shape = D2D1::RectF(0, 0, drawnWidth, height);
-    surface.Place(int(workLeft - std::lround(drawnWidth * scale / 2)), y, int(std::lround(drawnWidth * scale)), int(std::lround(height * scale)));
-    surface.SetInputArea(shape);
-    if (!surface.Visible()) {
-        arrival.Begin([this, shape] {
-            arrival.Glass(surface, shape, kRadius, legibility);
-            // The thumbnails are DWM's, so they are faded in with the rest.
-            DWM_THUMBNAIL_PROPERTIES properties{};
-            properties.dwFlags = DWM_TNP_OPACITY;
-            properties.opacity = BYTE(255 * (arrival.Running() ? arrival.Head() : 1.f));
-            for (auto& tile : tiles)
-                if (tile.thumbnail) DwmUpdateThumbnailProperties(tile.thumbnail, &properties);
-            Render();
-        });
-    }
-    arrival.Glass(surface, shape, kRadius, legibility);
-    surface.SetPlateOpacity(1);
-    surface.SetBackdropOpacity(1);
-    surface.SetContentMotion(1, 1, .5f, 0, 0);
-    if (!surface.Visible()) surface.Show();
-    first = -1;
-    Page();
-    Render();
+    ShapeSwitcher(scale, y);
 }
 
 void WindowSwitcher::PlaceStrip() {
@@ -293,6 +297,44 @@ void WindowSwitcher::Page() {
     }
 }
 
+void WindowSwitcher::DrawSwitcherTile(ID2D1DeviceContext*& context, auto& brush, float& scale) {
+    for (const auto& tile : tiles) {
+        const AppWindow& item = items[size_t(tile.index)];
+        bool chosen = tile.index == selected;
+        if (chosen) {
+            // the chosen card's face, sliding over from the card chosen before.
+            brush->SetColor(D2D1::ColorF(0x59 / 255.f, 0x62 / 255.f, 0x5F / 255.f, 0x8A / 255.f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(Frame(), kCardRadius, kCardRadius), brush.Get());
+        }
+        brush->SetColor(D2D1::ColorF(0x47 / 255.f, 0x4F / 255.f, 0x4F / 255.f, 0x32 / 255.f));
+        context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, 9, 9), brush.Get());
+        std::wstring source = !item.appId.empty() ? L"shell:AppsFolder\\" + item.appId : item.executable;
+        std::wstring identity = !item.appId.empty() ? item.appId : item.executable;
+        float middle = (tile.card.left + tile.card.right) / 2;
+        if (auto* icon = Icons::Get(context, source, int(26 * scale + .5f), identity))
+            context->DrawBitmap(icon, D2D1::RectF(middle - 13, tile.card.top + 8, middle + 13, tile.card.top + 34), 1,
+                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        // Without a thumbnail the icon stands in the preview.
+        if (!tile.thumbnail) {
+            if (auto* big = Icons::Get(context, source, int(38 * scale + .5f), identity)) {
+                float cy = (tile.image.top + tile.image.bottom) / 2;
+                context->DrawBitmap(big, D2D1::RectF(middle - 19, cy - 19, middle + 19, cy + 19), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            }
+        }
+        if (!chosen && !style::companionBar) continue;
+        float top = tile.image.bottom + 5;
+        draw::Label(context, NameOf(item), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                    D2D1::RectF(tile.card.left + 10, top, tile.card.right - 10, top + 16), material::Text(), false);
+        draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
+                    D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
+    }
+    if (style::companionBar && !tiles.empty()) {
+        // The light focus frame follows arrows/hover even when the next card has a live DWM preview.
+        brush->SetColor(D2D1::ColorF(0xEBF2FF, .83f));
+        context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(Frame(), 1, 1), kCardRadius, kCardRadius), brush.Get(), 1.5f);
+    }
+}
+
 void WindowSwitcher::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, D2D1::RectF(0, 0, drawnWidth, height), kRadius, [&] {
@@ -324,41 +366,7 @@ void WindowSwitcher::Render() {
             draw::Label(context, words, 12, query.empty() ? DWRITE_FONT_WEIGHT_NORMAL : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                         D2D1::RectF(line.left + 32, line.top, line.right - 12, line.bottom), D2D1::ColorF(1, 1, 1, query.empty() ? .55f : .95f), false);
         }
-        for (const auto& tile : tiles) {
-            const AppWindow& item = items[size_t(tile.index)];
-            bool chosen = tile.index == selected;
-            if (chosen) {
-                // the chosen card's face, sliding over from the card chosen before.
-                brush->SetColor(D2D1::ColorF(0x59 / 255.f, 0x62 / 255.f, 0x5F / 255.f, 0x8A / 255.f));
-                context->FillRoundedRectangle(D2D1::RoundedRect(Frame(), kCardRadius, kCardRadius), brush.Get());
-            }
-            brush->SetColor(D2D1::ColorF(0x47 / 255.f, 0x4F / 255.f, 0x4F / 255.f, 0x32 / 255.f));
-            context->FillRoundedRectangle(D2D1::RoundedRect(tile.image, 9, 9), brush.Get());
-            std::wstring source = !item.appId.empty() ? L"shell:AppsFolder\\" + item.appId : item.executable;
-            std::wstring identity = !item.appId.empty() ? item.appId : item.executable;
-            float middle = (tile.card.left + tile.card.right) / 2;
-            if (auto* icon = Icons::Get(context, source, int(26 * scale + .5f), identity))
-                context->DrawBitmap(icon, D2D1::RectF(middle - 13, tile.card.top + 8, middle + 13, tile.card.top + 34), 1,
-                                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            // Without a thumbnail the icon stands in the preview.
-            if (!tile.thumbnail) {
-                if (auto* big = Icons::Get(context, source, int(38 * scale + .5f), identity)) {
-                    float cy = (tile.image.top + tile.image.bottom) / 2;
-                    context->DrawBitmap(big, D2D1::RectF(middle - 19, cy - 19, middle + 19, cy + 19), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-                }
-            }
-            if (!chosen && !style::companionBar) continue;
-            float top = tile.image.bottom + 5;
-            draw::Label(context, NameOf(item), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                        D2D1::RectF(tile.card.left + 10, top, tile.card.right - 10, top + 16), material::Text(), false);
-            draw::Label(context, item.title, 9, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(tile.card.left + 10, top + 16, tile.card.right - 10, top + 29),
-                        D2D1::ColorF(0xED / 255.f, 0xF0 / 255.f, 0xEF / 255.f, 0xE8 / 255.f), false);
-        }
-        if (style::companionBar && !tiles.empty()) {
-            // The light focus frame follows arrows/hover even when the next card has a live DWM preview.
-            brush->SetColor(D2D1::ColorF(0xEBF2FF, .83f));
-            context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(Frame(), 1, 1), kCardRadius, kCardRadius), brush.Get(), 1.5f);
-        }
+        DrawSwitcherTile(context, brush, scale);
         });
     });
 }
@@ -454,6 +462,27 @@ int WindowSwitcher::HitTile(float x, float y) const {
     return -1;
 }
 
+bool WindowSwitcher::SelectSwitcherItem(WPARAM& wParam) {
+    if (wParam != kPulse || !Active()) return false;
+    // The Alt release can be missed (an elevated window in front), so it is also looked for here.
+    if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) {
+        Finish(true);
+        return true;
+    }
+    bool gone = std::any_of(all.begin(), all.end(), [](const AppWindow& item) { return !IsWindow(item.handle); });
+    if (!gone) return true;
+    std::vector<AppWindow> left;
+    for (const auto& item : all)
+        if (IsWindow(item.handle)) left.push_back(item);
+    if (left.empty()) {
+        Finish(false);
+        return true;
+    }
+    all = left;
+    Filter();
+    return true;
+}
+
 bool WindowSwitcher::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     float scale = surface.Scale();
     switch (message) {
@@ -461,24 +490,7 @@ bool WindowSwitcher::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         Finish(false);
         return true;
     case WM_TIMER: {
-        if (w != kPulse || !Active()) return false;
-        // The Alt release can be missed (an elevated window in front), so it is also looked for here.
-        if (!(GetAsyncKeyState(VK_MENU) & 0x8000)) {
-            Finish(true);
-            return true;
-        }
-        bool gone = std::any_of(all.begin(), all.end(), [](const AppWindow& item) { return !IsWindow(item.handle); });
-        if (!gone) return true;
-        std::vector<AppWindow> left;
-        for (const auto& item : all)
-            if (IsWindow(item.handle)) left.push_back(item);
-        if (left.empty()) {
-            Finish(false);
-            return true;
-        }
-        all = left;
-        Filter();
-        return true;
+        return SelectSwitcherItem(w);
     }
     case WM_MOUSEMOVE: {
         // Hovering chooses only once the pointer has really moved, so a strip opening under it keeps the key choice.
@@ -523,28 +535,8 @@ LRESULT CALLBACK WindowSwitcher::OutsideHook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
-
-bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder) {
-    bool passed = true;
-    auto expect = [&](bool ok, const char* name) {
-        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
-        passed = ok && passed;
-    };
-    auto pump = [](int ms) {
-        auto until = GetTickCount64() + ULONGLONG(ms);
-        MSG message;
-        while (GetTickCount64() < until) {
-            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
-            Sleep(4);
-        }
-    };
-    const bool previousMode = style::companionBar;
-    style::companionBar = true;
-    WindowSwitcher strip;
+bool WindowSwitcher::CheckSwitcherStrip(const std::wstring& folder, bool& passed, auto& expect, auto& pump,
+    const bool& previousMode, auto& strip) {
     strip.probing = true;
     strip.all = {AppWindow{nullptr, L"Notes"}, AppWindow{nullptr, L"Mail"}, AppWindow{nullptr, L"Spotify"}, AppWindow{nullptr, L"Paint"}};
     strip.items = strip.all;
@@ -581,6 +573,30 @@ bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder
            "dismissal retires the input, DWM thumbnails and frame subscription");
     style::companionBar = previousMode;
     return passed;
+}
+
+bool WindowSwitcher::CheckMotion(std::string& report, const std::wstring& folder) {
+    bool passed = true;
+    auto expect = [&](bool ok, const char* name) {
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = ok && passed;
+    };
+    auto pump = [](int ms) {
+        auto until = GetTickCount64() + ULONGLONG(ms);
+        MSG message;
+        while (GetTickCount64() < until) {
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if (FrameClock::Instance().Active()) FrameClock::Instance().Tick();
+            Sleep(4);
+        }
+    };
+    const bool previousMode = style::companionBar;
+    style::companionBar = true;
+    WindowSwitcher strip;
+    return CheckSwitcherStrip(folder, passed, expect, pump, previousMode, strip);
 }
 
 }  // namespace otb

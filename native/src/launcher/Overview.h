@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -84,6 +85,20 @@ private:
     int selected = 0, pageStart = 0, hover = kNone, down = kNone;
     double progress = 0, from = 0, elapsed = 0;
     bool leaving = false, tracking = false, probing = false;
+
+    void ReadDesktopPage();
+    void DrawOverviewCard(auto& page, ID2D1DeviceContext*& context, auto& fill, auto& button, auto& icon);
+    void DrawWindowImage(ID2D1DeviceContext*& context, auto& brush, auto& fill, auto& icon, float& middle,
+        float& stripLeft, float& stripRight, auto& widths, float& x, size_t& index);
+    void DrawDesktopStrip(float& away, ID2D1DeviceContext*& context, auto& brush, auto& fill, auto& button, auto& icon);
+    void DrawOverviewAction(float& away, ID2D1DeviceContext*& context, auto& button);
+    static void ExecuteDesktopCommand(const int& operation, const HWND& window, const GUID& target, const bool& single,
+        const int& wait);
+    void SelectWindowCard(int& hit);
+    bool ActivateOverviewHit(LRESULT& result, float& x, float& y);
+    bool TrackOverviewHit(float& x, float& y);
+    bool MoveWindowSelection(WPARAM& wParam);
+    std::optional<bool> DispatchOverviewInput(UINT& message, WPARAM& wParam, LRESULT& result, float& x, float& y);
 };
 
 }  // namespace otb

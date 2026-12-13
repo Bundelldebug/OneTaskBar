@@ -41,6 +41,9 @@ public:
 
 private:
     static LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l);
+
+    static bool TrackHeldKey(bool& down, DWORD& key, bool& modifiers);
+    static void HandleTabChord();
 };
 
 }  // namespace otb

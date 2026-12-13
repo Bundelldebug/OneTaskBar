@@ -167,82 +167,8 @@ void Island::ReadTone() {
     accent = palette.progress;
 }
 
-void Island::RenderSquircle(ID2D1DeviceContext* context) {
-    ReadTone();
-    if (DeckMotion()) {
-        RenderDeck(context);
-        return;
-    }
-    const Content now = content;
-    float words = Smooth((contentAge - (now.kind == Kind::Card ? .24 : before.kind == Kind::Card ? .1 : .14)) / .16);
-    float leaving = 1 - Smooth(contentAge / .1);
-    bool swapping = now.kind == Kind::Compact && before.kind == Kind::Compact && swapDirection != 0 && contentAge < .36 && style::Animations();
-    float radius = now.kind == Kind::Card ? kSquircleCardRadius : now.kind == Kind::Notice ? 29.f : (current.bottom - current.top) / 2;
-    if (now.kind == Kind::Card) radius = std::min(kSquircleCardRadius, (current.bottom - current.top) / 2);
-
-    // The body: black, lighter while pressed; the media card turns to the cover's dark glass as it grows.
-    D2D1_COLOR_F face = pressed && now.kind == Kind::Compact ? Rgb(0x1A1A1A) : Rgb(0x000000);
-    D2D1_COLOR_F glass = D2D1::ColorF(tone.r * .6f, tone.g * .6f, tone.b * .6f, .96f);
-    if (now.kind == Kind::Card && now.source == Source::Media) {
-        face = Blend(Rgb(0x000000), glass, Smooth((contentAge - .12) / .2));
-        // As on the phone, the screen shows through the card while it takes its colour.
-        face.a -= .2f * std::sin(3.14159f * std::clamp(float(contentAge - .12) / .24f, 0.f, 1.f));
-    }
-    else if (before.kind == Kind::Card && before.source == Source::Media && contentAge < .12) face = Blend(glass, Rgb(0x000000), Smooth(contentAge / .1));
-
-    // The pill's old or new content, laid out in `box`.
-    auto draw = [&](const Content& what, const D2D1_RECT_F& box, float opacity, const D2D1_RECT_F& within, float corner) {
-        if (opacity <= 0 || what.kind == Kind::Idle) return;
-        auto clip = Outline(within, std::min(corner, (within.bottom - within.top) / 2));
-        if (!clip) return;
-        content = what;
-        Soft(context, (1 - opacity) * 6, opacity, clip.Get(), [&] {
-            switch (what.kind) {
-            case Kind::Compact:
-                SquircleCompact(context, box);
-                break;
-            case Kind::Volume:
-            case Kind::Charge:
-                DrawLevel(context, box);
-                break;
-            case Kind::Card:
-                if (what.source == Source::Media) SquircleCard(context, box);
-                else DrawActivityCard(context, box);
-                break;
-            case Kind::Notice:
-                DrawNotice(context, box);
-                break;
-            default:
-                break;
-            }
-        });
-        content = now;
-    };
-
-    if (swapping) {
-        // Two blobs: the old one gives way from its side while the new one grows from the other.
-        float k = Smooth((contentAge - .03) / .3), bell = std::sin(3.14159f * k);
-        D2D1_RECT_F whole = current;
-        whole.left -= 7 * bell;
-        whole.right += 7 * bell;
-        float width = whole.right - whole.left, gap = 4 * std::min(1.f, bell * 3);
-        float share = (width - gap) * k;
-        D2D1_RECT_F fresh = whole, old = whole;
-        if (swapDirection > 0) {
-            old.right = whole.right - share - gap;
-            fresh.left = whole.right - share;
-        } else {
-            old.left = whole.left + share + gap;
-            fresh.right = whole.left + share;
-        }
-        Fill(context, old, radius, Rgb(0x000000));
-        Fill(context, fresh, radius, Rgb(0x000000));
-        draw(before, from, leaving, old, radius);
-        draw(now, to, Smooth((contentAge - .24) / .16), contentAge > .3 ? current : fresh, radius);
-        spots.clear();
-        return;
-    }
-
+void Island::DrawCurrentSource(ID2D1DeviceContext*& context, auto& now, float& words, float& leaving, float& radius,
+    D2D1_COLOR_F& face, auto& draw) {
     // The rim in the cover's colour and the slivers come after the words.
     float dress = now.kind == Kind::Compact ? Smooth((contentAge - .26) / .15) : 0;
     Fill(context, current, radius, face);
@@ -278,6 +204,94 @@ void Island::RenderSquircle(ID2D1DeviceContext* context) {
         spots.clear();
     }
     draw(now, to, words, current, radius);
+}
+
+void Island::DrawSquircleContent(ID2D1DeviceContext*& context, auto& now, auto& what, const D2D1_RECT_F& box,
+    float& opacity, const D2D1_RECT_F& within, float& corner) {
+    if (opacity <= 0 || what.kind == Kind::Idle) return;
+    auto clip = Outline(within, std::min(corner, (within.bottom - within.top) / 2));
+    if (!clip) return;
+    content = what;
+    Soft(context, (1 - opacity) * 6, opacity, clip.Get(), [&] {
+        switch (what.kind) {
+        case Kind::Compact:
+            SquircleCompact(context, box);
+            break;
+        case Kind::Volume:
+        case Kind::Charge:
+            DrawLevel(context, box);
+            break;
+        case Kind::Card:
+            if (what.source == Source::Media) SquircleCard(context, box);
+            else DrawActivityCard(context, box);
+            break;
+        case Kind::Notice:
+            DrawNotice(context, box);
+            break;
+        default:
+            break;
+        }
+    });
+    content = now;
+}
+
+void Island::RenderWholeSquircle(ID2D1DeviceContext*& context, auto& now, float& leaving, float& radius, auto& draw) {
+    // Two blobs: the old one gives way from its side while the new one grows from the other.
+    float k = Smooth((contentAge - .03) / .3), bell = std::sin(3.14159f * k);
+    D2D1_RECT_F whole = current;
+    whole.left -= 7 * bell;
+    whole.right += 7 * bell;
+    float width = whole.right - whole.left, gap = 4 * std::min(1.f, bell * 3);
+    float share = (width - gap) * k;
+    D2D1_RECT_F fresh = whole, old = whole;
+    if (swapDirection > 0) {
+        old.right = whole.right - share - gap;
+        fresh.left = whole.right - share;
+    } else {
+        old.left = whole.left + share + gap;
+        fresh.right = whole.left + share;
+    }
+    Fill(context, old, radius, Rgb(0x000000));
+    Fill(context, fresh, radius, Rgb(0x000000));
+    draw(before, from, leaving, old, radius);
+    draw(now, to, Smooth((contentAge - .24) / .16), contentAge > .3 ? current : fresh, radius);
+    spots.clear();
+    return;
+}
+
+void Island::RenderSquircle(ID2D1DeviceContext* context) {
+    ReadTone();
+    if (DeckMotion()) {
+        RenderDeck(context);
+        return;
+    }
+    const Content now = content;
+    float words = Smooth((contentAge - (now.kind == Kind::Card ? .24 : before.kind == Kind::Card ? .1 : .14)) / .16);
+    float leaving = 1 - Smooth(contentAge / .1);
+    bool swapping = now.kind == Kind::Compact && before.kind == Kind::Compact && swapDirection != 0 && contentAge < .36 && style::Animations();
+    float radius = now.kind == Kind::Card ? kSquircleCardRadius : now.kind == Kind::Notice ? 29.f : (current.bottom - current.top) / 2;
+    if (now.kind == Kind::Card) radius = std::min(kSquircleCardRadius, (current.bottom - current.top) / 2);
+
+    // The body: black, lighter while pressed; the media card turns to the cover's dark glass as it grows.
+    D2D1_COLOR_F face = pressed && now.kind == Kind::Compact ? Rgb(0x1A1A1A) : Rgb(0x000000);
+    D2D1_COLOR_F glass = D2D1::ColorF(tone.r * .6f, tone.g * .6f, tone.b * .6f, .96f);
+    if (now.kind == Kind::Card && now.source == Source::Media) {
+        face = Blend(Rgb(0x000000), glass, Smooth((contentAge - .12) / .2));
+        // As on the phone, the screen shows through the card while it takes its colour.
+        face.a -= .2f * std::sin(3.14159f * std::clamp(float(contentAge - .12) / .24f, 0.f, 1.f));
+    }
+    else if (before.kind == Kind::Card && before.source == Source::Media && contentAge < .12) face = Blend(glass, Rgb(0x000000), Smooth(contentAge / .1));
+
+    // The pill's old or new content, laid out in `box`.
+    auto draw = [&](const Content& what, const D2D1_RECT_F& box, float opacity, const D2D1_RECT_F& within, float corner) {
+        DrawSquircleContent(context, now, what, box, opacity, within, corner);
+    };
+
+    if (swapping) {
+        return RenderWholeSquircle(context, now, leaving, radius, draw);
+    }
+
+    DrawCurrentSource(context, now, words, leaving, radius, face, draw);
 }
 
 std::array<D2D1_RECT_F, 2> Island::CompactWings(const D2D1_RECT_F& box) const {
@@ -331,11 +345,11 @@ void Island::SquircleCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box
                 item->running ? White() : White(.6f), false);
 }
 
-void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    float x = box.left, y = box.top, w = box.right - box.left, h = box.bottom - box.top;
+void Island::DrawOutputCard(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, float& x, float& width, float& y,
+    float& height) {
     // The cover blown up behind, dark towards the edges.
     if (media.cover) {
-        D2D1_RECT_F picture = D2D1::RectF(x + w * .16f, y, box.right - w * .16f, box.bottom);
+        D2D1_RECT_F picture = D2D1::RectF(x + width * .16f, y, box.right - width * .16f, box.bottom);
         Art(context, Cover(context), picture, 0, .5f);
         D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(tone.r * .6f, tone.g * .6f, tone.b * .6f, 1)},
                                       {.5f, D2D1::ColorF(tone.r * .6f, tone.g * .6f, tone.b * .6f, 0)},
@@ -349,55 +363,21 @@ void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
         if (sides) context->FillRectangle(D2D1::RectF(picture.left - 1, y, picture.right + 1, box.bottom), sides.Get());
         Com<ID2D1SolidColorBrush> shade;
         context->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, .28f), shade.Put());
-        if (shade) context->FillRectangle(D2D1::RectF(x, y + h * .55f, box.right, box.bottom), shade.Get());
+        if (shade) context->FillRectangle(D2D1::RectF(x, y + height * .55f, box.right, box.bottom), shade.Get());
     }
     std::wstring device = audio ? audio->DeviceName() : L"";
-    draw::Label(context, device, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 27, y + 14, x + w - 70, y + 30), White(.92f), false);
+    draw::Label(context, device, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 27, y + 14, x + width - 70, y + 30), White(.92f), false);
     glyphs::Draw(context, "audio-output", White(), D2D1::Point2F(x + 321, y + 22), 18);
     spots.push_back(Spot{D2D1::RectF(x + 303, y + 6, x + 341, y + 40), kOutput});
     std::wstring line = L"♪  " + media.title + (media.artist.empty() ? L"" : L"  •  " + media.artist);
     Scroll(context, lineTitle, line, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(x + 24, y + 36, box.right - 24, y + 54), White(), true);
     spots.push_back(Spot{D2D1::RectF(x, y, box.right - 60, y + 54), kHead});
     if (MediaCard::CanOpen(media)) {
-        spots.push_back(Spot{D2D1::RectF(x + w * .16f, y, box.right - w * .16f, box.bottom), kCover});
+        spots.push_back(Spot{D2D1::RectF(x + width * .16f, y, box.right - width * .16f, box.bottom), kCover});
     }
+}
 
-    // The progress with its waves and the ringed knob.
-    double at = media.Current(), length = media.duration;
-    float done = length > 0 ? float(std::clamp(at / length, 0.0, 1.0)) : 0;
-    float left = x + 25, right = x + w - 24, base = y + 72, knob = left + (right - left) * done;
-    Fill(context, D2D1::RectF(left, base - 2.5f, right, base + 2.5f), 2.5f, White(.22f));
-    D2D1_COLOR_F ink = accent;
-    double time = media.playing && style::Animations() ? double(GetTickCount64() % 1000000) / 1000 : 0;
-    if (knob - left > 12)
-        for (int layer = 0; layer < 3; ++layer) {
-            Com<ID2D1SolidColorBrush> brush;
-            D2D1_COLOR_F colour = layer == 2 ? Blend(ink, White(), .55f) : ink;
-            colour.a = layer == 0 ? .4f : layer == 1 ? .65f : .55f;
-            context->CreateSolidColorBrush(colour, brush.Put());
-            Com<ID2D1PathGeometry> wave;
-            Graphics::Instance().D2DFactory()->CreatePathGeometry(wave.Put());
-            Com<ID2D1GeometrySink> sink;
-            if (!brush || !wave || FAILED(wave->Open(sink.Put()))) continue;
-            sink->BeginFigure(D2D1::Point2F(left, base), D2D1_FIGURE_BEGIN_FILLED);
-            for (float p = left; p <= knob; p += 3) {
-                float along = (p - left) / (knob - left), envelope = std::sin(3.14159f * std::clamp(along, 0.f, 1.f));
-                float swell = float(std::sin(p / (13.0 + layer * 5) + time * (2.2 + layer * .8) + layer * 2.1) * .5 + .5);
-                sink->AddLine(D2D1::Point2F(p, base - 1 - envelope * swell * (9.5f - layer * 2)));
-            }
-            sink->AddLine(D2D1::Point2F(knob, base));
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->Close();
-            context->FillGeometry(wave.Get(), brush.Get());
-        }
-    Fill(context, D2D1::RectF(left, base - 2.5f, std::max(left + 5, knob), base + 2.5f), 2.5f, ink);
-    Disc(context, D2D1::Point2F(knob, base), 9, White());
-    Disc(context, D2D1::Point2F(knob, base), 6.5f, ink);
-    spots.push_back(Spot{D2D1::RectF(left, base - 11, right, base + 11), kSeek});
-    draw::Label(context, Clock(at), 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 2, y + 81, left + 60, y + 96), White(.55f), false);
-    draw::Label(context, length > 0 ? Clock(length) : L"", 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(right - 60, y + 81, right + 2, y + 96),
-                White(.55f), false);
-
+void Island::DrawMediaTransport(ID2D1DeviceContext*& context, float& y, float& x, D2D1_COLOR_F& ink) {
     // Shuffle, previous, play or pause, next, repeat.
     float row = y + 116;
     for (float centre : {118.f, 178.f, 238.f}) Disc(context, D2D1::Point2F(x + centre, row), 21, White(.1f));
@@ -421,6 +401,55 @@ void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     }
     if (media.repeat) Disc(context, D2D1::Point2F(cx, row + 14), 1.8f, ink);
     spots.push_back(Spot{D2D1::RectF(cx - 21, row - 21, cx + 21, row + 21), kRepeat});
+}
+
+bool Island::DrawSquircleLayer(ID2D1DeviceContext*& context, float& left, float& base, float& knob, D2D1_COLOR_F& ink,
+    double& time, int& layer) {
+    Com<ID2D1SolidColorBrush> brush;
+    D2D1_COLOR_F colour = layer == 2 ? Blend(ink, White(), .55f) : ink;
+    colour.a = layer == 0 ? .4f : layer == 1 ? .65f : .55f;
+    context->CreateSolidColorBrush(colour, brush.Put());
+    Com<ID2D1PathGeometry> wave;
+    Graphics::Instance().D2DFactory()->CreatePathGeometry(wave.Put());
+    Com<ID2D1GeometrySink> sink;
+    if (!brush || !wave || FAILED(wave->Open(sink.Put()))) return true;
+    sink->BeginFigure(D2D1::Point2F(left, base), D2D1_FIGURE_BEGIN_FILLED);
+    for (float p = left; p <= knob; p += 3) {
+        float along = (p - left) / (knob - left), envelope = std::sin(3.14159f * std::clamp(along, 0.f, 1.f));
+        float swell = float(std::sin(p / (13.0 + layer * 5) + time * (2.2 + layer * .8) + layer * 2.1) * .5 + .5);
+        sink->AddLine(D2D1::Point2F(p, base - 1 - envelope * swell * (9.5f - layer * 2)));
+    }
+    sink->AddLine(D2D1::Point2F(knob, base));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    sink->Close();
+    context->FillGeometry(wave.Get(), brush.Get());
+    return false;
+}
+
+void Island::SquircleCard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+    float x = box.left, y = box.top, w = box.right - box.left, h = box.bottom - box.top;
+    DrawOutputCard(context, box, x, w, y, h);
+
+    // The progress with its waves and the ringed knob.
+    double at = media.Current(), length = media.duration;
+    float done = length > 0 ? float(std::clamp(at / length, 0.0, 1.0)) : 0;
+    float left = x + 25, right = x + w - 24, base = y + 72, knob = left + (right - left) * done;
+    Fill(context, D2D1::RectF(left, base - 2.5f, right, base + 2.5f), 2.5f, White(.22f));
+    D2D1_COLOR_F ink = accent;
+    double time = media.playing && style::Animations() ? double(GetTickCount64() % 1000000) / 1000 : 0;
+    if (knob - left > 12)
+        for (int layer = 0; layer < 3; ++layer) {
+            if (DrawSquircleLayer(context, left, base, knob, ink, time, layer)) continue;
+        }
+    Fill(context, D2D1::RectF(left, base - 2.5f, std::max(left + 5, knob), base + 2.5f), 2.5f, ink);
+    Disc(context, D2D1::Point2F(knob, base), 9, White());
+    Disc(context, D2D1::Point2F(knob, base), 6.5f, ink);
+    spots.push_back(Spot{D2D1::RectF(left, base - 11, right, base + 11), kSeek});
+    draw::Label(context, Clock(at), 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 2, y + 81, left + 60, y + 96), White(.55f), false);
+    draw::Label(context, length > 0 ? Clock(length) : L"", 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(right - 60, y + 81, right + 2, y + 96),
+                White(.55f), false);
+
+    DrawMediaTransport(context, y, x, ink);
 }
 
 }  // namespace otb

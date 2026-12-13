@@ -60,6 +60,31 @@ void TopBar::ReflowFromFinder(const RECT& drawn){
     if(EqualRect(&drawn,&finderDrawn))return;
     finderDrawn=drawn;UpdateCompanionOffsets();
 }
+void TopBar::StartFinderAnimation() {
+    finderWing=std::make_unique<Surface>(L"One TaskBar upper Finder",false,true);
+    finderWing->OnMessage([this](UINT m,WPARAM,LPARAM lp,LRESULT& r){
+        auto& w=*finderWing;
+        switch(m){
+        case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
+        case WM_MOUSEMOVE:if(!finderHot){
+            TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w.Handle(),0};TrackMouseEvent(&t);
+            AnimateFinder(finderDown,true);}return true;
+        case WM_MOUSELEAVE:if(finderHot)AnimateFinder(finderDown,false);return true;
+        case WM_LBUTTONDOWN:SetCapture(w.Handle());AnimateFinder(true,true);return true;
+        case WM_LBUTTONUP:{
+            const bool down=finderDown;POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w.Handle(),&p);
+            const RECT source=UpperFinderBounds();const bool hit=PtInRect(&source,p)&&w.ElasticContains(p);
+            AnimateFinder(false,hit);if(GetCapture()==w.Handle())ReleaseCapture();
+            if(down&&hit&&openUpperFinder){
+                if(beforeCompanionOpen)beforeCompanionOpen(CompanionPanel::Finder);
+                openUpperFinder(source);
+            }return true;
+        }
+        case WM_CANCELMODE:case WM_CAPTURECHANGED:if(finderDown)AnimateFinder(false,false);return false;
+        default:return false;}
+    });
+}
+
 void TopBar::ReserveFinder(RECT& center,const RECT& monitor,LONG gap,LONG gutter){
     // Keep its exact pressed rectangle throughout the round trip, even if Home
     // changes while a search result/timer is being activated.
@@ -79,28 +104,7 @@ void TopBar::ReserveFinder(RECT& center,const RECT& monitor,LONG gap,LONG gutter
     if(x<monitor.left+gutter){finderSlot={};if(finderWing&&finderWing->Visible())finderWing->Hide();return;}
     const RECT next{x,referenceY,x+size,referenceY+size};finderSlot=next;
     if(!finderWing){
-        finderWing=std::make_unique<Surface>(L"One TaskBar upper Finder",false,true);
-        finderWing->OnMessage([this](UINT m,WPARAM,LPARAM lp,LRESULT& r){
-            auto& w=*finderWing;
-            switch(m){
-            case WM_MOUSEACTIVATE:r=MA_NOACTIVATE;return true;
-            case WM_MOUSEMOVE:if(!finderHot){
-                TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w.Handle(),0};TrackMouseEvent(&t);
-                AnimateFinder(finderDown,true);}return true;
-            case WM_MOUSELEAVE:if(finderHot)AnimateFinder(finderDown,false);return true;
-            case WM_LBUTTONDOWN:SetCapture(w.Handle());AnimateFinder(true,true);return true;
-            case WM_LBUTTONUP:{
-                const bool down=finderDown;POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w.Handle(),&p);
-                const RECT source=UpperFinderBounds();const bool hit=PtInRect(&source,p)&&w.ElasticContains(p);
-                AnimateFinder(false,hit);if(GetCapture()==w.Handle())ReleaseCapture();
-                if(down&&hit&&openUpperFinder){
-                    if(beforeCompanionOpen)beforeCompanionOpen(CompanionPanel::Finder);
-                    openUpperFinder(source);
-                }return true;
-            }
-            case WM_CANCELMODE:case WM_CAPTURECHANGED:if(finderDown)AnimateFinder(false,false);return false;
-            default:return false;}
-        });
+        StartFinderAnimation();
     }
     auto& w=*finderWing;RECT old{};GetWindowRect(w.Handle(),&old);
     w.UseMonitorDpi(MonitorFromRect(&monitor,MONITOR_DEFAULTTONEAREST));

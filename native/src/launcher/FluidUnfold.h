@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 
 #include "core/Com.h"
@@ -66,6 +67,9 @@ private:
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
     bool fromPart = false, fromSheet = false;
     int legibility = 0;
+
+    void ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F& shape, float& corner, D2D1_POINT_2F& drop);
+    float UpdatePanelShape(double& at);
 };
 
 }  // namespace otb

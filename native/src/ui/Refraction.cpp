@@ -108,6 +108,85 @@ bool refraction::Enabled() {
     return Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["LiquidRefraction"].Bool(false);
 }
 
+namespace refraction {
+static bool SampleRim(bool& rim, int& width, int& height, double& edge, int& y, int& x) {
+    // The rim leaves the middle empty: nothing to work out there.
+    if (rim && x > edge && x < width - edge && y > edge && y < height - edge) {
+        x = int(std::ceil(width - edge)) - 1;
+        return true;
+    }
+    return false;
+}
+
+static void ApplyVibrance(double& tintR, double& tintA, double& red, double& green, double& blue) {
+    double luma = .2126 * red + .7152 * green + .0722 * blue;
+    red = luma + (red - luma) * kVibrance;
+    green = luma + (green - luma) * kVibrance;
+    blue = luma + (blue - luma) * kVibrance;
+    red += (tintR - red) * tintA;
+}
+
+static void BlendPixelWeights(int& areaWidth, auto& second, int& y0, int& y1, int& x0, int& x1, double& tx, double& ty, double& red,
+    double& green, double& blue) {
+    for (int k = 0; k < 4; ++k) {
+        uint32_t p = second[size_t(k < 2 ? y0 : y1) * areaWidth + ((k & 1) == 0 ? x0 : x1)];
+        double weight = ((k & 1) == 0 ? 1 - tx : tx) * (k < 2 ? 1 - ty : ty);
+        red += ((p >> 16) & 255) * weight;
+        green += ((p >> 8) & 255) * weight;
+        blue += (p & 255) * weight;
+    }
+}
+
+static void ApplyPixelCoverage(int& width, auto& output, int& y, int& x, double& coverage, double& blue, double& green, double& red,
+    double& darken, double& glow) {
+    uint8_t* o = output.data() + (size_t(y) * width + x) * 4;
+    o[0] = uint8_t(Clamp(blue * darken + glow, 0, 255) * coverage);
+    o[1] = uint8_t(Clamp(green * darken + glow, 0, 255) * coverage);
+    o[2] = uint8_t(Clamp(red * darken + glow, 0, 255) * coverage);
+    o[3] = uint8_t(std::lround(coverage * 255));
+}
+}  // namespace refraction
+
+namespace refraction {
+static Com<IWICBitmap> RenderRefractionDepth(const RECT& surface, float& radius, float& scale, bool& dark, bool& rim, auto& result,
+    int& width, int& height, RECT& area, int& areaWidth, int& areaHeight, auto& second) {
+    std::vector<uint8_t> output(size_t(width) * height * 4, 0);
+    double halfWidth = width / 2.0, halfHeight = height / 2.0, bendEdge = kRefraction * scale, edge = kEdge * scale, outerW = kOuterWidth * scale,
+           outerR = kOuterRefraction * scale, corner = std::min<double>(radius, std::min(halfWidth, halfHeight));
+    double tintR = dark ? 28 : 250, tintG = dark ? 28 : 250, tintB = dark ? 30 : 252, tintA = rim ? (dark ? .62 : .5) : .5;
+    double edgeDark = dark ? .32 * .4 : .32;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (SampleRim(rim, width, height, edge, y, x)) continue;
+            double px = x + .5 - halfWidth, py = y + .5 - halfHeight, nx, ny;
+            double d = Distance(px, py, halfWidth, halfHeight, corner, nx, ny);
+            double coverage = Clamp(.5 - d, 0, 1);
+            if (coverage <= 0) continue;
+            double depth = std::max(-d, 0.0), lip = 1 - Smooth(0, outerW, depth);
+            double fade = rim ? 1 - Smooth(edge * .12, edge * .62, depth) : 1;
+            if (fade <= 0) continue;
+            coverage *= fade;
+            double bend = bendEdge * Bevel(depth, edge) + outerR * Bevel(depth, outerW) * lip;
+            double sx = surface.left + x + .5 + nx * bend - area.left, sy = surface.top + y + .5 + ny * bend - area.top;
+            double fx = Clamp(sx - .5, 0, areaWidth - 1), fy = Clamp(sy - .5, 0, areaHeight - 1);
+            int x0 = int(fx), y0 = int(fy), x1 = std::min(areaWidth - 1, x0 + 1), y1 = std::min(areaHeight - 1, y0 + 1);
+            double tx = fx - x0, ty = fy - y0, r = 0, g = 0, b = 0;
+            BlendPixelWeights(areaWidth, second, y0, y1, x0, x1, tx, ty, r, g, b);
+            ApplyVibrance(tintR, tintA, r, g, b);
+            g += (tintG - g) * tintA;
+            b += (tintB - b) * tintA;
+            double shine = std::max(0.0, nx * kLightX + ny * kLightY), line = 1 - Smooth(0, 1.4 * scale, depth), mask = 1 - Smooth(0, 2.2 * scale, depth);
+            double darken = 1 - edgeDark * line * (1 - shine);
+            double glow = kRimStrength * mask * (.25 + .75 * shine) * 255;
+            ApplyPixelCoverage(width, output, y, x, coverage, b, g, r, darken, glow);
+        }
+    }
+    Graphics::Instance().Wic()->CreateBitmapFromMemory(UINT(width), UINT(height), GUID_WICPixelFormat32bppPBGRA, UINT(width) * 4, UINT(output.size()), output.data(),
+                                                       result.Put());
+    return result;
+}
+}  // namespace refraction
+
 Com<IWICBitmap> refraction::Still(const RECT& surface, float radius, float scale, bool dark, bool rim) {
     Com<IWICBitmap> result;
     int w = surface.right - surface.left, h = surface.bottom - surface.top;
@@ -129,58 +208,7 @@ Com<IWICBitmap> refraction::Still(const RECT& surface, float radius, float scale
     Box(second, first, aw, ah, soft, true);
     Box(first, second, aw, ah, soft, false);
 
-    std::vector<uint8_t> output(size_t(w) * h * 4, 0);
-    double halfWidth = w / 2.0, halfHeight = h / 2.0, bendEdge = kRefraction * scale, edge = kEdge * scale, outerW = kOuterWidth * scale,
-           outerR = kOuterRefraction * scale, corner = std::min<double>(radius, std::min(halfWidth, halfHeight));
-    double tintR = dark ? 28 : 250, tintG = dark ? 28 : 250, tintB = dark ? 30 : 252, tintA = rim ? (dark ? .62 : .5) : .5;
-    double edgeDark = dark ? .32 * .4 : .32;
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            // The rim leaves the middle empty: nothing to work out there.
-            if (rim && x > edge && x < w - edge && y > edge && y < h - edge) {
-                x = int(std::ceil(w - edge)) - 1;
-                continue;
-            }
-            double px = x + .5 - halfWidth, py = y + .5 - halfHeight, nx, ny;
-            double d = Distance(px, py, halfWidth, halfHeight, corner, nx, ny);
-            double coverage = Clamp(.5 - d, 0, 1);
-            if (coverage <= 0) continue;
-            double depth = std::max(-d, 0.0), lip = 1 - Smooth(0, outerW, depth);
-            double fade = rim ? 1 - Smooth(edge * .12, edge * .62, depth) : 1;
-            if (fade <= 0) continue;
-            coverage *= fade;
-            double bend = bendEdge * Bevel(depth, edge) + outerR * Bevel(depth, outerW) * lip;
-            double sx = surface.left + x + .5 + nx * bend - area.left, sy = surface.top + y + .5 + ny * bend - area.top;
-            double fx = Clamp(sx - .5, 0, aw - 1), fy = Clamp(sy - .5, 0, ah - 1);
-            int x0 = int(fx), y0 = int(fy), x1 = std::min(aw - 1, x0 + 1), y1 = std::min(ah - 1, y0 + 1);
-            double tx = fx - x0, ty = fy - y0, r = 0, g = 0, b = 0;
-            for (int k = 0; k < 4; ++k) {
-                uint32_t p = second[size_t(k < 2 ? y0 : y1) * aw + ((k & 1) == 0 ? x0 : x1)];
-                double weight = ((k & 1) == 0 ? 1 - tx : tx) * (k < 2 ? 1 - ty : ty);
-                r += ((p >> 16) & 255) * weight;
-                g += ((p >> 8) & 255) * weight;
-                b += (p & 255) * weight;
-            }
-            double luma = .2126 * r + .7152 * g + .0722 * b;
-            r = luma + (r - luma) * kVibrance;
-            g = luma + (g - luma) * kVibrance;
-            b = luma + (b - luma) * kVibrance;
-            r += (tintR - r) * tintA;
-            g += (tintG - g) * tintA;
-            b += (tintB - b) * tintA;
-            double shine = std::max(0.0, nx * kLightX + ny * kLightY), line = 1 - Smooth(0, 1.4 * scale, depth), mask = 1 - Smooth(0, 2.2 * scale, depth);
-            double darken = 1 - edgeDark * line * (1 - shine);
-            double glow = kRimStrength * mask * (.25 + .75 * shine) * 255;
-            uint8_t* o = output.data() + (size_t(y) * w + x) * 4;
-            o[0] = uint8_t(Clamp(b * darken + glow, 0, 255) * coverage);
-            o[1] = uint8_t(Clamp(g * darken + glow, 0, 255) * coverage);
-            o[2] = uint8_t(Clamp(r * darken + glow, 0, 255) * coverage);
-            o[3] = uint8_t(std::lround(coverage * 255));
-        }
-    }
-    Graphics::Instance().Wic()->CreateBitmapFromMemory(UINT(w), UINT(h), GUID_WICPixelFormat32bppPBGRA, UINT(w) * 4, UINT(output.size()), output.data(),
-                                                       result.Put());
-    return result;
+    return RenderRefractionDepth(surface, radius, scale, dark, rim, result, w, h, area, aw, ah, second);
 }
 
 void refraction::Draw(ID2D1DeviceContext* context, IWICBitmap* still, const D2D1_RECT_F& box) {

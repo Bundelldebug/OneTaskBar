@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <windows.h>
 #include <commctrl.h>
 
@@ -65,6 +66,16 @@ private:
     HWND tip = nullptr;
     std::wstring tipText;
     HHOOK outside = nullptr;
+
+    void DrawTrayImages(ID2D1DeviceContext*& context);
+    bool ReleaseSession(UINT& message, float& x, float& y, auto& react);
+    void UpdateTrayItems();
+    bool TrackTrayHover(float& x, float& y, auto& react);
+    void DispatchPendingClick();
+    void DragTrayItem();
+    void AnimateTray();
+    std::optional<bool> HandleTrayUpdate(UINT& message, WPARAM& wParam, LPARAM& lParam);
+    std::optional<bool> HandleTrayPointer(UINT& message, WPARAM& wParam, float& x, float& y, auto& react);
 };
 
 }  // namespace otb

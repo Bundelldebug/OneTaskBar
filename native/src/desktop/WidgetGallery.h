@@ -59,6 +59,11 @@ private:
     int screen = 0, hovered = -1;
     float scroll = 0;
     bool tracking = false;
+
+    void DrawGalleryCard(bool& monitors, ID2D1DeviceContext*& context);
+    bool FindGalleryItem(float& x, float& y, bool& monitors, auto& at);
+    bool TrackGallerySelection(float& x, float& y, auto& at);
+    bool HandleGalleryPointer(UINT& message, WPARAM& wParam, float& x, float& y, bool& monitors, auto& at);
 };
 
 }  // namespace otb

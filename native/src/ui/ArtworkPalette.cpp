@@ -50,22 +50,7 @@ ArtworkPalette Make(const Rgb& dominant) {
 
 ArtworkPalette ArtworkPalette::Neutral() { return Make({104, 115, 110}); }
 
-ArtworkPalette ArtworkPalette::Read(IWICBitmapSource* cover) {
-    if (!cover) return Neutral();
-    UINT width = 0, height = 0;
-    cover->GetSize(&width, &height);
-    if (!width || !height) return Neutral();
-    auto* wic = Graphics::Instance().Wic();
-    double factor = std::min(1.0, 32.0 / std::max(width, height));
-    UINT w = std::max(1u, UINT(width * factor)), h = std::max(1u, UINT(height * factor));
-    Com<IWICBitmapScaler> scaler;
-    Com<IWICFormatConverter> converter;
-    if (FAILED(wic->CreateBitmapScaler(scaler.Put())) || FAILED(scaler->Initialize(cover, w, h, WICBitmapInterpolationModeFant)) ||
-        FAILED(wic->CreateFormatConverter(converter.Put())) ||
-        FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
-        return Neutral();
-    std::vector<BYTE> pixels(size_t(w) * h * 4);
-    if (FAILED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) return Neutral();
+ArtworkPalette ArtworkPalette::SelectPaletteColor(auto& pixels) {
     // C# Extract: 8 levels per channel; a colourful pixel weighs 2 + spread / 64; the heaviest colourful bin wins when
     // at least 12 % of the picture is colourful.
     std::vector<long long> weights(512), red(512), green(512), blue(512);
@@ -95,6 +80,25 @@ ArtworkPalette ArtworkPalette::Read(IWICBitmapSource* cover) {
     }
     if (best < 0) return Neutral();
     return Make({int(red[best] / weights[best]), int(green[best] / weights[best]), int(blue[best] / weights[best])});
+}
+
+ArtworkPalette ArtworkPalette::Read(IWICBitmapSource* cover) {
+    if (!cover) return Neutral();
+    UINT width = 0, height = 0;
+    cover->GetSize(&width, &height);
+    if (!width || !height) return Neutral();
+    auto* wic = Graphics::Instance().Wic();
+    double factor = std::min(1.0, 32.0 / std::max(width, height));
+    UINT w = std::max(1u, UINT(width * factor)), h = std::max(1u, UINT(height * factor));
+    Com<IWICBitmapScaler> scaler;
+    Com<IWICFormatConverter> converter;
+    if (FAILED(wic->CreateBitmapScaler(scaler.Put())) || FAILED(scaler->Initialize(cover, w, h, WICBitmapInterpolationModeFant)) ||
+        FAILED(wic->CreateFormatConverter(converter.Put())) ||
+        FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+        return Neutral();
+    std::vector<BYTE> pixels(size_t(w) * h * 4);
+    if (FAILED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) return Neutral();
+    return SelectPaletteColor(pixels);
 }
 
 }  // namespace otb

@@ -131,6 +131,29 @@ private:
     // an optional name and the value.
     void LevelBar(ID2D1DeviceContext* context, const TileScheme& scheme, const D2D1_RECT_F& box, const char* icon, const std::wstring& name,
                   double share, const std::wstring& value, D2D1_COLOR_F fill, const std::wstring& model = L"");
+
+    void DrawPlayerArt(ID2D1DeviceContext*& context, auto& scheme, float& width, float& height, bool& active,
+        std::wstring& text, auto& brush);
+    static void CaptureBudsScenes(bool& passed, auto& scenes);
+    static Com<ID2D1Bitmap> ReadBudsImage(auto& context, auto& tile, std::wstring& model, int& width, int& height,
+        auto& scheme, const wchar_t*& name);
+    static void CheckBudsGauges(bool& installed, auto& context, bool& passed, auto& cases, auto& scenes,
+        const wchar_t*& family);
+    void DrawGaugeStops(ID2D1DeviceContext*& context, auto& scheme, auto& items, int& across, float& cell,
+        float& tall, float& scale, float& top);
+    void DrawClockHalf(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, float& height, float& width,
+        std::wstring& id, std::wstring& here, SYSTEMTIME& there, auto& gap);
+    void DrawCareSettings(ID2D1DeviceContext*& context, auto& scheme, float& width, float& height, bool& wide, bool& named);
+    void DrawSystemMetrics(ID2D1DeviceContext*& context, auto& scheme, float& height, float& width);
+    void DrawAppPin(ID2D1DeviceContext*& context, int& pixels, auto& pin, std::wstring& key, auto& found);
+    void ResolveCalendarMonth(int& month, int& year);
+    void DrawTodayHighlight(ID2D1DeviceContext*& context, auto& scheme, const SYSTEMTIME& now, bool& large,
+        auto& todayFill, int& day, D2D1_RECT_F& box);
+    void HandleCalendarNavigation(ID2D1DeviceContext*& context, auto& scheme, float& key, float& arrow, float& titleSize,
+        float& left, float& top, float& right, const std::wstring& title, float& header);
+    struct CalendarLayout;
+    void DrawCalendarDays(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now,
+        CalendarLayout& layout, int year, int month, bool pale, D2D1_COLOR_F sunday);
 };
 
 }  // namespace otb

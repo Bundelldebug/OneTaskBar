@@ -38,10 +38,29 @@ void ValueNumber(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, const D2D
 }
 }  // namespace
 
-void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output, const SliderTone* tone,bool allowNumber) {
-    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
-    float cross = vertical ? w : h;
-    bool glass = style::Glass95();
+static void DrawGlassTrack(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect) {
+    // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
+    D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
+    D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
+    Com<ID2D1GradientStopCollection> depthCollection;
+    Com<ID2D1LinearGradientBrush> depth;
+    context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
+    if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
+    if (depth) context->FillRectangle(box, depth.Get());
+    D2D1_GRADIENT_STOP rimStops[] = {{0.f, Argb(180, 255, 255, 255)}, {.18f, Argb(92, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(58, 84, 108, 142)}};
+    Com<ID2D1GradientStopCollection> rimCollection;
+    Com<ID2D1LinearGradientBrush> rim;
+    context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
+    float bw = box.right - box.left, bh = box.bottom - box.top;
+    if (rimCollection)
+        context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom)),
+                                           rimCollection.Get(), rim.Put());
+    float r = std::min(bw, bh) / 2;
+    if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, r, r), rim.Get(), .65f);
+}
+
+static void DrawGlassThumb(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, auto& tone, float& radius,
+    bool& glass) {
     if (tone) {
         Com<ID2D1SolidColorBrush> back;
         context->CreateSolidColorBrush(tone->track, back.Put());
@@ -54,6 +73,13 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
         context->CreateSolidColorBrush(Argb(0x3C, 0x77, 0x81, 0x7F), back.Put());
         context->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), back.Get());
     }
+}
+
+void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int value, const char* glyph, bool optics, bool vertical, const std::wstring& output, const SliderTone* tone,bool allowNumber) {
+    float w = rect.right - rect.left, h = rect.bottom - rect.top, radius = std::min(w, h) / 2;
+    float cross = vertical ? w : h;
+    bool glass = style::Glass95();
+    DrawGlassThumb(context, rect, tone, radius, glass);
     Com<ID2D1RoundedRectangleGeometry> track;
     Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rect, radius, radius), track.Put());
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), track.Get()), nullptr);
@@ -65,24 +91,7 @@ void DrawGlassSlider(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int v
     context->CreateSolidColorBrush(tone ? tone->fill : glass ? material::OnFace() : ControlWhite(), brush.Put());
     if (fillWidth > 0) context->FillRoundedRectangle(D2D1::RoundedRect(filled, fillRadius, fillRadius), brush.Get());
     if (glass && optics) {
-        // GlassOptics.Draw(strong: false), light theme: a shade at the bottom and the .65 rim.
-        D2D1_RECT_F box = draw::Inset(rect, .65f, .65f);
-        D2D1_GRADIENT_STOP depthStops[] = {{0.f, Argb(0, 0, 0, 0)}, {.64f, Argb(0, 0, 0, 0)}, {1.f, Argb(19, 8, 16, 27)}};
-        Com<ID2D1GradientStopCollection> depthCollection;
-        Com<ID2D1LinearGradientBrush> depth;
-        context->CreateGradientStopCollection(depthStops, 3, depthCollection.Put());
-        if (depthCollection) context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, box.top), D2D1::Point2F(0, box.bottom)), depthCollection.Get(), depth.Put());
-        if (depth) context->FillRectangle(box, depth.Get());
-        D2D1_GRADIENT_STOP rimStops[] = {{0.f, Argb(180, 255, 255, 255)}, {.18f, Argb(92, 234, 245, 255)}, {.52f, Argb(12, 215, 231, 250)}, {1.f, Argb(58, 84, 108, 142)}};
-        Com<ID2D1GradientStopCollection> rimCollection;
-        Com<ID2D1LinearGradientBrush> rim;
-        context->CreateGradientStopCollection(rimStops, 4, rimCollection.Put());
-        float bw = box.right - box.left, bh = box.bottom - box.top;
-        if (rimCollection)
-            context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(box.left + bw * .18f, box.top), D2D1::Point2F(box.left + bw * .78f, box.bottom)),
-                                               rimCollection.Get(), rim.Put());
-        float r = std::min(bw, bh) / 2;
-        if (rim) context->DrawRoundedRectangle(D2D1::RoundedRect(box, r, r), rim.Get(), .65f);
+        DrawGlassTrack(context, rect);
     }
     if (glyph) {
         D2D1_POINT_2F centre = vertical ? D2D1::Point2F(rect.left + w / 2, rect.bottom - w * .5f) : D2D1::Point2F(rect.left + h * .5f, rect.top + h / 2);

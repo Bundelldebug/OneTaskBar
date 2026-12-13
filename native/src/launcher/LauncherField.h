@@ -31,6 +31,9 @@ public:
 private:
     TextField field;
     HWND owner = nullptr;
+
+    void DrawSearchText(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, double& arrived, bool& compact,
+        float& height, auto& brush);
 };
 
 }  // namespace otb

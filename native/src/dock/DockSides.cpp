@@ -23,20 +23,59 @@ D2D1_RECT_F Dock::AppRect(const D2D1_RECT_F& r) const {
 RECT Dock::AppColumn(float along, float length) const {
     RECT box{};
     GetWindowRect(apps.Handle(), &box);
-    float s = apps.Scale();
+    float scale = apps.Scale();
     if (style::DockVertical()) {
-        box.top += LONG(along * s);
-        box.bottom = box.top + LONG(length * s);
+        box.top += LONG(along * scale);
+        box.bottom = box.top + LONG(length * scale);
     } else {
-        box.left += LONG(along * s);
-        box.right = box.left + LONG(length * s);
+        box.left += LONG(along * scale);
+        box.right = box.left + LONG(length * scale);
     }
     return box;
 }
 
+void Dock::PlaceSideDock(const MONITORINFO& info, float& scale, float& length) {
+    float statusAt = length - statusWidth - 12;
+    const float statusLimit = displayStatus ? statusAt : length;
+    SplitOverflow(statusLimit);
+    appsWidth = appFirst + pitch * float(items.size() + (hidden.empty() ? 0 : 1)) + 22;
+    float at = std::max(MinimumApps(statusLimit), std::min((length - appsWidth) / 2, statusLimit - appsWidth - 12));
+    bool left = style::dockEdge == 0;
+    int cross = int(44 * scale + .5f);
+    int x = left ? info.rcMonitor.left + int(12 * scale) : info.rcMonitor.right - int(12 * scale) - cross;
+    if (!replace) {
+        x = left ? std::max<LONG>(x, info.rcWork.left + int(12 * scale)) : std::min<LONG>(x, info.rcWork.right - int(12 * scale) - cross);
+    }
+    sideLeft = x;
+    pillTop = info.rcMonitor.top + int(at * scale + .5f);
+    startTop = info.rcMonitor.top + int((at - 52) * scale + .5f);
+    sideStatusTop = info.rcMonitor.top + int(statusAt * scale + .5f);
+    style::dockLift = 0;
+    if (replace) {
+        UINT side = left ? ABE_LEFT : ABE_RIGHT;
+        if (appbar && (reservedSide != side || reservedMonitor != Monitor()))
+            Reserve(0);
+        reservedSide = side;
+        reservedMonitor = Monitor();
+        int band = behindDock || autoHide ? 0 : int((44 + 2 * spacing) * scale + .5f);
+        if (NeedsReservation(band, info.rcMonitor))
+            Reserve(band);
+    }
+    if (edge) {
+        int strip = std::max(2, int(2 * scale / style::DockZoom()));
+        SetWindowPos(edge, HWND_TOPMOST, left ? info.rcMonitor.left : info.rcMonitor.right - strip, info.rcMonitor.top,
+                     strip, info.rcMonitor.bottom - info.rcMonitor.top,
+                     SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
+    }
+    const RECT row{x, pillTop, x + cross, pillTop + int(appsWidth * scale + .5f)};
+    const RECT button{x + int(2 * scale), startTop, x + int(2 * scale) + int(40 * scale + .5f), startTop + int(40 * scale + .5f)};
+    MoveRow(row, button, true);
+    status.Place(x, sideStatusTop, cross, int(statusWidth * scale + .5f));
+}
+
 void Dock::LayoutSide(const MONITORINFO& info) {
-    float s = apps.Scale();
-    float length = (info.rcMonitor.bottom - info.rcMonitor.top) / s;
+    float scale = apps.Scale();
+    float length = (info.rcMonitor.bottom - info.rcMonitor.top) / scale;
     bool connected = false;
     bool battery = ReadBattery(connected) >= 0;
     powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
@@ -48,42 +87,7 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     clockX = extrasX + float(extras.size()) * 24;
     clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
     statusWidth = clockX + clockWidth + 2;
-    float statusAt = length - statusWidth - 12;
-    const float statusLimit = displayStatus ? statusAt : length;
-    SplitOverflow(statusLimit);
-    appsWidth = appFirst + pitch * float(items.size() + (hidden.empty() ? 0 : 1)) + 22;
-    float at = std::max(MinimumApps(statusLimit), std::min((length - appsWidth) / 2, statusLimit - appsWidth - 12));
-    bool left = style::dockEdge == 0;
-    int cross = int(44 * s + .5f);
-    int x = left ? info.rcMonitor.left + int(12 * s) : info.rcMonitor.right - int(12 * s) - cross;
-    if (!replace) {
-        x = left ? std::max<LONG>(x, info.rcWork.left + int(12 * s)) : std::min<LONG>(x, info.rcWork.right - int(12 * s) - cross);
-    }
-    sideLeft = x;
-    pillTop = info.rcMonitor.top + int(at * s + .5f);
-    startTop = info.rcMonitor.top + int((at - 52) * s + .5f);
-    sideStatusTop = info.rcMonitor.top + int(statusAt * s + .5f);
-    style::dockLift = 0;
-    if (replace) {
-        UINT side = left ? ABE_LEFT : ABE_RIGHT;
-        if (appbar && (reservedSide != side || reservedMonitor != Monitor()))
-            Reserve(0);
-        reservedSide = side;
-        reservedMonitor = Monitor();
-        int band = behindDock || autoHide ? 0 : int((44 + 2 * spacing) * s + .5f);
-        if (NeedsReservation(band, info.rcMonitor))
-            Reserve(band);
-    }
-    if (edge) {
-        int strip = std::max(2, int(2 * s / style::DockZoom()));
-        SetWindowPos(edge, HWND_TOPMOST, left ? info.rcMonitor.left : info.rcMonitor.right - strip, info.rcMonitor.top,
-                     strip, info.rcMonitor.bottom - info.rcMonitor.top,
-                     SWP_NOACTIVATE | (away && !concealedFull && !concealedTray ? SWP_SHOWWINDOW : 0));
-    }
-    const RECT row{x, pillTop, x + cross, pillTop + int(appsWidth * s + .5f)};
-    const RECT button{x + int(2 * s), startTop, x + int(2 * s) + int(40 * s + .5f), startTop + int(40 * s + .5f)};
-    MoveRow(row, button, true);
-    status.Place(x, sideStatusTop, cross, int(statusWidth * s + .5f));
+    PlaceSideDock(info, scale, length);
     start.SetGlassShape(D2D1::RectF(0, 0, 40, 40), 20);
     status.SetGlassShape(D2D1::RectF(0, 0, 44, statusWidth), 22);
     start.SetInputArea(D2D1::RectF(0, 0, 40, 40));
@@ -108,6 +112,78 @@ int Dock::SideStatusHit(float dip) const {
     if (dip < clockX)
         return kExtra + int((dip - extrasX) / 24);
     return kClock;
+}
+
+void Dock::DrawSideClock(ID2D1DeviceContext*& context, auto& ink, auto& part) {
+    part(kClock, clockX + clockWidth / 2, [&] {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t time[40], date[40];
+    GetTimeFormatEx(loc::Locale(), 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
+    GetDateFormatEx(loc::Locale(), 0, &now, L"MM-dd", date, 40, nullptr);
+    std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
+    draw::Label(context, text, 8.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+                D2D1::RectF(1, clockX, 43, clockX + clockWidth), ink(), false);
+    if (noticeBadge && noticeCount > 0) {
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
+        D2D1_RECT_F badge = D2D1::RectF(29, clockX, 43, clockX + 14);
+        if (brush)
+            context->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
+        draw::Label(context, noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount), 8, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
+                    badge, D2D1::ColorF(1, 1, 1), false);
+    }
+    });
+}
+
+void Dock::DrawSideWifi(ID2D1DeviceContext*& context, auto& ink, auto& part, float& quickOffset) {
+    part(kQuick, 41 + quickOffset, [&] {
+    if (duoStatus) {
+        bool connected = false;
+        DuoState state;
+        state.level = ReadBattery(connected);
+        state.powered = connected;
+        state.low = state.level >= 0 && state.level <= 20 && !connected;
+        state.ink = ink();
+        state.network = network.connected ? "wifi" : "wifi-disconnected";
+        state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
+        DrawDuoStatus(context, D2D1::Point2F(6, 24 + quickOffset), state, duoPhase);
+    } else {
+        if (network.present)
+            glyphs::Draw(context, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41 + quickOffset), 18);
+        glyphs::Draw(context, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41 + quickOffset), 16);
+    }
+    });
+}
+
+void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quickTaken, bool& clockTaken, auto& part) {
+    float quickOffset = pinnedTray.Length();
+    if (!quickTaken) {
+        DrawSideWifi(context, ink, part, quickOffset);
+    }
+    if (powerWidth > 0) {
+        part(kPower, powerX + 11, [&] {
+        bool connected = false;
+        const int battery = ReadBattery(connected);
+        auto options = PowerOptions(battery, connected);
+        const auto at = D2D1::RectF(2, powerX + 2, 42, powerX + 20);
+        const auto fitted = ChargeWithin(charge, at, at);
+        DrawBatteryPill(context, at, battery, connected, charging >= 0 ? &fitted : nullptr, &options);
+        });
+    }
+    if (!clockTaken) {
+        DrawSideClock(context, ink, part);
+    }
+    for (size_t i = 0; i < extras.size(); ++i) {
+        static const std::vector<std::pair<std::wstring, const char*>> kinds{
+            {L"bluetooth", "bluetooth"}, {L"buds", "earbuds"}, {L"calendar", "calendar"}, {L"capture", "screenshot"},
+            {L"manager", "task-manager"}, {L"settings", "home"}, {L"touch-keyboard", "keyboard"}, {L"cast", "cast"}, {L"desktop", "show-desktop"}};
+        part(kExtra + int(i), extrasX + (i + .5f) * 24, [&] {
+            for (const auto& kind : kinds)
+                if (kind.first == extras[i])
+                    glyphs::Draw(context, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * 24), 17);
+        });
+    }
 }
 
 void Dock::DrawSideStatus() {
@@ -142,67 +218,7 @@ void Dock::DrawSideStatus() {
             c->SetTransform(before);
         });
         pinnedTray.Draw(c, ink(), quickTaken ? gap : 0);
-        float quickOffset = pinnedTray.Length();
-        if (!quickTaken) {
-            part(kQuick, 41 + quickOffset, [&] {
-            if (duoStatus) {
-                bool connected = false;
-                DuoState state;
-                state.level = ReadBattery(connected);
-                state.powered = connected;
-                state.low = state.level >= 0 && state.level <= 20 && !connected;
-                state.ink = ink();
-                state.network = network.connected ? "wifi" : "wifi-disconnected";
-                state.dots = muted || volume <= 0 ? 0 : std::min(4, (volume + 24) / 25);
-                DrawDuoStatus(c, D2D1::Point2F(6, 24 + quickOffset), state, duoPhase);
-            } else {
-                if (network.present)
-                    glyphs::Draw(c, network.connected ? "wifi" : "wifi-disconnected", ink(), D2D1::Point2F(12, 41 + quickOffset), 18);
-                glyphs::Draw(c, muted || volume <= 0 ? "mute" : "volume", ink(), D2D1::Point2F(32, 41 + quickOffset), 16);
-            }
-            });
-        }
-        if (powerWidth > 0) {
-            part(kPower, powerX + 11, [&] {
-            bool connected = false;
-            const int battery = ReadBattery(connected);
-            auto options = PowerOptions(battery, connected);
-            const auto at = D2D1::RectF(2, powerX + 2, 42, powerX + 20);
-            const auto fitted = ChargeWithin(charge, at, at);
-            DrawBatteryPill(c, at, battery, connected, charging >= 0 ? &fitted : nullptr, &options);
-            });
-        }
-        if (!clockTaken) {
-            part(kClock, clockX + clockWidth / 2, [&] {
-            SYSTEMTIME now{};
-            GetLocalTime(&now);
-            wchar_t time[40], date[40];
-            GetTimeFormatEx(loc::Locale(), 0, &now, seconds ? L"tt\nh:mm:ss" : L"tt\nh:mm", time, 40);
-            GetDateFormatEx(loc::Locale(), 0, &now, L"MM-dd", date, 40, nullptr);
-            std::wstring text = clockMode == 1 ? std::wstring(time) : clockMode == 2 ? std::wstring(date) : std::wstring(time) + L"\n" + date;
-            draw::Label(c, text, 8.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-                        D2D1::RectF(1, clockX, 43, clockX + clockWidth), ink(), false);
-            if (noticeBadge && noticeCount > 0) {
-                Com<ID2D1SolidColorBrush> brush;
-                c->CreateSolidColorBrush(D2D1::ColorF(0xEF4C4C), brush.Put());
-                D2D1_RECT_F badge = D2D1::RectF(29, clockX, 43, clockX + 14);
-                if (brush)
-                    c->FillRoundedRectangle(D2D1::RoundedRect(badge, 7, 7), brush.Get());
-                draw::Label(c, noticeCount > 9 ? L"9+" : std::to_wstring(noticeCount), 8, DWRITE_FONT_WEIGHT_BOLD, Align::Center,
-                            badge, D2D1::ColorF(1, 1, 1), false);
-            }
-            });
-        }
-        for (size_t i = 0; i < extras.size(); ++i) {
-            static const std::vector<std::pair<std::wstring, const char*>> kinds{
-                {L"bluetooth", "bluetooth"}, {L"buds", "earbuds"}, {L"calendar", "calendar"}, {L"capture", "screenshot"},
-                {L"manager", "task-manager"}, {L"settings", "home"}, {L"touch-keyboard", "keyboard"}, {L"cast", "cast"}, {L"desktop", "show-desktop"}};
-            part(kExtra + int(i), extrasX + (i + .5f) * 24, [&] {
-                for (const auto& kind : kinds)
-                    if (kind.first == extras[i])
-                        glyphs::Draw(c, kind.second, ink(), D2D1::Point2F(22, extrasX + (i + .5f) * 24), 17);
-            });
-        }
+        DrawSideBluetooth(c, ink, quickTaken, clockTaken, part);
     });
 }
 
@@ -223,11 +239,11 @@ std::string Dock::CheckGeometry() const {
     RECT a{}, b{};
     GetWindowRect(apps.Handle(), &a);
     GetWindowRect(status.Handle(), &b);
-    float s = apps.Scale();
+    float scale = apps.Scale();
     bool side = style::DockVertical();
-    bool sizes = std::abs((side ? a.right - a.left : a.bottom - a.top) - 44 * s) <= 1 &&
-                 std::abs((side ? b.bottom - b.top : b.right - b.left) - statusWidth * s) <= 1;
-    bool hit = items.empty() || HitItem(int((ItemX(0) + pitch / 2) * s)) == 0;
+    bool sizes = std::abs((side ? a.right - a.left : a.bottom - a.top) - 44 * scale) <= 1 &&
+                 std::abs((side ? b.bottom - b.top : b.right - b.left) - statusWidth * scale) <= 1;
+    bool hit = items.empty() || HitItem(int((ItemX(0) + pitch / 2) * scale)) == 0;
     bool statusHit = !side || (SideStatusHit(13) == kTray && SideStatusHit(41) == kQuick && SideStatusHit(clockX + 1) == kClock);
     RECT key = AppColumn(searchButton ? 10.f : appFirst, searchButton ? 42.f : pitch);
     bool anchor = key.left >= a.left && key.right <= a.right && key.top >= a.top && key.bottom <= a.bottom;

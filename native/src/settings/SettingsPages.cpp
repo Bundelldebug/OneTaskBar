@@ -189,6 +189,27 @@ Block TextCombo(const Writer& w, const std::wstring& title, const char* key, con
         [w, key, values](int index) { w.Set(key, values[size_t(index)]); });
 }
 
+static Block AddWidgetKinds(auto& writer, const char*& key, const std::wstring& kind, const std::wstring& title,
+    const std::wstring& detail, auto& read) {
+    return Toggle(title, detail, [writer, read, kind] {
+        const auto kinds = read(writer.prefs().Snapshot());
+        return std::find(kinds.begin(), kinds.end(), kind) != kinds.end() ? 1 : 0;
+    }, [writer, key, read, kind](int value) {
+        writer.Write([&](Json& data) {
+            auto kinds = read(data);
+            if (value) {
+                if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) kinds.push_back(kind);
+            } else {
+                std::erase(kinds, kind);
+            }
+            std::wstring joined;
+            for (const auto& selected : kinds) joined += (joined.empty() ? L"" : L",") + selected;
+            // An explicit empty list is different from no saved preference (which uses the default widgets).
+            data.Set(key, Json::Of(joined));
+        }, key);
+    });
+}
+
 // One kind in a comma list of bar widgets (BarWidgets / TopBarWidgets), kept in the order the strip shows them.
 Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const std::wstring& kind, const std::wstring& title, const std::wstring& detail) {
     if(std::string_view(key)=="TopBarWidgets"){
@@ -225,23 +246,7 @@ Block BarWidget(const Writer& w, const char* key, const wchar_t* fallback, const
         }
         return kinds;
     };
-    return Toggle(title, detail, [w, read, kind] {
-        const auto kinds = read(w.prefs().Snapshot());
-        return std::find(kinds.begin(), kinds.end(), kind) != kinds.end() ? 1 : 0;
-    }, [w, key, read, kind](int value) {
-        w.Write([&](Json& data) {
-            auto kinds = read(data);
-            if (value) {
-                if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) kinds.push_back(kind);
-            } else {
-                std::erase(kinds, kind);
-            }
-            std::wstring joined;
-            for (const auto& selected : kinds) joined += (joined.empty() ? L"" : L",") + selected;
-            // An explicit empty list is different from no saved preference (which uses the default widgets).
-            data.Set(key, Json::Of(joined));
-        }, key);
-    });
+    return AddWidgetKinds(w, key, kind, title, detail, read);
 }
 
 void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, const wchar_t* fallback) {
@@ -399,28 +404,12 @@ Block DisplayChoice(const Writer& w, const wchar_t* title, const char* key) {
     return block;
 }
 
-Section Desktop(const Writer& w) {
-    std::vector<Block> rows;
-    rows.push_back(Heading(L"데스크톱 스타일"));
-    rows.push_back(Block{Kind::DesktopStyle});
-    rows.back().title = L"데스크톱 스타일";
-    rows.back().detail = L"각 스타일은 여러 설정을 한 번에 맞추는 프리셋입니다. 설정을 하나라도 따로 바꾸면 '커스텀 데스크톱'이 선택됩니다";
-    // CurrentDesktopStyle: 0 custom, 1 Windows, 2 Mac, 3 Dex (the card index).
-    rows.back().get = [w] {
-        const Prefs& p = w.prefs();
-        bool island = p.Flag("DynamicIsland", false), top = p.Flag("TopStatusBar", false), duo = p.Flag("DuoStatusIcon", false);
-        bool nowBar = p.Flag("ShowNowBar", true);
-        if (p.Flag("DexDesktop", false)) return top && !island && !duo && nowBar ? 3 : 0;
-        if (!island && !top && !duo && nowBar) return 1;
-        if (island && !top && duo && p.Flag("LiquidGlass", false) && p.Flag("Blur", true) && !nowBar) return 2;
-        return 0;
-    };
-    auto current = rows.back().get;
-    rows.back().set = [w, current](int card) {
+static void SaveIslandMode(auto& writer, auto& rows, auto& current) {
+    rows.back().set = [writer, current](int card) {
         if (card == 0 || current() == card) return;
         int style = card - 1, from = current() - 1;
         // ChooseDesktopStyle: Mac remembers the options it changes, and leaving it puts them back.
-        w.Write(
+        writer.Write(
             [style, from](Json& data) {
                 auto flag = [&data](const char* key, bool fallback) { return data[key].Bool(fallback); };
                 auto set = [&data](const char* key, bool value) { data.Set(key, Json::Of(value)); };
@@ -452,33 +441,17 @@ Section Desktop(const Writer& w) {
             },
             "DesktopStyle");
     };
+}
 
-    rows.push_back(Heading(L"작업표시줄 동작"));
-    rows.push_back(Toggle(L"Windows 작업표시줄 대체", L"기본 작업표시줄과 전환합니다",
-                          [w] { return w.context.host->state && w.context.host->state("replace") ? 1 : 0; },
-                          [w](int value) { w.Act("replace", value); }));
-    rows.push_back(Toggle(L"작업표시줄 자동 숨기기", L"선택한 화면 가장자리에 커서를 대면 다시 표시합니다",
-                          [] { return takeover::AutoHide() ? 1 : 0; }, [w](int value) { w.Act("autohide", value); }));
-    rows.push_back(Pref(w, L"최대화 창을 작업표시줄 뒤까지 확장", L"최대화한 앱이 화면 가장자리까지 채우고 작업표시줄이 그 위에 표시됩니다",
-                        "MaximizedBehindDock", false));
-    rows.push_back(Pref(w, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
-                        "DockWindowDrop", true));
-    rows.push_back(Heading(L"로그인"));
-    rows.push_back(Toggle(L"로그인 시 자동 시작", L"현재 사용자 로그인 작업으로 지연 없이 실행합니다",
-                          [] { return toggles::On(L"startup") ? 1 : 0; },
-                          [w](int) {
-                              toggles::Invoke(L"startup");
-                              w.context.status(toggles::On(L"startup") ? L"로그인 자동 시작을 켰습니다" : L"로그인 자동 시작을 껐습니다");
-                          }));
-
+static void AddDockEdgeRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"작업표시줄 모양"));
-    MaterialBlocks(rows, w, true);
+    MaterialBlocks(rows, writer, true);
 
     rows.push_back(Heading(L"모니터와 크기"));
     rows.push_back(Chips(L"작업표시줄 위치", {L"왼쪽", L"위쪽", L"오른쪽", L"아래쪽"}, 4,
-                         [w] { return std::clamp(w.prefs().Int("DockEdge", 3), 0, 3); }, [w](int value) { w.Set("DockEdge", value); }));
+                         [writer] { return std::clamp(writer.prefs().Int("DockEdge", 3), 0, 3); }, [writer](int value) { writer.Set("DockEdge", value); }));
     rows.back().detail = L"선택한 화면 가장자리에 작업표시줄을 배치합니다. Dex 스타일은 아래쪽에 표시합니다";
-    rows.push_back(Choice(w, L"하단 작업표시줄 정렬", L"라이브 액티비티는 작업표시줄과 상태 알약 사이의 빈 공간에서 왼쪽부터 이어집니다", "DockAlignLeft", false, L"중앙", L"왼쪽 끝"));
+    rows.push_back(Choice(writer, L"하단 작업표시줄 정렬", L"라이브 액티비티는 작업표시줄과 상태 알약 사이의 빈 공간에서 왼쪽부터 이어집니다", "DockAlignLeft", false, L"중앙", L"왼쪽 끝"));
     // DockDisplaySetting.
     std::vector<std::wstring> values{L"", L"@primary"}, labels{L"모든 모니터", L"주 모니터만"};
     std::vector<Monitor> monitors;
@@ -487,26 +460,133 @@ Section Desktop(const Writer& w) {
         values.push_back(monitor.device);
         labels.push_back(monitor.label);
     }
-    std::wstring saved = w.prefs().Text("DockMonitor");
+    std::wstring saved = writer.prefs().Text("DockMonitor");
     if (std::find(values.begin(), values.end(), saved) == values.end()) {
         values.push_back(saved);
         labels.push_back(L"연결되지 않은 모니터 · " + saved);
     }
-    Block monitor = TextCombo(w, L"작업표시줄 표시 모니터", "DockMonitor", L"", values, labels);
+    Block monitor = TextCombo(writer, L"작업표시줄 표시 모니터", "DockMonitor", L"", values, labels);
     monitor.detail = L"지정한 모니터가 연결되지 않으면 주 모니터에 표시합니다";
     monitor.size = 15;
     rows.push_back(monitor);
 
-    rows.push_back(DisplayChoice(w, L"상태 알약 표시 모니터", "StatusMonitor"));
+    rows.push_back(DisplayChoice(writer, L"상태 알약 표시 모니터", "StatusMonitor"));
 
-    rows.push_back(Pref(w, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
+    rows.push_back(Pref(writer, L"보조 모니터에 열린 창만 표시", L"주 모니터가 아닌 작업표시줄에는 고정 앱을 빼고 그 모니터에 열린 창만 표시합니다",
                         "SecondaryDockOpenWindowsOnly", false));
-    rows.push_back(PrefSlider(w, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
+    rows.push_back(PrefSlider(writer, L"작업표시줄 크기", "desktops", "DockScalePercent", 100, 60, 140, 5, L"%"));
     rows.push_back(Heading(L"작업표시줄 배치"));
     // dock spacing, alignment and the show-desktop strip.
-    rows.push_back(PrefSlider(w, L"작업표시줄 위·아래 여백", "desktops", "DockSpacing", 12, 0, 16, 1, L"px"));
+    rows.push_back(PrefSlider(writer, L"작업표시줄 위·아래 여백", "desktops", "DockSpacing", 12, 0, 16, 1, L"px"));
     rows.back().detail = L"작업표시줄과 화면 가장자리 사이, 그리고 작업표시줄과 창 사이의 빈 공간입니다. 기본값은 12px입니다";
-    rows.push_back(PrefSlider(w, L"작업표시줄 좌우 여백", "desktops", "DockEdgeGap", 12, 0, 40, 1, L"px"));
+    rows.push_back(PrefSlider(writer, L"작업표시줄 좌우 여백", "desktops", "DockEdgeGap", 12, 0, 40, 1, L"px"));
+}
+
+static void AddDockSurfaceRows(auto& writer, auto& rows) {
+    rows.push_back(Pref(writer, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
+    rows.push_back(Pref(writer, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
+    rows.push_back(PrefSlider(writer, L"숨겨진 아이콘 패널 크기", "desktops", "TrayPanelPercent", 100, 50, 130, 5, L"%"));
+    Block clock = Combo(L"시계 표시", {L"시간과 날짜", L"시간만", L"날짜만"},
+                        [writer] { return std::clamp(writer.prefs().Int("DockClockMode", 0), 0, 2); },
+                        [writer](int value) { writer.Set("DockClockMode", value); });
+    clock.detail = L"전체 시간과 날짜는 마우스를 올리거나 알림창에서 볼 수 있습니다";
+    clock.size = 15;
+    rows.push_back(clock);
+    rows.push_back(Heading(L"위치와 배경"));
+    rows.push_back(Pref(writer, L"패널 색상을 작업표시줄과 맞추기", L"빠른 설정·알림·시작 메뉴에 선택한 작업표시줄 색상을 사용합니다",
+                        "PanelsUseDockColor", false));
+    rows.push_back(Toggle(L"작업표시줄 단색 배경", L"하단 작업표시줄을 블러 없는 회색 단색으로 표시합니다",
+                          [writer] { return writer.prefs().Flag("DockSolidBackground", false) ? 1 : 0; },
+                          [writer](int value) {
+                              writer.Write(
+                                  [value](Json& data) {
+                                      data.Set("DockSolidBackground", Json::Of(value != 0));
+                                      data.Set("DockBackgroundKind", Json::Of(value ? 1.0 : 0.0));
+                                  },
+                                  "DockBackgroundKind");
+                          }));
+    rows.push_back(Chips(L"작업표시줄 배경", {L"기본 재질", L"단색", L"이미지", L"아이콘만"}, 4,
+                         [writer] {
+                             int kind = std::clamp(writer.prefs().Int("DockBackgroundKind", 0), 0, 3);
+                             return kind == 0 && writer.prefs().Flag("DockSolidBackground", false) ? 1 : kind;
+                         },
+                         [writer](int value) {
+                             writer.Write(
+                                 [value](Json& data) {
+                                     data.Set("DockBackgroundKind", Json::Of(double(value)));
+                                     data.Set("DockSolidBackground", Json::Of(value == 1));
+                                 },
+                                 "DockBackgroundKind");
+                         }));
+    rows.back().bottom = 10;
+}
+
+static Section ChooseDockColor(auto& writer, auto& rows) {
+    // The two buttons belong to the same C# panel as the chips above: no separator between them.
+    rows.back().extra = {L"색상 선택", L"이미지 선택"};
+    rows.back().extraSet = [writer](int button) {
+        bool color = button == 0;
+        std::wstring picked = color ? PickColor(writer.context, writer.prefs().Text("DockBackgroundColor", L"#FFBAC1C7"))
+                                    : PickFile(writer.context, L"작업표시줄 배경 이미지", kPictures);
+        if (picked.empty()) return;
+        writer.Write(
+            [color, picked](Json& data) {
+                data.Set(color ? "DockBackgroundColor" : "DockBackgroundImage", Json::Of(picked));
+                data.Set("DockBackgroundKind", Json::Of(color ? 1.0 : 2.0));
+                data.Set("DockSolidBackground", Json::Of(color));
+            },
+            "DockBackgroundKind");
+        if (!color) writer.context.status(FileName(picked));
+    };
+    return {L"데스크톱", "desktops", std::move(rows)};
+}
+
+static void AddReplacementToggle(auto& writer, auto& rows) {
+    rows.push_back(Heading(L"작업표시줄 동작"));
+    rows.push_back(Toggle(L"Windows 작업표시줄 대체", L"기본 작업표시줄과 전환합니다",
+                          [writer] { return writer.context.host->state && writer.context.host->state("replace") ? 1 : 0; },
+                          [writer](int value) { writer.Act("replace", value); }));
+    rows.push_back(Toggle(L"작업표시줄 자동 숨기기", L"선택한 화면 가장자리에 커서를 대면 다시 표시합니다",
+                          [] { return takeover::AutoHide() ? 1 : 0; }, [writer](int value) { writer.Act("autohide", value); }));
+    rows.push_back(Pref(writer, L"최대화 창을 작업표시줄 뒤까지 확장", L"최대화한 앱이 화면 가장자리까지 채우고 작업표시줄이 그 위에 표시됩니다",
+                        "MaximizedBehindDock", false));
+    rows.push_back(Pref(writer, L"앱 드래그로 분할·팝업 열기", L"독의 앱을 화면 가장자리로 끌면 분할, 중앙으로 끌면 팝업으로 엽니다. 독 안에서는 순서를 바꿉니다",
+                        "DockWindowDrop", true));
+    rows.push_back(Heading(L"로그인"));
+    rows.push_back(Toggle(L"로그인 시 자동 시작", L"현재 사용자 로그인 작업으로 지연 없이 실행합니다",
+                          [] { return toggles::On(L"startup") ? 1 : 0; },
+                          [writer](int) {
+                              toggles::Invoke(L"startup");
+                              writer.context.status(toggles::On(L"startup") ? L"로그인 자동 시작을 켰습니다" : L"로그인 자동 시작을 껐습니다");
+                          }));
+}
+
+static void AddIslandControls(auto& writer, auto& rows) {
+    // CurrentDesktopStyle: 0 custom, 1 Windows, 2 Mac, 3 Dex (the card index).
+    rows.back().get = [writer] {
+        const Prefs& p = writer.prefs();
+        bool island = p.Flag("DynamicIsland", false), top = p.Flag("TopStatusBar", false), duo = p.Flag("DuoStatusIcon", false);
+        bool nowBar = p.Flag("ShowNowBar", true);
+        if (p.Flag("DexDesktop", false)) return top && !island && !duo && nowBar ? 3 : 0;
+        if (!island && !top && !duo && nowBar) return 1;
+        if (island && !top && duo && p.Flag("LiquidGlass", false) && p.Flag("Blur", true) && !nowBar) return 2;
+        return 0;
+    };
+}
+
+Section Desktop(const Writer& w) {
+    std::vector<Block> rows;
+    rows.push_back(Heading(L"데스크톱 스타일"));
+    rows.push_back(Block{Kind::DesktopStyle});
+    rows.back().title = L"데스크톱 스타일";
+    rows.back().detail = L"각 스타일은 여러 설정을 한 번에 맞추는 프리셋입니다. 설정을 하나라도 따로 바꾸면 '커스텀 데스크톱'이 선택됩니다";
+    AddIslandControls(w, rows);
+    auto current = rows.back().get;
+    SaveIslandMode(w, rows, current);
+
+    AddReplacementToggle(w, rows);
+
+    AddDockEdgeRows(w, rows);
     rows.back().detail = L"화면 왼쪽·오른쪽 끝과 작업표시줄 사이의 간격입니다. 기본값은 12px입니다";
     rows.push_back(PrefSlider(w, L"윈도우 버튼과 앱 영역 간격", "desktops", "DockStartGap", 12, 0, 40, 1, L"px"));
     rows.back().detail = L"왼쪽 윈도우(앱 목록) 버튼과 앱이 모여 있는 작업표시줄 사이의 간격입니다. 기본값은 12px입니다";
@@ -525,59 +605,8 @@ Section Desktop(const Writer& w) {
     rows.push_back(Heading(L"작업표시줄 버튼과 시계"));
     rows.push_back(Pref(w, L"상태 알약에 입력 언어 표시", L"오른쪽 아래 상태 알약에 한/A 입력 언어 버튼을 표시합니다", "DockInputLanguage", false));
     rows.push_back(Pref(w, L"상태 알약 충전 색상", L"충전 중 배터리 채움에 파란색 계열의 색상을 사용합니다", "DockChargingColor", false));
-    rows.push_back(Pref(w, L"검색 버튼 표시", L"독 왼쪽의 검색 버튼을 표시합니다", "DockSearchButton", true));
-    rows.push_back(Pref(w, L"다중 데스크톱 버튼 표시", L"독 왼쪽의 데스크톱 전환 · 작업 보기 버튼을 표시합니다", "DockDesktopsButton", true));
-    rows.push_back(PrefSlider(w, L"숨겨진 아이콘 패널 크기", "desktops", "TrayPanelPercent", 100, 50, 130, 5, L"%"));
-    Block clock = Combo(L"시계 표시", {L"시간과 날짜", L"시간만", L"날짜만"},
-                        [w] { return std::clamp(w.prefs().Int("DockClockMode", 0), 0, 2); },
-                        [w](int value) { w.Set("DockClockMode", value); });
-    clock.detail = L"전체 시간과 날짜는 마우스를 올리거나 알림창에서 볼 수 있습니다";
-    clock.size = 15;
-    rows.push_back(clock);
-    rows.push_back(Heading(L"위치와 배경"));
-    rows.push_back(Pref(w, L"패널 색상을 작업표시줄과 맞추기", L"빠른 설정·알림·시작 메뉴에 선택한 작업표시줄 색상을 사용합니다",
-                        "PanelsUseDockColor", false));
-    rows.push_back(Toggle(L"작업표시줄 단색 배경", L"하단 작업표시줄을 블러 없는 회색 단색으로 표시합니다",
-                          [w] { return w.prefs().Flag("DockSolidBackground", false) ? 1 : 0; },
-                          [w](int value) {
-                              w.Write(
-                                  [value](Json& data) {
-                                      data.Set("DockSolidBackground", Json::Of(value != 0));
-                                      data.Set("DockBackgroundKind", Json::Of(value ? 1.0 : 0.0));
-                                  },
-                                  "DockBackgroundKind");
-                          }));
-    rows.push_back(Chips(L"작업표시줄 배경", {L"기본 재질", L"단색", L"이미지", L"아이콘만"}, 4,
-                         [w] {
-                             int kind = std::clamp(w.prefs().Int("DockBackgroundKind", 0), 0, 3);
-                             return kind == 0 && w.prefs().Flag("DockSolidBackground", false) ? 1 : kind;
-                         },
-                         [w](int value) {
-                             w.Write(
-                                 [value](Json& data) {
-                                     data.Set("DockBackgroundKind", Json::Of(double(value)));
-                                     data.Set("DockSolidBackground", Json::Of(value == 1));
-                                 },
-                                 "DockBackgroundKind");
-                         }));
-    rows.back().bottom = 10;
-    // The two buttons belong to the same C# panel as the chips above: no separator between them.
-    rows.back().extra = {L"색상 선택", L"이미지 선택"};
-    rows.back().extraSet = [w](int button) {
-        bool color = button == 0;
-        std::wstring picked = color ? PickColor(w.context, w.prefs().Text("DockBackgroundColor", L"#FFBAC1C7"))
-                                    : PickFile(w.context, L"작업표시줄 배경 이미지", kPictures);
-        if (picked.empty()) return;
-        w.Write(
-            [color, picked](Json& data) {
-                data.Set(color ? "DockBackgroundColor" : "DockBackgroundImage", Json::Of(picked));
-                data.Set("DockBackgroundKind", Json::Of(color ? 1.0 : 2.0));
-                data.Set("DockSolidBackground", Json::Of(color));
-            },
-            "DockBackgroundKind");
-        if (!color) w.context.status(FileName(picked));
-    };
-    return {L"데스크톱", "desktops", std::move(rows)};
+    AddDockSurfaceRows(w, rows);
+    return ChooseDockColor(w, rows);
 }
 
 Section FluidPage(const Writer& w) {
@@ -640,6 +669,73 @@ Section Island(const Writer& w) {
     return {L"Dynamic Island와 상단바", "notification", std::move(rows)};
 }
 
+static Section AddDisplayRows(auto& writer, auto& rows) {
+    rows.push_back(Heading(L"수치와 실행 표시"));
+    rows.push_back(Pref(writer, L"밝기·음량 수치 표시", L"조절바 끝에 현재 값을 표시합니다", "SliderValueNumbers", false));
+    rows.push_back(Pref(writer, L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", "Hover", true));
+    rows.push_back(Pref(writer, L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", "RunningDots", true));
+    rows.push_back(Pref(writer, L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", "Seconds", true));
+    rows.push_back(Heading(L"배경"));
+    Block wallpaper{Kind::Wallpaper};
+    wallpaper.title = L"배경 프리셋";
+    wallpaper.detail = L"바탕화면과 잠금화면 사진을 한 쌍으로 저장해 두었다가 한 번에 적용합니다";
+    wallpaper.options = {L"바탕화면 선택", L"현재 바탕화면 가져오기", L"잠금화면 선택", L"프리셋 적용", L"프리셋 지우기"};
+    wallpaper.text = [writer] { return writer.prefs().Text("PresetDesktopWallpaper") + L"|" + writer.prefs().Text("PresetLockScreen"); };
+    wallpaper.set = [writer](int button) {
+        if (button == 0 || button == 2) {
+            std::wstring file = PickFile(writer.context, button == 0 ? L"바탕화면 사진" : L"잠금화면 사진", kPictures);
+            if (!file.empty()) writer.Set(button == 0 ? "PresetDesktopWallpaper" : "PresetLockScreen", file);
+        } else if (button == 1) {
+            wchar_t file[MAX_PATH] = {};
+            if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, file, 0) || GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES) {
+                writer.context.status(L"현재 바탕화면 파일을 찾지 못했습니다");
+                return;
+            }
+            writer.Set("PresetDesktopWallpaper", std::wstring(file));
+        } else if (button == 3) {
+            writer.Act("wallpaper-apply");
+        } else {
+            writer.Write(
+                [](Json& data) {
+                    data.Set("PresetDesktopWallpaper", Json());
+                    data.Set("PresetLockScreen", Json());
+                },
+                "PresetDesktopWallpaper");
+        }
+    };
+    rows.push_back(wallpaper);
+    return {L"화면", "brightness", std::move(rows)};
+}
+
+static void AddDeviceKeys(auto& writer, auto& rows) {
+    // StatusItemsSetting: the choices, at most four, in the order chosen.
+    Block expander{Kind::Expander};
+    expander.title = L"상태 영역 바로가기";
+    expander.children.push_back(Note(L"시계 옆에 최대 4개를 추가합니다. 선택한 순서로 표시됩니다.", 0, 8, 0, 0));
+    const wchar_t* const items[][2] = {{L"bluetooth", L"블루투스"}, {L"buds", L"Galaxy Buds"}, {L"calendar", L"달력"}, {L"capture", L"화면 캡처"},
+                                       {L"manager", L"작업 관리자"}, {L"settings", L"One TaskBar 설정"}, {L"touch-keyboard", L"터치 키보드"},
+                                       {L"cast", L"캐스트"}, {L"desktop", L"바탕화면 보기"}};
+    for (const auto& item : items) {
+        std::wstring key = item[0];
+        expander.children.push_back(Toggle(
+            item[1], L"",
+            [writer, key] {
+                auto keys = writer.prefs().List("DockStatusItems");
+                return std::find(keys.begin(), keys.end(), key) != keys.end() ? 1 : 0;
+            },
+            [writer, key](int value) {
+                auto keys = writer.prefs().List("DockStatusItems");
+                keys.erase(std::remove(keys.begin(), keys.end(), key), keys.end());
+                if (value) {
+                    if (keys.size() >= 4) keys.erase(keys.begin());
+                    keys.push_back(key);
+                }
+                writer.Set("DockStatusItems", keys);
+            }));
+    }
+    rows.push_back(expander);
+}
+
 Section Display(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"색 모드"));
@@ -668,68 +764,9 @@ Section Display(const Writer& w) {
     rows.push_back(Heading(L"상태 영역"));
     rows.push_back(Pref(w, L"듀오 스타일 상태 아이콘", L"배터리 원 게이지 · Wi-Fi · 음량 네 점을 하나로 표시합니다", "DuoStatusIcon", false));
 
-    // StatusItemsSetting: the choices, at most four, in the order chosen.
-    Block expander{Kind::Expander};
-    expander.title = L"상태 영역 바로가기";
-    expander.children.push_back(Note(L"시계 옆에 최대 4개를 추가합니다. 선택한 순서로 표시됩니다.", 0, 8, 0, 0));
-    const wchar_t* const items[][2] = {{L"bluetooth", L"블루투스"}, {L"buds", L"Galaxy Buds"}, {L"calendar", L"달력"}, {L"capture", L"화면 캡처"},
-                                       {L"manager", L"작업 관리자"}, {L"settings", L"One TaskBar 설정"}, {L"touch-keyboard", L"터치 키보드"},
-                                       {L"cast", L"캐스트"}, {L"desktop", L"바탕화면 보기"}};
-    for (const auto& item : items) {
-        std::wstring key = item[0];
-        expander.children.push_back(Toggle(
-            item[1], L"",
-            [w, key] {
-                auto keys = w.prefs().List("DockStatusItems");
-                return std::find(keys.begin(), keys.end(), key) != keys.end() ? 1 : 0;
-            },
-            [w, key](int value) {
-                auto keys = w.prefs().List("DockStatusItems");
-                keys.erase(std::remove(keys.begin(), keys.end(), key), keys.end());
-                if (value) {
-                    if (keys.size() >= 4) keys.erase(keys.begin());
-                    keys.push_back(key);
-                }
-                w.Set("DockStatusItems", keys);
-            }));
-    }
-    rows.push_back(expander);
+    AddDeviceKeys(w, rows);
 
-    rows.push_back(Heading(L"수치와 실행 표시"));
-    rows.push_back(Pref(w, L"밝기·음량 수치 표시", L"조절바 끝에 현재 값을 표시합니다", "SliderValueNumbers", false));
-    rows.push_back(Pref(w, L"호버 확대", L"마우스를 올린 앱 아이콘과 시작 버튼을 확대합니다", "Hover", true));
-    rows.push_back(Pref(w, L"실행 중인 앱 표시", L"아이콘 아래에 실행 상태를 표시합니다", "RunningDots", true));
-    rows.push_back(Pref(w, L"시계 초 표시", L"상태 캡슐 시계에 초를 표시합니다", "Seconds", true));
-    rows.push_back(Heading(L"배경"));
-    Block wallpaper{Kind::Wallpaper};
-    wallpaper.title = L"배경 프리셋";
-    wallpaper.detail = L"바탕화면과 잠금화면 사진을 한 쌍으로 저장해 두었다가 한 번에 적용합니다";
-    wallpaper.options = {L"바탕화면 선택", L"현재 바탕화면 가져오기", L"잠금화면 선택", L"프리셋 적용", L"프리셋 지우기"};
-    wallpaper.text = [w] { return w.prefs().Text("PresetDesktopWallpaper") + L"|" + w.prefs().Text("PresetLockScreen"); };
-    wallpaper.set = [w](int button) {
-        if (button == 0 || button == 2) {
-            std::wstring file = PickFile(w.context, button == 0 ? L"바탕화면 사진" : L"잠금화면 사진", kPictures);
-            if (!file.empty()) w.Set(button == 0 ? "PresetDesktopWallpaper" : "PresetLockScreen", file);
-        } else if (button == 1) {
-            wchar_t file[MAX_PATH] = {};
-            if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, file, 0) || GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES) {
-                w.context.status(L"현재 바탕화면 파일을 찾지 못했습니다");
-                return;
-            }
-            w.Set("PresetDesktopWallpaper", std::wstring(file));
-        } else if (button == 3) {
-            w.Act("wallpaper-apply");
-        } else {
-            w.Write(
-                [](Json& data) {
-                    data.Set("PresetDesktopWallpaper", Json());
-                    data.Set("PresetLockScreen", Json());
-                },
-                "PresetDesktopWallpaper");
-        }
-    };
-    rows.push_back(wallpaper);
-    return {L"화면", "brightness", std::move(rows)};
+    return AddDisplayRows(w, rows);
 }
 
 Section MotionPage(const Writer& w) {
@@ -808,6 +845,45 @@ Section Launcher(const Writer& w) {
     return {L"시작과 검색", "search", std::move(rows)};
 }
 
+static Section AddDisplayProfile(auto& writer, auto& rows, auto& screens, auto& identity) {
+    auto profile = [writer, identity] { return widgets::ReadDisplayStyle(writer.prefs().Snapshot(), identity()); };
+    auto set = [writer, identity](const char* field, Json value) {
+        const auto monitor = identity();
+        writer.Write([monitor, field, value](Json& data) { widgets::SetDisplayStyle(data, monitor, field, value); }, "NativeWidgetDisplays");
+    };
+    rows.push_back(Toggle(L"이 디스플레이에 위젯 표시", L"다른 화면의 위젯 배치와 표시 여부는 바꾸지 않습니다",
+                          [profile] { return profile().enabled ? 1 : 0; }, [set](int on) { set("Enabled", Json::Of(on != 0)); }));
+    rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [writer](int button) {
+        writer.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
+    }, 12, 10, 12, 12));
+    rows.back().enabled = [screens, identity] { return FindWidgetScreen(*screens, identity()) >= 0; };
+    rows.push_back(Note(L"추가, 정리, 기본 배치와 아래 재질은 선택한 디스플레이에만 적용됩니다", 17, 0, 17, 10));
+    rows.push_back(Pref(writer, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
+    rows.back().get = [writer] { return writer.context.host->state && writer.context.host->state("desktop-menu") ? 1 : 0; };
+    rows.back().set = [writer](int value) { writer.Act("desktop-menu", value); };
+    rows.push_back(Heading(L"위젯 재질"));
+    auto version = [writer] { return writer.prefs().Int("UIVersion", 85); };
+    rows.push_back(Toggle(L"글래스 재질", L"UI 9.5에서 위젯에 패널과 같은 글래스 재질을 씁니다. 끄면 아래 불투명도와 블러를 직접 정합니다",
+                          [profile] { return profile().glass ? 1 : 0; }, [set](int on) { set("Glass", Json::Of(on != 0)); }));
+    rows.back().visible = [version] { return version() >= 95; };
+    auto manual = [profile, version] { return version() < 95 || !profile().glass; };
+    rows.push_back(Slider(L"위젯 불투명도", "brightness", 10, 100, 5, L"%", [profile] { return profile().opacity; },
+                          [set](int value) { set("Opacity", Json::Of(double(value))); }));
+    rows.back().visible = manual;
+    rows.push_back(Slider(L"위젯 블러", "photo", 0, 40, 2, L"", [profile] { return profile().blur; },
+                          [set](int value) { set("Blur", Json::Of(double(value))); }));
+    rows.back().visible = manual;
+    // colour mode, outline and battery ring thickness.
+    rows.push_back(Heading(L"위젯 색 모드"));
+    rows.push_back(Chips(L"위젯 색 모드", {L"Windows 따르기", L"라이트", L"다크"}, 3, [writer] { return std::clamp(writer.prefs().Int("WidgetTheme", 0), 0, 2); },
+                         [writer](int value) { writer.Set("WidgetTheme", value); }));
+    rows.push_back(Pref(writer, L"위젯 윤곽선", L"모든 위젯 가장자리에 얇은 윤곽선을 둘러 배경화면과 구분되게 합니다", "WidgetOutline", false));
+    rows.push_back(PrefSlider(writer, L"배터리 링 굵기", "battery", "WidgetRingThickness", 5, 2, 8, 1, L" px"));
+    rows.back().detail = L"배터리 위젯의 원형 링 두께입니다. 충전 중인 PC는 작업표시줄 충전 아이콘과 같은 색으로 표시됩니다";
+    rows.push_back(Note(L"위젯마다 배경을 없애려면 위젯을 오른쪽 클릭한 뒤 '배경 제거'를 누르세요.", 17, 6, 17, 6));
+    return {L"바탕화면 위젯", "apps", std::move(rows)};
+}
+
 Section Widgets(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"위젯 배치"));
@@ -830,67 +906,137 @@ Section Widgets(const Writer& w) {
         std::wstring saved = w.prefs().Text("WidgetSettingsMonitor");
         return saved.empty() && !screens->empty() ? screens->front().id : saved;
     };
-    auto profile = [w, identity] { return widgets::ReadDisplayStyle(w.prefs().Snapshot(), identity()); };
-    auto set = [w, identity](const char* field, Json value) {
-        const auto monitor = identity();
-        w.Write([monitor, field, value](Json& data) { widgets::SetDisplayStyle(data, monitor, field, value); }, "NativeWidgetDisplays");
-    };
-    rows.push_back(Toggle(L"이 디스플레이에 위젯 표시", L"다른 화면의 위젯 배치와 표시 여부는 바꾸지 않습니다",
-                          [profile] { return profile().enabled ? 1 : 0; }, [set](int on) { set("Enabled", Json::Of(on != 0)); }));
-    rows.push_back(Buttons({L"위젯 추가 및 배치 편집", L"위젯 정리", L"기본 배치로 바꾸기"}, [w](int button) {
-        w.Act(button == 0 ? "widgets-add" : button == 1 ? "widgets-arrange" : "widgets-default");
-    }, 12, 10, 12, 12));
-    rows.back().enabled = [screens, identity] { return FindWidgetScreen(*screens, identity()) >= 0; };
-    rows.push_back(Note(L"추가, 정리, 기본 배치와 아래 재질은 선택한 디스플레이에만 적용됩니다", 17, 0, 17, 10));
-    rows.push_back(Pref(w, L"바탕화면 우클릭 메뉴에 위젯 추가", L"Windows 11에서는 우클릭 후 ‘더 많은 옵션 표시’ 안에 나타납니다", "DesktopMenuEntry", true));
-    rows.back().get = [w] { return w.context.host->state && w.context.host->state("desktop-menu") ? 1 : 0; };
-    rows.back().set = [w](int value) { w.Act("desktop-menu", value); };
-    rows.push_back(Heading(L"위젯 재질"));
-    auto version = [w] { return w.prefs().Int("UIVersion", 85); };
-    rows.push_back(Toggle(L"글래스 재질", L"UI 9.5에서 위젯에 패널과 같은 글래스 재질을 씁니다. 끄면 아래 불투명도와 블러를 직접 정합니다",
-                          [profile] { return profile().glass ? 1 : 0; }, [set](int on) { set("Glass", Json::Of(on != 0)); }));
-    rows.back().visible = [version] { return version() >= 95; };
-    auto manual = [profile, version] { return version() < 95 || !profile().glass; };
-    rows.push_back(Slider(L"위젯 불투명도", "brightness", 10, 100, 5, L"%", [profile] { return profile().opacity; },
-                          [set](int value) { set("Opacity", Json::Of(double(value))); }));
-    rows.back().visible = manual;
-    rows.push_back(Slider(L"위젯 블러", "photo", 0, 40, 2, L"", [profile] { return profile().blur; },
-                          [set](int value) { set("Blur", Json::Of(double(value))); }));
-    rows.back().visible = manual;
-    // colour mode, outline and battery ring thickness.
-    rows.push_back(Heading(L"위젯 색 모드"));
-    rows.push_back(Chips(L"위젯 색 모드", {L"Windows 따르기", L"라이트", L"다크"}, 3, [w] { return std::clamp(w.prefs().Int("WidgetTheme", 0), 0, 2); },
-                         [w](int value) { w.Set("WidgetTheme", value); }));
-    rows.push_back(Pref(w, L"위젯 윤곽선", L"모든 위젯 가장자리에 얇은 윤곽선을 둘러 배경화면과 구분되게 합니다", "WidgetOutline", false));
-    rows.push_back(PrefSlider(w, L"배터리 링 굵기", "battery", "WidgetRingThickness", 5, 2, 8, 1, L" px"));
-    rows.back().detail = L"배터리 위젯의 원형 링 두께입니다. 충전 중인 PC는 작업표시줄 충전 아이콘과 같은 색으로 표시됩니다";
-    rows.push_back(Note(L"위젯마다 배경을 없애려면 위젯을 오른쪽 클릭한 뒤 '배경 제거'를 누르세요.", 17, 6, 17, 6));
-    return {L"바탕화면 위젯", "apps", std::move(rows)};
+    return AddDisplayProfile(w, rows, screens, identity);
 }
 
 const std::vector<FullscreenFamily>& Families() { return FullscreenFamilies(); }
 
-Section Media(const Writer& w) {
-    std::vector<Block> rows;
+static void AddNotificationRows(auto& writer, auto& rows) {
+    // test items, to try the layouts and animations without real activities.
+    rows.push_back(Heading(L"테스트"));
+    // 0 to 10.
+    rows.push_back(PrefSlider(writer, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
+    rows.push_back(Pref(writer, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
+    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
+                        L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
+    rows.push_back(Heading(L"Now Bar 항목"));
+    rows.push_back(Pref(writer, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
+    rows.push_back(Pref(writer, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
+    rows.push_back(Pref(writer, L"Antigravity 응답 중", L"Antigravity 에이전트가 응답을 생성하는 동안 작업 이름과 경과 시간을 표시합니다", "LiveAntigravity", true));
+    rows.push_back(Pref(writer, L"ChatGPT 답변 중", L"ChatGPT 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveChatGPT", true));
+    rows.push_back(Pref(writer, L"빅스비", L"Windows용 빅스비가 열려 있거나 음성을 듣는 동안 라이브 액티비티로 표시합니다. 누르면 빅스비가 열립니다", "LiveBixby", true));
+    rows.push_back(Pref(writer, L"Gemini 답변 중", L"Gemini 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveGemini", true));
+    rows.push_back(Pref(writer, L"Strata 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveStrata", true));
+    rows.push_back(Pref(writer, L"LM Studio 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveLMStudio", true));
+    rows.push_back(Pref(writer, L"OpenCode 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveOpenCode", true));
+    rows.push_back(Pref(writer, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
+    rows.push_back(Pref(writer, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
+    rows.push_back(Pref(writer, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
+    rows.push_back(Pref(writer, L"블루투스 기기 연결", L"Galaxy Buds의 연결·배터리 알림을 라이브 액티비티로 표시합니다 (일반 블루투스 기기 연결은 표시하지 않습니다)", "LiveBuds", true));
+    rows.push_back(Pref(writer, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
+    rows.push_back(Pref(writer, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
+    rows.push_back(Pref(writer, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
+    rows.push_back(Pref(writer, L"퀵 쉐어", L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다 (갤럭시 커넥트·삼성 인터넷 도우미 알림은 일반 알림으로 처리됩니다)", "LiveQuickShare", true));
+    rows.push_back(Pref(writer, L"Prism 오버라이드", L"Prism 앱이 찾은 내 다른 기기(폰 등)가 재생 중이면 기기 이름과 곡을 표시합니다. 누르면 Prism이 그 재생을 이 PC로 가져옵니다", "LivePrismOverride", true));
+    rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
+    rows.push_back(Heading(L"전체화면 미디어"));
+    Block open = Buttons({L"전체화면 미디어 열기"}, [writer](int) { writer.Act("fullscreen-media"); }, 15, 8, 15, 12);
+    open.stretch = true;
+    rows.push_back(open);
+    rows.push_back(PrefSlider(writer, L"전체화면 미디어 시계 크기", "focus", "FullscreenClockPercent", 100, 50, 200, 5, L"%"));
+    rows.push_back(Heading(L"접힌 화면 위젯"));
+    rows.push_back(Pref(writer, L"접힌 화면 위젯", L"전체화면 미디어를 접으면 시간 아래에 위젯을 표시합니다", "FullscreenWidgets", true));
+    rows.push_back(Note(L"위젯은 접힌 화면에서 우클릭하거나 길게 누르면 그 자리에서 바로 편집됩니다. 끌어서 옮기고, 아래 막대로 크기를 바꾸거나 추가·제거할 수 있습니다. 왼쪽·오른쪽 아래 앱은 버튼을 눌러 선택하고 우클릭으로 바꿉니다.",
+                        17, 10, 17, 10));
+}
+
+static void ReadFullscreenTiles(auto& writer, Block& sizes, auto& tiles, auto& family) {
+    std::vector<std::wstring> labels{L"표시 안 함"}, tokens{L""};
+    for (const auto& span : family.spans) {
+        std::wstring label = span;
+        label[1] = L'×';
+        labels.push_back(label);
+        tokens.push_back(std::wstring(family.key) + L":" + span);
+    }
+    std::wstring key = family.key;
+    sizes.children.push_back(Combo(
+        family.title, labels,
+        [tiles, tokens] {
+            auto saved = tiles();
+            for (size_t i = 1; i < tokens.size(); ++i)
+                if (std::find(saved.begin(), saved.end(), tokens[i]) != saved.end()) return int(i);
+            return 0;
+        },
+        [writer, tiles, tokens, key](int index) {
+            // SetFullscreenTile: a changed size keeps its place, a new tile goes last.
+            auto current = tiles();
+            auto at = std::find_if(current.begin(), current.end(),
+                                   [&key](const std::wstring& token) { return token.substr(0, token.find(L':')) == key; });
+            if (index == 0) {
+                if (at != current.end()) current.erase(at);
+            } else if (at != current.end()) {
+                *at = tokens[size_t(index)];
+            } else {
+                current.push_back(tokens[size_t(index)]);
+            }
+            writer.Set("FullscreenTiles", current);
+        }));
+}
+
+static void AddFullscreenActions(auto& writer, auto& rows) {
+    rows.push_back(Heading(L"빠른 실행 버튼"));
+    std::vector<std::wstring> values{L""}, labels{L"없음"};
+    for (const auto& key : toggles::Order()) {
+        const toggles::Spec* spec = toggles::Find(key);
+        if (!spec) continue;
+        values.push_back(key);
+        labels.push_back(spec->title);
+    }
+    for (int slot = 0; slot < 2; ++slot) {
+        auto actions = [writer] {
+            auto saved = writer.prefs().List("FullscreenActions");
+            // An empty saved list means none; only a missing one takes the defaults.
+            if (!writer.prefs().Has("FullscreenActions")) saved = {L"capture", L"mute"};
+            saved.resize(2);
+            return saved;
+        };
+        rows.push_back(Combo(
+            slot == 0 ? L"첫 번째 빠른 실행 버튼" : L"두 번째 빠른 실행 버튼", labels,
+            [actions, values, slot] {
+                auto at = std::find(values.begin(), values.end(), actions()[size_t(slot)]);
+                return at == values.end() ? 0 : int(at - values.begin());
+            },
+            [writer, actions, values, slot](int index) {
+                auto next = actions();
+                next[size_t(slot)] = values[size_t(index)];
+                // The second picker keeps slot 1 even when slot 0 is empty. Only trailing empty slots are omitted.
+                while (!next.empty() && next.back().empty())
+                    next.pop_back();
+                writer.Set("FullscreenActions", next);
+            }));
+    }
+}
+
+static void AddNowBarRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"라이브 액티비티"));
-    rows.push_back(Pref(w, L"라이브 액티비티 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
+    rows.push_back(Pref(writer, L"라이브 액티비티 표시", L"작업표시줄 옆에 재생 중인 미디어, 타이머, 스톱워치, 화면 녹화를 표시합니다", "ShowNowBar", true));
     rows.push_back(Note(L"타이머와 스톱워치는 Windows 시계 앱에서 시작·일시정지하면 표시됩니다. 화면 녹화는 캡처 도구, Xbox Game Bar, OBS, ShareX가 녹화 파일을 만드는 동안 표시됩니다.",
                         17, 6, 17, 10));
-    rows.push_back(DisplayChoice(w, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
-    rows.push_back(Pref(w, L"머물면 펼치기", L"미디어 위에 포인터를 잠시 올려 두면 플레이어가 펼쳐지고, 벗어나면 다시 접힙니다", "NowBarHoverOpen", true));
-    rows.push_back(Pref(w, L"로그인 코드", L"새 알림에 인증 코드가 있으면 남은 시간과 함께 표시합니다. 누르면 코드가 복사됩니다", "LiveLoginCodes", true));
+    rows.push_back(DisplayChoice(writer, L"라이브 액티비티 표시 모니터", "NowBarMonitor"));
+    rows.push_back(Pref(writer, L"머물면 펼치기", L"미디어 위에 포인터를 잠시 올려 두면 플레이어가 펼쳐지고, 벗어나면 다시 접힙니다", "NowBarHoverOpen", true));
+    rows.push_back(Pref(writer, L"로그인 코드", L"새 알림에 인증 코드가 있으면 남은 시간과 함께 표시합니다. 누르면 코드가 복사됩니다", "LiveLoginCodes", true));
     rows.push_back(Note(L"검색에 \"타이머 10분\", \"집중 25\", \"18% of 240\"처럼 입력하면 바로 시작하거나 계산합니다. 파일을 라이브 액티비티나 아일랜드에 끌어다 놓으면 보관함에 담깁니다.",
                         17, 6, 17, 10));
     rows.push_back(Heading(L"작업표시줄 위젯"));
-    rows.push_back(Pref(w, loc::Say(L"하단바 위젯 표시", L"Show lower bar widgets", L"下部バーのウィジェットを表示", L"显示底栏小组件"),
+    rows.push_back(Pref(writer, loc::Say(L"하단바 위젯 표시", L"Show lower bar widgets", L"下部バーのウィジェットを表示", L"显示底栏小组件"),
         loc::Say(L"꺼도 선택한 위젯과 순서는 유지됩니다.", L"Turning this off keeps your widgets and their order.",
                  L"オフにしてもウィジェットと並び順は保持されます。", L"关闭后保留小组件及其顺序。"),
         "ShowLowerBarWidgets", true));
     rows.push_back(Note(loc::Say(L"하단바의 위젯을 왼쪽이나 오른쪽으로 끌어 순서를 바꿀 수 있습니다.",
         L"Drag a widget left or right on the lower bar to reorder it.",
         L"下部バーのウィジェットを左右にドラッグすると並び替えられます。", L"在底栏左右拖动小组件即可重新排序。"),14,4,14,8));
-    BarWidgetRows(w, rows, "BarWidgets", L"system,weather,focus");
-    if(w.prefs().Flag("CompanionTopBar",false)){
+    BarWidgetRows(writer, rows, "BarWidgets", L"system,weather,focus");
+    if(writer.prefs().Flag("CompanionTopBar",false)){
         rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
         rows.push_back(Note(loc::Say(L"왼쪽에는 날씨와 세계 시각, 오른쪽에는 CPU와 메모리가 표시됩니다. 공간이 좁으면 날씨가 접힙니다.",
             L"Weather and world time stay on the left; CPU and memory stay on the right. Weather is omitted when space is tight.",
@@ -900,82 +1046,86 @@ Section Media(const Writer& w) {
         rows.push_back(Heading(L"상단 상태 표시줄 위젯"));
         rows.push_back(Note(loc::Say(L"왼쪽이나 오른쪽을 선택하세요. 상단바에서도 위젯을 끌어서 옮길 수 있어요.",
             L"Choose a side here, or drag the widget directly on the top bar.",L"左右を選ぶか、上部バーのウィジェットをドラッグします。",L"选择左侧或右侧，也可直接拖动顶栏小组件。"),14,4,14,8));
-        BarWidgetRows(w, rows, "TopBarWidgets", L"system,weather,world");
+        BarWidgetRows(writer, rows, "TopBarWidgets", L"system,weather,world");
         Block localWidgets{Kind::Expander};
         localWidgets.title=loc::Say(L"일정 · 할 일 · 시스템",L"Calendar, tasks and system",L"予定・タスク・システム",L"日程、待办和系统");
         static const std::pair<const wchar_t*,const wchar_t*> localReference[]={{L"calendar",L"일정"},{L"todo",L"할 일"},{L"apps",L"CPU 사용량 높은 앱"},{L"screentime",L"화면 사용 시간"},{L"timeline",L"하루 타임라인"}};
-        for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(w,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
+        for(const auto& [id,title]:localReference)localWidgets.children.push_back(BarWidget(writer,"TopBarWidgets",L"system,weather,world",id,loc::T(title),
             loc::Say(L"이 PC에서 확인할 수 있는 정보만 표시",L"Shows what this PC can provide",L"このPCで確認できる情報のみ表示",L"只显示此电脑可提供的内容")));
         rows.push_back(std::move(localWidgets));
     }
+}
+
+static void AddBarWidgetRows(auto& writer, auto& rows) {
     rows.push_back(Heading(L"세계 시각"));
-    rows.push_back(TextCombo(w, L"세계 시각 도시", "BarWidgetZone", L"UTC",
+    rows.push_back(TextCombo(writer, L"세계 시각 도시", "BarWidgetZone", L"UTC",
                              {L"UTC", L"GMT Standard Time", L"Romance Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Tokyo Standard Time",
                               L"China Standard Time", L"AUS Eastern Standard Time"},
                              {L"UTC", L"런던", L"파리", L"뉴욕", L"로스앤젤레스", L"도쿄", L"베이징", L"시드니"}));
     rows.push_back(Heading(L"Now Bar 표시 방식"));
     rows.push_back(Combo(L"라이브 액티비티 스타일", {L"새 나우바", L"기존 스타일"},
-                         [w] { return w.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
-                         [w](int value) { w.Set("NowBarStyle", value == 0 ? 1 : 0); }));
+                         [writer] { return writer.prefs().Int("NowBarStyle", 1) == 0 ? 1 : 0; },
+                         [writer](int value) { writer.Set("NowBarStyle", value == 0 ? 1 : 0); }));
     rows.back().detail = L"새 나우바는 고정 너비, 자동으로 흐르는 제목과 재생 중에만 나타나는 웨이브를 사용합니다";
-    rows.push_back(Choice(w, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
-    rows.push_back(Pref(w, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
-    rows.push_back(Choice(w, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
+    rows.push_back(Choice(writer, L"미디어 플레이어 펼침 스타일", L"큰 커버는 앨범 이미지를 위로 펼쳐 표시합니다", "NowBarLargeCover", false, L"기본", L"큰 커버"));
+    rows.push_back(Pref(writer, L"미디어 앱 전환 애니메이션", L"재생 앱을 최소화하거나 복원할 때 미디어 캡슐로 연결합니다", "MediaWindowAnimation", true));
+    rows.push_back(Choice(writer, L"미디어 앱 전환 애니메이션 목적지", L"다이나믹 아일랜드가 켜져 있을 때 창이 들어가고 나오는 자리를 고릅니다. 꺼져 있으면 나우바로 갑니다",
                           "MediaFlightToIsland", true, L"나우바", L"다이나믹 아일랜드"));
-    rows.push_back(Pref(w, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
+    rows.push_back(Pref(writer, L"측면 미디어 세로 캡슐", L"왼쪽·오른쪽 작업표시줄에서 커버와 재생 표시를 세로로 배치합니다", "NowBarSideCapsule", false));
     rows.push_back(Chips(L"여러 개일 때", {L"옆으로 나란히", L"한 칸에서 전환"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarStack", 0), 0, 1); }, [w](int value) { w.Set("NowBarStack", value); }));
+                         [writer] { return std::clamp(writer.prefs().Int("NowBarStack", 0), 0, 1); }, [writer](int value) { writer.Set("NowBarStack", value); }));
     rows.push_back(Note(L"옆으로 나란히는 공간이 있는 만큼 옆에 이어 표시합니다. 한 칸에서 전환은 갤럭시처럼 한 자리에 하나씩 보여 주고, "
                         L"위아래로 끌거나 마우스 휠로 넘깁니다. 새 항목이 생기면 그 항목으로 넘어갑니다.", 17, 2, 17, 10));
     rows.push_back(Chips(L"Now Bar 모양", {L"공간이 모자랄 때 원형", L"항상 원형"}, 2,
-                         [w] { return std::clamp(w.prefs().Int("NowBarRound", 0), 0, 1); }, [w](int value) { w.Set("NowBarRound", value); }));
+                         [writer] { return std::clamp(writer.prefs().Int("NowBarRound", 0), 0, 1); }, [writer](int value) { writer.Set("NowBarRound", value); }));
     // only for the side-by-side display; "항상 원형" keeps the leftmost item open.
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+    rows.back().visible = [writer] { return writer.prefs().Int("NowBarStack", 0) == 0; };
     rows.back().detail = L"원형으로 줄어들 때도 아래에서 고른 항목 하나는 펼쳐 둡니다";
     // which one stays open among the rounds (side by side only).
     rows.push_back(Chips(L"우선 펼칠 Now Bar", {L"맨 왼쪽", L"가운데", L"맨 오른쪽"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("NowBarOpen", 0), 0, 2); }, [w](int value) { w.Set("NowBarOpen", value); }));
-    rows.back().visible = [w] { return w.prefs().Int("NowBarStack", 0) == 0; };
+                         [writer] { return std::clamp(writer.prefs().Int("NowBarOpen", 0), 0, 2); }, [writer](int value) { writer.Set("NowBarOpen", value); }));
+    rows.back().visible = [writer] { return writer.prefs().Int("NowBarStack", 0) == 0; };
     rows.back().detail = L"가운데는 화면 가운데에 오는 항목을 펼칩니다. 왼쪽 작업 표시줄이 길어 가운데에 닿지 못하면 맨 왼쪽 항목을 펼칩니다";
-    rows.push_back(PrefSlider(w, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
+    rows.push_back(PrefSlider(writer, L"미디어 플레이어 너비", "media", "NowBarMediaWidth", 164, 160, 360, 10, L"px"));
     rows.back().detail = L"접힌 미디어 플레이어의 너비를 고정합니다. 제목이 길면 흘러가며 표시됩니다";
-    rows.push_back(Pref(w, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
-    // test items, to try the layouts and animations without real activities.
-    rows.push_back(Heading(L"테스트"));
-    // 0 to 10.
-    rows.push_back(PrefSlider(w, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
-    rows.push_back(Pref(w, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
-    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
-                        L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
-    rows.push_back(Heading(L"Now Bar 항목"));
-    rows.push_back(Pref(w, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
-    rows.push_back(Pref(w, L"Claude 답변 중", L"Claude 데스크톱 앱이 답을 쓰는 동안 채팅 이름과 생각한 시간을 표시합니다", "LiveClaude", true));
-    rows.push_back(Pref(w, L"Antigravity 응답 중", L"Antigravity 에이전트가 응답을 생성하는 동안 작업 이름과 경과 시간을 표시합니다", "LiveAntigravity", true));
-    rows.push_back(Pref(w, L"ChatGPT 답변 중", L"ChatGPT 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveChatGPT", true));
-    rows.push_back(Pref(w, L"빅스비", L"Windows용 빅스비가 열려 있거나 음성을 듣는 동안 라이브 액티비티로 표시합니다. 누르면 빅스비가 열립니다", "LiveBixby", true));
-    rows.push_back(Pref(w, L"Gemini 답변 중", L"Gemini 앱이 응답을 생성하는 동안 대화 이름과 경과 시간을 표시합니다", "LiveGemini", true));
-    rows.push_back(Pref(w, L"Strata 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveStrata", true));
-    rows.push_back(Pref(w, L"LM Studio 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveLMStudio", true));
-    rows.push_back(Pref(w, L"OpenCode 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveOpenCode", true));
-    rows.push_back(Pref(w, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
-    rows.push_back(Pref(w, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
-    rows.push_back(Pref(w, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
-    rows.push_back(Pref(w, L"블루투스 기기 연결", L"Galaxy Buds의 연결·배터리 알림을 라이브 액티비티로 표시합니다 (일반 블루투스 기기 연결은 표시하지 않습니다)", "LiveBuds", true));
-    rows.push_back(Pref(w, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
-    rows.push_back(Pref(w, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));
-    rows.push_back(Pref(w, L"스팀 다운로드", L"스팀이 게임을 받거나 업데이트하는 동안 진행률과 속도를 표시합니다", "LiveSteam", true));
-    rows.push_back(Pref(w, L"퀵 쉐어", L"퀵 쉐어의 송수신 진행 상태와 알림을 표시합니다 (갤럭시 커넥트·삼성 인터넷 도우미 알림은 일반 알림으로 처리됩니다)", "LiveQuickShare", true));
-    rows.push_back(Pref(w, L"Prism 오버라이드", L"Prism 앱이 찾은 내 다른 기기(폰 등)가 재생 중이면 기기 이름과 곡을 표시합니다. 누르면 Prism이 그 재생을 이 PC로 가져옵니다", "LivePrismOverride", true));
-    rows.push_back(Note(L"집중 세션은 작업표시줄 오른쪽 상태 캡슐(시계 쪽)을 마우스 오른쪽 버튼으로 눌러 시작합니다.", 17, 2, 17, 10));
-    rows.push_back(Heading(L"전체화면 미디어"));
-    Block open = Buttons({L"전체화면 미디어 열기"}, [w](int) { w.Act("fullscreen-media"); }, 15, 8, 15, 12);
-    open.stretch = true;
-    rows.push_back(open);
-    rows.push_back(PrefSlider(w, L"전체화면 미디어 시계 크기", "focus", "FullscreenClockPercent", 100, 50, 200, 5, L"%"));
-    rows.push_back(Heading(L"접힌 화면 위젯"));
-    rows.push_back(Pref(w, L"접힌 화면 위젯", L"전체화면 미디어를 접으면 시간 아래에 위젯을 표시합니다", "FullscreenWidgets", true));
-    rows.push_back(Note(L"위젯은 접힌 화면에서 우클릭하거나 길게 누르면 그 자리에서 바로 편집됩니다. 끌어서 옮기고, 아래 막대로 크기를 바꾸거나 추가·제거할 수 있습니다. 왼쪽·오른쪽 아래 앱은 버튼을 눌러 선택하고 우클릭으로 바꿉니다.",
-                        17, 10, 17, 10));
+    rows.push_back(Pref(writer, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
+}
+
+static Section AddDualClockZone(auto& writer, auto& rows) {
+    rows.push_back(Heading(L"시계"));
+    rows.push_back(TextCombo(writer, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
+                             {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
+                              L"Tokyo Standard Time", L"China Standard Time", L"AUS Eastern Standard Time", L"UTC", L"Korea Standard Time"},
+                             {L"런던", L"뉴욕", L"로스앤젤레스", L"파리", L"도쿄", L"베이징", L"시드니", L"UTC", L"서울"}));
+    rows.push_back(Heading(L"날씨 위치"));
+    rows.push_back(Pref(writer, L"PC 위치 자동 사용", L"Windows 위치 서비스로 찾은 대략의 좌표로 날씨를 조회합니다. Windows 위치 권한이 켜져 있어야 합니다",
+                        "WeatherAutoLocation", false));
+    rows.push_back(Note(L"입력한 지역 이름과 좌표가 날씨 조회를 위해 날씨 제공 서비스로 전송됩니다. 자동 위치를 끄고 비워 두면 전송하지 않습니다.", 15, 0, 15, 6));
+    Block input{Kind::Input};
+    input.title = L"적용";
+    input.text = [writer] { return writer.prefs().Text("WeatherPlace"); };
+    // WeatherService.SetPlace looks the name up first; its line shows under the box.
+    auto line = std::make_shared<std::wstring>();
+    input.submit = [writer, line](const std::wstring& value) {
+        if (!writer.context.host->place) return;
+        writer.context.host->place(value, [writer, line](const std::wstring& result) {
+            *line = result;
+            writer.prefs().Load();
+            writer.context.refresh();
+        });
+    };
+    rows.push_back(input);
+    Block found = Note(L"", 15, 4, 15, 4);
+    found.text = [line] { return *line; };
+    rows.push_back(found);
+    return {L"라이브 액티비티", "play", std::move(rows)};
+}
+
+Section Media(const Writer& w) {
+    std::vector<Block> rows;
+    AddNowBarRows(w, rows);
+    AddBarWidgetRows(w, rows);
+    AddNotificationRows(w, rows);
 
     // The per-widget size list, folded behind a chip.
     Block sizes{Kind::Expander};
@@ -988,70 +1138,11 @@ Section Media(const Writer& w) {
         return w.prefs().Has("FullscreenTiles") ? saved : defaults;
     };
     for (const auto& family : Families()) {
-        std::vector<std::wstring> labels{L"표시 안 함"}, tokens{L""};
-        for (const auto& span : family.spans) {
-            std::wstring label = span;
-            label[1] = L'×';
-            labels.push_back(label);
-            tokens.push_back(std::wstring(family.key) + L":" + span);
-        }
-        std::wstring key = family.key;
-        sizes.children.push_back(Combo(
-            family.title, labels,
-            [tiles, tokens] {
-                auto saved = tiles();
-                for (size_t i = 1; i < tokens.size(); ++i)
-                    if (std::find(saved.begin(), saved.end(), tokens[i]) != saved.end()) return int(i);
-                return 0;
-            },
-            [w, tiles, tokens, key](int index) {
-                // SetFullscreenTile: a changed size keeps its place, a new tile goes last.
-                auto current = tiles();
-                auto at = std::find_if(current.begin(), current.end(),
-                                       [&key](const std::wstring& token) { return token.substr(0, token.find(L':')) == key; });
-                if (index == 0) {
-                    if (at != current.end()) current.erase(at);
-                } else if (at != current.end()) {
-                    *at = tokens[size_t(index)];
-                } else {
-                    current.push_back(tokens[size_t(index)]);
-                }
-                w.Set("FullscreenTiles", current);
-            }));
+        ReadFullscreenTiles(w, sizes, tiles, family);
     }
     rows.push_back(sizes);
 
-    rows.push_back(Heading(L"빠른 실행 버튼"));
-    std::vector<std::wstring> values{L""}, labels{L"없음"};
-    for (const auto& key : toggles::Order()) {
-        const toggles::Spec* spec = toggles::Find(key);
-        if (!spec) continue;
-        values.push_back(key);
-        labels.push_back(spec->title);
-    }
-    for (int slot = 0; slot < 2; ++slot) {
-        auto actions = [w] {
-            auto saved = w.prefs().List("FullscreenActions");
-            // An empty saved list means none; only a missing one takes the defaults.
-            if (!w.prefs().Has("FullscreenActions")) saved = {L"capture", L"mute"};
-            saved.resize(2);
-            return saved;
-        };
-        rows.push_back(Combo(
-            slot == 0 ? L"첫 번째 빠른 실행 버튼" : L"두 번째 빠른 실행 버튼", labels,
-            [actions, values, slot] {
-                auto at = std::find(values.begin(), values.end(), actions()[size_t(slot)]);
-                return at == values.end() ? 0 : int(at - values.begin());
-            },
-            [w, actions, values, slot](int index) {
-                auto next = actions();
-                next[size_t(slot)] = values[size_t(index)];
-                // The second picker keeps slot 1 even when slot 0 is empty. Only trailing empty slots are omitted.
-                while (!next.empty() && next.back().empty())
-                    next.pop_back();
-                w.Set("FullscreenActions", next);
-            }));
-    }
+    AddFullscreenActions(w, rows);
 
     rows.push_back(Heading(L"YouTube 커버"));
     rows.push_back(Toggle(
@@ -1067,33 +1158,7 @@ Section Media(const Writer& w) {
                 },
                 "YouTubeHighResArtwork");
         }));
-    rows.push_back(Heading(L"시계"));
-    rows.push_back(TextCombo(w, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
-                             {L"GMT Standard Time", L"Eastern Standard Time", L"Pacific Standard Time", L"Romance Standard Time",
-                              L"Tokyo Standard Time", L"China Standard Time", L"AUS Eastern Standard Time", L"UTC", L"Korea Standard Time"},
-                             {L"런던", L"뉴욕", L"로스앤젤레스", L"파리", L"도쿄", L"베이징", L"시드니", L"UTC", L"서울"}));
-    rows.push_back(Heading(L"날씨 위치"));
-    rows.push_back(Pref(w, L"PC 위치 자동 사용", L"Windows 위치 서비스로 찾은 대략의 좌표로 날씨를 조회합니다. Windows 위치 권한이 켜져 있어야 합니다",
-                        "WeatherAutoLocation", false));
-    rows.push_back(Note(L"입력한 지역 이름과 좌표가 날씨 조회를 위해 날씨 제공 서비스로 전송됩니다. 자동 위치를 끄고 비워 두면 전송하지 않습니다.", 15, 0, 15, 6));
-    Block input{Kind::Input};
-    input.title = L"적용";
-    input.text = [w] { return w.prefs().Text("WeatherPlace"); };
-    // WeatherService.SetPlace looks the name up first; its line shows under the box.
-    auto line = std::make_shared<std::wstring>();
-    input.submit = [w, line](const std::wstring& value) {
-        if (!w.context.host->place) return;
-        w.context.host->place(value, [w, line](const std::wstring& result) {
-            *line = result;
-            w.prefs().Load();
-            w.context.refresh();
-        });
-    };
-    rows.push_back(input);
-    Block found = Note(L"", 15, 4, 15, 4);
-    found.text = [line] { return *line; };
-    rows.push_back(found);
-    return {L"라이브 액티비티", "play", std::move(rows)};
+    return AddDualClockZone(w, rows);
 }
 
 Section ChargeSound(const Writer& w) {
@@ -1102,6 +1167,37 @@ Section ChargeSound(const Writer& w) {
     rows.push_back(Pref(w, L"충전 연결음", L"충전기를 새로 연결하면 선택한 소리 파일을 재생합니다", "ChargeSoundEnabled", false));
     SoundBlocks(rows, w, "ChargeSoundFile", "ChargeSoundEnabled", L"충전 연결음 선택", L"소리 파일 선택", "sound-charge");
     return {L"충전 소리", "volume", std::move(rows)};
+}
+
+static Section AddPowerControls(auto& writer, auto& rows) {
+    // external monitors' backlight through DDC/CI.
+    rows.push_back(Heading(L"외장 모니터"));
+    rows.push_back(Chips(L"외장 모니터 밝기 조절", {L"자동", L"항상 켜기", L"끄기"}, 3,
+                         [writer] { return std::clamp(writer.prefs().Int("MonitorBrightnessMode", 0), 0, 2); },
+                         [writer](int value) { writer.Set("MonitorBrightnessMode", value); }));
+    rows.push_back(Note(L"빠른 설정 밝기 슬라이더와 밝기 단축키로 DDC/CI를 지원하는 외장 모니터의 실제 밝기도 바꿉니다. "
+                        L"자동은 노트북처럼 내장 화면이 있으면 내장 화면만 조절합니다.", 17, 2, 17, 10));
+    rows.push_back(Heading(L"관리자 권한 창"));
+    rows.push_back(Toggle(L"관리자 권한 창 지원",
+                          L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
+                          [writer] { return writer.context.host->state && writer.context.host->state("admin") ? 1 : 0; },
+                          [writer](int value) { writer.Act("admin", value); }));
+    rows.push_back(Heading(L"전력 표시"));
+    Block power{Kind::Power};
+    power.title = L"배터리 없는 PC 전력 표시";
+    power.detail = L"0: 숨김 · 1~9999 W: 이 PC의 최대 전력. 실시간 표시를 켜면 이 값을 기준으로 현재 사용량을 계산합니다";
+    power.get = [writer] { return std::clamp(writer.prefs().Int("DesktopPowerWatts", 0), 0, 9999); };
+    power.set = [writer](int value) { writer.Set("DesktopPowerWatts", value); };
+    rows.push_back(power);
+    // live power for PCs without a battery.
+    rows.push_back(Pref(writer, L"PC 전력 실시간 표시",
+                        L"배터리 없는 PC에서 위 최대 W를 기준으로 현재 사용량을 계산해 아이콘을 채웁니다. Energy Meter 센서가 있으면 그 값을, 없으면 CPU 사용률과 NVIDIA 그래픽카드 측정값으로 추정합니다",
+                        "DesktopPowerLive", true));
+    rows.push_back(PrefSlider(writer, L"전력 보정 (W)", "bolt", "PowerCalibration", 0, -300, 300, 5, L" W"));
+    rows.back().detail = L"추정값에 더하거나 뺄 값입니다. 전력계나 스마트 플러그의 실제 값과 맞을 때까지 조절하세요. 노트북은 배터리가 알려 주는 값을 그대로 씁니다";
+    rows.push_back(Pref(writer, L"PC 배터리 영역을 충전 아이콘으로 표시",
+                        L"배터리 없는 PC에서도 작업표시줄과 빠른 설정의 배터리 영역을 충전 중 모양(번개, 충전 색, 흰 숫자)으로 그립니다", "DesktopChargeIcon", false));
+    return {L"PC 호환성", "computer", std::move(rows)};
 }
 
 Section Hardware(const Writer& w) {
@@ -1123,34 +1219,7 @@ Section Hardware(const Writer& w) {
     rows.push_back(Heading(L"블루투스와 Galaxy Buds"));
     rows.push_back(Pref(w, L"Galaxy Buds 연결 팝업", L"버즈 연결 정보를 오른쪽 아래에 표시합니다. 등록된 기기의 상태 변경만 감지합니다",
                         "BudsConnectionPopups", true));
-    // external monitors' backlight through DDC/CI.
-    rows.push_back(Heading(L"외장 모니터"));
-    rows.push_back(Chips(L"외장 모니터 밝기 조절", {L"자동", L"항상 켜기", L"끄기"}, 3,
-                         [w] { return std::clamp(w.prefs().Int("MonitorBrightnessMode", 0), 0, 2); },
-                         [w](int value) { w.Set("MonitorBrightnessMode", value); }));
-    rows.push_back(Note(L"빠른 설정 밝기 슬라이더와 밝기 단축키로 DDC/CI를 지원하는 외장 모니터의 실제 밝기도 바꿉니다. "
-                        L"자동은 노트북처럼 내장 화면이 있으면 내장 화면만 조절합니다.", 17, 2, 17, 10));
-    rows.push_back(Heading(L"관리자 권한 창"));
-    rows.push_back(Toggle(L"관리자 권한 창 지원",
-                          L"관리자 권한으로 실행한 게임에서도 Alt+Tab 창 전환이 되고, 최소화된 관리자 권한 창을 독에서 눌러 다시 켤 수 있습니다. 켜거나 끌 때 Windows 확인이 한 번 나옵니다. One TaskBar 본체는 일반 권한으로 실행되므로 알림 연결도 그대로 쓸 수 있습니다",
-                          [w] { return w.context.host->state && w.context.host->state("admin") ? 1 : 0; },
-                          [w](int value) { w.Act("admin", value); }));
-    rows.push_back(Heading(L"전력 표시"));
-    Block power{Kind::Power};
-    power.title = L"배터리 없는 PC 전력 표시";
-    power.detail = L"0: 숨김 · 1~9999 W: 이 PC의 최대 전력. 실시간 표시를 켜면 이 값을 기준으로 현재 사용량을 계산합니다";
-    power.get = [w] { return std::clamp(w.prefs().Int("DesktopPowerWatts", 0), 0, 9999); };
-    power.set = [w](int value) { w.Set("DesktopPowerWatts", value); };
-    rows.push_back(power);
-    // live power for PCs without a battery.
-    rows.push_back(Pref(w, L"PC 전력 실시간 표시",
-                        L"배터리 없는 PC에서 위 최대 W를 기준으로 현재 사용량을 계산해 아이콘을 채웁니다. Energy Meter 센서가 있으면 그 값을, 없으면 CPU 사용률과 NVIDIA 그래픽카드 측정값으로 추정합니다",
-                        "DesktopPowerLive", true));
-    rows.push_back(PrefSlider(w, L"전력 보정 (W)", "bolt", "PowerCalibration", 0, -300, 300, 5, L" W"));
-    rows.back().detail = L"추정값에 더하거나 뺄 값입니다. 전력계나 스마트 플러그의 실제 값과 맞을 때까지 조절하세요. 노트북은 배터리가 알려 주는 값을 그대로 씁니다";
-    rows.push_back(Pref(w, L"PC 배터리 영역을 충전 아이콘으로 표시",
-                        L"배터리 없는 PC에서도 작업표시줄과 빠른 설정의 배터리 영역을 충전 중 모양(번개, 충전 색, 흰 숫자)으로 그립니다", "DesktopChargeIcon", false));
-    return {L"PC 호환성", "computer", std::move(rows)};
+    return AddPowerControls(w, rows);
 }
 
 Section Recovery(const Writer& w) {
@@ -1166,6 +1235,60 @@ Block Info(const std::wstring& label, const std::wstring& value) {
     block.title = label;
     block.detail = value;
     return block;
+}
+
+static void CheckReleaseAnswer(auto& writer, auto& rows) {
+    // The update check's answer, kept while the app runs.
+    static std::wstring answer;
+    static bool asking = false;
+    Block line = Note(L"", 15, 2, 15, 4);
+    line.text = [] { return answer; };
+    line.muted = false;
+    rows.push_back(line);
+    rows.push_back(Buttons({L"업데이트 확인", L"릴리스 페이지", L"피드백 보내기"}, [writer](int button) {
+        if (button == 1) writer.Act("releases");
+        if (button == 2) writer.Act("feedback", writer.prefs().Int("UIVersion", 95));
+        if (button != 0 || asking || !writer.context.host->update) return;
+        asking = true;
+        answer = L"GitHub 릴리스를 확인하는 중…";
+        writer.context.refresh();
+        writer.context.host->update(writer.prefs().Flag("BetaUpdates", false), [writer](const std::wstring& text) {
+            asking = false;
+            answer = text;
+            writer.context.refresh();
+        });
+    }, 12, 2, 12, 12));
+    // A newer release was found: the installed copy installs it itself.
+    Block install = Buttons({L"업데이트 설치"}, [writer](int) {
+        if (asking || !writer.context.host->install) return;
+        asking = true;
+        answer = L"업데이트를 내려받는 중 0%";
+        writer.context.refresh();
+        writer.context.host->install([writer](const std::wstring& text, bool done) {
+            if (done) asking = false;
+            answer = text;
+            writer.context.refresh();
+        });
+    }, 12, 2, 12, 12);
+    install.stretch = true;
+    // Shown once a check has found a newer release that has a verified setup program.
+    install.visible = [] { return update::Pending().Ready(); };
+    rows.push_back(install);
+}
+
+static Section AddClassicRemoval(auto& writer, auto& rows) {
+    // Only while an earlier C# installation is still beside this one.
+    static bool classic = false;
+    classic = maintenance::ClassicPresent();
+    rows.push_back(Heading(L"이전 버전 정리"));
+    Block old = Note(L"이전 C# 버전이 아직 설치되어 있습니다. 삭제해도 설정, 고정한 앱, 위젯 배치는 남습니다.", 15, 6, 15, 4);
+    old.visible = [] { return classic && maintenance::ClassicPresent(); };
+    rows.push_back(old);
+    Block remove = Buttons({L"이전 C# 버전 삭제"}, [writer](int) { writer.Act("remove-classic"); }, 12, 2, 12, 12);
+    remove.stretch = true;
+    remove.visible = old.visible;
+    rows.push_back(remove);
+    return {L"소프트웨어 정보", "settings", std::move(rows)};
 }
 
 Section About(const Writer& w) {
@@ -1200,54 +1323,8 @@ Section About(const Writer& w) {
     rows.push_back(Heading(L"업데이트"));
     rows.push_back(Pref(w, L"베타 버전 받기", L"켜면 '업데이트 확인'이 베타(시험판) 릴리스도 찾습니다. 베타는 아직 다듬어지는 중일 수 있습니다", "BetaUpdates", false));
     rows.push_back(Note(L"업데이트는 직접 확인할 때만 GitHub에 접속합니다. 자동으로 확인하거나 정보를 보내지 않습니다.", 15, 10, 15, 4));
-    // The update check's answer, kept while the app runs.
-    static std::wstring answer;
-    static bool asking = false;
-    Block line = Note(L"", 15, 2, 15, 4);
-    line.text = [] { return answer; };
-    line.muted = false;
-    rows.push_back(line);
-    rows.push_back(Buttons({L"업데이트 확인", L"릴리스 페이지", L"피드백 보내기"}, [w](int button) {
-        if (button == 1) w.Act("releases");
-        if (button == 2) w.Act("feedback", w.prefs().Int("UIVersion", 95));
-        if (button != 0 || asking || !w.context.host->update) return;
-        asking = true;
-        answer = L"GitHub 릴리스를 확인하는 중…";
-        w.context.refresh();
-        w.context.host->update(w.prefs().Flag("BetaUpdates", false), [w](const std::wstring& text) {
-            asking = false;
-            answer = text;
-            w.context.refresh();
-        });
-    }, 12, 2, 12, 12));
-    // A newer release was found: the installed copy installs it itself.
-    Block install = Buttons({L"업데이트 설치"}, [w](int) {
-        if (asking || !w.context.host->install) return;
-        asking = true;
-        answer = L"업데이트를 내려받는 중 0%";
-        w.context.refresh();
-        w.context.host->install([w](const std::wstring& text, bool done) {
-            if (done) asking = false;
-            answer = text;
-            w.context.refresh();
-        });
-    }, 12, 2, 12, 12);
-    install.stretch = true;
-    // Shown once a check has found a newer release that has a verified setup program.
-    install.visible = [] { return update::Pending().Ready(); };
-    rows.push_back(install);
-    // Only while an earlier C# installation is still beside this one.
-    static bool classic = false;
-    classic = maintenance::ClassicPresent();
-    rows.push_back(Heading(L"이전 버전 정리"));
-    Block old = Note(L"이전 C# 버전이 아직 설치되어 있습니다. 삭제해도 설정, 고정한 앱, 위젯 배치는 남습니다.", 15, 6, 15, 4);
-    old.visible = [] { return classic && maintenance::ClassicPresent(); };
-    rows.push_back(old);
-    Block remove = Buttons({L"이전 C# 버전 삭제"}, [w](int) { w.Act("remove-classic"); }, 12, 2, 12, 12);
-    remove.stretch = true;
-    remove.visible = old.visible;
-    rows.push_back(remove);
-    return {L"소프트웨어 정보", "settings", std::move(rows)};
+    CheckReleaseAnswer(w, rows);
+    return AddClassicRemoval(w, rows);
 }
 
 // Moves every block marked `missing` onto one page, under its own section's name, and drops headings left with nothing
@@ -1285,9 +1362,107 @@ struct NewPage {
     const wchar_t* keywords;
 };
 
-std::vector<Section> Regroup(std::vector<Section> old) {
+namespace {
+struct PageOrder {
     enum { General, Taskbar, Top, Live, Media, Notices, Panels, Start, Widgets, Look, Motion, Power, Advanced, About, Count };
-    static const NewPage pages[Count] = {
+};
+}
+
+static void CollectVisibleBlocks(auto& places, auto& groups, size_t& sequence, auto& section) {
+    auto visible = section.visible;
+    std::vector<std::vector<Block>> split;
+    for (auto& block : section.blocks) {
+        if (block.kind == Kind::Heading || split.empty()) split.emplace_back();
+        if (visible) {
+            auto own = block.visible;
+            block.visible = own ? std::function<bool()>([visible, own] { return visible() && own(); }) : visible;
+        }
+        split.back().push_back(std::move(block));
+    }
+    for (auto& blocks : split) {
+        const std::wstring heading = blocks.front().kind == Kind::Heading ? blocks.front().title : L"";
+        int to = PageOrder::About, order = int(std::size(places));
+        for (int i = 0; i < int(std::size(places)); ++i) {
+            const auto& place = places[i];
+            if (section.name != place.from || (place.heading && heading != place.heading)) continue;
+            to = place.to;
+            order = i;
+            if (place.rename && blocks.front().kind == Kind::Heading) blocks.front().title = place.rename;
+            break;
+        }
+        groups.push_back({to, order, sequence++, std::move(blocks)});
+    }
+}
+
+static std::vector<Section> OrderSections(auto& old, auto& pages, auto& places) {
+    // Within a page the groups keep the order of this table, then their own order.
+    struct Group {
+        int to, order;
+        size_t sequence;
+        std::vector<Block> blocks;
+    };
+    std::vector<Group> groups;
+    size_t sequence = 0;
+    for (auto& section : old) {
+        CollectVisibleBlocks(places, groups, sequence, section);
+    }
+    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
+        return a.to != b.to ? a.to < b.to : a.order != b.order ? a.order < b.order : a.sequence < b.sequence;
+    });
+    std::vector<Section> sections;
+    for (int index = 0; index < PageOrder::Count; ++index) {
+        Section section{pages[index].name, pages[index].icon, {}};
+        section.summary = pages[index].summary;
+        section.keywords = pages[index].keywords;
+        for (auto& group : groups)
+            if (group.to == index)
+                for (auto& block : group.blocks) section.blocks.push_back(std::move(block));
+        sections.push_back(std::move(section));
+    }
+    return sections;
+}
+
+static std::vector<Section> AssignPageGroups(auto& old, auto& pages) {
+    static const Place places[] = {
+        {L"데스크톱", L"로그인", PageOrder::General},
+        {L"소프트웨어 정보", L"언어", PageOrder::General},
+        {L"데스크톱", nullptr, PageOrder::Taskbar},
+        {L"화면", L"수치와 실행 표시", PageOrder::Taskbar},
+        {L"라이브 액티비티", L"작업표시줄 위젯", PageOrder::Taskbar},
+        {L"Dynamic Island와 상단바", nullptr, PageOrder::Top},
+        {L"라이브 액티비티", L"상단 상태 표시줄 위젯", PageOrder::Top},
+        {L"라이브 액티비티", L"전체화면 미디어", PageOrder::Media},
+        {L"라이브 액티비티", L"접힌 화면 위젯", PageOrder::Media},
+        {L"라이브 액티비티", L"빠른 실행 버튼", PageOrder::Media},
+        {L"라이브 액티비티", L"YouTube 커버", PageOrder::Media},
+        {L"라이브 액티비티", L"세계 시각", PageOrder::Top},
+        {L"라이브 액티비티", L"시계", PageOrder::Widgets},
+        {L"라이브 액티비티", L"날씨 위치", PageOrder::Widgets},
+        {L"라이브 액티비티", L"테스트", PageOrder::Live},
+        {L"라이브 액티비티", nullptr, PageOrder::Live},
+        {L"전환과 움직임", L"Now Bar와 미디어", PageOrder::Live, L"미디어 앱 전환"},
+        {L"패널 선택", L"알림", PageOrder::Notices},
+        {L"플루이드 UI", L"알림", PageOrder::Notices, L"알림 글로우"},
+        {L"패널 선택", nullptr, PageOrder::Panels},
+        {L"시작과 검색", nullptr, PageOrder::Start},
+        {L"바탕화면 위젯", nullptr, PageOrder::Widgets},
+        {L"화면", nullptr, PageOrder::Look},
+        {L"플루이드 UI", L"뒤쪽 글로우", PageOrder::Look},
+        {L"플루이드 UI", L"움직임", PageOrder::Motion, L"플루이드 속도"},
+        {L"전환과 움직임", L"충전 효과", PageOrder::Power},
+        {L"전환과 움직임", nullptr, PageOrder::Motion},
+        {L"충전 소리", nullptr, PageOrder::Power},
+        {L"PC 호환성", L"관리자 권한 창", PageOrder::Advanced},
+        {L"PC 호환성", nullptr, PageOrder::Power},
+        {L"복구", nullptr, PageOrder::Advanced},
+        {L"소프트웨어 정보", L"이전 버전 정리", PageOrder::Advanced},
+        {L"소프트웨어 정보", nullptr, PageOrder::About},
+    };
+    return OrderSections(old, pages, places);
+}
+
+std::vector<Section> Regroup(std::vector<Section> old) {
+    static const NewPage pages[PageOrder::Count] = {
         {L"일반", "settings", L"자동 시작, 언어와 색 모드", L"일반 로그인 자동 시작 언어 다크 라이트 색 모드 general startup language dark light theme"},
         {L"작업표시줄", "desktops", L"독 위치, 크기, 버튼과 시계", L"독 작업표시줄 바탕화면 데스크톱 스타일 위치 크기 여백 정렬 시계 버튼 배경 위젯 하단바 순서 재정렬 dock taskbar desktop style clock lower bar widgets reorder"},
         {L"상단바와 아일랜드", "notification", L"Dynamic Island와 상단 상태 표시줄", L"다이나믹 아일랜드 상단바 상단 상태 표시줄 검은 띠 dynamic island topbar status bar"},
@@ -1303,88 +1478,89 @@ std::vector<Section> Regroup(std::vector<Section> old) {
         {L"고급", "shield", L"관리자 권한 창, 긴급 종료와 정리", L"고급 관리자 권한 긴급 종료 복구 이전 버전 정리 advanced administrator emergency recovery"},
         {L"정보", "settings", L"업데이트와 앱 정보", L"정보 업데이트 버전 저장소 about update version"},
     };
-    static const Place places[] = {
-        {L"데스크톱", L"로그인", General},
-        {L"소프트웨어 정보", L"언어", General},
-        {L"데스크톱", nullptr, Taskbar},
-        {L"화면", L"수치와 실행 표시", Taskbar},
-        {L"라이브 액티비티", L"작업표시줄 위젯", Taskbar},
-        {L"Dynamic Island와 상단바", nullptr, Top},
-        {L"라이브 액티비티", L"상단 상태 표시줄 위젯", Top},
-        {L"라이브 액티비티", L"전체화면 미디어", Media},
-        {L"라이브 액티비티", L"접힌 화면 위젯", Media},
-        {L"라이브 액티비티", L"빠른 실행 버튼", Media},
-        {L"라이브 액티비티", L"YouTube 커버", Media},
-        {L"라이브 액티비티", L"세계 시각", Top},
-        {L"라이브 액티비티", L"시계", Widgets},
-        {L"라이브 액티비티", L"날씨 위치", Widgets},
-        {L"라이브 액티비티", L"테스트", Live},
-        {L"라이브 액티비티", nullptr, Live},
-        {L"전환과 움직임", L"Now Bar와 미디어", Live, L"미디어 앱 전환"},
-        {L"패널 선택", L"알림", Notices},
-        {L"플루이드 UI", L"알림", Notices, L"알림 글로우"},
-        {L"패널 선택", nullptr, Panels},
-        {L"시작과 검색", nullptr, Start},
-        {L"바탕화면 위젯", nullptr, Widgets},
-        {L"화면", nullptr, Look},
-        {L"플루이드 UI", L"뒤쪽 글로우", Look},
-        {L"플루이드 UI", L"움직임", Motion, L"플루이드 속도"},
-        {L"전환과 움직임", L"충전 효과", Power},
-        {L"전환과 움직임", nullptr, Motion},
-        {L"충전 소리", nullptr, Power},
-        {L"PC 호환성", L"관리자 권한 창", Advanced},
-        {L"PC 호환성", nullptr, Power},
-        {L"복구", nullptr, Advanced},
-        {L"소프트웨어 정보", L"이전 버전 정리", Advanced},
-        {L"소프트웨어 정보", nullptr, About},
-    };
-    // Within a page the groups keep the order of this table, then their own order.
-    struct Group {
-        int to, order;
-        size_t sequence;
-        std::vector<Block> blocks;
-    };
-    std::vector<Group> groups;
-    size_t sequence = 0;
-    for (auto& section : old) {
-        auto visible = section.visible;
-        std::vector<std::vector<Block>> split;
-        for (auto& block : section.blocks) {
-            if (block.kind == Kind::Heading || split.empty()) split.emplace_back();
-            if (visible) {
-                auto own = block.visible;
-                block.visible = own ? std::function<bool()>([visible, own] { return visible() && own(); }) : visible;
-            }
-            split.back().push_back(std::move(block));
-        }
-        for (auto& blocks : split) {
-            const std::wstring heading = blocks.front().kind == Kind::Heading ? blocks.front().title : L"";
-            int to = About, order = int(std::size(places));
-            for (int i = 0; i < int(std::size(places)); ++i) {
-                const auto& place = places[i];
-                if (section.name != place.from || (place.heading && heading != place.heading)) continue;
-                to = place.to;
-                order = i;
-                if (place.rename && blocks.front().kind == Kind::Heading) blocks.front().title = place.rename;
-                break;
-            }
-            groups.push_back({to, order, sequence++, std::move(blocks)});
-        }
+    return AssignPageGroups(old, pages);
+}
+
+static int MapSourcePages(auto& tree, auto& append, int& parent, bool& split, bool& reuseRoot, Section& source) {
+    int page = parent;
+    if (!reuseRoot && tree[size_t(parent)].name != source.name) {
+        Section destination{source.name, source.icon, {}};
+        destination.summary = std::move(source.summary);
+        page = append(std::move(destination), parent);
     }
-    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
-        return a.to != b.to ? a.to < b.to : a.order != b.order ? a.order < b.order : a.sequence < b.sequence;
-    });
-    std::vector<Section> sections;
-    for (int index = 0; index < Count; ++index) {
-        Section section{pages[index].name, pages[index].icon, {}};
-        section.summary = pages[index].summary;
-        section.keywords = pages[index].keywords;
-        for (auto& group : groups)
-            if (group.to == index)
-                for (auto& block : group.blocks) section.blocks.push_back(std::move(block));
-        sections.push_back(std::move(section));
+    tree[size_t(page)].keywords = std::move(source.keywords);
+    if (!split) {
+        tree[size_t(page)].blocks = std::move(source.blocks);
+        return page;
     }
-    return sections;
+    for (size_t first = 0; first < source.blocks.size();) {
+        size_t end = first + 1;
+        while (end < source.blocks.size() && source.blocks[end].kind != Kind::Heading) ++end;
+        const Block& heading = source.blocks[first];
+        int child = page;
+        if (heading.kind == Kind::Heading && heading.title != source.name && end > first + 1) {
+            for (int entry : tree[size_t(page)].destinations)
+                if (tree[size_t(entry)].name == heading.title) child = entry;
+            if (child == page) {
+                Section section{heading.title, source.icon, {}};
+                section.visible = heading.visible;
+                for (size_t n = first + 1; n < end; ++n) {
+                    const auto& row = source.blocks[n];
+                    if (row.kind == Kind::Note || row.title.empty() || row.title == heading.title) continue;
+                    section.summaryParts.push_back(row.title);
+                    if (section.summaryParts.size() == 2) break;
+                }
+                child = append(std::move(section), page);
+            }
+            ++first;
+        }
+        for (; first < end; ++first)
+            tree[size_t(child)].blocks.push_back(std::move(source.blocks[first]));
+    }
+    return page;
+}
+
+static std::vector<Section> BuildApplicationTree(auto& writer, auto& tree, auto& append, auto& menu, const int& top) {
+    for (int section : tree[size_t(top)].destinations) {
+        if (tree[size_t(section)].name != L"상단 상태 표시줄 위젯") continue;
+        auto& blocks = tree[size_t(section)].blocks;
+        auto nested = std::find_if(blocks.begin(), blocks.end(), [](const Block& b) { return b.kind == Kind::Expander; });
+        if (nested == blocks.end()) continue;
+        Section child{L"일정 · 할 일 · 시스템", "apps", std::move(nested->children)};
+        child.summary = L"일정, 할 일, 화면 사용 시간";
+        blocks.erase(nested);
+        append(std::move(child), section);
+        break;
+    }
+    const int hover = menu(L"포인터로 열기", "desktops", L"포인터를 잠시 올려 열 항목을 선택하세요", top);
+    auto& toggles = tree[size_t(hover)].blocks;
+    for (const auto& [label, key] : std::initializer_list<std::pair<const wchar_t*, const char*>>{
+             {L"상단바 홈", "TopBarHoverHome"}, {L"달력", "TopBarHoverCalendar"},
+             {L"알림", "TopBarHoverNotifications"}, {L"클립보드", "TopBarHoverClipboard"},
+             {L"소리 출력", "TopBarHoverOutput"}})
+        toggles.push_back(Pref(writer, label, L"", key, false));
+    return tree;
+}
+
+static void GroupLayoutPages(const int& layout, const int& panels, const int& events, const int& look, const int& devices,
+    auto& group) {
+    group(L"시작과 검색", layout);
+    group(L"바탕화면 위젯", layout);
+    group(L"알림", panels);
+    group(L"빠른 설정과 패널", panels);
+    group(L"라이브 액티비티", events);
+    group(L"미디어와 전체화면", events);
+    group(L"모양", look);
+    group(L"움직임", look);
+    group(L"배터리와 기기", devices, true, true);
+}
+
+static void CollectMissingPages(Section& missing, auto& tree, auto& append, const int& about, const int& version) {
+    tree[size_t(version)].versionPicker = true;
+    if (missing.blocks.size() > 1) {
+        missing.summary = L"이 버전에서 지원하지 않는 설정";
+        append(std::move(missing), about);
+    }
 }
 
 // Move the existing controls, without changing their saved keys or callbacks.
@@ -1414,84 +1590,19 @@ std::vector<Section> Organize(std::vector<Section> pages, Section missing, const
         auto it = std::find_if(pages.begin(), pages.end(), [name](const Section& s) { return s.name == name; });
         if (it == pages.end()) return parent;
         Section source = std::move(*it);
-        int page = parent;
-        if (!reuseRoot && tree[size_t(parent)].name != source.name) {
-            Section destination{source.name, source.icon, {}};
-            destination.summary = std::move(source.summary);
-            page = append(std::move(destination), parent);
-        }
-        tree[size_t(page)].keywords = std::move(source.keywords);
-        if (!split) {
-            tree[size_t(page)].blocks = std::move(source.blocks);
-            return page;
-        }
-        for (size_t first = 0; first < source.blocks.size();) {
-            size_t end = first + 1;
-            while (end < source.blocks.size() && source.blocks[end].kind != Kind::Heading) ++end;
-            const Block& heading = source.blocks[first];
-            int child = page;
-            if (heading.kind == Kind::Heading && heading.title != source.name && end > first + 1) {
-                for (int entry : tree[size_t(page)].destinations)
-                    if (tree[size_t(entry)].name == heading.title) child = entry;
-                if (child == page) {
-                    Section section{heading.title, source.icon, {}};
-                    section.visible = heading.visible;
-                    for (size_t n = first + 1; n < end; ++n) {
-                        const auto& row = source.blocks[n];
-                        if (row.kind == Kind::Note || row.title.empty() || row.title == heading.title) continue;
-                        section.summaryParts.push_back(row.title);
-                        if (section.summaryParts.size() == 2) break;
-                    }
-                    child = append(std::move(section), page);
-                }
-                ++first;
-            }
-            for (; first < end; ++first)
-                tree[size_t(child)].blocks.push_back(std::move(source.blocks[first]));
-        }
-        return page;
+        return MapSourcePages(tree, append, parent, split, reuseRoot, source);
     };
 
     group(L"일반", general, false);
     group(L"고급", general);
     group(L"작업표시줄", layout);
     const int top = group(L"상단바와 아일랜드", layout);
-    group(L"시작과 검색", layout);
-    group(L"바탕화면 위젯", layout);
-    group(L"알림", panels);
-    group(L"빠른 설정과 패널", panels);
-    group(L"라이브 액티비티", events);
-    group(L"미디어와 전체화면", events);
-    group(L"모양", look);
-    group(L"움직임", look);
-    group(L"배터리와 기기", devices, true, true);
+    GroupLayoutPages(layout, panels, events, look, devices, group);
     group(L"정보", about, false, true);
     const int version = menu(L"UI 버전", "motion", L"인터페이스 선택 및 미리보기", look);
-    tree[size_t(version)].versionPicker = true;
-    if (missing.blocks.size() > 1) {
-        missing.summary = L"이 버전에서 지원하지 않는 설정";
-        append(std::move(missing), about);
-    }
+    CollectMissingPages(missing, tree, append, about, version);
 
-    for (int section : tree[size_t(top)].destinations) {
-        if (tree[size_t(section)].name != L"상단 상태 표시줄 위젯") continue;
-        auto& blocks = tree[size_t(section)].blocks;
-        auto nested = std::find_if(blocks.begin(), blocks.end(), [](const Block& b) { return b.kind == Kind::Expander; });
-        if (nested == blocks.end()) continue;
-        Section child{L"일정 · 할 일 · 시스템", "apps", std::move(nested->children)};
-        child.summary = L"일정, 할 일, 화면 사용 시간";
-        blocks.erase(nested);
-        append(std::move(child), section);
-        break;
-    }
-    const int hover = menu(L"포인터로 열기", "desktops", L"포인터를 잠시 올려 열 항목을 선택하세요", top);
-    auto& toggles = tree[size_t(hover)].blocks;
-    for (const auto& [label, key] : std::initializer_list<std::pair<const wchar_t*, const char*>>{
-             {L"상단바 홈", "TopBarHoverHome"}, {L"달력", "TopBarHoverCalendar"},
-             {L"알림", "TopBarHoverNotifications"}, {L"클립보드", "TopBarHoverClipboard"},
-             {L"소리 출력", "TopBarHoverOutput"}})
-        toggles.push_back(Pref(w, label, L"", key, false));
-    return tree;
+    return BuildApplicationTree(w, tree, append, menu, top);
 }
 
 }  // namespace

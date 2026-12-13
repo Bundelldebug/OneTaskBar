@@ -66,9 +66,9 @@ void WidgetGallery::Open(std::vector<WidgetScreen> monitors, std::optional<POINT
         HMONITOR monitor = MonitorFromPoint(anchor.value_or(POINT{0, 0}), MONITOR_DEFAULTTOPRIMARY);
         GetMonitorInfoW(monitor, &info);
         surface.UseMonitorDpi(monitor);
-        float s = surface.Scale();
-        float height = std::min(kHeight, (info.rcWork.bottom - info.rcWork.top) / s);
-        int width = int(kWidth * s + .5f), tall = int(height * s + .5f);
+        float scale = surface.Scale();
+        float height = std::min(kHeight, (info.rcWork.bottom - info.rcWork.top) / scale);
+        int width = int(kWidth * scale + .5f), tall = int(height * scale + .5f);
         surface.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - tall) / 2, width, tall);
         surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
         surface.SetGlassShape(D2D1::RectF(0, 0, kWidth, kHeight), kRadius);
@@ -172,48 +172,52 @@ void WidgetGallery::Tile(ID2D1DeviceContext* context, int index, const D2D1_RECT
                 material::Text(), true);
 }
 
+void WidgetGallery::DrawGalleryCard(bool& monitors, ID2D1DeviceContext*& context) {
+    draw::Label(context, L"바탕화면 위젯", 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kMargin, 22, kDone.left - 8, 56),
+                material::Text(), false);
+    Round(context, kDone, 17, material::Wash(.14f));
+    draw::Label(context, L"완료", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, kDone, material::Text(), false);
+    if (monitors) {
+        Round(context, kScreenKey, 19, material::Wash(.10f));
+        std::wstring label = L"디스플레이 " + std::to_wstring(screen + 1) + (screen == 0 ? L" · 기본" : L"") + (anchor ? L"" : L"  ›");
+        draw::Label(context, label, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kScreenKey.left + 16, kScreenKey.top, kScreenKey.right - 12, kScreenKey.bottom),
+                    material::Text(), false);
+    }
+    D2D1_RECT_F box = SearchBox(monitors);
+    Round(context, box, 20, material::Wash(.12f));
+    search.Draw(context, D2D1::RectF(box.left + 16, box.top + 10, box.right - 14, box.bottom - 10), 14, material::Text(), L"위젯 검색", material::Muted());
+    for (const auto& [chip, which] : Chips()) {
+        bool on = which == category;
+        Round(context, chip, 15, on ? material::OnFace() : material::Wash(.10f));
+        draw::Label(context, which < 0 ? L"전체" : widgets::Categories()[size_t(which)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, chip,
+                    on ? material::OnInk() : material::Text(), false);
+    }
+    D2D1_RECT_F list = List(monitors);
+    std::vector<Item> items = Layout(list);
+    float extent = items.empty() ? 0 : items.back().box.bottom - list.top + kGap;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, extent - (list.bottom - list.top)));
+    context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    for (const Item& item : items) {
+        D2D1_RECT_F key = D2D1::RectF(item.box.left, item.box.top - scroll, item.box.right, item.box.bottom - scroll);
+        if (key.bottom < list.top || key.top > list.bottom) continue;
+        if (item.choice < 0) {
+            draw::Label(context, widgets::Categories()[size_t(item.category)], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                        D2D1::RectF(key.left + 8, key.top, key.right, key.bottom), material::Muted(), false);
+            continue;
+        }
+        Round(context, key, 22, material::Wash(item.choice == hovered ? .16f : .07f));
+        Tile(context, item.choice, key);
+    }
+    context->PopAxisAlignedClip();
+}
+
 void WidgetGallery::Render() {
     bool monitors = screens.size() > 1;
     D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
     int legibility = readability::At(surface.Handle(), surface.Scale());
     surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, all, kRadius, true, legibility); });
     surface.Draw([&](ID2D1DeviceContext* context) {
-        draw::Label(context, L"바탕화면 위젯", 23, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kMargin, 22, kDone.left - 8, 56),
-                    material::Text(), false);
-        Round(context, kDone, 17, material::Wash(.14f));
-        draw::Label(context, L"완료", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, kDone, material::Text(), false);
-        if (monitors) {
-            Round(context, kScreenKey, 19, material::Wash(.10f));
-            std::wstring label = L"디스플레이 " + std::to_wstring(screen + 1) + (screen == 0 ? L" · 기본" : L"") + (anchor ? L"" : L"  ›");
-            draw::Label(context, label, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kScreenKey.left + 16, kScreenKey.top, kScreenKey.right - 12, kScreenKey.bottom),
-                        material::Text(), false);
-        }
-        D2D1_RECT_F box = SearchBox(monitors);
-        Round(context, box, 20, material::Wash(.12f));
-        search.Draw(context, D2D1::RectF(box.left + 16, box.top + 10, box.right - 14, box.bottom - 10), 14, material::Text(), L"위젯 검색", material::Muted());
-        for (const auto& [chip, which] : Chips()) {
-            bool on = which == category;
-            Round(context, chip, 15, on ? material::OnFace() : material::Wash(.10f));
-            draw::Label(context, which < 0 ? L"전체" : widgets::Categories()[size_t(which)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, chip,
-                        on ? material::OnInk() : material::Text(), false);
-        }
-        D2D1_RECT_F list = List(monitors);
-        std::vector<Item> items = Layout(list);
-        float extent = items.empty() ? 0 : items.back().box.bottom - list.top + kGap;
-        scroll = std::clamp(scroll, 0.f, std::max(0.f, extent - (list.bottom - list.top)));
-        context->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        for (const Item& item : items) {
-            D2D1_RECT_F key = D2D1::RectF(item.box.left, item.box.top - scroll, item.box.right, item.box.bottom - scroll);
-            if (key.bottom < list.top || key.top > list.bottom) continue;
-            if (item.choice < 0) {
-                draw::Label(context, widgets::Categories()[size_t(item.category)], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                            D2D1::RectF(key.left + 8, key.top, key.right, key.bottom), material::Muted(), false);
-                continue;
-            }
-            Round(context, key, 22, material::Wash(item.choice == hovered ? .16f : .07f));
-            Tile(context, item.choice, key);
-        }
-        context->PopAxisAlignedClip();
+        DrawGalleryCard(monitors, context);
         draw::Label(context, status, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(kMargin, kHeight - 54, kWidth - kMargin, kHeight - 36),
                     material::Text(), false);
         draw::Label(context, L"위젯을 끌면 옮기고, 빈 곳에서 끌면 여러 개를 고릅니다. 우클릭하면 크기·색을 바꿉니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
@@ -221,21 +225,44 @@ void WidgetGallery::Render() {
     });
 }
 
-bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    if (search.Focused() && search.Message(surface.Handle(), message, w, l, result)) {
-        Render();
+bool WidgetGallery::FindGalleryItem(float& x, float& y, bool& monitors, auto& at) {
+    if (Inside(kDone, x, y)) {
+        Hide();
         return true;
     }
-    float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
-    bool monitors = screens.size() > 1;
-    D2D1_RECT_F list = List(monitors);
-    // The widget key under (x, y), as an index into `choices`.
-    auto at = [&](float px, float py) {
-        if (!Inside(list, px, py)) return -1;
-        for (const Item& item : Layout(list))
-            if (item.choice >= 0 && Inside(item.box, px, py + scroll)) return item.choice;
-        return -1;
-    };
+    for (const auto& [chip, which] : Chips())
+        if (Inside(chip, x, y)) {
+            category = which;
+            scroll = 0;
+            Render();
+            return true;
+        }
+    // Opened from the desktop, the monitor is the one under the menu (C#).
+    if (monitors && !anchor && Inside(kScreenKey, x, y)) {
+        screen = (screen + 1) % int(screens.size());
+    } else {
+        int index = at(x, y);
+        if (index >= 0 && add) status = add(choices[size_t(index)].family, choices[size_t(index)].span, screen, anchor);
+    }
+    Render();
+    return true;
+}
+
+bool WidgetGallery::TrackGallerySelection(float& x, float& y, auto& at) {
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    int index = at(x, y);
+    if (index != hovered) {
+        hovered = index;
+        Render();
+    }
+    return true;
+}
+
+bool WidgetGallery::HandleGalleryPointer(UINT& message, WPARAM& wParam, float& x, float& y, bool& monitors, auto& at) {
     switch (message) {
     case WM_LBUTTONDOWN:
         SetFocus(surface.Handle());
@@ -243,39 +270,10 @@ bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Render();
         return true;
     case WM_LBUTTONUP: {
-        if (Inside(kDone, x, y)) {
-            Hide();
-            return true;
-        }
-        for (const auto& [chip, which] : Chips())
-            if (Inside(chip, x, y)) {
-                category = which;
-                scroll = 0;
-                Render();
-                return true;
-            }
-        // Opened from the desktop, the monitor is the one under the menu (C#).
-        if (monitors && !anchor && Inside(kScreenKey, x, y)) {
-            screen = (screen + 1) % int(screens.size());
-        } else {
-            int index = at(x, y);
-            if (index >= 0 && add) status = add(choices[size_t(index)].family, choices[size_t(index)].span, screen, anchor);
-        }
-        Render();
-        return true;
+        return FindGalleryItem(x, y, monitors, at);
     }
     case WM_MOUSEMOVE: {
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int index = at(x, y);
-        if (index != hovered) {
-            hovered = index;
-            Render();
-        }
-        return true;
+        return TrackGallerySelection(x, y, at);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -283,11 +281,11 @@ bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Render();
         return true;
     case WM_MOUSEWHEEL:
-        scroll -= GET_WHEEL_DELTA_WPARAM(w) / 120.f * 80;
+        scroll -= GET_WHEEL_DELTA_WPARAM(wParam) / 120.f * 80;
         Render();
         return true;
     case WM_KEYDOWN:
-        if (w != VK_ESCAPE) return false;
+        if (wParam != VK_ESCAPE) return false;
         Hide();
         return true;
     case WM_TIMER:
@@ -299,6 +297,24 @@ bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     default:
         return false;
     }
+}
+
+bool WidgetGallery::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (search.Focused() && search.Message(surface.Handle(), message, w, l, result)) {
+        Render();
+        return true;
+    }
+    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    bool monitors = screens.size() > 1;
+    D2D1_RECT_F list = List(monitors);
+    // The widget key under (x, y), as an index into `choices`.
+    auto at = [&](float px, float py) {
+        if (!Inside(list, px, py)) return -1;
+        for (const Item& item : Layout(list))
+            if (item.choice >= 0 && Inside(item.box, px, py + scroll)) return item.choice;
+        return -1;
+    };
+    return HandleGalleryPointer(message, w, x, y, monitors, at);
 }
 
 }  // namespace otb

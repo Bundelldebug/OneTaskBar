@@ -13,23 +13,7 @@ bool notice_card::SwipeCommits(float distance, float velocity, float width) {
     float reach = std::max(64.f, std::min(120.f, width * .28f));
     return std::abs(distance) >= reach || (std::abs(distance) >= 32 && std::abs(velocity) > .7f && (distance > 0) == (velocity > 0));
 }
-bool NoticePanel::SwipePointer(UINT message, float x, float y) {
-    if (swipe.settling) return false;
-    if (message == WM_LBUTTONDOWN) {
-        swipe = Swipe{};
-        for (const auto& [rect, id] : hits)
-            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
-                swipe.id = id;
-                swipe.width = rect.right - rect.left;
-                swipe.origin = D2D1::Point2F(x, y);
-                swipe.targets = Targets(id);
-                swipe.lastAt = GetTickCount64();
-                break;
-            }
-        return false;  // a click still goes through
-    }
-    if (!swipe.id) return false;
-    float dx = x - swipe.origin.x, dy = y - swipe.origin.y;
+bool NoticePanel::UpdateSwipeDrag(UINT& message, float& dy, float& dx) {
     if (message == WM_MOUSEMOVE) {
         if (!input::LeftPressed()) {
             if (swipe.dragging) Settle(false);
@@ -66,6 +50,26 @@ bool NoticePanel::SwipePointer(UINT message, float x, float y) {
     if (GetTickCount64() - swipe.lastAt > 100) swipe.velocity = 0;
     Settle(notice_card::SwipeCommits(swipe.offset, swipe.velocity, swipe.width));
     return true;
+}
+
+bool NoticePanel::SwipePointer(UINT message, float x, float y) {
+    if (swipe.settling) return false;
+    if (message == WM_LBUTTONDOWN) {
+        swipe = Swipe{};
+        for (const auto& [rect, id] : hits)
+            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
+                swipe.id = id;
+                swipe.width = rect.right - rect.left;
+                swipe.origin = D2D1::Point2F(x, y);
+                swipe.targets = Targets(id);
+                swipe.lastAt = GetTickCount64();
+                break;
+            }
+        return false;  // a click still goes through
+    }
+    if (!swipe.id) return false;
+    float dx = x - swipe.origin.x, dy = y - swipe.origin.y;
+    return UpdateSwipeDrag(message, dy, dx);
 }
 
 void NoticePanel::Settle(bool remove) {

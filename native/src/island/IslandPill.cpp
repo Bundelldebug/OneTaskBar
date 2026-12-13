@@ -177,6 +177,38 @@ void Island::ArmMinute() {
     SetTimer(surface.Handle(), kMinute, std::max(200u, next), nullptr);
 }
 
+void Island::DrawPillContent(ID2D1DeviceContext*& context, float& radius) {
+    float shown = Smooth((contentAge - .08) / .22);
+    if (shown <= 0) return;
+    Com<ID2D1RoundedRectangleGeometry> clip;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(current, radius, radius), clip.Put());
+    const D2D1_RECT_F box = to;
+    Soft(context, (1 - shown) * 5, shown, clip.Get(), [&] {
+        switch (content.kind) {
+        case Kind::Idle:
+            draw::Label(context, PillClock(), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, box, White(.95f), false);
+            break;
+        case Kind::Compact:
+            PillCompact(context, box);
+            break;
+        case Kind::Volume:
+        case Kind::Charge:
+            DrawLevel(context, box);
+            break;
+        case Kind::Card:
+            if (content.source == Source::Media) DrawMediaCard(context, box);
+            else DrawActivityCard(context, box);
+            break;
+        case Kind::Notice:
+            PillNotice(context, box);
+            break;
+        case Kind::Dashboard:
+            DrawDashboard(context, box);
+            break;
+        }
+    });
+}
+
 void Island::RenderPill(ID2D1DeviceContext* context) {
     const float height = current.bottom - current.top;
     float radius = content.kind == Kind::Card ? kCardRadius : content.kind == Kind::Dashboard ? kDashRadius : height / 2;
@@ -210,48 +242,10 @@ void Island::RenderPill(ID2D1DeviceContext* context) {
             if (progress >= 0 && item->kind != activity::Kind::LoginCode) pill_look::EdgeProgress(context, current, radius, progress, glow, 2.2f);
         }
     }
-    float shown = Smooth((contentAge - .08) / .22);
-    if (shown <= 0) return;
-    Com<ID2D1RoundedRectangleGeometry> clip;
-    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(current, radius, radius), clip.Put());
-    const D2D1_RECT_F box = to;
-    Soft(context, (1 - shown) * 5, shown, clip.Get(), [&] {
-        switch (content.kind) {
-        case Kind::Idle:
-            draw::Label(context, PillClock(), 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, box, White(.95f), false);
-            break;
-        case Kind::Compact:
-            PillCompact(context, box);
-            break;
-        case Kind::Volume:
-        case Kind::Charge:
-            DrawLevel(context, box);
-            break;
-        case Kind::Card:
-            if (content.source == Source::Media) DrawMediaCard(context, box);
-            else DrawActivityCard(context, box);
-            break;
-        case Kind::Notice:
-            PillNotice(context, box);
-            break;
-        case Kind::Dashboard:
-            DrawDashboard(context, box);
-            break;
-        }
-    });
+    return DrawPillContent(context, radius);
 }
 
-void Island::PillCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    const float middle = (box.top + box.bottom) / 2;
-    if (content.source == Source::Media) {
-        Art(context, Island::Cover(context), D2D1::RectF(box.left + 5, middle - 9, box.left + 23, middle + 9), 5);
-        std::wstring title = media.title.empty() ? media.artist : media.title;
-        Scroll(context, pillTitle, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(box.left + 31, box.top, box.right - 36, box.bottom), White(.96f), false);
-        DrawBars(context, D2D1::Point2F(box.right - 20, middle), 12, PillColour(content));
-        return;
-    }
-    const activity::Item* item = Activity(content.source);
-    if (!item) return;
+void Island::DrawCompactItem(ID2D1DeviceContext*& context, const D2D1_RECT_F& box, const float& middle, auto& item) {
     const D2D1_COLOR_F colour = PillColour(content);
     const D2D1_RECT_F icon = D2D1::RectF(box.left + 6, middle - 9, box.left + 24, middle + 9);
     if (item->kind == activity::Kind::LoginCode) {
@@ -290,6 +284,20 @@ void Island::PillCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     }
 }
 
+void Island::PillCompact(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+    const float middle = (box.top + box.bottom) / 2;
+    if (content.source == Source::Media) {
+        Art(context, Island::Cover(context), D2D1::RectF(box.left + 5, middle - 9, box.left + 23, middle + 9), 5);
+        std::wstring title = media.title.empty() ? media.artist : media.title;
+        Scroll(context, pillTitle, title, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(box.left + 31, box.top, box.right - 36, box.bottom), White(.96f), false);
+        DrawBars(context, D2D1::Point2F(box.right - 20, middle), 12, PillColour(content));
+        return;
+    }
+    const activity::Item* item = Activity(content.source);
+    if (!item) return;
+    return DrawCompactItem(context, box, middle, item);
+}
+
 void Island::PillNotice(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
     // Oriel: the bell (or the app's own icon), who it is from, and the words on one line.
     const float middle = (box.top + box.bottom) / 2;
@@ -315,11 +323,40 @@ float Island::DashboardHeight() const {
     return height;
 }
 
-void Island::DrawDashboard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
-    const float left = box.left + 14, right = box.right - 14;
-    float y = box.top + 14;
-    SYSTEMTIME now;
-    GetLocalTime(&now);
+void Island::DrawDashboardNotes(float& y, const float& gap, auto& tile) {
+    // The timer: the Clock app's, or the one started here; else a press starts one.
+    std::wstring timerLine = loc::T(L"눌러서 시작");
+    D2D1_COLOR_F timerColour = Rgb(0xFF9F0A);
+    for (const auto& item : activities) {
+        if (item.kind == activity::Kind::Countdown || item.kind == activity::Kind::Timer) {
+            timerLine = live_view::CompactText(item) + (item.running ? L"" : L"  ·  " + loc::T(L"일시 정지"));
+            if (item.kind == activity::Kind::Countdown) timerColour = Rgb(item.accent);
+            break;
+        }
+    }
+    tile(0, 0, "timer", timerColour, loc::T(L"타이머"), timerLine, kDashTimer);
+    const auto stash = activity::oriel::Stash();
+    std::wstring stashLine = stash.empty() ? loc::T(L"파일을 알약에 끌어 놓기") : L"";
+    if (!stash.empty()) {
+        std::wstring leaf = stash.back();
+        size_t slash = leaf.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) leaf = leaf.substr(slash + 1);
+        stashLine = std::to_wstring(stash.size()) + loc::T(L"개") + L" · " + leaf;
+    }
+    tile(1, 0, "folder", Rgb(0x2F7FE0), loc::T(L"보관함"), stashLine, kDashStash);
+    const auto todos = Todos();
+    tile(0, 1, "edit", Rgb(0x34C759), loc::T(L"할 일"), todos.empty() ? loc::T(L"모두 끝냈어요") : std::to_wstring(todos.size()) + L" · " + todos.front(),
+         kDashTodo);
+    std::vector<NotificationFeed::Item> notes;
+    if (recentNotices) notes = recentNotices();
+    std::wstring noteLine = loc::T(L"새 알림 없음");
+    if (!notes.empty()) noteLine = (notes.front().app.empty() ? notes.front().title : notes.front().app) + L": " + notes.front().title;
+    tile(1, 1, "notification", Rgb(0xFF453A), loc::T(L"알림") + (notes.empty() ? L"" : L"  " + std::to_wstring(notes.size())), noteLine, kDashNotices);
+    y += 58 * 2 + gap + 10;
+}
+
+void Island::DrawDashboardDate(ID2D1DeviceContext*& context, const float& left, const float& right, float& y,
+    SYSTEMTIME& now) {
     // The greeting, the day, and the time.
     const wchar_t* greeting = now.wHour < 5 ? L"좋은 밤이에요" : now.wHour < 12 ? L"좋은 아침이에요" : now.wHour < 18 ? L"좋은 오후예요" : L"좋은 저녁이에요";
     draw::Label(context, loc::T(greeting), 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right - 110, y + 18), White(.6f), false);
@@ -351,50 +388,9 @@ void Island::DrawDashboard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) 
         spots.push_back({D2D1::RectF(row.left, row.top, row.right - 104, row.bottom), kCover, Source::Media});
         y += 60 + 8;
     }
-    // Four tiles: the timer, the stash, the to-dos, the notifications.
-    const float gap = 8, width = (right - left - gap) / 2;
-    auto tile = [&](int column, int row, const char* glyph, D2D1_COLOR_F colour, const std::wstring& title, const std::wstring& line, int id) {
-        D2D1_RECT_F place = D2D1::RectF(left + column * (width + gap), y + row * (58 + gap), left + column * (width + gap) + width, y + row * (58 + gap) + 58);
-        Round(context, place, 18, White(.07f));
-        Round(context, D2D1::RectF(place.left + 10, place.top + 10, place.left + 30, place.top + 30), 10, D2D1::ColorF(colour.r, colour.g, colour.b, .25f));
-        glyphs::Draw(context, glyph, colour, D2D1::Point2F(place.left + 20, place.top + 20), 12);
-        draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(place.left + 36, place.top + 10, place.right - 10, place.top + 30),
-                    White(.9f), false);
-        draw::Label(context, line, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(place.left + 12, place.top + 34, place.right - 10, place.bottom - 6),
-                    White(.62f), false);
-        spots.push_back({place, id, Source::None});
-    };
-    // The timer: the Clock app's, or the one started here; else a press starts one.
-    std::wstring timerLine = loc::T(L"눌러서 시작");
-    D2D1_COLOR_F timerColour = Rgb(0xFF9F0A);
-    for (const auto& item : activities) {
-        if (item.kind == activity::Kind::Countdown || item.kind == activity::Kind::Timer) {
-            timerLine = live_view::CompactText(item) + (item.running ? L"" : L"  ·  " + loc::T(L"일시 정지"));
-            if (item.kind == activity::Kind::Countdown) timerColour = Rgb(item.accent);
-            break;
-        }
-    }
-    tile(0, 0, "timer", timerColour, loc::T(L"타이머"), timerLine, kDashTimer);
-    const auto stash = activity::oriel::Stash();
-    std::wstring stashLine = stash.empty() ? loc::T(L"파일을 알약에 끌어 놓기") : L"";
-    if (!stash.empty()) {
-        std::wstring leaf = stash.back();
-        size_t slash = leaf.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) leaf = leaf.substr(slash + 1);
-        stashLine = std::to_wstring(stash.size()) + loc::T(L"개") + L" · " + leaf;
-    }
-    tile(1, 0, "folder", Rgb(0x2F7FE0), loc::T(L"보관함"), stashLine, kDashStash);
-    const auto todos = Todos();
-    tile(0, 1, "edit", Rgb(0x34C759), loc::T(L"할 일"), todos.empty() ? loc::T(L"모두 끝냈어요") : std::to_wstring(todos.size()) + L" · " + todos.front(),
-         kDashTodo);
-    std::vector<NotificationFeed::Item> notes;
-    if (recentNotices) notes = recentNotices();
-    std::wstring noteLine = loc::T(L"새 알림 없음");
-    if (!notes.empty()) noteLine = (notes.front().app.empty() ? notes.front().title : notes.front().app) + L": " + notes.front().title;
-    tile(1, 1, "notification", Rgb(0xFF453A), loc::T(L"알림") + (notes.empty() ? L"" : L"  " + std::to_wstring(notes.size())), noteLine, kDashNotices);
-    y += 58 * 2 + gap + 10;
-    // The week, today marked.
-    D2D1_RECT_F week = D2D1::RectF(left, y, right, y + 56);
+}
+
+void Island::DrawDashboardWeek(ID2D1DeviceContext*& context, SYSTEMTIME& now, D2D1_RECT_F& week) {
     Round(context, week, 18, White(.07f));
     spots.push_back({week, kDashWeek, Source::None});
     SYSTEMTIME day = now;
@@ -422,6 +418,31 @@ void Island::DrawDashboard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) 
     }
 }
 
+void Island::DrawDashboard(ID2D1DeviceContext* context, const D2D1_RECT_F& box) {
+    const float left = box.left + 14, right = box.right - 14;
+    float y = box.top + 14;
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    DrawDashboardDate(context, left, right, y, now);
+    // Four tiles: the timer, the stash, the to-dos, the notifications.
+    const float gap = 8, width = (right - left - gap) / 2;
+    auto tile = [&](int column, int row, const char* glyph, D2D1_COLOR_F colour, const std::wstring& title, const std::wstring& line, int id) {
+        D2D1_RECT_F place = D2D1::RectF(left + column * (width + gap), y + row * (58 + gap), left + column * (width + gap) + width, y + row * (58 + gap) + 58);
+        Round(context, place, 18, White(.07f));
+        Round(context, D2D1::RectF(place.left + 10, place.top + 10, place.left + 30, place.top + 30), 10, D2D1::ColorF(colour.r, colour.g, colour.b, .25f));
+        glyphs::Draw(context, glyph, colour, D2D1::Point2F(place.left + 20, place.top + 20), 12);
+        draw::Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(place.left + 36, place.top + 10, place.right - 10, place.top + 30),
+                    White(.9f), false);
+        draw::Label(context, line, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(place.left + 12, place.top + 34, place.right - 10, place.bottom - 6),
+                    White(.62f), false);
+        spots.push_back({place, id, Source::None});
+    };
+    DrawDashboardNotes(y, gap, tile);
+    // The week, today marked.
+    D2D1_RECT_F week = D2D1::RectF(left, y, right, y + 56);
+    DrawDashboardWeek(context, now, week);
+}
+
 void Island::ShowDashboard(bool show) {
     KillTimer(surface.Handle(), kHover);
     hoverArmed = false;
@@ -438,6 +459,28 @@ void Island::ShowDashboard(bool show) {
         Present(Resting(), 0);
         Rearrange();
     }
+}
+
+void Island::SelectDashboardAction() {
+    for (const auto& item : activities) {
+        if (item.kind == activity::Kind::Countdown || item.kind == activity::Kind::Timer) {
+            const auto copy = item;
+            ShowDashboard(false);
+            activity::OpenItem(copy);
+            return;
+        }
+    }
+    std::vector<GlassMenuItem> rows = {{1, loc::T(L"타이머 1분")},  {2, loc::T(L"타이머 5분")},  {3, loc::T(L"타이머 10분")},
+                                       {4, loc::T(L"타이머 30분")}, {5, loc::T(L"집중 25분")}};
+    POINT point{};
+    GetCursorPos(&point);
+    const int choice = glass_menu::Run(rows, point);
+    const double minutes[] = {0, 1, 5, 10, 30, 25};
+    if (choice >= 1 && choice <= 5) {
+        ShowDashboard(false);
+        activity::oriel::StartCountdown(minutes[choice] * 60, choice == 5);
+    }
+    return;
 }
 
 void Island::PressDashboard(float x, float y) {
@@ -460,25 +503,7 @@ void Island::PressDashboard(float x, float y) {
         MediaCard::OpenApp(media.appId);
         return;
     case kDashTimer: {
-        for (const auto& item : activities) {
-            if (item.kind == activity::Kind::Countdown || item.kind == activity::Kind::Timer) {
-                const auto copy = item;
-                ShowDashboard(false);
-                activity::OpenItem(copy);
-                return;
-            }
-        }
-        std::vector<GlassMenuItem> rows = {{1, loc::T(L"타이머 1분")},  {2, loc::T(L"타이머 5분")},  {3, loc::T(L"타이머 10분")},
-                                           {4, loc::T(L"타이머 30분")}, {5, loc::T(L"집중 25분")}};
-        POINT point{};
-        GetCursorPos(&point);
-        const int choice = glass_menu::Run(rows, point);
-        const double minutes[] = {0, 1, 5, 10, 30, 25};
-        if (choice >= 1 && choice <= 5) {
-            ShowDashboard(false);
-            activity::oriel::StartCountdown(minutes[choice] * 60, choice == 5);
-        }
-        return;
+        return SelectDashboardAction();
     }
     case kDashStash:
         ShowDashboard(false);
@@ -495,6 +520,27 @@ void Island::PressDashboard(float x, float y) {
     default:
         return;
     }
+}
+
+bool Island::UpdatePillHover(WPARAM& wParam) {
+    if (wParam == kMinute) {
+        ArmMinute();
+        if (content.kind == Kind::Idle || content.kind == Kind::Dashboard) {
+            const auto wanted = TargetShape(content);
+            if (std::fabs(wanted.left - to.left) > .5f || std::fabs(wanted.bottom - to.bottom) > .5f) {
+                from = current;
+                to = wanted;
+                spring.Reset(0);
+                spring.Target(1);
+                surface.SetInputArea(Covered(D2D1::RectF(std::min(from.left, to.left), std::min(from.top, to.top), std::max(from.right, to.right), std::max(from.bottom, to.bottom))));
+                if (style::Animations()) FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
+                else current = to;
+            }
+            if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
+        }
+        return true;
+    }
+    return false;
 }
 
 // Resting the pointer on the pill opens the day; once open, leaving it for a moment folds it.
@@ -534,24 +580,7 @@ bool Island::PillHover(UINT message, WPARAM w, LPARAM l) {
         if (awayTicks >= 3) ShowDashboard(false);
         return true;
     }
-    if (w == kMinute) {
-        ArmMinute();
-        if (content.kind == Kind::Idle || content.kind == Kind::Dashboard) {
-            const auto wanted = TargetShape(content);
-            if (std::fabs(wanted.left - to.left) > .5f || std::fabs(wanted.bottom - to.bottom) > .5f) {
-                from = current;
-                to = wanted;
-                spring.Reset(0);
-                spring.Target(1);
-                surface.SetInputArea(Covered(D2D1::RectF(std::min(from.left, to.left), std::min(from.top, to.top), std::max(from.right, to.right), std::max(from.bottom, to.bottom))));
-                if (style::Animations()) FrameClock::Instance().Run(this, [this](double seconds) { return Step(seconds); });
-                else current = to;
-            }
-            if (IsWindowVisible(surface.Handle()) && !FrameClock::Instance().Running(this)) Render();
-        }
-        return true;
-    }
-    return false;
+    return UpdatePillHover(w);
 }
 
 }  // namespace otb

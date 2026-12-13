@@ -169,6 +169,137 @@ void SearchPanel::StartFileSearch() {
     }).detach();
 }
 
+void SearchPanel::LayoutCardRows(float& width, const float& padding, const float& titleGap, float& titleHeight,
+    auto& card) {
+    // Recent searches: chips 34 high (radius 17), the question at 13 pt and a small remove key.
+    card(L"최근 검색", [&](float top) {
+        if (!history.Items().empty()) {
+            // "모두 삭제" at the right of the title (Paint.Action: 13 pt, 8 and 2 padding).
+            float action = TextWidth(L"모두 삭제", 13, DWRITE_FONT_WEIGHT_NORMAL) + 16 + 1.3f;
+            float head = top - titleGap - titleHeight;
+            items.push_back(Item{kClearRecent, kClearHistory, D2D1::RectF(width - padding - action, head, width - padding, head + 22), L"모두 삭제"});
+        }
+        if (history.Items().empty()) {
+            items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18), L"검색 결과를 열면 여기에 최근 검색이 표시됩니다",
+                                 L"muted12"});
+            return top + 18;
+        }
+        float x = padding, rowTop = top;
+        for (size_t i = 0; i < history.Items().size(); ++i) {
+            const auto& text = history.Items()[i];
+            float label = std::min(260.f, TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 16);
+            float chip = label + 24 + 5;
+            if (x + chip > width - padding && x > padding) {
+                x = padding;
+                rowTop += 42;
+            }
+            items.push_back(Item{kRecent, kRecentIds + int(i), D2D1::RectF(x, rowTop, x + chip, rowTop + 34), text, L"", int(i)});
+            items.push_back(Item{kRecentRemove, kRecentRemoveIds + int(i), D2D1::RectF(x + label, rowTop + 5, x + label + 24, rowTop + 29), L"", L"", int(i)});
+            navigation.push_back(kRecentIds + int(i));
+            x += chip + 8;
+        }
+        return rowTop + 34 + 8;
+    });
+}
+
+float SearchPanel::PlaceCardLabels(float& width, const float& padding, auto& ordinary, float& top) {
+    if (!filesReady) {
+        items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18),
+                             filesFailed ? L"파일 검색을 사용할 수 없습니다. 앱과 설정은 계속 검색할 수 있습니다" : L"파일과 사진을 찾고 있습니다…",
+                             L"muted12"});
+        return top + 18;
+    }
+    if (files.empty()) {
+        items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18), L"일치하는 파일이 없습니다", L"muted13"});
+        return top + 18;
+    }
+    float rowTop = top;
+    for (int i : ordinary) {
+        items.push_back(Item{kFile, kFileIds + i, D2D1::RectF(padding, rowTop + 2, width - padding, rowTop + 2 + 52), files[i].name,
+                             files[i].path.substr(0, files[i].path.find_last_of(L'\\')), i});
+        navigation.push_back(kFileIds + i);
+        rowTop += 56;
+        items.push_back(Item{kSeparator, 0, D2D1::RectF(padding, rowTop, width - padding, rowTop + .5f)});
+        rowTop += .5f;
+    }
+    return rowTop;
+}
+
+void SearchPanel::PlaceCardPictures(float& width, const float& padding, auto& card) {
+    std::vector<int> ordinary, pictures;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (files[i].picture && pictures.size() < 8) pictures.push_back(int(i));
+        else ordinary.push_back(int(i));
+    }
+    // "내 파일": rows with a 31 icon in a 40 column, the name at 14 pt and the folder at 10, hairlines between.
+    bool filesCard = !(ordinary.empty() && !pictures.empty() && filesReady);
+    if (filesCard && (!FromCompanionHome() || command.type == search::Command::None))
+        card(L"내 파일", [&](float top) {
+            return PlaceCardLabels(width, padding, ordinary, top);
+        });
+    if (!pictures.empty() && !(FromCompanionHome() && command.type != search::Command::None))
+        card(L"사진", [&](float top) {
+            float x = padding, rowTop = top + 8;
+            for (int i : pictures) {
+                if (x + 126 > width - padding && x > padding) {
+                    x = padding;
+                    rowTop += 98 + 5 + 18 + 8;
+                }
+                items.push_back(Item{kPicture, kPictureIds + i, D2D1::RectF(x, rowTop, x + 126, rowTop + 98 + 5 + 16), files[i].name, files[i].path, i});
+                navigation.push_back(kPictureIds + i);
+                x += 136;
+            }
+            return rowTop + 98 + 5 + 16;
+        });
+    // The web: one row (padding 15 11) with the search glyph and the question at 14 pt.
+    card(L"웹", [&](float top) {
+        bool site = LooksLikeSite(query);
+        items.push_back(Item{kWeb, kWebId, D2D1::RectF(padding, top, width - padding, top + 41), site ? query + L" 열기" : L"웹에서 " + query + L" 검색"});
+        navigation.push_back(kWebId);
+        return top + 41;
+    });
+}
+
+void SearchPanel::FitCardColumns(float& width, const bool& reference, const float& padding, const float& titleGap,
+    const float& rowHeight, float& inner, float& y, float& titleHeight, auto& card) {
+    // Apps: 88 x 96 cells in 3 padding and 2 margin, a 44 icon and the name at 12 pt.
+    if (!apps.empty() && (!FromCompanionHome() || command.type == search::Command::None))
+        card(query.empty() ? L"추천 앱" : L"검색된 앱", [&](float top) {
+            const int across = reference ? std::clamp(int(inner / 68), 1, 7) : std::max(1, int(inner / 98));
+            const float pitch = reference ? inner / across : 98.f;
+            const size_t count = apps.size();
+            for (size_t i = 0; i < count; ++i) {
+                float x = padding + (i % across) * pitch + 2, cy = top + (i / across) * rowHeight + 2;
+                items.push_back(Item{kApp, kAppIds + int(i), D2D1::RectF(x, cy, x + pitch - 4, cy + rowHeight - 4), apps[i]->name, L"", int(i)});
+                navigation.push_back(kAppIds + int(i));
+            }
+            return top + ((count + across - 1) / across) * rowHeight;
+        });
+    if (query.empty()) {
+        LayoutCardRows(width, padding, titleGap, titleHeight, card);
+    }
+    // Settings: chips with an 18 glyph, 7, the name at 13 pt; padding 13 9, 8 and 7 apart.
+    if (!settings.empty() && !(reference && query.empty()) && !(FromCompanionHome() && command.type != search::Command::None))
+        card(query.empty() ? L"주제별 설정" : L"설정 및 제어판", [&](float top) {
+            float x = padding, rowTop = top;
+            for (size_t i = 0; i < settings.size(); ++i) {
+                float chip = 13 + 18 + 7 + TextWidth(settings[i]->name, 13, DWRITE_FONT_WEIGHT_NORMAL) + 13;
+                if (x + chip > width - padding && x > padding) {
+                    x = padding;
+                    rowTop += 36 + 7;
+                }
+                items.push_back(Item{kSetting, kSettingIds + int(i), D2D1::RectF(x, rowTop, x + chip, rowTop + 36), settings[i]->name, L"", int(i)});
+                navigation.push_back(kSettingIds + int(i));
+                x += chip + 8;
+            }
+            return rowTop + 36 + 7;
+        });
+    if (!query.empty()) {
+        PlaceCardPictures(width, padding, card);
+    }
+    contentHeight = y;
+}
+
 void SearchPanel::LayoutCards(float width) {
     if (!layoutDirty && layoutWidth == width) {
         return;
@@ -201,135 +332,10 @@ void SearchPanel::LayoutCards(float width) {
             navigation.push_back(kAnswerId);
             return top + 56;
         });
-    // Apps: 88 x 96 cells in 3 padding and 2 margin, a 44 icon and the name at 12 pt.
-    if (!apps.empty() && (!FromCompanionHome() || command.type == search::Command::None))
-        card(query.empty() ? L"추천 앱" : L"검색된 앱", [&](float top) {
-            const int across = reference ? std::clamp(int(inner / 68), 1, 7) : std::max(1, int(inner / 98));
-            const float pitch = reference ? inner / across : 98.f;
-            const size_t count = apps.size();
-            for (size_t i = 0; i < count; ++i) {
-                float x = padding + (i % across) * pitch + 2, cy = top + (i / across) * rowHeight + 2;
-                items.push_back(Item{kApp, kAppIds + int(i), D2D1::RectF(x, cy, x + pitch - 4, cy + rowHeight - 4), apps[i]->name, L"", int(i)});
-                navigation.push_back(kAppIds + int(i));
-            }
-            return top + ((count + across - 1) / across) * rowHeight;
-        });
-    if (query.empty()) {
-        // Recent searches: chips 34 high (radius 17), the question at 13 pt and a small remove key.
-        card(L"최근 검색", [&](float top) {
-            if (!history.Items().empty()) {
-                // "모두 삭제" at the right of the title (Paint.Action: 13 pt, 8 and 2 padding).
-                float action = TextWidth(L"모두 삭제", 13, DWRITE_FONT_WEIGHT_NORMAL) + 16 + 1.3f;
-                float head = top - titleGap - titleHeight;
-                items.push_back(Item{kClearRecent, kClearHistory, D2D1::RectF(width - padding - action, head, width - padding, head + 22), L"모두 삭제"});
-            }
-            if (history.Items().empty()) {
-                items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18), L"검색 결과를 열면 여기에 최근 검색이 표시됩니다",
-                                     L"muted12"});
-                return top + 18;
-            }
-            float x = padding, rowTop = top;
-            for (size_t i = 0; i < history.Items().size(); ++i) {
-                const auto& text = history.Items()[i];
-                float label = std::min(260.f, TextWidth(text, 13, DWRITE_FONT_WEIGHT_NORMAL) + 16);
-                float chip = label + 24 + 5;
-                if (x + chip > width - padding && x > padding) {
-                    x = padding;
-                    rowTop += 42;
-                }
-                items.push_back(Item{kRecent, kRecentIds + int(i), D2D1::RectF(x, rowTop, x + chip, rowTop + 34), text, L"", int(i)});
-                items.push_back(Item{kRecentRemove, kRecentRemoveIds + int(i), D2D1::RectF(x + label, rowTop + 5, x + label + 24, rowTop + 29), L"", L"", int(i)});
-                navigation.push_back(kRecentIds + int(i));
-                x += chip + 8;
-            }
-            return rowTop + 34 + 8;
-        });
-    }
-    // Settings: chips with an 18 glyph, 7, the name at 13 pt; padding 13 9, 8 and 7 apart.
-    if (!settings.empty() && !(reference && query.empty()) && !(FromCompanionHome() && command.type != search::Command::None))
-        card(query.empty() ? L"주제별 설정" : L"설정 및 제어판", [&](float top) {
-            float x = padding, rowTop = top;
-            for (size_t i = 0; i < settings.size(); ++i) {
-                float chip = 13 + 18 + 7 + TextWidth(settings[i]->name, 13, DWRITE_FONT_WEIGHT_NORMAL) + 13;
-                if (x + chip > width - padding && x > padding) {
-                    x = padding;
-                    rowTop += 36 + 7;
-                }
-                items.push_back(Item{kSetting, kSettingIds + int(i), D2D1::RectF(x, rowTop, x + chip, rowTop + 36), settings[i]->name, L"", int(i)});
-                navigation.push_back(kSettingIds + int(i));
-                x += chip + 8;
-            }
-            return rowTop + 36 + 7;
-        });
-    if (!query.empty()) {
-        std::vector<int> ordinary, pictures;
-        for (size_t i = 0; i < files.size(); ++i) {
-            if (files[i].picture && pictures.size() < 8) pictures.push_back(int(i));
-            else ordinary.push_back(int(i));
-        }
-        // "내 파일": rows with a 31 icon in a 40 column, the name at 14 pt and the folder at 10, hairlines between.
-        bool filesCard = !(ordinary.empty() && !pictures.empty() && filesReady);
-        if (filesCard && (!FromCompanionHome() || command.type == search::Command::None))
-            card(L"내 파일", [&](float top) {
-                if (!filesReady) {
-                    items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18),
-                                         filesFailed ? L"파일 검색을 사용할 수 없습니다. 앱과 설정은 계속 검색할 수 있습니다" : L"파일과 사진을 찾고 있습니다…",
-                                         L"muted12"});
-                    return top + 18;
-                }
-                if (files.empty()) {
-                    items.push_back(Item{kText, 0, D2D1::RectF(padding, top, width - padding, top + 18), L"일치하는 파일이 없습니다", L"muted13"});
-                    return top + 18;
-                }
-                float rowTop = top;
-                for (int i : ordinary) {
-                    items.push_back(Item{kFile, kFileIds + i, D2D1::RectF(padding, rowTop + 2, width - padding, rowTop + 2 + 52), files[i].name,
-                                         files[i].path.substr(0, files[i].path.find_last_of(L'\\')), i});
-                    navigation.push_back(kFileIds + i);
-                    rowTop += 56;
-                    items.push_back(Item{kSeparator, 0, D2D1::RectF(padding, rowTop, width - padding, rowTop + .5f)});
-                    rowTop += .5f;
-                }
-                return rowTop;
-            });
-        if (!pictures.empty() && !(FromCompanionHome() && command.type != search::Command::None))
-            card(L"사진", [&](float top) {
-                float x = padding, rowTop = top + 8;
-                for (int i : pictures) {
-                    if (x + 126 > width - padding && x > padding) {
-                        x = padding;
-                        rowTop += 98 + 5 + 18 + 8;
-                    }
-                    items.push_back(Item{kPicture, kPictureIds + i, D2D1::RectF(x, rowTop, x + 126, rowTop + 98 + 5 + 16), files[i].name, files[i].path, i});
-                    navigation.push_back(kPictureIds + i);
-                    x += 136;
-                }
-                return rowTop + 98 + 5 + 16;
-            });
-        // The web: one row (padding 15 11) with the search glyph and the question at 14 pt.
-        card(L"웹", [&](float top) {
-            bool site = LooksLikeSite(query);
-            items.push_back(Item{kWeb, kWebId, D2D1::RectF(padding, top, width - padding, top + 41), site ? query + L" 열기" : L"웹에서 " + query + L" 검색"});
-            navigation.push_back(kWebId);
-            return top + 41;
-        });
-    }
-    contentHeight = y;
+    FitCardColumns(width, reference, padding, titleGap, rowHeight, inner, y, titleHeight, card);
 }
 
-void SearchPanel::Content(ID2D1DeviceContext* context) {
-    const bool reference = ReferenceSearch();
-    const bool upperFinder=IsOwnedStatusFace();
-    // Upper Finder borrows Quick's text and tiles; standalone DeX keeps its reference palette.
-    const auto ink = reference && !upperFinder && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
-    auto soft = reference && !upperFinder ? ink : material::Muted();
-    if (reference && !upperFinder) {
-        soft.a = .58f;
-    }
-    const auto inactive=upperFinder?quick_look::FlatInactive():D2D1::ColorF(0,0,0,0x2A/255.f);
-    const float fieldHeight = reference ? 38.f : kFieldHeight;
-    float right = width - kLeft;
-    if (!reference) {
+void SearchPanel::DrawCloseAction(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, float& right) {
     // Header: "검색" (19 semibold), the "앱 화면" pill 62 from the right, a 40 close key.
     float headerLeft = kLeft + 4, headerRight = right - 4;
     Label(context, L"검색", 19, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(headerLeft, kTop, headerRight, kTop + kHeader), ink, false);
@@ -348,15 +354,48 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
         material::Card(context, screen, kHeader / 2);
         Label(context, back, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, screen, ink, false);
     }, kHeader / 2);
+}
 
+void SearchPanel::DrawThumbnailMark(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, auto& item, D2D1_RECT_F& bounds,
+    bool& chosen, bool& over, const bool& lightRef) {
+    D2D1_RECT_F thumb = D2D1::RectF(bounds.left, bounds.top, bounds.left + 126, bounds.top + 98);
+    if (auto* picture = Icons::Thumbnail(context, item.detail, 220, surface.Handle())) {
+        draw::Cover(context, picture, thumb, 15);
+    } else {
+        Com<ID2D1SolidColorBrush> blank;
+        context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), blank.Put());
+        context->FillRoundedRectangle(D2D1::RoundedRect(thumb, 15, 15), blank.Get());
     }
-    // The field at the bottom: #20FFFFFF, its stroke turning #8DB7FF while it has the keyboard.
-    float fieldWidth = reference ? std::min(284.f, width - 48) : std::max(220.f, std::min(620.f, width - 76));
-    float fieldTop = height - (reference ? 8.f : kBottom) - fieldHeight;
-    D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + fieldHeight);
-    fieldBox = box;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    if (chosen || over) {
+        Com<ID2D1SolidColorBrush> mark;
+        context->CreateSolidColorBrush(chosen ? (lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f))
+                                              : (lightRef ? D2D1::ColorF(0x10151C, .30f) : D2D1::ColorF(0xFFFFFF, .45f)),
+                                       mark.Put());
+        if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, 1.f, 1.f), 14, 14), mark.Get(), chosen ? 2.f : 1.2f);
+    }
+    Label(context, item.text, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left, thumb.bottom + 5, bounds.left + 126, thumb.bottom + 21),
+          ink, false);
+}
+
+void SearchPanel::DrawResultMark(ID2D1DeviceContext*& context, D2D1_RECT_F& bounds, bool& chosen, bool& over,
+    const bool& lightRef, float& radius) {
+    if (!chosen && !over) return;
+    Com<ID2D1SolidColorBrush> mark;
+    if (chosen) {
+        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x2F7FE0, .18f) : D2D1::ColorF(0x6FA8FF, .24f), mark.Put());
+        if (mark) {
+            context->FillRoundedRectangle(D2D1::RoundedRect(bounds, radius, radius), mark.Get());
+            mark->SetColor(lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f));
+            context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bounds, 1.f, 1.f), std::max(1.f, radius - 1.f), std::max(1.f, radius - 1.f)), mark.Get(), 2.f);
+        }
+    } else {
+        context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x10151C, .08f) : D2D1::ColorF(0xFFFFFF, .11f), mark.Put());
+        if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(bounds, radius, radius), mark.Get());
+    }
+}
+
+void SearchPanel::DrawSearchField(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink,
+    D2D1_COLOR_F& soft, const float& fieldHeight, float& fieldTop, D2D1_RECT_F& box, auto& brush) {
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
         D2D1_RECT_F shown = !FromCompanionHome() && Arrived() < .5 ? fluid_look::Typing(box, Arrived()) : box;
@@ -385,6 +424,214 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
             glyphs::Draw(context, "close", ink, D2D1::Point2F((clear.left + clear.right) / 2, fieldTop + fieldHeight / 2), 15);
         });
     }
+}
+
+void SearchPanel::DrawWindowItem(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, float& scale,
+    auto& item, D2D1_RECT_F& bounds, auto& highlight) {
+    highlight(18);
+    float cy = (bounds.top + bounds.bottom) / 2;
+    const auto& file = files[item.index];
+    if (auto* icon = Icons::Get(context, file.path, int(31 * scale + .5f), L"", false, surface.Handle()))
+        context->DrawBitmap(icon, D2D1::RectF(bounds.left + 4.5f, cy - 15.5f, bounds.left + 35.5f, cy + 15.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    else
+        glyphs::Draw(context, "window", ink, D2D1::Point2F(bounds.left + 20, cy), 27);
+    Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy - 19, bounds.right, cy + 2), ink, false);
+    Label(context, item.detail, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 48, cy + 2, bounds.right, cy + 17), soft,
+          false);
+}
+
+void SearchPanel::DrawReferenceEdge(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink,
+    float& scale, auto& item, D2D1_RECT_F& bounds, auto& highlight) {
+    highlight(18);
+    const CatalogApp* app = apps[item.index];
+    float cx = (bounds.left + bounds.right) / 2;
+    const float edge = reference ? 40.f : 44.f;
+    D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, bounds.top + 7, cx + edge / 2, bounds.top + 7 + edge);
+    if (auto* bitmap = Icons::Get(context, app->Source(), int(edge * scale + .5f), app->appId, true, surface.Handle()))
+        context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    Label(context, item.text, reference ? 10.f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(bounds.left + 3, icon.bottom + 9, bounds.right - 3, icon.bottom + 9 + (reference ? 20.f : 34.f)),
+          ink, !reference, true);
+}
+
+void SearchPanel::DrawEditChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft,
+    const D2D1_COLOR_F& inactive, auto& item, D2D1_RECT_F& bounds, auto& highlight) {
+    Com<ID2D1SolidColorBrush> chip;
+    context->CreateSolidColorBrush(inactive, chip.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), chip.Get());
+    highlight(18);
+    const char* glyph = command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
+    const auto center = D2D1::Point2F(bounds.left + 26, (bounds.top + bounds.bottom) / 2);
+    glyphs::Draw(context, glyph, ink, center, 20.f);
+    Label(context, item.text, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(bounds.left + 16 + 20 + 12, bounds.top, bounds.right - 130, bounds.bottom), ink, false);
+    Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(bounds.right - 140, bounds.top, bounds.right - 16, bounds.bottom), soft, false);
+}
+
+void SearchPanel::ApplyResultInset(ID2D1DeviceContext*& context, const bool& reference, const D2D1_COLOR_F& ink) {
+    float right = width - kLeft;
+    if (!reference) {
+    DrawCloseAction(context, ink, right);
+
+    }
+}
+
+void SearchPanel::DrawSearchChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+    D2D1_RECT_F& bounds, auto& highlight) {
+    Com<ID2D1SolidColorBrush> chip;
+    context->CreateSolidColorBrush(inactive, chip.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), chip.Get());
+    highlight(18);
+    glyphs::Draw(context, "search", ink, D2D1::Point2F(bounds.left + 15 + 9, (bounds.top + bounds.bottom) / 2), 18);
+}
+
+void SearchPanel::DrawImageChip(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+    auto& item, D2D1_RECT_F& bounds, auto& highlight) {
+    Com<ID2D1SolidColorBrush> chip;
+    context->CreateSolidColorBrush(inactive, chip.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), chip.Get());
+    highlight(18);
+    glyphs::Draw(context, Narrow(settings[item.index]->icon), ink, D2D1::Point2F(bounds.left + 13 + 9, (bounds.top + bounds.bottom) / 2), 18);
+}
+
+void SearchPanel::DrawChipBackground(ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& inactive,
+    auto& item, D2D1_RECT_F& bounds, auto& highlight, auto& chip) {
+    context->CreateSolidColorBrush(inactive, chip.Put());
+    context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 17, 17), chip.Get());
+    highlight(17);
+    Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 12, bounds.top, bounds.right - 24 - 5 - 4, bounds.bottom),
+          ink, false);
+}
+
+bool SearchPanel::DrawCardRows(auto& item, ID2D1DeviceContext*& context, const bool& reference, const bool& upperFinder,
+    const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, auto& brush, float& scale, D2D1_RECT_F& bounds, auto& highlight) {
+    switch (item.kind) {
+    case kCard:
+        if(upperFinder){
+            brush->SetColor(quick_look::FlatCard());
+            context->FillRoundedRectangle(D2D1::RoundedRect(bounds,kCardRadius,kCardRadius),brush.Get());
+            material::GlassEdge(context,bounds,kCardRadius);
+        } else if (reference) {
+            brush->SetColor(style::Dark() ? D2D1::ColorF(0x343943, .7f) : D2D1::ColorF(0xFFFFFF, .65f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(bounds, 18, 18), brush.Get());
+        } else {
+            material::Film(context, bounds, kCardRadius);
+        }
+        break;
+    case kTitle:
+        Label(context, item.text, reference ? 13.f : kTitleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, bounds, ink, false, true);
+        break;
+    case kText:
+        Label(context, item.text, item.detail == L"muted13" ? 13.f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, bounds, soft, true, true);
+        break;
+    case kSeparator: {
+        Com<ID2D1SolidColorBrush> line;
+        context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), line.Put());
+        context->FillRectangle(bounds, line.Get());
+        break;
+    }
+    case kApp:
+        Press(context, item.id, bounds, [&] {
+            DrawReferenceEdge(context, reference, ink, scale, item, bounds, highlight);
+        });
+        break;
+    default: return false;
+    }
+    return true;
+}
+
+bool SearchPanel::DrawRecentRows(auto& item, ID2D1DeviceContext*& context, const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft,
+    const D2D1_COLOR_F& inactive, D2D1_RECT_F& bounds, auto& highlight) {
+    switch (item.kind) {
+    case kSetting:
+        Press(context, item.id, bounds, [&] {
+            DrawImageChip(context, ink, inactive, item, bounds, highlight);
+            Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(bounds.left + 13 + 18 + 7, bounds.top, bounds.right, bounds.bottom),
+                  ink, false);
+        }, 18);
+        break;
+    case kRecent:
+        Press(context, item.id, bounds, [&] {
+            Com<ID2D1SolidColorBrush> chip;
+            DrawChipBackground(context, ink, inactive, item, bounds, highlight, chip);
+        }, 17);
+        break;
+    case kClearRecent:
+        Press(context, item.id, bounds, [&] {
+            material::Rim(context, bounds, (bounds.bottom - bounds.top) / 2);
+            Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, bounds, ink, false);
+        }, (bounds.bottom - bounds.top) / 2);
+        break;
+    case kRecentRemove:
+        Press(context, item.id, bounds, [&] {
+            glyphs::Draw(context, "close", ink, D2D1::Point2F((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2), 11);
+        });
+        break;
+    case kAnswer:
+        Press(context, item.id, bounds, [&] {
+            DrawEditChip(context, ink, soft, inactive, item, bounds, highlight);
+        }, 18);
+        break;
+    default: return false;
+    }
+    return true;
+}
+
+void SearchPanel::DrawSearchItem(ID2D1DeviceContext*& context, const bool& reference, const bool& upperFinder,
+    const D2D1_COLOR_F& ink, D2D1_COLOR_F& soft, const D2D1_COLOR_F& inactive, auto& brush, float& top, float& bottom,
+    float& left, float& scale) {
+    for (const auto& item : items) {
+        D2D1_RECT_F r = D2D1::RectF(left + item.rect.left, top + item.rect.top - scroll, left + item.rect.right, top + item.rect.bottom - scroll);
+        if (r.bottom < top - 4 || r.top > bottom + 4) continue;
+        bool chosen = item.id && item.id == selected;
+        bool over = item.id && item.id == Hovered();
+        const bool lightRef = upperFinder ? style::Day() : reference && !style::Dark();
+        auto highlight = [&](float radius) {
+            DrawResultMark(context, r, chosen, over, lightRef, radius);
+        };
+        if (!DrawCardRows(item, context, reference, upperFinder, ink, soft, brush, scale, r, highlight) &&
+            !DrawRecentRows(item, context, ink, soft, inactive, r, highlight)) {
+            switch (item.kind) {
+            case kWeb:
+                Press(context, item.id, r, [&] {
+                    DrawSearchChip(context, ink, inactive, r, highlight);
+                    Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 15 + 18 + 9, r.top, r.right - 15, r.bottom),
+                          ink, false);
+                }, 18);
+                break;
+            case kFile:
+                Press(context, item.id, r, [&] {
+                    DrawWindowItem(context, ink, soft, scale, item, r, highlight);
+                });
+                break;
+            case kPicture:
+                Press(context, item.id, r, [&] {
+                    DrawThumbnailMark(context, ink, item, r, chosen, over, lightRef);
+                });
+                break;
+            }
+        }
+    }
+}
+
+void SearchPanel::Content(ID2D1DeviceContext* context) {
+    const bool reference = ReferenceSearch();
+    const bool upperFinder=IsOwnedStatusFace();
+    // Upper Finder borrows Quick's text and tiles; standalone DeX keeps its reference palette.
+    const auto ink = reference && !upperFinder && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    auto soft = reference && !upperFinder ? ink : material::Muted();
+    if (reference && !upperFinder) {
+        soft.a = .58f;
+    }
+    const auto inactive=upperFinder?quick_look::FlatInactive():D2D1::ColorF(0,0,0,0x2A/255.f);
+    const float fieldHeight = reference ? 38.f : kFieldHeight;
+    ApplyResultInset(context, reference, ink);
+    // The field at the bottom: #20FFFFFF, its stroke turning #8DB7FF while it has the keyboard.
+    float fieldWidth = reference ? std::min(284.f, width - 48) : std::max(220.f, std::min(620.f, width - 76));
+    float fieldTop = height - (reference ? 8.f : kBottom) - fieldHeight;
+    D2D1_RECT_F box = D2D1::RectF((width - fieldWidth) / 2, fieldTop, (width + fieldWidth) / 2, fieldTop + fieldHeight);
+    fieldBox = box;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    DrawSearchField(context, reference, ink, soft, fieldHeight, fieldTop, box, brush);
 
     // The cards, scrolled between the header and the field.
     float cardsWidth = reference ? width - 24 : std::max(240.f, std::min(1000.f, width - 84));
@@ -399,158 +646,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     const D2D1_RECT_F scrolledView = D2D1::RectF(0, top, width - (reference ? 12.f : kLeft), bottom);
     viewer.Begin(context, scrolledView, scroll, contentHeight);
     float scale = surface.Scale();
-    for (const auto& item : items) {
-        D2D1_RECT_F r = D2D1::RectF(left + item.rect.left, top + item.rect.top - scroll, left + item.rect.right, top + item.rect.bottom - scroll);
-        if (r.bottom < top - 4 || r.top > bottom + 4) continue;
-        bool chosen = item.id && item.id == selected;
-        bool over = item.id && item.id == Hovered();
-        const bool lightRef = upperFinder ? style::Day() : reference && !style::Dark();
-        auto highlight = [&](float radius) {
-            if (!chosen && !over) return;
-            Com<ID2D1SolidColorBrush> mark;
-            if (chosen) {
-                context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x2F7FE0, .18f) : D2D1::ColorF(0x6FA8FF, .24f), mark.Put());
-                if (mark) {
-                    context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
-                    mark->SetColor(lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f));
-                    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(r, 1.f, 1.f), std::max(1.f, radius - 1.f), std::max(1.f, radius - 1.f)), mark.Get(), 2.f);
-                }
-            } else {
-                context->CreateSolidColorBrush(lightRef ? D2D1::ColorF(0x10151C, .08f) : D2D1::ColorF(0xFFFFFF, .11f), mark.Put());
-                if (mark) context->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), mark.Get());
-            }
-        };
-        switch (item.kind) {
-        case kCard:
-            if(upperFinder){
-                brush->SetColor(quick_look::FlatCard());
-                context->FillRoundedRectangle(D2D1::RoundedRect(r,kCardRadius,kCardRadius),brush.Get());
-                material::GlassEdge(context,r,kCardRadius);
-            } else if (reference) {
-                brush->SetColor(style::Dark() ? D2D1::ColorF(0x343943, .7f) : D2D1::ColorF(0xFFFFFF, .65f));
-                context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), brush.Get());
-            } else {
-                material::Film(context, r, kCardRadius);
-            }
-            break;
-        case kTitle:
-            Label(context, item.text, reference ? 13.f : kTitleSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, r, ink, false, true);
-            break;
-        case kText:
-            Label(context, item.text, item.detail == L"muted13" ? 13.f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, r, soft, true, true);
-            break;
-        case kSeparator: {
-            Com<ID2D1SolidColorBrush> line;
-            context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), line.Put());
-            context->FillRectangle(r, line.Get());
-            break;
-        }
-        case kApp:
-            Press(context, item.id, r, [&] {
-                highlight(18);
-                const CatalogApp* app = apps[item.index];
-                float cx = (r.left + r.right) / 2;
-                const float edge = reference ? 40.f : 44.f;
-                D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, r.top + 7, cx + edge / 2, r.top + 7 + edge);
-                if (auto* bitmap = Icons::Get(context, app->Source(), int(edge * scale + .5f), app->appId, true, surface.Handle()))
-                    context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-                Label(context, item.text, reference ? 10.f : 12.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(r.left + 3, icon.bottom + 9, r.right - 3, icon.bottom + 9 + (reference ? 20.f : 34.f)),
-                      ink, !reference, true);
-            });
-            break;
-        case kSetting:
-            Press(context, item.id, r, [&] {
-                Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(inactive, chip.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
-                highlight(18);
-                glyphs::Draw(context, Narrow(settings[item.index]->icon), ink, D2D1::Point2F(r.left + 13 + 9, (r.top + r.bottom) / 2), 18);
-                Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 13 + 18 + 7, r.top, r.right, r.bottom),
-                      ink, false);
-            }, 18);
-            break;
-        case kRecent:
-            Press(context, item.id, r, [&] {
-                Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(inactive, chip.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(r, 17, 17), chip.Get());
-                highlight(17);
-                Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 12, r.top, r.right - 24 - 5 - 4, r.bottom),
-                      ink, false);
-            }, 17);
-            break;
-        case kClearRecent:
-            Press(context, item.id, r, [&] {
-                material::Rim(context, r, (r.bottom - r.top) / 2);
-                Label(context, item.text, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, r, ink, false);
-            }, (r.bottom - r.top) / 2);
-            break;
-        case kRecentRemove:
-            Press(context, item.id, r, [&] {
-                glyphs::Draw(context, "close", ink, D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2), 11);
-            });
-            break;
-        case kAnswer:
-            Press(context, item.id, r, [&] {
-                Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(inactive, chip.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
-                highlight(18);
-                const char* glyph = command.type == search::Command::Sum ? "edit" : command.type == search::Command::Timer ? "timer" : "focus";
-                const auto center = D2D1::Point2F(r.left + 26, (r.top + r.bottom) / 2);
-                glyphs::Draw(context, glyph, ink, center, 20.f);
-                Label(context, item.text, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(r.left + 16 + 20 + 12, r.top, r.right - 130, r.bottom), ink, false);
-                Label(context, item.detail, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing, D2D1::RectF(r.right - 140, r.top, r.right - 16, r.bottom), soft, false);
-            }, 18);
-            break;
-        case kWeb:
-            Press(context, item.id, r, [&] {
-                Com<ID2D1SolidColorBrush> chip;
-                context->CreateSolidColorBrush(inactive, chip.Put());
-                context->FillRoundedRectangle(D2D1::RoundedRect(r, 18, 18), chip.Get());
-                highlight(18);
-                glyphs::Draw(context, "search", ink, D2D1::Point2F(r.left + 15 + 9, (r.top + r.bottom) / 2), 18);
-                Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 15 + 18 + 9, r.top, r.right - 15, r.bottom),
-                      ink, false);
-            }, 18);
-            break;
-        case kFile:
-            Press(context, item.id, r, [&] {
-                highlight(18);
-                float cy = (r.top + r.bottom) / 2;
-                const auto& file = files[item.index];
-                if (auto* icon = Icons::Get(context, file.path, int(31 * scale + .5f), L"", false, surface.Handle()))
-                    context->DrawBitmap(icon, D2D1::RectF(r.left + 4.5f, cy - 15.5f, r.left + 35.5f, cy + 15.5f), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-                else
-                    glyphs::Draw(context, "window", ink, D2D1::Point2F(r.left + 20, cy), 27);
-                Label(context, item.text, 14, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 48, cy - 19, r.right, cy + 2), ink, false);
-                Label(context, item.detail, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left + 48, cy + 2, r.right, cy + 17), soft,
-                      false);
-            });
-            break;
-        case kPicture:
-            Press(context, item.id, r, [&] {
-                D2D1_RECT_F thumb = D2D1::RectF(r.left, r.top, r.left + 126, r.top + 98);
-                if (auto* picture = Icons::Thumbnail(context, item.detail, 220, surface.Handle())) {
-                    draw::Cover(context, picture, thumb, 15);
-                } else {
-                    Com<ID2D1SolidColorBrush> blank;
-                    context->CreateSolidColorBrush(material::Wash(0x24 / 255.f), blank.Put());
-                    context->FillRoundedRectangle(D2D1::RoundedRect(thumb, 15, 15), blank.Get());
-                }
-                if (chosen || over) {
-                    Com<ID2D1SolidColorBrush> mark;
-                    context->CreateSolidColorBrush(chosen ? (lightRef ? D2D1::ColorF(0x2F7FE0, .92f) : D2D1::ColorF(0x8DB7FF, .95f))
-                                                          : (lightRef ? D2D1::ColorF(0x10151C, .30f) : D2D1::ColorF(0xFFFFFF, .45f)),
-                                                   mark.Put());
-                    if (mark) context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(thumb, 1.f, 1.f), 14, 14), mark.Get(), chosen ? 2.f : 1.2f);
-                }
-                Label(context, item.text, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(r.left, thumb.bottom + 5, r.left + 126, thumb.bottom + 21),
-                      ink, false);
-            });
-            break;
-        }
-    }
+    DrawSearchItem(context, reference, upperFinder, ink, soft, inactive, brush, top, bottom, left, scale);
     viewer.End(context);
     ClipSpots(scrolled, scrolledView);
 }
@@ -663,15 +759,7 @@ void SearchPanel::Context(int id) {
     keepOnDeactivate = prior;
 }
 
-void SearchPanel::Navigate(WPARAM key) {
-    // SearchNavigation: Down from the field to the first result; then the nearest result in the arrow's direction;
-    // Up past the first row goes back to the field.
-    if (navigation.empty()) return;
-    auto rectOf = [&](int id) {
-        for (const auto& item : items)
-            if (item.id == id) return item.rect;
-        return D2D1::RectF();
-    };
+void SearchPanel::MoveSearchSelection(WPARAM& key, auto& rectOf) {
     if (selected < 0) {
         if (key == VK_DOWN) selected = navigation.front();
         Render();
@@ -708,6 +796,18 @@ void SearchPanel::Navigate(WPARAM key) {
     Render();
 }
 
+void SearchPanel::Navigate(WPARAM key) {
+    // SearchNavigation: Down from the field to the first result; then the nearest result in the arrow's direction;
+    // Up past the first row goes back to the field.
+    if (navigation.empty()) return;
+    auto rectOf = [&](int id) {
+        for (const auto& item : items)
+            if (item.id == id) return item.rect;
+        return D2D1::RectF();
+    };
+    return MoveSearchSelection(key, rectOf);
+}
+
 void SearchPanel::ScrollTo(float target) {
     float view = ViewHeight();
     scrollTarget = std::clamp(target, 0.f, std::max(0.f, contentHeight - view));
@@ -741,6 +841,19 @@ void SearchPanel::Wheel(int delta) {
     ScrollTo(from + step);
 }
 
+bool SearchPanel::ActivateSelectedResult(WPARAM& wParam) {
+    if (wParam == VK_RETURN) {
+        if (selected >= 0) OpenResult(selected);
+        else if (!navigation.empty()) OpenResult(navigation.front());
+        return true;
+    }
+    if (wParam == VK_DOWN || wParam == VK_UP || ((wParam == VK_LEFT || wParam == VK_RIGHT) && selected >= 0)) {
+        Navigate(wParam);
+        return true;
+    }
+    return false;
+}
+
 bool SearchPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     HWND window = surface.Handle();
     switch (message) {
@@ -767,15 +880,7 @@ bool SearchPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     }
     case WM_KEYDOWN:
         if (!field.Composing()) {
-            if (w == VK_RETURN) {
-                if (selected >= 0) OpenResult(selected);
-                else if (!navigation.empty()) OpenResult(navigation.front());
-                return true;
-            }
-            if (w == VK_DOWN || w == VK_UP || ((w == VK_LEFT || w == VK_RIGHT) && selected >= 0)) {
-                Navigate(w);
-                return true;
-            }
+            if (ActivateSelectedResult(w)) return true;
         }
         if (selected >= 0) {
             selected = -1;

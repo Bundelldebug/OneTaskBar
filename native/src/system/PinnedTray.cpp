@@ -46,112 +46,140 @@ struct PinnedTraySource::State {
             PostMessageW(window, kChanged, 0, 0);
     }
 
+private:
+    void ReconcileTrayEntry(auto& automation, HWND& source, auto& entries, auto& changes, ULONGLONG& nextScan, bool& refresh) {
+        refresh |= changes.Poll();
+        if (refresh || GetTickCount64() >= nextScan) {
+            auto next = pinned_detail::Read(automation.Get(), source, fixture != nullptr);
+            // Provider timeout is not an empty tray. Retain the last complete list until retry.
+            if (next) {
+                for (auto& entry : *next) {
+                    for (auto& old : entries) {
+                        if (old.item.key != entry.item.key)
+                            continue;
+                        entry.item.image = std::move(old.item.image);
+                        if (EqualRect(&old.bounds, &entry.bounds))
+                            entry.hash = old.hash;
+                        break;
+                    }
+                }
+                entries = std::move(*next);
+            }
+            refresh = false;
+            nextScan = GetTickCount64() + (next ? changes.FallbackMs() : 3000);
+            std::lock_guard lock(mutex);
+            ++counts.scans;
+        }
+    }
+
+    void HashTrayEntry(auto& entries, auto& frame) {
+        for (auto& entry : entries) {
+            const uint64_t hash = frame.Hash(entry.bounds);
+            if (hash && hash != entry.hash) {
+                auto image = tray_detail::Extract(frame, entry.bounds);
+                if (image.width) {
+                    entry.item.image = std::move(image);
+                    entry.hash = hash;
+                }
+            }
+        }
+        std::lock_guard lock(mutex);
+        ++counts.captures;
+    }
+
+    void PerformTrayAction(auto& automation, HWND& source, auto& entries, bool& refresh, auto& command) {
+        bool acted = false;
+        for (auto& entry : entries) {
+            if (entry.item.key == command.key) {
+                acted = pinned_detail::Activate(automation.Get(), entry, source, command.context, fixture != nullptr);
+                break;
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (acted) {
+            ++counts.actions;
+        } else {
+            ++counts.rejected;
+            refresh = true;
+        }
+    }
+
+    bool CollectVisibleEntries(HWND& source, auto& entries, auto& frame, auto& nextRead, bool& visible) {
+        {
+            std::lock_guard lock(mutex);
+            if (stop)
+                return true;
+            visible = visible && Visible();
+        }
+        if (visible && !entries.empty() && frame.Read(source)) {
+            HashTrayEntry(entries, frame);
+        }
+        if (visible || !source)
+            Publish(entries);
+        nextRead = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        return false;
+    }
+
+    void ReadCurrentTray(HWND& source, auto& entries, auto& changes, auto& frame, bool& refresh, bool& visible) {
+        HWND current = fixture ? (IsWindow(fixture) ? fixture : nullptr) : FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (source != current) {
+            entries.clear();
+            source = current;
+            refresh = true;
+        }
+        changes.Watch(visible ? source : nullptr);
+        if (!visible) {
+            refresh = true;
+            frame.Clear();
+        }
+    }
+
+    void ReadTraySource(auto& automation) {
+        HWND source = nullptr;
+        std::vector<pinned_detail::Entry> entries;
+        tray_detail::Changes changes;
+        tray_detail::Frame frame;
+        ULONGLONG nextScan = 0;
+        bool refresh = true;
+        auto nextRead = std::chrono::steady_clock::now();
+        while (automation) {
+            bool visible = false;
+            std::deque<Command> pending;
+            {
+                std::unique_lock lock(mutex);
+                ready.wait_until(lock, nextRead, [&] { return stop || !commands.empty(); });
+                if (stop)
+                    break;
+                visible = Visible();
+                refresh |= dirty;
+                dirty = false;
+                pending.swap(commands);
+            }
+            // A click must not trigger a second capture or postpone the periodic one.
+            const bool sample = std::chrono::steady_clock::now() >= nextRead;
+            ReadCurrentTray(source, entries, changes, frame, refresh, visible);
+            if (sample && visible && source) {
+                ReconcileTrayEntry(automation, source, entries, changes, nextScan, refresh);
+            }
+            for (const auto& command : pending) {
+                PerformTrayAction(automation, source, entries, refresh, command);
+            }
+            if (!sample)
+                continue;
+            if (CollectVisibleEntries(source, entries, frame, nextRead, visible)) break;
+        }
+        if (GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", nullptr, 0))
+            Log("pinned-tray", "scans=" + std::to_string(counts.scans) + " captures=" + std::to_string(counts.captures) +
+                " publications=" + std::to_string(counts.publications));
+    }
+
+public:
+
     void Run() {
         HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         {
             auto automation = SUCCEEDED(initialized) ? CreateAutomationClient() : nullptr;
-            HWND source = nullptr;
-            std::vector<pinned_detail::Entry> entries;
-            tray_detail::Changes changes;
-            tray_detail::Frame frame;
-            ULONGLONG nextScan = 0;
-            bool refresh = true;
-            auto nextRead = std::chrono::steady_clock::now();
-            while (automation) {
-                bool visible = false;
-                std::deque<Command> pending;
-                {
-                    std::unique_lock lock(mutex);
-                    ready.wait_until(lock, nextRead, [&] { return stop || !commands.empty(); });
-                    if (stop)
-                        break;
-                    visible = Visible();
-                    refresh |= dirty;
-                    dirty = false;
-                    pending.swap(commands);
-                }
-                // A click must not trigger a second capture or postpone the periodic one.
-                const bool sample = std::chrono::steady_clock::now() >= nextRead;
-                HWND current = fixture ? (IsWindow(fixture) ? fixture : nullptr) : FindWindowW(L"Shell_TrayWnd", nullptr);
-                if (source != current) {
-                    entries.clear();
-                    source = current;
-                    refresh = true;
-                }
-                changes.Watch(visible ? source : nullptr);
-                if (!visible) {
-                    refresh = true;
-                    frame.Clear();
-                }
-                if (sample && visible && source) {
-                    refresh |= changes.Poll();
-                    if (refresh || GetTickCount64() >= nextScan) {
-                        auto next = pinned_detail::Read(automation.Get(), source, fixture != nullptr);
-                        // Provider timeout is not an empty tray. Retain the last complete list until retry.
-                        if (next) {
-                            for (auto& entry : *next) {
-                                for (auto& old : entries) {
-                                    if (old.item.key != entry.item.key)
-                                        continue;
-                                    entry.item.image = std::move(old.item.image);
-                                    if (EqualRect(&old.bounds, &entry.bounds))
-                                        entry.hash = old.hash;
-                                    break;
-                                }
-                            }
-                            entries = std::move(*next);
-                        }
-                        refresh = false;
-                        nextScan = GetTickCount64() + (next ? changes.FallbackMs() : 3000);
-                        std::lock_guard lock(mutex);
-                        ++counts.scans;
-                    }
-                }
-                for (const auto& command : pending) {
-                    bool acted = false;
-                    for (auto& entry : entries) {
-                        if (entry.item.key == command.key) {
-                            acted = pinned_detail::Activate(automation.Get(), entry, source, command.context, fixture != nullptr);
-                            break;
-                        }
-                    }
-                    std::lock_guard lock(mutex);
-                    if (acted) {
-                        ++counts.actions;
-                    } else {
-                        ++counts.rejected;
-                        refresh = true;
-                    }
-                }
-                if (!sample)
-                    continue;
-                {
-                    std::lock_guard lock(mutex);
-                    if (stop)
-                        break;
-                    visible = visible && Visible();
-                }
-                if (visible && !entries.empty() && frame.Read(source)) {
-                    for (auto& entry : entries) {
-                        const uint64_t hash = frame.Hash(entry.bounds);
-                        if (hash && hash != entry.hash) {
-                            auto image = tray_detail::Extract(frame, entry.bounds);
-                            if (image.width) {
-                                entry.item.image = std::move(image);
-                                entry.hash = hash;
-                            }
-                        }
-                    }
-                    std::lock_guard lock(mutex);
-                    ++counts.captures;
-                }
-                if (visible || !source)
-                    Publish(entries);
-                nextRead = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-            }
-            if (GetEnvironmentVariableW(L"ONETASKBAR_REPORT_FOLDER", nullptr, 0))
-                Log("pinned-tray", "scans=" + std::to_string(counts.scans) + " captures=" + std::to_string(counts.captures) +
-                    " publications=" + std::to_string(counts.publications));
+            ReadTraySource(automation);
         }
         if (SUCCEEDED(initialized))
             CoUninitialize();

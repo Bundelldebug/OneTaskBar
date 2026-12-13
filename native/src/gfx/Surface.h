@@ -133,6 +133,20 @@ private:
     int backdropKey = 0;
     MessageFn message;
     input::TouchInput touch;
+
+    static void ApplySuggestedBounds(LPARAM& lParam, auto& self);
+    void CreateSurfaceWindow(bool& glass);
+    static void CheckCardColor(auto& record, bool& stoleFocus, auto& card);
+    static void CheckSurfaceDpi(auto& samples, auto& record, bool& stoleFocus, auto& card, auto& visual,
+        float& scale);
+    static void CheckNativePane(auto& record, const float& scale, auto& pane, const float& radius);
+    static void CheckSharedBounds(auto& samples, auto& record, bool& stoleFocus, auto& card);
+    static bool CheckForegroundIsolation(bool& passed, auto& checks, auto& samples, auto& record, bool& stoleFocus);
+    static void CheckRoundedViewport(auto& samples, auto& record, const float& scale, auto& pane, auto& oldCoverage,
+        auto& softCoverage);
+    static void CheckSurfaceRadius(auto& pane, const D2D1_RECT_F& bounds, const float& radius);
+    static void CheckPaneBounds(bool& stoleFocus, auto& pane, const D2D1_RECT_F& bounds, const float& radius);
+    static void ExerciseSurfaceScale(auto& samples, auto& record, bool& stoleFocus, const float& scale);
 };
 
 }  // namespace otb

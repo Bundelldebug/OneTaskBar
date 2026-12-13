@@ -110,18 +110,7 @@ double FrameClock::Paced() {
     return clock.pacedBase + (real - clock.realBase) * clock.pace;
 }
 
-void FrameClock::Tick() {
-    LARGE_INTEGER now, frequency;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&frequency);
-    // The first frame of a fresh animation advances one nominal frame, not the time spent setting it up.
-    double seconds = last == 0 ? 1.0 / 120 : double(now.QuadPart - last) / double(frequency.QuadPart);
-    last = now.QuadPart;
-    seconds = std::min(seconds, 0.1);
-    ++frames;
-    // Steps may start or stop other steps, so run over a copy. One stopped or replaced meanwhile is not run, and only
-    // the registration that finished is removed: a step started again from inside this frame stays.
-    auto current = steps;
+void FrameClock::AdvanceActiveSteps(std::vector<Entry>& current, const auto& frequency, double seconds) {
     auto registered = [this](const Entry& copy) {
         return std::find_if(steps.begin(), steps.end(), [&](const Entry& e) { return e.key == copy.key && e.serial == copy.serial; });
     };
@@ -155,6 +144,21 @@ void FrameClock::Tick() {
     }
     if (ProfileFrames()) FlushProfile();
     ticking = false;
+}
+
+void FrameClock::Tick() {
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    // The first frame of a fresh animation advances one nominal frame, not the time spent setting it up.
+    double seconds = last == 0 ? 1.0 / 120 : double(now.QuadPart - last) / double(frequency.QuadPart);
+    last = now.QuadPart;
+    seconds = std::min(seconds, 0.1);
+    ++frames;
+    // Steps may start or stop other steps, so run over a copy. One stopped or replaced meanwhile is not run, and only
+    // the registration that finished is removed: a step started again from inside this frame stays.
+    auto current = steps;
+    AdvanceActiveSteps(current, frequency, seconds);
     // the drawing asked for during the frame, once per window.
     while (!later.empty()) {
         auto job = std::move(later.front());
@@ -235,6 +239,18 @@ void Dispatch(const MSG& message) {
 }
 }  // namespace
 
+static void DispatchTimedMessage(auto& clock) {
+    const ULONGLONG began = GetTickCount64();
+    clock.Tick();
+    if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
+    // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
+    if (clock.Active()) {
+        FramePacer::Instance().Wait();
+        while (clock.Early())
+            FramePacer::Instance().Wait();
+    }
+}
+
 int RunMessageLoop() {
     MSG message;
     // an animation that never settles keeps the whole app drawing every frame; log it once a minute.
@@ -270,15 +286,7 @@ int RunMessageLoop() {
         }
         if (!clock.Active())
             continue;
-        const ULONGLONG began = GetTickCount64();
-        clock.Tick();
-        if (GetTickCount64() - began >= kStall) Log("stall", std::to_string(GetTickCount64() - began) + " ms in an animation frame");
-        // Wait for the next frame so drawing follows the display's own rate instead of spinning a core.
-        if (clock.Active()) {
-            FramePacer::Instance().Wait();
-            while (clock.Early())
-                FramePacer::Instance().Wait();
-        }
+        DispatchTimedMessage(clock);
     }
 }
 

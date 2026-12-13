@@ -47,6 +47,9 @@ private:
     RECT anchor{};
     std::vector<clipboard_history::Entry> shown;
     float scroll = 0, listHeight = 0, viewHeight = 0;
+
+    void DrawClipboardCards(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, D2D1_COLOR_F& ink, float& top, float& left,
+        float& right);
 };
 
 }  // namespace otb

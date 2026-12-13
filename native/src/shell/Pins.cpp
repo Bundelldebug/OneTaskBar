@@ -38,6 +38,36 @@ std::vector<Pin> ReadPins(const Json& list) {
     return pins;
 }
 
+static void ReadTaskbarLink(auto& pins, std::wstring& folder, auto& found) {
+    std::wstring file = found.cFileName;
+    Pin pin;
+    pin.target = folder + file;
+    pin.name = file.substr(0, file.size() - 4);
+    Com<IShellLinkW> link;
+    Com<IPersistFile> stored;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, link.PutVoid())) &&
+        SUCCEEDED(link->QueryInterface(IID_IPersistFile, stored.PutVoid())) && SUCCEEDED(stored->Load(pin.target.c_str(), STGM_READ))) {
+        wchar_t path[MAX_PATH * 2] = L"";
+        if (SUCCEEDED(link->GetPath(path, ARRAYSIZE(path), nullptr, 0))) pin.executable = path;
+        Com<IPropertyStore> properties;
+        if (SUCCEEDED(link->QueryInterface(IID_IPropertyStore, properties.PutVoid()))) {
+            PROPVARIANT value{};
+            if (SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR && value.pwszVal) pin.appId = value.pwszVal;
+            PropVariantClear(&value);
+        }
+    }
+    // File Explorer's shortcut names no program.
+    if (pin.executable.empty() && (pin.name == L"File Explorer" || pin.name == L"파일 탐색기")) {
+        wchar_t windows[MAX_PATH] = L"";
+        GetWindowsDirectoryW(windows, MAX_PATH);
+        pin.executable = std::wstring(windows) + L"\\explorer.exe";
+        pin.target = pin.executable;
+        pin.appId = L"Microsoft.Windows.Explorer";
+    }
+    pin.key = pin.appId.empty() ? pin.target : pin.appId;
+    pins.push_back(std::move(pin));
+}
+
 // C# Catalog.ReadPins without the C# app's resolved list (a PC that never ran it): the apps pinned to the Windows
 // taskbar, from their shortcuts, with dock-pins.json applied (unpinned ones left out, added ones at the end).
 std::vector<Pin> TaskbarPins() {
@@ -51,33 +81,7 @@ std::vector<Pin> TaskbarPins() {
     HANDLE search = folder.empty() ? INVALID_HANDLE_VALUE : FindFirstFileW((folder + L"*.lnk").c_str(), &found);
     if (search != INVALID_HANDLE_VALUE) {
         do {
-            std::wstring file = found.cFileName;
-            Pin pin;
-            pin.target = folder + file;
-            pin.name = file.substr(0, file.size() - 4);
-            Com<IShellLinkW> link;
-            Com<IPersistFile> stored;
-            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, link.PutVoid())) &&
-                SUCCEEDED(link->QueryInterface(IID_IPersistFile, stored.PutVoid())) && SUCCEEDED(stored->Load(pin.target.c_str(), STGM_READ))) {
-                wchar_t path[MAX_PATH * 2] = L"";
-                if (SUCCEEDED(link->GetPath(path, ARRAYSIZE(path), nullptr, 0))) pin.executable = path;
-                Com<IPropertyStore> properties;
-                if (SUCCEEDED(link->QueryInterface(IID_IPropertyStore, properties.PutVoid()))) {
-                    PROPVARIANT value{};
-                    if (SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR && value.pwszVal) pin.appId = value.pwszVal;
-                    PropVariantClear(&value);
-                }
-            }
-            // File Explorer's shortcut names no program.
-            if (pin.executable.empty() && (pin.name == L"File Explorer" || pin.name == L"파일 탐색기")) {
-                wchar_t windows[MAX_PATH] = L"";
-                GetWindowsDirectoryW(windows, MAX_PATH);
-                pin.executable = std::wstring(windows) + L"\\explorer.exe";
-                pin.target = pin.executable;
-                pin.appId = L"Microsoft.Windows.Explorer";
-            }
-            pin.key = pin.appId.empty() ? pin.target : pin.appId;
-            pins.push_back(std::move(pin));
+            ReadTaskbarLink(pins, folder, found);
         } while (FindNextFileW(search, &found));
         FindClose(search);
     }

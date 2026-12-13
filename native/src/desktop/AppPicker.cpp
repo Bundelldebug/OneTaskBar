@@ -51,8 +51,8 @@ void AppPicker::Open() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     surface.UseMonitorDpi(monitor);
-    float s = surface.Scale();
-    int width = int(kWidth * s + .5f), tall = std::min<int>(int(kHeight * s + .5f), info.rcWork.bottom - info.rcWork.top);
+    float scale = surface.Scale();
+    int width = int(kWidth * scale + .5f), tall = std::min<int>(int(kHeight * scale + .5f), info.rcWork.bottom - info.rcWork.top);
     surface.Place((info.rcWork.left + info.rcWork.right - width) / 2, (info.rcWork.top + info.rcWork.bottom - tall) / 2, width, tall);
     surface.SetInputArea(D2D1::RectF(0, 0, kWidth, kHeight));
     surface.SetGlassShape(D2D1::RectF(0, 0, kWidth, kHeight), kRadius);
@@ -113,6 +113,34 @@ void AppPicker::Render() {
     });
 }
 
+bool AppPicker::SelectPickerRow(float& x, float& y) {
+    if (Inside(kClose, x, y)) {
+        Hide();
+        return true;
+    }
+    int row = At(x, y);
+    if (row >= 0) {
+        std::wstring appId = Shown()[size_t(row)]->appId;
+        Hide();
+        if (chosen) chosen(appId);
+    }
+    return true;
+}
+
+bool AppPicker::TrackPickerRow(float& x, float& y) {
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    int row = At(x, y);
+    if (row != hovered) {
+        hovered = row;
+        Render();
+    }
+    return true;
+}
+
 bool AppPicker::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == WM_KEYDOWN && w == VK_ESCAPE && !search.Composing()) {
         Hide();
@@ -122,33 +150,13 @@ bool AppPicker::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         Render();
         return true;
     }
-    float s = surface.Scale(), x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
+    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     switch (message) {
     case WM_LBUTTONUP: {
-        if (Inside(kClose, x, y)) {
-            Hide();
-            return true;
-        }
-        int row = At(x, y);
-        if (row >= 0) {
-            std::wstring appId = Shown()[size_t(row)]->appId;
-            Hide();
-            if (chosen) chosen(appId);
-        }
-        return true;
+        return SelectPickerRow(x, y);
     }
     case WM_MOUSEMOVE: {
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int row = At(x, y);
-        if (row != hovered) {
-            hovered = row;
-            Render();
-        }
-        return true;
+        return TrackPickerRow(x, y);
     }
     case WM_MOUSELEAVE:
         tracking = false;

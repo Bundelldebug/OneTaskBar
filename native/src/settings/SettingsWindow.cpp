@@ -84,46 +84,50 @@ SettingsWindow::~SettingsWindow() {
         delete reinterpret_cast<std::function<void()>*>(pending.lParam);
 }
 
+void SettingsWindow::RestorePageScroll() {
+    Context context;
+    context.prefs = &prefs;
+    context.host = &host;
+    context.status = [this](const std::wstring& text) {
+        status = text;
+        Render();
+    };
+    context.refresh = [this] { Render(); };
+    context.window = [this] { return surface.Handle(); };
+    focused = nullptr;
+    view = ViewState{};
+    view.arrival = style::Fluid() && style::Animations() ? 0 : 2;
+    opening = style::Fluid() && style::Animations() ? 0 : 1;
+    closing = -1;
+    shownOpacity = -1;
+    spots.clear();
+    sections = BuildSections(context);
+    query.clear();
+    versionPreview = false;
+    RebuildSearchIndex();
+    RefreshMatches();
+    search.Focus(surface.Handle(), false);
+    search.SetText(L"");
+    page = 0;
+    sectionScroll.assign(sections.size(), 0);
+    previous = -1;
+    pageScroll = Tween{};
+    pageScroll.value = pageScroll.from = pageScroll.to = 0;
+    listScroll = pageScroll;
+    Place();
+    preparing = true;
+    Render();
+    preparing = false;
+    surface.Show();
+}
+
 void SettingsWindow::Open() {
     style::Reload();
     prefs.Load();
     RefreshAppearance();
     status.clear();
     if (!surface.Visible()) {
-        Context context;
-        context.prefs = &prefs;
-        context.host = &host;
-        context.status = [this](const std::wstring& text) {
-            status = text;
-            Render();
-        };
-        context.refresh = [this] { Render(); };
-        context.window = [this] { return surface.Handle(); };
-        focused = nullptr;
-        view = ViewState{};
-        view.arrival = style::Fluid() && style::Animations() ? 0 : 2;
-        opening = style::Fluid() && style::Animations() ? 0 : 1;
-        closing = -1;
-        shownOpacity = -1;
-        spots.clear();
-        sections = BuildSections(context);
-        query.clear();
-        versionPreview = false;
-        RebuildSearchIndex();
-        RefreshMatches();
-        search.Focus(surface.Handle(), false);
-        search.SetText(L"");
-        page = 0;
-        sectionScroll.assign(sections.size(), 0);
-        previous = -1;
-        pageScroll = Tween{};
-        pageScroll.value = pageScroll.from = pageScroll.to = 0;
-        listScroll = pageScroll;
-        Place();
-        preparing = true;
-        Render();
-        preparing = false;
-        surface.Show();
+        RestorePageScroll();
     }
     closing = -1;
     SetWindowPos(surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
@@ -188,125 +192,7 @@ bool SettingsWindow::ProbePage(int index, float scroll) {
     return true;
 }
 
-Json SettingsWindow::ProbeControls() {
-    Json checks = Json::Array();
-    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
-        return checks;
-    auto record = [&](const wchar_t* name, bool passed) {
-        Json check = Json::Object();
-        check.Set("name", Json::Of(std::wstring(name)));
-        check.Set("passed", Json::Of(passed));
-        checks.Push(std::move(check));
-    };
-    auto click = [&](Key key) {
-        auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
-        if (found == spots.end())
-            return false;
-        D2D1_RECT_F box = found->rect;
-        LPARAM point = MAKELPARAM(int((box.left + box.right) * .5f * surface.Scale()), int((box.top + box.bottom) * .5f * surface.Scale()));
-        SendMessageW(surface.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
-        SendMessageW(surface.Handle(), WM_LBUTTONUP, 0, point);
-        Render();
-        return true;
-    };
-    auto block = [&](Kind kind, const wchar_t* title, float scroll) -> Block* {
-        for (size_t section = 0; section < sections.size(); ++section) {
-            for (auto& item : sections[section].blocks) {
-                if (item.kind != kind || item.title != title) continue;
-                if (!ProbePage(int(section), scroll)) return nullptr;
-                return &item;
-            }
-        }
-        return nullptr;
-    };
-    int savedUi = prefs.Int("UIVersion", 85);
-    ProbePage(SectionIndex(L"UI 버전"), 0);
-    bool dropdown = click({&kVersionKey, 0}) && view.combo == &kVersionKey &&
-                    view.comboOptions.size() == (update::FluidAvailable() ? 4u : 3u);
-    record(L"Version dropdown opens with only available choices", dropdown);
-    bool chosen = dropdown && click({&kDropKey, 10});
-    record(L"Version dropdown selection is saved through pointer messages", chosen && prefs.Int("UIVersion", 85) == 85);
-    prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
-    style::Reload();
-
-    Block* position = block(Kind::Combo, L"CPU와 메모리", 0);
-    const bool positionOpened = position && position->compact && click({position, 0}) &&
-                                view.combo == position && view.comboOptions.size() == 3 &&
-                                view.comboBox.left > kPageLeft + 350;
-    record(L"Compact widget placement opens and selects a side",
-           positionOpened && click({&kDropKey, 12}) && position->get() == 2);
-
-    Block* animations = block(Kind::Toggle, L"부드러운 전환", 0);
-    int before = animations && animations->get ? animations->get() : -1;
-    bool toggled = animations && click({animations, 0});
-    record(L"Toggle click changes the saved setting", toggled && animations->get() == 1 - before);
-    if (animations)
-        animations->set(before);
-    Block* charge = block(Kind::Charge, L"충전 효과 미리 보기", 0);
-    record(L"Charge preview starts from its actual button", charge && click({charge, 1}) && ChargePreviewRunning());
-
-    const auto displays = ReadWidgetScreens();
-    const std::wstring display = displays.empty() ? L"" : displays.front().id;
-    prefs.Edit([display](Json& data) {
-        data.Set("WidgetSettingsMonitor", Json::Of(display));
-        widgets::SetDisplayStyle(data, display, "Glass", Json::Of(false));
-    });
-    auto savedOpacity = [display] {
-        const Json disk = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
-        return widgets::ReadDisplayStyle(disk, display).opacity;
-    };
-    Block* slider = block(Kind::Slider, L"위젯 불투명도", 100000);
-    record(L"Slider release commits to the selected display", slider && click({slider, 0}) && slider->get() == 55 && savedOpacity() == 55);
-
-    auto contact = [&](UINT message, float x, float y, ULONGLONG time) {
-        POINT at{int(x * surface.Scale()), int(y * surface.Scale())};
-        ClientToScreen(surface.Handle(), &at);
-        input::TouchInput::For(surface.Handle())->Feed({message, 1, POINTER_FLAG_PRIMARY | POINTER_FLAG_INCONTACT, at, time});
-    };
-    auto sliderSpot = std::find_if(spots.begin(), spots.end(), [&](const Spot& spot) { return spot.key == Key{slider, 0}; });
-    bool touched = slider && sliderSpot != spots.end();
-    if (touched) {
-        D2D1_RECT_F box = sliderSpot->rect;
-        float y = (box.top + box.bottom) / 2;
-        contact(WM_POINTERDOWN, box.left + (box.right - box.left) * .2f, y, 100);
-        contact(WM_POINTERUPDATE, box.left + (box.right - box.left) * .8f, y, 150);
-        contact(WM_POINTERUP, box.left + (box.right - box.left) * .8f, y, 180);
-    }
-    int opacity = slider ? slider->get() : -1;
-    record(L"Touch slider commits the selected display through the actual control", touched && opacity > 60 && opacity < 100 &&
-           savedOpacity() == opacity && !dragging);
-
-    bool scrolled = false;
-    for (int section = 0; section < int(sections.size()); ++section) {
-        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 24)
-            continue;
-        std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        // Use the pane gutter, not a switch or slider that claims the contact.
-        const auto time = GetTickCount64() + ULONGLONG(section) * 300;
-        contact(WM_POINTERDOWN, kWidth - 20, kBody + 220, time);
-        contact(WM_POINTERUPDATE, kWidth - 20, kBody + 80, time + 50);
-        contact(WM_POINTERUP, kWidth - 20, kBody + 80, time + 80);
-        scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
-        if (scrolled) break;
-    }
-    record(L"Touch scroll changes the viewport without activating a row", scrolled);
-
-    Block* input = block(Kind::Input, L"적용", 0);
-    auto field = view.fields.find(input);
-    bool entered = input && !input->masked && field != view.fields.end() && field->second.box;
-    const auto oldPlace = host.place;
-    std::wstring supplied;
-    host.place = [&supplied](const std::wstring& value, std::function<void(const std::wstring&)>) { supplied = value; };
-    if (entered) {
-        field->second.box->SetText(L"");
-        Focus(field->second.box.get());
-        for (wchar_t character : std::wstring(L"native-ui-fixture"))
-            SendMessageW(Handle(), WM_CHAR, character, 0);
-        SendMessageW(Handle(), WM_KEYDOWN, VK_RETURN, 0);
-    }
-    host.place = oldPlace;
-    record(L"Forecast location is dispatched on Enter without account setup", entered && supplied == L"native-ui-fixture");
-    search.SetText(L"");
+Json SettingsWindow::ProbeSearchSuggestions(auto& checks, auto& record) {
     Focus(&search);
     for (wchar_t character : std::wstring(L"미디어"))
         SendMessageW(surface.Handle(), WM_CHAR, character, 0);
@@ -343,6 +229,148 @@ Json SettingsWindow::ProbeControls() {
     SendMessageW(surface.Handle(), WM_DISPLAYCHANGE, 32, 0);
     record(L"A display change sizes the open window for the monitor again", std::abs(surface.Scale() - own) < .001f && agrees());
     return checks;
+}
+
+void SettingsWindow::ProbeTouchSlider(auto& record, auto& savedOpacity, auto& slider) {
+    auto contact = [&](UINT message, float x, float y, ULONGLONG time) {
+        POINT at{int(x * surface.Scale()), int(y * surface.Scale())};
+        ClientToScreen(surface.Handle(), &at);
+        input::TouchInput::For(surface.Handle())->Feed({message, 1, POINTER_FLAG_PRIMARY | POINTER_FLAG_INCONTACT, at, time});
+    };
+    auto sliderSpot = std::find_if(spots.begin(), spots.end(), [&](const Spot& spot) { return spot.key == Key{slider, 0}; });
+    bool touched = slider && sliderSpot != spots.end();
+    if (touched) {
+        D2D1_RECT_F box = sliderSpot->rect;
+        float y = (box.top + box.bottom) / 2;
+        contact(WM_POINTERDOWN, box.left + (box.right - box.left) * .2f, y, 100);
+        contact(WM_POINTERUPDATE, box.left + (box.right - box.left) * .8f, y, 150);
+        contact(WM_POINTERUP, box.left + (box.right - box.left) * .8f, y, 180);
+    }
+    int opacity = slider ? slider->get() : -1;
+    record(L"Touch slider commits the selected display through the actual control", touched && opacity > 60 && opacity < 100 &&
+           savedOpacity() == opacity && !dragging);
+
+    bool scrolled = false;
+    for (int section = 0; section < int(sections.size()); ++section) {
+        if (!ProbePage(section, 0) || pageExtent - (kBodyBottom - kBody) < 24)
+            continue;
+        std::string before = Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
+        // Use the pane gutter, not a switch or slider that claims the contact.
+        const auto time = GetTickCount64() + ULONGLONG(section) * 300;
+        contact(WM_POINTERDOWN, kWidth - 20, kBody + 220, time);
+        contact(WM_POINTERUPDATE, kWidth - 20, kBody + 80, time + 50);
+        contact(WM_POINTERUP, kWidth - 20, kBody + 80, time + 80);
+        scrolled = pageScroll.to > 0 && before == Json::ReadFile(LegacyDataFolder() + L"\\settings.json").Serialize();
+        if (scrolled) break;
+    }
+    record(L"Touch scroll changes the viewport without activating a row", scrolled);
+}
+
+void SettingsWindow::ProbeVersionSwitch(auto& record, auto& click, auto& block) {
+    int savedUi = prefs.Int("UIVersion", 85);
+    ProbePage(SectionIndex(L"UI 버전"), 0);
+    bool dropdown = click({&kVersionKey, 0}) && view.combo == &kVersionKey &&
+                    view.comboOptions.size() == (update::FluidAvailable() ? 4u : 3u);
+    record(L"Version dropdown opens with only available choices", dropdown);
+    bool chosen = dropdown && click({&kDropKey, 10});
+    record(L"Version dropdown selection is saved through pointer messages", chosen && prefs.Int("UIVersion", 85) == 85);
+    prefs.Edit([savedUi](Json& data) { data.Set("UIVersion", Json::Of(double(savedUi))); });
+    style::Reload();
+
+    Block* position = block(Kind::Combo, L"CPU와 메모리", 0);
+    const bool positionOpened = position && position->compact && click({position, 0}) &&
+                                view.combo == position && view.comboOptions.size() == 3 &&
+                                view.comboBox.left > kPageLeft + 350;
+    record(L"Compact widget placement opens and selects a side",
+           positionOpened && click({&kDropKey, 12}) && position->get() == 2);
+
+    Block* animations = block(Kind::Toggle, L"부드러운 전환", 0);
+    int before = animations && animations->get ? animations->get() : -1;
+    bool toggled = animations && click({animations, 0});
+    record(L"Toggle click changes the saved setting", toggled && animations->get() == 1 - before);
+    if (animations)
+        animations->set(before);
+    Block* charge = block(Kind::Charge, L"충전 효과 미리 보기", 0);
+    record(L"Charge preview starts from its actual button", charge && click({charge, 1}) && ChargePreviewRunning());
+}
+
+void SettingsWindow::ProbeTextInput(auto& record, auto& block) {
+    Block* input = block(Kind::Input, L"적용", 0);
+    auto field = view.fields.find(input);
+    bool entered = input && !input->masked && field != view.fields.end() && field->second.box;
+    const auto oldPlace = host.place;
+    std::wstring supplied;
+    host.place = [&supplied](const std::wstring& value, std::function<void(const std::wstring&)>) { supplied = value; };
+    if (entered) {
+        field->second.box->SetText(L"");
+        Focus(field->second.box.get());
+        for (wchar_t character : std::wstring(L"native-ui-fixture"))
+            SendMessageW(Handle(), WM_CHAR, character, 0);
+        SendMessageW(Handle(), WM_KEYDOWN, VK_RETURN, 0);
+    }
+    host.place = oldPlace;
+    record(L"Forecast location is dispatched on Enter without account setup", entered && supplied == L"native-ui-fixture");
+    search.SetText(L"");
+}
+
+bool SettingsWindow::MapControlBox(auto& key) {
+    auto found = std::find_if(spots.begin(), spots.end(), [key](const Spot& spot) { return spot.key == key; });
+    if (found == spots.end())
+        return false;
+    D2D1_RECT_F box = found->rect;
+    LPARAM point = MAKELPARAM(int((box.left + box.right) * .5f * surface.Scale()), int((box.top + box.bottom) * .5f * surface.Scale()));
+    SendMessageW(surface.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(surface.Handle(), WM_LBUTTONUP, 0, point);
+    Render();
+    return true;
+}
+
+settings::Block* SettingsWindow::FindSectionBlock(auto& kind, const wchar_t*& title, float& scroll) {
+    for (size_t section = 0; section < sections.size(); ++section) {
+        for (auto& item : sections[section].blocks) {
+            if (item.kind != kind || item.title != title) continue;
+            if (!ProbePage(int(section), scroll)) return nullptr;
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+Json SettingsWindow::ProbeControls() {
+    Json checks = Json::Array();
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
+        return checks;
+    auto record = [&](const wchar_t* name, bool passed) {
+        Json check = Json::Object();
+        check.Set("name", Json::Of(std::wstring(name)));
+        check.Set("passed", Json::Of(passed));
+        checks.Push(std::move(check));
+    };
+    auto click = [&](Key key) {
+        return MapControlBox(key);
+    };
+    auto block = [&](Kind kind, const wchar_t* title, float scroll) -> Block* {
+        return FindSectionBlock(kind, title, scroll);
+    };
+    ProbeVersionSwitch(record, click, block);
+
+    const auto displays = ReadWidgetScreens();
+    const std::wstring display = displays.empty() ? L"" : displays.front().id;
+    prefs.Edit([display](Json& data) {
+        data.Set("WidgetSettingsMonitor", Json::Of(display));
+        widgets::SetDisplayStyle(data, display, "Glass", Json::Of(false));
+    });
+    auto savedOpacity = [display] {
+        const Json disk = Json::ReadFile(LegacyDataFolder() + L"\\settings.json");
+        return widgets::ReadDisplayStyle(disk, display).opacity;
+    };
+    Block* slider = block(Kind::Slider, L"위젯 불투명도", 100000);
+    record(L"Slider release commits to the selected display", slider && click({slider, 0}) && slider->get() == 55 && savedOpacity() == 55);
+
+    ProbeTouchSlider(record, savedOpacity, slider);
+
+    ProbeTextInput(record, block);
+    return ProbeSearchSuggestions(checks, record);
 }
 
 void SettingsWindow::Place() {
@@ -422,7 +450,6 @@ void SettingsWindow::Back() {
     if (parent >= 0) Navigate(parent);
 }
 
-
 void SettingsWindow::Choose(int index) {
     if (!SectionShown(index))
         return;
@@ -445,6 +472,45 @@ void SettingsWindow::Choose(int index) {
     pageScroll.value = pageScroll.from = pageScroll.to = sectionScroll[size_t(index)];
     pageScroll.duration = pageScroll.elapsed = 0;
     Animate();
+}
+
+bool SettingsWindow::AnimatePageMotion(double& seconds, bool& moving) {
+    for (auto& [key, press] : view.presses) {
+        press.Step(seconds);
+        moving = moving || press.Moving();
+    }
+    if (view.flash) {
+        view.flashTime += seconds;
+        if (view.flashTime >= ViewState::kFlashSeconds) view.flash = nullptr;
+        else moving = true;
+    }
+    pageScroll.Step(seconds);
+    listScroll.Step(seconds);
+    moving = moving || pageScroll.Moving() || listScroll.Moving();
+    if (previous >= 0) {
+        turning += seconds;
+        if (turning >= .26) previous = -1;
+        else moving = true;
+    }
+    Render();
+    if (locating && view.locatedTop >= 0) {
+        // The shown setting is found once drawn: scroll it under the page title, with some room above.
+        locating = false;
+        float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
+        float target = std::clamp(view.locatedTop + pageScroll.value - kBody - 64, 0.f, limit);
+        view.locate = nullptr;
+        if (std::abs(target - pageScroll.to) > 1) pageScroll.Start(target, .42, .92);
+        moving = true;
+    } else if (locating) {
+        // a hidden block is never drawn: stop looking after a while.
+        locating = ++locateTries < 30;
+        moving = true;
+    }
+    // Drawing may have started a switch moving.
+    for (auto& [block, tween] : view.toggles) moving = moving || tween.Moving();
+    moving = moving || ChargePreviewRunning();
+    running = moving;
+    return moving;
 }
 
 // Runs the frame clock while anything moves, drawing each frame.
@@ -476,43 +542,44 @@ void SettingsWindow::Animate() {
             tween.Step(seconds);
             moving = moving || tween.Moving();
         }
-        for (auto& [key, press] : view.presses) {
-            press.Step(seconds);
-            moving = moving || press.Moving();
-        }
-        if (view.flash) {
-            view.flashTime += seconds;
-            if (view.flashTime >= ViewState::kFlashSeconds) view.flash = nullptr;
-            else moving = true;
-        }
-        pageScroll.Step(seconds);
-        listScroll.Step(seconds);
-        moving = moving || pageScroll.Moving() || listScroll.Moving();
-        if (previous >= 0) {
-            turning += seconds;
-            if (turning >= .26) previous = -1;
-            else moving = true;
-        }
-        Render();
-        if (locating && view.locatedTop >= 0) {
-            // The shown setting is found once drawn: scroll it under the page title, with some room above.
-            locating = false;
-            float limit = std::max(0.f, pageExtent - (kBodyBottom - kBody));
-            float target = std::clamp(view.locatedTop + pageScroll.value - kBody - 64, 0.f, limit);
-            view.locate = nullptr;
-            if (std::abs(target - pageScroll.to) > 1) pageScroll.Start(target, .42, .92);
-            moving = true;
-        } else if (locating) {
-            // a hidden block is never drawn: stop looking after a while.
-            locating = ++locateTries < 30;
-            moving = true;
-        }
-        // Drawing may have started a switch moving.
-        for (auto& [block, tween] : view.toggles) moving = moving || tween.Moving();
-        moving = moving || ChargePreviewRunning();
-        running = moving;
-        return moving;
+        return AnimatePageMotion(seconds, moving);
     });
+}
+
+void SettingsWindow::DrawWindowChrome(ID2D1DeviceContext*& context) {
+    PaintScope cached(paintCache, context, paintCacheEnabled);
+    spots.clear();
+    D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
+    if (!style::Fluid()) {
+        Fill(context, all, 28, palette.surface);
+        Stroke(context, all, 28, palette.stroke, 1);
+    }
+    draw::Label(context, loc::T(L"설정"), 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
+                D2D1::RectF(35, 36, 300, 82), palette.text, false);
+
+    BlockPainter painter(context, palette, view, spots, all);
+    D2D1_RECT_F close = D2D1::RectF(935, 41, 971, 77);
+    Key closeKey{&kCloseKey, 1};
+    painter.Button(close, closeKey, [&] {
+        if (hover == closeKey) Fill(context, close, 18, palette.accentLight);
+        glyphs::Draw(context, "close", palette.text, D2D1::Point2F(953, 59), 19);
+    }, [this] { Dismiss(); });
+    if (!sections.empty() && sections[size_t(page)].parent >= 0) {
+        const auto back = D2D1::RectF(kPageLeft, 40, kPageLeft + 38, 78);
+        const Key backKey{&kBackKey, 1};
+        painter.Button(back, backKey, [&] {
+            if (hover == backKey) Fill(context, back, 18, palette.accentLight);
+            glyphs::Draw(context, "back", palette.text, D2D1::Point2F(back.left + 19, back.top + 19), 19);
+        }, [this] { Back(); });
+        Words(context, PathFor(page, false), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(back.right + 10, 42, close.left - 14, 77), palette.muted);
+    }
+    if (!status.empty())
+        Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, kWidth - 33, 101), palette.muted);
+
+    Left(context);
+    Right(context);
+    DropDown(context);
 }
 
 void SettingsWindow::Render() {
@@ -523,39 +590,7 @@ void SettingsWindow::Render() {
     // The page the version change took away (the Fluid one).
     if (!sections.empty() && !SectionShown(page)) page = 0;
     surface.Draw([this](ID2D1DeviceContext* context) {
-        PaintScope cached(paintCache, context, paintCacheEnabled);
-        spots.clear();
-        D2D1_RECT_F all = D2D1::RectF(0, 0, kWidth, kHeight);
-        if (!style::Fluid()) {
-            Fill(context, all, 28, palette.surface);
-            Stroke(context, all, 28, palette.stroke, 1);
-        }
-        draw::Label(context, loc::T(L"설정"), 34, DWRITE_FONT_WEIGHT_BOLD, Align::Leading,
-                    D2D1::RectF(35, 36, 300, 82), palette.text, false);
-
-        BlockPainter painter(context, palette, view, spots, all);
-        D2D1_RECT_F close = D2D1::RectF(935, 41, 971, 77);
-        Key closeKey{&kCloseKey, 1};
-        painter.Button(close, closeKey, [&] {
-            if (hover == closeKey) Fill(context, close, 18, palette.accentLight);
-            glyphs::Draw(context, "close", palette.text, D2D1::Point2F(953, 59), 19);
-        }, [this] { Dismiss(); });
-        if (!sections.empty() && sections[size_t(page)].parent >= 0) {
-            const auto back = D2D1::RectF(kPageLeft, 40, kPageLeft + 38, 78);
-            const Key backKey{&kBackKey, 1};
-            painter.Button(back, backKey, [&] {
-                if (hover == backKey) Fill(context, back, 18, palette.accentLight);
-                glyphs::Draw(context, "back", palette.text, D2D1::Point2F(back.left + 19, back.top + 19), 19);
-            }, [this] { Back(); });
-            Words(context, PathFor(page, false), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(back.right + 10, 42, close.left - 14, 77), palette.muted);
-        }
-        if (!status.empty())
-            Words(context, status, 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(33, 82, kWidth - 33, 101), palette.muted);
-
-        Left(context);
-        Right(context);
-        DropDown(context);
+        DrawWindowChrome(context);
     });
 }
 
@@ -762,45 +797,128 @@ bool SettingsWindow::FieldMessage(UINT message, WPARAM w, LPARAM l, LRESULT& res
     return focused->Message(surface.Handle(), message, w, l, result);
 }
 
-bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    float s = surface.Scale();
-    float x = GET_X_LPARAM(l) / s, y = GET_Y_LPARAM(l) / s;
-    result = 0;
+void SettingsWindow::HandleComboView() {
+    if (view.combo) {
+        view.combo = nullptr;
+        Render();
+    } else if (!query.empty()) {
+        FinishSearch();
+        Render();
+    } else if (SectionShown(page) && sections[size_t(page)].parent >= 0) {
+        Back();
+    } else {
+        Dismiss();
+    }
+}
+
+bool SettingsWindow::ActivateSettingsSpot(float& x, float& y) {
+    Key was = down;
+    down = Key{nullptr, 0};
+    ReleaseCapture();
+    if (dragging) {
+        auto release = dragging;
+        dragging = nullptr;
+        release(x, true);
+        Animate();
+        return true;
+    }
+    const Spot* spot = HitTest(x, y);
+    auto press = view.presses.find(was);
+    if (press != view.presses.end()) press->second.Up(spot && spot->key == was);
+    if (spot && spot->key == was && spot->click) {
+        auto click = spot->click;  // the click redraws, which rebuilds the spots
+        click();
+    }
+    if (surface.Visible()) Animate();
+    return true;
+}
+
+bool SettingsWindow::ApplyScrollStep(WPARAM& wParam, LPARAM& lParam, float& scale) {
+    POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    ScreenToClient(surface.Handle(), &at);
+    float px = at.x / scale, step = -GET_WHEEL_DELTA_WPARAM(wParam) / float(WHEEL_DELTA) * 48;
+    if (view.combo) {
+        view.comboScroll += step;
+        Render();
+        return true;
+    }
+    bool list = px < kPageLeft - 10;
+    Tween& scroll = list ? listScroll : pageScroll;
+    float limit = std::max(0.f, (list ? listExtent - (kListBottom - kListTop) : pageExtent - (kBodyBottom - kBody)));
+    float next = std::clamp(scroll.to + step, 0.f, limit);
+    if (next != scroll.to) {
+        scroll.Start(next, .135, 1);
+        Animate();
+    }
+    return true;
+}
+
+bool SettingsWindow::FocusSettingsField(float& x, float& y) {
+    SetFocus(surface.Handle());
+    const Spot* spot = HitTest(x, y);
+    TextField* field = spot ? spot->field : nullptr;
+    down = spot ? spot->key : Key{nullptr, 0};
+    if (spot && spot->drag) dragging = spot->drag;
+    bool button = spot && spot->button;
+    Key key = down;
+    // Moving the focus redraws, which rebuilds the spots: nothing of `spot` is used after this.
+    Focus(field);
+    SetCapture(surface.Handle());
+    if (button) view.presses[key].Down();
+    if (dragging) dragging(x, false);
+    Animate();
+    return true;
+}
+
+bool SettingsWindow::TrackSettingsPointer(float& x, float& y) {
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    if (dragging) {
+        dragging(x, false);
+        Render();
+        return true;
+    }
+    Hover(HitTest(x, y));
+    return true;
+}
+
+bool SettingsWindow::HandleHeaderPress(LPARAM& lParam, LRESULT& result, float& scale) {
+    // The header drags the window (DragSettingsHeader).
+    POINT at{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    ScreenToClient(surface.Handle(), &at);
+    float px = at.x / scale, py = at.y / scale;
+    result = py <= 92 && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
+    return true;
+}
+
+bool SettingsWindow::RouteControlInput(LPARAM& lParam, LRESULT& result, float& scale) {
+    if (LOWORD(lParam) != HTCLIENT) return false;
+    POINT at;
+    GetCursorPos(&at);
+    ScreenToClient(surface.Handle(), &at);
+    const Spot* spot = HitTest(at.x / scale, at.y / scale);
+    SetCursor(LoadCursorW(nullptr, spot && spot->field ? IDC_IBEAM : IDC_ARROW));
+    result = TRUE;
+    return true;
+}
+
+std::optional<bool> SettingsWindow::HandleWindowPointer(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x,
+    float& y) {
     switch (message) {
     case WM_MOUSEACTIVATE:
         result = MA_ACTIVATE;
         return true;
     case WM_NCHITTEST: {
-        // The header drags the window (DragSettingsHeader).
-        POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        ScreenToClient(surface.Handle(), &at);
-        float px = at.x / s, py = at.y / s;
-        result = py <= 92 && !view.combo && !HitTest(px, py) ? HTCAPTION : HTCLIENT;
-        return true;
+        return HandleHeaderPress(lParam, result, scale);
     }
     case WM_SETCURSOR: {
-        if (LOWORD(l) != HTCLIENT) return false;
-        POINT at;
-        GetCursorPos(&at);
-        ScreenToClient(surface.Handle(), &at);
-        const Spot* spot = HitTest(at.x / s, at.y / s);
-        SetCursor(LoadCursorW(nullptr, spot && spot->field ? IDC_IBEAM : IDC_ARROW));
-        result = TRUE;
-        return true;
+        return RouteControlInput(lParam, result, scale);
     }
     case WM_MOUSEMOVE: {
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        if (dragging) {
-            dragging(x, false);
-            Render();
-            return true;
-        }
-        Hover(HitTest(x, y));
-        return true;
+        return TrackSettingsPointer(x, y);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -817,99 +935,55 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         return true;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
-        SetFocus(surface.Handle());
-        const Spot* spot = HitTest(x, y);
-        TextField* field = spot ? spot->field : nullptr;
-        down = spot ? spot->key : Key{nullptr, 0};
-        if (spot && spot->drag) dragging = spot->drag;
-        bool button = spot && spot->button;
-        Key key = down;
-        // Moving the focus redraws, which rebuilds the spots: nothing of `spot` is used after this.
-        Focus(field);
-        SetCapture(surface.Handle());
-        if (button) view.presses[key].Down();
-        if (dragging) dragging(x, false);
-        Animate();
-        return true;
+        return FocusSettingsField(x, y);
     }
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> SettingsWindow::HandleWindowActions(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result, float& scale,
+    float& x, float& y) {
+    switch (message) {
     case WM_LBUTTONUP: {
-        Key was = down;
-        down = Key{nullptr, 0};
-        ReleaseCapture();
-        if (dragging) {
-            auto release = dragging;
-            dragging = nullptr;
-            release(x, true);
-            Animate();
-            return true;
-        }
-        const Spot* spot = HitTest(x, y);
-        auto press = view.presses.find(was);
-        if (press != view.presses.end()) press->second.Up(spot && spot->key == was);
-        if (spot && spot->key == was && spot->click) {
-            auto click = spot->click;  // the click redraws, which rebuilds the spots
-            click();
-        }
-        if (surface.Visible()) Animate();
-        return true;
+        return ActivateSettingsSpot(x, y);
     }
     case WM_MOUSEWHEEL: {
-        POINT at{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        ScreenToClient(surface.Handle(), &at);
-        float px = at.x / s, step = -GET_WHEEL_DELTA_WPARAM(w) / float(WHEEL_DELTA) * 48;
-        if (view.combo) {
-            view.comboScroll += step;
-            Render();
-            return true;
-        }
-        bool list = px < kPageLeft - 10;
-        Tween& scroll = list ? listScroll : pageScroll;
-        float limit = std::max(0.f, (list ? listExtent - (kListBottom - kListTop) : pageExtent - (kBodyBottom - kBody)));
-        float next = std::clamp(scroll.to + step, 0.f, limit);
-        if (next != scroll.to) {
-            scroll.Start(next, .135, 1);
-            Animate();
-        }
-        return true;
+        return ApplyScrollStep(wParam, lParam, scale);
     }
     case WM_TIMER:
-        if (w == kBlink) {
+        if (wParam == kBlink) {
             Render();
             return true;
         }
         return false;
     case WM_SYSKEYDOWN:
-        if (w == VK_LEFT && (l & (1L << 29)) && !view.combo) {
+        if (wParam == VK_LEFT && (lParam & (1L << 29)) && !view.combo) {
             Back();
             return true;
         }
         return false;
     case WM_KEYDOWN:
-        if (w == VK_F3 || (w == 'F' && (GetKeyState(VK_CONTROL) & 0x8000))) {
+        if (wParam == VK_F3 || (wParam == 'F' && (GetKeyState(VK_CONTROL) & 0x8000))) {
             Focus(&search);
             return true;
         }
-        if (FieldMessage(message, w, l, result)) return true;
-        if (w == VK_ESCAPE) {
-            if (view.combo) {
-                view.combo = nullptr;
-                Render();
-            } else if (!query.empty()) {
-                FinishSearch();
-                Render();
-            } else if (SectionShown(page) && sections[size_t(page)].parent >= 0) {
-                Back();
-            } else {
-                Dismiss();
-            }
+        if (FieldMessage(message, wParam, lParam, result)) return true;
+        if (wParam == VK_ESCAPE) {
+            HandleComboView();
         }
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> SettingsWindow::HandleTextAndDisplay(UINT& message, WPARAM& wParam, LPARAM& lParam, LRESULT& result) {
+    switch (message) {
     case WM_CHAR:
     case WM_IME_STARTCOMPOSITION:
     case WM_IME_COMPOSITION:
     case WM_IME_ENDCOMPOSITION:
     case WM_IME_CHAR:
-        return FieldMessage(message, w, l, result);
+        return FieldMessage(message, wParam, lParam, result);
     case WM_DISPLAYCHANGE:
         // Another monitor or resolution: sized and centred again.
         if (surface.Visible()) {
@@ -930,6 +1004,18 @@ bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) 
         RefreshAppearance();
         Animate();
         return false;
+    }
+    return std::nullopt;
+}
+
+bool SettingsWindow::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale();
+    float x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    result = 0;
+    if (auto handled = HandleWindowPointer(message, l, result, scale, x, y)) return *handled;
+    if (auto handled = HandleWindowActions(message, w, l, result, scale, x, y)) return *handled;
+    if (auto handled = HandleTextAndDisplay(message, w, l, result)) return *handled;
+    switch (message) {
     case WM_APP + 41: {
         std::unique_ptr<std::function<void()>> work(reinterpret_cast<std::function<void()>*>(l));
         if (*work) (*work)();

@@ -82,12 +82,7 @@ void TrayPanel::ReadPinned() {
     }
 }
 
-void TrayPanel::Present() {
-    if (session)
-        items = session->Items();
-    if (items.empty()) return;
-    bitmaps.clear();
-    presses.clear();
+void TrayPanel::AnimateTray() {
     hover = down = -1;
     pendingClick = -1;
     zoom = Size();
@@ -124,6 +119,15 @@ void TrayPanel::Present() {
     hookedWindow = surface.Handle();
     if (!outside) outside = SetWindowsHookExW(WH_MOUSE_LL, OutsideHook, GetModuleHandleW(nullptr), 0);
     Log("tray", "icons " + std::to_string(count));
+}
+
+void TrayPanel::Present() {
+    if (session)
+        items = session->Items();
+    if (items.empty()) return;
+    bitmaps.clear();
+    presses.clear();
+    AnimateTray();
 }
 
 // Motion.Launcher: it grows from .965 about its bottom, 12 up, and fades in; out it shrinks and fades.
@@ -190,46 +194,50 @@ void TrayPanel::End() {
     presses.clear();
 }
 
+void TrayPanel::DrawTrayImages(ID2D1DeviceContext*& context) {
+    Com<ID2D1Device> native;
+    context->GetDevice(native.Put());
+    auto identity = native.As<IUnknown>();
+    auto ink = material::Text();
+    if (identity.Get() != artworkDevice.Get() || ink.r != artworkInk.r || ink.g != artworkInk.g || ink.b != artworkInk.b) {
+        artworkDevice = std::move(identity);
+        artworkInk = ink;
+        bitmaps.clear();
+    }
+    if (bitmaps.size() != items.size()) bitmaps.assign(items.size(), Com<ID2D1Bitmap>());
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
+    float cell = 48 * zoom, margin = 12 * zoom, icon = 26 * zoom;
+    for (int i = 0; i < int(items.size()); ++i) {
+        float x = margin + (i % columns) * cell, y = margin + (i / columns) * cell;
+        D2D1_POINT_2F centre = D2D1::Point2F(x + cell / 2, y + cell / 2);
+        D2D1_MATRIX_3X2_F before;
+        context->GetTransform(&before);
+        auto press = presses.find(i);
+        float scale = press != presses.end() ? press->second.scale.value : 1;
+        float opacity = press != presses.end() ? press->second.opacity.value : 1;
+        context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, centre) * before);
+        if (i == hover) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x + 2, y + 2, x + cell - 2, y + cell - 2), 18 * zoom, 18 * zoom), brush.Get());
+        const TrayIconImage& image = items[i].image;
+        if (image.width && !bitmaps[i])
+            bitmaps[i] = tray_art::Bitmap(context, image, ink);
+        if (bitmaps[i]) {
+            // TrayIconVisual: fitted into the icon square, keeping its shape.
+            float fit = icon / float(std::max(image.width, image.height)), w = image.width * fit, h = image.height * fit;
+            context->DrawBitmap(bitmaps[i].Get(), D2D1::RectF(centre.x - w / 2, centre.y - h / 2, centre.x + w / 2, centre.y + h / 2), opacity,
+                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        } else {
+            glyphs::Draw(context, "desktops", material::Text(opacity), centre, 23 * zoom);
+        }
+        context->SetTransform(before);
+    }
+}
+
 void TrayPanel::Render() {
     surface.Draw([&](ID2D1DeviceContext* context) {
         arrival.Content(context, D2D1::RectF(0, 0, width, height), kRadius, [&] {
         context->Clear(D2D1::ColorF(0, 0, 0, 0));
-        Com<ID2D1Device> native;
-        context->GetDevice(native.Put());
-        auto identity = native.As<IUnknown>();
-        auto ink = material::Text();
-        if (identity.Get() != artworkDevice.Get() || ink.r != artworkInk.r || ink.g != artworkInk.g || ink.b != artworkInk.b) {
-            artworkDevice = std::move(identity);
-            artworkInk = ink;
-            bitmaps.clear();
-        }
-        if (bitmaps.size() != items.size()) bitmaps.assign(items.size(), Com<ID2D1Bitmap>());
-        Com<ID2D1SolidColorBrush> brush;
-        context->CreateSolidColorBrush(material::Wash(.09f), brush.Put());
-        float cell = 48 * zoom, margin = 12 * zoom, icon = 26 * zoom;
-        for (int i = 0; i < int(items.size()); ++i) {
-            float x = margin + (i % columns) * cell, y = margin + (i / columns) * cell;
-            D2D1_POINT_2F centre = D2D1::Point2F(x + cell / 2, y + cell / 2);
-            D2D1_MATRIX_3X2_F before;
-            context->GetTransform(&before);
-            auto press = presses.find(i);
-            float scale = press != presses.end() ? press->second.scale.value : 1;
-            float opacity = press != presses.end() ? press->second.opacity.value : 1;
-            context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, centre) * before);
-            if (i == hover) context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x + 2, y + 2, x + cell - 2, y + cell - 2), 18 * zoom, 18 * zoom), brush.Get());
-            const TrayIconImage& image = items[i].image;
-            if (image.width && !bitmaps[i])
-                bitmaps[i] = tray_art::Bitmap(context, image, ink);
-            if (bitmaps[i]) {
-                // TrayIconVisual: fitted into the icon square, keeping its shape.
-                float fit = icon / float(std::max(image.width, image.height)), w = image.width * fit, h = image.height * fit;
-                context->DrawBitmap(bitmaps[i].Get(), D2D1::RectF(centre.x - w / 2, centre.y - h / 2, centre.x + w / 2, centre.y + h / 2), opacity,
-                                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            } else {
-                glyphs::Draw(context, "desktops", material::Text(opacity), centre, 23 * zoom);
-            }
-            context->SetTransform(before);
-        }
+        DrawTrayImages(context);
         });
     });
 }
@@ -270,89 +278,138 @@ void TrayPanel::Tip(int index) {
     SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&info));
 }
 
-bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
-    auto react = [this] {
-        FrameClock::Instance().Run(&presses, [this](double seconds) {
-            bool moving = false;
-            for (auto& [index, press] : presses) {
-                press.scale.Step(seconds);
-                press.opacity.Step(seconds);
-                moving = moving || press.scale.Moving() || press.opacity.Moving();
-            }
-            if (surface.Visible()) Render();
-            return moving;
-        });
-    };
+bool TrayPanel::ReleaseSession(UINT& message, float& x, float& y, auto& react) {
+    int at = HitTest(x, y);
+    bool context = message == WM_RBUTTONUP;
+    if (!leaving && pinned && at >= 0 && (context || at == down)) {
+        pinned->Invoke(pinnedKeys[size_t(at)], context);
+        End();
+    } else if (!leaving && session && at >= 0 && !context && at == down) {
+        if (pendingClick == at) {
+            KillTimer(surface.Handle(), kClickTimer);
+            pendingClick = -1;
+            session->Invoke(size_t(at), false, 2);
+            End();
+        } else {
+            pendingClick = at;
+            SetTimer(surface.Handle(), kClickTimer, GetDoubleClickTime(), nullptr);
+            presses[down].Up(true);
+            react();
+        }
+    } else if (!leaving && session && at >= 0 && context) {
+        // The panel goes at once; the session finishes the press and then closes the overflow.
+        pendingClick = -1;
+        session->Invoke(size_t(at), context);
+        End();
+    } else if (down >= 0) {
+        presses[down].Up(false);
+        react();
+    }
+    down = -1;
+    return true;
+}
+
+void TrayPanel::UpdateTrayItems() {
+    down = hover = -1;
+    presses.clear();
+    Tip(-1);
+    size_t before = items.size();
+    ReadPinned();
+    bitmaps.clear();
+    if (items.empty())
+        Dismiss();
+    else if (before != items.size())
+        Present();
+    else if (surface.Visible())
+        Render();
+}
+
+bool TrayPanel::TrackTrayHover(float& x, float& y, auto& react) {
+    if (leaving) return true;
+    if (!tracking) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
+        TrackMouseEvent(&track);
+        tracking = true;
+    }
+    int next = HitTest(x, y);
+    if (next != hover) {
+        if (hover >= 0) presses[hover].Leave();
+        hover = next;
+        if (hover >= 0) presses[hover].Enter();
+        Tip(hover);
+        react();
+    }
+    return true;
+}
+
+void TrayPanel::DispatchPendingClick() {
+    KillTimer(surface.Handle(), kClickTimer);
+    int at = pendingClick;
+    pendingClick = -1;
+    if (at >= 0 && session && !leaving) {
+        session->Invoke(size_t(at), false);
+        End();
+    }
+}
+
+void TrayPanel::DragTrayItem() {
+    FrameClock::Instance().Run(&presses, [this](double seconds) {
+        bool moving = false;
+        for (auto& [index, press] : presses) {
+            press.scale.Step(seconds);
+            press.opacity.Step(seconds);
+            moving = moving || press.scale.Moving() || press.opacity.Moving();
+        }
+        if (surface.Visible()) Render();
+        return moving;
+    });
+}
+
+std::optional<bool> TrayPanel::HandleTrayUpdate(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     switch (message) {
     case PinnedTraySource::kChanged:
         if (pinned && !leaving) {
-            down = hover = -1;
-            presses.clear();
-            Tip(-1);
-            size_t before = items.size();
-            ReadPinned();
-            bitmaps.clear();
-            if (items.empty())
-                Dismiss();
-            else if (before != items.size())
-                Present();
-            else if (surface.Visible())
-                Render();
+            UpdateTrayItems();
         }
         return true;
     case kSessionMessage:
         // A notice of an earlier session is of no concern.
-        if (!session || l != generation) return true;
-        if (w == TraySession::kOpened) {
+        if (!session || lParam != generation) return true;
+        if (wParam == TraySession::kOpened) {
             opening = false;
             Present();
-        } else if (w == TraySession::kFailed) {
+        } else if (wParam == TraySession::kFailed) {
             End();
             Log("tray", "overflow not readable");
             if (failed) failed();
-        } else if (w == TraySession::kUpdated) {
+        } else if (wParam == TraySession::kUpdated) {
             items = session->Items();
             bitmaps.clear();
             if (surface.Visible()) Render();
-        } else if (w == TraySession::kGone) {
+        } else if (wParam == TraySession::kGone) {
             Dismiss();
         }
         return true;
     case kOutsideMessage:
         Dismiss();
         return true;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> TrayPanel::HandleTrayPointer(UINT& message, WPARAM& wParam, float& x, float& y, auto& react) {
+    switch (message) {
     case WM_TIMER:
-        if (w == kRefreshTimer && session) {
+        if (wParam == kRefreshTimer && session) {
             session->Refresh();
-        } else if (w == kHideTimer) {
+        } else if (wParam == kHideTimer) {
             End();
-        } else if (w == kClickTimer) {
-            KillTimer(surface.Handle(), kClickTimer);
-            int at = pendingClick;
-            pendingClick = -1;
-            if (at >= 0 && session && !leaving) {
-                session->Invoke(size_t(at), false);
-                End();
-            }
+        } else if (wParam == kClickTimer) {
+            DispatchPendingClick();
         }
         return true;
     case WM_MOUSEMOVE: {
-        if (leaving) return true;
-        if (!tracking) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, surface.Handle(), 0};
-            TrackMouseEvent(&track);
-            tracking = true;
-        }
-        int next = HitTest(x, y);
-        if (next != hover) {
-            if (hover >= 0) presses[hover].Leave();
-            hover = next;
-            if (hover >= 0) presses[hover].Enter();
-            Tip(hover);
-            react();
-        }
-        return true;
+        return TrackTrayHover(x, y, react);
     }
     case WM_MOUSELEAVE:
         tracking = false;
@@ -370,36 +427,21 @@ bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             react();
         }
         return true;
+    }
+    return std::nullopt;
+}
+
+bool TrayPanel::Message(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    float scale = surface.Scale(), x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    auto react = [this] {
+        DragTrayItem();
+    };
+    if (auto handled = HandleTrayUpdate(message, w, l)) return *handled;
+    if (auto handled = HandleTrayPointer(message, w, x, y, react)) return *handled;
+    switch (message) {
     case WM_LBUTTONUP:
     case WM_RBUTTONUP: {
-        int at = HitTest(x, y);
-        bool context = message == WM_RBUTTONUP;
-        if (!leaving && pinned && at >= 0 && (context || at == down)) {
-            pinned->Invoke(pinnedKeys[size_t(at)], context);
-            End();
-        } else if (!leaving && session && at >= 0 && !context && at == down) {
-            if (pendingClick == at) {
-                KillTimer(surface.Handle(), kClickTimer);
-                pendingClick = -1;
-                session->Invoke(size_t(at), false, 2);
-                End();
-            } else {
-                pendingClick = at;
-                SetTimer(surface.Handle(), kClickTimer, GetDoubleClickTime(), nullptr);
-                presses[down].Up(true);
-                react();
-            }
-        } else if (!leaving && session && at >= 0 && context) {
-            // The panel goes at once; the session finishes the press and then closes the overflow.
-            pendingClick = -1;
-            session->Invoke(size_t(at), context);
-            End();
-        } else if (down >= 0) {
-            presses[down].Up(false);
-            react();
-        }
-        down = -1;
-        return true;
+        return ReleaseSession(message, x, y, react);
     }
     case WM_MOUSEACTIVATE:
         result = MA_NOACTIVATE;
