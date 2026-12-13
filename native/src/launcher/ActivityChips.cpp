@@ -614,7 +614,7 @@ void ActivityChips::LayoutChips() {
         if (!laidOut || mw <= 0 || style::DockVertical()) {
             mediaSlotX = -1;
         } else {
-            float left = at.roomLeft >= 0 ? at.roomLeft : kMargin, right = at.roomRight > left ? at.roomRight : left + at.gap;
+            float left = at.roomLeft >= 0 ? at.roomLeft : kMargin;
             mediaSlotX = left;
             at.mediaRight = mediaSlotX + mw;
         }

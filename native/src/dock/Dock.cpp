@@ -101,7 +101,6 @@ bool inkDark = false;
 D2D1_COLOR_F Ink(float alpha = 1) {
     return dock_look::Ink(inkDark ? 1.f : 0.f, alpha);
 }
-D2D1_COLOR_F White(float alpha = 1) { return D2D1::ColorF(0xFFFFFF, alpha); }
 
 std::wstring Lower(std::wstring text) {
     std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
@@ -116,22 +115,6 @@ bool OnBattery() {
     return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
 }
 
-D2D1_COLOR_F Hex(UINT32 argb) {
-    return D2D1::ColorF(((argb >> 16) & 255) / 255.f, ((argb >> 8) & 255) / 255.f, (argb & 255) / 255.f, (argb >> 24) / 255.f);
-}
-
-float TextWidth(const std::wstring& text, IDWriteTextFormat* format) {
-    Com<IDWriteTextLayout> layout;
-    if (!format || FAILED(Graphics::Instance().Write()->CreateTextLayout(text.c_str(), UINT32(text.size()), format, 1000, 100, layout.Put())))
-        return 0;
-    DWRITE_TEXT_METRICS metrics{};
-    layout->GetMetrics(&metrics);
-    return metrics.widthIncludingTrailingWhitespace;
-}
-
-void DrawBattery(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, int level, bool connected, const BatteryCharge* charge = nullptr) {
-    DrawBatteryPill(context, rect, level, connected, charge);
-}
 // A Chromium web app window's id (Chrome, Edge, Whale, Brave: "<browser>._crx_<app id>[.<profile>]").
 bool WebAppId(const std::wstring& appId) { return appId.find(L"_crx_") != std::wstring::npos; }
 // The installed apps as Start, all apps and search know them (Data\apps.json): ids and names, read again when the file

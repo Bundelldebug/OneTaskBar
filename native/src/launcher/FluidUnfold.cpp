@@ -80,7 +80,7 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
 float FluidUnfold::PillContent(double at) const { return Smooth(.24, kTotal - .04, at); }
 
 float FluidUnfold::PillFrame(double at) {
-    float cx = (source.left + source.right) / 2, base = source.top + (source.bottom - source.top) * .4f;
+    float cx = (source.left + source.right) / 2;
     // 0 - .14: the drop leaves the part; .1 - .3: it grows into the popup's place; .34 on: the front fills it.
     float leave = Spring(0, .2, at, 1), grow = Spring(.1, .34, at, .86);
     float dot = 8 + 10 * Smooth(0, .1, at);

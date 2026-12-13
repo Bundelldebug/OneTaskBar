@@ -108,10 +108,6 @@ inline const wchar_t* Tr(const wchar_t* ko,const wchar_t* en,const wchar_t* ja,c
 inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float offset,float ink){
     const auto fg=[](float a){auto color=material::Text();color.a*=a;return color;};
     const auto fill=[&](Box b,float r,float a){companion_look::Solid(c,b,r,fg(a));};
-    const auto film=[&](Box b,float r,float a){
-        if (style::Light()) fill(b,r,.08f*a);
-        else material::Film(c,b,r,a);
-    };
     const auto text=[&](const std::wstring& s,float size,Box b,float a,bool bold=false,Align align=Align::Leading){
         if(!s.empty()&&b.right>b.left)draw::Label(c,s,size,bold?DWRITE_FONT_WEIGHT_SEMI_BOLD:DWRITE_FONT_WEIGHT_NORMAL,align,b,fg(a),false);
     };
@@ -128,9 +124,6 @@ inline void Paint(ID2D1DeviceContext* c,const Layout& l,const Readout& d,float o
         if(d.hovered!=id || id==Id::Level || id==Id::Brightness || id==Id::Mute)return;
         const auto b=l.Area(id);
         fill({b.left+1,b.top+1,b.right-1,b.bottom-1},(b.bottom-b.top-2)*.5f,(d.down==id?.15f:.085f)*a);
-    };
-    const auto nav=[&](const Box& b,float a){
-        if(b.right-b.left>=112)glyph("chevron",b.right-12,Mid(b.top,b.bottom),10,.58f*a);
     };
     section(0,[&](float a){
         const auto close=l.Area(Id::Close);

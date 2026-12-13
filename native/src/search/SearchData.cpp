@@ -59,14 +59,6 @@ std::wstring KnownFolder(REFKNOWNFOLDERID id) {
     return result;
 }
 
-std::wstring Escape(const std::wstring& text) {
-    std::wstring out = L"\"";
-    for (wchar_t c : text) {
-        if (c == L'"' || c == L'\\') out += L'\\';
-        out += c;
-    }
-    return out + L"\"";
-}
 
 }  // namespace
 

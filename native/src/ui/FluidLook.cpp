@@ -115,7 +115,7 @@ void fluid_look::Thread(ID2D1DeviceContext* context, const D2D1_RECT_F& from, co
     float a0 = across ? from.left : from.top, a1 = across ? from.right : from.bottom;
     float b0 = across ? to.left : to.top, b1 = across ? to.right : to.bottom;
     bool forward = b0 + b1 >= a0 + a1;
-    float start = forward ? a1 : a0, end = forward ? b0 : b1, into = forward ? 5.f : -5.f, middle = (start + end) / 2;
+    float start = forward ? a1 : a0, end = forward ? b0 : b1, into = forward ? 5.f : -5.f;
     float sideFrom = across ? (from.top + from.bottom) / 2 : (from.left + from.right) / 2;
     float sideTo = across ? (to.top + to.bottom) / 2 : (to.left + to.right) / 2;
     float low = across ? from.top : from.left, high = across ? from.bottom : from.right;

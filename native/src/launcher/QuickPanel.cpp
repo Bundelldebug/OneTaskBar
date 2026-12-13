@@ -58,7 +58,6 @@ constexpr float kFooter = 31, kFooterGap = 9;
 constexpr float kGap=quick_look::kGap,kControl=quick_look::kControl;
 constexpr UINT_PTR kClockTimer = 81;  // 82: the media card's wave
 
-D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 // Glass95.FlatCard (the 9.5 tiles are flat glass), FlatInactive (an off toggle), material::OnFace / OnInk (an on one).
 // Before 9.5: QuickPanel.Card and Inactive.
 using quick_look::FlatCard;

@@ -21,9 +21,6 @@ constexpr Source sources[] = {
     // Galaxy Connect and the Samsung Internet helper are ordinary notifications again (owner request), not live activities.
     {Kind::QuickShare, L"samsungelectronicscoltd.samsungquickshare_wyx1vj98g3asy", L"\\windowsapps\\samsungelectronicscoltd.samsungquickshare_", L"quickshare.exe", "LiveQuickShare"}
 };
-bool ContainsInsensitive(const std::wstring& text, const wchar_t* part) {
-    return FindStringOrdinal(FIND_FROMSTART, text.c_str(), -1, part, -1, TRUE) >= 0;
-}
 }
 bool SamsungSource(const std::wstring& appId, const std::wstring& executable, Kind& kind, const char*& setting) {
     const auto family = Family(appId);
