@@ -54,102 +54,280 @@ static void DrawTimerRows(float& width, auto& canvas, const bool& error) {
     canvas.txt(L"삭제",width*.74f,281,width-18,311,12,canvas.soft,false,Align::Trailing);
 }
 
-void Draw(ID2D1DeviceContext* dc,const std::string& k,float w,float h,D2D1_COLOR_F foreground){
-    Paint v(dc,w,foreground);if(!v.b)return;auto chev=[&](float x,float y,bool right){v.icon(right?"chevron":"back",x,y,v.soft,12);};
-    const bool error=errorUntil>GetTickCount64();
-    if(k=="calendar"){
-        auto d=chosen();auto st=date(d);v.head(L"캘린더","calendar");
-        v.txt(fmt(st,L"yyyy MMM"),18,42,w-100,68,20,v.white,true);chev(w-65,55,false);chev(w-29,55,true);
-        int start=shift(d,-(st.wDayOfWeek+6)%7);float cell=(w-32)/7;
-        DrawWidgetCell(v, d, start, cell);
-        v.rule(143);auto list=ForDay(d);v.txt(d==key(today())?L"오늘의 일정":fmt(st,L"MMM d, ddd"),18,149,w-50,170,11,v.soft,true);
-        if(list.empty())v.txt(L"이 날짜에 등록된 일정이 없습니다",18,182,w-18,218,13,v.soft);
-        agendaPage=std::clamp(agendaPage,0,std::max(0,int(list.size())-3));
-        for(int i=0;i<3 && i+agendaPage<int(list.size());++i){auto& a=*list[i+agendaPage];float y=170+i*28;
-            v.box(18,y+4,21,y+23,1.5f,v.violet);v.txt(a.all?L"종일":hh(a.minute),29,y,w*.3f,y+26,12,v.soft,true);v.txt(a.title,w*.30f,y,w-19,y+26,13,v.white,true);}
-        v.rule(260);v.txt(error?uiError:L"+  일정",18,265,error?w-18:w*.38f,298,13,error?v.soft:v.violet,true);
-        if(!error){v.txt(L"오늘",w*.40f,265,w*.61f,298,12,v.soft,false,Align::Center);v.txt(L"ICS 가져오기",w*.64f,265,w-18,298,12,v.soft,false,Align::Trailing);}
-    }else if(k=="todo"){
-        v.head(L"할 일","clipboard");v.txt(std::to_wstring(tasks.size())+L"개 남음",18,40,w-92,74,24,v.white,true);
-        v.txt(showDone?L"완료 ✓":L"진행 중",w-99,42,w-18,70,12,showDone?v.mint:v.cyan,true,Align::Trailing);
-        const int count=int(showDone?done.size():tasks.size());taskPage=std::clamp(taskPage,0,std::max(0,count-5));v.rule(81);
-        if(count==0)v.txt(showDone?L"완료한 항목이 없습니다":L"할 일이 없습니다",19,96,w-18,138,14,v.soft);
-        for(int i=0;i<5&&i+taskPage<count;++i){float y=89+i*26;auto text=showDone?done[i+taskPage].text:tasks[i+taskPage];v.b->SetColor(showDone?v.mint:v.soft);
-            dc->DrawEllipse(D2D1::Ellipse({26,y+12},7,7),v.b.Get(),1.3f);if(showDone)v.dot(26,y+12,3,v.mint);
-            v.txt(text,44,y,w-17,y+25,13,showDone?v.soft:v.white);}
-        v.rule(224);v.txt(error?uiError:L"+  할 일 추가",18,229,w-18,257,13,error?v.soft:v.cyan,true);
-    }else if(k=="apps"){
-        auto& m=meter();vector<CpuRow> rows;double use=-1;{std::lock_guard lock(m.mx);rows=m.rank;use=m.cpu;}
-        v.head(L"프로세서","task-manager");v.txt(use<0?L"—":std::to_wstring(int(std::round(use)))+L"%",18,43,w-75,83,31,v.white,true);
-        v.txt(L"전체 CPU",w-103,52,w-18,76,12,v.soft,false,Align::Trailing);v.rule(91);
-        v.txt(L"앱별 CPU 사용량",18,98,w-18,120,11,v.soft,true);
-        appPage=std::clamp(appPage,0,std::max(0,int(rows.size())-5));
-        if(rows.empty())v.txt(use<0?L"두 번째 샘플을 기다리는 중":L"현재 측정 가능한 사용량 없음",18,130,w-18,171,13,v.soft);
-        DrawWidgetRows(w, v, rows);
-    }else if(k=="screentime"){
-        DrawTimerRows(w, v, error);
-    }else if(k=="timeline"){
-        int d=chosen();v.head(L"하루 타임라인","calendar");v.txt(fmt(date(d),L"MMM d, ddd"),18,45,w-90,78,21,v.white,true);chev(w-65,60,false);chev(w-29,60,true);
-        auto rows=Lines(d);linePage=std::clamp(linePage,0,std::max(0,int(rows.size())-5));
-        DrawRowText(w, v, rows);
+static void DrawCalendarRows(Paint& canvas, float width, bool error, auto& chevron) {
+    auto day = chosen();
+    auto time = date(day);
+    canvas.head(L"캘린더", "calendar");
+    canvas.txt(fmt(time, L"yyyy MMM"), 18, 42, width - 100, 68, 20, canvas.white, true);
+    chevron(width - 65, 55, false);
+    chevron(width - 29, 55, true);
+    int start = shift(day, -(time.wDayOfWeek + 6) % 7);
+    float cell = (width - 32) / 7;
+    DrawWidgetCell(canvas, day, start, cell);
+    canvas.rule(143);
+    auto list = ForDay(day);
+    canvas.txt(day == key(today()) ? L"오늘의 일정" : fmt(time, L"MMM d, ddd"), 18, 149, width - 50, 170, 11, canvas.soft, true);
+    if (list.empty()) canvas.txt(L"이 날짜에 등록된 일정이 없습니다", 18, 182, width - 18, 218, 13, canvas.soft);
+    agendaPage = std::clamp(agendaPage, 0, std::max(0, int(list.size()) - 3));
+    for (int i = 0; i < 3 && i + agendaPage < int(list.size()); ++i) {
+        auto& entry = *list[i + agendaPage];
+        float y = 170 + i * 28;
+        canvas.box(18, y + 4, 21, y + 23, 1.5f, canvas.violet);
+        canvas.txt(entry.all ? L"종일" : hh(entry.minute), 29, y, width * .3f, y + 26, 12, canvas.soft, true);
+        canvas.txt(entry.title, width * .30f, y, width - 19, y + 26, 13, canvas.white, true);
+    }
+    canvas.rule(260);
+    canvas.txt(error ? uiError : L"+  일정", 18, 265, error ? width - 18 : width * .38f, 298, 13, error ? canvas.soft : canvas.violet, true);
+    if (!error) {
+        canvas.txt(L"오늘", width * .40f, 265, width * .61f, 298, 12, canvas.soft, false, Align::Center);
+        canvas.txt(L"ICS 가져오기", width * .64f, 265, width - 18, 298, 12, canvas.soft, false, Align::Trailing);
     }
 }
+
+static void DrawTaskRows(ID2D1DeviceContext* context, Paint& canvas, float width, bool error) {
+    canvas.head(L"할 일", "clipboard");
+    canvas.txt(std::to_wstring(tasks.size()) + L"개 남음", 18, 40, width - 92, 74, 24, canvas.white, true);
+    canvas.txt(showDone ? L"완료 ✓" : L"진행 중", width - 99, 42, width - 18, 70, 12, showDone ? canvas.mint : canvas.cyan, true, Align::Trailing);
+    const int count = int(showDone ? done.size() : tasks.size());
+    taskPage = std::clamp(taskPage, 0, std::max(0, count - 5));
+    canvas.rule(81);
+    if (count == 0) canvas.txt(showDone ? L"완료한 항목이 없습니다" : L"할 일이 없습니다", 19, 96, width - 18, 138, 14, canvas.soft);
+    for (int i = 0; i < 5 && i + taskPage < count; ++i) {
+        float y = 89 + i * 26;
+        auto text = showDone ? done[i + taskPage].text : tasks[i + taskPage];
+        canvas.b->SetColor(showDone ? canvas.mint : canvas.soft);
+        context->DrawEllipse(D2D1::Ellipse({26, y + 12}, 7, 7), canvas.b.Get(), 1.3f);
+        if (showDone) canvas.dot(26, y + 12, 3, canvas.mint);
+        canvas.txt(text, 44, y, width - 17, y + 25, 13, showDone ? canvas.soft : canvas.white);
+    }
+    canvas.rule(224);
+    canvas.txt(error ? uiError : L"+  할 일 추가", 18, 229, width - 18, 257, 13, error ? canvas.soft : canvas.cyan, true);
+}
+
+static void DrawProcessorRows(Paint& canvas, float width) {
+    auto& usage = meter();
+    vector<CpuRow> rows;
+    double percent = -1;
+    {
+        std::lock_guard lock(usage.mx);
+        rows = usage.rank;
+        percent = usage.cpu;
+    }
+    canvas.head(L"프로세서", "task-manager");
+    canvas.txt(percent < 0 ? L"—" : std::to_wstring(int(std::round(percent))) + L"%", 18, 43, width - 75, 83, 31, canvas.white, true);
+    canvas.txt(L"전체 CPU", width - 103, 52, width - 18, 76, 12, canvas.soft, false, Align::Trailing);
+    canvas.rule(91);
+    canvas.txt(L"앱별 CPU 사용량", 18, 98, width - 18, 120, 11, canvas.soft, true);
+    appPage = std::clamp(appPage, 0, std::max(0, int(rows.size()) - 5));
+    if (rows.empty())
+        canvas.txt(percent < 0 ? L"두 번째 샘플을 기다리는 중" : L"현재 측정 가능한 사용량 없음", 18, 130, width - 18, 171, 13, canvas.soft);
+    DrawWidgetRows(width, canvas, rows);
+}
+
+void Draw(ID2D1DeviceContext* dc, const std::string& k, float w, float h, D2D1_COLOR_F foreground) {
+    (void)h;
+    Paint canvas(dc, w, foreground);
+    if (!canvas.b) return;
+    auto chevron = [&](float x, float y, bool right) {
+        canvas.icon(right ? "chevron" : "back", x, y, canvas.soft, 12);
+    };
+    const bool error = errorUntil > GetTickCount64();
+    if (k == "calendar") {
+        DrawCalendarRows(canvas, w, error, chevron);
+    } else if (k == "todo") {
+        DrawTaskRows(dc, canvas, w, error);
+    } else if (k == "apps") {
+        DrawProcessorRows(canvas, w);
+    } else if (k == "screentime") {
+        DrawTimerRows(w, canvas, error);
+    } else if (k == "timeline") {
+        int day = chosen();
+        canvas.head(L"하루 타임라인", "calendar");
+        canvas.txt(fmt(date(day), L"MMM d, ddd"), 18, 45, w - 90, 78, 21, canvas.white, true);
+        chevron(w - 65, 60, false);
+        chevron(w - 29, 60, true);
+        auto rows = Lines(day);
+        linePage = std::clamp(linePage, 0, std::max(0, int(rows.size()) - 5));
+        DrawRowText(w, canvas, rows);
+    }
+}
+
 bool Wheel(const std::string& k,int steps){
     if(!steps||!Handles(k))return false;
     int* p=k=="calendar"?&agendaPage:k=="todo"?&taskPage:k=="apps"?&appPage:k=="timeline"?&linePage:nullptr;if(!p)return false;
     *p=std::max(0,*p-(steps>0?1:-1));return true;
 }
+static bool ToggleTaskCompletion(int index) {
+    wstring expected;
+    if (showDone && index < int(done.size())) expected = done[index].text;
+    else if (!showDone && index < int(tasks.size())) expected = tasks[index];
+    if (expected.empty() || !LoadTasks()) return true;
+    auto previousTasks = tasks;
+    auto nextTasks = tasks;
+    auto completed = done;
+    if (showDone) {
+        if (index >= int(completed.size()) || completed[index].text != expected || nextTasks.size() >= 50) return true;
+        nextTasks.push_back(expected);
+        completed.erase(completed.begin() + index);
+    } else {
+        if (index >= int(nextTasks.size()) || nextTasks[index] != expected) return true;
+        nextTasks.erase(nextTasks.begin() + index);
+        auto dateTime = today();
+        completed.insert(completed.begin(), {expected, key(dateTime), dateTime.wHour * 60 + dateTime.wMinute});
+        if (completed.size() > 100) completed.resize(100);
+    }
+    if (SaveTasks(nextTasks)) {
+        if (SaveDone(completed)) {
+            tasks = std::move(nextTasks);
+            done = std::move(completed);
+        } else {
+            SaveTasks(previousTasks);
+            LoadTasks();
+            Note(L"변경을 저장하지 못했습니다");
+        }
+    } else Note(L"변경을 저장하지 못했습니다");
+    return false;
+}
+
 static bool PressTaskRow(float& x, float& y, float& width, HWND& owner) {
-    if(y>=37&&y<80&&x>width-105){showDone=!showDone;taskPage=0;return true;}
-    if(y>=225){DialogValue d{L"할 일 추가",L"새 할 일",L"",L"",false};if(!Prompt(owner,d))return true;
-        if(!LoadTasks()||tasks.size()>=50){Note(L"50개까지 저장할 수 있습니다");return true;}auto next=tasks;next.push_back(d.value);
-        if(SaveTasks(next)){tasks=std::move(next);showDone=false;taskPage=std::max(0,int(tasks.size())-5);}else Note(L"저장하지 못했습니다");
-    }else if(y>=89&&y<219 && x>=12 && x<width-14){
-        int idx=taskPage+int((y-89)/26);wstring expected;
-        if(showDone&&idx<int(done.size()))expected=done[idx].text;else if(!showDone&&idx<int(tasks.size()))expected=tasks[idx];
-        if(expected.empty()||!LoadTasks())return true;auto old=tasks;auto next=tasks;auto ds=done;
-        if(showDone){if(idx>=int(ds.size())||ds[idx].text!=expected||next.size()>=50)return true;next.push_back(expected);ds.erase(ds.begin()+idx);}
-        else{if(idx>=int(next.size())||next[idx]!=expected)return true;next.erase(next.begin()+idx);auto t=today();
-            ds.insert(ds.begin(),{expected,key(t),t.wHour*60+t.wMinute});if(ds.size()>100)ds.resize(100);}
-        if(SaveTasks(next)){if(SaveDone(ds)){tasks=std::move(next);done=std::move(ds);}else{SaveTasks(old);LoadTasks();Note(L"변경을 저장하지 못했습니다");}}else Note(L"변경을 저장하지 못했습니다");
+    if (y >= 37 && y < 80 && x > width - 105) {
+        showDone = !showDone;
+        taskPage = 0;
+        return true;
+    }
+    if (y >= 225) {
+        DialogValue dialog{L"할 일 추가", L"새 할 일", L"", L"", false};
+        if (!Prompt(owner, dialog)) return true;
+        if (!LoadTasks() || tasks.size() >= 50) {
+            Note(L"50개까지 저장할 수 있습니다");
+            return true;
+        }
+        auto nextTasks = tasks;
+        nextTasks.push_back(dialog.value);
+        if (SaveTasks(nextTasks)) {
+            tasks = std::move(nextTasks);
+            showDone = false;
+            taskPage = std::max(0, int(tasks.size()) - 5);
+        } else Note(L"저장하지 못했습니다");
+    } else if (y >= 89 && y < 219 && x >= 12 && x < width - 14) {
+        return ToggleTaskCompletion(taskPage + int((y - 89) / 26));
     }
     return false;
 }
 
-bool Press(const std::string& k,float x,float y,float w,HWND owner){
-    if(!Handles(k))return false;
-    if(k=="calendar"){
-        if(y>=38&&y<=74&&x>w-84){selected=shift(chosen(),x>w-47?7:-7);agendaPage=linePage=0;return true;}
-        if(y>=75&&y<=142&&x>=16&&x<w-16){auto d=chosen();auto t=date(d);selected=shift(d,-int((t.wDayOfWeek+6)%7)+std::clamp(int((x-16)/((w-32)/7)),0,6));agendaPage=linePage=0;return true;}
-        if(y>=170 && y<254){
-            auto before=ForDay(chosen());int idx=agendaPage+int((y-170)/28);if(idx>=int(before.size()))return true;
-            const Agenda old=*before[idx];DialogValue d{L"로컬 일정 편집",fmt(date(chosen()),nullptr)+L"  ·  일정 제목",old.title,old.all?L"":hh(old.minute),true,true,false,old.all};
-            if(!Prompt(owner,d)||!LoadAgenda())return true;auto next=events;
-            auto found=std::find_if(next.begin(),next.end(),[&](const auto& a){return a.day==old.day&&a.minute==old.minute&&a.all==old.all&&a.title==old.title;});if(found==next.end())return true;
-            if(d.deleted)next.erase(found);else{found->title=d.value;found->all=d.clock.empty();int minute=found->all?0:std::stoi(d.clock.substr(0,2))*60+std::stoi(d.clock.substr(3));
-                if(minute!=found->minute)found->end=-1;found->minute=minute;}
-            if(SaveAgenda(next)){sortAgenda(next);events=std::move(next);}else Note(L"일정을 변경하지 못했습니다");return true;
+static void EditCalendarEntry(HWND owner, float y) {
+    const auto entries = ForDay(chosen());
+    const int index = agendaPage + int((y - 170) / 28);
+    if (index >= int(entries.size())) return;
+
+    const Agenda previous = *entries[index];
+    DialogValue dialog{L"로컬 일정 편집", fmt(date(chosen()), nullptr) + L"  ·  일정 제목",
+                       previous.title, previous.all ? L"" : hh(previous.minute), true, true, false, previous.all};
+    if (!Prompt(owner, dialog) || !LoadAgenda()) return;
+    auto next = events;
+    auto found = std::find_if(next.begin(), next.end(), [&](const auto& entry) {
+        return entry.day == previous.day && entry.minute == previous.minute && entry.all == previous.all &&
+               entry.title == previous.title;
+    });
+    if (found == next.end()) return;
+    if (dialog.deleted) {
+        next.erase(found);
+    } else {
+        found->title = dialog.value;
+        found->all = dialog.clock.empty();
+        const int minute = found->all ? 0 : std::stoi(dialog.clock.substr(0, 2)) * 60 + std::stoi(dialog.clock.substr(3));
+        if (minute != found->minute) found->end = -1;
+        found->minute = minute;
+    }
+    if (SaveAgenda(next)) {
+        sortAgenda(next);
+        events = std::move(next);
+    } else {
+        Note(L"일정을 변경하지 못했습니다");
+    }
+}
+
+static void AddCalendarEntry(HWND owner) {
+    auto now = today();
+    DialogValue dialog{L"로컬 일정 추가", fmt(date(chosen()), nullptr) + L"  ·  일정 제목", L"",
+                       hh(now.wHour * 60 + now.wMinute), true};
+    if (!Prompt(owner, dialog)) return;
+    if (!LoadAgenda() || events.size() >= 1000) {
+        Note(L"일정 저장소를 확인해 주세요");
+        return;
+    }
+    auto next = events;
+    next.push_back({chosen(), std::stoi(dialog.clock.substr(0, 2)) * 60 + std::stoi(dialog.clock.substr(3)),
+                    -1, dialog.value, false});
+    if (SaveAgenda(next)) {
+        sortAgenda(next);
+        events = std::move(next);
+    } else {
+        Note(L"저장하지 못했습니다");
+    }
+}
+
+static void PressCalendar(float x, float y, float width, HWND owner) {
+    if (y >= 38 && y <= 74 && x > width - 84) {
+        selected = shift(chosen(), x > width - 47 ? 7 : -7);
+        agendaPage = linePage = 0;
+    } else if (y >= 75 && y <= 142 && x >= 16 && x < width - 16) {
+        auto day = chosen();
+        auto time = date(day);
+        selected = shift(day, -int((time.wDayOfWeek + 6) % 7) + std::clamp(int((x - 16) / ((width - 32) / 7)), 0, 6));
+        agendaPage = linePage = 0;
+    } else if (y >= 170 && y < 254) {
+        EditCalendarEntry(owner, y);
+    } else if (y >= 262) {
+        if (x > width * .61f) {
+            Import(owner);
+        } else if (x >= width * .38f) {
+            selected = key(today());
+            agendaPage = linePage = 0;
+        } else {
+            AddCalendarEntry(owner);
         }
-        if(y>=262){
-            if(x>w*.61f){Import(owner);return true;}if(x>=w*.38f){selected=key(today());agendaPage=linePage=0;return true;}
-            auto now=today();DialogValue d{L"로컬 일정 추가",fmt(date(chosen()),nullptr)+L"  ·  일정 제목",L"",hh(now.wHour*60+now.wMinute),true};
-            if(!Prompt(owner,d))return true;if(!LoadAgenda()||events.size()>=1000){Note(L"일정 저장소를 확인해 주세요");return true;}
-            auto next=events;next.push_back({chosen(),std::stoi(d.clock.substr(0,2))*60+std::stoi(d.clock.substr(3)),-1,d.value,false});
-            if(SaveAgenda(next)){sortAgenda(next);events=std::move(next);}else Note(L"저장하지 못했습니다");
-        }
-    }else if(k=="todo"){
+    }
+}
+
+static void PressScreenTime(float x, float width, HWND owner) {
+    auto& usage = meter();
+    usage.Load();
+    bool enabled;
+    {
+        std::lock_guard lock(usage.mx);
+        enabled = usage.accept;
+    }
+    if (x > width * .72f) {
+        if (MessageBoxW(owner, L"이 기기의 사용 시간 기록을 삭제하고 수집을 중지할까요?", L"스크린 타임",
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES && !usage.Enable(false, true))
+            Note(L"디스크의 기록을 지우지 못했습니다");
+    } else if (enabled) {
+        if (!usage.Enable(false, false)) Note(L"지금은 중지했지만 설정 저장에 실패했습니다");
+    } else if (MessageBoxW(owner,
+                          L"활성 앱의 프로세스 이름과 사용 시간을 이 기기에 7일간 저장합니다. 창 제목, 웹 주소, 입력 내용은 읽지 않습니다. 1분 이상 입력이 없거나 잠겨 있으면 기록하지 않습니다. 기록을 시작할까요?",
+                          L"로컬 스크린 타임", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+        if (!usage.Enable(true, false)) Note(L"사용 기록을 저장하지 못했습니다");
+    }
+}
+
+bool Press(const std::string& k, float x, float y, float w, HWND owner) {
+    if (!Handles(k)) return false;
+    if (k == "calendar") {
+        PressCalendar(x, y, w, owner);
+    } else if (k == "todo") {
         if (PressTaskRow(x, y, w, owner)) return true;
-    }else if(k=="timeline"){
-        if(y>=38&&y<=80&&x>w-86){selected=shift(chosen(),x>w-47?1:-1);agendaPage=linePage=0;}
-    }else if(k=="screentime" && y>=276){
-        auto& m=meter();m.Load();bool on;{std::lock_guard lock(m.mx);on=m.accept;}
-        if(x>w*.72f){if(MessageBoxW(owner,L"이 기기의 사용 시간 기록을 삭제하고 수집을 중지할까요?",L"스크린 타임",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES&&!m.Enable(false,true))Note(L"디스크의 기록을 지우지 못했습니다");}
-        else if(on){if(!m.Enable(false,false))Note(L"지금은 중지했지만 설정 저장에 실패했습니다");}
-        else if(MessageBoxW(owner,L"활성 앱의 프로세스 이름과 사용 시간을 이 기기에 7일간 저장합니다. 창 제목, 웹 주소, 입력 내용은 읽지 않습니다. 1분 이상 입력이 없거나 잠겨 있으면 기록하지 않습니다. 기록을 시작할까요?",L"로컬 스크린 타임",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES)
-            if(!m.Enable(true,false))Note(L"사용 기록을 저장하지 못했습니다");
+    } else if (k == "timeline") {
+        if (y >= 38 && y <= 80 && x > w - 86) {
+            selected = shift(chosen(), x > w - 47 ? 1 : -1);
+            agendaPage = linePage = 0;
+        }
+    } else if (k == "screentime" && y >= 276) {
+        PressScreenTime(x, w, owner);
     }
     return true;
 }
+
 bool Check(std::string& report){
     bool ok=true;auto expect=[&](bool v,const char* name){report+=(v?"PASS ":"FAIL ")+std::string(name)+"\n";ok&=v;};
     expect(Handles("calendar")&&Handles("todo")&&Handles("timeline")&&Handles("apps")&&Handles("screentime")&&!Handles("weather"),"five independent local widget kinds");

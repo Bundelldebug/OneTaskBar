@@ -43,12 +43,18 @@ void TopBar::CheckSatelliteDrop(auto& verify, auto& sample, auto& refresh, auto&
 }
 
 void TopBar::CheckSatelliteFaces(auto& verify, auto& sample, auto& boxes, auto& faces) {
-    bool separate=true,round=true;
-    for(const auto& s:sample.satellites)if(s.face&&s.face->Visible()){
-        RECT r{},overlap{};GetWindowRect(s.face->Handle(),&r);faces.insert(s.face->Handle());
-        for(const auto& prior:boxes)separate&=!IntersectRect(&overlap,&prior,&r);boxes.push_back(r);
-        round&=s.face->ElasticContains({(r.left+r.right)/2,(r.top+r.bottom)/2})&&!s.face->ElasticContains({r.left,r.top});
-    }
+    bool separate = true, round = true;
+    for (const auto& satellite : sample.satellites)
+        if (satellite.face && satellite.face->Visible()) {
+            RECT bounds{}, overlap{};
+            GetWindowRect(satellite.face->Handle(), &bounds);
+            faces.insert(satellite.face->Handle());
+            for (const auto& prior : boxes)
+                separate &= !IntersectRect(&overlap, &prior, &bounds);
+            boxes.push_back(bounds);
+            round &= satellite.face->ElasticContains({(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2}) &&
+                     !satellite.face->ElasticContains({bounds.left, bounds.top});
+        }
     verify(faces.size()==4&&separate&&round,"four separate nonoverlapping round native inputs; transparent corners pass through");
     const auto tintA=sample.SourceTint(sample.glanceRows[1]),tintB=sample.SourceTint(sample.glanceRows[2]);
     verify(std::abs(tintA.r-tintB.r)+std::abs(tintA.g-tintB.g)+std::abs(tintA.b-tintB.b)>.03f,"clock and charging resolve visibly different source mats");

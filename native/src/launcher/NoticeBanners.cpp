@@ -304,8 +304,14 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
     }
     Com<ID2D1SolidColorBrush> face;
     context->CreateSolidColorBrush(fluid_look::Pill(), face.Put());
-    float r = std::min(banner->Corner(), height / 2);
-    if (face) context->FillRoundedRectangle(D2D1::RoundedRect(shape, r, r), face.Get());        Com<ID2D1SolidColorBrush> edge;        context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());        auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);        if (edge) context->DrawRoundedRectangle(D2D1::RoundedRect(within, r - .6f, r - .6f), edge.Get(), 1.2f);
+    float radius = std::min(banner->Corner(), height / 2);
+    if (face)
+        context->FillRoundedRectangle(D2D1::RoundedRect(shape, radius, radius), face.Get());
+    Com<ID2D1SolidColorBrush> edge;
+    context->CreateSolidColorBrush(style::Day() ? D2D1::ColorF(0, 0, 0, .14f) : D2D1::ColorF(1, 1, 1, .14f), edge.Put());
+    auto within = D2D1::RectF(.6f, .6f, width - .6f, height - .6f);
+    if (edge)
+        context->DrawRoundedRectangle(D2D1::RoundedRect(within, radius - .6f, radius - .6f), edge.Get(), 1.2f);
 }
 
 void NoticeBanners::PaintBannerIcon(float& width, float& height, D2D1_RECT_F& shape, bool& pill, D2D1_COLOR_F& muted,
