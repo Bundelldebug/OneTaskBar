@@ -47,7 +47,7 @@ D2D1_COLOR_F BadgeColor(const char* icon) {
     if (id == "photo") return Rgb(0x8B5CF6);
     if (id == "motion" || id == "sparkle") return Rgb(0xEC4899);
     if (id == "apps" || id == "search") return Rgb(0x4F46E5);
-    if (id == "quick" || id == "sliders") return Rgb(0x0284C7);
+    if (id == "quick" || id == "brightness") return Rgb(0x0284C7);
     if (id == "notification") return Rgb(0xF97316);
     if (id == "play" || id == "music" || id == "volume") return Rgb(0xEF4444);
     if (id == "battery" || id == "bolt") return Rgb(0x10B981);
@@ -74,9 +74,11 @@ void DrawColorBadge(ID2D1DeviceContext* context, const char* icon, D2D1_POINT_2F
         glyphs::Draw(context, icon, Rgb(0xFFFFFF, .98f), center, size * .54f);
     } else {
         D2D1_COLOR_F tint = base;
-        tint.a = .16f;
+        tint.a = .24f;
         Fill(context, box, radius, tint);
-        glyphs::Draw(context, icon, base, center, size * .56f);
+        D2D1_COLOR_F fg = D2D1::ColorF(std::min(1.f, base.r * .78f + .22f), std::min(1.f, base.g * .78f + .22f),
+                                       std::min(1.f, base.b * .78f + .22f), 1.f);
+        glyphs::Draw(context, icon, fg, center, size * .58f);
     }
 }
 
@@ -96,7 +98,8 @@ const char* InferRowIcon(const std::wstring& title, const char* fallback) {
     if (has(L"관리자") || has(L"보안") || has(L"권한")) return "shield";
     if (has(L"업데이트") || has(L"버전") || has(L"정보")) return "windows-update";
     if (has(L"독") || has(L"작업 표시줄") || has(L"상단바") || has(L"전체화면") || has(L"모니터") || has(L"위젯")) return "desktops";
-    if (has(L"빠른 설정") || has(L"토글") || has(L"밝기")) return "sliders";
+    if (has(L"빠른 설정") || has(L"토글") || has(L"밝기")) return "brightness";
+    if (has(L"호버") || has(L"확대") || has(L"표시")) return "sparkle";
     if (has(L"라이브") || has(L"아일랜드") || has(L"나우 바")) return "sparkle";
     return fallback && *fallback ? fallback : "settings";
 }
@@ -163,7 +166,8 @@ float PageHeroPreview(ID2D1DeviceContext* c, const char* icon, const std::wstrin
 
     // Left: Large colorful badge + clear contextual caption.
     DrawColorBadge(c, icon, D2D1::Point2F(x + 40, y + h * .5f), 46.f, true);
-    Words(c, pageName, 17, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, Box(x + 76, y + 24, x + w - 230, y + 48), p.text);
+    const float textW = std::max(80.f, w - 304.f);
+    Words(c, pageName, 17, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, Box(x + 76, y + 22, textW, 26), p.text);
     const std::string_view id(icon ? icon : "");
     const wchar_t* hint =
         (id == "desktops") ? L"하단 독 · 상단바 · 위젯 배치 미리보기" :
@@ -173,7 +177,7 @@ float PageHeroPreview(ID2D1DeviceContext* c, const char* icon, const std::wstrin
         (id == "play" || id == "music") ? L"미디어 카드 · 전체화면 · 라이브 제어" :
         (id == "battery") ? L"배터리 상태 · 전원 옵션 · 업데이트" :
         L"핵심 기능을 한눈에 확인하고 빠르게 설정하세요";
-    Words(c, hint, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, Box(x + 76, y + 52, x + w - 230, y + 78), p.muted);
+    Words(c, hint, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, Box(x + 76, y + 50, textW, 30), p.muted);
 
     // Right: Crisp miniature visual mockup illustration (196 x 78) tailored to the page category.
     const float mx = x + w - 214, my = y + 13, mw = 196, mh = 78;
