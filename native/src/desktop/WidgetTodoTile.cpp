@@ -2,11 +2,11 @@
 // (acceptsText false): the list from fullscreen-todo.json, a press on a circle finishes that item.
 #include <algorithm>
 
-#include "core/Json.h"
 #include "core/Log.h"
 #include "desktop/WidgetTiles.h"
-#include "shell/DataStore.h"
+#include "system/GoogleTasks.h"
 #include "ui/Draw.h"
+#include "ui/Loc.h"
 
 namespace otb {
 
@@ -15,33 +15,16 @@ using draw::TextHeight;
 
 namespace {
 
-constexpr wchar_t kTodoFile[] = L"fullscreen-todo.json";
-constexpr size_t kTodoLimit = 50, kTodoText = 120;
-
-// TodoStore.Load: strings that are not blank, trimmed and cut, 50 at most.
-std::vector<std::wstring> TodoItems() {
-    Json file;
-    std::vector<std::wstring> items;
-    if (!data::Load(kTodoFile, file)) return items;
-    for (const auto& value : file.Items()) {
-        std::wstring text = value.String();
-        size_t first = text.find_first_not_of(L" \t\r\n"), last = text.find_last_not_of(L" \t\r\n");
-        if (first == std::wstring::npos) continue;
-        items.push_back(text.substr(first, std::min(last - first + 1, kTodoText)));
-        if (items.size() >= kTodoLimit) break;
-    }
-    return items;
+std::wstring ShortDue(const std::wstring& iso) {
+    if (iso.size() >= 10 && iso[4] == L'-' && iso[7] == L'-')
+        return iso.substr(5, 2) + L"/" + iso.substr(8, 2);
+    return iso;
 }
 
 }  // namespace
 
 bool WidgetTile::FinishTodo(int index) {
-    std::vector<std::wstring> items = TodoItems();
-    if (index < 0 || size_t(index) >= items.size()) return false;
-    items.erase(items.begin() + index);
-    Json next = Json::Array();
-    for (const auto& item : items) next.Push(Json::Of(item));
-    if (!data::Save(kTodoFile, next)) {
+    if (!google_tasks::CompleteAt(index)) {
         Log("widgets", "reminder not saved");
         return false;
     }
@@ -57,22 +40,39 @@ bool WidgetTile::Scroll(int steps) {
 }
 
 void WidgetTile::DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme) {
-    // Two rows: margin 14,12, "리마인더" (13 semibold) in a 26 header, the rows under it. One row: margin 22,8, the rows
-    // centred. A row: a 15 circle (1.4 ink) 7 before the words (12, ellipsis), 2 above and below.
     float w = Width(), h = Height();
     bool tall = rows == 2;
     float left = tall ? 14.f : 22.f, right = w - left, top = tall ? 12.f : 8.f, bottom = h - top;
+    Com<ID2D1SolidColorBrush> ink;
+    context->CreateSolidColorBrush(scheme.ink, ink.Put());
     if (tall) {
-        Label(context, L"리마인더", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(left, top, right, top + 26), scheme.ink, false);
-        top += 26;
+        std::wstring header = loc::T(L"리마인더");
+        Label(context, header, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(left, top, right - 54.f, top + 24), scheme.ink, false);
+        if (google_tasks::Connected() && ink) {
+            ink->SetColor(D2D1::ColorF(0x34A853, 0.95f));
+            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(right - 56.f, top + 12.f), 3.2f, 3.2f), ink.Get());
+            ink->SetColor(scheme.ink);
+        }
+        D2D1_RECT_F addBox = D2D1::RectF(right - 48.f, top + 2.f, right, top + 22.f);
+        if (ink) {
+            ink->SetColor(D2D1::ColorF(scheme.ink.r, scheme.ink.g, scheme.ink.b, 0.14f));
+            context->FillRoundedRectangle(D2D1::RoundedRect(addBox, 10.f, 10.f), ink.Get());
+            ink->SetColor(scheme.ink);
+        }
+        Label(context, L"+ 추가", 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, addBox, scheme.ink, false);
+        spots.push_back(Spot{addBox, 299});
+        top += 28.f;
     }
-    std::vector<std::wstring> items = TodoItems();
-    float textHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40), row = std::max(15.f, textHeight) + 4;
+    std::vector<google_tasks::Reminder> items = google_tasks::List();
+    float textHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40), row = std::max(15.f, textHeight) + 5.f;
     if (items.empty()) {
         listFirst = listLast = 0;
         float small = TextHeight(L"가", 11, DWRITE_FONT_WEIGHT_NORMAL, 100, 40);
-        float y = tall ? top : (top + bottom - small) / 2;
-        Label(context, L"전체화면 미디어에서 추가", 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left, y, right, y + small), scheme.muted, false);
+        float y = tall ? top + 4.f : (top + bottom - small) / 2.f;
+        D2D1_RECT_F emptyBox = D2D1::RectF(left, y, right, y + small + 8.f);
+        Label(context, loc::T(L"눌러서 리마인더 추가"), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, emptyBox, scheme.muted, false);
+        spots.push_back(Spot{emptyBox, 299});
         return;
     }
     int visible = std::max(1, int((bottom - top) / row));
@@ -81,14 +81,22 @@ void WidgetTile::DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme)
     int shown = std::min(visible, int(items.size()) - listFirst);
     float y = tall ? top : std::max(top, (top + bottom - shown * row) / 2);
     context->PushAxisAlignedClip(D2D1::RectF(0, top, w, bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-    Com<ID2D1SolidColorBrush> ink;
-    context->CreateSolidColorBrush(scheme.ink, ink.Put());
-    // One more row than fits, so a cut row shows that there is more.
     for (int i = listFirst; i < int(items.size()) && y < bottom; ++i, y += row) {
+        const auto& item = items[size_t(i)];
         float middle = y + row / 2;
-        if (ink) context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(left + 7.5f, middle), 6.8f, 6.8f), ink.Get(), 1.4f);
-        spots.push_back(Spot{D2D1::RectF(left, y, left + 15, y + row), 200 + i});
-        Label(context, items[size_t(i)], 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(left + 22, y, right, y + row), scheme.ink, false);
+        if (ink) {
+            ink->SetColor(scheme.ink);
+            context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(left + 7.5f, middle), 6.5f, 6.5f), ink.Get(), 1.4f);
+        }
+        spots.push_back(Spot{D2D1::RectF(left, y, left + 18, y + row), 200 + i});
+        std::wstring due = ShortDue(item.dueIso);
+        float textRight = due.empty() ? right : right - 38.f;
+        Label(context, item.title, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(left + 22, y, textRight, y + row), scheme.ink, false);
+        if (!due.empty()) {
+            Label(context, due, 10.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
+                  D2D1::RectF(textRight + 2.f, y, right, y + row), scheme.muted, false);
+        }
     }
     context->PopAxisAlignedClip();
 }

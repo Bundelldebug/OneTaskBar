@@ -14,6 +14,7 @@
 #include "ui/Loc.h"
 #include "settings/SettingsModel.h"
 #include "dock/WidgetPlacement.h"
+#include "system/GoogleTasks.h"
 #include "system/SoftwareUpdate.h"
 #include "shell/Maintenance.h"
 #include "shell/DataStore.h"
@@ -260,6 +261,7 @@ void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, c
     rows.push_back(BarWidget(w, key, fallback, L"media", L"미디어", L"재생 중인 곡을 보고 재생하거나 일시정지합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"focus", L"집중", L"누르면 25분 집중 세션을 시작하거나 끝냅니다"));
     rows.push_back(BarWidget(w, key, fallback, L"ai-usage", L"AI 사용량", L"PC에 설치된 ChatGPT·Claude·Antigravity의 사용량과 한도를 표시합니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"reminders", L"리마인더", L"할 일과 Google Tasks 리마인더를 확인하고 바로 추가·완료합니다"));
 }
 
 std::wstring FileName(const std::wstring& path) {
@@ -1118,6 +1120,41 @@ static Section AddDualClockZone(auto& writer, auto& rows) {
     Block found = Note(L"", 15, 4, 15, 4);
     found.text = [line] { return *line; };
     rows.push_back(found);
+
+    rows.push_back(Heading(L"리마인더 · Google Tasks"));
+    Block remStatus = Note(L"", 15, 4, 15, 6);
+    remStatus.text = [] { return google_tasks::StatusText(); };
+    remStatus.muted = false;
+    rows.push_back(remStatus);
+    rows.push_back(Buttons({L"새 리마인더 추가", L"지금 동기화"}, [writer](int button) {
+        writer.Act(button == 0 ? "reminders-add" : "reminders-sync");
+    }, 12, 2, 12, 6));
+    rows.push_back(Buttons({L"Google Tasks 연결", L"연결 해제"}, [writer](int button) {
+        writer.Act(button == 0 ? "reminders-connect" : "reminders-disconnect");
+    }, 12, 2, 12, 8));
+    rows.push_back(Note(L"Google Tasks와 양방향 동기화하려면 Google Cloud Console에서 데스크톱 앱 OAuth 2.0 클라이언트 ID를 발급받아 아래에 입력한 뒤 'Google Tasks 연결'을 누르세요. 토큰은 Windows DPAPI로 암호화해 로컬에만 저장됩니다.", 15, 2, 15, 6));
+    Block clientId{Kind::Input};
+    clientId.title = L"Client ID 저장";
+    clientId.text = [writer] { return writer.prefs().Text("GoogleTasksClientId"); };
+    clientId.submit = [writer](const std::wstring& value) {
+        std::wstring trimmed = value;
+        while (!trimmed.empty() && (trimmed.front() == L' ' || trimmed.front() == L'\t')) trimmed.erase(trimmed.begin());
+        while (!trimmed.empty() && (trimmed.back() == L' ' || trimmed.back() == L'\t')) trimmed.pop_back();
+        writer.Set("GoogleTasksClientId", trimmed);
+        writer.context.status(trimmed.empty() ? L"Client ID를 지웠습니다" : L"Google Tasks Client ID를 저장했습니다");
+    };
+    rows.push_back(clientId);
+    Block clientSecret{Kind::Input};
+    clientSecret.title = L"Client Secret 저장";
+    clientSecret.text = [writer] { return writer.prefs().Text("GoogleTasksClientSecret"); };
+    clientSecret.submit = [writer](const std::wstring& value) {
+        std::wstring trimmed = value;
+        while (!trimmed.empty() && (trimmed.front() == L' ' || trimmed.front() == L'\t')) trimmed.erase(trimmed.begin());
+        while (!trimmed.empty() && (trimmed.back() == L' ' || trimmed.back() == L'\t')) trimmed.pop_back();
+        writer.Set("GoogleTasksClientSecret", trimmed);
+        writer.context.status(trimmed.empty() ? L"Client Secret을 지웠습니다" : L"Google Tasks Client Secret을 저장했습니다");
+    };
+    rows.push_back(clientSecret);
     return {L"라이브 액티비티", "play", std::move(rows)};
 }
 
@@ -1438,6 +1475,7 @@ static std::vector<Section> AssignPageGroups(auto& old, auto& pages) {
         {L"라이브 액티비티", L"세계 시각", PageOrder::Top},
         {L"라이브 액티비티", L"시계", PageOrder::Widgets},
         {L"라이브 액티비티", L"날씨 위치", PageOrder::Widgets},
+        {L"라이브 액티비티", L"리마인더 · Google Tasks", PageOrder::Widgets},
         {L"라이브 액티비티", L"테스트", PageOrder::Live},
         {L"라이브 액티비티", nullptr, PageOrder::Live},
         {L"전환과 움직임", L"Now Bar와 미디어", PageOrder::Live, L"미디어 앱 전환"},
@@ -1471,7 +1509,7 @@ std::vector<Section> Regroup(std::vector<Section> old) {
         {L"알림", "notification", L"알림센터, 팝업과 알림음", L"알림 알림센터 팝업 알림음 표시 점 글로우 notification popup sound badge"},
         {L"빠른 설정과 패널", "edit", L"빠른 설정, 트레이와 입력", L"빠른 설정 패널 트레이 데스크톱 전환 슬라이더 윤곽선 quick settings panel tray"},
         {L"시작과 검색", "search", L"시작 화면, 검색, 창 전환과 앱 정리", L"시작 검색 휴대폰 Alt+Tab 창 전환 앱 폴더 start search phone link apps folder alt tab"},
-        {L"바탕화면 위젯", "apps", L"위젯 배치, 재질, 시계와 날씨", L"위젯 바탕화면 재질 시계 날씨 도시 위치 widget clock weather city location"},
+        {L"바탕화면 위젯", "apps", L"위젯 배치, 재질, 시계, 날씨와 리마인더", L"위젯 바탕화면 재질 시계 날씨 도시 위치 리마인더 구글 태스크 Google Tasks reminder tasks widget clock weather city location"},
         {L"모양", "photo", L"유리, 블러, 아이콘과 배경", L"모양 화면 블러 흐림 투명 리퀴드 글래스 굴절 글로우 아이콘 스퀘어클 배경 잠금화면 상태 영역 glass blur icon wallpaper glow look"},
         {L"움직임", "motion", L"애니메이션과 전환 속도", L"애니메이션 속도 플루이드 전환 앱 실행 효과 모션 animation motion transition speed"},
         {L"배터리와 기기", "battery", L"충전, 전력 표시, 블루투스와 모니터", L"배터리 충전 연결음 애니메이션 전력 와트 W 성능 60Hz 블루투스 버즈 Galaxy Buds 외장 모니터 밝기 battery charging power bluetooth monitor"},

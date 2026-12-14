@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "desktop/Holidays.h"
+#include "system/GoogleTasks.h"
 #include "ui/Draw.h"
 #include "ui/MediaCard.h"
 
@@ -142,7 +143,7 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     // The load and the network rates every 3 s (10 on battery); the first reading comes a second after the first draw.
     if (family == L"system") return load < 0 ? 1000 : battery ? 10000 : 3000;
     if (family == L"network") return downRate < 0 ? 1000 : battery ? 10000 : 3000;
-    if (family == L"storage" || family == L"apps" || family == L"ai-usage") return 30000;
+    if (family == L"storage" || family == L"apps" || family == L"ai-usage" || family == L"todo") return 30000;
     if (family == L"photo") {
         ULONGLONG tick = GetTickCount64();
         return photoDue > tick ? UINT(photoDue - tick) + 20 : 1000;
@@ -272,7 +273,10 @@ void WidgetTile::DrawCalendar(ID2D1DeviceContext* context, const TileScheme& sch
 }
 
 bool WidgetTile::Press(int id) {
-    if (family == L"todo") return id >= 200 && FinishTodo(id - 200);
+    if (family == L"todo") {
+        if (id == 299) return google_tasks::PromptAdd(host);
+        return id >= 200 && FinishTodo(id - 200);
+    }
     if (id >= 20 && id <= 30) {
         if (action) action(id);
         return false;

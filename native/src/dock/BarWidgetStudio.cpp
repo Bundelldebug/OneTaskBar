@@ -2,6 +2,7 @@
 #include "dock/ReferenceLocalWidgets.h"
 #include "activity/OrielActivities.h"
 #include "system/AiUsage.h"
+#include "system/GoogleTasks.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -76,7 +77,20 @@ bool BarWidgets::HandleStudioAction(float& x, float& y, const std::string& kind)
         return true;
     }
     if(y<35){
-        if(x>studioWidth-44 && kind!="focus" && kind!="media")PressCard();else Fold();
+        if(kind=="reminders"){
+            if(!probe && x>=studioWidth-74.f && x<=studioWidth-14.f){
+                if(google_tasks::PromptAdd(card.Handle())){ Measure(); Place(); RenderCard(); Render(); }
+                return true;
+            }
+            if(!probe && google_tasks::Connected() && x>=studioWidth-136.f && x<studioWidth-78.f){
+                google_tasks::SyncAsync();
+                RenderCard(); Render();
+                return true;
+            }
+            Fold();
+            return true;
+        }
+        if(x>studioWidth-44 && kind!="focus" && kind!="media" && kind!="ai-usage")PressCard();else Fold();
         return true;
     }
     if(kind=="focus"){
@@ -103,6 +117,19 @@ bool BarWidgets::HandleStudioAction(float& x, float& y, const std::string& kind)
         if (!probe && idx >= 0 && size_t(idx) < list.size()) {
             ai_usage::OpenService(list[size_t(idx)].service);
             Fold();
+        }
+        return true;
+    }
+    if(kind=="reminders"){
+        auto items = google_tasks::List();
+        int idx = int((y - 46.f) / 32.f);
+        if (!probe && idx >= 0 && size_t(idx) < items.size() && idx < 6) {
+            if (google_tasks::CompleteAt(idx)) {
+                Measure();
+                Place();
+                RenderCard();
+                Render();
+            }
         }
         return true;
     }
@@ -243,7 +270,7 @@ void BarWidgets::DrawStudioDetails(ID2D1DeviceContext*& ctx, const std::string& 
     const float& height, auto& translate) {
     auto hero=[&](const std::wstring& t,float y=36,float width=195){canvas.text(t,19,y,width,y+43,31,canvas.ink,true);};
     auto row=[&](std::wstring a,std::wstring b,float y){canvas.text(a,19,y,w*.50f,y+23,12.5f,canvas.muted);canvas.text(b,w*.42f,y,w-19,y+23,13,canvas.ink,true,Align::Trailing);};
-    if(kind!="media" && kind!="focus" && kind!="world")glyphs::Draw(ctx,"chevron",canvas.muted,D2D1::Point2F(w-23,23),10);
+    if(kind!="media" && kind!="focus" && kind!="world" && kind!="reminders" && kind!="ai-usage")glyphs::Draw(ctx,"chevron",canvas.muted,D2D1::Point2F(w-23,23),10);
     if (kind == "system") {
         canvas.head("task-manager",translate(L"시스템")); hero(cpuHistory.empty()?L"—":percent(cpu));
         DrawStudioHistory(canvas, w, translate, row);
@@ -289,6 +316,34 @@ void BarWidgets::DrawStudioDetails(ID2D1DeviceContext*& ctx, const std::string& 
             canvas.meter(19.f, y + 25.f, w - 38.f, double(entry.usedPercent) / 100.0, dot);
             canvas.text(entry.detail, 19.f, y + 32.f, w - 19.f, y + 50.f, 11.f, canvas.muted);
             y += 58.f;
+        }
+    }else if(kind=="reminders"){
+        canvas.head("clipboard", google_tasks::Connected() ? translate(L"리마인더 · Google") : translate(L"리마인더"));
+        if (google_tasks::Connected()) {
+            canvas.rect(w - 134.f, 11.f, 54.f, 22.f, 11.f, canvas.field);
+            canvas.text(translate(L"동기화"), w - 134.f, 11.f, w - 80.f, 33.f, 11.f, canvas.muted, true, Align::Center);
+        }
+        canvas.rect(w - 72.f, 11.f, 54.f, 22.f, 11.f, D2D1::ColorF(canvas.accent.r, canvas.accent.g, canvas.accent.b, 0.22f));
+        canvas.text(L"+ 추가", w - 72.f, 11.f, w - 18.f, 33.f, 11.f, canvas.accent, true, Align::Center);
+        auto items = google_tasks::List();
+        if (items.empty()) {
+            canvas.text(translate(L"예정된 리마인더가 없습니다"), 19.f, 50.f, w - 19.f, 76.f, 12.5f, canvas.muted);
+            return;
+        }
+        float y = 46.f;
+        size_t shown = std::min<size_t>(items.size(), 6);
+        for (size_t i = 0; i < shown; ++i) {
+            const auto& item = items[i];
+            if (canvas.b) {
+                canvas.b->SetColor(canvas.muted);
+                ctx->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(26.f, y + 14.f), 6.5f, 6.5f), canvas.b.Get(), 1.4f);
+            }
+            std::wstring due = (item.dueIso.size() >= 10 && item.dueIso[4] == L'-') ? item.dueIso.substr(5, 2) + L"/" + item.dueIso.substr(8, 2) : item.dueIso;
+            float titleEnd = due.empty() ? w - 19.f : w - 62.f;
+            canvas.text(item.title, 40.f, y + 2.f, titleEnd, y + 26.f, 12.5f, canvas.ink, false);
+            if (!due.empty()) canvas.text(due, titleEnd + 2.f, y + 4.f, w - 19.f, y + 24.f, 10.5f, canvas.muted, false, Align::Trailing);
+            if (i + 1 < shown) canvas.rule(y + 30.f);
+            y += 32.f;
         }
     }else if(kind=="battery"||kind=="storage"){
         bool disk=kind=="storage",valid=disk?diskTotal!=0:battery>=0;double n=disk?(diskTotal?100.*(diskTotal-diskFree)/diskTotal:0.):battery;

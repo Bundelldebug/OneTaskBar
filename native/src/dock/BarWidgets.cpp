@@ -18,6 +18,7 @@
 #include "dock/CompanionAppearance.h"
 #include "shell/Pins.h"
 #include "system/AiUsage.h"
+#include "system/GoogleTasks.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -51,7 +52,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || word == "ai-usage" || (extended && reference_local::Handles(word))) &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || word == "ai-usage" || word == "reminders" || (extended && reference_local::Handles(word))) &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -449,6 +450,10 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
         std::wstring text = ai_usage::CompactSummary();
         return text.empty() ? std::wstring(L"AI") : text;
     }
+    if (kind == "reminders") {
+        size_t n = google_tasks::List().size();
+        return n ? loc::T(L"리마인더") + L" " + std::to_wstring(n) : loc::T(L"리마인더");
+    }
     if (kind == "uptime") {
         const auto minutes=GetTickCount64()/60000;
         return std::to_wstring(minutes/60)+L":"+(minutes%60<10?L"0":L"")+std::to_wstring(minutes%60);
@@ -460,6 +465,7 @@ const char* BarWidgets::PillGlyph(const std::string& kind) const {
     if(Studio() && reference_local::Handles(kind))return reference_local::Glyph(kind);
     if (kind == "more") return "chevron";
     if (kind == "ai-usage") return "sparkle";
+    if (kind == "reminders") return "clipboard";
     if (kind == "storage") return "folder";
     if (kind == "uptime") return "timer";
     if (kind == "media") return Media().playing ? "pause" : "play";
@@ -1333,6 +1339,19 @@ void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& 
         DrawCardLabel(context, head, big, line, foot, text, label);
     } else if (kind == "battery") {
         DrawTrackInk(context, head, big, line, foot, text, label);
+    } else if (kind == "reminders") {
+        auto items = google_tasks::List();
+        label(google_tasks::Connected() ? loc::T(L"리마인더 · Google Tasks") : loc::T(L"리마인더"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+        if (items.empty()) {
+            label(loc::T(L"할 일 없음"), 22, DWRITE_FONT_WEIGHT_BOLD, big, White());
+        } else {
+            label(items[0].title, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(18, 38, kCardWidth - 18, 66), White());
+            if (items.size() > 1) {
+                std::wstring second = items[1].title + (items.size() > 2 ? L" 외 " + std::to_wstring(items.size() - 2) + L"개" : L"");
+                label(second, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+            }
+        }
+        label(loc::T(L"눌러서 리마인더 추가"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
     } else if (kind == "world") {
         DrawEmptyCard(head, big, line, foot, text, label);
     } else {
@@ -1377,6 +1396,10 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     if(kind=="ai-usage"){
         size_t n = std::max<size_t>(1, ai_usage::Snapshot().size());
         return 54.f + float(n) * 58.f + 12.f;
+    }
+    if(kind=="reminders"){
+        size_t n = std::clamp<size_t>(google_tasks::List().size(), 1, 6);
+        return 54.f + float(n) * 32.f + 18.f;
     }
     if(kind=="focus")return 255;
     if(kind=="world")return 296;
@@ -1452,7 +1475,12 @@ void BarWidgets::PressCard() {
     else if (kind == "system" || kind == "uptime") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     else if (kind == "weather") shell::Open(L"shell:AppsFolder\\Microsoft.BingWeather_8wekyb3d8bbwe!App");
     else if (kind == "battery") shell::Open(L"ms-settings:batterysaver");
-    else if (kind == "world") {
+    else if (kind == "reminders") {
+        if (google_tasks::PromptAdd(strip.Handle())) {
+            Measure();
+            Place();
+        }
+    } else if (kind == "world") {
         if (openCalendar) openCalendar();
     } else {
         activity::Item item;

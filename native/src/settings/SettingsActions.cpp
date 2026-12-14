@@ -23,6 +23,7 @@
 #include "settings/SettingsWindow.h"
 #include "shell/DataStore.h"
 #include "shell/Takeover.h"
+#include "system/GoogleTasks.h"
 #include "system/SoundFile.h"
 #include "system/Weather.h"
 #include "system/WallpaperPreset.h"
@@ -144,6 +145,41 @@ static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& v
     if (name == "fullscreen-media") {
         if (app.fullscreenMedia) app.fullscreenMedia();
         return L"";
+    }
+    if (name == "reminders-add") {
+        HWND owner = app.window ? app.window->Handle() : nullptr;
+        if (google_tasks::PromptAdd(owner)) {
+            if (app.window) app.window->Reload();
+            return L"새 리마인더를 추가했습니다";
+        }
+        return L"";
+    }
+    if (name == "reminders-connect") {
+        SettingsWindow* win = app.window;
+        google_tasks::BeginConnect([win](std::wstring message) {
+            if (!win) return;
+            win->Post([win, msg = std::move(message)] {
+                win->Reload();
+                win->Say(msg);
+            });
+        });
+        return L"브라우저에서 Google 로그인을 진행해 주세요…";
+    }
+    if (name == "reminders-sync") {
+        SettingsWindow* win = app.window;
+        google_tasks::SyncAsync([win](std::wstring message) {
+            if (!win) return;
+            win->Post([win, msg = std::move(message)] {
+                win->Reload();
+                win->Say(msg);
+            });
+        });
+        return L"Google Tasks와 동기화하는 중입니다…";
+    }
+    if (name == "reminders-disconnect") {
+        google_tasks::Disconnect();
+        if (app.window) app.window->Reload();
+        return L"Google Tasks 연결을 해제했습니다";
     }
     if (name == "releases") shell::Open(L"https://github.com/Bundelldebug/OneTaskBar/releases");
     if (name == "feedback") shell::Open(update::FeedbackAddress(value).c_str());
