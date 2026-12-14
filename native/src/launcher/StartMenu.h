@@ -71,6 +71,17 @@ private:
         corner = (box.bottom - box.top) / 2;
         return true;
     }
+    bool SharedSearchBar(D2D1_RECT_F& box) const override {
+        if (searchField.drawn.right > searchField.drawn.left && searchField.drawn.bottom > searchField.drawn.top) {
+            box = searchField.drawn;
+            return true;
+        }
+        if (width > 60) {
+            box = D2D1::RectF(24.f, 20.f, width - 24.f, 64.f);
+            return true;
+        }
+        return false;
+    }
     void Pressed(int id) override;
     // StartWindow.PinMenu: the app menu and the folder entries (launcher/FolderMenu).
     void Context(int id) override;

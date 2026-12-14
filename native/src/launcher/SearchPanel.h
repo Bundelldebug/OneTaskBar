@@ -67,6 +67,20 @@ private:
         corner = (box.bottom - box.top) / 2;
         return true;
     }
+    bool SharedSearchBar(D2D1_RECT_F& box) const override {
+        if (fieldBox.right > fieldBox.left && fieldBox.bottom > fieldBox.top) {
+            box = fieldBox;
+            return true;
+        }
+        if (width > 120) {
+            float sw = std::max(220.f, std::min(620.f, width - 76.f));
+            float top = ReferenceSearch() ? 16.f : (20.f + 36.f + 12.f + 10.f);
+            box = D2D1::RectF((width - sw) * .5f, top, (width + sw) * .5f, top + 44.f);
+            return true;
+        }
+        return false;
+    }
+    bool Back() override;
     void Pressed(int id) override;
     void Context(int id) override;
     bool Plain(int id) const override { return id == kField; }
@@ -105,6 +119,7 @@ private:
     ScrollView viewer{17};  // the C# viewer's bar keeps the system width
     bool Pointer(UINT message, float x, float y) override;
     std::function<void()> appScreen;
+    LauncherPanel* openedFrom = nullptr;
     std::shared_ptr<std::atomic<bool>> fileCancel;
     unsigned fileGeneration = 0;
 

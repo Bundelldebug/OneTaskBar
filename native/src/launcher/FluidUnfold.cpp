@@ -4,7 +4,9 @@
 #include <cmath>
 
 #include "gfx/Graphics.h"
+#include "ui/Draw.h"
 #include "ui/FluidLook.h"
+#include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Motion.h"
 #include "ui/Style.h"
@@ -70,6 +72,8 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     };
     panel = local(box);
     source = local(part);
+    searchStart = hasSearchBar ? local(searchFrom) : D2D1_RECT_F{};
+    searchEnd = hasSearchBar ? local(searchTo) : D2D1_RECT_F{};
     edge = (bar - around.top) / scale;
     surface.Place(around.left, around.top, around.right - around.left, around.bottom - around.top);
     Frame(0);
@@ -156,12 +160,30 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         float sweep = float(std::clamp((at - .16) / .28, 0.0, 1.0));
         if (sweep > 0 && sweep < 1) fluid_look::Sweep(context, shape, corner, sweep);
         if (light) light(context, shape, corner);
+        if (fromSheet && hasSearchBar) {
+            float mk = Spring(0, .38, at, .86);
+            float alpha = Smooth(0, .06, at) * (1.f - Smooth(.30, .44, at));
+            if (alpha > .01f) {
+                D2D1_RECT_F bar = D2D1::RectF(
+                    Mix(searchStart.left, searchEnd.left, mk), Mix(searchStart.top, searchEnd.top, mk),
+                    Mix(searchStart.right, searchEnd.right, mk), Mix(searchStart.bottom, searchEnd.bottom, mk));
+                float bh = std::max(4.f, bar.bottom - bar.top);
+                float br = std::min(22.f, bh * .5f);
+                Com<ID2D1SolidColorBrush> fill;
+                D2D1_COLOR_F bg = fluid_look::Card();
+                bg.a *= alpha;
+                if (SUCCEEDED(context->CreateSolidColorBrush(bg, fill.Put())))
+                    context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), fill.Get());
+                fluid_look::Rim(context, bar, br, 1.5f, float(at) * 1.1f, alpha * .9f);
+                glyphs::Draw(context, "search", material::Text(alpha * .85f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
+            }
+        }
         if (!ringTaken) fluid_look::Orb(context, at2, std::min(12.f, std::min(w, h) * .32f), float(at) * 2.4f, ringHome ? Smooth(.16, .26, at) : Smooth(.01, .06, at));
     });
 }
 
 float FluidUnfold::UpdatePanelShape(double& at) {
-    const float k = Glide(0, .44, at);
+    const float k = fromSheet ? Spring(0, .38, at, .86) : Glide(0, .44, at);
     const auto shape = D2D1::RectF(Mix(source.left, panel.left, k), Mix(source.top, panel.top, k),
                                    Mix(source.right, panel.right, k), Mix(source.bottom, panel.bottom, k));
     drawnCorner = std::min(radius, std::min(shape.right - shape.left, shape.bottom - shape.top) / 2);
@@ -173,6 +195,25 @@ float FluidUnfold::UpdatePanelShape(double& at) {
             context->CreateSolidColorBrush(plainColour, brush.Put());
             if (brush && drawn) context->FillGeometry(drawn.Get(), brush.Get());
         } else material::GlassPlate(context, shape, drawnCorner, true, legibility);
+        if (fromSheet && hasSearchBar) {
+            float alpha = 1.f - Smooth(.30, .44, at);
+            if (alpha > .01f) {
+                D2D1_RECT_F bar = D2D1::RectF(
+                    Mix(searchStart.left, searchEnd.left, k), Mix(searchStart.top, searchEnd.top, k),
+                    Mix(searchStart.right, searchEnd.right, k), Mix(searchStart.bottom, searchEnd.bottom, k));
+                float bh = std::max(4.f, bar.bottom - bar.top);
+                float br = std::min(22.f, bh * .5f);
+                Com<ID2D1SolidColorBrush> brush;
+                D2D1_COLOR_F fillCol = style::Day() ? D2D1::ColorF(1, 1, 1, .72f * alpha) : D2D1::ColorF(1, 1, 1, .09f * alpha);
+                if (SUCCEEDED(context->CreateSolidColorBrush(fillCol, brush.Put()))) {
+                    context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), brush.Get());
+                    D2D1_COLOR_F rimCol = D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1.f, .65f * alpha);
+                    brush->SetColor(rimCol);
+                    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bar, .5f, .5f), std::max(1.f, br - .5f), std::max(1.f, br - .5f)), brush.Get(), 1.1f);
+                }
+                glyphs::Draw(context, "search", material::Text(alpha * .82f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
+            }
+        }
     });
     if (drawn) surface.SetGlassOutline(drawn.Get());
     return k;

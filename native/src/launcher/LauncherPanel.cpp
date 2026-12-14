@@ -376,9 +376,24 @@ void LauncherPanel::BeginUnfold() {
     }
     if (!unfold) unfold = std::make_unique<FluidUnfold>();
     FrameClock::Instance().Stop(unfold.get());
-    unfold->plain = !style::Fluid();
+    unfold->plain = !style::FluidMotion();
     unfold->solid = SolidPlate(unfold->plainColour);
+    unfold->hasSearchBar = false;
+    if (bud.sheet && hasSearchMorph) {
+        D2D1_RECT_F destLocal{};
+        if (SharedSearchBar(destLocal) && destLocal.right > destLocal.left && destLocal.bottom > destLocal.top) {
+            float sc = surface.Scale();
+            unfold->searchFrom = searchMorphFrom;
+            unfold->searchTo = RECT{
+                panelScreen.left + LONG(std::lround(destLocal.left * sc)),
+                panelScreen.top + LONG(std::lround(destLocal.top * sc)),
+                panelScreen.left + LONG(std::lround(destLocal.right * sc)),
+                panelScreen.top + LONG(std::lround(destLocal.bottom * sc))};
+            unfold->hasSearchBar = true;
+        }
+    }
     budded = true;
+    sheetMorphOnly = bud.sheet && !style::FluidMotion() && !activitySource;
     // The unfold moves the content itself. A fade left from a close without one would otherwise be applied again by
     // the next frame of the panel's own motion, leaving only its glass on the screen.
     opacity = Tween{};
@@ -420,13 +435,14 @@ void LauncherPanel::ShowUnfoldFrame() {
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
     if (activitySource && !style::Fluid()) {
         PoseActivityContent();
-    } else if (closing || activitySource) {
+    } else if (closing || activitySource || sheetMorphOnly) {
         if (auto cut = unfold->Cut()) surface.SetContentClip(cut.Get());
     } else {
         surface.SetContentClip(nullptr);
     }
     if (!(activitySource && !style::Fluid())) {
-        Motion(float(Smooth(.14, .3, bloom)), 1, .5f, .5f, 0);
+        float contentFade = sheetMorphOnly ? float(Smooth(.22, .40, bloom)) : float(Smooth(.14, .3, bloom));
+        Motion(contentFade, 1, .5f, .5f, 0);
     }
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
 }
@@ -450,6 +466,10 @@ bool LauncherPanel::StepUnfold(double seconds) {
     if (bloom < FluidUnfold::kTotal) return true;
     // The outline has arrived: the panel takes its own glass back.
     bloom = -1;
+    if (sheetMorphOnly) {
+        budded = false;
+        sheetMorphOnly = false;
+    }
     surface.SetContentClip(nullptr);
     bud.carried = false;
     if (bud.take) bud.take(1);
@@ -512,15 +532,27 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         return;
     }
     style::Reload();
-    if (style::FluidMotion() && style::Animations() && old.surface.Visible()) {
-        // The Fluid UI carries the dock part over: this panel unfolds from it while the old one goes at once.
+    if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || style == Style::Launcher)) {
+        // Carry the dock part (in Fluid) and morph the 2D panel outline + shared search bar smoothly across Start/Apps/Search.
         auto held = old.bud.release;
         old.bud.take = nullptr;
         old.bud.release = nullptr;
         old.keepOnce = true;
         morphFrom = old.panelScreen;
+        hasSearchMorph = false;
+        D2D1_RECT_F oldBar{};
+        if (old.SharedSearchBar(oldBar) && oldBar.right > oldBar.left && oldBar.bottom > oldBar.top) {
+            float os = old.surface.Scale();
+            searchMorphFrom = RECT{
+                old.panelScreen.left + LONG(std::lround(oldBar.left * os)),
+                old.panelScreen.top + LONG(std::lround(oldBar.top * os)),
+                old.panelScreen.left + LONG(std::lround(oldBar.right * os)),
+                old.panelScreen.top + LONG(std::lround(oldBar.bottom * os))};
+            hasSearchMorph = true;
+        }
         Open();
         morphFrom = RECT{};
+        hasSearchMorph = false;
         // (Giving back does nothing once another panel holds the part.)
         if (held && !bud.take) held();
         old.EndUnfold(false);
@@ -691,7 +723,7 @@ void LauncherPanel::Open() {
     sourcePending = false;
     statusButtonNext={};
     const bool elastic=CompanionAnchorWidth()>0 && !activitySource;
-    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || (activitySource && style::Glass95())) && style::Animations();
+    bool unfolds = !statusActive && !elastic && (style::FluidMotion() || !IsRectEmpty(&morphFrom) || (activitySource && style::Glass95())) && style::Animations();
     if (reopening && budded) {
         // Turned around on the way back: it goes on from where it stands.
         if (bloom < 0) bloom = 0;

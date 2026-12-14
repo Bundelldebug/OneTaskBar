@@ -45,6 +45,9 @@ public:
     // A UI9.5 source-sheet morph uses plain panel material, without the Fluid field/ring.
     bool plain = false, solid = false;
     D2D1_COLOR_F plainColour{};
+    // Shared-element search bar morph between Start Menu, All Apps and Search (screen pixels).
+    bool hasSearchBar = false;
+    RECT searchFrom{}, searchTo{};
     float PillContent(double at) const;
     // The panel's ring (panel DIPs): where it starts, and, once the panel draws it itself (`ringTaken`), where it is
     // now and how much of it there is. The sheet is only carved where the ring is.
@@ -63,6 +66,7 @@ private:
     Surface surface;
     Com<ID2D1PathGeometry> drawn;  // the last frame's outline, in the outline window
     D2D1_RECT_F panel{}, source{}, drawnShape{};
+    D2D1_RECT_F searchStart{}, searchEnd{};
     float drawnCorner = 0;
     float radius = 0, edge = 0;  // edge: the bar's top, where the drop forms
     bool fromPart = false, fromSheet = false;

@@ -154,6 +154,8 @@ protected:
     // The Fluid UI's ring waits in the membrane while FluidLoading() and then becomes the outline of the element
     // OrbTarget gives (window DIPs, its corner); without one it runs out into the panel's own edge.
     virtual bool OrbTarget(D2D1_RECT_F&, float&) const { return false; }
+    // Search bar rectangle in panel-local DIPs, used for smooth shared-element morphing between Start, Apps and Search.
+    virtual bool SharedSearchBar(D2D1_RECT_F&) const { return false; }
     virtual bool FluidLoading() const { return false; }
     // Something is being waited for again (a new scan).
     void RestartOrb();
@@ -265,6 +267,9 @@ private:
     D2D1_RECT_F replaceFrom{};
     bool replacePending = false, replacing = false;
     RECT replaceScreen{};
+    RECT searchMorphFrom{};
+    bool hasSearchMorph = false;
+    bool sheetMorphOnly = false;
     double fade = -1;
     Com<IWICBitmap> rimStill;  // LiquidRefraction: the edge read from the screen before the panel appeared
     int legibility = 0;      // readability::Level while the Fluid UI is chosen

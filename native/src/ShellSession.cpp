@@ -289,7 +289,10 @@ struct ShellSession {
                 apps->Close();
                 return;
             }
-            finder->HideNow();
+            if (finder->Visible()) {
+                menu->OpenReplacing(*finder);
+                return;
+            }
             menu->Toggle();
         });
         dock->appsAction = [apps, showApps] {

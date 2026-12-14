@@ -65,6 +65,7 @@ SearchPanel::~SearchPanel() {
 }
 
 void SearchPanel::Leaving() {
+    openedFrom = nullptr;
     FrameClock::Instance().Stop(&heightMotion);
     field.Focus(surface.Handle(), false);
     KillTimer(surface.Handle(), kBlinkTimer);
@@ -96,12 +97,28 @@ void SearchPanel::OpenWith(const std::wstring& text, LauncherPanel* from) {
     companionSlot = style::companionBar && companionBounds ? companionBounds() : RECT{};
     if (FromCompanionHome()) {
         // Opening from Start/Apps is a handoff to the top seam, not a replacement at the bottom.
+        openedFrom = nullptr;
         if (from) from->HideNow();
         FromTop(3);
         Open();
-    } else if (from) OpenReplacing(*from);
-    else Open();
+    } else if (from) {
+        openedFrom = from;
+        OpenReplacing(*from);
+    } else {
+        openedFrom = nullptr;
+        Open();
+    }
     if (!text.empty()) field.SetText(text);
+}
+
+bool SearchPanel::Back() {
+    if (field.Shown().empty() && openedFrom) {
+        LauncherPanel* target = openedFrom;
+        openedFrom = nullptr;
+        target->OpenReplacing(*this);
+        return true;
+    }
+    return false;
 }
 
 void SearchPanel::Load() {

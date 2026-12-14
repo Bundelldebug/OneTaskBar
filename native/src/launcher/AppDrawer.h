@@ -55,6 +55,19 @@ private:
         corner = (box.bottom - box.top) / 2;
         return true;
     }
+    bool SharedSearchBar(D2D1_RECT_F& box) const override {
+        if (searchField.drawn.right > searchField.drawn.left && searchField.drawn.bottom > searchField.drawn.top) {
+            box = searchField.drawn;
+            return true;
+        }
+        if (width > 120 && height > 120) {
+            float sw = std::max(200.f, std::min(420.f, width - 112.f));
+            float top = height - 16.f - 18.f - 8.f - 44.f;
+            box = D2D1::RectF((width - sw) * .5f, top, (width + sw) * .5f, top + 44.f);
+            return true;
+        }
+        return false;
+    }
     void Pressed(int id) override;
     // DrawerWindow.AppMenu: the app and folder menus (launcher/FolderMenu).
     void Context(int id) override;
