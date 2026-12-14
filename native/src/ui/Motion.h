@@ -72,9 +72,10 @@ struct Tween {
 struct ButtonPress {
     Tween scale, opacity;
     void Apply(float targetScale, float targetOpacity) {
-        if (motion_version >= 95) scale.Start(targetScale, motion_version >= 100 ? .27 : .24, .86);
+        if (motion_version >= 100) scale.Start(targetScale, .28, .78);
+        else if (motion_version >= 95) scale.Start(targetScale, .24, .86);
         else scale.Start(targetScale, .15, 1);
-        opacity.Start(targetOpacity, .13, 1);
+        opacity.Start(targetOpacity, motion_version >= 100 ? .15 : .13, 1);
     }
     void Enter() { Apply(1.025f, .88f); }
     void Leave() { Apply(1, 1); }

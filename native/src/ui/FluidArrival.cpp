@@ -11,8 +11,8 @@
 namespace otb {
 namespace {
 
-constexpr float kBead = 28;
-constexpr float kGroove = 12;
+constexpr float kBead = 26;
+constexpr float kGroove = 14;
 
 float Smooth(double from, double to, double value) {
     float t = float(std::clamp((value - from) / (to - from), 0.0, 1.0));
@@ -59,11 +59,12 @@ D2D1_RECT_F FluidArrival::Shape(const D2D1_RECT_F& box) const {
         return D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
     }
     float w = box.right - box.left, h = box.bottom - box.top, bead = std::min({kBead, w, h});
-    // Wide first, then tall: the bead stretches into a bar and the bar opens.
-    float across = float(SpringPosition(std::clamp(at / .36, 0.0, 1.0), .82));
-    float down = float(SpringPosition(std::clamp((at - .03) / .38, 0.0, 1.0), .86));
-    float width = std::min(w, bead + (w - bead) * across), height = std::min(h, bead + (h - bead) * down);
-    float cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2;
+    // Elastic droplet bloom: wide stretch first with liquid spring, then tall sheet unfurls smoothly.
+    float across = float(SpringPosition(std::clamp(at / .34, 0.0, 1.0), .78));
+    float down = float(SpringPosition(std::clamp((at - .035) / .38, 0.0, 1.0), .84));
+    float width = std::min(w, bead + (w - bead) * std::min(1.03f, across));
+    float height = std::min(h, bead + (h - bead) * std::min(1.02f, down));
+    float cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2 + 6.f * (1.f - Smooth(0, .28, at));
     return D2D1::RectF(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2);
 }
 
@@ -106,26 +107,27 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
         outline = fluid_look::Membrane(context, sheet);
         if (!outline) return;
         fluid_look::Field(context, sheet.box, outline.Get(), fluid_look::FieldAlpha(legibility));
-        if (sheet.depth > .5f) {
-            fluid_look::CrownGlow(context, sheet.box, D2D1::Point2F(sheet.at, sheet.box.top + sheet.depth), .78f);
-        }
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .80f : .18f), line.Put());
-        if (line) context->DrawGeometry(outline.Get(), line.Get(), .95f);
-        // The tri-tone luminous rim sweeps around as the notch closes and settles.
-        float rim = Smooth(.16, .34, at) * (1 - Smooth(.34, kTotal, at));
-        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.corner, 1.6f, float(at) * .95f, rim);
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
+        if (line) context->DrawGeometry(outline.Get(), line.Get(), .8f);
+        // Sweeping iridescent contour shimmer + surface sheen as the membrane settles.
+        float rim = Smooth(.14, .32, at) * (1 - Smooth(.34, kTotal, at));
+        if (rim > .01f) fluid_look::Rim(context, sheet.box, sheet.corner, 1.8f, float(at) * 1.15f, rim * .88f);
+        float sweep = float(std::clamp((at - .16) / .28, 0.0, 1.0));
+        if (sweep > 0 && sweep < 1) fluid_look::Sweep(context, sheet.box, sheet.corner, sweep);
     });
     if (outline) surface.SetGlassOutline(outline.Get());
 }
 
 void FluidArrival::DrawArrivalSheet(ID2D1DeviceContext*& context, auto& body, auto& sheet, float& head) const {
-    // Cut by the sheet, rising a little into place.
+    // Cut by the liquid membrane, gently scaling and rising into place.
     if (Com<ID2D1PathGeometry> outline = fluid_look::Membrane(context, sheet)) {
         context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), head), nullptr);
         D2D1_MATRIX_3X2_F outer;
         context->GetTransform(&outer);
-        context->SetTransform(D2D1::Matrix3x2F::Translation(0, 8 * (1 - head)) * outer);
+        float scale = .965f + .035f * head;
+        D2D1_POINT_2F mid = D2D1::Point2F((sheet.box.left + sheet.box.right) / 2, (sheet.box.top + sheet.box.bottom) / 2);
+        context->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, mid) * D2D1::Matrix3x2F::Translation(0, 10 * (1 - head)) * outer);
         body();
         context->SetTransform(outer);
         context->PopLayer();

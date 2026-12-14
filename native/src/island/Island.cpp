@@ -18,7 +18,6 @@
 #include "shell/Pins.h"
 #include "system/AudioWatcher.h"
 #include "ui/Style.h"
-#include "ui/FluidLook.h"
 #include "ui/LiveActivityView.h"
 #include "ui/MediaCard.h"
 #include "ui/FileDrop.h"
@@ -953,9 +952,6 @@ void Island::DrawIslandCircle() {
             }
         }
         context->FillRoundedRectangle(D2D1::RoundedRect(current, radius, radius), black.Get());
-        if (style::Fluid()) {
-            fluid_look::Rim(context, current, radius, 1.3f, .18f, .72f);
-        }
         return DrawIslandContent(radius, context);
     });
 }

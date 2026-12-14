@@ -1,6 +1,7 @@
 #include "settings/SettingsWindow.h"
 #include "settings/SettingsLayout.h"
 #include "ui/FluidLook.h"
+#include "ui/Motion.h"
 #include "ui/Style.h"
 
 #include <algorithm>
@@ -25,21 +26,33 @@ void SettingsWindow::PreparePlate() {
         if (!fluid)
             return;
         auto all = D2D1::RectF(0, 0, kWidth, kHeight);
-        Fill(context, all, 28, style::Day() ? Rgb(0xFAF6EE, .76f) : Rgb(0x10151E, .88f));
+        Fill(context, all, 28, style::Day() ? Rgb(0xF3F1F0, .78f) : Rgb(0x181B27, .88f));
         fluid_look::Field(context, all, all, 28, fluid_look::FieldAlpha(2));
-        fluid_look::CrownGlow(context, all, D2D1::Point2F(kWidth * .5f, 0), .58f);
-        fluid_look::Rim(context, D2D1::RectF(.8f, .8f, kWidth - .8f, kHeight - .8f), 28, 1.4f, .16f, .88f);
+        fluid_look::Rim(context, D2D1::RectF(.7f, .7f, kWidth - .7f, kHeight - .7f), 28, 1.2f, .16f, .85f);
     });
 }
 
 void SettingsWindow::ShowMotion() {
-    float opacity = 1;
-    if (style::Fluid() && style::Animations())
-        opacity = closing >= 0 ? closeFrom * (1 - Ease(closing / .18)) : Ease(opening / .2);
-    if (opacity == shownOpacity)
+    float opacity = 1, scale = 1, liftY = 0;
+    if (style::Fluid() && style::Animations()) {
+        if (closing >= 0) {
+            float t = Ease(closing / .18);
+            opacity = closeFrom * (1 - t);
+            scale = 1.f - .03f * t;
+            liftY = 10.f * t;
+        } else {
+            double p = std::clamp(opening / .24, 0.0, 1.0);
+            opacity = Ease(opening / .18);
+            float spring = float(SpringPosition(p, .84));
+            scale = .955f + .045f * spring;
+            liftY = 14.f * (1.f - spring);
+        }
+    }
+    bool animating = style::Fluid() && style::Animations() && (closing >= 0 || opening < .26);
+    if (!animating && opacity == shownOpacity)
         return;
     shownOpacity = opacity;
-    surface.SetContentMotion(opacity, 1, .5f, .5f, 0);
+    surface.SetContentMotion(opacity, animating ? scale : 1.f, .5f, .5f, animating ? liftY : 0.f);
     surface.SetPlateOpacity(opacity);
     surface.SetBackdropOpacity(opacity);
 }
