@@ -1,0 +1,24 @@
+#include <windows.h>
+1 ICON "assets/lunetra.ico"
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Lunetra\0"
+            VALUE "FileVersion", "0.1.0\0"
+            VALUE "OriginalFilename", "Lunetra.exe\0"
+            VALUE "ProductName", "Lunetra\0"
+            VALUE "ProductVersion", "0.1.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
