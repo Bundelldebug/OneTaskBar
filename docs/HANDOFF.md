@@ -1,5 +1,11 @@
 # Shared handoff
 
+## Lunetra desktop details 2026-12-14 (local 0.4.0 preview)
+
+Base `d5a3025`, source `4275b57a2f03bb7589511640ea9a6b7fa3ec4312`. Owner requested rounded edges, a top-center expanding media player with a new layout, clock alignment and 12/24-hour options, Wi-Fi and Bluetooth details, and matching the supplied desktop recording. Inspected local frames around 0:33, 1:44, 1:57 and 3:34. Kept the explicit center placement. Changes under [lunetra](../lunetra/README.md) include Rust host and service integration, new media and wireless modules, embedded UI, tests, Cargo, manifest, version resources, packaging and usage. [Validation](../VALIDATION.md#lunetra-desktop-details-2026-12-14) includes fixture results and hashes.
+
+Use lunetra/out/Lunetra-0.4.0-x64-Local/Lunetra.exe (SHA256 `874E48A20F340FED9FDF07DEE9B3BD0C914AD7BE93822AEA41160AB7EF0C414A`). The unversioned executable was locked and remains 0.3.0. No running instance was stopped. No installation, signing, publication or live device operations. Next verify the desktop compositor at fractional DPI, smooth transition and transport with real playback apps, Wi-Fi location consent, joining, Bluetooth discovery and pairing on an isolated desktop with a trusted MSIX. Earlier outstanding shell coverage and Store requirements still apply.
+
 ## Lunetra controls and motion, 2026-12-14 (local 0.3.0 preview)
 
 Base `d99aabf`, source `74f3169247aa15ad2611ac1f583558bc1bd748dd`. Owner requested an in-app notification center and quick controls, automatic wallpaper colors, visible M3 Expressive motion and a top-bar Windows Update restart indicator. Reviewed reference behavior. [Lunetra](../lunetra/README.md) changes include Cargo, resources, manifest, Rust service modules and host, embedded controls and motion, and UI tests. Includes consent-gated app notifications, radio toggles, volume and output control, display brightness, power plans, clipboard history and primary screen copy on request, dynamic theme, spring transitions and local update checks. No Windows Settings redirects. No changes to the reference product or pre-existing edits.
