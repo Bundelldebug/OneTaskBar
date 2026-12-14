@@ -18,11 +18,16 @@ D2D1_COLOR_F Pill(float alpha = 1);
 D2D1_COLOR_F Ink(float alpha = 1);
 D2D1_COLOR_F Faded(float alpha = 1);
 
+// Spatial AR frosted glass pill with inner mist and directional luminous rim (Red Dot Fluid AI Design System).
+void SpatialPill(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float opacity = 1);
+// Radiant crown glow cast into a sheet from an AI orb resting in a concave notch.
+void CrownGlow(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, D2D1_POINT_2F notch, float opacity = 1);
+
 // How solid the field lies over the live blur of the screen: see-through, and more solid as `level` (readability) says
 // what lies behind works against the words.
 inline float FieldAlpha(int level) {
-    float alpha = (style::Day() ? .32f : .26f) + .13f * float(level < 0 ? 0 : level);
-    return alpha > .84f ? .84f : alpha;
+    float alpha = (style::Day() ? .42f : .34f) + .12f * float(level < 0 ? 0 : level);
+    return alpha > .86f ? .86f : alpha;
 }
 // The field behind everything: slate teal, plum and ember in soft pools, laid over `panel`; `shape` (or the rounded
 // `area`) is the part of it to fill.

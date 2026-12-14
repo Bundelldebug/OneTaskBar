@@ -77,10 +77,13 @@ LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
         bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
         bool alt = (data->flags & LLKHF_ALTDOWN) || GetAsyncKeyState(VK_MENU) < 0;
-        bool owned = switching || (down && data->vkCode == VK_TAB && alt);
+        bool win = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
+        bool winShortcut = data->vkCode == VK_LWIN || data->vkCode == VK_RWIN ||
+                           (win && (data->vkCode == 'S' || data->vkCode == 'Q' || data->vkCode == VK_TAB));
+        bool owned = switching || (down && data->vkCode == VK_TAB && alt) || winShortcut;
         if (owned && !(data->flags & LLKHF_INJECTED) && ForegroundElevated()) {
             LPARAM bits = (down ? kDown : 0) | (alt ? kAlt : 0) | (GetAsyncKeyState(VK_SHIFT) < 0 ? kShift : 0) |
-                          (GetAsyncKeyState(VK_CONTROL) < 0 ? kControl : 0) | (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0 ? kWin : 0);
+                          (GetAsyncKeyState(VK_CONTROL) < 0 ? kControl : 0) | (win ? kWin : 0);
             DWORD_PTR answer = 0;
             HWND app = FindWindowW(AppControl::kClass, nullptr);
             if (app && SendMessageTimeoutW(app, kRemoteKey, data->vkCode, bits, SMTO_ABORTIFHUNG, 80, &answer)) {

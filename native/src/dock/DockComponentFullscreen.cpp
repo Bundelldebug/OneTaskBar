@@ -5,6 +5,9 @@
 namespace otb {
 bool DockDisplays::CoversComponent(HWND window, HMONITOR monitor) {
     if (!window || !IsWindowVisible(window) || IsIconic(window) || MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != monitor) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == GetCurrentProcessId()) return false;
     const auto style = GetWindowLongPtrW(window, GWL_STYLE);
     // A normal maximized captioned window still allows floating components. Borderless maximize can be true fullscreen.
     if ((style & WS_CAPTION) && (style & WS_MAXIMIZE)) return false;

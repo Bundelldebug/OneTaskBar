@@ -1,6 +1,8 @@
 #include "dock/CompanionClock.h"
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
+#include "system/WindowsUpdate.h"
+#include "ui/GlassMenu.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
 #include "dock/DexLayout.h"
@@ -36,7 +38,7 @@ float ClockSize() { return style::dexStyle && style::Version() != 95 ? 14.f : 11
 float DateSize() { return style::dexStyle && style::Version() != 95 ? 12.5f : 11.5f; }
 constexpr UINT_PTR kClockTimer = 1, kLanguageTimer = 2, kWifiTimer = 3, kInkTimer = 4;
 constexpr UINT kInkMessage = WM_APP + 150, kBarMessage = WM_APP + 151;
-enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock, kClipboard };
+enum Hot : int { kClock = 1, kChip, kCapture, kLanguage, kNotices, kTray, kStatus, kWorldClock, kClipboard, kUpdate };
 
 bool OnBattery() {
     SYSTEM_POWER_STATUS power{};
@@ -241,6 +243,9 @@ void TopBar::PlaceTopPill(MONITORINFO& info, float& scale, float& wide) {
     float battery = batteryLevel >= 0 ? 7 + 46.f : 0;
     float statusSize = 8 + 15 + 5 + 14 + battery + 4 + 6;
     x += pinnedTray.Layout(x, std::max(24.f, std::min(288.f, wide - pill - x - statusSize - 100)), false, Height());
+    if (winupdate::RestartPending()) {
+        add(kUpdate, 15 + 10);
+    }
     add(kStatus, statusSize);
     float rightWidth = x + 4;
 
@@ -411,6 +416,11 @@ void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float&
         }
         case kTray: {
             DrawTopChevron(context, centerY, half, part, x);
+            break;
+        }
+        case kUpdate: {
+            Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? lit : D2D1::ColorF(0, .012f));
+            glyphs::Draw(context, "windows-update", Ink(1), D2D1::Point2F(x + part.width / 2, centerY), 15);
             break;
         }
         case kStatus: {
@@ -692,6 +702,23 @@ void TopBar::HandleTopAction(int& id) {
     case kTray:
         if (openTray) openTray();
         break;
+    case kUpdate: {
+        POINT at{};
+        input::PointerPosition(&at);
+        int choice = glass_menu::Run({{1, loc::T(L"업데이트 후 다시 시작"), "windows-update"},
+                                      {2, loc::T(L"업데이트 후 종료"), "power"},
+                                      {},
+                                      {3, loc::T(L"Windows 업데이트 열기"), "settings"}},
+                                     at);
+        if (choice == 1) {
+            winupdate::RestartWithUpdate();
+        } else if (choice == 2) {
+            winupdate::ShutdownWithUpdate();
+        } else if (choice == 3) {
+            winupdate::OpenSettings();
+        }
+        break;
+    }
     case kWorldClock:
         activity::OpenClock();
         break;

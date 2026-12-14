@@ -84,13 +84,16 @@ void material::GlassEdge(ID2D1DeviceContext* context, const D2D1_RECT_F& box, fl
 
 void material::GlassPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, bool edge, int level) {
     if (style::Fluid()) {
-        // The black membrane with only a faint edge, so that it still reads on a black wallpaper.
         float r = std::min(radius, std::min(box.right - box.left, box.bottom - box.top) / 2);
         fluid_look::Field(context, box, box, r, fluid_look::FieldAlpha(level));
+        fluid_look::CrownGlow(context, box, D2D1::Point2F((box.left + box.right) / 2, box.top), .52f);
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
-        auto inside = D2D1::RectF(box.left + .4f, box.top + .4f, box.right - .4f, box.bottom - .4f);
-        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, r - .4f, r - .4f), line.Get(), .8f);
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .78f : .18f), line.Put());
+        auto inside = D2D1::RectF(box.left + .5f, box.top + .5f, box.right - .5f, box.bottom - .5f);
+        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, std::max(0.f, r - .5f), std::max(0.f, r - .5f)), line.Get(), 1.f);
+        if (edge) {
+            fluid_look::Rim(context, box, r, 1.15f, .14f, style::Day() ? .34f : .42f);
+        }
         return;
     }
     // PanelMaterial.PanelSurface in the dark colour mode: #0D1014 at 88 % (panels and popups; the light mode keeps the
@@ -147,7 +150,13 @@ void DockPlateBody(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
         else if (mode == dock_look::Glass && style::Glass95()) LensRim(context, box, own);
         return;
     }
-    if (style::Fluid() || style::DockDark()) {
+    if (style::Fluid()) {
+        // Spatial AR frosted glass dock capsule with warm/atmospheric wash and luminous rim.
+        fluid_look::Field(context, box, box, own, style::Day() ? .24f : .22f);
+        fluid_look::SpatialPill(context, box, own, 1.f);
+        return;
+    }
+    if (style::DockDark()) {
         GlassPlate(context, box, radius, false);
         return;
     }
@@ -203,9 +212,9 @@ void material::Rim(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float ra
     radius = std::min(radius, std::min(w, h) / 2);
     if (style::Fluid()) {
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .7f : .07f) * opacity), line.Put());
-        auto inside = D2D1::RectF(box.left + .325f, box.top + .325f, box.right - .325f, box.bottom - .325f);
-        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, radius - .325f, radius - .325f), line.Get(), .65f);
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .82f : .16f) * opacity), line.Put());
+        auto inside = D2D1::RectF(box.left + .45f, box.top + .45f, box.right - .45f, box.bottom - .45f);
+        if (line) context->DrawRoundedRectangle(D2D1::RoundedRect(inside, std::max(0.f, radius - .45f), std::max(0.f, radius - .45f)), line.Get(), .9f);
         return;
     }
     // Glass95.Edge(dark = true, lit = false): (.12, 0) -> (.84, 1): white 78 -> (221,232,249) 24 at .45 -> black 96.

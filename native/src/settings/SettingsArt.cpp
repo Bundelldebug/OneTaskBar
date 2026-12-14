@@ -8,6 +8,7 @@
 #include "ui/BatteryPill.h"
 #include "ui/Draw.h"
 #include "ui/Fluid.h"
+#include "ui/FluidLook.h"
 #include "ui/Text.h"
 
 namespace otb::settings {
@@ -19,22 +20,6 @@ ULONGLONG chargeStarted = 0;
 D2D1_COLOR_F Hex(UINT32 argb) { return Rgb(argb & 0xFFFFFF, float(argb >> 24) / 255.f); }
 
 D2D1_RECT_F Box(float x, float y, float width, float height) { return D2D1::RectF(x, y, x + width, y + height); }
-
-// A soft lamp inside the rounded `box`: `color` at (u, v) of the box fading out over radii .75 and .6 of it.
-void Lamp(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float radius, float u, float v, D2D1_COLOR_F color) {
-    D2D1_COLOR_F clear = color;
-    clear.a = 0;
-    D2D1_GRADIENT_STOP stops[] = {{0, color}, {1, clear}};
-    Com<ID2D1GradientStopCollection> collection;
-    Com<ID2D1RadialGradientBrush> brush;
-    if (FAILED(context->CreateGradientStopCollection(stops, 2, collection.Put()))) return;
-    float w = box.right - box.left, h = box.bottom - box.top;
-    if (FAILED(context->CreateRadialGradientBrush(
-            D2D1::RadialGradientBrushProperties(D2D1::Point2F(box.left + u * w, box.top + v * h), D2D1::Point2F(0, 0), .75f * w, .6f * h),
-            collection.Get(), brush.Put())))
-        return;
-    context->FillRoundedRectangle(D2D1::RoundedRect(box, radius, radius), brush.Get());
-}
 
 }  // namespace
 
@@ -107,16 +92,44 @@ void VersionPreview(ID2D1DeviceContext* context, int version, const D2D1_RECT_F&
     D2D1_MATRIX_3X2_F before;
     context->GetTransform(&before);
     context->SetTransform(D2D1::Matrix3x2F::Translation(at.left, at.top) * before);
+    if (fluidUi) {
+        // Red Dot 2026 Fluid AI preview: OLED black frame, concave top-notched warm mesh, 3D orb, crisp white + spatial pills.
+        Fill(context, Box(0, 0, 130, 132), 16, Rgb(0x090A0D));
+        fluid_look::Sheet sheet;
+        sheet.box = Box(6, 7, 118, 118);
+        sheet.corner = 18;
+        sheet.edge = 0;
+        sheet.depth = 12;
+        sheet.at = 65;
+        sheet.wide = 42;
+        if (auto membrane = fluid_look::Membrane(context, sheet)) {
+            fluid_look::Field(context, sheet.box, membrane.Get(), 1.f);
+            fluid_look::CrownGlow(context, sheet.box, D2D1::Point2F(65, 19), .85f);
+        }
+        fluid_look::Orb(context, D2D1::Point2F(65, 10), 5.5f, .18f, 1.f);
+        // Committed white full-stadium pills + spatial frosted glass badge.
+        Fill(context, Box(16, 36, 98, 22), 11, Rgb(0xFFFFFF));
+        Disc(context, 28, 47, 6.5f, fluid::Glow(220));
+        Fill(context, Box(40, 42, 34, 3), 1.5f, Rgb(0x9BA0AC));
+        Fill(context, Box(40, 48, 56, 3.5f), 1.75f, Rgb(0x1B1E26));
+        fluid_look::SpatialPill(context, Box(16, 65, 98, 18), 9, .95f);
+        Fill(context, Box(28, 72.5f, 64, 3), 1.5f, Rgb(0xFFFFFF));
+        Fill(context, Box(16, 90, 66, 22), 11, Rgb(0xFFFFFF));
+        Fill(context, Box(26, 96, 24, 3), 1.5f, Rgb(0x9BA0AC));
+        Fill(context, Box(26, 102, 42, 3.5f), 1.75f, Rgb(0x1B1E26));
+        fluid_look::SpatialPill(context, Box(86, 90, 28, 22), 11, .95f);
+        D2D1_RECT_F tag = Box(80, 2, 46, 13);
+        Fill(context, tag, 6.5f, Rgb(0xF46A2E));
+        Com<ID2D1SolidColorBrush> brush;
+        context->CreateSolidColorBrush(Rgb(0xFFFFFF), brush.Put());
+        Text::Draw(context, L"BETA", Text::Format(8.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), tag, brush.Get());
+        context->SetTransform(before);
+        return;
+    }
     Fill(context, Box(0, 0, 130, 132), 16, Rgb(glass ? 0x456A7A : 0x454B50));
     if (glass) {
         D2D1_RECT_F glow = Box(4, 4, 122, 124);
-        D2D1_COLOR_F light = fluid::Glow(255);
-        if (fluidUi) Gradient(context, glow, 13, D2D1::Point2F(34, 4), D2D1::Point2F(96, 128), Rgb(0x7C5CB8), light.a > 0 ? light : Rgb(0x586A9A));
-        else Gradient(context, glow, 13, D2D1::Point2F(4, 4), D2D1::Point2F(126, 90), Rgb(0x008080), Rgb(0x6495ED));
-        if (fluidUi) {
-            Lamp(context, glow, 13, .15f, .04f, D2D1::ColorF(1, 1, 1, 150 / 255.f));
-            Lamp(context, glow, 13, .92f, 1, fluid::Glow(190));
-        }
+        Gradient(context, glow, 13, D2D1::Point2F(4, 4), D2D1::Point2F(126, 90), Rgb(0x008080), Rgb(0x6495ED));
     }
     DrawVersionCard(context, fluidUi, glass, modern, before);
 }

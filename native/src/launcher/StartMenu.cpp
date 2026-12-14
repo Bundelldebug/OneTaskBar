@@ -1,4 +1,5 @@
 #include "launcher/StartMenu.h"
+#include "system/WindowsUpdate.h"
 #include "ui/Loc.h"
 
 #define SECURITY_WIN32
@@ -576,16 +577,29 @@ bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 void StartMenu::PowerMenu() {
-    // The C# power menu: lock, sleep, shut down, restart.
+    // The C# power menu: lock, sleep, shut down, restart (+ update shutdown/restart when pending).
     POINT at;
     GetCursorPos(&at);
-    int choice = glass_menu::Run({{1, L"잠금", "lock"}, {2, L"절전", "moon"}, {3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}}, at);
+    std::vector<GlassMenuItem> items = {{1, L"잠금", "lock"}, {2, L"절전", "moon"}};
+    if (winupdate::RestartPending()) {
+        items.push_back({});
+        items.push_back({6, loc::T(L"업데이트 후 종료"), "windows-update"});
+        items.push_back({7, loc::T(L"업데이트 후 다시 시작"), "windows-update"});
+        items.push_back({});
+    }
+    items.push_back({3, L"전원 끄기", "power"});
+    items.push_back({4, L"다시 시작", "rotation"});
+    int choice = glass_menu::Run(items, at);
     if (!choice) return;
     Close();
     if (choice == 1) {
         LockWorkStation();
     } else if (choice == 2) {
         SetSuspendState(FALSE, FALSE, FALSE);
+    } else if (choice == 6) {
+        winupdate::ShutdownWithUpdate();
+    } else if (choice == 7) {
+        winupdate::RestartWithUpdate();
     } else {
         HANDLE token;
         if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {

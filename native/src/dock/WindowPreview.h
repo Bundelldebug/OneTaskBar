@@ -10,6 +10,7 @@
 #include "ui/FluidArrival.h"
 #include "ui/OutsideClick.h"
 #include "gfx/Surface.h"
+#include "shell/SnapGroups.h"
 
 namespace otb {
 
@@ -42,6 +43,15 @@ public:
 
 private:
     OutsideClick outside;  // a press elsewhere closes them
+    struct GroupPane {
+        HWND source = nullptr;
+        HTHUMBNAIL thumbnail = nullptr;
+        SIZE sourceSize{};
+        D2D1_RECT_F norm{};
+        BYTE lastOpacity = 0;
+        RECT lastImage{}, lastCrop{};
+        bool published = false;
+    };
     struct Tile {
         HWND source = nullptr;
         HTHUMBNAIL thumbnail = nullptr;
@@ -52,6 +62,9 @@ private:
         BYTE lastOpacity = 0;
         RECT lastImage{}, lastCrop{};
         bool published = false;
+        bool isGroup = false;
+        snap_groups::Group group;
+        std::vector<GroupPane> panes;
     };
     friend class Dock;
     void Open();
@@ -76,6 +89,7 @@ private:
     FluidArrival arrival;  // the Fluid UI's entrance
     std::wstring key, name, shownKey;
     std::vector<HWND> sources;
+    std::vector<snap_groups::Group> snapGroups;
     std::vector<Tile> tiles, ghosts;
     std::wstring drawnName, priorName;
     RECT origin{}, targetBox{}, currentBox{};
@@ -94,7 +108,6 @@ private:
     int pages = 1;
 
     void BuildPreviewPage();
-    void ApplyThumbnailProperties(const float& scale, auto& tile, auto& props);
     void DrawPreviewTile(ID2D1DeviceContext*& context, auto& brush);
     bool TrackPreviewClose(float& x, float& y);
     bool SwitchPreviewPage(LRESULT& result, float& x, float& y);

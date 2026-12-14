@@ -146,12 +146,21 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         if (!drawn) return;
         ID2D1Geometry* geometry = drawn.Get();
         fluid_look::Field(context, shape, geometry, fluid_look::FieldAlpha(legibility));
+        if (sheet.depth > .5f) {
+            D2D1_POINT_2F notch = sheet.edge == 0 ? D2D1::Point2F(sheet.at, shape.top + sheet.depth)
+                                : sheet.edge == 3 ? D2D1::Point2F(sheet.at, shape.bottom - sheet.depth)
+                                : sheet.edge == 1 ? D2D1::Point2F(shape.left + sheet.depth, sheet.at)
+                                                  : D2D1::Point2F(shape.right - sheet.depth, sheet.at);
+            fluid_look::CrownGlow(context, shape, notch, Smooth(.08, .24, at));
+        }
         Com<ID2D1SolidColorBrush> line;
         float lined = std::max(Smooth(.04, .12, at), Smooth(.2, .4, at));
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .75f : .1f) * lined), line.Put());
-        if (line) context->DrawGeometry(geometry, line.Get(), .8f);
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, (style::Day() ? .80f : .18f) * lined), line.Put());
+        if (line) context->DrawGeometry(geometry, line.Get(), .95f);
+        float settleRim = Smooth(.26, .42, at) * (1 - Smooth(.44, .56, at));
+        if (settleRim > .01f) fluid_look::Rim(context, shape, corner, 1.6f, float(at) * 1.1f, settleRim * .85f);
         if (light) light(context, shape, corner);
-        if (!ringTaken) fluid_look::Orb(context, at2, std::min(11.f, std::min(w, h) * .3f), float(at) * 2.2f, ringHome ? Smooth(.18, .28, at) : Smooth(.01, .06, at));
+        if (!ringTaken) fluid_look::Orb(context, at2, std::min(12.f, std::min(w, h) * .32f), float(at) * 2.2f, ringHome ? Smooth(.18, .28, at) : Smooth(.01, .06, at));
     });
 }
 

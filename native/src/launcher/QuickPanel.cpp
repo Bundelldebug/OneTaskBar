@@ -29,6 +29,7 @@
 #include "system/DoNotDisturb.h"
 #include "system/Radios.h"
 #include "system/PowerMode.h"
+#include "system/WindowsUpdate.h"
 #include "shell/Icons.h"
 #include "ui/GlassMenu.h"
 #include "ui/ArtworkPalette.h"
@@ -794,9 +795,22 @@ void QuickPanel::Shortcut(const std::wstring& key) {
 
 void QuickPanel::PowerMenu() {
     // QuickWindow.BuildPowerMenu: shut down, restart, sleep, lock, then "배터리 및 전원" (the power page).
+    // Include update-and-shutdown / update-and-restart when Windows Update requires a restart.
     POINT at;
     input::PointerPosition(&at);
-    int choice = glass_menu::Run({{3, L"전원 끄기", "power"}, {4, L"다시 시작", "rotation"}, {2, L"절전", "moon"}, {1, L"잠금", "lock"}, {}, {5, L"배터리 및 전원", "battery"}}, at);
+    std::vector<GlassMenuItem> items;
+    if (winupdate::RestartPending()) {
+        items.push_back({6, loc::T(L"업데이트 후 종료"), "windows-update"});
+        items.push_back({7, loc::T(L"업데이트 후 다시 시작"), "windows-update"});
+        items.push_back({});
+    }
+    items.push_back({3, L"전원 끄기", "power"});
+    items.push_back({4, L"다시 시작", "rotation"});
+    items.push_back({2, L"절전", "moon"});
+    items.push_back({1, L"잠금", "lock"});
+    items.push_back({});
+    items.push_back({5, L"배터리 및 전원", "battery"});
+    int choice = glass_menu::Run(items, at);
     if (!choice) return;
     if (choice == 5) {
         if (showDetail) showDetail(L"power");
@@ -807,6 +821,10 @@ void QuickPanel::PowerMenu() {
         LockWorkStation();
     } else if (choice == 2) {
         SetSuspendState(FALSE, FALSE, FALSE);
+    } else if (choice == 6) {
+        winupdate::ShutdownWithUpdate();
+    } else if (choice == 7) {
+        winupdate::RestartWithUpdate();
     } else {
         HANDLE token;
         if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {

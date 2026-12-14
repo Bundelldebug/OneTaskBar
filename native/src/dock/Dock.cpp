@@ -27,11 +27,13 @@
 #include "gfx/FrameClock.h"
 #include "shell/Icons.h"
 #include "system/AudioWatcher.h"
+#include "system/WindowsUpdate.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
 #include "dock/DuoStatus.h"
 #include "ui/Draw.h"
 #include "shell/DataStore.h"
+#include "shell/SnapGroups.h"
 #include "shell/StartData.h"
 #include "ui/GlassMenu.h"
 #include "custom/LiveSources.h"
@@ -45,6 +47,7 @@
 #include "ui/Text.h"
 #include "custom/InputIndicator.h"
 #include "custom/Power.h"
+#include "desktop/MediaFlight.h"
 #include "custom/Look.h"
 #include <cmath>
 
@@ -214,6 +217,9 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     audio->Read(volume, muted);
     wifi.reset(new WifiWatcher(status.Handle()));
     ReadWifi();
+    if (!master && displayStatus) {
+        winupdate::Start(status.Handle(), kUpdateMessage);
+    }
     ReadSettings();
     Refresh();
     if (displayApps) apps.Show();
@@ -223,6 +229,9 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
 }
 
 Dock::~Dock() {
+    if (!master && displayStatus) {
+        winupdate::Stop();
+    }
     pinnedTray.Detach();
     if (selected == this) selected = nullptr;
     for (const void* key : {static_cast<const void*>(&apps), static_cast<const void*>(&start), static_cast<const void*>(&status),
@@ -339,6 +348,7 @@ void Dock::Refresh() {
     if (order != loggedOrder) {
         loggedOrder = order;
         Log("dock-order", order);
+        if (!master) snap_groups::Observe();
     }
     Layout();
     DrawApps();
@@ -365,7 +375,10 @@ void Dock::MeasureStatusClock(float& screenWidth) {
                   kExtraWidth * float(extras.size()) + inputWidth + stripWidth + lead + (duoStatus ? 0.f : 10.f);
     float pinned = pinnedTray.Layout(kQuickX + lead, std::max(24.f, std::min(288.f, screenWidth - statusWidth - 280)), false);
     statusWidth += pinned;
-    quickX = kQuickX + lead + pinned;
+    updateWidth = winupdate::RestartPending() ? 24.f : 0.f;
+    statusWidth += updateWidth;
+    updateX = kQuickX + lead + pinned;
+    quickX = updateX + updateWidth;
     clockX = statusWidth - kStatusInset - clockWidth - stripWidth;
     extrasX = clockX - kExtraWidth * float(extras.size());
     powerX = extrasX - powerWidth;
@@ -549,7 +562,7 @@ bool Dock::StatusContains(POINT screen) const {
 bool Dock::PlanBud(DockPart part, const void* holder, Bud& bud) {
     if (Origin() != this) return Origin()->PlanBud(part, holder, bud);
     if (style::dexStyle || (style::companionBar && (part==DockPart::Start || part==DockPart::Search))) return false;
-    if (concealedFull || concealedTray || part == DockPart::None || (part == DockPart::Search && !searchButton)) return false;
+    if ((concealedFull && !fullRevealed) || concealedTray || part == DockPart::None || (part == DockPart::Search && !searchButton)) return false;
     Surface& piece = part == DockPart::Start ? start : part == DockPart::Search ? apps : status;
     if (!piece.Visible()) return false;
     RECT box;
@@ -645,7 +658,7 @@ bool Dock::SearchLeftRect(RECT& box) const {
 }
 
 bool Dock::BarRect(RECT& box) const {
-    return !concealedFull && !concealedTray && status.Visible() && GetWindowRect(status.Handle(), &box);
+    return (!concealedFull || fullRevealed) && !concealedTray && status.Visible() && GetWindowRect(status.Handle(), &box);
 }
 
 void Dock::Take(DockPart part, float k, const void* holder) {
@@ -1142,6 +1155,10 @@ void Dock::DrawStatus() {
 }
 
 void Dock::PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTaken, auto& part) {
+    if (updateWidth > 0) {
+        float ux = updateX + updateWidth / 2;
+        part(kUpdate, ux, [&] { glyphs::Draw(context, "windows-update", Ink(), D2D1::Point2F(ux, kHeight / 2), 18); });
+    }
     // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
     float quickWidth = inputX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
     if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
@@ -1370,6 +1387,7 @@ int Dock::HitStatus(int x) const {
     if (lead > 0 && dip < kTrayX + lead) return kMediaLead;
     if (dip < kTrayX + lead || dip >= clockX + clockWidth) return -1;
     if (dip < kQuickX + lead) return kTray;
+    if (updateWidth > 0 && dip >= updateX && dip < quickX) return kUpdate;
     if (dip < quickX) return -1;
     if (dip < inputX) return kQuick;
     if (dip < powerX) return kInput;
@@ -1383,9 +1401,15 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     bool was = concealedFull || concealedTray;
     concealedFull = fullscreen;
     concealedTray = tray;
+    if (!fullscreen || tray) {
+        fullRevealed = false;
+    }
     bool now = concealedFull || concealedTray;
     if (was == now) return;
     if (now) {
+        fullRevealed = false;
+        FrameClock::Instance().Stop(&slideAway);
+        KillTimer(apps.Handle(), kAutoHideTimer);
         SettleRow();
         previews.Close();
         if (overflow) overflow->Close();
@@ -1394,9 +1418,14 @@ void Dock::Conceal(bool fullscreen, bool tray) {
         apps.Hide();
         if (!style::companionBar || !companionStatusScene || tray) status.Hide();
         if (edge) ShowWindow(edge, SW_HIDE);
+        presence = 0;
     } else if (autoHide && away) {
         if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
     } else {
+        FrameClock::Instance().Stop(&slideAway);
+        away = false;
+        presence = 1;
+        ApplyPresence();
         if (displayApps) apps.Show();
         ShowSides();
         if (autoHide) Reveal();
@@ -1406,6 +1435,25 @@ void Dock::Conceal(bool fullscreen, bool tray) {
 void Dock::ClickStatus(int part) {
     if (part == kTray && trayAction) {
         trayAction();
+        return;
+    }
+    if (part == kUpdate) {
+        POINT at{};
+        input::PointerPosition(&at);
+        menuOpen = true;
+        int choice = glass_menu::Run({{1, loc::T(L"업데이트 후 다시 시작"), "windows-update"},
+                                      {2, loc::T(L"업데이트 후 종료"), "power"},
+                                      {},
+                                      {3, loc::T(L"Windows 업데이트 열기"), "settings"}},
+                                     at);
+        menuOpen = false;
+        if (choice == 1) {
+            winupdate::RestartWithUpdate();
+        } else if (choice == 2) {
+            winupdate::ShutdownWithUpdate();
+        } else if (choice == 3) {
+            winupdate::OpenSettings();
+        }
         return;
     }
     if ((part == kQuick || part == kPower) && quickAction) {
@@ -1991,6 +2039,21 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             DrawApps();
         }
         if (w == ABN_FULLSCREENAPP) {
+            if (l != 0 && MediaFlight::Active()) {
+                // Ignore spurious fullscreen notifications triggered by our own maximized Live Activity flight plane.
+                HWND front = GetForegroundWindow();
+                DWORD frontPid = 0;
+                if (front) GetWindowThreadProcessId(front, &frontPid);
+                if (!front || frontPid == GetCurrentProcessId()) return true;
+                RECT box{};
+                MONITORINFO mon{sizeof(mon)};
+                const auto st = GetWindowLongPtrW(front, GWL_STYLE);
+                bool captionedMax = (st & WS_CAPTION) && (st & WS_MAXIMIZE);
+                bool realFull = !captionedMax && GetWindowRect(front, &box) && GetMonitorInfoW(Monitor(), &mon) &&
+                                box.left <= mon.rcMonitor.left && box.top <= mon.rcMonitor.top &&
+                                box.right >= mon.rcMonitor.right && box.bottom >= mon.rcMonitor.bottom;
+                if (!realFull) return true;
+            }
             Conceal(l != 0, concealedTray);
             if (fullscreenChanged) fullscreenChanged(l != 0);
         }
@@ -2309,6 +2372,10 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     if (auto handled = HandleStatusTimers(message, w)) return *handled;
     if (auto handled = HandleStatusPointer(message, l)) return *handled;
     switch (message) {
+    case kUpdateMessage:
+        Layout();
+        DrawStatus();
+        return true;
     case kInkMessage: {
         std::unique_ptr<std::array<double, 3>> values(reinterpret_cast<std::array<double, 3>*>(l));
         UseInk(values->data());

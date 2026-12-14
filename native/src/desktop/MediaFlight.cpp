@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "core/Log.h"
+#include "core/RustCore.h"
 #include "activity/Activities.h"
 #include "gfx/Graphics.h"
 #include "gfx/FrameClock.h"
@@ -295,6 +296,24 @@ bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
     desktop.right = desktop.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
     desktop.bottom = desktop.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
     IntersectRect(&host, &host, &desktop);
+    // Never cover all four edges of a monitor: Windows Shell treats a borderless full-monitor popup as a
+    // fullscreen app and fires ABN_FULLSCREENAPP, hiding the bottom dock during maximized fold/restore animations.
+    if (HMONITOR mon = MonitorFromRect(&windowBounds, MONITOR_DEFAULTTONEAREST)) {
+        MONITORINFO mi{sizeof(mi)};
+        if (GetMonitorInfoW(mon, &mi)) {
+            if (capsule.bottom <= mi.rcWork.bottom && windowBounds.bottom <= mi.rcWork.bottom) {
+                host.bottom = std::min(host.bottom, mi.rcWork.bottom);
+            }
+            if (host.left <= mi.rcMonitor.left && host.top <= mi.rcMonitor.top &&
+                host.right >= mi.rcMonitor.right && host.bottom >= mi.rcMonitor.bottom) {
+                if (capsule.top > mi.rcMonitor.top + 4) {
+                    host.top = mi.rcMonitor.top + 1;
+                } else {
+                    host.bottom = mi.rcMonitor.bottom - 1;
+                }
+            }
+        }
+    }
     slowest = 0;
     plane->Place(host.left, host.top, host.right - host.left, host.bottom - host.top);
     if (!restoring && !Capture()) {
@@ -334,15 +353,7 @@ void MediaFlight::CopyCapturePixels(int& level) {
     to.width = std::max(1, from.width / 2);
     to.height = std::max(1, from.height / 2);
     to.pixels.resize(size_t(to.width) * to.height * 4);
-    for (int y = 0; y < to.height; ++y) {
-        const BYTE* a = from.pixels.data() + size_t(std::min(from.height - 1, y * 2)) * from.width * 4;
-        const BYTE* b = from.pixels.data() + size_t(std::min(from.height - 1, y * 2 + 1)) * from.width * 4;
-        BYTE* out = to.pixels.data() + size_t(y) * to.width * 4;
-        for (int x = 0; x < to.width * 4; ++x) {
-            int left = (x / 4) * 8 + x % 4, right = std::min(left + 4, (from.width - 1) * 4 + x % 4);
-            out[x] = BYTE((a[left] + a[right] + b[left] + b[right] + 2) / 4);
-        }
-    }
+    otb_mipmap_downsample_bgra(from.pixels.data(), from.width, from.height, to.pixels.data(), to.width, to.height);
 }
 
 bool MediaFlight::SetBitmapFormat(int& width, int& height) {
@@ -389,6 +400,8 @@ bool MediaFlight::Capture() {
     ForgetPicture();
     int width = seen.bounds.right - seen.bounds.left, height = seen.bounds.bottom - seen.bounds.top;
     if (width < 16 || height < 16) return false;
+    capturing = true;
+    struct ClearCapture { bool& flag; ~ClearCapture() { flag = false; } } guard{capturing};
     plane->Draw([](ID2D1DeviceContext*) {});
     return SetBitmapFormat(width, height);
 }

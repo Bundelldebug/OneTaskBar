@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "system/WindowsUpdate.h"
 #include "ui/Loc.h"
 #include "dock/DuoStatus.h"
 #include <windowsx.h>
@@ -79,10 +80,12 @@ void Dock::LayoutSide(const MONITORINFO& info) {
     bool connected = false;
     bool battery = ReadBattery(connected) >= 0;
     powerWidth = !duoStatus && (battery || desktopWatts > 0) ? 22.f : 0.f;
-    float baseStatus = 2 + 22 + 34 + powerWidth + float(extras.size()) * 24 + 50;
+    updateWidth = winupdate::RestartPending() ? 24.f : 0.f;
+    float baseStatus = 2 + 22 + updateWidth + 34 + powerWidth + float(extras.size()) * 24 + 50;
     float pinned = pinnedTray.Layout(24, std::max(24.f, std::min(240.f, length - baseStatus - 250)), true);
-    quickX = 24 + pinned;
-    powerX = 2 + 22 + 34 + pinned;
+    updateX = 24 + pinned;
+    quickX = updateX + updateWidth;
+    powerX = 2 + 22 + updateWidth + 34 + pinned;
     extrasX = powerX + powerWidth;
     clockX = extrasX + float(extras.size()) * 24;
     clockWidth = clockMode == 1 ? 34.f : clockMode == 2 ? 20.f : 48.f;
@@ -103,6 +106,8 @@ int Dock::SideStatusHit(float dip) const {
         return -1;
     if (dip < 24)
         return kTray;
+    if (updateWidth > 0 && dip >= updateX && dip < quickX)
+        return kUpdate;
     if (dip < quickX)
         return -1;
     if (dip < powerX)
@@ -157,7 +162,12 @@ void Dock::DrawSideWifi(ID2D1DeviceContext*& context, auto& ink, auto& part, flo
 }
 
 void Dock::DrawSideBluetooth(ID2D1DeviceContext*& context, auto& ink, bool& quickTaken, bool& clockTaken, auto& part) {
-    float quickOffset = pinnedTray.Length();
+    float quickOffset = pinnedTray.Length() + updateWidth;
+    if (updateWidth > 0) {
+        part(kUpdate, updateX + updateWidth / 2, [&] {
+            glyphs::Draw(context, "windows-update", ink(), D2D1::Point2F(22, updateX + updateWidth / 2), 18);
+        });
+    }
     if (!quickTaken) {
         DrawSideWifi(context, ink, part, quickOffset);
     }

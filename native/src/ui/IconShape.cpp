@@ -9,6 +9,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustCore.h"
 #include "shell/Pins.h"
 
 namespace otb {
@@ -60,121 +61,28 @@ std::vector<BYTE> Sample(IWICBitmapSource* source) {
     return data;
 }
 
-int Alpha(const std::vector<BYTE>& data, int x, int y) { return data[(y * 64 + x) * 4 + 3]; }
-
-std::optional<D2D1_RECT_F> FindFilledBox(const std::vector<BYTE>& data) {
-    int left = 64, top = 64, right = -1, bottom = -1, solid = 0;
-    for (int y = 0; y < 64; ++y)
-        for (int x = 0; x < 64; ++x) {
-            if (Alpha(data, x, y) < 112) continue;
-            ++solid;
-            left = std::min(left, x);
-            right = std::max(right, x);
-            top = std::min(top, y);
-            bottom = std::max(bottom, y);
-        }
-    int w = right - left + 1, h = bottom - top + 1;
-    if (w < 16 || h < 16 || std::abs(w - h) > std::max(w, h) * .12) return std::nullopt;
-    if (solid / double(w * h) < .86) return std::nullopt;
-    return D2D1::RectF(float(left), float(top), float(left + w), float(top + h));
-}
-
-// How far the outline stays inside its bounds along the four diagonals, as a share of the width; antialiased pixels
-// count by their coverage. Ours is about .11. A rounded square with tighter corners (Antigravity, Google Play: .07-.09)
-// passes the other tests but looks squarer than its neighbours, so it is shaped like any other tile.
-constexpr double kCornerDepth = .097;
-
-double CornerDepth(const std::vector<BYTE>& data, int left, int top, int w, int h) {
-    double total = 0;
-    for (int dx : {1, -1})
-        for (int dy : {1, -1}) {
-            int x = dx > 0 ? left : left + w - 1, y = dy > 0 ? top : top + h - 1;
-            for (int k = 0; k < std::min(w, h) / 2; ++k) {
-                int alpha = Alpha(data, x + dx * k, y + dy * k);
-                total += 1 - alpha / 255.0;
-                if (alpha >= 250) break;
-            }
-        }
-    return total / 4 / w;
-}
-
-bool DetectSquircle(const std::vector<BYTE>& data) {
-    int left = 64, top = 64, right = -1, bottom = -1;
-    for (int y = 0; y < 64; ++y)
-        for (int x = 0; x < 64; ++x) {
-            if (Alpha(data, x, y) < 112) continue;
-            left = std::min(left, x);
-            right = std::max(right, x);
-            top = std::min(top, y);
-            bottom = std::max(bottom, y);
-        }
-    int w = right - left + 1, h = bottom - top + 1;
-    if (w < 16 || h < 16 || std::abs(w - h) > std::max(w, h) * .12) return false;
-    int solid = 0;
-    for (int y = top; y <= bottom; ++y)
-        for (int x = left; x <= right; ++x)
-            if (Alpha(data, x, y) > 112) ++solid;
-    // A circle occupies about 79 % of its bounds; a continuous-corner tile occupies more.
-    if (solid / double(w * h) < .855) return false;
-    int corners = 0;
-    for (int x : {left + 1, right - 1})
-        for (int y : {top + 1, bottom - 1})
-            if (Alpha(data, x, y) > 112) ++corners;
-    if (corners > 1) return false;
-    // The bowed sides of the reference: the boundary is about 9 % inset at 1/8 height.
-    int probeY = top + std::max(1, int(std::lround((h - 1) * .125)));
-    int edge = left;
-    while (edge <= right && Alpha(data, edge, probeY) < 112) ++edge;
-    double edgeInset = (edge - left) / double(w);
-    if (edgeInset < .045 || edgeInset > .135) return false;
-    int inset = std::max(1, int(std::lround(w * .13)));
-    for (int y : {top + int(h * .12), bottom - int(h * .12)})
-        if (Alpha(data, left + inset, y) < 112 || Alpha(data, right - inset, y) < 112) return false;
-    for (int x : {left + int(w * .12), right - int(w * .12)})
-        if (Alpha(data, x, top + inset) < 112 || Alpha(data, x, bottom - inset) < 112) return false;
-    return CornerDepth(data, left, top, w, h) >= kCornerDepth;
-}
-
 Analysis Analyze(const std::vector<BYTE>& data) {
     Analysis value;
-    value.squircle = DetectSquircle(data);
-    int opaque = 0, edgeCount = 0, best = 0;
-    std::vector<int> count(512), red(512), green(512), blue(512);
-    for (int y = 0; y < 64; ++y)
-        for (int x = 0; x < 64; ++x) {
-            int offset = (y * 64 + x) * 4;
-            if (data[offset + 3] < 224) continue;
-            ++opaque;
-            bool boundary = x < 2 || y < 2 || x > 61 || y > 61;
-            if (!boundary)
-                boundary = Alpha(data, x - 2, y) < 224 || Alpha(data, x + 2, y) < 224 || Alpha(data, x, y - 2) < 224 || Alpha(data, x, y + 2) < 224;
-            if (!boundary) continue;
-            int bucket = (data[offset + 2] >> 5) * 64 + (data[offset + 1] >> 5) * 8 + (data[offset] >> 5);
-            ++count[bucket];
-            red[bucket] += data[offset + 2];
-            green[bucket] += data[offset + 1];
-            blue[bucket] += data[offset];
-            ++edgeCount;
-            if (count[bucket] > count[best]) best = bucket;
-        }
-    value.box = FindFilledBox(data);
-    if ((opaque > 4096 * .68 || value.box) && edgeCount > 0 && count[best] > edgeCount * .35)
-        value.edge = D2D1::ColorF(red[best] / count[best] / 255.f, green[best] / count[best] / 255.f, blue[best] / count[best] / 255.f);
-    value.fullArtwork = opaque > 4096 * .96;
+    if (data.size() < 64 * 64 * 4) return value;
+    OtbIconAnalysis raw{};
+    otb_icon_analyze_64(data.data(), &raw);
+    value.squircle = raw.squircle != 0;
+    value.fullArtwork = raw.full_artwork != 0;
+    if (raw.has_edge) {
+        value.edge = D2D1::ColorF(raw.edge_r, raw.edge_g, raw.edge_b);
+    }
+    if (raw.has_box) {
+        value.box = D2D1::RectF(raw.box_left, raw.box_top, raw.box_right, raw.box_bottom);
+    }
     return value;
 }
 
 // Artwork that is not a filled shape sits on white; a mark that is nearly all white gets black (ReadBackground).
 D2D1_COLOR_F Background(const std::vector<BYTE>& data) {
-    int visible = 0, contrasting = 0;
-    for (size_t i = 0; i < data.size(); i += 4) {
-        if (data[i + 3] < 112) continue;
-        ++visible;
-        double light = (data[i + 2] * .213 + data[i + 1] * .715 + data[i] * .072) / 255;
-        if (light < .8) ++contrasting;
-    }
-    bool invisibleOnWhite = visible > 0 && contrasting < visible * .06;
-    return invisibleOnWhite ? D2D1::ColorF(0, 0, 0) : D2D1::ColorF(1, 1, 1);
+    if (data.size() < 64 * 64 * 4) return D2D1::ColorF(1, 1, 1);
+    OtbIconAnalysis raw{};
+    otb_icon_analyze_64(data.data(), &raw);
+    return raw.bg_dark ? D2D1::ColorF(0, 0, 0) : D2D1::ColorF(1, 1, 1);
 }
 
 std::wstring Lower(std::wstring text) {

@@ -58,6 +58,7 @@
 #include "system/NotificationActivation.h"
 #include "system/NotificationCenterRoute.h"
 #include "system/OsdGate.h"
+#include "system/WindowsUpdate.h"
 #include "system/ToastGate.h"
 #include "launcher/BudsPopup.h"
 #include "launcher/NoticeBanners.h"
@@ -915,14 +916,22 @@ struct ShellSession {
         auto* apps = drawer.get();
         auto* finder = search.get();
         auto openSearch = SearchAction();
-        // The Windows key and Win+S open this app's Start and search.
+        // The Windows key and Win+S / Win+Q open this app's Start and search (including over fullscreen apps,
+        // smoothly revealing the bottom dock while the panel is open and gliding it away when closed).
         control->startKey = [menu, apps, finder, openSearch, owner](bool searching) {
-            owner->Reveal();
             if (searching) {
-                openSearch(L"");
+                if (finder->Visible()) {
+                    finder->Close();
+                } else {
+                    owner->RevealFullscreen();
+                    openSearch(L"");
+                }
             } else if (apps->Visible()) {
                 apps->Close();
+            } else if (menu->Visible()) {
+                menu->Close();
             } else {
+                owner->RevealFullscreen();
                 finder->HideNow();
                 menu->Toggle();
             }
@@ -1112,8 +1121,10 @@ struct ShellSession {
         // --auto-hide: the same on the preview dock, for tests.
         bool forcedHide = arguments.find(L"--auto-hide") != std::wstring::npos;
         if (replace || forcedHide) {
-            dock->panelsOpen = [menu, apps, finder, panel, page, centre] {
-                return menu->Visible() || apps->Visible() || finder->Visible() || panel->Visible() || page->Visible() || centre->Visible();
+            auto* days = calendar.get();
+            dock->panelsOpen = [menu, apps, finder, panel, page, centre, days] {
+                return menu->Visible() || apps->Visible() || finder->Visible() || panel->Visible() ||
+                       page->Visible() || centre->Visible() || (days && days->Visible());
             };
             NowBar* strip = nowBar.get();
             dock->shownChanged = [strip](bool shown) { strip->Conceal(!shown); };
@@ -1662,6 +1673,7 @@ struct ShellSession {
         Island::openOutput = nullptr;
         flight.reset();
         displays.reset();
+        winupdate::Stop();
         Surface::raised = nullptr;
         chips.reset();
         nowBar.reset();

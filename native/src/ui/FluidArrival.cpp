@@ -106,12 +106,15 @@ void FluidArrival::Glass(Surface& surface, const D2D1_RECT_F& box, float radius,
         outline = fluid_look::Membrane(context, sheet);
         if (!outline) return;
         fluid_look::Field(context, sheet.box, outline.Get(), fluid_look::FieldAlpha(legibility));
+        if (sheet.depth > .5f) {
+            fluid_look::CrownGlow(context, sheet.box, D2D1::Point2F(sheet.at, sheet.box.top + sheet.depth), .78f);
+        }
         Com<ID2D1SolidColorBrush> line;
-        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .75f : .1f), line.Put());
-        if (line) context->DrawGeometry(outline.Get(), line.Get(), .8f);
-        // The light round the rim waits for the groove to have closed.
-        float rim = Smooth(.2, .34, at) * (1 - Smooth(.34, kTotal, at));
-        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.corner, 1.4f, float(at) * .9f, rim);
+        context->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, style::Day() ? .80f : .18f), line.Put());
+        if (line) context->DrawGeometry(outline.Get(), line.Get(), .95f);
+        // The tri-tone luminous rim sweeps around as the notch closes and settles.
+        float rim = Smooth(.16, .34, at) * (1 - Smooth(.34, kTotal, at));
+        if (rim > 0) fluid_look::Rim(context, sheet.box, sheet.corner, 1.6f, float(at) * .95f, rim);
     });
     if (outline) surface.SetGlassOutline(outline.Get());
 }

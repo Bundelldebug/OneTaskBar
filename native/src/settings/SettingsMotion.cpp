@@ -25,9 +25,10 @@ void SettingsWindow::PreparePlate() {
         if (!fluid)
             return;
         auto all = D2D1::RectF(0, 0, kWidth, kHeight);
-        Fill(context, all, 28, style::Day() ? Rgb(0xF3F1F0, .78f) : Rgb(0x181B27, .88f));
+        Fill(context, all, 28, style::Day() ? Rgb(0xFAF6EE, .76f) : Rgb(0x10151E, .88f));
         fluid_look::Field(context, all, all, 28, fluid_look::FieldAlpha(2));
-        fluid_look::Rim(context, D2D1::RectF(.7f, .7f, kWidth - .7f, kHeight - .7f), 28, 1.2f, .16f, .85f);
+        fluid_look::CrownGlow(context, all, D2D1::Point2F(kWidth * .5f, 0), .58f);
+        fluid_look::Rim(context, D2D1::RectF(.8f, .8f, kWidth - .8f, kHeight - .8f), 28, 1.4f, .16f, .88f);
     });
 }
 

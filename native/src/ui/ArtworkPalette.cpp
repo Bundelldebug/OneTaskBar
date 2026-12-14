@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/Com.h"
+#include "core/RustCore.h"
 
 namespace otb {
 
@@ -51,35 +52,11 @@ ArtworkPalette Make(const Rgb& dominant) {
 ArtworkPalette ArtworkPalette::Neutral() { return Make({104, 115, 110}); }
 
 ArtworkPalette ArtworkPalette::SelectPaletteColor(auto& pixels) {
-    // C# Extract: 8 levels per channel; a colourful pixel weighs 2 + spread / 64; the heaviest colourful bin wins when
-    // at least 12 % of the picture is colourful.
-    std::vector<long long> weights(512), red(512), green(512), blue(512);
-    int total = 0, colorful = 0;
-    for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
-        int a = pixels[i + 3];
-        if (a < 128) continue;
-        int r = pixels[i + 2], g = pixels[i + 1], b = pixels[i];
-        int high = std::max({r, g, b}), low = std::min({r, g, b});
-        bool color = high - low >= 28 && high > 50 && low < 225;
-        int weight = color ? 2 + (high - low) / 64 : 1, key = (r / 32) * 64 + (g / 32) * 8 + b / 32;
-        weights[key] += weight;
-        red[key] += (long long)r * weight;
-        green[key] += (long long)g * weight;
-        blue[key] += (long long)b * weight;
-        ++total;
-        if (color) ++colorful;
+    OtbRgb dom{}, tone{}, prog{};
+    if (!otb_palette_extract(pixels.data(), pixels.size() / 4, &dom, &tone, &prog)) {
+        return Neutral();
     }
-    if (!total) return Neutral();
-    int best = -1;
-    bool preferColor = colorful >= total * .12;
-    for (int i = 0; i < 512; ++i) {
-        if (!weights[i]) continue;
-        int r = int(red[i] / weights[i]), g = int(green[i] / weights[i]), b = int(blue[i] / weights[i]);
-        if (preferColor && std::max({r, g, b}) - std::min({r, g, b}) < 28) continue;
-        if (best < 0 || weights[i] > weights[best]) best = i;
-    }
-    if (best < 0) return Neutral();
-    return Make({int(red[best] / weights[best]), int(green[best] / weights[best]), int(blue[best] / weights[best])});
+    return {Color({dom.r, dom.g, dom.b}), Color({tone.r, tone.g, tone.b}), Color({prog.r, prog.g, prog.b})};
 }
 
 ArtworkPalette ArtworkPalette::Read(IWICBitmapSource* cover) {

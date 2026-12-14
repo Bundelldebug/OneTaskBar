@@ -635,6 +635,15 @@ static bool DrawPlayback(auto& context, auto& kind, auto& brush, auto& stroke, a
         DrawSettingsMark(kind, fill);
     } else if (kind == "bolt") {
         fill(Poly({Pt(14, 1), Pt(4, 14), Pt(11, 14), Pt(9, 23), Pt(21, 9), Pt(14, 9)}, true));
+    } else if (kind == "windows-update") {
+        // Two circular Windows Update arrows plus an orange pending-restart dot at bottom-right.
+        stroke(SvgPath("M18.5,8.2 A7.5,7.5 0 0 0 6.2,7.2 M18.5,3.5 L18.5,8.2 L13.8,8.2"), 1.85f);
+        stroke(SvgPath("M5.5,15.8 A7.5,7.5 0 0 0 13.8,19.3 M5.5,20.5 L5.5,15.8 L10.2,15.8"), 1.85f);
+        Com<ID2D1SolidColorBrush> badge;
+        context->CreateSolidColorBrush(D2D1::ColorF(0xFF9800, 1.f), badge.Put());
+        if (badge) {
+            context->FillEllipse(D2D1::Ellipse(Pt(18.5f, 18.5f), 4.0f, 4.0f), badge.Get());
+        }
     } else {
         return false;
     }

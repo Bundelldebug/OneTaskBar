@@ -35,7 +35,7 @@ constexpr UINT_PTR kTipTimer = 4, kAutoHideTimer = 5, kMoreTimer = 6;
 // The parts of the dock a Fluid panel comes out of (C# DockHost.PlanFor): the start piece, the search button, the
 // status pill's quick settings column and its clock.
 enum class DockPart { None, Start, Search, Quick, Clock };
-enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10 };
+enum StatusPart { kTray, kQuick, kPower, kClock, kExtra, kInput = 8, kDesktopStrip = 9, kMediaLead = 10, kUpdate = 11 };
 // The shell picture of a dock app.
 std::wstring DockIconSource(const Pin& pin);
 // The identity the icon cache and the icon editor know the pin by: its catalog id when Start knows it.
@@ -121,6 +121,8 @@ public:
     void SetAutoHide(bool value);
     // Brings a put-away dock back (the edge, the Windows key).
     void Reveal();
+    // Smoothly reveals the bottom dock over a fullscreen app when Start/Search opens, then slides back down on close.
+    void RevealFullscreen();
     // A launcher panel, quick settings or the notification centre is open: the dock stays.
     std::function<bool()> panelsOpen;
     // The auto-hidden dock came or went (the Now Bar goes with it).
@@ -191,6 +193,7 @@ private:
     float rowExtent = 0;
     static constexpr UINT kAppbarMessage = WM_APP + 42;
     static constexpr UINT kDisplayReflowMessage = WM_APP + 195;
+    static constexpr UINT kUpdateMessage = WM_APP + 196;
     void QueueDisplayReflow();
     bool NeedsReservation(int pixels, const RECT& bounds) const;
     void LayoutSide(const MONITORINFO& info);
@@ -225,9 +228,9 @@ private:
     void CheckAutoHide();
     void Present(bool show);
     void ApplyPresence();
-    bool autoHide = false, away = false, menuOpen = false;
+    bool autoHide = false, away = false, menuOpen = false, fullRevealed = false;
     HWND edge = nullptr;
-    ULONGLONG usedAt = 0;
+    ULONGLONG usedAt = 0, fullRevealAt = 0;
     float presence = 1;
     Tween presenceTween;
     char slideAway = 0;  // the frame clock key of the auto-hide motion
@@ -319,6 +322,7 @@ private:
     bool displayApps = true, displayStatus = true;
     Surface start, apps, status;
     PinnedTrayView pinnedTray;
+    float updateX = 39, updateWidth = 0;
     float quickX = 39;
     std::unique_ptr<AudioWatcher> audio;
     std::unique_ptr<WifiWatcher> wifi;
@@ -389,7 +393,7 @@ private:
     DockPress startPress;
     Tween startGrow;  // the whole start button grows to 1.09 under the pointer (220 ms, Smooth)
     int pressed = -1;
-    ButtonPress statusPress[10];  // tray, quick settings, battery, clock, up to four shortcuts, then 한/A and the show-desktop strip
+    ButtonPress statusPress[12];  // tray, quick settings, battery, clock, up to four shortcuts, 한/A, show-desktop, media lead, Windows Update
     // The buttons before the apps (DockSearchButton, DockDesktopsButton) and where the apps start.
     bool searchButton = true, desktopsButton = true, behindDock = false;
     bool systemStart = false;  // NativeStartButton: the start piece shows Windows' mark and opens Windows Start

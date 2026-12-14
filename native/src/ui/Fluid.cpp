@@ -15,8 +15,8 @@ namespace {
 
 // Fluid.GlowNone / GlowCustom / GlowAuto and the preset colours.
 constexpr int kNone = 5, kCustom = 6, kAuto = 7;
-constexpr UINT32 kPresets[] = {0xFF8A3D, 0xFF5C9E, 0x9A6BFF, 0x3D9BFF, 0x3DD68C};
-constexpr UINT32 kFallback = 0xFF8A3D, kSilver = 0xE4EAF4;
+constexpr UINT32 kPresets[] = {0xF46A2E, 0xFF5C9E, 0x9A6BFF, 0x3D9BFF, 0x3DD68C};
+constexpr UINT32 kFallback = 0xF46A2E, kSilver = 0xE4EAF4;
 
 UINT32 colour = kFallback;
 bool on = true, automatic = false;
@@ -144,9 +144,9 @@ D2D1_COLOR_F fluid::Tint(D2D1_COLOR_F c) {
     const UINT32 chosen = automatic ? FromWallpaper() : colour;
     const double gr = ((chosen >> 16) & 255) / 255.0, gg = ((chosen >> 8) & 255) / 255.0, gb = (chosen & 255) / 255.0;
     const double top = std::max({gr, gg, gb}), span = top - std::min({gr, gg, gb});
-    // The design's own glow, 0xFF8A3D: hue 23.8 degrees, saturation .76.
-    const double turn = span > .02 ? Hue(gr, gg, gb, top, span) * 60 - 23.8 : 0;
-    const double scale = !on || span <= .02 ? 0 : std::min(1.15, span / top / .76);
+    // The Red Dot Fluid AI tangerine anchor, 0xF46A2E: hue 18.2 degrees, saturation .81.
+    const double turn = span > .02 ? Hue(gr, gg, gb, top, span) * 60 - 18.2 : 0;
+    const double scale = !on || span <= .02 ? 0 : std::min(1.15, span / top / .81);
     const double max = std::max({c.r, c.g, c.b}), delta = max - std::min({c.r, c.g, c.b});
     if (delta < .004) return c;  // whites and greys stay
     double hue = std::fmod(Hue(c.r, c.g, c.b, max, delta) * 60 + turn + 720, 360.0);

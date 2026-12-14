@@ -5,6 +5,12 @@ namespace otb::loc {
 
 extern const Word kNative[] = {
     {L"상단바 홈", L"Top bar home", L"トップバーのホーム", L"顶栏主页"},
+    {L"업데이트 후 종료", L"Update and shut down", L"更新してシャットダウン", L"更新并关机"},
+    {L"업데이트 후 다시 시작", L"Update and restart", L"更新して再起動", L"更新并重启"},
+    {L"Windows 업데이트 열기", L"Open Windows Update", L"Windows Update を開く", L"打开 Windows 更新"},
+    {L"업데이트를 완료하려면 다시 시작해야 합니다", L"Restart required to finish updating", L"更新を完了するには再起動が必要です", L"需要重启以完成更新"},
+    {L"창 그룹", L"Window group", L"ウィンドウグループ", L"窗口组"},
+    {L"그룹", L"Group", L"グループ", L"组"},
     {L"포인터로 열기", L"Open on hover", L"ホバーで開く", L"悬停打开"},
     {L"포인터를 잠시 올려 열 항목을 선택하세요", L"Choose what opens when you rest the pointer on it.", L"ポインターを置くと開く項目を選択してください", L"选择指针短暂停留时打开的项目"},
     {L"소리 출력", L"Audio output", L"音声出力", L"音频输出"},

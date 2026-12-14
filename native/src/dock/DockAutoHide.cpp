@@ -90,6 +90,35 @@ void Dock::Reveal() {
     Present(true);
 }
 
+void Dock::RevealFullscreen() {
+    if (Origin() != this) {
+        Origin()->RevealFullscreen();
+        return;
+    }
+    if (concealedTray) return;
+    if (!concealedFull) {
+        Reveal();
+        return;
+    }
+    fullRevealAt = GetTickCount64();
+    usedAt = fullRevealAt;
+    if (!fullRevealed) {
+        fullRevealed = true;
+        presence = 0.f;
+        Present(true);
+    } else if (away) {
+        Present(true);
+    }
+    // Keep the revealed dock above the fullscreen window without stealing focus from Start/Search.
+    for (Surface* piece : {&start, &apps, &status}) {
+        if (style::companionBar && piece == &status) continue;
+        if (piece->Visible()) {
+            SetWindowPos(piece->Handle(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+    SetTimer(apps.Handle(), kAutoHideTimer, 80, nullptr);
+}
+
 bool Dock::InUse() {
     // C# InUse: a press, a drag, a menu, the previews, an open panel, or the pointer within 12 of the dock.
     if (pressed >= 0 || statusDown >= 0 || startDown || menuOpen || !dragKey.empty() || previews.Visible() || (overflow && overflow->Visible())) return true;
@@ -108,6 +137,26 @@ bool Dock::InUse() {
 }
 
 void Dock::CheckAutoHide() {
+    if (fullRevealed) {
+        if (!concealedFull || concealedTray) {
+            fullRevealed = false;
+            if (!autoHide) KillTimer(apps.Handle(), kAutoHideTimer);
+            return;
+        }
+        const ULONGLONG now = GetTickCount64();
+        const bool panelActive = (panelsOpen && panelsOpen()) || menuOpen || previews.Visible() || (overflow && overflow->Visible());
+        if (panelActive) {
+            usedAt = now;
+            return;
+        }
+        // Grace period right after shortcut press while Start/Search finishes opening, then glide back down cleanly.
+        const ULONGLONG grace = (now - fullRevealAt < 350) ? 350 : 120;
+        if (now - usedAt >= grace) {
+            fullRevealed = false;
+            Present(false);
+        }
+        return;
+    }
     if (!autoHide || away || concealedFull || concealedTray) {
         KillTimer(apps.Handle(), kAutoHideTimer);
         return;
@@ -121,8 +170,8 @@ void Dock::AnimatePresence() {
         if (!away) return;
         start.Hide();
         apps.Hide();
-        if(!style::companionBar)status.Hide();
-        if (edge) ShowWindow(edge, SW_SHOWNOACTIVATE);
+        if (!style::companionBar || !companionStatusScene) status.Hide();
+        if (edge && autoHide && !concealedFull && !concealedTray) ShowWindow(edge, SW_SHOWNOACTIVATE);
     };
     if (!presenceTween.Moving()) {
         presence = presenceTween.value;
@@ -160,13 +209,15 @@ void Dock::Present(bool show) {
     if(style::companionBar&&lowerLaneChanged)lowerLaneChanged();
     presenceTween = Tween{};
     presenceTween.value = presence;
-    presenceTween.Start(show ? 1.f : 0.f, show ? .23 : .16, 1);
+    const double dur = concealedFull ? (show ? .24 : .20) : (show ? .23 : .16);
+    presenceTween.Start(show ? 1.f : 0.f, dur, 1);
     return AnimatePresence();
 }
 
 void Dock::ApplyPresence() {
     float scale = apps.Scale();
-    int shift = int((1 - presence) * 8 * scale + .5f) * (style::DockAtTop() ? -1 : 1);
+    const float travel = concealedFull ? 18.f : 8.f;
+    int shift = int((1 - presence) * travel * scale + .5f) * (style::DockAtTop() ? -1 : 1);
     struct Piece {
         Surface* surface;
         int top;

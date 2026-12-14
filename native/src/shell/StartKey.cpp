@@ -22,6 +22,28 @@ bool Down(int key);
 int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
 
+bool IsForegroundFullscreen() {
+    HWND front = GetForegroundWindow();
+    if (!front || !IsWindowVisible(front) || IsIconic(front)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(front, &pid);
+    if (pid == GetCurrentProcessId()) return false;
+    wchar_t cls[64]{};
+    GetClassNameW(front, cls, ARRAYSIZE(cls));
+    if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+        wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
+        return false;
+    }
+    const auto st = GetWindowLongPtrW(front, GWL_STYLE);
+    if ((st & WS_CAPTION) && (st & WS_MAXIMIZE)) return false;
+    HMONITOR mon = MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{sizeof(mi)};
+    RECT box{};
+    if (!mon || !GetMonitorInfoW(mon, &mi) || !GetWindowRect(front, &box)) return false;
+    return box.left <= mi.rcMonitor.left + 1 && box.top <= mi.rcMonitor.top + 1 &&
+           box.right >= mi.rcMonitor.right - 1 && box.bottom >= mi.rcMonitor.bottom - 1;
+}
+
 static bool PostSwitchKey(DWORD& key, bool& altKey) {
     // Typing while Alt is held narrows the cards by name (Oriel's Alt+Tab): the key is ours, not the window's menu.
     if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9') || key == VK_SPACE) {
@@ -105,7 +127,35 @@ void StartKey::SwitchEnded() { switching = false; }
 int StartKey::Remote(DWORD key, int bits) {
     if (!hook) return 0;
     remote = bits;
-    bool swallow = Switch(key, bits & admin::kDown);
+    bool down = (bits & admin::kDown) != 0;
+    bool swallow = Switch(key, down);
+    if (!swallow) {
+        bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
+        bool fullscreen = IsForegroundFullscreen();
+        if (key == VK_LWIN || key == VK_RWIN) {
+            swallow = TrackHeldKey(down, key, modifiers);
+        } else if (key == VK_TAB && !down && tabHeld) {
+            tabHeld = false;
+            swallow = true;
+        } else if (key == VK_TAB && down && held && !modifiers && taskView) {
+            HandleTabChord();
+            swallow = true;
+        } else if ((key == 'S' || key == 'Q') && !down && searchHeld) {
+            searchHeld = false;
+            swallow = true;
+        } else if (down) {
+            solo = false;
+            if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || fullscreen)) {
+                if (!searchHeld) {
+                    searchHeld = true;
+                    INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
+                    SendInput(2, inputs, sizeof(INPUT));
+                    Post(kSearch);
+                }
+                swallow = true;
+            }
+        }
+    }
     remote = -1;
     return (swallow ? 1 : 0) | (switching || altUsed ? 2 : 0);
 }
@@ -159,7 +209,7 @@ bool StartKey::TrackHeldKey(bool& down, DWORD& key, bool& modifiers) {
         }
     } else if (held == key) {
         held = 0;
-        if (solo && !modifiers && takeStart) {
+        if (solo && !modifiers && (takeStart || IsForegroundFullscreen())) {
             INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true), Key(WORD(key), true, true)};
             SendInput(3, inputs, sizeof(INPUT));
             Post(kStart);
@@ -197,13 +247,13 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     } else if (key == VK_TAB && down && held && !modifiers && taskView) {
         HandleTabChord();
         return 1;
-    } else if (key == 'S' && !down && searchHeld) {
+    } else if ((key == 'S' || key == 'Q') && !down && searchHeld) {
         searchHeld = false;
         return 1;
     } else if (down) {
         solo = false;
-        // Only a plain Win+S: Win+Shift+S (the screen capture) belongs to Windows.
-        if (key == 'S' && held && !modifiers && takeSearch) {
+        // Plain Win+S or Win+Q opens One TaskBar search (always in fullscreen; Win+Shift+S stays screen capture).
+        if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || IsForegroundFullscreen())) {
             if (!searchHeld) {
                 searchHeld = true;
                 INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};

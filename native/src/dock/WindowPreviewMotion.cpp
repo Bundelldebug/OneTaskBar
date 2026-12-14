@@ -25,9 +25,19 @@ D2D1_RECT_F Blend(const D2D1_RECT_F& a, const D2D1_RECT_F& b, float t) {
 void WindowPreviews::Unregister(Tile& t) {
     if (t.thumbnail) DwmUnregisterThumbnail(t.thumbnail);
     t.thumbnail = nullptr;
+    for (auto& pane : t.panes) {
+        if (pane.thumbnail) DwmUnregisterThumbnail(pane.thumbnail);
+        pane.thumbnail = nullptr;
+    }
 }
 
 void WindowPreviews::Bind(Tile& t) {
+    if (t.isGroup) {
+        for (auto& pane : t.panes) {
+            if (FAILED(DwmRegisterThumbnail(surface.Handle(), pane.source, &pane.thumbnail))) pane.thumbnail = nullptr;
+        }
+        return;
+    }
     if (FAILED(DwmRegisterThumbnail(surface.Handle(), t.source, &t.thumbnail))) t.thumbnail = nullptr;
 }
 
@@ -54,7 +64,30 @@ void WindowPreviews::MatchMorphBounds(auto& previous, bool& animate, const float
     // Keep the actual image handles for survivors. A quick A -> B -> A finds A even among the fading tiles.
     for (auto& t : tiles) {
         t.to = t.box;
-        auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {return old.source == t.source;});
+        if (t.isGroup) {
+            auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {
+                if (!old.isGroup || old.panes.size() != t.panes.size()) return false;
+                for (size_t k = 0; k < t.panes.size(); ++k)
+                    if (old.panes[k].source != t.panes[k].source) return false;
+                return true;
+            });
+            if (match != previous.end()) {
+                t.from = match->box;
+                t.fromAlpha = match->alpha;
+                for (size_t k = 0; k < t.panes.size(); ++k) {
+                    t.panes[k].thumbnail = match->panes[k].thumbnail;
+                    t.panes[k].sourceSize = match->panes[k].sourceSize;
+                    match->panes[k].thumbnail = nullptr;
+                }
+                previous.erase(match);
+            } else {
+                t.from = Offset(t.box, 18 * direction, 3);
+                t.fromAlpha = 0;
+                Bind(t);
+            }
+            continue;
+        }
+        auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {return !old.isGroup && old.source == t.source;});
         if (match != previous.end()) {
             t.from = match->box;
             t.fromAlpha = match->alpha;

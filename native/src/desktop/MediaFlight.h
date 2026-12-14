@@ -61,6 +61,7 @@ public:
     bool PrepareRestoreFrom(HWND window, const RECT& source, HWND recipient);
     bool Holds(HWND window) const;
     bool Flying() const { return flying; }
+    static bool Active() { return instance && (instance->flying || instance->capturing); }
     // --flight-test: holds `window` ready now, without it having to be in front.
     bool Watch(HWND window);
     // Gives back the window effects a process that no longer runs had switched off.
@@ -118,7 +119,7 @@ private:
 
     // The flight in progress.
     RECT host{}, windowBounds{}, capsuleBounds{};
-    bool flying = false, restore = false, opening = false, opened = false;
+    bool flying = false, capturing = false, restore = false, opening = false, opened = false;
     double elapsed = 0, settled = 0;
     int waiting = 0;
     static MediaFlight* instance;
