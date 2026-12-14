@@ -30,6 +30,18 @@ public:
     // Decodes these (source, pixel size) icons on a background thread so a later Get finds them ready.
     static void Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted);
     static void Clear();
+    // Evicts cached icons for a specific window (e.g., Electron/PWA dynamic WM_SETICON or HSHELL_REDRAW).
+    static void InvalidateWindow(HWND window);
+    // Evicts cached entries matching a source path/AppID.
+    static void InvalidateSource(const std::wstring& source);
+    // Resolves updated Electron/Squirrel `app-X.Y.Z\app.exe` paths to the newest sibling version when present.
+    static std::wstring ResolveUpdatedPath(const std::wstring& path);
+    // Lightweight periodic check: returns true if any cached file/package/window icon changed on disk or in-memory
+    // and evicted stale entries so callers can repaint in real time.
+    static bool RefreshStale();
+    // Registers/unregisters a shell icon & shortcut change watcher (SHChangeNotifyRegister) delivering `message` to `target`.
+    static ULONG WatchShellChanges(HWND target, UINT message);
+    static void UnwatchShellChanges(ULONG id);
     // The icon as the shell gives it (padding trimmed), without the theme, for the icon editor.
     static Com<IWICBitmap> Original(const std::wstring& source, int pixels);
 

@@ -219,6 +219,9 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
     if (!master && displayStatus) {
         winupdate::Start(status.Handle(), kUpdateMessage);
     }
+    if (!master && displayApps) {
+        shellIconWatch = Icons::WatchShellChanges(apps.Handle(), WM_APP + 240);
+    }
     ReadSettings();
     Refresh();
     if (displayApps) apps.Show();
@@ -228,6 +231,10 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
 }
 
 Dock::~Dock() {
+    if (shellIconWatch) {
+        Icons::UnwatchShellChanges(shellIconWatch);
+        shellIconWatch = 0;
+    }
     if (!master && displayStatus) {
         winupdate::Stop();
     }
@@ -261,13 +268,18 @@ void Dock::MatchPinnedApps(auto& next, auto& window) {
         // a web app (Chrome, Edge, Whale... app windows carry "<browser>._crx_<id>" or a pinned site's own id) runs in the
         // browser's program but is an app of its own: it only joins an item with that same id, never the browser's.
         // The other way too (issue 37): a pinned web app does not take the browser's windows or another web app's.
-        bool sameExe = !item.pin.executable.empty() && Lower(item.pin.executable) == Lower(window.executable) &&
-                       !((WebAppId(window.appId) || WebAppId(item.pin.appId)) && Lower(item.pin.appId) != Lower(window.appId));
+        bool webMismatch = (WebAppId(window.appId) || WebAppId(item.pin.appId)) && Lower(item.pin.appId) != Lower(window.appId);
+        bool sameExe = !item.pin.executable.empty() && !webMismatch &&
+                       (Lower(item.pin.executable) == Lower(window.executable) ||
+                        Lower(Icons::ResolveUpdatedPath(item.pin.executable)) == Lower(window.executable));
         // a pinned File Explorer (from a Start shortcut, a shell: target or explorer.exe by another path) owns
         // every File Explorer window, as on the Windows taskbar.
         bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
         if (sameId || sameExe || explorer) {
             owner = &item;
+            if (!window.executable.empty() && !item.pin.executable.empty() && Lower(item.pin.executable) != Lower(window.executable)) {
+                item.pin.executable = window.executable;
+            }
             break;
         }
     }
@@ -825,16 +837,17 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
         if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
     }
     const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
-    ID2D1Bitmap* iconBitmap = Icons::Get(context, DockIconSource(item.pin), iconPixels, DockIconIdentity(item.pin));
-    // a web app the apps folder does not know: the icon its window gives itself.
-    if (!iconBitmap && WebAppId(item.pin.appId) && !item.windows.empty()) {
+    std::wstring primarySource = DockIconSource(item.pin);
+    ID2D1Bitmap* iconBitmap = Icons::Get(context, primarySource, iconPixels, DockIconIdentity(item.pin));
+    // Updated Electron/Squirrel or non-AppsFolder executables: try resolved executable path next.
+    if (!iconBitmap && !item.pin.executable.empty() && primarySource != item.pin.executable)
+        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
+    // Web apps or apps with dynamic window icons (Electron/PWA/custom WM_SETICON): fall back to the live window icon.
+    if (!iconBitmap && !item.windows.empty()) {
         wchar_t handle[32];
         swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
         iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
     }
-    // an id the apps folder does not know (Steam, some web apps) leaves no icon: the program's own is used.
-    if (!iconBitmap && !item.pin.executable.empty() && DockIconSource(item.pin) != item.pin.executable)
-        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
     if (iconBitmap) {
         context->DrawBitmap(iconBitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     } else {
@@ -1866,13 +1879,17 @@ bool Dock::UpdateWindowAttention(WPARAM& wParam, LPARAM& lParam) {
     HWND about = reinterpret_cast<HWND>(lParam);
     if (wParam == 0x8006) {
         custom::NoteAttention(about);  // Claude's flash ends its answer in the Now Bar
+        Icons::InvalidateWindow(about);
         if (about != GetForegroundWindow()) {
             flashing.insert(about);
             SetTimer(apps.Handle(), 41, 50, nullptr);
         }
+    } else if (wParam == HSHELL_REDRAW) {
+        Icons::InvalidateWindow(about);
     } else if (wParam == HSHELL_WINDOWACTIVATED || wParam == 0x8004 || wParam == HSHELL_WINDOWDESTROYED) {
         if (flashing.erase(about) && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
         programs.erase(about);
+        if (wParam == HSHELL_WINDOWDESTROYED) Icons::InvalidateWindow(about);
     }
     // Window created, destroyed, activated or retitled: refresh once, after the burst.
     PostMessageW(apps.Handle(), kRefreshMessage, 0, 0);
@@ -1884,8 +1901,14 @@ bool Dock::RefreshFlashingApps() {
     HWND front = GetForegroundWindow();
     for (auto it = flashing.begin(); it != flashing.end();) it = !IsWindow(*it) || *it == front ? flashing.erase(it) : std::next(it);
     if (hadAttention && flashing.empty()) SetTimer(apps.Handle(), 41, 700, nullptr);
+    bool iconsChanged = false;
+    ULONGLONG now = GetTickCount64();
+    if (!master && now - iconStalePollAt >= 4000) {
+        iconStalePollAt = now;
+        iconsChanged = Icons::RefreshStale();
+    }
     if (apps.Visible() && !concealedFull && !concealedTray && presence > 0.f &&
-        (hadAttention || !launching.empty() || AppSignalsChanged()))
+        (hadAttention || !launching.empty() || iconsChanged || AppSignalsChanged()))
         DrawApps();
     return true;
 }
@@ -1959,6 +1982,12 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             PlaceWindow(pendingDrop.key);
             return true;
         }
+        if (wParam == 47) {  // Debounced SHChangeNotify icon/shortcut refresh.
+            KillTimer(apps.Handle(), 47);
+            Icons::Clear();
+            Refresh();
+            return true;
+        }
         return false;
     }
     return std::nullopt;
@@ -1966,6 +1995,11 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
 
 std::optional<bool> Dock::HandleAppHover(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     switch (message) {
+    case WM_APP + 240: {
+        // Coalesce bursts of shell icon/shortcut notifications during app installs or Electron updates.
+        SetTimer(apps.Handle(), 47, 1200, nullptr);
+        return true;
+    }
     case kRefreshMessage: {
         MSG pending;
         while (PeekMessageW(&pending, apps.Handle(), kRefreshMessage, kRefreshMessage, PM_REMOVE)) {}

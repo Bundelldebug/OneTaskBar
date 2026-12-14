@@ -27,10 +27,75 @@ using IconKey = std::tuple<std::wstring, int, std::wstring, bool>;
 struct CachedIcon {
     Com<ID2D1Bitmap> bitmap;
     ULONGLONG retry = 0;
+    ULONGLONG checkedAt = 0;
+    FILETIME mtime{};
+    ULONGLONG fileSize = 0;
+    std::wstring resolvedPath;
+    HICON windowIcon = nullptr;
 };
 std::map<IconKey, CachedIcon>& Cache() {
     static std::map<IconKey, CachedIcon> cache;
     return cache;
+}
+
+bool FileStamp(const std::wstring& path, FILETIME& mtime, ULONGLONG& size) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) || (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+    mtime = data.ftLastWriteTime;
+    size = (ULONGLONG(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    return true;
+}
+
+bool SameTime(const FILETIME& a, const FILETIME& b) {
+    return a.dwLowDateTime == b.dwLowDateTime && a.dwHighDateTime == b.dwHighDateTime;
+}
+
+HICON QueryWindowIconHandle(HWND window) {
+    if (!IsWindow(window)) return nullptr;
+    DWORD_PTR result = 0;
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 60, &result) && result)
+        return reinterpret_cast<HICON>(result);
+    if (HICON cls = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON))) return cls;
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 60, &result) && result)
+        return reinterpret_cast<HICON>(result);
+    return nullptr;
+}
+
+// Finds the newest sibling `app-*\<exe>` when an Electron/Squirrel app updates in-place.
+std::wstring FindNewestSquirrelExe(const std::wstring& path) {
+    std::wstring lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+    size_t marker = lower.rfind(L"\\app-");
+    if (marker == std::wstring::npos) return {};
+    size_t slashAfter = path.find(L'\\', marker + 5);
+    if (slashAfter == std::wstring::npos || slashAfter + 1 >= path.size()) return {};
+    std::wstring parent = path.substr(0, marker + 1);
+    std::wstring tail = path.substr(slashAfter);  // e.g. `\Discord.exe` or `\resources\app.ico`
+    WIN32_FIND_DATAW fd{};
+    HANDLE find = FindFirstFileW((parent + L"app-*").c_str(), &fd);
+    if (find == INVALID_HANDLE_VALUE) return {};
+    std::wstring best;
+    FILETIME bestTime{};
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        std::wstring candidate = parent + fd.cFileName + tail;
+        FILETIME ft{};
+        ULONGLONG sz = 0;
+        if (!FileStamp(candidate, ft, sz)) continue;
+        if (best.empty() || CompareFileTime(&ft, &bestTime) > 0) {
+            best = std::move(candidate);
+            bestTime = ft;
+        }
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return best;
+}
+
+std::wstring ResolveFreshSource(const std::wstring& source) {
+    if (source.empty() || source.rfind(L"shell:", 0) == 0 || source.rfind(L"window:", 0) == 0) return source;
+    if (std::wstring newer = FindNewestSquirrelExe(source); !newer.empty()) return newer;
+    return source;
 }
 
 Com<ID2D1Bitmap> FromWic(ID2D1DeviceContext* context, IWICBitmapSource* source) {
@@ -58,10 +123,11 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
         return bitmap;
     }
     bool file = source.rfind(L"shell:", 0) != 0;
+    std::wstring actual = file ? ResolveFreshSource(source) : source;
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;
     auto* wic = Graphics::Instance().Wic();
-    if (SUCCEEDED(SHCreateItemFromParsingName(source.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
+    if (SUCCEEDED(SHCreateItemFromParsingName(actual.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
         SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &handle)) && handle) {
         wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
         DeleteObject(handle);
@@ -69,7 +135,7 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
     if (!bitmap && file) {
         HICON icon = nullptr;
         UINT id = 0;
-        if (PrivateExtractIconsW(source.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) == 1 && icon) {
+        if (PrivateExtractIconsW(actual.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) == 1 && icon) {
             wic->CreateBitmapFromHICON(icon, bitmap.Put());
             DestroyIcon(icon);
         }
@@ -254,8 +320,60 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     auto& entry = cache[std::move(cacheKey)];
     entry.bitmap = std::move(bitmap);
     entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
+    entry.checkedAt = GetTickCount64();
+    entry.mtime = {};
+    entry.fileSize = 0;
+    entry.windowIcon = nullptr;
+    entry.resolvedPath.clear();
+    if (source.rfind(L"window:", 0) == 0) {
+        HWND w = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
+        entry.windowIcon = QueryWindowIconHandle(w);
+    } else if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
+        entry.resolvedPath = PackageLogoFile(source.substr(17), 160);
+        if (!entry.resolvedPath.empty()) FileStamp(entry.resolvedPath, entry.mtime, entry.fileSize);
+    } else if (source.rfind(L"shell:", 0) != 0) {
+        entry.resolvedPath = ResolveFreshSource(source);
+        FileStamp(entry.resolvedPath, entry.mtime, entry.fileSize);
+    }
     return entry.bitmap.Get();
 }
+
+namespace {
+bool EntryIsStale(const std::wstring& source, CachedIcon& entry, ULONGLONG now) {
+    if (!entry.bitmap) return false;
+    if (source.rfind(L"window:", 0) == 0) {
+        if (now - entry.checkedAt < 1500) return false;
+        entry.checkedAt = now;
+        HWND w = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
+        if (!IsWindow(w)) return true;
+        HICON current = QueryWindowIconHandle(w);
+        return current && current != entry.windowIcon;
+    }
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
+        if (now - entry.checkedAt < 10000) return false;
+        entry.checkedAt = now;
+        std::wstring latest = PackageLogoFile(source.substr(17), 160);
+        if (latest != entry.resolvedPath) return true;
+        if (!latest.empty()) {
+            FILETIME ft{};
+            ULONGLONG sz = 0;
+            if (!FileStamp(latest, ft, sz) || !SameTime(ft, entry.mtime) || sz != entry.fileSize) return true;
+        }
+        return false;
+    }
+    if (source.rfind(L"shell:", 0) != 0) {
+        if (now - entry.checkedAt < 4000) return false;
+        entry.checkedAt = now;
+        std::wstring latest = ResolveFreshSource(source);
+        if (latest != entry.resolvedPath) return true;
+        FILETIME ft{};
+        ULONGLONG sz = 0;
+        if (!FileStamp(latest, ft, sz)) return entry.fileSize != 0;
+        return !SameTime(ft, entry.mtime) || sz != entry.fileSize;
+    }
+    return false;
+}
+}  // namespace
 
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity,
                         bool themed, HWND notify) {
@@ -268,9 +386,14 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     auto& cache = Cache();
     auto found = cache.find(cacheKey);
     if (found != cache.end()) {
-        if (found->second.bitmap || GetTickCount64() < found->second.retry)
+        ULONGLONG now = GetTickCount64();
+        if (EntryIsStale(source, found->second, now)) {
+            cache.erase(found);
+        } else if (found->second.bitmap || now < found->second.retry) {
             return found->second.bitmap.Get();
-        cache.erase(found);
+        } else {
+            cache.erase(found);
+        }
     }
     Com<IWICBitmap> raw;
     if (!icon_loader::Take(source, pixels, false, notify, raw)) {
@@ -322,6 +445,56 @@ void Icons::Clear() {
     icon_loader::Clear();
     thumbnails.clear();
     thumbnailOrder.clear();
+}
+
+void Icons::InvalidateWindow(HWND window) {
+    if (!window) return;
+    wchar_t prefix[32];
+    swprintf(prefix, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(window)));
+    InvalidateSource(prefix);
+}
+
+void Icons::InvalidateSource(const std::wstring& source) {
+    if (source.empty()) return;
+    auto& cache = Cache();
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (_wcsicmp(std::get<0>(it->first).c_str(), source.c_str()) == 0) it = cache.erase(it);
+        else ++it;
+    }
+}
+
+std::wstring Icons::ResolveUpdatedPath(const std::wstring& path) { return ResolveFreshSource(path); }
+
+bool Icons::RefreshStale() {
+    ULONGLONG now = GetTickCount64();
+    auto& cache = Cache();
+    bool evicted = false;
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (EntryIsStale(std::get<0>(it->first), it->second, now)) {
+            it = cache.erase(it);
+            evicted = true;
+        } else {
+            ++it;
+        }
+    }
+    return evicted;
+}
+
+ULONG Icons::WatchShellChanges(HWND target, UINT message) {
+    if (!target) return 0;
+    PIDLIST_ABSOLUTE desktop = nullptr;
+    if (FAILED(SHGetKnownFolderIDList(FOLDERID_Desktop, 0, nullptr, &desktop)) || !desktop) return 0;
+    SHChangeNotifyEntry entry{desktop, TRUE};
+    ULONG reg = SHChangeNotifyRegister(target,
+                                       SHCNRF_ShellLevel | SHCNRF_InterruptLevel | SHCNRF_NewDelivery,
+                                       SHCNE_UPDATEIMAGE | SHCNE_ASSOCCHANGED | SHCNE_UPDATEITEM | SHCNE_CREATE | SHCNE_DELETE | SHCNE_RENAMEITEM,
+                                       message, 1, &entry);
+    CoTaskMemFree(desktop);
+    return reg;
+}
+
+void Icons::UnwatchShellChanges(ULONG id) {
+    if (id) SHChangeNotifyDeregister(id);
 }
 
 }  // namespace otb

@@ -230,7 +230,8 @@ private:
     void ApplyPresence();
     bool autoHide = false, away = false, menuOpen = false, fullRevealed = false;
     HWND edge = nullptr;
-    ULONGLONG usedAt = 0, fullRevealAt = 0;
+    ULONG shellIconWatch = 0;
+    ULONGLONG usedAt = 0, fullRevealAt = 0, iconStalePollAt = 0;
     float presence = 1;
     Tween presenceTween;
     char slideAway = 0;  // the frame clock key of the auto-hide motion

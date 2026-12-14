@@ -1,4 +1,5 @@
 #include "shell/StartData.h"
+#include "shell/Icons.h"
 
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -82,8 +83,8 @@ bool AppsFolderId(const std::wstring& id) {
 
 std::wstring StartTile::IconSource() const {
     if (AppsFolderId(appId)) return L"shell:AppsFolder\\" + appId;
-    if (!target.empty()) return target;
-    if (!executable.empty()) return executable;
+    if (!target.empty()) return Icons::ResolveUpdatedPath(target);
+    if (!executable.empty()) return Icons::ResolveUpdatedPath(executable);
     return appId;
 }
 
