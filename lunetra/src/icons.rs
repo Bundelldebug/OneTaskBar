@@ -140,13 +140,15 @@ fn extract(path: &Path) -> Option<String> {
         let list: IImageList = SHGetImageList(SHIL_JUMBO as i32).ok()?;
         info.hIcon = list.GetIcon(info.iIcon, 1).ok()?.0;
         let dc = CreateCompatibleDC(null_mut());
-        let mut bm = BITMAPINFO::default();
-        bm.bmiHeader = BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: N,
-            biHeight: -N,
-            biPlanes: 1,
-            biBitCount: 32,
+        let bm = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: N,
+                biHeight: -N,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut bytes = null_mut();
@@ -159,7 +161,7 @@ fn extract(path: &Path) -> Option<String> {
                 let src = std::slice::from_raw_parts(bytes.cast::<u8>(), (N * N * 4) as usize);
                 // A shell provider can put a 32px fallback in a mostly empty jumbo bitmap.
                 let mut bounds = [256, 256, 0, 0];
-                for (i, p) in src.chunks_exact(4).enumerate() {
+                for (i, p) in src.as_chunks::<4>().0.iter().enumerate() {
                     if p[3] > 8 {
                         bounds[0] = bounds[0].min(i % 256);
                         bounds[1] = bounds[1].min(i / 256);
@@ -167,15 +169,15 @@ fn extract(path: &Path) -> Option<String> {
                         bounds[3] = bounds[3].max(i / 256);
                     }
                 }
-                if bounds[2] < bounds[0] + 128 && bounds[3] < bounds[1] + 128 {
-                    if let Ok(small) = SHGetImageList::<IImageList>(SHIL_EXTRALARGE as i32)
+                if bounds[2] < bounds[0] + 128
+                    && bounds[3] < bounds[1] + 128
+                    && let Ok(small) = SHGetImageList::<IImageList>(SHIL_EXTRALARGE as i32)
                         .and_then(|v| v.GetIcon(info.iIcon, 1))
-                    {
-                        std::ptr::write_bytes(bytes, 0, (N * N * 4) as usize);
-                        DrawIconEx(dc, 0, 0, small.0, N, N, 0, null_mut(), DI_NORMAL);
-                        DestroyIcon(small.0);
-                        GdiFlush();
-                    }
+                {
+                    std::ptr::write_bytes(bytes, 0, (N * N * 4) as usize);
+                    DrawIconEx(dc, 0, 0, small.0, N, N, 0, null_mut(), DI_NORMAL);
+                    DestroyIcon(small.0);
+                    GdiFlush();
                 }
                 pixels = downsample(
                     std::slice::from_raw_parts(bytes.cast(), (N * N * 4) as usize),
@@ -189,10 +191,10 @@ fn extract(path: &Path) -> Option<String> {
         DestroyIcon(info.hIcon);
         pixels
     };
-    if !pixels.chunks_exact(4).any(|p| p[3] != 0) {
+    if !pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
         return None;
     }
-    for p in pixels.chunks_exact_mut(4) {
+    for p in pixels.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
         let a = p[3] as u32;
         if (1..255).contains(&a) {

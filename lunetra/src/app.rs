@@ -5,6 +5,7 @@ use crate::{
     icons::Icons,
     live::{self, Monitor, Status},
     model::*,
+    services::{self, Request, Services},
     shell::{self, Task},
 };
 use anyhow::{Result, bail, ensure};
@@ -18,6 +19,8 @@ use std::{
 use windows_sys::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 struct Session {
+    services: Services,
+    retiring: Option<Instant>,
     profile: Profile,
     dir: PathBuf,
     desktop: Desktop,
@@ -73,11 +76,15 @@ impl Session {
     }
 
     fn pop(&mut self, page: &str, target: Value) -> Result<()> {
-        if self.popup.is_some() && self.popup_page == page && self.target == target && !self.verify
+        if self.retiring.is_none()
+            && self.popup.is_some()
+            && self.popup_page == page
+            && self.target == target
+            && !self.verify
         {
-            self.popup = None;
-            return Ok(());
+            return self.dismiss();
         }
+        self.retiring = None;
         self.target = target;
         self.popup_page = page.to_owned();
         if self.popup.is_none() {
@@ -91,6 +98,21 @@ impl Session {
         self.present()
     }
 
+    fn dismiss(&mut self) -> Result<()> {
+        if self.retiring.is_some() {
+            return Ok(());
+        }
+        if let Some(p) = &self.popup {
+            if p.ready && !self.profile.options.reduce && !self.reduced {
+                self.retiring = Some(Instant::now());
+                p.view.evaluate_script("retire()")?;
+                return Ok(());
+            }
+            self.popup = None;
+        }
+        Ok(())
+    }
+
     fn present(&mut self) -> Result<()> {
         let Some(window) = &mut self.popup else {
             return Ok(());
@@ -100,7 +122,9 @@ impl Session {
         let px = |v: i32| (v * dpi + 48) / 96;
         let (w, h) = match self.popup_page.as_str() {
             "find" => (640, 570),
-            "tools" => (414, 566),
+            "tools" | "notices" | "clipboard" => (436, 636),
+            "updates" => (414, 398),
+            "overview" => (496, 512),
             "widgets" => (440, 648),
             "calendar" => (396, 460),
             "group" => (410, 350),
@@ -114,29 +138,44 @@ impl Session {
             GetCursorPos(&mut cursor);
         }
         let x = match self.popup_page.as_str() {
-            "tools" => right - w - 8,
+            "tools" | "notices" | "clipboard" | "updates" => right - w - 8,
             "widgets" => left + 8,
             "calendar" => left + 8,
             "find" => (left + right - w) / 2,
             _ => (cursor.x - w / 2).clamp(left, (right - w).max(left)),
         };
-        let near_top = matches!(self.popup_page.as_str(), "calendar" | "tools")
-            && self.profile.options.status
+        let near_top = matches!(
+            self.popup_page.as_str(),
+            "calendar" | "tools" | "notices" | "clipboard" | "updates"
+        ) && self.profile.options.status
             || self.profile.options.top && !self.profile.options.status;
         let y = if near_top {
             top + 8
         } else {
             (bottom - h - 8).min(self.desktop.bar[1] - h - 8).max(top)
         };
-        window.position([x, y, w, h], false);
+        let animate = window.ready
+            && !self.verify
+            && !self.reduced
+            && !self.profile.options.reduce
+            && unsafe { IsWindowVisible(window.hwnd()) } == 0;
+        let start = if animate {
+            y + if near_top { -px(22) } else { px(22) }
+        } else {
+            y
+        };
+        window.position([x, start, w, h], false);
         if window.ready {
             window.view.evaluate_script(&format!(
-                "flyout({},{})",
+                "flyout({},{},{near_top})",
                 json!(self.popup_page),
                 self.target
             ))?;
             if !self.verify {
                 window.show_panel();
+                if animate {
+                    window.position([x, y, w, h], true);
+                }
             }
         }
         Ok(())
@@ -147,6 +186,7 @@ impl Session {
             let script = format!("focusUpdate({})", json!(reading));
             for s in std::iter::once(&self.upper)
                 .chain(self.popup.iter())
+                .chain(self.panel.iter())
                 .filter(|s| s.ready)
             {
                 s.view.evaluate_script(&script)?;
@@ -331,10 +371,14 @@ impl Session {
     fn change(&mut self, next: Profile) -> Result<()> {
         next.save(&self.dir.join("profile.json"))
             .map_err(|_| anyhow::anyhow!("설정을 저장하지 못했습니다."))?;
-        if self.profile.options.media != next.options.media {
-            if let Some(worker) = &self.live {
-                worker.send("media", next.options.media as u8);
-            }
+        if self.profile.options.media != next.options.media
+            && let Some(worker) = &self.live
+        {
+            worker.send("media", next.options.media as u8);
+        }
+        if self.profile.options.wallpaper != next.options.wallpaper {
+            self.services
+                .request(Request::Appearance(next.options.wallpaper));
         }
         self.profile = next;
         self.refresh(true)
@@ -367,6 +411,15 @@ impl Session {
                     }
                 }
             }
+            let view = match role {
+                Role::Dock => Some(&self.dock),
+                Role::Status => Some(&self.upper),
+                Role::Panel => self.panel.as_ref(),
+                Role::Popup => self.popup.as_ref(),
+            };
+            if let Some(v) = view {
+                v.view.evaluate_script(&self.services.snapshot(!dock))?;
+            }
             self.refresh(true)?;
             self.send_status()?;
             self.send_focus(true)?;
@@ -389,14 +442,16 @@ impl Session {
         }
         if action == "hover" && dock {
             self.preview = None;
-            if !self.fullscreen && self.popup.is_none() && self.profile.options.previews {
-                if let Some(t) = self.tasks.iter().find(|t| t.id == n as isize) {
-                    self.preview = crate::preview::Preview::show(
-                        t,
-                        self.desktop.bar,
-                        self.profile.options.top && !self.profile.options.status,
-                    );
-                }
+            if !self.fullscreen
+                && self.popup.is_none()
+                && self.profile.options.previews
+                && let Some(t) = self.tasks.iter().find(|t| t.id == n as isize)
+            {
+                self.preview = crate::preview::Preview::show(
+                    t,
+                    self.desktop.bar,
+                    self.profile.options.top && !self.profile.options.status,
+                );
             }
             return Ok(false);
         }
@@ -407,11 +462,12 @@ impl Session {
             "open" => {
                 let page = v["page"].as_str().unwrap_or("");
                 match page {
-                    "find" | "tools" | "calendar" | "group" | "menu" | "widgets" => {
+                    "find" | "tools" | "calendar" | "group" | "menu" | "widgets" | "notices"
+                    | "clipboard" | "updates" | "overview" => {
                         self.pop(page, v["target"].clone())?
                     }
                     "style" | "pins" | "bar" | "about" => {
-                        self.popup = None;
+                        self.dismiss()?;
                         self.open(page)?;
                     }
                     _ => bail!("알 수 없는 화면입니다."),
@@ -423,11 +479,11 @@ impl Session {
                 self.send_focus(true)?;
             }
             "shortcut" => {
-                self.popup = None;
+                self.dismiss()?;
                 live::shortcut(v["key"].as_str().unwrap_or(""))?;
             }
             "peek" => {
-                self.popup = None;
+                self.dismiss()?;
                 self.desktop.peek();
                 self.reveal();
             }
@@ -466,7 +522,7 @@ impl Session {
                 let path = self.catalog.path(n, true)?;
                 shell::launch(path)?;
                 if popup {
-                    self.popup = None;
+                    self.dismiss()?;
                 } else {
                     self.panel = None;
                 }
@@ -476,7 +532,7 @@ impl Session {
                 if action == "link" {
                     shell::launch(path)?;
                     if popup {
-                        self.popup = None;
+                        self.dismiss()?;
                     } else {
                         self.panel = None;
                     }
@@ -501,7 +557,7 @@ impl Session {
                     t.activate(dock && next.options.minimize && active == t.id)?;
                     if !dock {
                         if popup {
-                            self.popup = None;
+                            self.dismiss()?;
                         } else {
                             self.panel = None;
                         }
@@ -521,7 +577,7 @@ impl Session {
                         shell::launch(&next.pins[n])?;
                         if !dock {
                             if popup {
-                                self.popup = None;
+                                self.dismiss()?;
                             } else {
                                 self.panel = None;
                             }
@@ -537,30 +593,60 @@ impl Session {
                 }
                 self.change(next)?;
             }
-            "system" if !dock => {
-                let uri = match v["key"].as_str().unwrap_or("") {
-                    "startup" => "ms-settings:startupapps",
-                    "mixer" => "ms-settings:apps-volume",
-                    "power" => "ms-settings:powersleep",
-                    "focus" => "ms-settings:quiethours",
-                    "notifications" => "ms-settings:notifications",
-                    "sound" => "ms-settings:sound",
-                    "network" => "ms-settings:network-status",
-                    "bluetooth" => "ms-settings:bluetooth",
-                    "display" => "ms-settings:display",
-                    "time" => "ms-settings:dateandtime",
-                    "bar" => "ms-settings:taskbar",
-                    _ => return Ok(false),
-                };
-                shell::launch(Path::new(uri))?;
+            "history" if popup && self.popup_page == "clipboard" => {
+                self.services
+                    .request(Request::History(v["item"].as_str().map(str::to_owned)));
             }
-            "close" if popup => self.popup = None,
+            "capture" if popup && self.popup_page == "tools" => {
+                if let Some(p) = &self.popup {
+                    p.visible(false);
+                }
+                self.popup = None;
+                self.retiring = None;
+                let ok = crate::clipboard::copy_primary(self.dock.hwnd());
+                let surface = if self.profile.options.status {
+                    &self.upper
+                } else {
+                    &self.dock
+                };
+                surface
+                    .view
+                    .evaluate_script(&format!("captureResult({ok})"))?;
+            }
+            "control" if !dock => self.services.control(&v)?,
+            "input" if dock => {
+                if let Some(t) = self.tasks.iter().find(|t| t.id == self.active) {
+                    unsafe {
+                        let hwnd = t.id as _;
+                        let active = GetKeyboardLayout(GetWindowThreadProcessId(hwnd, null_mut()));
+                        let mut layouts = [null_mut(); 64];
+                        let count =
+                            GetKeyboardLayoutList(layouts.len() as i32, layouts.as_mut_ptr());
+                        if count > 1 {
+                            let index = layouts[..count as usize]
+                                .iter()
+                                .position(|&l| l == active)
+                                .unwrap_or_default();
+                            let next = layouts[(index + 1) % count as usize];
+                            PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
+                        }
+                    }
+                }
+            }
+            "closed" if popup && self.retiring.is_some() => {
+                self.popup = None;
+                self.retiring = None;
+            }
+            "close" if popup => self.dismiss()?,
             "close" if !dock => self.panel = None,
             "exit" if !dock => return Ok(true),
             _ => {}
         }
-        if popup && matches!(action, "pinTask" | "remove" | "settings") {
-            self.popup = None;
+        if popup
+            && (matches!(action, "pinTask" | "remove")
+                || action == "settings" && self.popup_page == "menu")
+        {
+            self.dismiss()?;
         }
         Ok(false)
     }
@@ -599,6 +685,13 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
     let upper = Surface::new(Role::Status, dir.clone(), tx.clone(), verify)?;
     let live = (!verify).then(|| Monitor::new(profile.options.media));
     let mut app = Session {
+        services: Services::new(
+            dock.hwnd(),
+            verify,
+            profile.notifications,
+            profile.options.wallpaper,
+        ),
+        retiring: None,
         dir,
         profile,
         desktop: Desktop::default(),
@@ -702,6 +795,45 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
                 }
             }
         }
+        if app
+            .retiring
+            .is_some_and(|s| s.elapsed() >= Duration::from_millis(420))
+        {
+            app.popup = None;
+            app.retiring = None;
+        }
+        while let Some((key, value)) = app.services.next() {
+            if key == "clipboard" {
+                if app.popup_page == "clipboard"
+                    && app.retiring.is_none()
+                    && let Some(s) = app.popup.as_ref().filter(|s| s.ready)
+                {
+                    s.view.evaluate_script(&format!("showHistory({value})"))?;
+                }
+                continue;
+            }
+            if key == "connected" {
+                app.profile.notifications = value == true;
+                if app.profile.save(&file).is_err() {
+                    app.services
+                        .request(Request::Error("알림 연결 설정을 저장하지 못했습니다."));
+                }
+                continue;
+            }
+            let summary = services::script(key, &value, false);
+            for s in [&app.upper, &app.dock]
+                .into_iter()
+                .filter(|s| s.ready && !summary.is_empty())
+            {
+                s.view.evaluate_script(&summary)?;
+            }
+            if app.popup.is_some() || app.panel.is_some() {
+                let full = services::script(key, &value, true);
+                for s in app.panel.iter().chain(app.popup.iter()).filter(|s| s.ready) {
+                    s.view.evaluate_script(&full)?;
+                }
+            }
+        }
         unsafe {
             if let Some(script) = app.catalog.update() {
                 for s in app.panel.iter().chain(app.popup.iter()).filter(|s| s.ready) {
@@ -711,13 +843,25 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
             if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
                 break;
             }
+            if msg.message == DISMISS && app.services.prompting() {
+                continue;
+            }
             if msg.message == edges::REFLOW || msg.message == edges::RESTART {
                 app.desktop.invalidate(msg.message == edges::RESTART);
             }
             if app.popup.as_ref().is_some_and(|s| s.hwnd() == msg.hwnd)
-                && (msg.message == DISMISS || msg.message == WM_CLOSE)
+                && (msg.message == DISMISS
+                    || msg.message == WM_CLOSE
+                    || (msg.message == WAKE && msg.wParam == 1))
             {
-                app.popup = None;
+                app.dismiss()?;
+                continue;
+            }
+            if msg.message == WM_TIMER
+                && msg.wParam == 2
+                && let Some(window) = app.popup.as_mut().filter(|w| w.hwnd() == msg.hwnd)
+            {
+                window.animate();
                 continue;
             }
             if msg.hwnd == app.dock.hwnd() {

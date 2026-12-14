@@ -74,10 +74,10 @@ fn playback(sessions: &Sessions, op: &str, s: &mut Status) -> windows::core::Res
     let meta = session.TryGetMediaPropertiesAsync()?.get()?;
     s.playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Playback::Playing;
     s.track = meta.Title()?.to_string_lossy();
-    if let Ok(artist) = meta.Artist() {
-        if !artist.is_empty() {
-            s.track.push_str(&format!(" · {artist}"));
-        }
+    if let Ok(artist) = meta.Artist()
+        && !artist.is_empty()
+    {
+        s.track.push_str(&format!(" · {artist}"));
     }
     Ok(())
 }
@@ -200,18 +200,10 @@ impl Monitor {
 // Only fixed, user-selected Windows commands can be issued by the UI.
 pub fn shortcut(action: &str) -> anyhow::Result<()> {
     let keys: &[u16] = match action {
-        "overview" => &[VK_LWIN, VK_TAB],
         "desktop" => &[VK_LWIN, VK_D],
         "leftDesk" => &[VK_LWIN, VK_CONTROL, VK_LEFT],
         "rightDesk" => &[VK_LWIN, VK_CONTROL, VK_RIGHT],
-        "notices" => &[VK_LWIN, VK_N],
-        "quick" => &[VK_LWIN, VK_A],
-        "clip" => &[VK_LWIN, VK_V],
-        "snip" => &[VK_LWIN, VK_SHIFT, VK_S],
-        "audioOut" => &[VK_LWIN, VK_CONTROL, VK_V],
         "files" => &[VK_LWIN, VK_E],
-        "input" => &[VK_LWIN, VK_SPACE],
-        "start" => &[VK_CONTROL, VK_ESCAPE],
         _ => anyhow::bail!("지원하지 않는 작업입니다."),
     };
     let mut input = Vec::with_capacity(keys.len() * 2);

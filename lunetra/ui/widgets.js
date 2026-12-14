@@ -4,7 +4,9 @@ function duration(total){
     return `${pad(Math.floor(total/60))}:${pad(total%60)}`;
 }
 function focusUpdate(s){
+    const changed=focusState.finished!==s.finished;
     focusState=s;
+    if(changed&&opts)drawInbox();
     if(!opts)return;
     const text=duration(s.seconds);
     const label=s.finished?'집중 완료':s.minutes?'집중 타이머':'스톱워치';
@@ -31,6 +33,6 @@ function widgets(){
           <div><span>메모리</span><strong data-live="ram"></strong><meter min="0" max="100" aria-label="메모리 사용률"></meter></div>
         </div>
         <div data-live="player"></div>
-        <div class="quickgrid widgetActions">${shortcut('clip','클립보드','content_paste')}${shortcut('files','파일 탐색기','folder')}${controls('calendar','달력','calendar_today')}${controls('tools','빠른 설정','tune')}</div>
+        <div class="quickgrid widgetActions">${controls('notices','알림 센터','notifications')}${shortcut('files','파일 탐색기','folder')}${controls('calendar','달력','calendar_today')}${controls('tools','빠른 설정','tune')}</div>
         <div class="pinrow">${starters}</div>`;
 }

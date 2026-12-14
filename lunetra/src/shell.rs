@@ -131,7 +131,7 @@ impl Scan<'_> {
     }
 }
 
-fn process_path(pid: u32) -> Option<PathBuf> {
+pub fn process_path(pid: u32) -> Option<PathBuf> {
     unsafe {
         let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if proc.is_null() {

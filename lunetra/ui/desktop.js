@@ -22,13 +22,13 @@ function shelf(preview){
     return `<div class="strip" ${preview?'inert':''}>
         <div class="start">
             <button class="home" data-act="find" title="앱 찾기 · Ctrl+Alt+Space" aria-label="앱 찾기">${mark}</button>
-            ${shortcut('overview','작업 보기','space_dashboard')}${controls('widgets','위젯','grid_view')}
+            ${controls('overview','작업 보기','space_dashboard')}${controls('widgets','위젯','grid_view')}
         </div>
         <div class="items">${apps}</div>
         <div class="end">
             ${!opts.status && opts.clock?timeButton():''}
             <div class="desks">${shortcut('leftDesk','이전 데스크톱','chevron_left')}${shortcut('desktop','바탕 화면 표시','desktop_windows')}${shortcut('rightDesk','다음 데스크톱','chevron_right')}</div>
-            ${!opts.status?controls('tools','빠른 설정','tune'):''}
+            ${!opts.status?alerts():''}${!opts.status?controls('tools','빠른 설정','tune'):''}
             ${controls('style','Lunetra 설정','settings')}
         </div>
     </div>`;
@@ -44,9 +44,7 @@ function statusBar(preview=false){
         <div class="center"><span data-live="focus"></span><span data-live="media"></span></div>
         <div class="right">
             <span data-live="metrics"></span>
-            ${opts.replace?controls('peek','Windows 알림 영역 10초 표시','expand_more'):''}
-            ${shortcut('input','입력 언어 전환','keyboard')}
-            ${shortcut('notices','Windows 알림 센터','notifications')}
+            ${controls('input','다음 입력 언어','keyboard')}${alerts()}
             <button class="cluster" data-act="tools" aria-label="빠른 설정" data-live="cluster">${icon('tune')}</button>
         </div>
     </div>`;
@@ -60,6 +58,7 @@ function renderTop(){
     }
     liveUpdate(statusData);
     focusUpdate(focusState);
+    indicators();
 }
 function setLive(key,fragment){
     document.querySelectorAll('[data-live="'+key+'"]').forEach(el=>{
@@ -93,21 +92,6 @@ function liveUpdate(s){
         row.querySelector('button').setAttribute('aria-pressed',!!s.muted);
     });
 }
-function quick(){
-    const tiles=[
-        ['system','network','wifi','네트워크'],['system','bluetooth','bluetooth','Bluetooth'],
-        ['shortcut','quick','tune','Windows 제어'],['system','display','light_mode','디스플레이'],
-        ['shortcut','audioOut','headphones','출력 장치'],['system','mixer','volume_up','볼륨 믹서'],
-        ['shortcut','clip','content_paste','클립보드'],['shortcut','snip','screenshot_monitor','화면 캡처'],
-        ['system','power','bolt','전원'],['system','focus','schedule','집중 모드'],
-        ['system','notifications','notifications','알림 설정'],['system','time','calendar_today','날짜와 시간']
-    ];
-    return `<div data-live="player"></div>
-        <div class="volume" hidden>${controls('mute','음소거','volume_up')}
-        <input type="range" min="0" max="100" step="1" aria-label="볼륨"><output></output></div>
-        <div class="quickgrid">${tiles.map(([action,key,sym,text])=>`<button data-act="${action}" data-id="${key}">${icon(sym)}${text}</button>`).join('')}</div>
-        <div data-live="resources"></div>`;
-}
 function calendar(){
     const now=new Date(),y=month.getFullYear(),m=month.getMonth();
     const start=new Date(y,m,1).getDay(),end=new Date(y,m+1,0).getDate();
@@ -118,20 +102,25 @@ function calendar(){
     });
     return `<div class="month">${controls('before','이전 달','chevron_left')}<button data-act="today">${y}년 ${m+1}월</button>${controls('after','다음 달','chevron_right')}</div>
         <div class="days">${Array.from('일월화수목금토',d=>`<strong>${d}</strong>`).join('')}${cells.join('')}</div>
-        <button class="tonal" data-act="shortcut" data-id="notices">${icon('notifications')}알림 센터</button>`;
+        <button class="tonal" data-act="notices">${icon('notifications')}알림 센터</button>`;
 }
-function flyout(key,target){
+function flyout(key,target,top=false){
+    anchoredTop=top;
     flyPage=key;
     selection=target||{};
     if(state)paintFlyout();
 }
 function paintFlyout(){
     if(!flyPage)return;
-    const headings={widgets:'위젯',find:'앱 찾기',group:'열린 창',tools:'빠른 설정',calendar:'달력',menu:'작업 표시줄'};
+    const headings={clipboard:'클립보드 기록',notices:'알림 센터',updates:'Windows 업데이트',overview:'작업 보기',widgets:'위젯',find:'앱 찾기',group:'열린 창',tools:'빠른 설정',calendar:'달력',menu:'작업 표시줄'};
     let body='';
     if(flyPage==='find')body=finder();
     if(flyPage==='widgets')body=widgets();
     if(flyPage==='tools')body=quick();
+    if(flyPage==='clipboard')body='<p>항목을 누르면 클립보드에 복사됩니다.</p><div class="history">기록 확인 중…</div>';
+    if(flyPage==='notices')body=notices();
+    if(flyPage==='updates')body=updatesPanel();
+    if(flyPage==='overview')body=`<section>${state.running.map(t=>listItem(t,'task',t.task,'')).join('')||'<p>열린 창이 없습니다.</p>'}</section>`;
     if(flyPage==='calendar')body=calendar();
     if(flyPage==='group'){
         body=`<section>${state.running.filter(t=>(t.leader??t.task)===selection.task).map(t=>listItem(t,'task',t.task,'')).join('')||'<p>열린 창이 없습니다.</p>'}</section>`;
@@ -143,9 +132,12 @@ function paintFlyout(){
             (pin!=null?action('launch','새로 실행','open_in_new',pin):action('auto',opts.autohide?'항상 표시':'자동 숨기기','visibility'))+
             action('bar','작업 표시줄 설정','tune')+'</div>';
     }
-    root.innerHTML=`<article class="enter"><header><h1>${headings[flyPage]}</h1>${flyPage==='tools'?controls('style','설정','settings'):''}${controls('close','닫기','close')}</header>${body}</article>`;
+    root.innerHTML=`<article><header><h1>${headings[flyPage]}</h1>${flyPage==='tools'?controls('style','설정','settings'):''}${controls('close','닫기','close')}</header>${body}</article>`;
     liveUpdate(statusData);
     focusUpdate(focusState);
+    activatePage(flyPage);
+    root.scrollTop=0;
+    enterSheet();
     if(flyPage==='find'){
         previous='';
         results();
@@ -180,7 +172,11 @@ function setupDesktop(){
         }
     });
     document.addEventListener('change',e=>{
-        if(e.target.type==='range')post('volume',{id:Number(e.target.value)});
+        const {control,index}=e.target.dataset;
+        if(!control)return;
+        const value=Number(e.target.value);
+        if(control==='master')post('volume',{id:value});
+        else request(control,{id:Number(index),value});
     });
     if(!dock)return;
     let hover;

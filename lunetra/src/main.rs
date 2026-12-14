@@ -1,16 +1,24 @@
 #![windows_subsystem = "windows"]
 mod app;
+mod brightness;
 mod catalog;
+mod clipboard;
+mod devices;
 mod edges;
 mod focus;
 mod guard;
 mod host;
 mod icons;
+mod inbox;
 mod live;
 mod model;
 mod motion;
+mod personalize;
 mod preview;
+mod services;
 mod shell;
+mod sound;
+mod updates;
 use std::{path::PathBuf, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::*,

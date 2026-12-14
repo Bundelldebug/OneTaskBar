@@ -121,7 +121,9 @@ fn document(role: Role, verify: bool) -> String {
                 "\n",
                 include_str!("../ui/desktop.css"),
                 "\n",
-                include_str!("../ui/widgets.css")
+                include_str!("../ui/widgets.css"),
+                "\n",
+                include_str!("../ui/controls.css")
             ),
         )
         .replace(
@@ -138,6 +140,10 @@ fn document(role: Role, verify: bool) -> String {
                 include_str!("../ui/widgets.js"),
                 "\n",
                 include_str!("../ui/desktop.js"),
+                "\n",
+                include_str!("../ui/controls.js"),
+                "\n",
+                include_str!("../ui/motion.js"),
                 "\n",
                 include_str!("../ui/app.js")
             ),
@@ -168,7 +174,8 @@ impl Surface {
                 lpfnWndProc: Some(proc),
                 hInstance: instance,
                 lpszClassName: class.as_ptr(),
-                hIcon: LoadIconW(instance, 1 as *const u16),
+                // MAKEINTRESOURCEW(1) is the numeric icon ID in lunetra.rc.
+                hIcon: LoadIconW(instance, std::ptr::without_provenance(1)),
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 ..Default::default()
             });

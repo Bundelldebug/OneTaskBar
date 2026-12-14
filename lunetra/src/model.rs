@@ -13,6 +13,7 @@ pub struct Options {
     pub media: bool,
     pub metrics: bool,
     pub previews: bool,
+    pub wallpaper: bool,
     pub theme: String,
     pub palette: usize,
     pub size: usize,
@@ -36,6 +37,7 @@ impl Default for Options {
             media: true,
             metrics: false,
             previews: true,
+            wallpaper: true,
             theme: "system".into(),
             palette: 0,
             size: 1,
@@ -63,6 +65,8 @@ impl Options {
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Profile {
+    #[serde(default)]
+    pub notifications: bool,
     pub options: Options,
     pub pins: Vec<PathBuf>,
 }
@@ -116,6 +120,7 @@ mod tests {
         .unwrap();
         assert_eq!(p.options.theme, "dark");
         assert!(p.options.replace && p.options.status);
+        assert!(p.options.wallpaper && !p.notifications);
         assert_eq!(p.pins[0], Path::new(r"C:\Music.exe"));
     }
 

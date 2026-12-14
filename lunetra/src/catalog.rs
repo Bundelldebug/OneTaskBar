@@ -7,6 +7,7 @@ use std::{
 };
 
 // One shared catalog for the settings search and the launcher. Refresh on demand.
+#[derive(Default)]
 pub struct Catalog {
     apps: Vec<PathBuf>,
     recent: Vec<PathBuf>,
@@ -15,17 +16,6 @@ pub struct Catalog {
     dirty: bool,
 }
 
-impl Default for Catalog {
-    fn default() -> Self {
-        Self {
-            apps: vec![],
-            recent: vec![],
-            pending: None,
-            loaded: None,
-            dirty: false,
-        }
-    }
-}
 impl Catalog {
     pub fn request(&mut self) {
         if self
