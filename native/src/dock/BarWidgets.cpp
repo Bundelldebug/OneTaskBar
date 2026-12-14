@@ -953,6 +953,7 @@ void BarWidgets::PositionStudioCard(const std::string& kind, const bool& same, c
 
 void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int& w, const int& pillCentre, const int& gap,
     int& shownWidth, int& x) {
+    (void)pillCentre;
     // Keep the chosen widget on its original wing without covering the next
     // target. On the right wing, anchor cleanly from the pill's left/center inside
     // the right lane so the card never jumps away from its pill or clips the monitor edge.
@@ -970,12 +971,20 @@ void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int&
         ? (int(studioRestAnchor.left) + w <= int(studioLane.right) - rim
                ? int(studioRestAnchor.left)
                : int(studioRestAnchor.right) - w)
-        : (pillCentre - w / 2);
+        : (int(studioRestAnchor.right) - w >= int(studioLane.left) + rim
+               ? int(studioRestAnchor.right) - w
+               : int(studioRestAnchor.left));
     if(available>=int(206.f*scale)){
         shownWidth=std::min(w,available);
+        const int leftAnchor = int(studioRestAnchor.left) + shownWidth <= int(studioLane.right) - rim
+            ? int(studioRestAnchor.left)
+            : int(studioRestAnchor.right) - shownWidth;
+        const int rightAnchor = int(studioRestAnchor.right) - shownWidth >= int(studioLane.left) + rim
+            ? int(studioRestAnchor.right) - shownWidth
+            : int(studioRestAnchor.left);
         const int lo=int(studioLane.left)+int(std::ceil(leftNeed))+rim;
         const int hi=int(studioLane.right)-int(std::ceil(rightNeed))-shownWidth-rim;
-        if(lo<=hi)x=std::clamp(slot==Slot::Right ? std::min(preferredX, int(studioRestAnchor.left)) : (pillCentre-shownWidth/2),lo,hi);
+        if(lo<=hi)x=std::clamp(slot==Slot::Right ? leftAnchor : rightAnchor,lo,hi);
     }else if(room>=w){
         const int safeRim=std::min((room-w)/2,rim);
         x=std::clamp(preferredX,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
@@ -1395,7 +1404,7 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     if(kind=="weather"){WeatherReport r;if(ReadForecast(r))return 114.f+27*r.days.size()+20;return 102;}
     if(kind=="ai-usage"){
         size_t n = std::max<size_t>(1, ai_usage::Snapshot().size());
-        return 54.f + float(n) * 58.f + 12.f;
+        return 54.f + float(n) * 92.f + 12.f;
     }
     if(kind=="reminders"){
         size_t n = std::clamp<size_t>(google_tasks::List().size(), 1, 6);

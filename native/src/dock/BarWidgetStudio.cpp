@@ -113,7 +113,7 @@ bool BarWidgets::HandleStudioAction(float& x, float& y, const std::string& kind)
     if(kind=="media"){if(y>=76)PressCard();return true;}
     if(kind=="ai-usage"){
         auto list = ai_usage::Snapshot();
-        int idx = int((y - 44.f) / 58.f);
+        int idx = int((y - 44.f) / 92.f);
         if (!probe && idx >= 0 && size_t(idx) < list.size()) {
             ai_usage::OpenService(list[size_t(idx)].service);
             Fold();
@@ -311,11 +311,16 @@ void BarWidgets::DrawStudioDetails(ID2D1DeviceContext*& ctx, const std::string& 
                 canvas.b->SetColor(dot);
                 ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(24.f, y + 11.f), 4.5f, 4.5f), canvas.b.Get());
             }
-            canvas.text(entry.name, 36.f, y, w - 74.f, y + 22.f, 13.5f, canvas.ink, true);
-            canvas.text(entry.summary, w - 72.f, y, w - 19.f, y + 22.f, 13.5f, dot, true, Align::Trailing);
-            canvas.meter(19.f, y + 25.f, w - 38.f, double(entry.usedPercent) / 100.0, dot);
-            canvas.text(entry.detail, 19.f, y + 32.f, w - 19.f, y + 50.f, 11.f, canvas.muted);
-            y += 58.f;
+            canvas.text(entry.name, 36.f, y, w - 19.f, y + 22.f, 13.5f, canvas.ink, true);
+            canvas.text(entry.detail.empty() ? L"5h" : entry.detail, 19.f, y + 22.f, w - 66.f, y + 38.f, 11.f, canvas.muted);
+            canvas.text(entry.summary, w - 66.f, y + 22.f, w - 19.f, y + 38.f, 11.5f, dot, true, Align::Trailing);
+            canvas.meter(19.f, y + 40.f, w - 38.f, double(entry.usedPercent) / 100.0, dot);
+            std::wstring wSum = entry.weeklySummary.empty() ? (std::to_wstring(entry.weeklyPercent) + L"%") : entry.weeklySummary;
+            std::wstring wDet = entry.weeklyDetail.empty() ? std::wstring(translate(L"주간 한도")) : entry.weeklyDetail;
+            canvas.text(wDet, 19.f, y + 52.f, w - 66.f, y + 68.f, 11.f, canvas.muted);
+            canvas.text(wSum, w - 66.f, y + 52.f, w - 19.f, y + 68.f, 11.5f, dot, true, Align::Trailing);
+            canvas.meter(19.f, y + 70.f, w - 38.f, double(entry.weeklyPercent) / 100.0, dot);
+            y += 92.f;
         }
     }else if(kind=="reminders"){
         canvas.head("clipboard", google_tasks::Connected() ? translate(L"리마인더 · Google") : translate(L"리마인더"));

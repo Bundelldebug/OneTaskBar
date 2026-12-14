@@ -62,7 +62,7 @@ std::wstring FormatTokens(long long tokens) {
     return buf;
 }
 
-std::wstring FormatResetUnix(long long epochSeconds) {
+std::wstring FormatResetUnix(long long epochSeconds, bool withDate = false) {
     if (epochSeconds <= 0) return {};
     ULARGE_INTEGER li{};
     li.QuadPart = (unsigned long long)(epochSeconds + 11644473600LL) * 10000000ULL;
@@ -70,7 +70,8 @@ std::wstring FormatResetUnix(long long epochSeconds) {
     SYSTEMTIME st{};
     if (!FileTimeToLocalFileTime(&ft, &local) || !FileTimeToSystemTime(&local, &st)) return {};
     wchar_t buf[32]{};
-    swprintf(buf, 32, L"%02d:%02d", st.wHour, st.wMinute);
+    if (withDate) swprintf(buf, 32, L"%02d/%02d %02d:%02d", st.wMonth, st.wDay, st.wHour, st.wMinute);
+    else swprintf(buf, 32, L"%02d:%02d", st.wHour, st.wMinute);
     return std::wstring(loc::Say(L"초기화 ", L"Resets ", L"リセット ", L"重置 ")) + buf;
 }
 
@@ -152,45 +153,78 @@ Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULO
     CollectRecentFiles(codexDir + L"\\sessions", L".jsonl", cut7d, 4, files);
     std::sort(files.begin(), files.end(), [](const RecentFile& a, const RecentFile& b) { return a.writeTicks > b.writeTicks; });
 
-    int exactPct = -1;
-    long long resetAt = 0;
-    long long recentTokens = 0;
-    int recentSessions = 0;
-    for (size_t i = 0; i < files.size() && i < 12; ++i) {
-        if (files[i].writeTicks >= cut5h) ++recentSessions;
+    int exact5h = -1, exact7d = -1;
+    long long reset5h = 0, reset7d = 0;
+    long long tokens5h = 0, tokens7d = 0;
+    int sessions5h = 0, sessions7d = int(files.size());
+    for (size_t i = 0; i < files.size() && i < 20; ++i) {
+        const bool in5h = files[i].writeTicks >= cut5h;
+        if (in5h) ++sessions5h;
         std::string tail = ReadTail(files[i].path, 65536);
         if (tail.empty()) continue;
-        if (exactPct < 0) {
+        if (exact5h < 0 || exact7d < 0) {
             size_t rl = tail.rfind("\"rate_limits\"");
             if (rl != std::string::npos) {
-                long long pct = FindJsonIntAfter(tail, rl, "used_percent", 260);
-                if (pct >= 0 && pct <= 100) {
-                    exactPct = int(pct);
-                    resetAt = FindJsonIntAfter(tail, rl, "resets_at", 320);
+                size_t pri = tail.find("\"primary\"", rl);
+                if (pri != std::string::npos && pri - rl < 200) {
+                    long long pct = FindJsonIntAfter(tail, pri, "used_percent", 220);
+                    if (pct >= 0 && pct <= 100 && exact5h < 0) {
+                        exact5h = int(pct);
+                        reset5h = FindJsonIntAfter(tail, pri, "resets_at", 280);
+                    }
+                } else if (exact5h < 0) {
+                    long long pct = FindJsonIntAfter(tail, rl, "used_percent", 260);
+                    if (pct >= 0 && pct <= 100) {
+                        exact5h = int(pct);
+                        reset5h = FindJsonIntAfter(tail, rl, "resets_at", 320);
+                    }
+                }
+                size_t sec = tail.find("\"secondary\"", rl);
+                if (sec != std::string::npos && sec - rl < 450 && exact7d < 0) {
+                    long long pct = FindJsonIntAfter(tail, sec, "used_percent", 220);
+                    if (pct >= 0 && pct <= 100) {
+                        exact7d = int(pct);
+                        reset7d = FindJsonIntAfter(tail, sec, "resets_at", 280);
+                    }
                 }
             }
         }
-        if (files[i].writeTicks >= cut5h) {
-            size_t tc = tail.rfind("\"total_token_usage\"");
-            if (tc != std::string::npos) {
-                long long tot = FindJsonIntAfter(tail, tc, "total_tokens", 260);
-                if (tot > 0) recentTokens += tot;
+        size_t tc = tail.rfind("\"total_token_usage\"");
+        if (tc != std::string::npos) {
+            long long tot = FindJsonIntAfter(tail, tc, "total_tokens", 260);
+            if (tot > 0) {
+                tokens7d += tot;
+                if (in5h) tokens5h += tot;
             }
         }
     }
-    if (exactPct >= 0) {
-        e.usedPercent = exactPct;
+    if (exact5h >= 0) {
+        e.usedPercent = exact5h;
         e.exactLimit = true;
-        e.summary = std::to_wstring(exactPct) + L"%";
-        std::wstring rst = FormatResetUnix(resetAt);
-        e.detail = !rst.empty() ? rst : (recentTokens > 0 ? FormatTokens(recentTokens) : loc::T(L"5시간 한도"));
+        e.summary = std::to_wstring(exact5h) + L"%";
+        std::wstring rst = FormatResetUnix(reset5h, false);
+        e.detail = L"5h · " + (!rst.empty() ? rst : (tokens5h > 0 ? FormatTokens(tokens5h) : std::wstring(loc::T(L"한도"))));
     } else {
-        int est = recentTokens > 0 ? int(std::min<long long>(100, recentTokens / 15000)) : std::min(100, recentSessions * 12);
+        int est = tokens5h > 0 ? int(std::min<long long>(100, tokens5h / 15000)) : std::min(100, sessions5h * 12);
         e.usedPercent = std::clamp(est, 0, 100);
         e.summary = std::to_wstring(e.usedPercent) + L"%";
-        e.detail = recentTokens > 0 ? (L"5h · " + FormatTokens(recentTokens))
-                 : recentSessions > 0 ? (std::wstring(loc::T(L"최근 5시간 · 세션 ")) + std::to_wstring(recentSessions))
-                 : loc::T(L"대기 중");
+        e.detail = tokens5h > 0 ? (L"5h · " + FormatTokens(tokens5h))
+                 : sessions5h > 0 ? (std::wstring(loc::T(L"5h · 세션 ")) + std::to_wstring(sessions5h))
+                 : std::wstring(loc::T(L"5h · 대기 중"));
+    }
+    if (exact7d >= 0) {
+        e.weeklyPercent = exact7d;
+        e.exactWeekly = true;
+        e.weeklySummary = std::to_wstring(exact7d) + L"%";
+        std::wstring rst = FormatResetUnix(reset7d, true);
+        e.weeklyDetail = std::wstring(loc::T(L"주간 · ")) + (!rst.empty() ? rst : (tokens7d > 0 ? FormatTokens(tokens7d) : std::wstring(loc::T(L"한도"))));
+    } else {
+        int estW = tokens7d > 0 ? int(std::min<long long>(100, tokens7d / 150000)) : std::min(100, sessions7d * 4);
+        e.weeklyPercent = std::clamp(estW, 0, 100);
+        e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
+        e.weeklyDetail = tokens7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + FormatTokens(tokens7d))
+                       : sessions7d > 0 ? (std::wstring(loc::T(L"주간 · 세션 ")) + std::to_wstring(sessions7d))
+                       : std::wstring(loc::T(L"주간 · 대기 중"));
     }
     return e;
 }
@@ -210,42 +244,48 @@ Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, cons
     else if (PathExists(claudeLocal + L"\\claude.exe")) e.launchExe = claudeLocal + L"\\claude.exe";
 
     const ULONGLONG cut5h = nowTicks > 5ULL * 3600ULL * 10000000ULL ? nowTicks - 5ULL * 3600ULL * 10000000ULL : 0;
+    const ULONGLONG cut7d = nowTicks > 7ULL * 86400ULL * 10000000ULL ? nowTicks - 7ULL * 86400ULL * 10000000ULL : 0;
     std::vector<RecentFile> files;
-    CollectRecentFiles(claudeHome + L"\\projects", L".jsonl", cut5h, 3, files);
+    CollectRecentFiles(claudeHome + L"\\projects", L".jsonl", cut7d, 3, files);
     std::sort(files.begin(), files.end(), [](const RecentFile& a, const RecentFile& b) { return a.writeTicks > b.writeTicks; });
 
-    long long totalTokens = 0;
-    int turns = 0;
-    for (size_t i = 0; i < files.size() && i < 16; ++i) {
+    long long tokens5h = 0, tokens7d = 0;
+    int turns5h = 0, turns7d = 0;
+    for (size_t i = 0; i < files.size() && i < 32; ++i) {
+        const bool in5h = files[i].writeTicks >= cut5h;
         std::string chunk = ReadTail(files[i].path, 131072);
         size_t pos = 0;
         while ((pos = chunk.find("\"usage\":", pos)) != std::string::npos) {
             long long inTok = FindJsonIntAfter(chunk, pos, "input_tokens", 160);
             long long outTok = FindJsonIntAfter(chunk, pos, "output_tokens", 200);
             if (inTok > 0 || outTok > 0) {
-                totalTokens += std::max<long long>(0, inTok) + std::max<long long>(0, outTok);
-                ++turns;
+                long long sum = std::max<long long>(0, inTok) + std::max<long long>(0, outTok);
+                tokens7d += sum;
+                ++turns7d;
+                if (in5h) {
+                    tokens5h += sum;
+                    ++turns5h;
+                }
             }
             pos += 8;
         }
     }
-    // Claude Pro/Max uses a rolling 5-hour window (~45 standard turns or ~400K direct tokens per 5h baseline).
-    int pctByTurns = turns * 100 / 45;
-    int pctByTok = int(totalTokens / 4000);
-    e.usedPercent = std::clamp(std::max(pctByTurns, pctByTok), 0, 100);
+    // Claude Pro/Max uses a rolling 5-hour window (~45 turns / ~400K tokens) and a 7-day weekly window (~450 turns / ~4M tokens).
+    e.usedPercent = std::clamp(std::max(turns5h * 100 / 45, int(tokens5h / 4000)), 0, 100);
     e.summary = std::to_wstring(e.usedPercent) + L"%";
-    if (turns > 0) {
-        e.detail = L"5h · " + std::to_wstring(turns) + loc::T(L"회 · ") + FormatTokens(totalTokens);
-    } else {
-        e.detail = loc::T(L"최근 5시간 사용 없음");
-    }
+    e.detail = turns5h > 0 ? (L"5h · " + std::to_wstring(turns5h) + loc::T(L"회 · ") + FormatTokens(tokens5h))
+                           : std::wstring(loc::T(L"5h · 사용 없음"));
+    e.weeklyPercent = std::clamp(std::max(turns7d * 100 / 450, int(tokens7d / 40000)), 0, 100);
+    e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
+    e.weeklyDetail = turns7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + std::to_wstring(turns7d) + loc::T(L"회 · ") + FormatTokens(tokens7d))
+                                 : std::wstring(loc::T(L"주간 · 사용 없음"));
     return e;
 }
 
 Entry ScanAntigravity(const std::wstring& profile, const std::wstring& localApp, ULONGLONG nowTicks) {
     Entry e;
     e.service = Service::Antigravity;
-    e.name = L"Antigravity";
+    e.name = L"Antigravity · Gemini";
     e.color = 0x4285F4;
     const std::wstring agyDir = profile + L"\\.gemini\\antigravity";
     const std::wstring agyExe = localApp + L"\\Programs\\Antigravity\\Antigravity.exe";
@@ -255,24 +295,31 @@ Entry ScanAntigravity(const std::wstring& profile, const std::wstring& localApp,
     else e.launchAppId = L"Electron.App.Antigravity";
 
     const ULONGLONG cut5h = nowTicks > 5ULL * 3600ULL * 10000000ULL ? nowTicks - 5ULL * 3600ULL * 10000000ULL : 0;
-    std::vector<RecentFile> convs, brains;
-    CollectRecentFiles(agyDir + L"\\conversations", L"", cut5h, 1, convs);
-    CollectRecentFiles(agyDir + L"\\brain", L".jsonl", cut5h, 3, brains);
-    long long bytes5h = 0;
+    const ULONGLONG cut7d = nowTicks > 7ULL * 86400ULL * 10000000ULL ? nowTicks - 7ULL * 86400ULL * 10000000ULL : 0;
+    std::vector<RecentFile> convs;
+    CollectRecentFiles(agyDir + L"\\conversations", L"", cut7d, 1, convs);
+    long long bytes5h = 0, bytes7d = 0;
+    int convs5h = 0, convs7d = 0;
     for (const auto& f : convs) {
         WIN32_FILE_ATTRIBUTE_DATA d{};
+        long long sz = 0;
         if (GetFileAttributesExW(f.path.c_str(), GetFileExInfoStandard, &d))
-            bytes5h += (static_cast<long long>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+            sz = (static_cast<long long>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+        ++convs7d;
+        bytes7d += sz;
+        if (f.writeTicks >= cut5h) {
+            ++convs5h;
+            bytes5h += sz;
+        }
     }
-    int activeConvs = int(convs.size());
-    int estPct = std::clamp(std::max(activeConvs * 14, int(bytes5h / 450000LL)), 0, 100);
-    e.usedPercent = estPct;
-    e.summary = std::to_wstring(estPct) + L"%";
-    if (activeConvs > 0) {
-        e.detail = std::wstring(loc::T(L"5h · 대화 ")) + std::to_wstring(activeConvs) + loc::T(L"개");
-    } else {
-        e.detail = loc::T(L"최근 5시간 사용 없음");
-    }
+    e.usedPercent = std::clamp(std::max(convs5h * 14, int(bytes5h / 450000LL)), 0, 100);
+    e.summary = std::to_wstring(e.usedPercent) + L"%";
+    e.detail = convs5h > 0 ? (L"Gemini 5h · " + std::wstring(loc::T(L"대화 ")) + std::to_wstring(convs5h) + loc::T(L"개"))
+                           : std::wstring(loc::T(L"Gemini 5h · 사용 없음"));
+    e.weeklyPercent = std::clamp(std::max(convs7d * 3, int(bytes7d / 3600000LL)), 0, 100);
+    e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
+    e.weeklyDetail = convs7d > 0 ? (L"Gemini " + std::wstring(loc::T(L"주간 · 대화 ")) + std::to_wstring(convs7d) + loc::T(L"개"))
+                                 : std::wstring(loc::T(L"Gemini 주간 · 사용 없음"));
     return e;
 }
 
@@ -336,9 +383,11 @@ std::wstring CompactSummary() {
     auto list = Snapshot();
     if (list.empty()) return {};
     // Show the highest-usage installed service concisely (e.g. "AI · Claude 24%") or compact pair.
-    auto peak = std::max_element(list.begin(), list.end(), [](const Entry& a, const Entry& b) { return a.usedPercent < b.usedPercent; });
-    std::wstring shortName = peak->service == Service::Antigravity ? L"AGY" : peak->name;
-    return shortName + L" " + std::to_wstring(peak->usedPercent) + L"%";
+    auto peak = std::max_element(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
+        return std::max(a.usedPercent, a.weeklyPercent) < std::max(b.usedPercent, b.weeklyPercent);
+    });
+    std::wstring shortName = peak->service == Service::Antigravity ? L"Gemini" : peak->name;
+    return shortName + L" " + std::to_wstring(peak->usedPercent) + L"%/" + std::to_wstring(peak->weeklyPercent) + L"%";
 }
 
 void OpenService(Service service) {

@@ -152,28 +152,13 @@ void TopBar::OffsetSideGroup(const RECT& mon, const LONG& gap, const LONG& gutte
     const RECT clipboard=fixedSourceSuppressed?RECT{}:band(*right,referenceRightBase,false);
     RECT controls=clipboard;
     if(!IsRectEmpty(&status))UnionRect(&controls,&clipboard,&status);
-    // Keep left and right widget lanes symmetric around the screen center when both wings have room,
-    // and avoid shrinking/bouncing the right lane from its own expanding widget card.
+    // Place left and right widget lanes directly beside the clock and right controls without leaving an empty gap.
     const LONG clockW=referenceLeftBase.right-referenceLeftBase.left;
     const LONG rawLeftEnd=std::max(mon.left+gutter,center.left-2*gap-clockW);
     const LONG rightBaseEnd=IsRectEmpty(&controls)?center.right+gap:std::max(center.right+gap,controls.right);
     const LONG rawRightStart=std::min(mon.right-gutter,rightBaseEnd+gap);
-    LONG symLeftEnd=rawLeftEnd;
-    LONG symRightStart=rawRightStart;
-    if (IsRectEmpty(&studioFootprints[0]) && IsRectEmpty(&studioFootprints[1]) && !HomeInMotion()) {
-        const LONG distL=std::max<LONG>(0,referenceCenter-rawLeftEnd);
-        const LONG distR=std::max<LONG>(0,rawRightStart-referenceCenter);
-        const LONG balanced=std::max(distL,distR);
-        const LONG candLeft=referenceCenter-balanced;
-        const LONG candRight=referenceCenter+balanced;
-        const LONG minWing=LONG(std::lround(180.f*left->Scale()));
-        if (candLeft-(mon.left+gutter)>=minWing && (mon.right-gutter)-candRight>=minWing) {
-            symLeftEnd=candLeft;
-            symRightStart=candRight;
-        }
-    }
-    referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,symLeftEnd),referenceLeftBase.bottom};
-    referenceWorldLane={std::min(mon.right-gutter,symRightStart),referenceY,mon.right-gutter,referenceRightBase.bottom};
+    referenceWidgetLane={mon.left+gutter,referenceY,std::max(mon.left+gutter,rawLeftEnd),referenceLeftBase.bottom};
+    referenceWorldLane={std::min(mon.right-gutter,rawRightStart),referenceY,mon.right-gutter,referenceRightBase.bottom};
     if(companionLaneGeometry)companionLaneGeometry(clock,controls,detail);
 }
 

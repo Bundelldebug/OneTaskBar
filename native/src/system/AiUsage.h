@@ -8,13 +8,17 @@ enum class Service { ChatGPT, Claude, Antigravity };
 
 struct Entry {
     Service service = Service::ChatGPT;
-    std::wstring name;      // "ChatGPT", "Claude", "Antigravity"
+    std::wstring name;      // "ChatGPT", "Claude", "Antigravity · Gemini"
     unsigned color = 0x10A37F;
     bool installed = false;
-    int usedPercent = 0;    // 0..100 rolling window usage/quota estimate or exact session rate_limit
+    int usedPercent = 0;    // 0..100 5-hour rolling window usage/quota
     bool exactLimit = false;
-    std::wstring summary;   // e.g. "24%" or "여유 76%"
-    std::wstring detail;    // e.g. "5시간 11회 · 142K tok" or "초기화 14:30"
+    std::wstring summary;   // e.g. "24%"
+    std::wstring detail;    // e.g. "5h · 초기화 14:30" or "5h · 142K tok"
+    int weeklyPercent = 0;  // 0..100 weekly (7d) rolling window usage/quota
+    bool exactWeekly = false;
+    std::wstring weeklySummary; // e.g. "18%"
+    std::wstring weeklyDetail;  // e.g. "주간 · 초기화 12/18 14:30"
     std::wstring launchAppId;
     std::wstring launchExe;
 };

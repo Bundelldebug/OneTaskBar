@@ -1,5 +1,8 @@
 #include "shell/StartKey.h"
 
+#include <dwmapi.h>
+#include <shellapi.h>
+
 #include "shell/AdminSupport.h"
 
 namespace otb {
@@ -12,7 +15,7 @@ HWND target = nullptr;
 UINT notice = 0;
 DWORD held = 0;
 ULONGLONG volumeKeyAt = 0;
-bool takeStart = true, takeSearch = true;
+bool takeStart = true, takeSearch = true, fullscreenActive = false;
 bool solo = false, searchHeld = false, taskView = false, tabHeld = false;
 // WindowSwitchGesture: whether the strip is up, whether Alt has been used for it, and the keys whose release is ours.
 bool switching = false, switcher = false, altUsed = false, consumed[256] = {};
@@ -23,25 +26,40 @@ int remote = -1;
 void Post(StartKey::Command command, LPARAM value = 0) { PostMessageW(target, notice, command, value); }
 
 bool IsForegroundFullscreen() {
+    QUERY_USER_NOTIFICATION_STATE qns{};
+    if (SHQueryUserNotificationState(&qns) == S_OK && qns == QUNS_RUNNING_D3D_FULL_SCREEN) return true;
     HWND front = GetForegroundWindow();
-    if (!front || !IsWindowVisible(front) || IsIconic(front)) return false;
+    if (!front) return fullscreenActive;
+    if (HWND root = GetAncestor(front, GA_ROOT)) front = root;
+    if (!IsWindowVisible(front) || IsIconic(front)) return fullscreenActive;
     DWORD pid = 0;
     GetWindowThreadProcessId(front, &pid);
-    if (pid == GetCurrentProcessId()) return false;
+    if (pid == GetCurrentProcessId()) return fullscreenActive;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(front, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
     wchar_t cls[64]{};
     GetClassNameW(front, cls, ARRAYSIZE(cls));
     if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
         wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
         return false;
     }
-    const auto st = GetWindowLongPtrW(front, GWL_STYLE);
-    if ((st & WS_CAPTION) && (st & WS_MAXIMIZE)) return false;
     HMONITOR mon = MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{sizeof(mi)};
-    RECT box{};
-    if (!mon || !GetMonitorInfoW(mon, &mi) || !GetWindowRect(front, &box)) return false;
-    return box.left <= mi.rcMonitor.left + 1 && box.top <= mi.rcMonitor.top + 1 &&
-           box.right >= mi.rcMonitor.right - 1 && box.bottom >= mi.rcMonitor.bottom - 1;
+    if (!mon || !GetMonitorInfoW(mon, &mi)) return false;
+    const auto covers = [&](const RECT& r) {
+        return !IsRectEmpty(&r) && r.left <= mi.rcMonitor.left + 1 && r.top <= mi.rcMonitor.top + 1 &&
+               r.right >= mi.rcMonitor.right - 1 && r.bottom >= mi.rcMonitor.bottom - 1;
+    };
+    RECT client{}, frame{};
+    if (!GetClientRect(front, &client)) return false;
+    POINT tl{client.left, client.top}, br{client.right, client.bottom};
+    if (!ClientToScreen(front, &tl) || !ClientToScreen(front, &br)) return false;
+    if (!covers({tl.x, tl.y, br.x, br.y})) return false;
+    if (FAILED(DwmGetWindowAttribute(front, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame))) &&
+        !GetWindowRect(front, &frame)) {
+        return false;
+    }
+    return covers(frame);
 }
 
 static bool PostSwitchKey(DWORD& key, bool& altKey) {
@@ -129,16 +147,31 @@ int StartKey::Remote(DWORD key, int bits) {
     remote = bits;
     bool down = (bits & admin::kDown) != 0;
     bool swallow = Switch(key, down);
+    int sendMask = 0;
     if (!swallow) {
         bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
         bool fullscreen = IsForegroundFullscreen();
         if (key == VK_LWIN || key == VK_RWIN) {
-            swallow = TrackHeldKey(down, key, modifiers);
+            if (!down && held == key) {
+                held = 0;
+                if (solo && !modifiers && (takeStart || fullscreen)) {
+                    sendMask = 4;  // ask elevated helper to send kUnused tap + Win release (avoids UIPI)
+                    Post(kStart);
+                    swallow = true;
+                }
+            } else {
+                swallow = TrackHeldKey(down, key, modifiers);
+            }
         } else if (key == VK_TAB && !down && tabHeld) {
             tabHeld = false;
             swallow = true;
         } else if (key == VK_TAB && down && held && !modifiers && taskView) {
-            HandleTabChord();
+            solo = false;
+            if (!tabHeld) {
+                tabHeld = true;
+                sendMask = 8;  // ask elevated helper to send kUnused tap
+                Post(kTaskView);
+            }
             swallow = true;
         } else if ((key == 'S' || key == 'Q') && !down && searchHeld) {
             searchHeld = false;
@@ -148,8 +181,7 @@ int StartKey::Remote(DWORD key, int bits) {
             if ((key == 'S' || key == 'Q') && held && !modifiers && (takeSearch || fullscreen)) {
                 if (!searchHeld) {
                     searchHeld = true;
-                    INPUT inputs[] = {Key(kUnused, false), Key(kUnused, true)};
-                    SendInput(2, inputs, sizeof(INPUT));
+                    sendMask = 8;
                     Post(kSearch);
                 }
                 swallow = true;
@@ -157,13 +189,15 @@ int StartKey::Remote(DWORD key, int bits) {
         }
     }
     remote = -1;
-    return (swallow ? 1 : 0) | (switching || altUsed ? 2 : 0);
+    return (swallow ? 1 : 0) | (switching || altUsed ? 2 : 0) | sendMask;
 }
 
 void StartKey::SetStartKeys(bool start, bool search) {
     takeStart = start;
     takeSearch = search;
 }
+
+void StartKey::SetFullscreenActive(bool active) { fullscreenActive = active; }
 
 void StartKey::SystemStart() {
     INPUT inputs[] = {Key(VK_CONTROL, false), Key(VK_ESCAPE, false), Key(VK_ESCAPE, true), Key(VK_CONTROL, true)};

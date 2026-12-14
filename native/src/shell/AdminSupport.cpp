@@ -88,6 +88,18 @@ LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
             HWND app = FindWindowW(AppControl::kClass, nullptr);
             if (app && SendMessageTimeoutW(app, kRemoteKey, data->vkCode, bits, SMTO_ABORTIFHUNG, 80, &answer)) {
                 switching = (answer & 2) != 0;
+                if (answer & 4) {
+                    INPUT inputs[3]{};
+                    inputs[0].type = INPUT_KEYBOARD; inputs[0].ki.wVk = 0xE8; inputs[0].ki.dwExtraInfo = 0x4F54424B;
+                    inputs[1].type = INPUT_KEYBOARD; inputs[1].ki.wVk = 0xE8; inputs[1].ki.dwFlags = KEYEVENTF_KEYUP; inputs[1].ki.dwExtraInfo = 0x4F54424B;
+                    inputs[2].type = INPUT_KEYBOARD; inputs[2].ki.wVk = WORD(data->vkCode); inputs[2].ki.dwFlags = KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY; inputs[2].ki.dwExtraInfo = 0x4F54424B;
+                    SendInput(3, inputs, sizeof(INPUT));
+                } else if (answer & 8) {
+                    INPUT inputs[2]{};
+                    inputs[0].type = INPUT_KEYBOARD; inputs[0].ki.wVk = 0xE8; inputs[0].ki.dwExtraInfo = 0x4F54424B;
+                    inputs[1].type = INPUT_KEYBOARD; inputs[1].ki.wVk = 0xE8; inputs[1].ki.dwFlags = KEYEVENTF_KEYUP; inputs[1].ki.dwExtraInfo = 0x4F54424B;
+                    SendInput(2, inputs, sizeof(INPUT));
+                }
                 if (answer & 1) return 1;
             } else {
                 switching = false;

@@ -8,6 +8,7 @@
 #include "shell/Takeover.h"
 #include "dock/DexLayout.h"
 #include "shell/AdminSupport.h"
+#include "shell/StartKey.h"
 #include "dock/DockDisplays.h"
 
 #include <shellapi.h>
@@ -1432,6 +1433,7 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     bool was = concealedFull || concealedTray;
     concealedFull = fullscreen;
     concealedTray = tray;
+    if (this == Origin()) StartKey::SetFullscreenActive(fullscreen);
     if (!fullscreen || tray) {
         fullRevealed = false;
     }
