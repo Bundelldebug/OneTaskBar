@@ -1,0 +1,63 @@
+#pragma once
+#include <optional>
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+
+#include "shell/StartKey.h"
+
+namespace otb {
+
+// The app's hidden top-level window: `--stop` closes it, a sign-out or shutdown reaches it, and with `replace` it
+// keeps Explorer's taskbar away (shell/Takeover) and listens for the Windows key (shell/StartKey).
+class AppControl {
+public:
+    static constexpr wchar_t kClass[] = L"VeloraBar.Control";
+    // `replace` takes Explorer's taskbar until this object goes.
+    explicit AppControl(bool replace);
+    ~AppControl();
+    AppControl(const AppControl&) = delete;
+    AppControl& operator=(const AppControl&) = delete;
+
+    // Windows key alone (false) or Win+S (true).
+    std::function<void(bool search)> startKey;
+    // Alt+Tab: a StartKey::Command from kSwitchCycle on, with its value.
+    std::function<void(int command, int value)> switchKey;
+    // Win+Tab.
+    std::function<void()> taskViewKey;
+    // The wallpaper, display or work area changed.
+    std::function<void()> desktopChanged;
+    // The Windows taskbar was shown or hidden again (ShowTray).
+    std::function<void(bool shown)> trayShown;
+    // `--settings` from another start of the app.
+    std::function<void()> openSettings;
+    static constexpr UINT kSettingsMessage = WM_APP + 92;
+    // --open-panel widgets (the desktop's right-click entry).
+    std::function<void()> addWidgets;
+    static constexpr UINT kWidgetsMessage = WM_APP + 93;
+    // Read-only runtime state bits (no titles, app names, notifications or user data).
+    std::function<UINT32()> runtimeState;
+    static constexpr UINT kRuntimeStateMessage = WM_APP + 95;
+    // maintenance::BeginLinkNotifications' answer (an outside::Result).
+    std::function<void(int result)> notificationsLinked;
+    static constexpr UINT kLinkedMessage = WM_APP + 96;
+    // Shows the Windows taskbar, with its tray icons, until the pointer and the keyboard have left it for a while.
+    void ShowTray();
+
+private:
+    static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
+    LRESULT Message(UINT message, WPARAM w, LPARAM l);
+    void EndTray();
+
+    HWND window = nullptr;
+    bool replace = false, tray = false;
+    ULONGLONG trayUsed = 0;
+    UINT taskbarCreated = 0;
+    std::unique_ptr<StartKey> keys;
+
+    void TrackTrayUsage();
+    std::optional<LRESULT> DispatchShellControl(UINT& message, WPARAM& wParam, LPARAM& lParam);
+};
+
+}  // namespace otb

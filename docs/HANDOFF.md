@@ -1,5 +1,21 @@
 # Shared handoff
 
+## Velora Bar 1.0.0 — Standalone Material 3 Expressive Store Edition, 2026-12-14 (built & packaged)
+
+Derived from One TaskBar Native (`8ce6b5b`) in standalone folder [velora-bar](../velora-bar/README.md) for future paid Microsoft Store release. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.
+
+- **Pure Material 3 Expressive (zero One UI)**: Removed all One UI 8.5 / 9.0 / 9.5 / Fluid UI skins, Dex mode, and UI version picker. Added `velora-bar/src/ui/M3Expressive.{h,cpp}` implementing official `m3.material.io` tokens:
+  - Expressive Spring Physics (`Motion.h`): Fast Spatial `0.6 / 800`, Default Spatial `0.8 / 380`, Slow Spatial `0.8 / 200`, Effects `1.0 / 3800·1600·800`.
+  - Dynamic Tonal Palette (`surface`, `surfaceContainerLowest..Highest`, `primary/secondary/tertiary` containers, `outlineVariant`) seeded from desktop wallpaper or 6 expressive presets (`M3SeedPreset`).
+  - Shape Scale & Morphing (`LargeIncreased 20dp`, `ExtraLargeIncreased 32dp`, pill↔12dp/16dp active morphs on chips, buttons, and Quick Settings tiles), M3E Switches with checkmark inside oversized thumb, and M3E thick active-pill Sliders with vertical handle + stop dot (`Material.cpp`, `FluidLook.cpp`, `QuickLook.h`, `PillSlider.cpp`, `SettingsPaint.cpp`, `SettingsBlocks.cpp`, `SettingsPages.cpp`).
+- **Independent Store Identity & Custom Assets**: Branded **Velora Bar** (`VeloraBar.exe`, `%LOCALAPPDATA%\VeloraBar\Data`, `Local\VeloraBar.Desktop`, `VeloraBar.Control`), custom Material 3 Expressive icon (`velora-bar/assets/VeloraBar.ico` 16–256px + `StoreLogo.png`, `Square44x44Logo.png`, `Square150x150Logo.png`, `Square310x310Logo.png`, `Wide310x150Logo.png`), `packaging/Package.appxmanifest`, and `packaging/Build-StorePackage.ps1`.
+- **Verified Build & Store Artifacts**:
+  - `velora-bar/out/VeloraBar.exe` SHA256 `BFC13D6289F692211146FC70B6EA4097FDBC2BD190780A5504E4A858A1499922`
+  - `velora-bar/out/VeloraBar-Store-1.0.0/VeloraBar-1.0.0-x64.msix` SHA256 `C05CBC9B3FFB5841E362A74927EC9FEB8E14D9F3250C2F9E2B1DA8C365B8F27B`
+  - `velora-bar/out/VeloraBar-Store-1.0.0/VeloraBar-1.0.0-x64-Portable.zip` SHA256 `05D01D56886E3644447C1CFA1D0C9E57AB020DE2468A756D67872B0C673F8577`
+  - Visual verification (`.qa-data/velora-verify-20261214-221602/`): `reference-ui` PASS (exit 0); visually inspected `settings-arrival-settled.png`, `settings-dark.png`, `reference-quick.png`, `reference-quick-expanded.png`; polished Quick medallion rim and low-volume slider handle spacing and rebuilt final MSIX. (`preferences` probe exited 1 as expected because the legacy One UI version-picker page was intentionally removed.)
+- Before Store submission: replace placeholder `Identity Name/Publisher` in `velora-bar/packaging/Package.appxmanifest` with Microsoft Partner Center reserved values and re-run `Build-StorePackage.ps1`.
+
 ## Native 9.5.18 A1A1 (Stable) & 10.0.5 A1A1 Beta — 13-item release, 2026-12-14 (applied & published)
 
 Base `aa32362` (`10.0.4 A1A3`), release source commit `8ce6b5b1f32257b4f6fbe3108c2dcd401f4ad6e8` on `codex/release-9-5-0`. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.
