@@ -30,6 +30,39 @@ std::wstring Title(HWND window) {
     return text;
 }
 
+// Queries a window's actual visual dimensions (extended frame bounds, or restored bounds if minimized)
+// so preview tiles mirror each window's real aspect ratio and relative size like the Windows taskbar.
+SIZE WindowPreviewDimensions(HWND window) {
+    RECT rc{};
+    if (IsIconic(window)) {
+        WINDOWPLACEMENT wp{sizeof(wp)};
+        if (GetWindowPlacement(window, &wp)) rc = wp.rcNormalPosition;
+    }
+    if (IsRectEmpty(&rc)) {
+        if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rc, sizeof(rc))))
+            GetWindowRect(window, &rc);
+    }
+    return SIZE{std::max<LONG>(1, rc.right - rc.left), std::max<LONG>(1, rc.bottom - rc.top)};
+}
+
+float DesiredTileWidth(SIZE src, const RECT& workArea) {
+    constexpr float kImageMaxH = 171.f;
+    constexpr float kMinTile = 126.f;
+    constexpr float kMaxTile = 300.f;
+    const float monW = std::max(640.f, float(workArea.right - workArea.left));
+    const float monH = std::max(400.f, float(workArea.bottom - workArea.top));
+    const float w = float(std::max<LONG>(1, src.cx));
+    const float h = float(std::max<LONG>(1, src.cy));
+    const float aspect = std::clamp(w / h, 0.42f, 2.2f);
+    // Scale height proportionally for compact windows (e.g. Calculator, dialogs) while keeping normal/maximized windows full height.
+    const float heightRatio = std::clamp(h / (monH * 0.62f), 0.58f, 1.0f);
+    const float targetH = kImageMaxH * heightRatio;
+    const float targetW = targetH * aspect;
+    // Also respect very small window widths so tiny tools stay visually compact.
+    const float widthCap = std::clamp((w / (monW * 0.50f)) * kMaxTile, kMinTile, kMaxTile);
+    return std::clamp(std::min(targetW + 8.f, std::max(kMinTile, widthCap + 24.f)), kMinTile, kMaxTile);
+}
+
 }  // namespace
 
 WindowPreviews::WindowPreviews() : surface(L"One TaskBar · 창 미리보기", false, true) {
@@ -117,29 +150,45 @@ void WindowPreviews::BuildPreviewPage() {
     drawnName = name;
     snapGroups = (key == L"#probe") ? std::vector<snap_groups::Group>{} : snap_groups::GroupsFor(sources);
     const size_t totalCount = sources.size() + snapGroups.size();
+    HMONITOR screen = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO work{sizeof(work)};
+    GetMonitorInfoW(screen, &work);
+    surface.UseMonitorDpi(screen);
+    const float available = (work.rcWork.right - work.rcWork.left - 24) / surface.Scale() - 24;
+    // Compute natural per-tile width based on each window's (or Snap Group's) real dimensions & aspect ratio.
+    std::vector<float> desiredWidths(totalCount, 260.f);
+    for (size_t i = 0; i < totalCount; ++i) {
+        if (i < sources.size()) {
+            desiredWidths[i] = DesiredTileWidth(WindowPreviewDimensions(sources[i]), work.rcWork);
+        } else {
+            const auto& grp = snapGroups[i - sources.size()];
+            SIZE gsz{std::max<LONG>(1, grp.workArea.right - grp.workArea.left),
+                     std::max<LONG>(1, grp.workArea.bottom - grp.workArea.top)};
+            desiredWidths[i] = DesiredTileWidth(gsz, work.rcWork);
+        }
+    }
     {
-        // no limit of three. Every window (plus any Windows Snap Group it belongs to) gets a tile, 300 wide while
-        // they fit and narrower (down to 150) to keep them all in one row; only a screen too small even for that pages.
-        HMONITOR screen = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO work{sizeof(work)};
-        GetMonitorInfoW(screen, &work);
-        surface.UseMonitorDpi(screen);
-        float available = (work.rcWork.right - work.rcWork.left - 24) / surface.Scale() - 24;
         int count = int(totalCount);
-        int fit = std::max(1, int(std::floor(available / (150 + 8))));
+        int fit = std::max(1, int(std::floor(available / (126 + 8))));
         pageSize = std::clamp(count, 1, fit);
         tileWidth = std::clamp(available / float(pageSize) - 8, 100.f, 300.f);
     }
     pages = std::max(1, int((totalCount + pageSize - 1) / pageSize));
     page = std::clamp(page, 0, pages - 1);
+    const size_t startIdx = size_t(page) * pageSize;
+    const size_t endIdx = std::min(totalCount, size_t(page + 1) * pageSize);
+    float sumDesired = 0.f;
+    for (size_t i = startIdx; i < endIdx; ++i) sumDesired += desiredWidths[i] + 8.f;
+    const float shrink = (sumDesired > available && sumDesired > 0.f) ? (available / sumDesired) : 1.f;
     // Margin 12,9,12,12; the title row 22 high with 7 below; tiles 4 apart each side, each a 26 title row over the image.
     float left = 12, top = 9 + 22 + 7;
-    for (size_t i = size_t(page) * pageSize; i < totalCount && i < size_t(page + 1) * pageSize; ++i) {
+    for (size_t i = startIdx; i < endIdx; ++i) {
         Tile tile;
+        const float tw = std::clamp(desiredWidths[i] * shrink, 100.f, 300.f);
         float x = left + 4;
-        tile.box = D2D1::RectF(x, top, x + tileWidth, kHeight - 12);
+        tile.box = D2D1::RectF(x, top, x + tw, kHeight - 12);
         tile.close = D2D1::RectF(tile.box.right - 24, top + 1, tile.box.right, top + 25);
-        tile.image = D2D1::RectF(x + 4, top + 26 + 4, x + tileWidth - 4, kHeight - 12 - 4);
+        tile.image = D2D1::RectF(x + 4, top + 26 + 4, x + tw - 4, kHeight - 12 - 4);
         if (i < sources.size()) {
             tile.source = sources[i];
             tile.title = Title(sources[i]);
@@ -174,7 +223,7 @@ void WindowPreviews::BuildPreviewPage() {
             }
         }
         tiles.push_back(std::move(tile));
-        left += tileWidth + 8;
+        left += tw + 8;
     }
 }
 
@@ -196,8 +245,10 @@ void WindowPreviews::Rebuild() {
     for (auto& tile : previous) tile.alpha = TileAlpha(tile);
     closing = nullptr;
     BuildPreviewPage();
-    // With several pages the width stays that of a full page, so the popup does not shrink from under the pointer.
-    const float targetWidth = 24 + float(pages > 1 ? pageSize : int(tiles.size())) * (tileWidth + 8);
+    // Compute exact popup width from the actual per-tile widths in this page.
+    float contentSpan = 0.f;
+    for (const auto& t : tiles) contentSpan += (t.box.right - t.box.left) + 8.f;
+    const float targetWidth = std::max(160.f, 24.f + contentSpan);
     HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);

@@ -500,6 +500,9 @@ void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixe
     fixedFootprint=fixedControls;
     fixedDetailFootprint=fixedDetail;
     if (!strip.Visible() || IsRectEmpty(&old)) return;
+    // Do not shift our own lane/anchors while our studio card is open and animating;
+    // otherwise the right-side card pushing status/clipboard creates a layout feedback bounce.
+    if (card.Visible() && !folding) return;
     if (std::abs(next.top-old.top)>1 || std::abs(next.bottom-old.bottom)>1) { Place(); return; }
     next.top=old.top;
     next.bottom=old.bottom;
@@ -939,8 +942,8 @@ void BarWidgets::PositionStudioCard(const std::string& kind, const bool& same, c
 void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int& w, const int& pillCentre, const int& gap,
     int& shownWidth, int& x) {
     // Keep the chosen widget on its original wing without covering the next
-    // target. First reserve the natural neighbours on both sides; only narrow
-    // the visible card in a tight lane (the backing retains its design width).
+    // target. On the right wing, anchor cleanly from the pill's left/center inside
+    // the right lane so the card never jumps away from its pill or clips the monitor edge.
     const int room=studioLane.right-studioLane.left;
     const int rim=int(std::ceil(9.f*scale));
     float leftNeed=0,rightNeed=0;
@@ -951,14 +954,19 @@ void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int&
     }
     const int reserve=int(std::ceil(leftNeed))+int(std::ceil(rightNeed))+2*rim;
     const int available=room-reserve;
+    const int preferredX = (slot == Slot::Right)
+        ? (int(studioRestAnchor.left) + w <= int(studioLane.right) - rim
+               ? int(studioRestAnchor.left)
+               : int(studioRestAnchor.right) - w)
+        : (pillCentre - w / 2);
     if(available>=int(206.f*scale)){
         shownWidth=std::min(w,available);
         const int lo=int(studioLane.left)+int(std::ceil(leftNeed))+rim;
         const int hi=int(studioLane.right)-int(std::ceil(rightNeed))-shownWidth-rim;
-        if(lo<=hi)x=std::clamp(pillCentre-shownWidth/2,lo,hi);
+        if(lo<=hi)x=std::clamp(slot==Slot::Right ? std::min(preferredX, int(studioRestAnchor.left)) : (pillCentre-shownWidth/2),lo,hi);
     }else if(room>=w){
         const int safeRim=std::min((room-w)/2,rim);
-        x=std::clamp(x,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
+        x=std::clamp(preferredX,int(studioLane.left)+safeRim,int(studioLane.right)-w-safeRim);
     }
 }
 
@@ -991,8 +999,18 @@ void BarWidgets::PlaceStudioBounds(size_t& index, const std::string& kind, const
     studioBox={x,y,x+shownWidth,y+h};
     card.UseMonitorDpi(monitor);
     const int padding=studioCard?int(std::ceil(8*scale)):0;
-    const int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
-    const int hostRight=studioCard ? std::max({x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
+    int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
+    int hostRight=studioCard ? std::max({x+shownWidth,x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
+    if (studioCard) {
+        if (hostRight > int(info.rcMonitor.right)) {
+            int shift = hostRight - int(info.rcMonitor.right);
+            x = std::max(int(info.rcMonitor.left) + padding, x - shift);
+            studioBox = {x, y, x + shownWidth, y + h};
+            hostLeft = std::max(int(info.rcMonitor.left), std::min({x, int(studioAnchor.left), int(studioRestAnchor.left)}) - padding);
+            hostRight = std::min(int(info.rcMonitor.right), std::max({x + shownWidth, x + w, int(studioAnchor.right), int(studioRestAnchor.right)}) + padding);
+        }
+        hostLeft = std::max(int(info.rcMonitor.left), hostLeft);
+    }
     studioPad=(x-hostLeft)/scale;
     card.ResetElasticPose();
     card.Place(hostLeft,y,hostRight-hostLeft,h+(studioCard?int(std::ceil(studioHeight*.10f*scale)):0));

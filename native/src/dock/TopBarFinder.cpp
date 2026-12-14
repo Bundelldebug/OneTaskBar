@@ -1,6 +1,6 @@
 #include "dock/TopBar.h"
 #include "gfx/FrameClock.h"
-#include "ui/Readability.h"
+#include "ui/DockLook.h"
 #include "ui/Glyphs.h"
 #include "ui/Material.h"
 #include "ui/Style.h"
@@ -14,20 +14,19 @@ RECT TopBar::UpperFinderBounds()const{
     return !IsRectEmpty(&finderDrawn)||finderWing->Visible()?finderSlot:RECT{};
 }
 void TopBar::PaintFinderInk(ID2D1DeviceContext* c,D2D1_RECT_F box,float alpha,float scale)const{
-    glyphs::Draw(c,"search",material::Text(alpha),
-        {(box.left+box.right)*.5f,(box.top+box.bottom)*.5f},17.f*scale);
+    glyphs::Draw(c,"search",CompactDockInk(0, alpha),
+        {(box.left+box.right)*.5f,(box.top+box.bottom)*.5f},16.5f*scale);
 }
 void TopBar::DrawFinderWing(bool repaintGlass){
     if(!finderWing)return;
     auto& w=*finderWing;const float h=w.PixelHeight()/w.Scale(),width=w.PixelWidth()/w.Scale();
     const D2D1_RECT_F box{0,0,width,h};
     if(repaintGlass){
-        // Use Quick Settings' panel blur/gray from the compact glyph through the open panel;
-        // custom dock tint and wallpaper ink belong only to the lower dock.
-        w.SetDockGlass(false);w.SetBackdropBlur(-1);w.SetBackdropHidden(false);
+        // Match the companion topbar's DockPlate capsule glass (clock, center pill, clipboard)
+        // instead of panel GlassPlate, which draws a clipped inset rim around a 34-DIP circle.
+        dock_look::ConfigureBackdrop(w);
         w.SetGlassShape(box,h*.5f);w.SetInputArea(box,h*.5f);
-        const int level=readability::At(w.Handle(),w.Scale());
-        w.DrawPlate([&](auto*c){material::GlassPlate(c,box,h*.5f,true,level);});
+        w.DrawPlate([&](auto*c){material::DockPlate(c,box,h*.5f);});
     }
     w.Draw([&](auto*c){PaintFinderInk(c,box,1.f,finderZoom.value>0?float(finderZoom.value):1.f);});
 }
