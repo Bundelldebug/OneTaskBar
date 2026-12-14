@@ -1,5 +1,11 @@
 # Shared handoff
 
+## Lunetra, 2026-12-14 (local preview)
+
+Base `47612b2` on `codex/release-9-5-0`. Owner requested a separate paid Windows taskbar in Rust with Material 3 Expressive and Microsoft Store preparation. Product source `c26dfdebfd2dc171461ae2871f2690f3fff75ad8` adds [lunetra](../lunetra/README.md) with Cargo files, Win32 shell, settings, embedded WebView2 UI, assets, tests, manifest and packaging. The existing shell was a behavioral reference only. Existing local changes to .gitignore, AGENTS.md, CLAUDE.md, native/.build-stable and native/.build-tmp.pl remain untouched. Retrieved 96 public Material pages under ignored .qa-data/m3, extracted visible text and reviewed relevant desktop and component guidance.
+
+Local 0.1.0 x64 EXE SHA256 `A1FC834933E955FAACD14C63B5894B7615974F5608CEB09FC766C06BDB2E7794`. See [validation](../VALIDATION.md#lunetra-2026-12-14) for the checks, failures and local packages. No installation, changes to Windows taskbar settings, push, account operations or publication. This preview coexists with the system taskbar on the primary display. Next verify real foreground switching and fullscreen transitions on an isolated desktop. Before commercialization, confirm product name, private distribution and licensing terms, Store identity, pricing, runtime performance and certification. Do not ship the temporary manifest identity.
+
 ## Native C++ readability refactor, 2026-12-13 (local verification complete)
 
 The owner scoped the refactor to the current C++ app and its tests. Base `f036440dee0c7d0fe969962e823c48db99747970` on `codex/release-9-5-0`. The existing local changes to .gitignore, AGENTS.md, CLAUDE.md, native/.build-stable and native/.build-tmp.pl remain untouched. C# files, build configuration, settings, installed A1A2 and release worktrees were left alone. No installation, restart or publication.
