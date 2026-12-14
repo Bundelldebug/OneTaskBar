@@ -1,5 +1,11 @@
 # Shared handoff
 
+## Lunetra desktop shell, 2026-12-14 (local 0.2.0 preview, partial feature parity)
+
+Base `8d8f85c`, source `830db9d29c57d1c87f4b4b72fea75eb39c87324d`. Owner now wants taskbar replacement, an upper status bar, feature and performance parity with the reference desktop shell, smooth edges and a Googlebook-like desktop. Reviewed native Takeover, DockAppbar, TopBar, reference feature list and Googlebook guidance. [Lunetra](../lunetra/README.md) changes cover Cargo, Rust sources, embedded UI, symbols and version resources, manifest, tests and usage. Added guarded primary replacement, AppBar reservations, status, grouped shelf, hover previews, search, quick settings, media, focus timer, widgets panel and alpha-filtered icons. The old coexistence default is superseded. Startup registration in MSIX is disabled by default.
+
+EXE SHA256 `1921A170974BDD5450CA767B839CDD734BB5E1FD7D5010C6268FF8F2CDE17F4B`. [Validation](../VALIDATION.md#lunetra-desktop-shell-2026-12-14) covers the new isolated checks, memory costs and package hashes. No actual desktop replacement, installation, push or Store submission. Existing unrelated local edits remain untouched. Next verify AppBar positions, Explorer restart, native taskbar restoration, DPI changes and actual audio on a disposable Windows desktop. Check long-session memory and reduce WebView2 overhead. Remaining parity work includes direct tray icon hosting, custom notification history, more quick controls, desktop widget placement, media overlays, secondary displays, language selection and side docking.
+
 ## Lunetra, 2026-12-14 (local preview)
 
 Base `47612b2` on `codex/release-9-5-0`. Owner requested a separate paid Windows taskbar in Rust with Material 3 Expressive and Microsoft Store preparation. Product source `c26dfdebfd2dc171461ae2871f2690f3fff75ad8` adds [lunetra](../lunetra/README.md) with Cargo files, Win32 shell, settings, embedded WebView2 UI, assets, tests, manifest and packaging. The existing shell was a behavioral reference only. Existing local changes to .gitignore, AGENTS.md, CLAUDE.md, native/.build-stable and native/.build-tmp.pl remain untouched. Retrieved 96 public Material pages under ignored .qa-data/m3, extracted visible text and reviewed relevant desktop and component guidance.
