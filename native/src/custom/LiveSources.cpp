@@ -200,6 +200,16 @@ struct Use {
     ULONGLONG since = 0;      // FILETIME ticks
 };
 
+bool IsSystemNoiseProcess(const std::wstring& app) {
+    const std::wstring lower = Lower(app);
+    for (const wchar_t* noisy : {L"svchost.exe", L"audiodg.exe", L"onetaskbar", L"searchhost.exe",
+                                 L"shellexperiencehost.exe", L"widgetservice.exe", L"textinputhost.exe",
+                                 L"runtimebroker.exe", L"systemsettings.exe", L"lockapp.exe", L"nvcontainer.exe"}) {
+        if (lower.find(noisy) != std::wstring::npos) return true;
+    }
+    return false;
+}
+
 void InUse(const wchar_t* capability, std::vector<Use>& found) {
     std::wstring root = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\") + capability;
     auto look = [&](HKEY parent, const std::wstring& path, bool exePaths) {
@@ -218,6 +228,12 @@ void InUse(const wchar_t* capability, std::vector<Use>& found) {
             if (start && has == ERROR_SUCCESS && stop == 0) {
                 std::wstring app = name;
                 if (exePaths) std::replace(app.begin(), app.end(), L'#', L'\\');
+                // Filter out background system processes and stale (>12h) orphaned Windows consent records.
+                if (IsSystemNoiseProcess(app)) continue;
+                FILETIME nowFt{};
+                GetSystemTimeAsFileTime(&nowFt);
+                ULONGLONG nowTicks = (ULONGLONG(nowFt.dwHighDateTime) << 32) | nowFt.dwLowDateTime;
+                if (nowTicks > start && double(nowTicks - start) / 1e7 > 12.0 * 3600.0) continue;
                 found.push_back(Use{app, start});
             }
         }
@@ -266,6 +282,7 @@ static void InspectCaptureSession(auto& found, auto& firstSeen, auto& now, auto&
         CloseHandle(handle);
         if (!named) continue;
         std::wstring path = image;
+        if (IsSystemNoiseProcess(path)) continue;
         std::wstring leaf = Lower(Leaf(path));
         if (now.count(leaf)) continue;
         now.insert(leaf);
@@ -1031,40 +1048,10 @@ static void AddSteamActivity(ULONGLONG& now, auto& items, ULONGLONG& steamRead, 
     }
 }
 
-static void ReadQuietMode(bool& acKnown, bool& wasAc, ULONGLONG& chargeShown, ULONGLONG& now, Json& settings, auto& items) {
-    // do not disturb, while it is on.
+static void ReadQuietMode(bool&, bool&, ULONGLONG&, ULONGLONG& now, Json& settings, auto& items) {
+    // Do not disturb, while it is on. Charging live activity has been removed by design.
     if (Wanted(settings, "LiveQuiet")) {
         AddQuietMode(now, items);
-    }
-    // The charger, for 10 s after it is connected.
-    SYSTEM_POWER_STATUS power{};
-    if (GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255) {
-        bool ac = power.ACLineStatus == 1;
-        if (acKnown && ac && !wasAc && Wanted(settings, "LiveCharging")) chargeShown = now;
-        if (!ac) {
-            chargeShown = 0;
-            keepCharge = false;
-        }
-        if (ULONGLONG let = letChargeGo.exchange(0); let && chargeShown) chargeShown = let;
-        wasAc = ac;
-        acKnown = true;
-        if (chargeShown && (keepCharge || now - chargeShown < 10000)) {
-            Item item;
-            item.kind = Kind::Charging;
-            int level = power.BatteryLifePercent <= 100 ? power.BatteryLifePercent : -1;
-            item.title = std::wstring(loc::Say(L"충전 중", L"Charging", L"充電中", L"正在充电")) + (level >= 0 ? L" · " + std::to_wstring(level) + L"%" : L"");
-            SYSTEM_BATTERY_STATE state{};
-            item.detail = loc::Say(L"충전기 연결됨", L"Charger connected", L"充電器接続済み", L"已连接充电器");
-            if (CallNtPowerInformation(SystemBatteryState, nullptr, 0, &state, sizeof(state)) == 0 && state.Charging && LONG(state.Rate) > 0 &&
-                state.MaxCapacity > state.RemainingCapacity) {
-                double hours = double(state.MaxCapacity - state.RemainingCapacity) / double(LONG(state.Rate));
-                long long minutes = (long long)std::ceil(hours * 60);
-                item.detail = UntilFull(minutes);
-            }
-            item.progress = level >= 0 ? level / 100.0 : -1;
-            item.key = L"charge|" + std::to_wstring(chargeShown);
-            items.push_back(item);
-        }
     }
 }
 
@@ -1435,8 +1422,8 @@ std::vector<Item> LiveItems() {
     return current;
 }
 
-bool CanKeepLive(Kind kind) { return kind == Kind::Charging || kind == Kind::Buds; }
-bool LiveKept(Kind kind) { return kind == Kind::Charging ? keepCharge.load() : kind == Kind::Buds ? keepBuds.load() : false; }
+bool CanKeepLive(Kind kind) { return kind == Kind::Buds; }
+bool LiveKept(Kind kind) { return kind == Kind::Buds ? keepBuds.load() : false; }
 void KeepLive(Kind kind, bool keep) {
     if (!CanKeepLive(kind)) return;
     std::atomic<bool>& flag = kind == Kind::Charging ? keepCharge : keepBuds;

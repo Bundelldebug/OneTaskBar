@@ -119,8 +119,8 @@ static bool HasDictationText(auto& automation, bool& agent, auto& desktop, auto&
         if (Contains(text, {L"stop generating", L"stop responding", L"stop response", L"stop streaming", L"cancel response", L"cancel generation", L"stop agent", L"cancel agent",
                             L"생성 중지", L"응답 중지", L"답변 중지", L"생성중지", L"응답중지", L"생성 중단", L"응답 중단", L"生成を停止", L"応答を停止", L"停止生成", L"停止回答"})) return true;
         const bool generic = text == L"stop" || text == L"중지" || text == L"停止";
-        const bool chat = Contains(id, {L"chat", L"agent", L"response", L"generat", L"composer"});
-        if ((generic && (!agent || chat)) || (chat && (text == L"cancel" || text == L"취소" || Contains(id, {L"cancel", L"stop"})))) return true;
+        const bool chat = Contains(id, {L"chat", L"agent", L"response", L"generat", L"composer"}) || InComposer(automation, button.Get());
+        if (chat && (generic || text == L"cancel" || text == L"취소" || Contains(id, {L"cancel", L"stop"}))) return true;
     }
     return false;
 }
@@ -163,11 +163,12 @@ std::wstring Elapsed(double seconds) {
 // step into its conversation database (%USERPROFILE%\.gemini\antigravity\conversations\*.db / *.db-wal) while it works.
 // A change of the newest write time there, kept for 8 s after the last one (long tool steps write nothing), says it is
 // answering. The first look only takes the baseline, so files from an earlier session do not count.
-ULONGLONG antigravityNewest = 0, antigravityChanged = 0;
+ULONGLONG antigravityNewest = 0, antigravityChanged = 0, antigravityPrevChange = 0;
 bool antigravityKnown = false;  // false while no Antigravity window exists: the next look is a baseline again
 bool AntigravityWriting(ULONGLONG now) {
     auto& newest = antigravityNewest;
     auto& changed = antigravityChanged;
+    auto& prevChange = antigravityPrevChange;
     auto& known = antigravityKnown;
     const wchar_t* profile = _wgetenv(L"USERPROFILE");
     if (!profile || !*profile) return false;
@@ -184,11 +185,15 @@ bool AntigravityWriting(ULONGLONG now) {
         FindClose(find);
     }
     if (latest > newest) {
-        if (known) changed = now;
+        if (known) {
+            prevChange = changed;
+            changed = now;
+        }
         newest = latest;
     }
     known = true;
-    return changed && now - changed < 8000;
+    // Require sustained streaming (2 writes within 3.5s) so a single idle WAL checkpoint never causes a false positive.
+    return changed && prevChange && (changed - prevChange < 3500) && (now - changed < 4500);
 }
 struct Session { bool answering = false, stale = false, exact = false; ULONGLONG since = 0; AppWindow window; };
 }  // namespace

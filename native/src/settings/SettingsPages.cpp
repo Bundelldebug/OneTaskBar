@@ -917,7 +917,7 @@ static void AddNotificationRows(auto& writer, auto& rows) {
     // 0 to 10.
     rows.push_back(PrefSlider(writer, L"테스트용 더미 Now Bar", "notification", "NowBarDummy", 0, 0, 10, 1, L"개"));
     rows.push_back(Pref(writer, L"더미 미디어 플레이어", L"재생 중인 미디어가 없을 때 테스트용 미디어 플레이어를 띄웁니다", "NowBarDummyMedia", false));
-    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·충전·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
+    rows.push_back(Note(L"다운로드·디스코드 통화·Claude·스팀·마이크·휴대폰 통화·집중 모드·버즈·방해 금지 순서로 가짜 항목을 띄웁니다. "
                         L"같은 종류의 실제 항목이 있으면 그 종류는 건너뜁니다. 펼쳤을 때의 버튼은 실제로 동작하지 않습니다.", 17, 2, 17, 10));
     rows.push_back(Heading(L"Now Bar 항목"));
     rows.push_back(Pref(writer, L"디스코드 통화 중", L"디스코드가 마이크를 쓰는 동안 통화 시간을 표시합니다", "LiveCall", true));
@@ -931,7 +931,6 @@ static void AddNotificationRows(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"OpenCode 응답 중", L"데스크톱 앱이 응답하는 동안 경과 시간을 표시합니다", "LiveOpenCode", true));
     rows.push_back(Pref(writer, L"다운로드와 파일 복사", L"웨일·크롬·엣지의 다운로드와 파일 탐색기의 복사 진행률을 표시합니다", "LiveTransfer", true));
     rows.push_back(Pref(writer, L"마이크·카메라 사용 중", L"마이크나 카메라를 쓰는 앱을 표시합니다", "LivePrivacy", true));
-    rows.push_back(Pref(writer, L"충전 시작", L"충전기를 연결하면 잠깐 배터리와 완충까지 남은 시간을 표시합니다", "LiveCharging", true));
     rows.push_back(Pref(writer, L"블루투스 기기 연결", L"Galaxy Buds의 연결·배터리 알림을 라이브 액티비티로 표시합니다 (일반 블루투스 기기 연결은 표시하지 않습니다)", "LiveBuds", true));
     rows.push_back(Pref(writer, L"방해 금지", L"방해 금지가 켜져 있는 동안 표시하고, 눌러서 바로 끌 수 있습니다", "LiveQuiet", true));
     rows.push_back(Pref(writer, L"휴대폰 통화", L"휴대폰과 연결 또는 삼성 전화로 PC에서 통화하는 동안 앱 아이콘과 통화 시간을 표시합니다", "LivePhone", true));

@@ -493,8 +493,14 @@ void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
     for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
     if (running) SetTimer(surface->Handle(), kClock, open >= 0 && openKind == activity::Kind::Stopwatch ? 100 : 500, nullptr);
     else KillTimer(surface->Handle(), kClock);
-    // the Prism record turns while it shows (only then: ~30 redraws a second).
-    bool disc = std::any_of(items.begin(), items.end(), [](const activity::Item& item) { return item.kind == activity::Kind::PrismOverride; });
+    // Animate at 30fps while a spinning Prism disc or an AI response loading bar is visible.
+    auto needsLiveBar = [](const activity::Item& item) {
+        using K = activity::Kind;
+        return item.kind == K::PrismOverride || item.kind == K::Claude || item.kind == K::Antigravity ||
+               item.kind == K::ChatGPT || item.kind == K::Gemini || item.kind == K::Strata ||
+               item.kind == K::LMStudio || item.kind == K::OpenCode || item.kind == K::Bixby;
+    };
+    bool disc = std::any_of(items.begin(), items.end(), needsLiveBar);
     if (disc) SetTimer(surface->Handle(), kDiscTimer, 33, nullptr);
     else KillTimer(surface->Handle(), kDiscTimer);
     PlaceWindow();
@@ -1191,17 +1197,29 @@ void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceConte
         return;
     }
     if (item.kind == activity::Kind::Recording) {
-        key(kStop, L"\xE71A", Rgb(0xC4121F), light);
-        draw::Label(context, loc::T(L"화면 녹화"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 2, box.top, x + 100, box.bottom),
-                    Rgb(0xFFFFFF, alpha), false);
+        const D2D1_RECT_F stopBtn = D2D1::RectF(box.left + 14, box.bottom - 42, box.left + 128, box.bottom - 12);
+        Fill(context, stopBtn, 15, Rgb(0xD93B4B, pressed == kStop ? .72f : .95f));
+        draw::Label(context, loc::T(L"녹화 중지"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, stopBtn, light, false);
+        spots.push_back(Spot{stopBtn, kStop});
+        draw::Label(context, loc::T(L"화면 녹화 중"), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                    D2D1::RectF(box.left + 16, box.top + 14, box.right - 110, box.top + 38), Rgb(0xFFFFFF, alpha), false);
+        draw::Label(context, activity::Text(item, false), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+                    D2D1::RectF(box.right - 120, box.top + 12, box.right - 16, box.top + 42), Rgb(0xFF453A, alpha), false);
+        return;
     } else {
-        key(kOpen, L"\xE8A7", Rgb(0xFF9F0A, .28f), orange);
-        key(kClose, L"\xE711", Rgb(0xFFFFFF, .16f), light);
+        const float mid = (box.left + box.right) * .5f;
+        const D2D1_RECT_F openBtn = D2D1::RectF(box.left + 14, box.bottom - 42, mid - 4, box.bottom - 12);
+        const D2D1_RECT_F closeBtn = D2D1::RectF(mid + 4, box.bottom - 42, box.right - 14, box.bottom - 12);
+        Fill(context, openBtn, 15, Rgb(0xFF9F0A, pressed == kOpen ? .22f : .34f));
+        Fill(context, closeBtn, 15, Rgb(0xFFFFFF, pressed == kClose ? .12f : .18f));
+        draw::Label(context, loc::T(L"열기"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, openBtn, light, false);
+        draw::Label(context, loc::T(L"숨기기"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, closeBtn, light, false);
+        spots.push_back(Spot{openBtn, kOpen});
+        spots.push_back(Spot{closeBtn, kClose});
+        draw::Label(context, activity::Text(item, item.kind == activity::Kind::Stopwatch), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                    D2D1::RectF(box.left + 16, box.top + 14, box.right - 16, box.top + 46), Rgb(0xFF9F0A, alpha), false);
+        return;
     }
-    D2D1_COLOR_F ink = item.kind == activity::Kind::Recording ? Rgb(0xFF453A, alpha) : Rgb(0xFF9F0A, alpha);
-    draw::Label(context, activity::Text(item, item.kind == activity::Kind::Stopwatch), 26, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
-                D2D1::RectF(x - 4, box.top, box.right - 18, box.bottom), ink, false);
-    orb();
 }
 
 void ActivityChips::PaintChipContents(ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, int& slot,
@@ -1329,6 +1347,24 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     DrawChipSymbol(light, context, item, box, radius, pill, copied, clock, accent, disc, centre);
     if (!small) {
         PaintChipContents(context, item, box, fullRight, slot, face, pill, disc, words);
+        // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
+        using K = activity::Kind;
+        const bool aiLoading = (item.kind == K::Claude || item.kind == K::Antigravity || item.kind == K::ChatGPT ||
+                                item.kind == K::Gemini || item.kind == K::Strata || item.kind == K::LMStudio ||
+                                item.kind == K::OpenCode || item.kind == K::Bixby) && item.progress < 0;
+        if (aiLoading && (box.right - box.left) > 80.f) {
+            const float trackL = box.left + 16.f, trackR = box.right - 16.f;
+            const float trackW = std::max(1.f, trackR - trackL);
+            const float trackY = box.bottom - 4.f;
+            Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(0xFFFFFF, .16f));
+            const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
+            const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
+            const float segW = trackW * .34f;
+            const float cx = trackL - segW * .5f + (trackW + segW) * eased;
+            const float sL = std::max(trackL, cx - segW * .5f);
+            const float sR = std::min(trackR, cx + segW * .5f);
+            if (sR > sL + 1.f) Fill(context, D2D1::RectF(sL, trackY, sR, trackY + 2.5f), 1.25f, accent);
+        }
     }
     // Fluid: a light runs along the edge as it arrives.
     if (slot >= 0 && fluid && since < .8) fluid_look::Sweep(context, box, radius, float(since / .8));

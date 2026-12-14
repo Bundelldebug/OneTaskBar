@@ -99,6 +99,22 @@ static void ReconcileNotificationActivity(auto& next, bool& connectionChanged, a
     }
 }
 
+static bool IsNoisyNotificationSource(const NotificationFeed::Item& n, INT64 utc) {
+    std::wstring app = n.appId;
+    std::transform(app.begin(), app.end(), app.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+    for (const wchar_t* blocked : {L"securityandmaintenance", L"autoplay", L"backgroundaccess", L"onedrive",
+                                   L"skydrive", L"defender", L"windowsstore", L"xboxgamingoverlay", L"printdialog"}) {
+        if (app.find(blocked) != std::wstring::npos) return true;
+    }
+    // Reject empty indeterminate progress toasts (often background system updaters) and stale (>20 min) reminders/alarms.
+    if (n.live.kind == LiveNotification::Kind::Progress && n.live.progress < 0 && n.live.status.empty() && n.live.title.empty())
+        return true;
+    if ((n.live.kind == LiveNotification::Kind::Reminder || n.live.kind == LiveNotification::Kind::Alarm) &&
+        n.created > 0 && (utc - n.created) / 10000 > 20LL * 60LL * 1000LL)
+        return true;
+    return false;
+}
+
 static void AddNotificationActivity(auto& state, auto& next, auto& seen, const Json& settings, const ULONGLONG& now,
     auto& utc, bool& connectionChanged) {
     for (const auto& notification : state.items) {
@@ -107,6 +123,7 @@ static void AddNotificationActivity(auto& state, auto& next, auto& seen, const J
         const bool device = DeviceNotice(notification, kind, setting);
         const bool transient = !notification.live.Ongoing();
         if (notification.appId.empty() || (transient && !device)) continue;
+        if (!device && IsNoisyNotificationSource(notification, utc)) continue;
         const auto key = Identity(notification);
         if (!seen.insert(key).second) continue;
         const auto revision = Revision(notification);
