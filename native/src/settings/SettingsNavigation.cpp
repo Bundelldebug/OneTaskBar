@@ -210,14 +210,16 @@ void SettingsWindow::DrawNavigationRow(ID2D1DeviceContext*& context, float& righ
         painter.Button(row, key, [&] {
             if (active || hover == key)
                 Fill(context, D2D1::RectF(row.left, row.top + 2, row.right, row.bottom - 2), 15, palette.accentLight);
-            const float cx = row.left + 24, cy = top + kEntry / 2;
-            glyphs::Draw(context, section.icon, active ? palette.accent : palette.muted, D2D1::Point2F(cx, cy), 19);
-            Words(context, section.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(row.left + 44, top + 6, row.right - 10, top + 29), palette.text);
+            if (active)
+                Fill(context, D2D1::RectF(row.left + 2, row.top + 13, row.left + 5.5f, row.bottom - 13), 2.f, BadgeColor(section.icon));
+            const float cx = row.left + 25, cy = top + kEntry / 2;
+            DrawColorBadge(context, section.icon, D2D1::Point2F(cx, cy), 30.f, true);
+            Words(context, section.name, 14.5f, active ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(row.left + 48, top + 6, row.right - 10, top + 28), palette.text);
             const auto subtitle = query.empty() ? Summary(section)
                 : section.parent < 0 ? Summary(section) : PathFor(index, false);
-            Words(context, subtitle, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(row.left + 44, top + 30, row.right - 10, top + 48), palette.muted);
+            Words(context, subtitle, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(row.left + 48, top + 29, row.right - 10, top + 48), palette.muted);
         }, [this, index] { Navigate(index); });
     };
     if (!matching.empty()) {
@@ -316,17 +318,18 @@ void SettingsWindow::DrawDestinationRow(ID2D1DeviceContext*& context, auto& sect
         painter.Button(row, key, [&] {
             if (hover == key)
                 Fill(context, D2D1::RectF(row.left, row.top + 3, row.right, row.bottom - 3), 14, palette.accentLight);
-            const auto left = row.left + 16;
+            DrawColorBadge(context, child.icon, D2D1::Point2F(row.left + 30, mid), 34.f, true);
+            const auto left = row.left + 58;
             const auto textRight = row.right - 42;
             const auto summary = Summary(child);
-        if (summary.empty()) {
-                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+            if (summary.empty()) {
+                Words(context, child.name, 15.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                       D2D1::RectF(left, y, textRight, row.bottom), palette.text);
             } else {
-                Words(context, child.name, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                Words(context, child.name, 15.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                       D2D1::RectF(left, y + 11, textRight, y + 35), palette.text);
-                Words(context, summary, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(left, y + 36, textRight, y + 54), palette.muted);
+                Words(context, summary, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(left, y + 36, textRight, y + 55), palette.muted);
             }
             glyphs::Draw(context, "chevron", palette.muted, D2D1::Point2F(row.right - 20, mid), 16);
         }, [this, index] { Navigate(index); });

@@ -266,8 +266,14 @@ float BlockPainter::One(const Block& block, float left, float right, float y, bo
 
 float BlockPainter::Heading(const Block& block, float left, float, float y, bool first) {
     float top = y + (first ? 14 : 18);
-    Paragraph(context, block.title, 13, left + 17, top, 500, palette.accent, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    return top + 18 + 2;
+    const char* glyph = InferRowIcon(block.title, block.symbol);
+    const D2D1_COLOR_F badge = BadgeColor(glyph);
+    if (context) {
+        Fill(context, D2D1::RectF(left + 15, top + 2, left + 19, top + 17), 2.f, badge);
+        glyphs::Draw(context, glyph, badge, D2D1::Point2F(left + 31, top + 9.5f), 13.5f);
+    }
+    Paragraph(context, block.title, 13.5f, left + 44, top, 500, badge, 0, Align::Leading, DWRITE_FONT_WEIGHT_BOLD);
+    return top + 21 + 2;
 }
 
 void BlockPainter::Switch(const Block& block, float x, float middle) {
@@ -290,12 +296,17 @@ void BlockPainter::Switch(const Block& block, float x, float middle) {
 }
 
 float BlockPainter::Toggle(const Block& block, float left, float right, float y) {
-    float x = left + 15, end = right - 15, words = end - 58 - 28 - x;
+    const float iconSpan = 36.f;
+    float x = left + 15 + iconSpan, end = right - 15, words = end - 58 - 22 - x;
     float text = block.detail.empty() ? 0 : Paragraph(nullptr, block.detail, 13, 0, 0, words, palette.muted, kLine);
     float title = Paragraph(nullptr, block.title, 15, 0, 0, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     float content = title + (text > 0 ? 5 + text : 0);
     float tall = std::max(52.f, content);
     float top = y + 13 + (tall - content) / 2;
+    if (context) {
+        const char* glyph = InferRowIcon(block.title + L" " + block.detail, block.symbol);
+        DrawColorBadge(context, glyph, D2D1::Point2F(left + 29, y + 13 + tall / 2), 28.f, false);
+    }
     Paragraph(context, block.title, 15, x, top, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     if (text > 0) Paragraph(context, block.detail, 13, x, top + title + 5, words, palette.muted, kLine);
     if (context) Switch(block, end - 48, y + 13 + tall / 2);
@@ -303,12 +314,17 @@ float BlockPainter::Toggle(const Block& block, float left, float right, float y)
 }
 
 float BlockPainter::Choice(const Block& block, float left, float right, float y) {
-    float x = left + 15, end = right - 15, words = end - 218 - 18 - x;
+    const float iconSpan = 36.f;
+    float x = left + 15 + iconSpan, end = right - 15, words = end - 218 - 16 - x;
     float text = block.detail.empty() ? 0 : Paragraph(nullptr, block.detail, 13, 0, 0, words, palette.muted, kLine);
     float title = Paragraph(nullptr, block.title, 15, 0, 0, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     float content = title + (text > 0 ? 5 + text : 0);
     float tall = std::max(54.f, content);
     float top = y + 15 + (tall - content) / 2;
+    if (context) {
+        const char* glyph = InferRowIcon(block.title + L" " + block.detail, block.symbol);
+        DrawColorBadge(context, glyph, D2D1::Point2F(left + 29, y + 15 + tall / 2), 28.f, false);
+    }
     Paragraph(context, block.title, 15, x, top, words, palette.text, 0, Align::Leading, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     if (text > 0) Paragraph(context, block.detail, 13, x, top + title + 5, words, palette.muted, kLine);
     float middle = y + 15 + tall / 2;

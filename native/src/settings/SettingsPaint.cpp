@@ -24,10 +24,10 @@ void MeasurePaint(PaintStats* statistics) {
 
 Palette PaletteFor(bool dark) {
     if (dark)
-        return {Rgb(0x101114), Rgb(0x1C1D22), Rgb(0x36373D), Rgb(0xF6F6F8), Rgb(0xC4C4CD),
-                Rgb(0x3478FD), Rgb(0x30333D), Rgb(0xFF8585), Rgb(0x9E9EA6), Rgb(0xFFFFFF)};
-    return {Rgb(0xF3F3F6), Rgb(0xFFFFFF), Rgb(0xE2E2E6), Rgb(0x161619), Rgb(0x5A5A64),
-            Rgb(0x3478FD), Rgb(0xE9EDF5), Rgb(0xC52E40), Rgb(0x9E9EA6), Rgb(0xFFFFFF)};
+        return {Rgb(0x0E1015), Rgb(0x1B1E26), Rgb(0x363A46), Rgb(0xF8F9FB), Rgb(0xB8C0CF),
+                Rgb(0x3B82F6), Rgb(0x283246), Rgb(0xFF8585), Rgb(0x7E8494), Rgb(0xFFFFFF)};
+    return {Rgb(0xF2F4F8), Rgb(0xFFFFFF), Rgb(0xDCDFE6), Rgb(0x13161C), Rgb(0x4E5565),
+            Rgb(0x2563EB), Rgb(0xE8EFFD), Rgb(0xC52E40), Rgb(0x9BA2B0), Rgb(0xFFFFFF)};
 }
 
 D2D1_COLOR_F Argb(const std::wstring& value, UINT32 fallback) {

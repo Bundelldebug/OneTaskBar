@@ -616,7 +616,17 @@ float SettingsWindow::Page(ID2D1DeviceContext* context, int index, float scroll,
     }
     const float textHeight = summary.empty() ? 0.f :
         Paragraph(context, summary, 14, kPageLeft+12, y+46, right-kPageLeft-24, palette.muted);
-    const float top = y + 61 + textHeight;
+    float top = y + 58 + textHeight;
+    // Rich visual example preview banner at the top of each settings page for instant orientation.
+    const D2D1_RECT_F heroBox = D2D1::RectF(kPageLeft, top, right, top + 104.f);
+    if (context && heroBox.bottom > area.top && heroBox.top < area.bottom) {
+        auto paintHero = [&] { PageHeroPreview(context, section.icon, section.name, heroBox, palette); };
+        if (style::Fluid() && style::Animations() && view.arrival < .35)
+            fluid_look::Reveal(context, heroBox, float(view.arrival / .35), paintHero);
+        else
+            paintHero();
+    }
+    top += 104.f + 16.f;
     BlockPainter painter(context, palette, view, into, area);
     // General shows its common switches first. Elsewhere, shortcut rows are placed
     // before the controls to give the user a clear way to enter a subpage.
