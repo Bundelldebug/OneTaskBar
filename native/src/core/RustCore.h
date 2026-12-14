@@ -44,4 +44,15 @@ struct OtbRgb {
 int32_t otb_palette_extract(const uint8_t* bgra, size_t pixel_count, OtbRgb* out_dominant, OtbRgb* out_tone,
                             OtbRgb* out_progress);
 
+// Additional pixel & adaptive-ink hotspots (native/rust/otb_core/src/pixels.rs)
+double otb_mean_luminance_bgra(const uint8_t* bgra, size_t pixel_count);
+int32_t otb_icon_trim_bounds(const uint8_t* bgra, int32_t w, int32_t h, int32_t* out_left, int32_t* out_top,
+                             int32_t* out_right, int32_t* out_bottom);
+uint32_t otb_fluid_glow_extract(const uint8_t* bgra, size_t pixel_count);
+
+// Fast JSON string unescaper & escaper (native/rust/otb_core/src/json.rs)
+int32_t otb_json_unescape_string(const uint8_t* src, size_t len, size_t start, uint8_t* out, size_t out_cap,
+                                 size_t* out_len, size_t* next_pos);
+size_t otb_json_escape_utf8(const uint8_t* src, size_t len, uint8_t* out, size_t out_cap);
+
 }  // extern "C"

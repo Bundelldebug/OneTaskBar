@@ -842,3 +842,295 @@ pub unsafe extern "C" fn otb_palette_extract(
     *out_progress = OtbRgb { r: prog.0, g: prog.1, b: prog.2 };
     1
 }
+
+// ============================================================================
+// 6. Adaptive Ink Mean Luminance (BGRA DIB Section, replaces 64x GDI GetPixel)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "C" fn otb_mean_luminance_bgra(bgra: *const u8, pixel_count: usize) -> f64 {
+    if bgra.is_null() || pixel_count == 0 {
+        return -1.0;
+    }
+    let data = slice::from_raw_parts(bgra, pixel_count * 4);
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    for chunk in data.chunks_exact(4) {
+        sum_b += chunk[0] as u64;
+        sum_g += chunk[1] as u64;
+        sum_r += chunk[2] as u64;
+    }
+    (0.2126 * sum_r as f64 + 0.7152 * sum_g as f64 + 0.0722 * sum_b as f64)
+        / (255.0 * pixel_count as f64)
+}
+
+// ============================================================================
+// 7. Fast Inward Edge-Scan Icon Padding Trimmer (Bit-Exact Bounds)
+// ============================================================================
+
+#[inline]
+fn row_has_opaque(row: &[u8]) -> bool {
+    let mut i = 3usize;
+    let n = row.len();
+    // 4-pixel unrolled alpha check
+    while i + 12 < n {
+        if row[i] > 24 || row[i + 4] > 24 || row[i + 8] > 24 || row[i + 12] > 24 {
+            return true;
+        }
+        i += 16;
+    }
+    while i < n {
+        if row[i] > 24 {
+            return true;
+        }
+        i += 4;
+    }
+    false
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otb_icon_trim_bounds(
+    bgra: *const u8,
+    w: i32,
+    h: i32,
+    out_left: *mut i32,
+    out_top: *mut i32,
+    out_right: *mut i32,
+    out_bottom: *mut i32,
+) -> i32 {
+    if bgra.is_null()
+        || w < 2
+        || h < 2
+        || out_left.is_null()
+        || out_top.is_null()
+        || out_right.is_null()
+        || out_bottom.is_null()
+    {
+        return 0;
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let stride = wu * 4;
+    let data = slice::from_raw_parts(bgra, hu * stride);
+
+    // 1. Scan top edge downward
+    let mut top = hu;
+    for y in 0..hu {
+        if row_has_opaque(&data[y * stride..(y + 1) * stride]) {
+            top = y;
+            break;
+        }
+    }
+    if top == hu {
+        return 0;
+    }
+
+    // 2. Scan bottom edge upward
+    let mut bottom = top;
+    for y in (top..hu).rev() {
+        if row_has_opaque(&data[y * stride..(y + 1) * stride]) {
+            bottom = y;
+            break;
+        }
+    }
+
+    // 3. Narrow left & right bounds across [top..=bottom] only scanning outside current bounds
+    let mut left = wu;
+    let mut right = 0usize;
+    for y in top..=bottom {
+        let row = &data[y * stride..(y + 1) * stride];
+        if left > 0 {
+            let mut x = 0usize;
+            while x < left {
+                if *row.get_unchecked(x * 4 + 3) > 24 {
+                    left = x;
+                    break;
+                }
+                x += 1;
+            }
+        }
+        if right + 1 < wu {
+            let mut x = wu - 1;
+            while x > right {
+                if *row.get_unchecked(x * 4 + 3) > 24 {
+                    right = x;
+                    break;
+                }
+                if x == 0 {
+                    break;
+                }
+                x -= 1;
+            }
+        }
+        if left == 0 && right + 1 == wu {
+            break;
+        }
+    }
+
+    let l = left as i32;
+    let t = top as i32;
+    let r = right as i32;
+    let b = bottom as i32;
+    if r < l {
+        return 0;
+    }
+    let span = (r - l + 1).max(b - t + 1) as f64;
+    let pad = ((span * 0.025).ceil() as i32).max(1);
+    let fl = (l - pad).max(0);
+    let ft = (t - pad).max(0);
+    let fr = (r + pad).min(w - 1);
+    let fb = (b + pad).min(h - 1);
+    if fl == 0 && ft == 0 && fr == w - 1 && fb == h - 1 {
+        return 0;
+    }
+    *out_left = fl;
+    *out_top = ft;
+    *out_right = fr;
+    *out_bottom = fb;
+    1
+}
+
+// ============================================================================
+// 8. Fluid Auto-Glow 36-Bucket Hue & Vividness Extractor (Zero fmod libcalls)
+// ============================================================================
+
+#[inline(always)]
+fn fluid_hue_fast(r: f32, g: f32, b: f32, max: f32, inv_delta: f32) -> f32 {
+    if max == r {
+        let h = (g - b) * inv_delta;
+        if h < 0.0 { h + 6.0 } else { h }
+    } else if max == g {
+        (b - r) * inv_delta + 2.0
+    } else {
+        (r - g) * inv_delta + 4.0
+    }
+}
+
+#[inline]
+fn fluid_hue_f64(r: f64, g: f64, b: f64, max: f64, delta: f64) -> f64 {
+    if max == r {
+        let h = (g - b) / delta;
+        if h < 0.0 { h + 6.0 } else { h }
+    } else if max == g {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    }
+}
+
+#[inline]
+fn fluid_pack(r: f64, g: f64, b: f64) -> u32 {
+    (((r * 255.0).round() as u32) << 16)
+        | (((g * 255.0).round() as u32) << 8)
+        | ((b * 255.0).round() as u32)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otb_fluid_glow_extract(bgra: *const u8, pixel_count: usize) -> u32 {
+    const K_FALLBACK: u32 = 0xFF8A3D;
+    const K_SILVER: u32 = 0xE4EAF4;
+    const K_BUCKETS: usize = 36;
+    if bgra.is_null() || pixel_count == 0 {
+        return K_FALLBACK;
+    }
+    let data = slice::from_raw_parts(bgra, pixel_count * 4);
+    let mut weight = [0.0f64; K_BUCKETS];
+    let mut red = [0.0f64; K_BUCKETS];
+    let mut green = [0.0f64; K_BUCKETS];
+    let mut blue = [0.0f64; K_BUCKETS];
+    let mut counted = 0i32;
+
+    // Integer pre-filtering skips dark/desaturated pixels without any float conversion!
+    // max < 0.12 => max_u8 <= 30; delta < 0.06 => delta_u8 <= 15; delta / max < 0.1 => delta_u8 * 10 < max_u8.
+    const INV255: f32 = 1.0 / 255.0;
+    for chunk in data.chunks_exact(4) {
+        if chunk[3] < 128 {
+            continue;
+        }
+        counted += 1;
+        let bi = chunk[0] as i32;
+        let gi = chunk[1] as i32;
+        let ri = chunk[2] as i32;
+        let max_i = ri.max(gi).max(bi);
+        if max_i <= 30 {
+            continue;
+        }
+        let min_i = ri.min(gi).min(bi);
+        let delta_i = max_i - min_i;
+        if delta_i <= 15 || delta_i * 10 < max_i {
+            continue;
+        }
+        let r = ri as f32 * INV255;
+        let g = gi as f32 * INV255;
+        let b = bi as f32 * INV255;
+        let max_f = max_i as f32 * INV255;
+        let delta_f = delta_i as f32 * INV255;
+        let inv_delta = 1.0 / delta_f;
+        let hue6 = fluid_hue_fast(r, g, b, max_f, inv_delta);
+        let bucket = ((hue6 * 6.0) as usize).min(K_BUCKETS - 1);
+        let amount = ((delta_f / max_f) * max_f.sqrt()) as f64;
+        weight[bucket] += amount;
+        red[bucket] += r as f64 * amount;
+        green[bucket] += g as f64 * amount;
+        blue[bucket] += b as f64 * amount;
+    }
+    if counted == 0 {
+        return K_FALLBACK;
+    }
+    let mut best = 0usize;
+    let mut most = -1.0f64;
+    for n in 0..K_BUCKETS {
+        let sum = weight[n] + weight[(n + 1) % K_BUCKETS] + weight[(n + K_BUCKETS - 1) % K_BUCKETS];
+        if sum > most {
+            most = sum;
+            best = n;
+        }
+    }
+    if most < counted as f64 * 0.015 {
+        return K_SILVER;
+    }
+    let mut r = 0.0f64;
+    let mut g = 0.0f64;
+    let mut b = 0.0f64;
+    let mut total = 0.0f64;
+    for d in [-1isize, 0, 1] {
+        let n = ((best as isize + d + K_BUCKETS as isize) as usize) % K_BUCKETS;
+        r += red[n];
+        g += green[n];
+        b += blue[n];
+        total += weight[n];
+    }
+    if total <= 0.0 {
+        return K_SILVER;
+    }
+    let ar = r / total;
+    let ag = g / total;
+    let ab = b / total;
+    let max = ar.max(ag).max(ab);
+    let min = ar.min(ag).min(ab);
+    let delta = max - min;
+    if delta < 0.08 {
+        return K_SILVER;
+    }
+    let hue = fluid_hue_f64(ar, ag, ab, max, delta) * 60.0;
+    let saturation = clamp_f64(delta / max, 0.55, 1.0);
+    let value = max.max(0.92);
+    let c = value * saturation;
+    let x = c * (1.0 - (((hue / 60.0) % 2.0) - 1.0).abs());
+    let m = value - c;
+    let (rr, gg, bb) = if hue < 60.0 {
+        (c, x, 0.0)
+    } else if hue < 120.0 {
+        (x, c, 0.0)
+    } else if hue < 180.0 {
+        (0.0, c, x)
+    } else if hue < 240.0 {
+        (0.0, x, c)
+    } else if hue < 300.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    fluid_pack(rr + m, gg + m, bb + m)
+}

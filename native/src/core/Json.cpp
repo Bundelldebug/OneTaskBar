@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "core/Log.h"
+#include "core/RustCore.h"
 
 namespace otb {
 
@@ -24,46 +25,25 @@ struct Json::Parser {
         i += n;
         return true;
     }
-    static void Append(std::string& out, unsigned code) {
-        if (code < 0x80) out += char(code);
-        else if (code < 0x800) { out += char(0xC0 | code >> 6); out += char(0x80 | (code & 0x3F)); }
-        else if (code < 0x10000) { out += char(0xE0 | code >> 12); out += char(0x80 | (code >> 6 & 0x3F)); out += char(0x80 | (code & 0x3F)); }
-        else { out += char(0xF0 | code >> 18); out += char(0x80 | (code >> 12 & 0x3F)); out += char(0x80 | (code >> 6 & 0x3F)); out += char(0x80 | (code & 0x3F)); }
-    }
     bool StringValue(std::string& out) {
         if (i >= s.size() || s[i] != '"') return false;
-        ++i;
-        while (i < s.size() && s[i] != '"') {
-            char c = s[i++];
-            if (c != '\\') { out += c; continue; }
-            if (i >= s.size()) return false;
-            char e = s[i++];
-            switch (e) {
-            case 'n': out += '\n'; break;
-            case 't': out += '\t'; break;
-            case 'r': out += '\r'; break;
-            case 'b': out += '\b'; break;
-            case 'f': out += '\f'; break;
-            case 'u': {
-                if (i + 4 > s.size()) return false;
-                unsigned code = std::strtoul(s.substr(i, 4).c_str(), nullptr, 16);
-                i += 4;
-                // A surrogate pair becomes one code point.
-                if (code >= 0xD800 && code < 0xDC00 && i + 6 <= s.size() && s[i] == '\\' && s[i + 1] == 'u') {
-                    unsigned low = std::strtoul(s.substr(i + 2, 4).c_str(), nullptr, 16);
-                    if (low >= 0xDC00 && low < 0xE000) {
-                        code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
-                        i += 6;
-                    }
-                }
-                Append(out, code);
-                break;
-            }
-            default: out += e;
-            }
+        uint8_t stackBuf[512];
+        size_t outLen = 0, nextPos = 0;
+        int rc = otb_json_unescape_string(reinterpret_cast<const uint8_t*>(s.data()), s.size(), i,
+                                          stackBuf, sizeof(stackBuf), &outLen, &nextPos);
+        if (rc == 1) {
+            out.append(reinterpret_cast<const char*>(stackBuf), outLen);
+            i = nextPos;
+            return true;
         }
-        if (i >= s.size()) return false;
-        ++i;
+        if (rc == 0) return false;
+        size_t cap = std::max<size_t>(1024, s.size() - i);
+        std::string heapBuf(cap, '\0');
+        rc = otb_json_unescape_string(reinterpret_cast<const uint8_t*>(s.data()), s.size(), i,
+                                      reinterpret_cast<uint8_t*>(heapBuf.data()), heapBuf.size(), &outLen, &nextPos);
+        if (rc != 1) return false;
+        out.append(heapBuf.data(), outLen);
+        i = nextPos;
         return true;
     }
 private:
@@ -215,27 +195,12 @@ namespace otb {
 namespace {
 
 void Quote(std::string& out, const std::string& utf8) {
-    out += '"';
-    for (unsigned char c : utf8) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        case '\b': out += "\\b"; break;
-        case '\f': out += "\\f"; break;
-        default:
-            if (c < 0x20) {
-                char code[8];
-                std::snprintf(code, sizeof(code), "\\u%04x", c);
-                out += code;
-            } else {
-                out += char(c);
-            }
-        }
-    }
-    out += '"';
+    const size_t worst = utf8.size() * 6 + 2;
+    const size_t base = out.size();
+    out.resize(base + worst);
+    const size_t written = otb_json_escape_utf8(reinterpret_cast<const uint8_t*>(utf8.data()), utf8.size(),
+                                                reinterpret_cast<uint8_t*>(out.data() + base), worst);
+    out.resize(written != SIZE_MAX ? base + written : base);
 }
 
 }  // namespace
@@ -289,41 +254,50 @@ void Json::Push(Json value) {
     items.push_back(std::move(value));
 }
 
-std::string Json::Serialize() const {
-    std::string out;
+void Json::SerializeInto(std::string& out) const {
     switch (kind) {
-    case Kind::Null: out = "null"; break;
-    case Kind::Bool: out = flag ? "true" : "false"; break;
+    case Kind::Null: out.append("null", 4); break;
+    case Kind::Bool:
+        if (flag) out.append("true", 4);
+        else out.append("false", 5);
+        break;
     case Kind::Number: {
-        char text[40];
-        if (number == double((long long)number) && number > -9e15 && number < 9e15) std::snprintf(text, sizeof(text), "%lld", (long long)number);
-        else std::snprintf(text, sizeof(text), "%.17g", number);
-        out = text;
+        char buf[40];
+        int n = (number == double((long long)number) && number > -9e15 && number < 9e15)
+                    ? std::snprintf(buf, sizeof(buf), "%lld", (long long)number)
+                    : std::snprintf(buf, sizeof(buf), "%.17g", number);
+        if (n > 0) out.append(buf, size_t(n));
         break;
     }
     case Kind::String: Quote(out, Narrow(text)); break;
     case Kind::Array:
-        out += '[';
+        out.push_back('[');
         for (size_t i = 0; i < items.size(); ++i) {
-            if (i) out += ',';
-            out += items[i].Serialize();
+            if (i) out.push_back(',');
+            items[i].SerializeInto(out);
         }
-        out += ']';
+        out.push_back(']');
         break;
     case Kind::Object: {
-        out += '{';
+        out.push_back('{');
         bool first = true;
         for (const auto& [key, value] : members) {
-            if (!first) out += ',';
+            if (!first) out.push_back(',');
             first = false;
             Quote(out, key);
-            out += ':';
-            out += value.Serialize();
+            out.push_back(':');
+            value.SerializeInto(out);
         }
-        out += '}';
+        out.push_back('}');
         break;
     }
     }
+}
+
+std::string Json::Serialize() const {
+    std::string out;
+    out.reserve(256);
+    SerializeInto(out);
     return out;
 }
 

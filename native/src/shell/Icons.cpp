@@ -16,6 +16,7 @@
 
 #include "core/Json.h"
 #include "core/Log.h"
+#include "core/RustCore.h"
 #include "shell/PackageLogo.h"
 #include "shell/Pins.h"
 #include "ui/IconShape.h"
@@ -209,22 +210,9 @@ static Com<IWICBitmap> MeasureIconPadding(auto& source, UINT& w, UINT& h, auto& 
         FAILED(converter->Initialize(from.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)) ||
         FAILED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data())))
         return source;
-    int left = int(w), top = int(h), right = -1, bottom = -1;
-    for (int y = 0; y < int(h); y++)
-        for (int x = 0; x < int(w); x++) {
-            if (pixels[(size_t(y) * w + x) * 4 + 3] <= 24) continue;
-            left = std::min(left, x);
-            right = std::max(right, x);
-            top = std::min(top, y);
-            bottom = std::max(bottom, y);
-        }
-    if (right < left) return source;
-    int pad = std::max(1, int(std::ceil(std::max(right - left + 1, bottom - top + 1) * .025)));
-    left = std::max(0, left - pad);
-    top = std::max(0, top - pad);
-    right = std::min(int(w) - 1, right + pad);
-    bottom = std::min(int(h) - 1, bottom + pad);
-    if (left == 0 && top == 0 && right == int(w) - 1 && bottom == int(h) - 1) return source;
+    int left = 0, top = 0, right = 0, bottom = 0;
+    if (!otb_icon_trim_bounds(pixels.data(), int(w), int(h), &left, &top, &right, &bottom))
+        return source;
     int cw = right - left + 1, ch = bottom - top + 1;
     Com<IWICBitmap> cut;
     if (FAILED(wic->CreateBitmapFromMemory(UINT(cw), UINT(ch), GUID_WICPixelFormat32bppPBGRA, w * 4, UINT(pixels.size() - (size_t(top) * w + left) * 4),

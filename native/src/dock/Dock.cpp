@@ -21,8 +21,8 @@
 #include <cwctype>
 #include <map>
 #include "core/Json.h"
-
 #include "core/Log.h"
+#include "core/RustCore.h"
 #include "gfx/FrameClock.h"
 #include "shell/Icons.h"
 #include "system/AudioWatcher.h"
@@ -1093,30 +1093,49 @@ D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
 }
 
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
+// Uses a thread-local 32-bit DIBSection + Rust otb_mean_luminance_bgra instead of per-call GDI allocation & 64x GetPixel.
 double dock_look::SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
     HDC screen = GetDC(nullptr);
     if (!screen) return -1;
-    HDC memory = CreateCompatibleDC(screen);
-    HBITMAP bitmap = CreateCompatibleBitmap(screen, kGrid, kGrid);
-    HGDIOBJ old = SelectObject(memory, bitmap);
-    double total = 0;
-    int count = 0;
-    SetStretchBltMode(memory, HALFTONE);
-    if (StretchBlt(memory, 0, 0, kGrid, kGrid, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
-        for (int y = 0; y < kGrid; ++y)
-            for (int x = 0; x < kGrid; ++x) {
-                COLORREF pixel = GetPixel(memory, x, y);
-                total += (.2126 * GetRValue(pixel) + .7152 * GetGValue(pixel) + .0722 * GetBValue(pixel)) / 255.0;
-                ++count;
+    struct Scratch {
+        HDC memory = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ old = nullptr;
+        void* bits = nullptr;
+        ~Scratch() {
+            if (memory && old) SelectObject(memory, old);
+            if (bitmap) DeleteObject(bitmap);
+            if (memory) DeleteDC(memory);
+        }
+    };
+    thread_local Scratch scratch;
+    if (!scratch.memory) {
+        scratch.memory = CreateCompatibleDC(screen);
+        if (scratch.memory) {
+            BITMAPINFO bmi{};
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = kGrid;
+            bmi.bmiHeader.biHeight = -kGrid;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
+            if (scratch.bitmap) {
+                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
+                SetStretchBltMode(scratch.memory, HALFTONE);
             }
+        }
     }
-    SelectObject(memory, old);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
+    double result = -1;
+    if (scratch.memory && scratch.bitmap && scratch.bits) {
+        if (StretchBlt(scratch.memory, 0, 0, kGrid, kGrid, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
+            result = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kGrid * kGrid);
+        }
+    }
     ReleaseDC(nullptr, screen);
-    return count == 0 ? -1 : total / count;
+    return result;
 }
 
 void Dock::SampleInk() {

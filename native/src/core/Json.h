@@ -44,6 +44,7 @@ public:
     std::string Serialize() const;
 
 private:
+    void SerializeInto(std::string& out) const;
     struct Parser;
     Kind kind = Kind::Null;
     bool flag = false;

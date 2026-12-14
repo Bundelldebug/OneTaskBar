@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/Json.h"
+#include "core/RustCore.h"
 #include "desktop/Wallpaper.h"
 #include "gfx/Graphics.h"
 
@@ -23,64 +24,14 @@ bool on = true, automatic = false;
 UINT32 wallpaperColour = kFallback;
 ULONGLONG wallpaperAt = 0;
 
-UINT32 Pack(double r, double g, double b) {
-    return (UINT32(std::lround(r * 255)) << 16) | (UINT32(std::lround(g * 255)) << 8) | UINT32(std::lround(b * 255));
-}
-
 double Hue(double r, double g, double b, double max, double delta) {
     if (max == r) return std::fmod((g - b) / delta + 6, 6.0);
     if (max == g) return (b - r) / delta + 2;
     return (r - g) / delta + 4;
 }
 
-// FluidAutoGlow.FromBackground / Lift: the hue kept, vivid and bright enough to glow; a colourless picture glows silver.
-UINT32 FromBackground(double r, double g, double b) {
-    double max = std::max({r, g, b}), min = std::min({r, g, b}), delta = max - min;
-    if (delta < .08) return kSilver;
-    double hue = Hue(r, g, b, max, delta) * 60, saturation = std::clamp(delta / max, .55, 1.0), value = std::max(.92, max);
-    double c = value * saturation, x = c * (1 - std::abs(std::fmod(hue / 60, 2.0) - 1)), m = value - c;
-    double rr = 0, gg = 0, bb = 0;
-    if (hue < 60) rr = c, gg = x;
-    else if (hue < 120) rr = x, gg = c;
-    else if (hue < 180) gg = c, bb = x;
-    else if (hue < 240) gg = x, bb = c;
-    else if (hue < 300) rr = x, bb = c;
-    else rr = c, bb = x;
-    return Pack(rr + m, gg + m, bb + m);
-}
-
 static UINT32 WeighColorBuckets(auto& pixels) {
-    constexpr int kBuckets = 36;
-    double weight[kBuckets]{}, red[kBuckets]{}, green[kBuckets]{}, blue[kBuckets]{};
-    int counted = 0;
-    for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
-        if (pixels[i + 3] < 128) continue;
-        ++counted;
-        double b = pixels[i] / 255.0, g = pixels[i + 1] / 255.0, r = pixels[i + 2] / 255.0;
-        double max = std::max({r, g, b}), delta = max - std::min({r, g, b});
-        if (max < .12 || delta < .06 || delta / max < .1) continue;
-        int bucket = std::min(kBuckets - 1, int(Hue(r, g, b, max, delta) * 60 / 10));
-        double amount = delta / max * std::sqrt(max);
-        weight[bucket] += amount;
-        red[bucket] += r * amount;
-        green[bucket] += g * amount;
-        blue[bucket] += b * amount;
-    }
-    if (!counted) return kFallback;
-    int best = 0;
-    double most = -1;
-    for (int n = 0; n < kBuckets; ++n) {
-        double sum = weight[n] + weight[(n + 1) % kBuckets] + weight[(n + kBuckets - 1) % kBuckets];
-        if (sum > most) most = sum, best = n;
-    }
-    if (most < counted * .015) return kSilver;
-    double r = 0, g = 0, b = 0, total = 0;
-    for (int d = -1; d <= 1; ++d) {
-        int n = (best + d + kBuckets) % kBuckets;
-        r += red[n], g += green[n], b += blue[n], total += weight[n];
-    }
-    if (total <= 0) return kSilver;
-    return FromBackground(r / total, g / total, b / total);
+    return otb_fluid_glow_extract(pixels.data(), pixels.size() / 4);
 }
 
 // FluidAutoGlow.Extract: the strongest hue (with its neighbours) of a 96 wide copy, weighted by vividness.
