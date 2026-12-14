@@ -1,5 +1,11 @@
 # Shared handoff
 
+## Lunetra controls and motion, 2026-12-14 (local 0.3.0 preview)
+
+Base `d99aabf`, source `74f3169247aa15ad2611ac1f583558bc1bd748dd`. Owner requested an in-app notification center and quick controls, automatic wallpaper colors, visible M3 Expressive motion and a top-bar Windows Update restart indicator. Reviewed reference behavior. [Lunetra](../lunetra/README.md) changes include Cargo, resources, manifest, Rust service modules and host, embedded controls and motion, and UI tests. Includes consent-gated app notifications, radio toggles, volume and output control, display brightness, power plans, clipboard history and primary screen copy on request, dynamic theme, spring transitions and local update checks. No Windows Settings redirects. No changes to the reference product or pre-existing edits.
+
+Local EXE SHA256 `1BABE039B63C6DC7313868FF332ECB3321A5ECEE29E768693371410AFA6D53CD`. See [validation](../VALIDATION.md#lunetra-controls-and-motion-2026-12-14) for new tests, failures, hashes and idle readings. Not installed, signed or published. Next test a trusted development MSIX with disposable notifications and monitor actual consent, swipe removal, audio output compatibility, brightness, clipboard, capture, Explorer recovery and live performance on an isolated desktop. The portable build lacks package identity. Native banner suppression, network selection and pairing, direct tray hosting and earlier outstanding shell parity still need work. Keep the temporary identity out of Store submissions.
+
 ## Lunetra desktop shell, 2026-12-14 (local 0.2.0 preview, partial feature parity)
 
 Base `8d8f85c`, source `830db9d29c57d1c87f4b4b72fea75eb39c87324d`. Owner now wants taskbar replacement, an upper status bar, feature and performance parity with the reference desktop shell, smooth edges and a Googlebook-like desktop. Reviewed native Takeover, DockAppbar, TopBar, reference feature list and Googlebook guidance. [Lunetra](../lunetra/README.md) changes cover Cargo, Rust sources, embedded UI, symbols and version resources, manifest, tests and usage. Added guarded primary replacement, AppBar reservations, status, grouped shelf, hover previews, search, quick settings, media, focus timer, widgets panel and alpha-filtered icons. The old coexistence default is superseded. Startup registration in MSIX is disabled by default.
