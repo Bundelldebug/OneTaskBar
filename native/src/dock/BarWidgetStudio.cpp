@@ -1,6 +1,7 @@
 #include "dock/BarWidgets.h"
 #include "dock/ReferenceLocalWidgets.h"
 #include "activity/OrielActivities.h"
+#include "system/AiUsage.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
@@ -96,6 +97,15 @@ bool BarWidgets::HandleStudioAction(float& x, float& y, const std::string& kind)
         return true;
     }
     if(kind=="media"){if(y>=76)PressCard();return true;}
+    if(kind=="ai-usage"){
+        auto list = ai_usage::Snapshot();
+        int idx = int((y - 44.f) / 58.f);
+        if (!probe && idx >= 0 && size_t(idx) < list.size()) {
+            ai_usage::OpenService(list[size_t(idx)].service);
+            Fold();
+        }
+        return true;
+    }
     // Information and charts do not turn into a giant accidental launch target.
     return true;
 }
@@ -260,6 +270,26 @@ void BarWidgets::DrawStudioDetails(ID2D1DeviceContext*& ctx, const std::string& 
         canvas.text(m.title,x,41,w-19,68,17,canvas.ink,true);canvas.text(m.artist,x,69,w-44,93,12,canvas.muted);
         if(m.canPlay)glyphs::Draw(ctx,m.playing?"pause":"play",canvas.ink,D2D1::Point2F(w-28,93),15);
         if(m.duration>0)canvas.meter(19,110,w-38,m.Current()/m.duration,canvas.accent);
+    }else if(kind=="ai-usage"){
+        canvas.head("sparkle",translate(L"AI 사용량"));
+        auto list = ai_usage::Snapshot();
+        if(list.empty()){
+            canvas.text(translate(L"설치된 AI 서비스 없음"),19,50,w-19,82,13,canvas.muted);
+            return;
+        }
+        float y = 44.f;
+        for (const auto& entry : list) {
+            D2D1_COLOR_F dot = D2D1::ColorF(entry.color, 1.f);
+            if (canvas.b) {
+                canvas.b->SetColor(dot);
+                ctx->FillEllipse(D2D1::Ellipse(D2D1::Point2F(24.f, y + 11.f), 4.5f, 4.5f), canvas.b.Get());
+            }
+            canvas.text(entry.name, 36.f, y, w - 74.f, y + 22.f, 13.5f, canvas.ink, true);
+            canvas.text(entry.summary, w - 72.f, y, w - 19.f, y + 22.f, 13.5f, dot, true, Align::Trailing);
+            canvas.meter(19.f, y + 25.f, w - 38.f, double(entry.usedPercent) / 100.0, dot);
+            canvas.text(entry.detail, 19.f, y + 32.f, w - 19.f, y + 50.f, 11.f, canvas.muted);
+            y += 58.f;
+        }
     }else if(kind=="battery"||kind=="storage"){
         bool disk=kind=="storage",valid=disk?diskTotal!=0:battery>=0;double n=disk?(diskTotal?100.*(diskTotal-diskFree)/diskTotal:0.):battery;
         canvas.head(disk?"folder":"battery-plain",disk?translate(L"시스템 드라이브"):translate(L"배터리"));hero(valid?percent(n):L"—");

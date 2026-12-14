@@ -259,6 +259,7 @@ void BarWidgetRows(const Writer& w, std::vector<Block>& rows, const char* key, c
     rows.push_back(BarWidget(w, key, fallback, L"uptime", L"시스템 가동 시간", L"부팅 후 경과 시간을 확인합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"media", L"미디어", L"재생 중인 곡을 보고 재생하거나 일시정지합니다"));
     rows.push_back(BarWidget(w, key, fallback, L"focus", L"집중", L"누르면 25분 집중 세션을 시작하거나 끝냅니다"));
+    rows.push_back(BarWidget(w, key, fallback, L"ai-usage", L"AI 사용량", L"PC에 설치된 ChatGPT·Claude·Antigravity의 사용량과 한도를 표시합니다"));
 }
 
 std::wstring FileName(const std::wstring& path) {

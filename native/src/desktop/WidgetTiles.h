@@ -113,6 +113,7 @@ private:
     void DrawDate(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawProgress(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawSystem(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawAiUsage(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawNetwork(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawStorage(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawApps(ID2D1DeviceContext* context, const TileScheme& scheme);

@@ -89,7 +89,7 @@ bool WidgetTile::Known() const {
     if (family == L"todo") return columns >= 2;
     if (family == L"briefing") return columns == 4 && rows == 2;
     if (family == L"date") return rows <= 2 && columns <= 2;
-    if (family == L"progress" || family == L"system" || family == L"network" || family == L"storage") return columns >= 2;
+    if (family == L"progress" || family == L"system" || family == L"ai-usage" || family == L"network" || family == L"storage") return columns >= 2;
     if (family == L"apps") return columns >= 2;
     if (family == L"photo") return columns >= 2 && rows >= 2;
     return false;
@@ -118,6 +118,7 @@ void WidgetTile::Draw(ID2D1DeviceContext* context, const TileScheme& scheme, con
     else if (family == L"date") DrawDate(context, scheme, now);
     else if (family == L"progress") DrawProgress(context, scheme, now);
     else if (family == L"system") DrawSystem(context, scheme);
+    else if (family == L"ai-usage") DrawAiUsage(context, scheme);
     else if (family == L"network") DrawNetwork(context, scheme);
     else if (family == L"storage") DrawStorage(context, scheme);
     else if (family == L"apps") DrawApps(context, scheme);
@@ -141,7 +142,7 @@ UINT WidgetTile::NextChange(const SYSTEMTIME& now) const {
     // The load and the network rates every 3 s (10 on battery); the first reading comes a second after the first draw.
     if (family == L"system") return load < 0 ? 1000 : battery ? 10000 : 3000;
     if (family == L"network") return downRate < 0 ? 1000 : battery ? 10000 : 3000;
-    if (family == L"storage" || family == L"apps") return 60000;
+    if (family == L"storage" || family == L"apps" || family == L"ai-usage") return 30000;
     if (family == L"photo") {
         ULONGLONG tick = GetTickCount64();
         return photoDue > tick ? UINT(photoDue - tick) + 20 : 1000;

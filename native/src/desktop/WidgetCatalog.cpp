@@ -33,6 +33,7 @@ const std::vector<Kind>& Kinds() {
         {L"player", L"플레이어", 3, {L"4x1", L"2x2"}, 0xC24CA4, 0x6948C4},
         {L"photo", L"사진", 3, {L"2x2", L"4x2", L"4x4"}, 0x4A5870, 0x2C3448},
         {L"system", L"시스템 성능", 4, {L"2x2", L"4x2", L"2x1"}, 0x1D8597, 0x32499A},
+        {L"ai-usage", L"AI 사용량", 4, {L"2x2", L"4x2", L"2x1"}, 0x4F46E5, 0x0EA5E9},
         {L"network", L"네트워크", 4, {L"2x2", L"2x1"}, 0x2F74EA, 0x4A46C2},
         {L"storage", L"드라이브 저장공간", 4, {L"2x2", L"4x2"}, 0xC4703C, 0x96486C},
         {L"power-list", L"배터리 상태(목록형)", 4, {L"2x2", L"4x2"}, 0x27A862, 0x157F78},

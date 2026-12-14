@@ -7,6 +7,7 @@
 #include <cwctype>
 
 #include "desktop/WidgetTiles.h"
+#include "system/AiUsage.h"
 #include "shell/Icons.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -273,6 +274,54 @@ void WidgetTile::DrawSystem(ID2D1DeviceContext* context, const TileScheme& schem
         }
     }
     return DrawSystemMetrics(context, scheme, h, w);
+}
+
+void WidgetTile::DrawAiUsage(ID2D1DeviceContext* context, const TileScheme& scheme) {
+    float w = Width(), h = Height();
+    auto list = ai_usage::Snapshot();
+    const bool tall = rows >= 2;
+    const float padX = tall ? 14.f : 18.f;
+    float y = tall ? 12.f : 10.f;
+    if (tall) {
+        Label(context, loc::T(L"AI 사용량"), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(padX, y, w - padX, y + 22), scheme.ink, false);
+        y += 26.f;
+    }
+    if (list.empty()) {
+        Label(context, loc::T(L"설치된 AI 서비스 없음"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
+              D2D1::RectF(padX, y, w - padX, h - 10.f), scheme.muted, false);
+        return;
+    }
+    const size_t maxRows = tall ? 3 : 2;
+    const size_t count = std::min(list.size(), maxRows);
+    const float rowH = std::max(30.f, (h - y - 10.f) / float(count));
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(scheme.ink, brush.Put());
+    for (size_t i = 0; i < count; ++i) {
+        const auto& e = list[i];
+        const float ry = y + float(i) * rowH;
+        const D2D1_COLOR_F dot = scheme.monochrome ? scheme.ink : D2D1::ColorF(e.color, 1.f);
+        if (brush) {
+            brush->SetColor(dot);
+            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(padX + 4.f, ry + 9.f), 4.f, 4.f), brush.Get());
+        }
+        Label(context, e.name, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(padX + 13.f, ry, w - padX - 42.f, ry + 18.f), scheme.ink, false);
+        Label(context, e.summary, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+              D2D1::RectF(w - padX - 44.f, ry, w - padX, ry + 18.f), dot, false);
+        const float barY = ry + 20.f;
+        if (brush) {
+            brush->SetColor(scheme.track);
+            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, w - padX, barY + 5.f), 2.5f, 2.5f), brush.Get());
+            brush->SetColor(dot);
+            float fillW = std::max(4.f, (w - padX * 2.f) * float(std::clamp(e.usedPercent, 0, 100)) / 100.f);
+            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, padX + fillW, barY + 5.f), 2.5f, 2.5f), brush.Get());
+        }
+        if (tall && rowH >= 42.f) {
+            Label(context, e.detail, 10.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(padX, barY + 7.f, w - padX, ry + rowH - 2.f), scheme.muted, false);
+        }
+    }
 }
 
 void WidgetTile::DrawNetwork(ID2D1DeviceContext* context, const TileScheme& scheme) {

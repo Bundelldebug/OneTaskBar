@@ -17,6 +17,7 @@
 #include "dock/CompanionCapture.h"
 #include "dock/CompanionAppearance.h"
 #include "shell/Pins.h"
+#include "system/AiUsage.h"
 #include "system/Weather.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -50,7 +51,7 @@ std::vector<std::string> SplitKinds(const std::wstring& text,bool extended=false
     std::vector<std::string> out;
     std::string word;
     auto flush = [&] {
-        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || (extended && reference_local::Handles(word))) &&
+        if (!word.empty() && (word == "system" || word == "weather" || word == "battery" || word == "world" || word == "focus" || word == "media" || word == "storage" || word == "uptime" || word == "ai-usage" || (extended && reference_local::Handles(word))) &&
             std::find(out.begin(), out.end(), word) == out.end())
             out.push_back(word);
         word.clear();
@@ -195,15 +196,15 @@ void BarWidgets::Reload() {
         return;
     }
     if (Curated()) {
-        // Fixed order, screen outside to inside on the left. World can push
-        // Weather out rather than pushing into the clock and the Home seam.
-        kinds=slot==Slot::Right ? std::vector<std::string>{"system"} :
+        // Fixed symmetric order: left wing (weather, world), right wing (system, ai-usage when AI apps are installed).
+        kinds=slot==Slot::Right ? std::vector<std::string>{"system","ai-usage"} :
                                  std::vector<std::string>{"weather","world"};
     } else kinds=SplitKinds(settings[top ? "TopBarWidgets" : "BarWidgets"].String(fallback),Studio());
     zone = settings["BarWidgetZone"].String(L"UTC");
     zoneLabel = ZoneLabel(zone);
-    // Weather is shown only when it is set up; nothing is asked of the internet otherwise.
+    // Weather is shown only when it is set up; AI usage is shown only when at least one of ChatGPT/Claude/Antigravity is installed.
     if (!Weather::Instance().Configured() && !probe) kinds.erase(std::remove(kinds.begin(), kinds.end(), "weather"), kinds.end());
+    if (!probe && !ai_usage::HasAny()) kinds.erase(std::remove(kinds.begin(), kinds.end(), "ai-usage"), kinds.end());
     SYSTEM_POWER_STATUS power{};
     if (!probe && GetSystemPowerStatus(&power) && (power.BatteryFlag & 128))
         kinds.erase(std::remove(kinds.begin(), kinds.end(), "battery"), kinds.end());
@@ -444,6 +445,10 @@ std::wstring BarWidgets::FormatStorageUsage(const std::string& kind) const {
 std::wstring BarWidgets::PillText(const std::string& kind) const {
     if(Studio() && reference_local::Handles(kind))return reference_local::Compact(kind);
     if (kind == "more") return L"+" + std::to_wstring(overflow);
+    if (kind == "ai-usage") {
+        std::wstring text = ai_usage::CompactSummary();
+        return text.empty() ? std::wstring(L"AI") : text;
+    }
     if (kind == "uptime") {
         const auto minutes=GetTickCount64()/60000;
         return std::to_wstring(minutes/60)+L":"+(minutes%60<10?L"0":L"")+std::to_wstring(minutes%60);
@@ -454,6 +459,7 @@ std::wstring BarWidgets::PillText(const std::string& kind) const {
 const char* BarWidgets::PillGlyph(const std::string& kind) const {
     if(Studio() && reference_local::Handles(kind))return reference_local::Glyph(kind);
     if (kind == "more") return "chevron";
+    if (kind == "ai-usage") return "sparkle";
     if (kind == "storage") return "folder";
     if (kind == "uptime") return "timer";
     if (kind == "media") return Media().playing ? "pause" : "play";
@@ -1368,6 +1374,10 @@ float BarWidgets::StudioHeight(const std::string& kind) const {
     if(reference_local::Handles(kind))return reference_local::Height(kind);
     if (kind == "system") return 248;
     if(kind=="weather"){WeatherReport r;if(ReadForecast(r))return 114.f+27*r.days.size()+20;return 102;}
+    if(kind=="ai-usage"){
+        size_t n = std::max<size_t>(1, ai_usage::Snapshot().size());
+        return 54.f + float(n) * 58.f + 12.f;
+    }
     if(kind=="focus")return 255;
     if(kind=="world")return 296;
     if(kind=="media")return 126;
