@@ -1,9 +1,15 @@
 #![windows_subsystem = "windows"]
 mod app;
+mod catalog;
+mod edges;
+mod focus;
+mod guard;
 mod host;
 mod icons;
+mod live;
 mod model;
 mod motion;
+mod preview;
 mod shell;
 use std::{path::PathBuf, ptr::null_mut};
 use windows_sys::Win32::{
@@ -24,6 +30,14 @@ fn error(msg: &str) {
 }
 
 fn main() {
+    let mode = std::env::args().nth(1);
+    if matches!(
+        mode.as_deref(),
+        Some("--restore-helper" | "--fixture-helper")
+    ) {
+        guard::child(mode.as_deref() == Some("--fixture-helper"));
+        return;
+    }
     let verify = std::env::args().nth(1).as_deref() == Some("--verify");
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

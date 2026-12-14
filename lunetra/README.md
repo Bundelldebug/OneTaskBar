@@ -1,19 +1,28 @@
 # Lunetra
 
-Windows용 플로팅 작업 표시줄입니다. Rust가 창 목록, 전환, 앱 실행, 아이콘 추출, 배치와 설정 저장을 처리합니다. WebView2가 실행 파일에 포함한 HTML, CSS, JavaScript를 표시합니다. 별도 웹 서버나 실행 중 글꼴 다운로드가 필요 없습니다.
+기본 모니터에 상단 상태 표시줄과 하단 앱 표시줄을 제공하는 Windows용 데스크톱 앱입니다. Rust가 창 목록, 전환, 앱 실행, 아이콘 추출, 배치와 설정 저장을 처리합니다. WebView2가 실행 파일에 포함한 HTML, CSS, JavaScript를 표시합니다. 별도 웹 서버나 실행 중 글꼴 다운로드가 필요 없습니다.
 
 ## 미리 보기 빌드
 
 Windows 10 버전 2004 이상 또는 Windows 11 x64와 Microsoft Edge WebView2 Runtime이 필요합니다. 로컬 ZIP을 풀고 `Lunetra.exe`를 실행하세요. 서명하지 않은 개발 빌드입니다. 첫 실행 때 디자인 화면이 열립니다.
 
-- 달 버튼으로 열린 창과 시작 메뉴의 바로 가기를 검색합니다. 검색 결과 옆의 핀으로 앱을 고정합니다.
-- 앱을 클릭해 창을 전환합니다. 활성 창을 다시 클릭하면 최소화합니다. 앱이 많으면 휠로 목록을 이동합니다.
-- 시계를 누르면 소리, 네트워크, Bluetooth 등 Windows 설정 바로 가기가 열립니다.
-- 톱니바퀴나 바의 오른쪽 클릭으로 설정을 엽니다. 고정 앱 화면에서 실행 파일과 바로 가기를 추가하고 순서를 변경할 수 있습니다.
-- 설정에서 Ctrl+F로 앱을 찾습니다. Esc는 설정창을 닫습니다. 앱을 완전히 끝내려면 왼쪽 아래의 종료를 누릅니다.
+- 실행하면 기본 모니터의 Windows 작업 표시줄을 일시적으로 숨깁니다. 설정 → 작업 표시줄에서 대체 기능을 끌 수 있습니다. 보조 모니터는 그대로 둡니다.
+- 달 버튼 또는 Ctrl+Alt+Space로 앱을 찾으세요. 열린 창, 최근 항목 12개 중 일부, 사용자 및 공용 시작 메뉴의 .lnk 파일과 설정 바로 가기를 검색합니다. 초성과 두벌식 입력을 지원합니다.
+- 앱을 클릭하면 창을 전환합니다. 활성 창을 다시 클릭하면 최소화합니다. 같은 실행 파일의 창은 묶어서 표시합니다. 고정 아이콘을 드래그해 순서를 바꾸고 오른쪽 클릭으로 고정을 해제하세요. 마우스를 올리면 Windows가 제공하는 창 미리보기가 표시됩니다.
+- 하단 왼쪽에는 작업 보기와 위젯이 있습니다. 위젯에서는 타이머, 스톱워치, CPU와 메모리 사용량, 재생 제어와 고정 앱을 이용할 수 있습니다. 타이머는 위젯을 닫아도 앱이 실행되는 동안 계속됩니다. 오른쪽에서는 가상 데스크톱과 바탕 화면을 전환합니다.
+- 상단 시계는 달력, 종은 Windows 알림 센터, 상태 아이콘은 빠른 설정을 엽니다. 볼륨·음소거와 재생을 직접 제어하고 네트워크, Bluetooth, 출력 장치 등은 Windows 화면에서 관리합니다. 상단 화살표는 Windows 알림 영역을 10초 동안 다시 표시합니다.
+- 자동 숨기기를 켜면 포인터를 화면 가장자리에 대서 하단 바를 불러옵니다. 상단바를 끄면 앱 표시줄을 위로 옮길 수 있습니다.
+- 설정창에서 Ctrl+F로 앱을 검색합니다. Esc로 창을 닫습니다. 설정 하단의 종료 또는 Ctrl+Alt+Shift+L로 앱을 종료하고 원래 표시줄을 복구합니다. 다른 프로그램이 동일 단축키를 사용하는 경우 설정의 종료 버튼을 사용하세요.
 - 설정과 고정 목록은 사용자별 `%LOCALAPPDATA%\Lunetra\profile.json`에 저장합니다. MSIX에서는 Windows가 저장 경로를 가상화할 수 있습니다. 앱 정보의 초기화는 고정 목록을 보존합니다.
 
-기본 모니터의 작업 영역 위에 표시합니다. 바가 다른 창과 겹칠 수 있으며 화면 공간을 예약하거나 Windows 기본 작업 표시줄을 숨기지 않습니다. 실행 파일 경로로 창을 연결하므로 바로 가기나 패키지 앱의 실행 아이콘이 따로 나타날 수 있습니다. 관리자 권한으로 실행 중인 창은 Windows의 창 전환 제한을 받을 수 있습니다. 검색 범위는 열린 창과 사용자 및 공용 시작 메뉴의 .lnk 파일입니다.
+## 동작 범위와 복구
+
+작업 표시줄을 대체하는 동안 Windows Explorer 프로세스와 사용자 자동 숨김 설정은 유지합니다. 두 화면에서 준비 신호를 받은 후 AppBar API로 위아래 공간을 요청합니다. Windows가 이미 예약한 공간은 제외합니다. 별도 복구 프로세스가 앱 종료나 연결 끊김, 10초 이상 응답 정지 시 자신이 숨긴 창을 복구합니다. 긴 시스템 대화 상자 등으로 복구되면 대체 설정을 껐다 켜세요. 두 프로세스가 동시에 강제 종료되어 문제가 계속되면 작업 관리자에서 Windows 탐색기를 다시 시작하세요.
+
+- 다른 작업 표시줄 대체 프로그램과 동시 실행은 검증하지 않았습니다. Explorer가 예약하던 공간은 자동 숨김을 켜도 남을 수 있습니다. 바로 가기와 일부 패키지 앱은 실행 중인 창과 따로 표시됩니다.
+- 관리자 창의 전환, 보호된 창의 미리보기, 앱별 미디어 지원과 Windows 단축키는 환경에 따라 다릅니다. 알림 센터와 출력 장치 단축키는 최신 Windows 11 기준입니다.
+- 창 제목, 미디어 제목, 최근 항목과 시작 메뉴는 로컬에서 처리합니다. 미디어 표시는 설정에서 끌 수 있습니다. 별도 알림 기록은 읽지 않습니다.
+- 이 버전의 위젯은 버튼으로 여는 패널입니다. 바탕 화면 자유 배치, 별도 알림 보관함, 시스템 트레이 아이콘 직접 호스팅, 전체 화면 미디어, 다중 모니터 대체, 언어 선택은 개발 범위에 남아 있습니다.
 
 ## 빌드와 확인
 
@@ -27,7 +36,7 @@ if ($check.ExitCode) { throw (Get-Content target/verification/result.txt) }
 ./Package.ps1
 ```
 
-`--verify`는 두 창을 숨긴 채 별도 WebView2 프로필을 사용합니다. 실제 사용자 창과 시작 메뉴 목록을 읽지 않습니다. 시스템 기본 앱의 아이콘만 테스트에 사용합니다. 선택 사항인 `node tests/ui.cjs`는 Playwright 모듈과 Edge가 필요합니다. 화면별 동작과 좁은 창의 배치를 확인하고 `target/light.png`, `target/dark.png`를 만듭니다.
+`--verify`는 네 화면을 숨긴 채 별도 WebView2 프로필을 사용합니다. 화면 밖에 만든 테스트 창에서 표시줄 복구 프로세스를 검사합니다. 실제 사용자 창과 시작 메뉴 목록을 읽지 않습니다. 시스템 기본 앱의 아이콘만 테스트에 사용합니다. 선택 사항인 `node tests/ui.cjs`는 Playwright 모듈과 Edge가 필요합니다. 화면별 동작과 좁은 창의 배치, 100~200% 배율을 확인하고 target 폴더에 화면 이미지를 만듭니다. `./tests/Measure-Idle.ps1`은 창 목록과 미디어 연동을 끈 숨김 환경에서 두 바와 WebView2 자식 프로세스의 CPU 및 메모리를 측정합니다.
 
 ## Microsoft Store 준비
 
@@ -39,11 +48,12 @@ if ($check.ExitCode) { throw (Get-Content target/verification/result.txt) }
 
 - 제품명 예약과 상표 확인, 판매자 계정, 가격, 시장, 개인정보 처리방침과 지원 연락처는 별도로 정해야 합니다. 유료 다운로드 방식으로 배포할 계획이며 앱 자체 결제나 라이선스 확인은 구현하지 않았습니다.
 - 심사 시 `runFullTrust` 사용 목적을 설명해야 합니다. 사용자가 선택한 앱을 실행하고, 열려 있는 데스크톱 창을 열거하고, 창 전환과 최소화를 수행합니다. 관리자 권한은 요청하지 않습니다.
+- MSIX는 미디어 제어를 위한 `globalMediaControl`과 기본 비활성인 시작 앱 항목을 선언합니다. 사용자가 Windows 시작 앱 설정에서 켤 수 있습니다. ZIP에는 시작 앱이 자동 등록되지 않습니다.
 - 제출 전 실제 ID로 패키지를 만든 뒤 설치, 업데이트, 제거, WebView2 런타임, 접근성, 창 전환, DPI, 전체 화면, 장시간 유휴 부하와 Windows App Certification Kit를 확인하세요.
 - [MSIX 제출 요구 사항](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements)과 [Win32 앱 배포 안내](https://learn.microsoft.com/en-us/windows/apps/distribute-through-store/how-to-distribute-your-win32-app-through-microsoft-store)를 참고하세요.
 
 ## 디자인 출처
 
-[Material 3 Expressive](https://m3.material.io/blog/building-with-m3-expressive)의 [플로팅 툴바](https://m3.material.io/components/toolbars/overview), [탐색 레일](https://m3.material.io/components/navigation-rail/overview), [연결형 버튼](https://m3.material.io/components/button-groups/overview), [스위치](https://m3.material.io/components/switch/overview)를 데스크톱에 맞춰 적용했습니다. [모션 사양](https://m3.material.io/styles/motion/overview/specs)의 웹 변환 곡선을 컴포넌트의 형태와 색상에 구분해 사용합니다. 실제 창의 위치는 중간에 방향을 바꿀 수 있는 감쇠 스프링으로 이동합니다. 시스템의 애니메이션 끄기와 앱의 동작 줄이기를 따릅니다.
+[Googlebook 작업 표시줄](https://support.google.com/googlebook/answer/16976881?hl=en)과 [상태 표시줄 알림](https://support.google.com/googlebook/answer/17051558?hl=en)의 탐색 방식을 참고했습니다. [Material 3 Expressive](https://m3.material.io/blog/building-with-m3-expressive)의 [플로팅 툴바](https://m3.material.io/components/toolbars/overview), [탐색 레일](https://m3.material.io/components/navigation-rail/overview), [연결형 버튼](https://m3.material.io/components/button-groups/overview), [스위치](https://m3.material.io/components/switch/overview)를 데스크톱에 맞춰 적용했습니다. [모션 사양](https://m3.material.io/styles/motion/overview/specs)의 웹 변환 곡선을 컴포넌트의 형태와 색상에 구분해 사용합니다. 실제 창의 위치는 중간에 방향을 바꿀 수 있는 감쇠 스프링으로 이동합니다. 시스템의 애니메이션 끄기와 앱의 동작 줄이기를 따릅니다.
 
 Roboto의 라틴 문자와 [Material Symbols Rounded](https://developers.google.com/fonts/docs/material_symbols)의 일부 아이콘을 내장했습니다. 한국어는 맑은 고딕을 사용합니다. 서체와 아이콘 고지는 `assets/`에 있습니다. 패키징 시 Cargo 의존성의 고지도 포함합니다.

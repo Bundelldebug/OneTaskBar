@@ -1,5 +1,6 @@
 'use strict';
 const html=document.documentElement, root=document.querySelector('#root');
+const panelMode=html.dataset.mode==='panel',popup=html.dataset.mode==='popup',upper=html.dataset.mode==='status';
 const dock=html.dataset.mode==='dock', verify=html.dataset.verify==='yes';
 const post=(action,data={})=>window.ipc.postMessage(JSON.stringify({action,...data}));
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,17 +43,6 @@ function avatar(item){
 function button(action,label,symbol,id='',extra=''){
     return `<button data-act="${action}" data-id="${id}" title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${icon(symbol)}</button>`;
 }
-function bar(preview){
-    const items=[...state.pins,...(opts.running?state.running.filter(t=>!t.matched):[])];
-    const apps=items.map(t=>`<button data-act="${t.task?'task':'launch'}" data-id="${t.task??t.pin}"
-        class="app ${t.active?'active':''} ${t.task?'running':''}" title="${esc(t.name)}" aria-label="${esc(t.name)}">${avatar(t)}</button>`).join('');
-    return `<div class="strip" ${preview?'inert':''}>
-        <button class="home" data-act="find" title="앱 찾기" aria-label="앱 찾기">${mark}</button>
-        ${apps?`<b></b><div class="items">${apps}</div><b></b>`:''}
-        ${opts.clock?`<button class="clock ${opts.seconds?'long':''}" data-act="tools" title="빠른 설정"><strong></strong>${opts.date?'<small></small>':''}</button>`:''}
-        ${button('style','Lunetra 설정','settings')}
-    </div>`;
-}
 function clock(){
     clearTimeout(tick);
     const el=document.querySelector('.clock');
@@ -70,7 +60,7 @@ function update(data){
     opts=data.options;
     apply();
     if(initial){
-        if(!dock) {
+        if(panelMode) {
             const nav=Object.entries(pages).map(([id,[sym,label]])=>`<button data-page="${id}" title="${label}">${icon(sym)}<span>${label}</span></button>`).join('');
             root.innerHTML=`<aside><div class="brand">${mark}<span>Lunetra</span></div><nav>${nav}</nav>
             <button data-act="quit" title="Lunetra 종료">${icon('power_settings_new')}<span>종료</span></button></aside><main></main>
@@ -78,14 +68,22 @@ function update(data){
             go(page);
         }
     }
-    if(dock)refreshBar();
+    if(upper)renderTop();
+    else if(popup){
+        if(initial)paintFlyout();
+        else if(flyPage==='find')results();
+        else if(flyPage==='group')paintFlyout();
+        liveUpdate(statusData);
+    }
+    else if(dock)refreshBar();
     else if(optionsChanged)render(false);
     else sync();
+    if(initial && (upper||dock))post('rendered');
     if(initial && verify){
         document.fonts.ready.then(()=>setTimeout(()=>{
-            const el=document.querySelector(dock?'.strip':'main h1');
+            const el=document.querySelector(dock?'.strip':upper?'.statusbar':popup?'header h1':'main h1');
             const ok=!!el && el.offsetWidth>0 && document.fonts.check('24px Symbols') && document.fonts.check('16px Roboto')
-                && (!dock||el.offsetHeight===innerHeight);
+                && (!(dock||upper)||Math.abs(el.offsetHeight-innerHeight)<=1);
             post('checked',{ok,width:innerWidth,height:innerHeight,content:el?.offsetHeight});
         },150));
     }
@@ -93,7 +91,14 @@ function update(data){
 function refreshBar(){
     const region=dock?root:document.querySelector('.preview');
     if(!region)return;
-    const fragment=bar(!dock);
+    if(drag)return;
+    const fragment=shelf(!dock);
+    if(!dock){
+        const previewTop=document.querySelector('.previewTop');
+        const fragmentTop=opts.status?statusBar(true):'';
+        if(previewTop&&previewTop._top!==fragmentTop){previewTop.innerHTML=fragmentTop;previewTop._top=fragmentTop;}
+        liveUpdate(statusData);
+    }
     if(region._bar!==fragment){
         const x=region.querySelector('.items')?.scrollLeft||0;
         region.innerHTML=fragment;
@@ -104,18 +109,8 @@ function refreshBar(){
             items.onwheel=e=>{if(items.scrollWidth>items.clientWidth){items.scrollLeft+=e.deltaY;e.preventDefault();}};
         }
     }
-    const moving=!dock && region.dataset.align!==undefined &&
-        (region.dataset.align!==String(opts.align)||region.classList.contains('top')!==opts.top);
-    const strip=region.firstElementChild;
-    const before=moving?strip.getBoundingClientRect():null;
     region.dataset.align=opts.align;
-    region.classList.toggle('top',opts.top);
-    if(moving && !html.classList.contains('reduce') && !matchMedia('(prefers-reduced-motion: reduce)').matches){
-        strip.getAnimations().forEach(animation=>animation.cancel());
-        const after=strip.getBoundingClientRect();
-        strip.animate([{translate:`${before.x-after.x}px ${before.y-after.y}px`},{translate:'0 0'}],
-            {duration:500,easing:'cubic-bezier(.38,1.21,.22,1)'});
-    }
+    region.classList.toggle('top',opts.top&&!opts.status);
     clock();
 }
 function go(key){
@@ -135,18 +130,8 @@ function render(enter){
     if(enter)main.scrollTop=0;
     previous='';
     sync();
-    if(page==='find'){
-        const input=main.querySelector('input');
-        input.focus();
-        input.oninput=()=>{query=input.value;results();};
-        input.onkeydown=e=>{
-            if(e.isComposing)return;
-            const first=main.querySelector('#results button');
-            if(e.key==='Enter')first?.click();
-            if(e.key==='ArrowDown')first?.focus();
-        };
-        if(!links)post('catalog');
-    }
+    liveUpdate(statusData);
+    if(page==='find')wireSearch(main);
 }
 function sync(){
     refreshBar();
@@ -159,6 +144,7 @@ function sync(){
         const b=document.querySelector(`[data-opt="${key}"]`);
         if(b)b.disabled=!opts.clock;
     }
+    document.querySelectorAll('[data-opt="top"]').forEach(b=>b.disabled=opts.status);
     if(page==='pins')drawPins();
     if(page==='find')results();
 }
@@ -188,7 +174,7 @@ function preview(){
         <path d="M0 150Q70 92 179 154T428 166T740 145V186H0Z" fill="var(--base)"/>
         <g fill="var(--sun)"><path id="spark" d="M135 20q2 12 13 13-11 2-13 13-2-11-13-13 11-2 13-13"/>
         <path d="M310 42q2 9 9 9-7 2-9 9-2-7-9-9 7-2 9-9M458 12q1 8 8 8-7 2-8 8-1-7-8-8 7-1 8-8"/></g>
-        </svg><div class="preview"></div></div>`;
+        </svg><div class="previewTop"></div><div class="preview"></div></div>`;
 }
 function appearance(){
     const colors=palettes.map(([name,base,light,tint,accent],n)=>`<button class="swatch" data-opt="palette" data-val="${n}" aria-label="${name}" title="${name}"
@@ -198,11 +184,20 @@ function appearance(){
     <h2>모션</h2>${toggle('reduce','animation','동작 줄이기',state.reduced?'Windows에서 동작 줄이기가 켜져 있습니다.':'버튼과 화면 전환 애니메이션을 생략합니다.') }`;
 }
 function layout(){
-    return preview()+`<h2>위치</h2><div class="position">
+    return preview()+`<h2>데스크톱</h2>
+    ${state.failed?'<p role="alert">작업 표시줄을 대체할 수 없어 Windows 표시줄을 유지합니다.</p>':''}
+    <section>${toggle('replace','desktop_windows','Windows 작업 표시줄 대체','기본 모니터에 적용합니다. Ctrl+Alt+Shift+L로 종료하고 복구할 수 있습니다.')}
+    ${toggle('status','dock_to_bottom','상단 상태 표시줄','시계와 시스템 상태를 위에, 앱을 아래에 표시합니다.')}
+    ${toggle('autohide','visibility','작업 표시줄 자동 숨기기','화면 가장자리로 포인터를 이동하면 다시 나타납니다.')}
+    ${toggle('media','music_note','미디어 제목 및 재생 제어')}
+    ${toggle('metrics','memory','상단에 CPU와 RAM 사용량 표시')}</section>
+    <p><button class="tonal" data-act="system" data-id="startup">${icon('open_in_new')}Windows 시작 앱 설정</button></p>
+    <h2>위치</h2><div class="position">
     ${group('top','가장자리',[[true,'위','arrow_upward'],[false,'아래','arrow_downward']])}
     ${group('align','정렬',[[0,'왼쪽'],[1,'가운데'],[2,'오른쪽']])}</div>
     <h2>크기</h2>${group('size','크기',[[0,'작게'],[1,'기본'],[2,'크게']])}
     <h2>창 동작</h2><section>${toggle('running','window','실행 중인 창 표시','고정 앱 옆에 열린 창을 표시합니다.')}
+    ${toggle('previews','visibility','마우스를 올리면 창 미리보기')}
     ${toggle('minimize','expand_more','활성 창을 다시 클릭하면 최소화')}
     ${toggle('fullscreen','fullscreen','전체 화면에서 숨기기')}</section>
     <h2>시계</h2><section>${toggle('clock','update','시간 표시')}${toggle('date','calendar_today','날짜와 요일 표시')}${toggle('seconds','update','초 표시')}</section>`;
@@ -231,27 +226,50 @@ function drawPins(){
 function finder(){
     return `<label class="search">${icon('search')}<input type="search" placeholder="열린 창과 시작 메뉴 바로 가기 검색" aria-label="앱 검색" value="${esc(query)}"></label><div id="results"></div>`;
 }
-function catalog(names){links=names;if(page==='find')results();}
+let recent=[];
+function catalog(names,documents=[]){recent=documents;links=names;if(page==='find'||flyPage==='find')results();}
+function initials(s){
+    return Array.from(s,c=>{
+        const n=c.charCodeAt(0)-44032;
+        return n>=0 && n<11172?'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(n/588)]:c;
+    }).join('');
+}
+function keys(s){
+    const head='rRseEfaqQtTdwWczxvg';
+    const vowels='k o i O j p u P h hk ho hl y n nj np nl b m ml l'.split(' ');
+    const tail=' r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g'.split(' ');
+    return Array.from(s,c=>{
+        const n=c.charCodeAt(0)-44032;
+        if(n>=0 && n<11172)return head[Math.floor(n/588)]+vowels[Math.floor(n/28)%21]+tail[n%28];
+        const j=c.charCodeAt(0)-12623;
+        if(j>=0&&j<vowels.length)return vowels[j];
+        return head['ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'.indexOf(c)]||c;
+    }).join('').toLowerCase();
+}
 function results(){
-    const match=s=>s.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+    const q=query.trim().toLowerCase();
+    const typed=keys(q);
+    const match=s=>s.toLowerCase().includes(q)||initials(s).toLowerCase().includes(q)||keys(s).includes(typed);
+    const docs=recent.map((name,id)=>({name,id})).filter(t=>match(t.name)).slice(0,q?12:4).map(t=>listItem(t,'recent',t.id,'')).join('');
+    const pinnedApps=q?'':state.pins.map(t=>`<button data-act="${t.task?'task':'launch'}" data-id="${t.task??t.pin}" title="${esc(t.name)}">${avatar(t)}<span>${esc(t.name)}</span></button>`).join('');
+    const actions=[['sound','소리'],['mixer','볼륨 믹서'],['power','전원 및 절전'],['network','네트워크'],['bluetooth','Bluetooth'],['display','디스플레이'],['time','날짜 및 시간'],['bar','Windows 작업 표시줄']].filter(([,label])=>q&&match(label)).map(([key,name])=>listItem({name},'system',key,'')).join('');
     const tasks=state.running.filter(t=>match(t.name)).map(t=>listItem(t,'task',t.task,
         t.canPin&&!t.matched?button('pinTask','앱 고정','keep',t.task):'')).join('');
     const apps=(links||[]).map((name,id)=>({name,id})).filter(t=>match(t.name)).map(t=>
         listItem(t,'link',t.id,button('pinLink','앱 고정','keep',t.id))).join('');
-    fillList('results',(tasks?`<h2>열린 창</h2><section>${tasks}</section>`:'')+
+    fillList('results',(pinnedApps?`<div class="pinrow">${pinnedApps}</div>`:'')+
+        (actions?`<h2>Windows 설정</h2><section>${actions}</section>`:'')+
+        (tasks?`<h2>열린 창</h2><section>${tasks}</section>`:'')+
+        (docs?`<h2>최근 항목</h2><section>${docs}</section>`:'')+
         (apps?`<h2>시작 메뉴</h2><section>${apps}</section>`:'')||
         (links?'<p>검색 결과가 없습니다.</p>':'<p>앱을 찾고 있습니다…</p>'));
 }
-function tools(){
-    return `<p>Windows 설정에서 바로 조정하세요.</p><div class="tools">${
-        [['sound','volume_up','소리'],['network','wifi','네트워크'],['bluetooth','bluetooth','Bluetooth'],['display','desktop_windows','디스플레이'],['time','calendar_today','날짜 및 시간'],['bar','dock_to_bottom','Windows 작업 표시줄']]
-        .map(([key,sym,label])=>`<button data-act="system" data-id="${key}">${icon(sym)}${label}${icon('open_in_new')}</button>`).join('')}</div>`;
-}
+function tools(){return quick();}
 function about(){
     return `<div class="identity">${mark}<strong>Lunetra</strong>버전 ${html.dataset.version}</div>
-    <h2>사용 방법</h2><p>달 버튼으로 앱을 찾고, 시계로 빠른 설정을 엽니다. 앱이 많을 때는 작업 표시줄 위에서 휠을 굴려 이동하세요. 설정은 자동으로 저장됩니다.</p>
-    <p>기본 모니터에 표시됩니다. Windows 작업 표시줄은 그대로 유지됩니다.</p>
-    <h2>개인정보</h2><p>창 제목과 시작 메뉴 바로 가기는 이 기기에서만 사용합니다. 설정과 고정한 앱의 경로는 로컬 프로필에 저장합니다.</p>
+    <h2>사용 방법</h2><p>달 버튼으로 앱을 찾고, 시계로 달력을 엽니다. 상단 상태 아이콘을 누르면 빠른 설정이 열립니다. 앱이 많을 때는 작업 표시줄 위에서 휠을 굴려 이동하세요. 설정은 자동으로 저장됩니다.</p>
+    <p>기본 모니터에서 실행됩니다. Ctrl+Alt+Space로 앱을 찾고 Ctrl+Alt+Shift+L로 종료합니다. 상단 화살표로 Windows 작업 표시줄을 10초간 다시 표시할 수 있습니다.</p>
+    <h2>개인정보</h2><p>창 제목, 최근 항목과 시작 메뉴 바로 가기는 이 기기에서만 사용합니다. 설정과 고정한 앱의 경로는 로컬 프로필에 저장합니다.</p>
     <h2>오픈 소스</h2><p>Roboto · SIL OFL 1.1<br>Material Symbols Rounded · Apache 2.0<br>배포 폴더의 Notices에서 라이선스를 확인할 수 있습니다.</p>
     <button class="tonal" data-act="reset">${icon('restart_alt')}디자인 및 동작 초기화</button>`;
 }
@@ -266,7 +284,7 @@ function confirmAction(reset){
 }
 document.addEventListener('click',e=>{
     const b=e.target.closest('button');
-    if(!b||b.disabled)return;
+    if(!b||b.disabled||suppressClick)return;
     const {act,id,opt,val,page:key}=b.dataset;
     if(key)return go(key);
     if(opt){
@@ -277,14 +295,28 @@ document.addEventListener('click',e=>{
         return;
     }
     if(!act)return;
+    if(act==='widgets')return post('open',{page:'widgets'});
+    if(['length','restart','focus'].includes(act)){
+        return post('timer',{op:{length:'set',restart:'reset',focus:'toggle'}[act],id:Number(id)});
+    }
+    if(act==='auto')return post('settings',{options:{...opts,autohide:!opts.autohide}});
+    if(act==='shortcut')return post('shortcut',{key:id});
+    if(act==='group')return post('open',{page:'group',target:rowTarget(b)});
+    if(act==='calendar')return post('open',{page:'calendar'});
+    if(['before','after','today'].includes(act)){
+        month=act==='today'?new Date():new Date(month.getFullYear(),month.getMonth()+(act==='before'?-1:1),1);
+        paintFlyout();
+        return;
+    }
     if(act in pages)return post('open',{page:act});
     if(act==='system')return post(act,{key:id});
     if(act==='quit'||act==='reset')return confirmAction(act==='reset');
     post(act,{id:Number(id)});
 });
-document.addEventListener('contextmenu',e=>{e.preventDefault();if(dock)post('open',{page:'style'});});
+setupDesktop();
 document.addEventListener('keydown',e=>{
-    if(dock||document.querySelector('dialog[open]'))return;
+    if(dock||upper||document.querySelector('dialog[open]'))return;
+    if(popup){if(e.key==='Escape')post('close');return;}
     if(e.key==='Escape')post('close');
     if(e.ctrlKey&&e.key.toLowerCase()==='f'){e.preventDefault();go('find');}
 });

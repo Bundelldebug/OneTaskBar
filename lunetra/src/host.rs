@@ -1,4 +1,24 @@
-use crate::motion::Travel;
+use crate::{edges::*, motion::Travel};
+use std::sync::OnceLock;
+static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Role {
+    Panel,
+    Dock,
+    Status,
+    Popup,
+}
+pub type Channel = Sender<(Role, String)>;
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Panel => "panel",
+            Self::Dock => "dock",
+            Self::Status => "status",
+            Self::Popup => "popup",
+        }
+    }
+}
 use crate::shell::{wide, work};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -6,7 +26,7 @@ use raw_window_handle::{HandleError, HasWindowHandle, Win32WindowHandle, WindowH
 use std::{num::NonZeroIsize, path::PathBuf, ptr::null_mut, sync::mpsc::Sender};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::*,
+    Graphics::Dwm::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
@@ -15,11 +35,26 @@ use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 pub const REOPEN: u32 = WM_APP + 2;
 pub const WAKE: u32 = WM_APP + 3;
 pub const DOCK: &str = "Lunetra.Bar";
-const PANEL: &str = "Lunetra.Panel";
+pub const DISMISS: u32 = WM_APP + 13;
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
+        if Some(&msg) == TASKBAR_CREATED.get() {
+            PostMessageW(hwnd, RESTART, 0, 0);
+        }
         match msg {
+            NOTIFY if w == 1 => {
+                PostMessageW(hwnd, REFLOW, 0, 0);
+                0
+            }
+            WM_DISPLAYCHANGE => {
+                PostMessageW(hwnd, REFLOW, 0, 0);
+                DefWindowProcW(hwnd, msg, w, l)
+            }
+            WM_ACTIVATE if w & 0xffff == WA_INACTIVE as usize => {
+                PostMessageW(hwnd, DISMISS, 0, 0);
+                DefWindowProcW(hwnd, msg, w, l)
+            }
             WM_CLOSE => {
                 ShowWindow(hwnd, SW_HIDE);
                 PostMessageW(hwnd, WAKE, 1, 0);
@@ -77,9 +112,18 @@ pub struct Surface {
     travel: Option<Travel>,
 }
 
-fn document(dock: bool, verify: bool) -> String {
+fn document(role: Role, verify: bool) -> String {
     include_str!("../ui/index.html")
-        .replace("/*STYLE*/", include_str!("../ui/style.css"))
+        .replace(
+            "/*STYLE*/",
+            concat!(
+                include_str!("../ui/style.css"),
+                "\n",
+                include_str!("../ui/desktop.css"),
+                "\n",
+                include_str!("../ui/widgets.css")
+            ),
+        )
         .replace(
             "__ROBOTO__",
             &STANDARD.encode(include_bytes!("../assets/roboto.woff2")),
@@ -88,20 +132,36 @@ fn document(dock: bool, verify: bool) -> String {
             "__SYMBOLS__",
             &STANDARD.encode(include_bytes!("../assets/symbols.woff2")),
         )
-        .replace("/*SCRIPT*/", include_str!("../ui/app.js"))
-        .replace("__MODE__", if dock { "dock" } else { "panel" })
+        .replace(
+            "/*SCRIPT*/",
+            concat!(
+                include_str!("../ui/widgets.js"),
+                "\n",
+                include_str!("../ui/desktop.js"),
+                "\n",
+                include_str!("../ui/app.js")
+            ),
+        )
+        .replace("__MODE__", role.name())
         .replace("__VERIFY__", if verify { "yes" } else { "no" })
         .replace("__VERSION__", env!("CARGO_PKG_VERSION"))
 }
 
 impl Surface {
-    pub fn new(dock: bool, dir: PathBuf, tx: Sender<(bool, String)>, verify: bool) -> Result<Self> {
-        let class = wide(match (dock, verify) {
-            (true, false) => DOCK,
-            (false, false) => PANEL,
-            (true, true) => "Lunetra.CheckBar",
-            _ => "Lunetra.CheckPanel",
+    pub fn new(role: Role, dir: PathBuf, tx: Channel, verify: bool) -> Result<Self> {
+        let dock = matches!(role, Role::Dock | Role::Status);
+        let name = if role == Role::Dock {
+            DOCK.to_owned()
+        } else {
+            format!("Lunetra.{}", role.name())
+        };
+        let class = wide(if verify {
+            format!("{name}.Check")
+        } else {
+            name
         });
+        TASKBAR_CREATED
+            .get_or_init(|| unsafe { RegisterWindowMessageW(windows_sys::w!("TaskbarCreated")) });
         let native = unsafe {
             let instance = GetModuleHandleW(null_mut());
             RegisterClassW(&WNDCLASSW {
@@ -114,15 +174,26 @@ impl Surface {
             });
             let [x, y, right, bottom] = work();
             let dpi = GetDpiForSystem() as i32;
-            let width = (1040 * dpi / 96).min(right - x - 32);
-            let height = (800 * dpi / 96).min(bottom - y - 32);
+            let (width, height) = match role {
+                Role::Dock => (right - x, 64 * dpi / 96),
+                Role::Status => (right - x, 36 * dpi / 96),
+                Role::Popup => (414 * dpi / 96, 566 * dpi / 96),
+                Role::Panel => (
+                    (1040 * dpi / 96).min(right - x - 32),
+                    (800 * dpi / 96).min(bottom - y - 32),
+                ),
+            };
             let (ex, style) = if dock {
                 (
                     WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
                     WS_POPUP,
                 )
             } else {
-                (WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW)
+                if role == Role::Popup {
+                    (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP)
+                } else {
+                    (WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW)
+                }
             };
             let hwnd = CreateWindowExW(
                 ex,
@@ -139,13 +210,20 @@ impl Surface {
                 null_mut(),
             );
             ensure!(!hwnd.is_null(), "창을 만들 수 없습니다.");
+            let corners: u32 = if dock { 1 } else { 2 };
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw const corners).cast(),
+                4,
+            );
             Native(hwnd)
         };
         let mut ctx = WebContext::new(Some(dir.canonicalize()?.join("WebView")));
         let initial = std::cell::Cell::new(true);
         let handle = native.0 as isize;
         let view = WebViewBuilder::with_web_context(&mut ctx)
-            .with_html(document(dock, verify))
+            .with_html(document(role, verify))
             // NavigateToString delivers the embedded document as a data URI.
             .with_navigation_handler(move |url| {
                 initial.replace(false)
@@ -158,7 +236,7 @@ impl Surface {
             .with_devtools(false)
             .with_focused(false)
             .with_ipc_handler(move |req| {
-                let _ = tx.send((dock, req.into_body()));
+                let _ = tx.send((role, req.into_body()));
                 unsafe {
                     PostMessageW(handle as HWND, WAKE, 0, 0);
                 }
@@ -197,10 +275,6 @@ impl Surface {
                 KillTimer(self.hwnd(), 2);
             }
             SetWindowPos(self.hwnd(), HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
-            let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
-            if SetWindowRgn(self.hwnd(), region, 1) == 0 {
-                DeleteObject(region);
-            }
         }
     }
 
@@ -209,7 +283,14 @@ impl Surface {
             return;
         };
         let ([x, y], done) = travel.frame(self.bounds);
-        let [left, top, right, bottom] = work();
+        let [left, top, right, bottom] = unsafe {
+            [
+                0,
+                0,
+                GetSystemMetrics(SM_CXSCREEN),
+                GetSystemMetrics(SM_CYSCREEN),
+            ]
+        };
         let x = x.clamp(left, (right - self.bounds[2]).max(left));
         let y = y.clamp(top, (bottom - self.bounds[3]).max(top));
         unsafe {
@@ -225,6 +306,14 @@ impl Surface {
             if done {
                 KillTimer(self.hwnd(), 2);
                 self.travel = None;
+            }
+        }
+    }
+
+    pub fn visible(&self, show: bool) {
+        unsafe {
+            if (IsWindowVisible(self.hwnd()) != 0) != show {
+                ShowWindow(self.hwnd(), if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
     }

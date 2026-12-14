@@ -7,6 +7,12 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
+    pub replace: bool,
+    pub status: bool,
+    pub autohide: bool,
+    pub media: bool,
+    pub metrics: bool,
+    pub previews: bool,
     pub theme: String,
     pub palette: usize,
     pub size: usize,
@@ -24,6 +30,12 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            replace: true,
+            status: true,
+            autohide: false,
+            media: true,
+            metrics: false,
+            previews: true,
             theme: "system".into(),
             palette: 0,
             size: 1,
@@ -46,37 +58,6 @@ impl Options {
             && self.palette < 6
             && self.size < 3
             && self.align < 3
-    }
-
-    pub fn bounds(&self, work: [i32; 4], dpi: u32, count: usize) -> [i32; 4] {
-        let [left, top, right, bottom] = work;
-        let px = |dip: i32| (dip * dpi as i32 + 48) / 96;
-        let height = [56, 64, 76][self.size];
-        let slot = height - 16;
-        let clock = if !self.clock {
-            0
-        } else if self.seconds {
-            100
-        } else {
-            82
-        };
-        let content = 16
-            + slot * 2
-            + clock
-            + if count == 0 {
-                0
-            } else {
-                34 + (slot + 4) * count as i32 - 4
-            };
-        let gap = px(16);
-        let width = px(content).min(right - left - 2 * gap).max(1);
-        let x = [left + gap, (right + left - width) / 2, right - gap - width][self.align];
-        let y = if self.top {
-            top + gap
-        } else {
-            bottom - gap - px(height)
-        };
-        [x, y, width, px(height)]
     }
 }
 
@@ -128,26 +109,14 @@ impl Profile {
 mod tests {
     use super::*;
     #[test]
-    fn layout_respects_work_area_and_scale() {
-        for dpi in [96, 120, 144, 192] {
-            for align in 0..3 {
-                for size in 0..3 {
-                    for top in [true, false] {
-                        let o = Options {
-                            align,
-                            size,
-                            top,
-                            ..Default::default()
-                        };
-                        for count in [0, 1, 6, 32, 99] {
-                            let [x, y, w, h] = o.bounds([-1040, 32, 0, 740], dpi, count);
-                            assert!(x >= -1040 && x + w <= 0 && y >= 32 && y + h <= 740);
-                            assert_eq!(y < 300, top);
-                        }
-                    }
-                }
-            }
-        }
+    fn accepts_older_profiles_without_changing_pins() {
+        let p: Profile = serde_json::from_value(
+            serde_json::json!({"options":{"theme":"dark","align":2},"pins":["C:\\Music.exe"]}),
+        )
+        .unwrap();
+        assert_eq!(p.options.theme, "dark");
+        assert!(p.options.replace && p.options.status);
+        assert_eq!(p.pins[0], Path::new(r"C:\Music.exe"));
     }
 
     #[test]

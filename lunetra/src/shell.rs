@@ -36,6 +36,21 @@ pub fn is_fullscreen(hwnd: HWND) -> bool {
         {
             return false;
         }
+        let mut name = [0; 72];
+        let len = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32);
+        let class = &name[..len as usize];
+        if [
+            "WorkerW",
+            "Progman",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "Windows.UI.Core.CoreWindow",
+        ]
+        .iter()
+        .any(|n| n.encode_utf16().eq(class.iter().copied()))
+        {
+            return false;
+        }
         let mut r = RECT::default();
         if GetClientRect(hwnd, &mut r) == 0 {
             return false;
@@ -298,6 +313,30 @@ pub fn shortcuts() -> Vec<PathBuf> {
     }
     paths.sort_by_cached_key(|p| label(p).to_lowercase());
     paths
+}
+
+pub fn recent() -> Vec<PathBuf> {
+    let Some(root) = std::env::var_os("APPDATA") else {
+        return vec![];
+    };
+    let Ok(entries) = PathBuf::from(root)
+        .join(r"Microsoft\Windows\Recent")
+        .read_dir()
+    else {
+        return vec![];
+    };
+    let mut paths: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.extension()?.eq_ignore_ascii_case("lnk") {
+                return None;
+            }
+            Some((entry.metadata().ok()?.modified().ok()?, path))
+        })
+        .collect();
+    paths.sort_unstable_by_key(|v| std::cmp::Reverse(v.0));
+    paths.into_iter().take(12).map(|v| v.1).collect()
 }
 
 pub fn label(path: &Path) -> String {

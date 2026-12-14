@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+    xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
     xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
     xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-    IgnorableNamespaces="uap rescap">
+    IgnorableNamespaces="desktop uap uap7 rescap">
   <Identity Name="Lunetra.LocalPreview" ProcessorArchitecture="x64"
-      Publisher="CN=Lunetra Local Preview" Version="0.1.0.0" />
+      Publisher="CN=Lunetra Local Preview" Version="0.2.0.0" />
   <Properties>
     <DisplayName>Lunetra</DisplayName>
     <PublisherDisplayName>Lunetra Local Preview</PublisherDisplayName>
@@ -18,11 +20,17 @@
   </Resources>
   <Applications>
     <Application Id="Lunetra" Executable="Lunetra.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Lunetra" Description="앱과 열린 창을 한곳에서 관리하는 플로팅 작업 표시줄"
+      <uap:VisualElements DisplayName="Lunetra" Description="앱과 열린 창을 관리하는 작업 표시줄과 상단 상태 표시줄"
           BackgroundColor="transparent" Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png"/>
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="Lunetra.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="LunetraStartup" Enabled="false" DisplayName="Lunetra" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>
+    <uap7:Capability Name="globalMediaControl" />
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>
