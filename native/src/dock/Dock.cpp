@@ -4,7 +4,6 @@
 #include "dock/Dock.h"
 #include "shell/SamsungSelect.h"
 #include "launcher/AppMenu.h"
-#include "launcher/AppUninstall.h"
 #include "search/SettingsCatalog.h"
 #include "shell/Takeover.h"
 #include "dock/DexLayout.h"
@@ -1566,12 +1565,12 @@ std::wstring ProgramName(const std::wstring& path) {
 }  // namespace
 
 void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& entries, auto& places, std::wstring& program) {
-    // run as administrator, resolving KnownFolder GUIDs, direct paths and AppsFolder link targets.
-    std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable);
+    // run as administrator, resolving KnownFolder GUIDs, direct paths, AppsFolder links, MSIX aliases and live windows.
+    HWND firstWindow = item.windows.empty() ? nullptr : item.windows.front();
+    std::wstring elevated = ResolveElevationTarget(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
     bool canElevate = !elevated.empty();
     if (canElevate) entries.push_back({7, L"관리자 권한으로 실행", "shield"});
     if (!item.windows.empty()) entries.push_back({5, L"창 닫기", "close"});
-    entries.push_back({8, L"앱 삭제", "close", CanUninstall(item.pin.appId, item.pin.target, item.pin.executable)});
     POINT at;
     input::PointerPosition(&at);
     menuOpen = true;
@@ -1582,7 +1581,7 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     } else if (choice == 900 || choice == 901) {
         ShellExecuteW(nullptr, L"open", program.c_str(), choice == 900 ? L"--new-window" : L"--incognito", nullptr, SW_SHOWNORMAL);
     } else if (choice == 7 && canElevate) {
-        std::thread([elevated] { ShellExecuteW(nullptr, L"runas", elevated.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        LaunchElevated(item.pin.appId, item.pin.target, item.pin.executable, firstWindow);
         Log("dock", "run as administrator " + Narrow(item.pin.name));
     } else if (choice == 1) {
         Log("dock", "open anew " + Narrow(item.pin.name));
@@ -1596,8 +1595,6 @@ void Dock::AddApplicationActions(auto& item, auto& ref, bool& onStart, auto& ent
     } else if (choice == 5) {
         for (HWND window : item.windows)
             if (IsWindow(window)) admin::Close(window);
-    } else if (choice == 8) {
-        UninstallApp(ref.name, item.pin.appId, item.pin.target, item.pin.executable);
     }
 }
 
@@ -1785,10 +1782,8 @@ void Dock::ActivateItemWindow(auto& item) {
 void Dock::ClickItem(Item item) {
     // Ctrl+Shift+click starts it as administrator (as Windows' taskbar).
     if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000)) {
-        std::wstring program = item.pin.target.empty() ? item.pin.executable : item.pin.target;
-        if (!program.empty()) {
-            // On its own thread: the elevation prompt would hold the dock until it is answered.
-            std::thread([program] { ShellExecuteW(nullptr, L"runas", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }).detach();
+        HWND firstWindow = item.windows.empty() ? nullptr : item.windows.front();
+        if (LaunchElevated(item.pin.appId, item.pin.target, item.pin.executable, firstWindow)) {
             Log("dock", "run as administrator " + Narrow(item.pin.name));
             return;
         }
