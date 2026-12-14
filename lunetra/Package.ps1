@@ -54,9 +54,16 @@ try {
     & $sdk.FullName pack /d $stage /p "$base.msix" /o
     if ($LASTEXITCODE) { throw 'MakeAppx failed.' }
     if ($PSCmdlet.ParameterSetName -eq 'Local') {
-        Copy-Item -LiteralPath "$stage/Lunetra.exe" -Destination 'out/Lunetra.exe' -Force
-        Copy-Item -LiteralPath "$stage/Notices" -Destination 'out' -Recurse -Force
-        Compress-Archive -LiteralPath 'out/Lunetra.exe','out/Notices' -DestinationPath "$base.zip" -Force
+        # The desktop shell may still have the previous preview mapped.
+        $portable = New-Item -ItemType Directory -Path $base -Force
+        Copy-Item -LiteralPath "$stage/Lunetra.exe","$stage/Notices" -Destination $portable.FullName -Recurse -Force
+        Compress-Archive -LiteralPath "$stage/Lunetra.exe","$stage/Notices" -DestinationPath "$base.zip" -Force
+        try {
+            Copy-Item -LiteralPath "$stage/Lunetra.exe" -Destination 'out/Lunetra.exe' -Force
+            Copy-Item -LiteralPath "$stage/Notices" -Destination 'out' -Recurse -Force
+        } catch [System.IO.IOException] {
+            Write-Warning "Could not refresh the shared preview. Use $base/Lunetra.exe. $($_.Exception.Message)"
+        }
     }
     Get-FileHash -LiteralPath "$stage/Lunetra.exe","$base.msix"
 } finally {

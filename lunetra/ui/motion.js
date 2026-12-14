@@ -18,12 +18,13 @@ function enterSheet(){
     el.animate([{transform:`translateY(${anchoredTop?-28:28}px) scale(.84)`,clipPath:'inset(5% 9% round 52px)'},
         {transform:'none',clipPath:'inset(0% 0% round 0px)'}],slowSpatial);
     el.animate({opacity:[0,1]},effects);
-    root.querySelectorAll('.tiles button,.sliders,.actions,.widgetgrid,.focusCard').forEach((item,i)=>arrive(item,24,24*i));
+    root.querySelectorAll('.tiles>button,.splitTile,.sliders,.actions,.widgetgrid,.focusCard').forEach((item,i)=>arrive(item,24,24*i));
 }
 function retire(){
     const el=root.querySelector('article');
     if(!el||reduced())return post('closed');
     el.inert=true;
+    if(flyPage==='player')return expandRecord(el,true);
     el.animate({transform:['none',`translateY(${anchoredTop?-20:20}px) scale(.90)`]},{...effects,fill:'forwards'});
     const fade=el.animate({opacity:[1,0]},{...fastEffects,delay:40,fill:'forwards'});
     fade.onfinish=()=>{if(el.isConnected)post('closed');};

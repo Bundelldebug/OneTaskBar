@@ -20,6 +20,7 @@ function themePalette(){
 }
 
 function observe(key,data){
+    if(key==='air')return airResponse(data);
     if(key==='error'){
         root.querySelectorAll('.noticeCard[inert]').forEach(restoreCard);
         return toast(data);
@@ -92,10 +93,10 @@ function showHistory(data){
 function quick(){
     const tile=(key,sym,label,action)=>`<button data-act="${action||'radio'}" data-id="${key}" ${action?'':'disabled'}>
         ${icon(sym)}<span>${label}<small data-live="${key}">확인 중</small></span>${action?icon('chevron_right'):''}</button>`;
-    return `<div class="console">
+    return `<div class="console">${wirelessShell()}
         <div data-live="player"></div>
         <div class="tiles">
-            ${tile('wifi','wifi','Wi-Fi')}${tile('bluetooth','bluetooth','Bluetooth')}
+            ${radioTile('wifi','wifi','Wi-Fi')}${radioTile('bluetooth','bluetooth','Bluetooth')}
             ${tile('speaker','headphones','소리','sound')}${tile('power','bolt','전원','power')}
         </div>
         <div class="detail" hidden></div>
@@ -123,8 +124,10 @@ function drawTools(key){
             const k=b.dataset.id, on=radios?.[k];
             b.disabled=on==null;
             b.setAttribute('aria-pressed',String(!!on));
-            setLive(k,radios===undefined?'확인 중':on==null?'사용 불가':on?'켜짐':'꺼짐');
+            if(!on)delete ui.dataset[k];
+            setLive(k,radios===undefined?'확인 중':on==null?'사용 불가':on?esc(ui.dataset[k]||'켜짐'):'꺼짐');
         }
+        updateRadio();
     }
     if(!key||key==='brightness'){
         setLive('brightness',icon('wb_sunny')+(brightness!=null?slider('brightness','밝기',brightness):
@@ -136,7 +139,7 @@ function drawTools(key){
     const area=ui.querySelector('.detail');
     const mode=ui.dataset.mode;
     area.hidden=!mode;
-    ui.querySelectorAll('.tiles [data-act]:not([data-act=radio])').forEach(b=>b.setAttribute('aria-expanded',b.dataset.act===mode));
+    ui.querySelectorAll('.tiles>button').forEach(b=>b.setAttribute('aria-expanded',b.dataset.act===mode));
     if(!mode)return;
     const rows=(list,act)=>(list||[]).map(({name,selected},id)=>`<button data-act="${act}" data-id="${id}" aria-pressed="${selected}"><span>${esc(name)}</span>${selected?icon('check'):''}</button>`).join('')||'<p>선택할 수 있는 항목이 없습니다.</p>';
     const body=mode==='power'?`<h2>전원 관리 옵션</h2>${rows(plans,'plan')}`:
@@ -238,6 +241,10 @@ function controlClick(act,id,b){
         case 'clipboard':post('open',{page:'clipboard'});break;
         case 'copy':post('history',{item:id});break;
         case 'capture':post('capture');break;
+        case 'wireless':showWireless(id);break;
+        case 'backAir':closeWireless();break;
+        case 'scan':airCommand('scan');break;
+        case 'airSelect':confirmDevice(Number(id));break;
         case 'radio':request(id,{value:!sensors.radios[id]});break;
         case 'output':case 'plan':request(act,{id:Number(id)});break;
         case 'power':case 'sound':{

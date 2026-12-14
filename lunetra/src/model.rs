@@ -22,6 +22,7 @@ pub struct Options {
     pub clock: bool,
     pub date: bool,
     pub seconds: bool,
+    pub hour12: bool,
     pub running: bool,
     pub fullscreen: bool,
     pub minimize: bool,
@@ -46,6 +47,7 @@ impl Default for Options {
             clock: true,
             date: true,
             seconds: false,
+            hour12: false,
             running: true,
             fullscreen: true,
             minimize: true,
@@ -120,7 +122,7 @@ mod tests {
         .unwrap();
         assert_eq!(p.options.theme, "dark");
         assert!(p.options.replace && p.options.status);
-        assert!(p.options.wallpaper && !p.notifications);
+        assert!(p.options.wallpaper && !p.notifications && !p.options.hour12);
         assert_eq!(p.pins[0], Path::new(r"C:\Music.exe"));
     }
 

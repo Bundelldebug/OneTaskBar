@@ -57,6 +57,7 @@ impl Bus {
 }
 
 pub struct Services {
+    pub wireless: crate::wireless::Wireless,
     commands: Option<mpsc::Sender<Request>>,
     events: mpsc::Receiver<(&'static str, Value)>,
     prompting: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -66,6 +67,15 @@ impl Services {
     pub fn new(hwnd: HWND, verify: bool, enabled: bool, wallpaper: bool) -> Self {
         let (send, events) = mpsc::channel();
         let (commands, input) = mpsc::channel();
+        let prompting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let radio_bus = Bus {
+            window: hwnd as isize,
+            tx: send.clone(),
+        };
+        let wireless = crate::wireless::Wireless::new(
+            move |value| radio_bus.send("air", value),
+            prompting.clone(),
+        );
         if !verify {
             let bus = Bus {
                 tx: send,
@@ -76,7 +86,8 @@ impl Services {
         Self {
             commands: (!verify).then_some(commands),
             events,
-            prompting: Default::default(),
+            prompting,
+            wireless,
             cache: BTreeMap::new(),
         }
     }
@@ -175,7 +186,7 @@ impl Services {
 
     pub fn next(&mut self) -> Option<(&'static str, Value)> {
         while let Ok((key, data)) = self.events.try_recv() {
-            if !matches!(key, "error" | "connected" | "clipboard") {
+            if !matches!(key, "error" | "connected" | "clipboard" | "air") {
                 if !matches!(key, "restart" | "available") && self.cache.get(key) == Some(&data) {
                     continue;
                 }

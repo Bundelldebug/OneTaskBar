@@ -1,0 +1,108 @@
+/* Smooth edges are composited on the transparent host, including at fractional DPI. */
+html:is([data-mode=status],[data-mode=dock],[data-mode=popup]){background:transparent;color-scheme:normal}
+html.dark body{color-scheme:dark}
+[data-mode=popup] #root{background:var(--surface);border-radius:30px;isolation:isolate;scrollbar-color:var(--selected) transparent}
+[data-mode=popup] article{padding:15px 17px 18px}
+[data-mode=popup]:is([data-sheet=tools],[data-sheet=calendar],[data-sheet=notices],[data-sheet=updates],[data-sheet=clipboard]) #root{background:transparent}
+[data-mode=popup]:is([data-sheet=tools],[data-sheet=calendar],[data-sheet=notices],[data-sheet=updates],[data-sheet=clipboard]) article{background:var(--surface);border-radius:30px;overflow:clip}
+[hidden]{display:none!important}
+[data-mode=popup] header h1{font-size:20px;line-height:28px;letter-spacing:-.5px}
+[data-mode=popup] header{margin-bottom:10px}
+[data-mode=popup] article>header button:hover,.statusbar button:hover{background:var(--high)}
+[data-mode=popup] #root section>.entry,[data-mode=popup] .noticeCard{background:var(--panel)}
+.statusbar{background:color-mix(in srgb,var(--paper) 91%,transparent);border-radius:0 0 16px 16px;padding:0 14px}
+.clockOptions{margin-top:8px}
+.statusbar .left{max-width:none;gap:0}
+.statusbar .clock,.statusbar .timeValue{display:inline-flex;align-items:center;gap:8px}
+.statusbar .clock{padding:0 10px;min-height:26px;height:26px}
+.statusbar .timeValue{gap:4px}
+[data-open=player] .now{animation:connectPlayer var(--fast)}
+@keyframes connectPlayer{from{transform:translateY(-2px) scale(.91)}}
+.statusbar .clock :is(strong,small,.period){font-family:Roboto,"Malgun Gothic",sans-serif;font-size:14px;line-height:20px;letter-spacing:0;font-weight:600;display:block}
+.timeValue .period:empty{display:none}
+.strip .timeValue{display:inline-flex;align-items:center;gap:4px}
+.strip .timeValue .period{font-size:11px}
+.strip .clock small{font-size:11px;line-height:17px}
+.strip .clock{width:104px}
+[data-open=calendar] .statusbar .clock,[data-open=tools] .statusbar .cluster,[data-open=notices] [data-live=bell]{background:var(--primary);color:var(--on)}
+.statusbar .cluster{gap:6px;padding:0 10px;background:transparent}
+.statusbar .right{gap:4px}
+.statusbar .cluster span{padding:2px 5px;border-radius:6px;background:var(--selected);color:var(--ink);font-size:12px}
+[data-mode=dock] .strip{background:var(--surface);border:0;border-radius:20px 20px 0 0}
+[data-mode=dock] #root.top .strip{border-radius:0 0 20px 20px}
+.strip .items{background:none;gap:7px}
+.strip .start{justify-content:flex-end}
+.strip:not(:has([data-live=bell])) .end{justify-content:flex-start}
+[data-align="0"] .strip .start{justify-content:start}
+[data-align="2"] .strip .end{justify-content:end}
+.strip .start .home{border-radius:30px;width:calc(var(--slot) * 1.25);height:calc(var(--slot) * .87)}
+.strip .start button:not(.home){height:calc(var(--slot) * .85);width:calc(var(--slot) * .85);background:var(--high)}
+.strip .app img{width:calc(var(--slot)*.78);height:calc(var(--slot)*.78)}
+.strip .active{border-radius:18px}
+.strip .start::after{content:"";height:22px;width:2px;border-radius:3px;margin-left:10px;background:var(--line);opacity:.6}
+[data-mode=popup][data-sheet=calendar] article{padding:18px 22px}
+[data-sheet=calendar] article>header{display:none}
+.month{justify-content:end;margin-bottom:12px;gap:4px}
+.month [data-act=today]{order:-1;margin-right:auto;padding-left:1px;font-size:18px}
+.days{gap:4px 2px}
+.days .today{outline:2px solid var(--primary);outline-offset:-3px}
+[data-mode=popup] .sliders{padding:0 4px;margin:0 0 8px}
+.console{display:flex;flex-direction:column;gap:8px}
+.console [data-live=player]:empty{display:none}
+.console .player{margin:0;padding:8px 10px}
+.console .player button.trackButton,.player .trackButton{flex:1;width:auto;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;font-size:14px;padding:0 8px}
+.console .sliders{order:-2;margin:0}
+.console .tiles{order:-1;gap:7px}
+.console .detail{margin:0;padding:6px 14px 14px;background:var(--panel);order:-1}
+.console .detail button{background:var(--high);margin:2px auto}
+.console .detail button[aria-pressed=true]{background:var(--primary);color:var(--on)}
+.console .tiles>button,.splitTile{min-height:62px;border-radius:22px;background:var(--panel);padding:0 10px;gap:8px}
+.console .tiles>button{padding:0 14px}
+.console .tiles>button[aria-expanded=true]{background:var(--primary);color:var(--on);border-radius:16px}
+.console .tiles>button[aria-expanded=true] i{color:var(--on)}
+.splitTile{display:flex;align-items:center;min-width:0;padding:5px;gap:0;transition:background var(--fade),border-radius var(--fast)}
+.splitTile:has([aria-pressed=true]){border-radius:16px;background:color-mix(in srgb,var(--panel),var(--primary) 6%)}
+.console .splitTile button{min-height:44px;gap:4px;padding:0 7px;background:none;color:var(--ink);border-radius:16px}
+.console .splitTile button[data-act=radio]{flex:none;width:44px;padding:0;border-radius:50%;background:var(--high)}
+.console .splitTile button[aria-pressed=true]{background:var(--primary);color:var(--on);border-radius:12px}
+.console .splitTile [data-act=wireless]{flex:1;min-width:0;justify-content:start}
+.splitTile [data-act=wireless] span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.splitTile [data-act=wireless] i:last-child{font-size:17px}
+.console .level input::-webkit-slider-runnable-track{height:25px;border-radius:10px}
+.console .level input::-webkit-slider-thumb{height:34px;width:5px;margin-top:-5px}
+.console .luminance,.console .volume{height:46px}
+.console .actions button{min-height:68px}
+.console .utilities{margin:0}
+.console .utilities button{background:var(--panel);border-radius:18px;min-height:50px}
+.console .resources{padding:6px}
+.console[data-wireless]>*:not(.wirelessView),article:has(.console[data-wireless])>header{display:none}
+.wirelessView header h2{flex:1;margin:0;text-align:center;font-size:18px;color:var(--ink)}
+.radioLine{display:flex;align-items:center;padding:12px 18px;gap:12px;border-radius:24px;background:var(--selected)}
+.radioLine strong{flex:1}
+.radioLine i{color:var(--primary)}
+.airHint{font-size:13px;line-height:1.6;margin:14px 6px 12px}
+.airList h2{margin:16px 8px 8px;font-size:14px}
+.airList button{background:var(--panel);color:var(--ink);min-height:64px;text-align:left;justify-content:start;border-radius:22px;padding:10px 16px;gap:14px}
+.airList button.linked{background:var(--primary);color:var(--on)}
+.airList button span{flex:1;min-width:0}
+.airList :is(small,strong){display:block;text-overflow:ellipsis;overflow:hidden}
+.airList small{font-weight:500;opacity:.86}
+.airList[inert]{opacity:.6}
+.deviceDialog h2{overflow-wrap:anywhere}
+.deviceDialog form{flex-wrap:wrap}
+.deviceDialog input{flex:0 0 100%;min-width:0;height:52px;margin:0 0 12px;border-radius:16px;background:var(--high);padding:0 14px}
+@media(max-width:680px){
+    .statusbar{padding:0 4px}
+    .statusbar .right{gap:0}
+    .statusbar .clock{gap:5px;padding:0 4px}
+    .statusbar .clock :is(small,strong,.period){font-size:12px}
+    .statusbar .clock:has(.period:not(:empty)) small{display:none}
+    .strip .start::after{display:none}
+    [data-mode=panel] .splitTile [data-act=wireless] i:last-child{display:none}
+    .console .tiles>button,.console .splitTile button{font-size:13px}
+    .console .splitTile button[data-act=radio]{width:38px;min-height:38px}
+}
+@media(max-width:380px){
+    .statusbar .clock small{display:none}
+    .console .tiles{grid-template-columns:1fr}
+}

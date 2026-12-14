@@ -1,10 +1,7 @@
 use serde::Serialize;
 use std::{mem::size_of, ptr::null, sync::mpsc, thread, time::Duration};
 use windows::{
-    Media::Control::{
-        GlobalSystemMediaTransportControlsSessionManager as Sessions,
-        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
-    },
+    Media::Control::GlobalSystemMediaTransportControlsSessionManager as Sessions,
     Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
     Win32::{
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
@@ -17,7 +14,7 @@ use windows_sys::Win32::{
     UI::Input::KeyboardAndMouse::*,
 };
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Status {
     pub volume: Option<u8>,
     pub muted: bool,
@@ -28,6 +25,16 @@ pub struct Status {
     pub ram: u32,
     pub track: String,
     pub playing: bool,
+    pub artist: String,
+    pub source: String,
+    pub seekable: bool,
+    pub can_prev: bool,
+    pub can_next: bool,
+    pub position: i64,
+    pub duration: i64,
+    pub rate: f64,
+    #[serde(skip)]
+    pub cover: Option<std::sync::Arc<str>>,
 }
 
 fn endpoint(devices: &IMMDeviceEnumerator) -> windows::core::Result<IAudioEndpointVolume> {
@@ -53,31 +60,6 @@ fn audio(
         }
         s.volume = Some((out.GetMasterVolumeLevelScalar()? * 100.).round() as u8);
         s.muted = out.GetMute()?.as_bool();
-    }
-    Ok(())
-}
-
-fn playback(sessions: &Sessions, op: &str, s: &mut Status) -> windows::core::Result<()> {
-    let session = sessions.GetCurrentSession()?;
-    match op {
-        "play" => {
-            session.TryTogglePlayPauseAsync()?.get()?;
-        }
-        "prev" => {
-            session.TrySkipPreviousAsync()?.get()?;
-        }
-        "next" => {
-            session.TrySkipNextAsync()?.get()?;
-        }
-        _ => {}
-    }
-    let meta = session.TryGetMediaPropertiesAsync()?.get()?;
-    s.playing = session.GetPlaybackInfo()?.PlaybackStatus()? == Playback::Playing;
-    s.track = meta.Title()?.to_string_lossy();
-    if let Ok(artist) = meta.Artist()
-        && !artist.is_empty()
-    {
-        s.track.push_str(&format!(" · {artist}"));
     }
     Ok(())
 }
@@ -134,12 +116,12 @@ fn battery(s: &mut Status) {
 }
 
 pub struct Monitor {
-    tx: mpsc::Sender<(String, u8)>,
+    tx: mpsc::Sender<(String, u32)>,
     latest: std::sync::Arc<std::sync::Mutex<Option<Status>>>,
 }
 impl Monitor {
-    pub fn new(media: bool) -> Self {
-        let (tx, commands) = mpsc::channel::<(String, u8)>();
+    pub fn new(media: bool, window: isize) -> Self {
+        let (tx, commands) = mpsc::channel::<(String, u32)>();
         let latest = std::sync::Arc::new(std::sync::Mutex::new(None));
         let output = latest.clone();
         thread::spawn(move || {
@@ -150,6 +132,7 @@ impl Monitor {
             .ok();
             let mut sessions = None;
             let mut media = media;
+            let mut art = crate::media::Artwork::default();
             let mut last = (0, 0);
             let mut command = (String::new(), 0);
             let mut previous = None;
@@ -158,20 +141,21 @@ impl Monitor {
                 if op == "media" {
                     media = *level == 1;
                     sessions = None;
+                    art = Default::default();
                 }
                 let mut s = Status::default();
                 battery(&mut s);
                 performance(&mut last, &mut s);
                 s.network = network().unwrap_or("offline");
                 if let Some(devices) = devices.as_ref() {
-                    let _ = audio(devices, op, *level, &mut s);
+                    let _ = audio(devices, op, (*level).min(100) as u8, &mut s);
                 }
                 if media {
                     if sessions.is_none() {
                         sessions = Sessions::RequestAsync().and_then(|v| v.get()).ok();
                     }
                     if let Some(m) = sessions.as_ref() {
-                        let _ = playback(m, op, &mut s);
+                        let _ = crate::media::read(m, op, *level, &mut s, &mut art);
                     }
                 }
                 if previous.as_ref() != Some(&s) {
@@ -179,6 +163,14 @@ impl Monitor {
                         *current = Some(s.clone());
                     }
                     previous = Some(s);
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            window as _,
+                            crate::host::WAKE,
+                            2,
+                            0,
+                        );
+                    }
                 }
                 command = match commands.recv_timeout(Duration::from_secs(3)) {
                     Ok(msg) => msg,
@@ -189,7 +181,7 @@ impl Monitor {
         });
         Self { tx, latest }
     }
-    pub fn send(&self, op: &str, level: u8) {
+    pub fn send(&self, op: &str, level: u32) {
         let _ = self.tx.send((op.into(), level));
     }
     pub fn read(&self) -> Option<Status> {

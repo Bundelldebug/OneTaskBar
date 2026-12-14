@@ -108,6 +108,7 @@ pub struct Surface {
     pub view: WebView,
     native: Native,
     pub ready: bool,
+    pub last_cover: std::cell::RefCell<Option<std::sync::Arc<str>>>,
     bounds: [i32; 4],
     travel: Option<Travel>,
 }
@@ -123,7 +124,11 @@ fn document(role: Role, verify: bool) -> String {
                 "\n",
                 include_str!("../ui/widgets.css"),
                 "\n",
-                include_str!("../ui/controls.css")
+                include_str!("../ui/controls.css"),
+                "\n",
+                include_str!("../ui/shell.css"),
+                "\n",
+                include_str!("../ui/player.css")
             ),
         )
         .replace(
@@ -144,6 +149,10 @@ fn document(role: Role, verify: bool) -> String {
                 include_str!("../ui/controls.js"),
                 "\n",
                 include_str!("../ui/motion.js"),
+                "\n",
+                include_str!("../ui/player.js"),
+                "\n",
+                include_str!("../ui/wireless.js"),
                 "\n",
                 include_str!("../ui/app.js")
             ),
@@ -217,7 +226,23 @@ impl Surface {
                 null_mut(),
             );
             ensure!(!hwnd.is_null(), "창을 만들 수 없습니다.");
-            let corners: u32 = if dock { 1 } else { 2 };
+            // Let DWM composite WebView2's alpha coverage at the outer corners.
+            // A binary HWND region would turn fractional edges into stair steps.
+            if role != Role::Panel {
+                use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
+                let region = CreateRectRgn(0, 0, -1, -1);
+                if !region.is_null() {
+                    let blur = DWM_BLURBEHIND {
+                        dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                        fEnable: 1,
+                        hRgnBlur: region,
+                        ..Default::default()
+                    };
+                    DwmEnableBlurBehindWindow(hwnd, &blur);
+                    DeleteObject(region);
+                }
+            }
+            let corners: u32 = if role == Role::Panel { 2 } else { 1 };
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as u32,
@@ -230,6 +255,7 @@ impl Surface {
         let initial = std::cell::Cell::new(true);
         let handle = native.0 as isize;
         let view = WebViewBuilder::with_web_context(&mut ctx)
+            .with_transparent(role != Role::Panel)
             .with_html(document(role, verify))
             // NavigateToString delivers the embedded document as a data URI.
             .with_navigation_handler(move |url| {
@@ -253,6 +279,7 @@ impl Surface {
             native,
             view,
             ready: false,
+            last_cover: Default::default(),
             bounds: [0; 4],
             travel: None,
         })

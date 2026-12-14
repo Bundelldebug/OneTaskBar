@@ -34,13 +34,12 @@ function shelf(preview){
     </div>`;
 }
 function timeButton(){
-    return `<button class="clock ${opts.seconds?'long':''}" data-act="calendar" title="달력"><strong></strong>${opts.date?'<small></small>':''}</button>`;
+    return `<button data-format="${opts.hour12?12:24}" class="clock ${opts.seconds?'long':''}" data-act="calendar" title="달력"><span class="timeValue"><span class="period"></span><strong></strong></span>${opts.date?'<small></small>':''}</button>`;
 }
 function statusBar(preview=false){
-    const active=state.running.find(t=>t.active);
     return `<div class="statusbar" ${preview?'inert':''}>
         <div class="left">${opts.clock?timeButton():controls('calendar','달력','calendar_today')}
-        ${active?`<span class="current">${avatar(active)}<span>${esc(active.name)}</span></span>`:''}</div>
+        </div>
         <div class="center"><span data-live="focus"></span><span data-live="media"></span></div>
         <div class="right">
             <span data-live="metrics"></span>
@@ -79,8 +78,9 @@ function liveUpdate(s){
     setLive('cluster',icon(net)+(s.volume!=null?icon(vol):'')+power);
     setLive('metrics',opts.metrics && s.ram?`CPU ${s.cpu}%　RAM ${s.ram}%`:'');
     const play=s.playing?'pause':'play_arrow';
-    setLive('media',opts.media&&s.track?`<button class="now" data-act="tools" title="${esc(s.track)}">${icon('music_note')}<span>${esc(s.track)}</span></button>${controls('play',s.playing?'일시 정지':'재생',play)}`:'');
-    setLive('player',opts.media&&s.track?`<div class="player"><span>${esc(s.track)}</span>${controls('prev','이전 곡','skip_previous')}${controls('play',s.playing?'일시 정지':'재생',play)}${controls('next','다음 곡','skip_next')}</div>`:'');
+    setLive('media',miniPlayer(s));
+    if(flyPage==='player')paintPlayer(s);
+    setLive('player',opts.media&&s.track?`<div class="player"><button class="trackButton" data-act="player">${esc(s.track)}</button>${controls('prev','이전 곡','skip_previous')}${controls('play',s.playing?'일시 정지':'재생',play)}${controls('next','다음 곡','skip_next')}</div>`:'');
     setLive('resources',s.ram?`<div class="resources"><span>CPU　${s.cpu}%</span><span>RAM　${s.ram}%</span><span>${power}</span></div>`:'');
     document.querySelectorAll('.volume').forEach(row=>{
         row.hidden=s.volume==null;
@@ -110,8 +110,34 @@ function flyout(key,target,top=false){
     selection=target||{};
     if(state)paintFlyout();
 }
+let fitObserver;
+function fitSheet(){
+    if(!['tools','calendar','notices','updates','clipboard'].includes(flyPage))return;
+    const article=root.querySelector('article');
+    let previous=0;
+    fitObserver=new ResizeObserver(()=>{
+        const size=article.offsetHeight;
+        if(size!==previous&&article.isConnected){
+            previous=size;
+            if(html.dataset.verify==='no')post('fit',{page:flyPage,id:size+1});
+        }
+    });
+    fitObserver.observe(article);
+}
 function paintFlyout(){
     if(!flyPage)return;
+    fitObserver?.disconnect();
+    clearTimeout(timerPosition);
+    seeking=false;
+    html.dataset.sheet=flyPage;
+    if(flyPage==='player'){
+        root.innerHTML='<article class="expanded" aria-label="미디어 플레이어">'+playerCard()+'</article>';
+        root.scrollTop=0;
+        bindPlayer();
+        paintPlayer(statusData);
+        expandRecord(root.querySelector('article'),false);
+        return;
+    }
     const headings={clipboard:'클립보드 기록',notices:'알림 센터',updates:'Windows 업데이트',overview:'작업 보기',widgets:'위젯',find:'앱 찾기',group:'열린 창',tools:'빠른 설정',calendar:'달력',menu:'작업 표시줄'};
     let body='';
     if(flyPage==='find')body=finder();
@@ -137,6 +163,7 @@ function paintFlyout(){
     focusUpdate(focusState);
     activatePage(flyPage);
     root.scrollTop=0;
+    fitSheet();
     enterSheet();
     if(flyPage==='find'){
         previous='';
@@ -166,7 +193,7 @@ function setupDesktop(){
         if(dock)post('open',{page:'menu',target:rowTarget(e.target.closest('.app'))});
     });
     document.addEventListener('input',e=>{
-        if(e.target.type==='range'){
+        if(e.target.matches('input[data-control]')){
             e.target.nextElementSibling.value=e.target.value+'%';
             e.target.style.setProperty('--level',e.target.value+'%');
         }

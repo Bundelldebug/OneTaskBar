@@ -33,7 +33,7 @@ function apply(){
     const [,base,light,tint,accent,paper,night]=themePalette();
     html.classList.toggle('dark',dark);
     html.classList.toggle('reduce',opts.reduce||state.reduced);
-    if(reduced())document.getAnimations().forEach(a=>a.finish());
+    if(reduced())document.getAnimations().forEach(a=>{if(a.effect.getTiming().iterations!==Infinity)a.finish();});
     const tokens={primary:dark?light:base, on:dark?night:'#fff', paper:dark?night:paper,
         ink:dark?paper:night, tint, accent, base, light, height:[56,64,76][opts.size]+'px'};
     for(const [name,value] of Object.entries(tokens))html.style.setProperty('--'+name,value);
@@ -44,13 +44,22 @@ function avatar(item){
 function button(action,label,symbol,id='',extra=''){
     return `<button data-act="${action}" data-id="${id}" title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${icon(symbol)}</button>`;
 }
+function timeParts(now,format12,seconds){
+    const hours=now.getHours();
+    const hour=format12?(hours%12||12):String(hours).padStart(2,'0');
+    const suffix=now.toTimeString().slice(2,seconds?8:5);
+    return {time:hour+suffix,period:format12?(hours<12?'오전':'오후'):'',
+        date:`${now.getMonth()+1}월 ${now.getDate()}일 (${'일월화수목금토'[now.getDay()]})`};
+}
 function clock(){
     clearTimeout(tick);
     const el=document.querySelector('.clock');
     if(!el)return;
     const now=new Date();
-    el.querySelector('strong').textContent=now.toTimeString().slice(0,opts.seconds?8:5);
-    if(opts.date)el.querySelector('small').textContent=`${now.getMonth()+1}. ${now.getDate()}. ${'일월화수목금토'[now.getDay()]}`;
+    const parts=timeParts(now,opts.hour12,opts.seconds);
+    el.querySelector('strong').textContent=parts.time;
+    el.querySelector('.period').textContent=parts.period;
+    if(opts.date)el.querySelector('small').textContent=parts.date;
     const ms=opts.seconds?1000:60000;
     tick=setTimeout(clock,ms-Date.now()%ms+5);
 }
@@ -206,7 +215,7 @@ function layout(){
     ${toggle('previews','visibility','마우스를 올리면 창 미리보기')}
     ${toggle('minimize','expand_more','활성 창을 다시 클릭하면 최소화')}
     ${toggle('fullscreen','fullscreen','전체 화면에서 숨기기')}</section>
-    <h2>시계</h2><section>${toggle('clock','update','시간 표시')}${toggle('date','calendar_today','날짜와 요일 표시')}${toggle('seconds','update','초 표시')}</section>`;
+    <h2>시계</h2>${group('hour12','시간 형식',[[true,'12시간제'],[false,'24시간제']])}<section class="clockOptions">${toggle('clock','update','시간 표시')}${toggle('date','calendar_today','날짜와 요일 표시')}${toggle('seconds','update','초 표시')}</section>`;
 }
 function listItem(t,action,id,controls){
     return `<div class="entry"><button class="target" data-act="${action}" data-id="${id}" title="${esc(t.name)}">${avatar(t)}<span>${esc(t.name)}</span></button>${controls}</div>`;
@@ -303,6 +312,7 @@ document.addEventListener('click',e=>{
     }
     if(!act)return;
     if(controlClick(act,id,b))return;
+    if(act==='player')return post('open',{page:'player',target:{width:upper?b.offsetWidth:150}});
     if(['widgets','overview','updates'].includes(act))return post('open',{page:act});
     if(panelMode&&act in pages)return go(act);
     if(['length','restart','focus'].includes(act)){
@@ -325,6 +335,7 @@ setupDesktop();
 gestures();
 document.addEventListener('keydown',e=>{
     if(dock||upper||document.querySelector('dialog[open]'))return;
+    if(e.key==='Escape'&&root.querySelector('.console[data-wireless]'))return closeWireless();
     if(popup){if(e.key==='Escape')post('close');return;}
     if(e.key==='Escape')post('close');
     if(e.ctrlKey&&e.key.toLowerCase()==='f'){e.preventDefault();go('find');}

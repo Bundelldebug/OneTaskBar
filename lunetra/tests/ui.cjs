@@ -4,13 +4,13 @@ const {chromium} = require('playwright');
 const read = file => fs.readFileSync(file,'utf8');
 const font = name => fs.readFileSync('assets/'+name+'.woff2').toString('base64');
 const template = read('ui/index.html')
-    .replace('/*STYLE*/',()=>read('ui/style.css')+'\n'+read('ui/desktop.css')+'\n'+read('ui/widgets.css')+'\n'+read('ui/controls.css'))
+    .replace('/*STYLE*/',()=>read('ui/style.css')+'\n'+read('ui/desktop.css')+'\n'+read('ui/widgets.css')+'\n'+read('ui/controls.css')+'\n'+read('ui/shell.css')+'\n'+read('ui/player.css'))
     .replace('__ROBOTO__',font('roboto'))
     .replace('__SYMBOLS__',font('symbols'))
-    .replace('/*SCRIPT*/',()=>read('ui/widgets.js')+'\n'+read('ui/desktop.js')+'\n'+read('ui/controls.js')+'\n'+read('ui/motion.js')+'\n'+read('ui/app.js'));
+    .replace('/*SCRIPT*/',()=>read('ui/widgets.js')+'\n'+read('ui/desktop.js')+'\n'+read('ui/controls.js')+'\n'+read('ui/motion.js')+'\n'+read('ui/player.js')+'\n'+read('ui/wireless.js')+'\n'+read('ui/app.js'));
 const fixture = {
     dark:false,reduced:false,
-    options:{wallpaper:true,status:true,replace:true,media:true,metrics:false,autohide:false,theme:'system',palette:0,size:1,align:1,top:false,clock:true,date:true,seconds:false,running:true,fullscreen:true,minimize:true,reduce:false},
+    options:{hour12:false,wallpaper:true,status:true,replace:true,media:true,metrics:false,autohide:false,theme:'system',palette:0,size:1,align:1,top:false,clock:true,date:true,seconds:false,running:true,fullscreen:true,minimize:true,reduce:false},
     pins:['파일 탐색기','메모장','계산기'].map((name,pin)=>({name,pin,icon:''})),
     running:[{name:'<img src=x> 사진',task:54,active:true,canPin:true,icon:''}]
 };
@@ -24,7 +24,7 @@ if(fs.existsSync(nativeFixture)){
     const browser = await chromium.launch({channel:'msedge',headless:true});
     try {
         const errors=[];
-        const live={volume:42,network:'wifi',muted:false,battery:78,plugged:false,track:'달빛 산책 · Lunetra',playing:true,ram:53,cpu:7};
+        const live={volume:42,network:'wifi',muted:false,battery:78,plugged:false,track:'달빛 산책',artist:'Lunetra',source:'Studio Music',playing:true,position:72400,duration:238000,seekable:true,can_prev:true,can_next:true,ram:53,cpu:7};
         for(const dpi of [1,1.25,1.5,2]){
             for(const mode of ['dock','status','popup']){
                 const viewport=mode==='popup'?{width:436,height:636}:{width:1280,height:mode==='dock'?64:36};
@@ -47,7 +47,10 @@ if(fs.existsSync(nativeFixture)){
                 },{f:fixture,live,mode});
                 await page.evaluate(()=>document.fonts.ready);
                 await page.waitForTimeout(560);
-                if(dpi===1.5)await page.screenshot({path:'target/'+mode+'.png'});
+                if(dpi===1.5){
+                    const frame=mode==='popup'?page.locator('article'):page;
+                    await frame.screenshot({omitBackground:true,path:'target/'+mode+'.png'});
+                }
                 const bad=await page.evaluate(()=>[...document.querySelectorAll('i')].filter(i=>i.offsetWidth>28).map(i=>i.textContent));
                 assert.deepEqual(bad,[]);
                 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -67,6 +70,14 @@ if(fs.existsSync(nativeFixture)){
                 }
                 if(mode==='status'){
                     assert.equal(await page.textContent('[data-live=bell] sup'),'3');
+                    await page.click('.now');
+                    assert.equal(await page.evaluate(()=>events.at(-1).page),'player');
+                    assert.ok(await page.evaluate(()=>{
+                        const a=document.querySelector('.clock strong').getBoundingClientRect();
+                        const b=document.querySelector('.clock small').getBoundingClientRect();
+                        const fmt=(h,twelve)=>timeParts(new Date(2026,11,14,h,7,9),twelve,true);
+                        return Math.abs(a.top-b.top)<.5&&a.height===b.height&&fmt(0,true).time==='12:07:09'&&fmt(0,true).period==='오전'&&fmt(12,true).period==='오후'&&fmt(23,true).time==='11:07:09'&&fmt(23,false).time==='23:07:09';
+                    }));
                     await page.click('.restartFlag');
                     assert.equal(await page.evaluate(()=>events.at(-1).page),'updates');
                     await page.evaluate(()=>observe('restart',false));
@@ -94,8 +105,39 @@ if(fs.existsSync(nativeFixture)){
                     await page.evaluate(()=>flyout('tools',{}));
                     await page.click('[data-act=mute]');
                     assert.equal(await page.evaluate(()=>events.at(-1).action),'mute');
-                    await page.click('[data-id=wifi]');
+                    await page.click('[data-act=radio][data-id=wifi]');
                     assert.deepEqual(await page.evaluate(()=>events.at(-1)),{action:'control',key:'wifi',value:false});
+                    for(const kind of ['wifi','bluetooth']){
+                        await page.evaluate(()=>observe('radios',{wifi:true,bluetooth:true}));
+                        await page.click('[data-act=wireless][data-id='+kind+']');
+                        assert.deepEqual(await page.evaluate(()=>events.at(-1)),{action:'wireless',kind,op:'scan'});
+                        await page.evaluate(kind=>observe('air',{kind,items:kind==='wifi'?[
+                            {id:1,name:'Studio 5G',security:'WPA3',secure:true,mhz:5220,bars:5,connected:true},
+                            {id:2,name:'Terrace',security:'WPA2',secure:true,mhz:2412,bars:4},
+                            {id:3,name:'Library',security:'개방형',secure:false,mhz:2412,bars:3}
+                        ]:[
+                            {id:1,name:'Studio Buds',connected:true,paired:true,le:true},
+                            {id:2,name:'Keyboard',canPair:true},
+                            {id:3,name:'<img src=x>',canPair:false}
+                        ]}),kind);
+                        await page.waitForTimeout(540);
+                        if(kind==='bluetooth'){
+                            assert.equal(await page.locator('.airList img').count(),0);
+                            await page.evaluate(()=>{document.querySelector('.airList button:last-child[disabled] strong').textContent='Living Room';});
+                        }
+                        if(dpi===1.5)await page.locator('article').screenshot({omitBackground:true,path:'target/'+kind+'.png'});
+                        assert.equal(await page.locator('.airList img').count(),0);
+                        await page.click('[data-act=airSelect][data-id="1"]');
+                        await page.click('.deviceDialog [value=cancel]');
+                        await page.click('[data-act=airSelect][data-id="2"]');
+                        if(kind==='wifi')await page.fill('.deviceDialog input','fixture-only');
+                        await page.click('.deviceDialog .filled');
+                        await page.waitForFunction(()=>['pair','join'].includes(events.at(-1).op),null,{timeout:1200});
+                        assert.equal(await page.evaluate(()=>events.at(-1).op),kind==='wifi'?'join':'pair');
+                        await page.evaluate(kind=>observe('air',{kind,error:'다시 시도'}),kind);
+                        assert.equal(await page.textContent('.airHint'),'다시 시도');
+                        await page.click('[data-act=backAir]');
+                    }
                     await page.press('[data-control=brightness]','ArrowRight');
                     assert.equal(await page.evaluate(()=>events.at(-1).key),'brightness');
                     await page.click('[data-act=sound]');
@@ -106,6 +148,33 @@ if(fs.existsSync(nativeFixture)){
                     await page.click('[data-act=power]');
                     await page.click('[data-act=plan][data-id="1"]');
                     assert.equal(await page.evaluate(()=>events.at(-1).key),'plan');
+                    await page.setViewportSize({width:404,height:192});
+                    const cover='data:image/png;base64,'+fs.readFileSync('assets/Logo300.png').toString('base64');
+                    const morph=await page.evaluate(cover=>{
+                        artwork(cover);
+                        flyout('player',{width:130},true);
+                        const card=document.querySelector('article');
+                        const anim=card.getAnimations().find(a=>a.effect.getTiming().duration===500);
+                        anim.pause();
+                        const shapes=[0,80,500].map(t=>{anim.currentTime=t;return getComputedStyle(card).clipPath;});
+                        anim.finish();
+                        return shapes;
+                    },cover);
+                    assert.equal(new Set(morph).size,3);
+                    await page.waitForTimeout(700);
+                    if(dpi===1.5)await page.screenshot({omitBackground:true,path:'target/player.png'});
+                    assert.equal(await page.textContent('.recordBody small'),'Lunetra');
+                    assert.equal(await page.textContent('.endTime'),'3:58');
+                    assert.equal(await page.evaluate(()=>root.scrollHeight<=innerHeight),true);
+                    await page.click('.record [data-act=play]');
+                    assert.equal(await page.evaluate(()=>events.at(-1).action),'play');
+                    await page.click('.timeline input');
+                    assert.equal(await page.evaluate(()=>events.at(-1).action),'seek');
+                    await page.evaluate(()=>liveUpdate({...statusData,playing:false,seekable:false}));
+                    assert.ok(await page.isDisabled('.timeline input'));
+                    await page.evaluate(()=>retire());
+                    await page.waitForFunction(()=>events.at(-1).action==='closed',null,{timeout:1200});
+                    await page.setViewportSize({width:436,height:636});
                     await page.evaluate(()=>flyout('updates',{},true));
                     assert.match(await page.innerText('.systemCard'),/다시 시작이 필요합니다/);
                     await page.click('[data-act=refresh]');
@@ -153,7 +222,11 @@ if(fs.existsSync(nativeFixture)){
                     await page.waitForFunction(()=>events.at(-1).items?.length===3,null,{timeout:1500});
                     await page.evaluate(()=>observe('inbox',{state:'on',items:[{id:1,time:11,app:'<img>',title:'<script>',body:'<img src=x>'}]}));
                     assert.equal(await page.locator('.inbox img,.inbox script').count(),0);
-                    await page.evaluate(()=>flyout('calendar',{}));
+                    await page.evaluate(()=>flyout('calendar',{},true));
+                    if(dpi===1.5){
+                        await page.waitForTimeout(690);
+                        await page.locator('article').screenshot({omitBackground:true,path:'target/calendar.png'});
+                    }
                     assert.equal(await page.locator('.today').count(),1);
                     await page.click('[data-act=after]');
                     assert.equal(await page.locator('.today').count(),0);
@@ -209,6 +282,8 @@ if(fs.existsSync(nativeFixture)){
             await page.getByRole('button',{name:'다크'}).click();
             assert.equal(await page.evaluate(()=>events.at(-1).options.theme),'dark');
             await page.click('[data-page=bar]');
+            await page.click('[data-opt=hour12][data-val=true]');
+            assert.equal(await page.evaluate(()=>events.at(-1).options.hour12),true);
             await page.click('[data-opt=clock]');
             assert.equal(await page.isDisabled('[data-opt=date]'),true);
             await page.click('[data-opt=status]');

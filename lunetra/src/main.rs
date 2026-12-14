@@ -11,6 +11,7 @@ mod host;
 mod icons;
 mod inbox;
 mod live;
+mod media;
 mod model;
 mod motion;
 mod personalize;
@@ -19,6 +20,7 @@ mod services;
 mod shell;
 mod sound;
 mod updates;
+mod wireless;
 use std::{path::PathBuf, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::*,

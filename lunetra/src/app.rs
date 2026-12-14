@@ -28,6 +28,7 @@ struct Session {
     dock: Surface,
     upper: Surface,
     last_upper: String,
+    shown_page: String,
     popup: Option<Surface>,
     target: Value,
     live: Option<Monitor>,
@@ -44,10 +45,29 @@ struct Session {
     catalog: crate::catalog::Catalog,
     active: isize,
     popup_page: String,
+    popup_space: [i32; 4],
+    popup_top: bool,
     dark: bool,
     reduced: bool,
     verify: bool,
     checked: [bool; 4],
+}
+
+fn fitted([x, y, w, h]: [i32; 4], top: bool, content: i32, dpi: i32) -> [i32; 4] {
+    let height = ((content.max(112) * dpi + 95) / 96).min(h);
+    [x, if top { y } else { y + h - height }, w, height]
+}
+#[test]
+fn sheet_bounds_stay_anchored_and_cap_overflow() {
+    assert_eq!(fitted([4, 20, 500, 700], true, 325, 120), [4, 20, 500, 407]);
+    assert_eq!(
+        fitted([4, 20, 500, 700], false, 325, 120),
+        [4, 313, 500, 407]
+    );
+    assert_eq!(
+        fitted([4, 20, 500, 700], true, 1000, 192),
+        [4, 20, 500, 700]
+    );
 }
 
 fn item(path: &Path, icons: &mut Icons) -> Value {
@@ -122,6 +142,7 @@ impl Session {
         let px = |v: i32| (v * dpi + 48) / 96;
         let (w, h) = match self.popup_page.as_str() {
             "find" => (640, 570),
+            "player" => (404, 192),
             "tools" | "notices" | "clipboard" => (436, 636),
             "updates" => (414, 398),
             "overview" => (496, 512),
@@ -141,20 +162,27 @@ impl Session {
             "tools" | "notices" | "clipboard" | "updates" => right - w - 8,
             "widgets" => left + 8,
             "calendar" => left + 8,
-            "find" => (left + right - w) / 2,
+            "find" | "player" => (left + right - w) / 2,
             _ => (cursor.x - w / 2).clamp(left, (right - w).max(left)),
         };
         let near_top = matches!(
             self.popup_page.as_str(),
-            "calendar" | "tools" | "notices" | "clipboard" | "updates"
+            "calendar" | "tools" | "notices" | "clipboard" | "updates" | "player"
         ) && self.profile.options.status
             || self.profile.options.top && !self.profile.options.status;
         let y = if near_top {
-            top + 8
+            top + if self.popup_page == "player" {
+                0
+            } else {
+                px(3)
+            }
         } else {
             (bottom - h - 8).min(self.desktop.bar[1] - h - 8).max(top)
         };
-        let animate = window.ready
+        self.popup_space = [x, y, w, h];
+        self.popup_top = near_top;
+        let animate = self.popup_page != "player"
+            && window.ready
             && !self.verify
             && !self.reduced
             && !self.profile.options.reduce
@@ -202,6 +230,12 @@ impl Session {
             .chain(self.panel.iter())
             .filter(|s| s.ready)
         {
+            if s.last_cover.borrow().as_ref() != self.status.cover.as_ref() {
+                let image = self.status.cover.as_deref().unwrap_or("");
+                s.view
+                    .evaluate_script(&format!("artwork({})", json!(image)))?;
+                s.last_cover.replace(self.status.cover.clone());
+            }
             s.view.evaluate_script(&msg)?;
         }
         Ok(())
@@ -374,7 +408,7 @@ impl Session {
         if self.profile.options.media != next.options.media
             && let Some(worker) = &self.live
         {
-            worker.send("media", next.options.media as u8);
+            worker.send("media", next.options.media as u32);
         }
         if self.profile.options.wallpaper != next.options.wallpaper {
             self.services
@@ -463,7 +497,7 @@ impl Session {
                 let page = v["page"].as_str().unwrap_or("");
                 match page {
                     "find" | "tools" | "calendar" | "group" | "menu" | "widgets" | "notices"
-                    | "clipboard" | "updates" | "overview" => {
+                    | "clipboard" | "updates" | "overview" | "player" => {
                         self.pop(page, v["target"].clone())?
                     }
                     "style" | "pins" | "bar" | "about" => {
@@ -471,6 +505,21 @@ impl Session {
                         self.open(page)?;
                     }
                     _ => bail!("알 수 없는 화면입니다."),
+                }
+            }
+            "fit"
+                if popup
+                    && v["page"] == self.popup_page
+                    && self.retiring.is_none()
+                    && matches!(
+                        self.popup_page.as_str(),
+                        "tools" | "calendar" | "notices" | "clipboard" | "updates"
+                    ) =>
+            {
+                if let Some(window) = self.popup.as_mut() {
+                    let dpi = unsafe { GetDpiForWindow(window.hwnd()) } as i32;
+                    let bounds = fitted(self.popup_space, self.popup_top, n.min(4096) as i32, dpi);
+                    window.position(bounds, false);
                 }
             }
             "timer" if popup => {
@@ -487,9 +536,14 @@ impl Session {
                 self.desktop.peek();
                 self.reveal();
             }
+            "seek" if popup && self.popup_page == "player" && n <= u32::MAX as usize => {
+                if let Some(m) = &self.live {
+                    m.send("seek", n as u32);
+                }
+            }
             "volume" | "mute" | "play" | "prev" | "next" => {
                 if let Some(m) = &self.live {
-                    m.send(action, n.min(100) as u8);
+                    m.send(action, n.min(100) as u32);
                 }
             }
             "move" if dock => {
@@ -613,6 +667,9 @@ impl Session {
                     .view
                     .evaluate_script(&format!("captureResult({ok})"))?;
             }
+            "wireless" if !dock && (!popup || self.popup_page == "tools") => {
+                self.services.wireless.submit(&v)
+            }
             "control" if !dock => self.services.control(&v)?,
             "input" if dock => {
                 if let Some(t) = self.tasks.iter().find(|t| t.id == self.active) {
@@ -683,7 +740,7 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let dock = Surface::new(Role::Dock, dir.clone(), tx.clone(), verify)?;
     let upper = Surface::new(Role::Status, dir.clone(), tx.clone(), verify)?;
-    let live = (!verify).then(|| Monitor::new(profile.options.media));
+    let live = (!verify).then(|| Monitor::new(profile.options.media, dock.hwnd() as isize));
     let mut app = Session {
         services: Services::new(
             dock.hwnd(),
@@ -699,6 +756,7 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
         dock,
         upper,
         last_upper: String::new(),
+        shown_page: String::new(),
         popup: None,
         target: Value::Null,
         live,
@@ -715,6 +773,8 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
         catalog: Default::default(),
         active: 0,
         popup_page: String::new(),
+        popup_space: [0; 4],
+        popup_top: false,
         dark: false,
         reduced: false,
         verify,
@@ -795,6 +855,19 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
                 }
             }
         }
+        if app.upper.ready {
+            let shown = if app.popup.is_some() && app.retiring.is_none() {
+                app.popup_page.as_str()
+            } else {
+                ""
+            };
+            if app.shown_page != shown {
+                app.upper
+                    .view
+                    .evaluate_script(&format!("html.dataset.open={}", json!(shown)))?;
+                app.shown_page = shown.to_owned();
+            }
+        }
         if app
             .retiring
             .is_some_and(|s| s.elapsed() >= Duration::from_millis(420))
@@ -871,6 +944,8 @@ pub fn run(dir: PathBuf, verify: bool) -> Result<()> {
                     WM_TIMER if msg.wParam == 1 => {
                         app.refresh(false)?;
                         app.send_focus(false)?;
+                    }
+                    WAKE if msg.wParam == 2 => {
                         if let Some(status) = app.live.as_ref().and_then(Monitor::read) {
                             app.status = status;
                             app.send_status()?;
