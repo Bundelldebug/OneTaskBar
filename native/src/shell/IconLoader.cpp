@@ -16,12 +16,15 @@ using Key = std::tuple<std::wstring, int, bool>;
 constexpr size_t kLimit = 256;
 
 Com<IWICBitmap> Thumbnail(const std::wstring& path, int pixels) {
+    Com<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())) || !wic)
+        return {};
     Com<IShellItemImageFactory> factory;
     Com<IWICBitmap> bitmap;
     HBITMAP handle = nullptr;
     if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
         SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY, &handle)) && handle) {
-        Graphics::Instance().Wic()->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
+        wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
         DeleteObject(handle);
     }
     return bitmap;
@@ -115,7 +118,9 @@ public:
 private:
     void Run() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        // Shell icon extraction (SHCreateItemFromParsingName / IShellItemImageFactory / SHGetFileInfo)
+        // requires an STA apartment; MTA causes intermittent E_FAIL / RPC_E_WRONG_THREAD misses.
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         for (;;) {
             std::unique_lock lock(gate);
             wake.wait(lock, [&] { return stopping || !jobs.empty(); });

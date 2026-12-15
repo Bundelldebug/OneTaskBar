@@ -281,8 +281,12 @@ void BarWidgets::CheckMonitorPlacement(std::string& report, auto& check, auto& f
         left.PairWith(right);
         left.probe=right.probe=true;
         left.Reload(); right.Reload();
+        const bool rightCurated =
+            right.kinds == std::vector<std::string>{"system"} ||
+            right.kinds == std::vector<std::string>{"system", "ai-usage"} ||
+            right.kinds == std::vector<std::string>{"ai-usage", "system"};
         check(left.strip.Visible() && right.strip.Visible() &&
-              left.kinds==std::vector<std::string>{"weather","world"} && right.kinds==std::vector<std::string>{"system"},
+              left.kinds==std::vector<std::string>{"weather","world"} && rightCurated,
               "companion ignores stored sides and shows the curated Weather, World and System");
         int saves=0;
         left.layoutEdited=right.layoutEdited=[&]{++saves;};

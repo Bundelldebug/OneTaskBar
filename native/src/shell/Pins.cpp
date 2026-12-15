@@ -13,6 +13,7 @@
 #include "core/Com.h"
 #include "core/Json.h"
 #include "core/Log.h"
+#include "shell/WebAppId.h"
 
 namespace otb {
 
@@ -33,6 +34,10 @@ std::vector<Pin> ReadPins(const Json& list) {
         pin.executable = item["Executable"].String();
         pin.hidden = item["Hidden"].Bool();
         if (pin.hidden || pin.key.empty()) continue;
+        if (pin.appId.empty() && webapp::EndsWithLower(pin.target, L".lnk")) {
+            std::wstring synthesized = webapp::SynthesizeAppId(pin.executable, webapp::ReadShortcutArgs(pin.target));
+            if (!synthesized.empty()) pin.appId = std::move(synthesized);
+        }
         pins.push_back(std::move(pin));
     }
     return pins;
@@ -54,6 +59,13 @@ static void ReadTaskbarLink(auto& pins, std::wstring& folder, auto& found) {
             PROPVARIANT value{};
             if (SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR && value.pwszVal) pin.appId = value.pwszVal;
             PropVariantClear(&value);
+        }
+        if (webapp::ExtractCrxToken(pin.appId).empty()) {
+            wchar_t args[2048] = L"";
+            if (SUCCEEDED(link->GetArguments(args, ARRAYSIZE(args))) && args[0]) {
+                std::wstring synthesized = webapp::SynthesizeAppId(pin.executable, args);
+                if (!synthesized.empty()) pin.appId = std::move(synthesized);
+            }
         }
     }
     // File Explorer's shortcut names no program.

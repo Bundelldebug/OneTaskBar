@@ -1,5 +1,24 @@
 # Shared handoff
 
+## Native 10.0.0 A1A1 (Stable — Beta graduated) — 2026-12-15 (published & applied)
+
+Base `b49f3e5` on `codex/release-9-5-0`. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.
+
+- **Missing app icons & hidden-tray window icons fixed**:
+  - `native/src/shell/IconLoader.cpp`, `native/src/shell/Icons.cpp`: switched the icon prefetch worker from MTA to STA (`COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE`), replaced cross-thread `Graphics::Instance().Wic()` calls with per-call local `IWICImagingFactory`, added multi-stage fallbacks (`SIIGBF_RESIZETOFIT`, `PrivateExtractIconsW`, `SHGetFileInfoW`, `SHParseDisplayName`, and `window:<hwnd>` → process EXE), fixed `CachedIcon::refreshing` so async stale refreshes actually consume newly decoded bitmaps, and added synchronous retry on transient prefetch miss. Live startup log confirmed zero `[icons] no icon for` errors.
+  - `native/src/system/TrayPixels.cpp`, `native/src/system/TrayIcons.cpp`: clamped button rects against overflow frame bounds with `IntersectRect`, added `PrintWindow(..., 0)` fallback when `PW_RENDERFULLCONTENT` produces a uniform/blank frame, switched overflow masking to `LWA_ALPHA = 1` to keep Windows 11 XAML Island composition alive during capture, and added executable icon fallback (`IconFromExecutable`) for any tray entry whose capture is still empty.
+- **Issue #37 (Chrome / Samsung Internet / Edge PWA taskbar pinning) fixed**:
+  - Added `native/src/shell/WebAppId.h` (`BrowserFamily`, `ExtractCrxToken`, `ExtractTokenFromArgs`, `SynthesizeAppId`, `CanonicalKey`, `IsWebApp`, `SameWebApp`, `FindStartMenuShortcut`).
+  - Updated `native/src/shell/Pins.cpp`, `native/src/dock/Dock.cpp`, and `native/src/launcher/AppMenu.cpp` to synthesize missing PWA AppIDs from `.lnk` arguments (`--app-id=`), use 2-pass matching (canonical PWA / AppUserModelID pass before non-PWA executable pass), preserve PWA shortcut/name/live-window icon on pin, and isolate PWA `onDock` / window-close matching from the host browser and sibling PWAs.
+- **Beta graduated to Stable `10.0.0 A1A1` & full debugging**:
+  - `native/CMakeLists.txt`, `native/Build-Native.ps1`, `native/packaging/Build-Package.ps1`, `native/src/system/SoftwareUpdate.cpp`, `native/src/settings/SettingsLayout.h`, `native/src/settings/SettingsArt.cpp`, `native/src/ui/LocTables.cpp`: introduced explicit `OTB_BETA` build flag (default `OFF`), graduated `10.0.0 A1A1` to stable (`update::Beta() == false`, `update::FluidAvailable() == true`), updated UI label to `10.0 플루이드` / `10.0` badge, and guarded beta update checks against suggesting older prereleases (`published_at < latestStablePublished`).
+  - Fixed `ResolvePackagedAppExecutable` in `native/src/launcher/AppMenu.cpp` so matched pure-UWP AppContainer entries return empty immediately instead of falling through to sibling extensions; updated `native/src/dock/WidgetPlacementChecks.cpp` for auto-paired `ai-usage` on companion bar.
+- **Verification**:
+  - 15/15 isolated probes PASS (`icons`, `preferences`, `loc`, `data`, `wallpaper`, `recent-apps`, `dock-power`, `live-cards`, `bar-widgets`, `widgets`, `flight`, `render-quality`, `reference-ui` UI 100 & UI 95, `update-check`) + standalone Issue #37 `WebAppId` unit tests PASS.
+  - Live idle runtime (`Measure-Runtime.ps1 -Native`, 15.0s, 2 processes, `.qa-data/runtime-10-0-0-20261215-164033.json`): avg CPU `0.2052%` (down 28.9% from `0.2887%`), working set `169.06 MiB` (down 23.11 MiB), private WS `63.67 MiB`, private bytes `162.72 MiB`.
+  - Applied live on this PC (`PIDs 37448, 42240`, SHA256 `ABBA9682C530A26AFCB6AD2450773D9B3332A52731B2A3D381BE30DD16CCE080`).
+  - Stable package `10.0.0 A1A1` (`.qa-data/release-10.0.0-A1A1-20261215-164033/`, `--verify-payload` PASS, 16 files, `NotSigned`): EXE `ABBA9682C530A26AFCB6AD2450773D9B3332A52731B2A3D381BE30DD16CCE080`, Setup `1BC3E67A1A8FF98D0427A57478B26D0C02A4D063FA2E1AD34CC4B64BF0E2CEA9`, ZIP `73D70E4CD6B1421CEB2A3C5FB587060A8D3190FADA5BC461F08D69D55BD53E0C`.
+
 ## Native 9.5.18 A1A2 (Stable) & 10.0.5 A1A2 Beta — 2026-12-15 (published & applied)
 
 Base `3d3d18b`, source commit `14e38971a1deafc4697ae9049fa3cdb83db0abc2` on `codex/release-9-5-0`. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.

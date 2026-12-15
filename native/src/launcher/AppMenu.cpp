@@ -20,6 +20,7 @@
 #include "shell/AppWindows.h"
 #include "shell/DataStore.h"
 #include "shell/Pins.h"
+#include "shell/WebAppId.h"
 
 namespace otb {
 
@@ -193,6 +194,14 @@ std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
 
         std::wstring id = ExtractXmlAttr(openTag, "Id");
         bool idMatches = Same(id, entryId);
+        std::wstring entryPoint = ExtractXmlAttr(openTag, "EntryPoint");
+        std::wstring trustLevel = ExtractXmlAttr(openTag, "uap10:TrustLevel");
+        // Pure UWP AppContainer apps (non-FullTrust EntryPoint without mediumIL) cannot be elevated via ShellExecute "runas".
+        bool fullTrust = entryPoint.empty() || Same(entryPoint, L"Windows.FullTrustApplication") || Same(trustLevel, L"mediumIL");
+        if (!fullTrust) {
+            if (idMatches) return {};
+            continue;
+        }
 
         // Prefer AppExecutionAlias inside %LOCALAPPDATA%\Microsoft\WindowsApps when declared,
         // because WindowsApps package folders often deny direct non-alias elevation.
@@ -338,11 +347,30 @@ static int ExecuteAppMenuChoice(auto& tile, bool*& changed, auto& ref, bool& onS
 int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
     data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
     bool writable = data::Writable(), onStart = data::StartPinned(ref), onDock = false;
-    for (const auto& pin : LoadDockPins())
+    const bool tileWeb = webapp::IsWebApp(tile.appId, tile.target, tile.executable);
+    for (const auto& pin : LoadDockPins()) {
+        const bool pinWeb = webapp::IsWebApp(pin.appId, pin.target, pin.executable);
+        if (tileWeb || pinWeb) {
+            if (Same(pin.key, tile.key) ||
+                webapp::SameWebApp(pin.appId, pin.target, pin.executable, tile.appId, tile.target, tile.executable)) {
+                onDock = true;
+            }
+            continue;
+        }
         if (Same(pin.key, tile.key) || Same(pin.Identity(), tile.Identity())) onDock = true;
+    }
     std::vector<HWND> windows;
-    for (const auto& window : ListAppWindows())
+    for (const auto& window : ListAppWindows()) {
+        const bool winWeb = webapp::IsWebApp(window.appId, L"", window.executable);
+        if (tileWeb || winWeb) {
+            if (Same(window.appId, tile.appId) ||
+                webapp::SameWebApp(window.appId, L"", window.executable, tile.appId, tile.target, tile.executable)) {
+                windows.push_back(window.handle);
+            }
+            continue;
+        }
         if (Same(window.appId, tile.appId) || Same(window.executable, tile.executable)) windows.push_back(window.handle);
+    }
     std::wstring program = !tile.target.empty() ? tile.target : tile.executable;
     HWND firstWindow = windows.empty() ? nullptr : windows.front();
     std::wstring elevated = ResolveElevationTarget(tile.appId, tile.target, tile.executable, firstWindow);

@@ -34,6 +34,7 @@ struct CachedIcon {
     std::wstring resolvedPath;
     HICON windowIcon = nullptr;
     bool stale = false;
+    bool refreshing = false;
 };
 std::map<IconKey, CachedIcon>& Cache() {
     static std::map<IconKey, CachedIcon> cache;
@@ -110,7 +111,29 @@ Com<ID2D1Bitmap> FromWic(ID2D1DeviceContext* context, IWICBitmapSource* source) 
     return result;
 }
 
+Com<IWICImagingFactory> CreateWicFactory() {
+    Com<IWICImagingFactory> factory;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), factory.PutVoid());
+    return factory;
+}
+
+std::wstring WindowProcessPath(HWND window) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (!pid) return {};
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!proc) return {};
+    wchar_t path[MAX_PATH * 2]{};
+    DWORD len = ARRAYSIZE(path);
+    std::wstring result;
+    if (QueryFullProcessImageNameW(proc, 0, path, &len) && len > 0) result.assign(path, len);
+    CloseHandle(proc);
+    return result;
+}
+
 static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
+    Com<IWICImagingFactory> wic = CreateWicFactory();
+    if (!wic) return bitmap;
     // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
     if (source.rfind(L"window:", 0) == 0) {
         HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
@@ -120,33 +143,60 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
             if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON));
             if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+            if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+            if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
         }
-        if (icon) Graphics::Instance().Wic()->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        if (icon) wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        if (!bitmap && IsWindow(window)) {
+            std::wstring exe = WindowProcessPath(window);
+            if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap);
+        }
         return bitmap;
     }
     bool file = source.rfind(L"shell:", 0) != 0;
     std::wstring actual = file ? ResolveFreshSource(source) : source;
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;
-    auto* wic = Graphics::Instance().Wic();
-    if (SUCCEEDED(SHCreateItemFromParsingName(actual.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid())) &&
-        SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &handle)) && handle) {
-        wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
-        DeleteObject(handle);
+    if (SUCCEEDED(SHCreateItemFromParsingName(actual.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid()))) {
+        if ((SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_BIGGERSIZEOK | SIIGBF_ICONONLY, &handle)) && handle) ||
+            (SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_RESIZETOFIT | SIIGBF_ICONONLY, &handle)) && handle)) {
+            wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
+            DeleteObject(handle);
+        }
     }
     if (!bitmap && file) {
         HICON icon = nullptr;
         UINT id = 0;
-        if (PrivateExtractIconsW(actual.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) == 1 && icon) {
+        if ((PrivateExtractIconsW(actual.c_str(), 0, pixels, pixels, &icon, &id, 1, 0) == 1 && icon) ||
+            (pixels != 48 && PrivateExtractIconsW(actual.c_str(), 0, 48, 48, &icon, &id, 1, 0) == 1 && icon)) {
             wic->CreateBitmapFromHICON(icon, bitmap.Put());
             DestroyIcon(icon);
+        }
+    }
+    if (!bitmap && file) {
+        SHFILEINFOW sfi{};
+        if (SHGetFileInfoW(actual.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
+            wic->CreateBitmapFromHICON(sfi.hIcon, bitmap.Put());
+            DestroyIcon(sfi.hIcon);
+        }
+    }
+    if (!bitmap && !file) {
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        if (SUCCEEDED(SHParseDisplayName(actual.c_str(), nullptr, &pidl, 0, nullptr)) && pidl) {
+            SHFILEINFOW sfi{};
+            if (SHGetFileInfoW(reinterpret_cast<LPCWSTR>(pidl), 0, &sfi, sizeof(sfi), SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
+                wic->CreateBitmapFromHICON(sfi.hIcon, bitmap.Put());
+                DestroyIcon(sfi.hIcon);
+            }
+            CoTaskMemFree(pidl);
         }
     }
     return bitmap;
 }
 
 static void LoadFactoryImage(const std::wstring& source, int& pixels, auto& bitmap) {
-    auto* factory = Graphics::Instance().Wic();
+    Com<IWICImagingFactory> factory = CreateWicFactory();
+    if (!factory) return;
     Com<IWICBitmapDecoder> decoder;
     Com<IWICBitmapFrameDecode> frame;
     UINT w = 0, h = 0;
@@ -171,9 +221,9 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
         std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
         Com<IWICBitmapDecoder> decoder;
         Com<IWICBitmapFrameDecode> frame;
-        auto* factory = Graphics::Instance().Wic();
+        Com<IWICImagingFactory> factory = CreateWicFactory();
         UINT w = 0, h = 0;
-        if (!logo.empty() &&
+        if (factory && !logo.empty() &&
             SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
             SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
             // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
@@ -314,6 +364,7 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     entry.fileSize = 0;
     entry.windowIcon = nullptr;
     entry.stale = false;
+    entry.refreshing = false;
     entry.resolvedPath.clear();
     if (source.rfind(L"window:", 0) == 0) {
         HWND w = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
@@ -378,9 +429,10 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     Com<ID2D1Bitmap> previous;
     if (found != cache.end()) {
         ULONGLONG now = GetTickCount64();
-        if (found->second.stale || EntryIsStale(source, found->second, now)) {
+        if (found->second.stale || found->second.refreshing || EntryIsStale(source, found->second, now)) {
             previous = found->second.bitmap;
             found->second.stale = false;
+            found->second.refreshing = true;
             found->second.checkedAt = now;
         } else if (found->second.bitmap || now < found->second.retry) {
             return found->second.bitmap.Get();
@@ -392,6 +444,9 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     if (!icon_loader::Take(source, pixels, false, notify, raw)) {
         if (notify)
             return previous.Get();
+        raw = Original(source, pixels);
+    } else if (!raw && !notify) {
+        // If an earlier async prefetch failed transiently, retry synchronously once on the UI thread.
         raw = Original(source, pixels);
     }
     Com<ID2D1Bitmap> bitmap;

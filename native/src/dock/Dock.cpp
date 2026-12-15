@@ -35,6 +35,7 @@
 #include "shell/DataStore.h"
 #include "shell/SnapGroups.h"
 #include "shell/StartData.h"
+#include "shell/WebAppId.h"
 #include "ui/GlassMenu.h"
 #include "custom/LiveSources.h"
 #include "custom/SeenStore.h"
@@ -118,8 +119,6 @@ bool OnBattery() {
     return GetSystemPowerStatus(&power) && power.ACLineStatus == 0;
 }
 
-// A Chromium web app window's id (Chrome, Edge, Whale, Brave: "<browser>._crx_<app id>[.<profile>]").
-bool WebAppId(const std::wstring& appId) { return appId.find(L"_crx_") != std::wstring::npos; }
 // The installed apps as Start, all apps and search know them (Data\apps.json): ids and names, read again when the file
 // changes (looked at no more than every 2 s).
 struct DockCatalog {
@@ -264,30 +263,55 @@ void Dock::ReloadPins() {
 
 void Dock::MatchPinnedApps(auto& next, auto& window) {
     Item* owner = nullptr;
+    const bool winWeb = webapp::IsWebApp(window.appId, L"", window.executable);
+    // Pass 1: exact AppUserModelID or canonical browser PWA ID match (Issue 37).
+    // Always takes precedence over executable matching so a pinned PWA never steals browser windows or vice versa.
     for (auto& item : next) {
-        bool sameId = !item.pin.appId.empty() && !window.appId.empty() && Lower(item.pin.appId) == Lower(window.appId);
-        // a web app (Chrome, Edge, Whale... app windows carry "<browser>._crx_<id>" or a pinned site's own id) runs in the
-        // browser's program but is an app of its own: it only joins an item with that same id, never the browser's.
-        // The other way too (issue 37): a pinned web app does not take the browser's windows or another web app's.
-        bool webMismatch = (WebAppId(window.appId) || WebAppId(item.pin.appId)) && Lower(item.pin.appId) != Lower(window.appId);
-        bool sameExe = !item.pin.executable.empty() && !webMismatch &&
-                       (Lower(item.pin.executable) == Lower(window.executable) ||
-                        Lower(Icons::ResolveUpdatedPath(item.pin.executable)) == Lower(window.executable));
-        // a pinned File Explorer (from a Start shortcut, a shell: target or explorer.exe by another path) owns
-        // every File Explorer window, as on the Windows taskbar.
-        bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
-        if (sameId || sameExe || explorer) {
+        const bool sameWeb = webapp::SameWebApp(item.pin.appId, item.pin.target, item.pin.executable,
+                                                window.appId, L"", window.executable);
+        const bool sameId = !item.pin.appId.empty() && !window.appId.empty() && Lower(item.pin.appId) == Lower(window.appId);
+        if (sameWeb || sameId) {
             owner = &item;
-            if (!window.executable.empty() && !item.pin.executable.empty() && Lower(item.pin.executable) != Lower(window.executable)) {
+            if (!window.executable.empty() && !item.pin.executable.empty() &&
+                !webapp::IsProxyBrowserExe(item.pin.executable) &&
+                Lower(item.pin.executable) != Lower(window.executable)) {
                 item.pin.executable = window.executable;
             }
             break;
         }
     }
+    // Pass 2: executable / File Explorer match for non-web-app entries only.
+    if (!owner) {
+        for (auto& item : next) {
+            const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+            if (pinWeb || winWeb) continue;
+            const bool sameExe = !item.pin.executable.empty() &&
+                                 (Lower(item.pin.executable) == Lower(window.executable) ||
+                                  Lower(Icons::ResolveUpdatedPath(item.pin.executable)) == Lower(window.executable));
+            const bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
+            if (sameExe || explorer) {
+                owner = &item;
+                if (!window.executable.empty() && !item.pin.executable.empty() && Lower(item.pin.executable) != Lower(window.executable)) {
+                    item.pin.executable = window.executable;
+                }
+                break;
+            }
+        }
+    }
     if (!owner) {
         // A running app that is not pinned goes after the pins, one item per app.
         for (auto& item : next) {
-            if (!item.pinned && Lower(item.pin.executable) == Lower(window.executable) && item.pin.appId == window.appId) {
+            if (item.pinned) continue;
+            const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+            if (pinWeb || winWeb) {
+                if (webapp::SameWebApp(item.pin.appId, item.pin.target, item.pin.executable,
+                                       window.appId, L"", window.executable)) {
+                    owner = &item;
+                    break;
+                }
+                continue;
+            }
+            if (Lower(item.pin.executable) == Lower(window.executable) && Lower(item.pin.appId) == Lower(window.appId)) {
                 owner = &item;
                 break;
             }
@@ -838,10 +862,20 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
         if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
     }
     const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
+    const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
     std::wstring primarySource = DockIconSource(item.pin);
-    ID2D1Bitmap* iconBitmap = Icons::Get(context, primarySource, iconPixels, DockIconIdentity(item.pin));
-    // Updated Electron/Squirrel or non-AppsFolder executables: try resolved executable path next.
-    if (!iconBitmap && !item.pin.executable.empty() && primarySource != item.pin.executable)
+    ID2D1Bitmap* iconBitmap = nullptr;
+    // For a running browser PWA without a dedicated shortcut icon, prefer the live window icon over the browser executable.
+    if (isWeb && !item.windows.empty() && webapp::IsBrowserExecutable(primarySource)) {
+        wchar_t handle[32];
+        swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
+        iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
+    }
+    if (!iconBitmap) {
+        iconBitmap = Icons::Get(context, primarySource, iconPixels, DockIconIdentity(item.pin));
+    }
+    // Updated Electron/Squirrel or non-AppsFolder executables: try resolved executable path next (never fall back to host browser exe for a PWA).
+    if (!iconBitmap && !isWeb && !item.pin.executable.empty() && primarySource != item.pin.executable)
         iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
     // Web apps or apps with dynamic window icons (Electron/PWA/custom WM_SETICON): fall back to the live window icon.
     if (!iconBitmap && !item.windows.empty()) {
@@ -849,6 +883,9 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
         swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
         iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
     }
+    // Final fallback for closed PWA if AppsFolder/shortcut failed: executable icon.
+    if (!iconBitmap && isWeb && !item.pin.executable.empty() && primarySource != item.pin.executable)
+        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
     if (iconBitmap) {
         context->DrawBitmap(iconBitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     } else {
@@ -1653,11 +1690,23 @@ void Dock::AppMenu(Item item) {
     data::AppRef ref{item.pin.key, item.pin.name, item.pin.appId, item.pin.target, item.pin.executable};
     if (!item.pinned) {
         // A running app's item carries its window title: the stored name is the app's (the catalog's, else the
-        // program's description, else its file name).
+        // program's description, else its file name). For a browser PWA, keep its shortcut/app name rather than
+        // overwriting it with the host browser's name (Issue 37).
+        const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+        if (isWeb && ref.target.empty()) {
+            std::wstring lnk = webapp::FindStartMenuShortcut(item.pin.appId, item.pin.executable);
+            if (!lnk.empty()) {
+                ref.target = lnk;
+                size_t slash = lnk.find_last_of(L"\\/");
+                std::wstring stem = slash == std::wstring::npos ? lnk : lnk.substr(slash + 1);
+                if (size_t dot = stem.find_last_of(L'.'); dot != std::wstring::npos) stem.resize(dot);
+                if (!stem.empty()) ref.name = stem;
+            }
+        }
         auto names = LoadCatalogNames();
         auto found = names.find(Lower(item.pin.appId.empty() ? item.pin.executable : item.pin.appId));
         if (found != names.end()) ref.name = found->second;
-        else if (!item.pin.executable.empty()) ref.name = ProgramName(item.pin.executable);
+        else if (!isWeb && !item.pin.executable.empty()) ref.name = ProgramName(item.pin.executable);
     }
     bool onStart = data::StartPinned(ref), writable = data::Writable();
     // File Explorer's pinned and frequent folders, or Whale's new-window tasks, before the usual entries.

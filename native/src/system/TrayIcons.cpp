@@ -5,6 +5,7 @@
 #include <objbase.h>
 #include <shellapi.h>
 #include <uiautomation.h>
+#include <wincodec.h>
 
 #include <algorithm>
 #include <condition_variable>
@@ -31,10 +32,17 @@ HWND Overflow() {
     return nullptr;
 }
 
-// The overflow is made transparent before and as it opens, so only this app's panel is seen.
+// The overflow is made virtually invisible before and as it opens, so only this app's panel is seen.
+// Alpha=1 (instead of 0) keeps Windows 11 XAML Island composition alive so PrintWindow captures tray icons.
 void MaskOverflow() {
-    for (const wchar_t* name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"})
-        if (HWND found = FindWindowW(name, nullptr)) takeover::MaskWindow(found);
+    for (const wchar_t* name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"}) {
+        if (HWND found = FindWindowW(name, nullptr)) {
+            takeover::MaskWindow(found);
+            if (GetWindowLongPtrW(found, GWL_EXSTYLE) & WS_EX_LAYERED) {
+                SetLayeredWindowAttributes(found, 0, 1, LWA_ALPHA);
+            }
+        }
+    }
 }
 
 void UnmaskOverflow() {
@@ -181,6 +189,39 @@ std::vector<Saved> ReadSaved() {
     }
     RegCloseKey(root);
     return result;
+}
+
+// Fallback icon extraction from the executable path when PrintWindow capture is blank or unavailable.
+TrayIconImage IconFromExecutable(const std::wstring& executable) {
+    TrayIconImage image;
+    if (executable.empty()) return image;
+    HICON icon = nullptr;
+    UINT id = 0;
+    if (PrivateExtractIconsW(executable.c_str(), 0, 48, 48, &icon, &id, 1, 0) != 1 || !icon) {
+        SHFILEINFOW sfi{};
+        if (SHGetFileInfoW(executable.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
+            icon = sfi.hIcon;
+        }
+    }
+    if (!icon) return image;
+    Com<IWICImagingFactory> wic;
+    Com<IWICBitmap> wicBitmap;
+    Com<IWICFormatConverter> converter;
+    UINT w = 0, h = 0;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())) &&
+        wic && SUCCEEDED(wic->CreateBitmapFromHICON(icon, wicBitmap.Put())) && wicBitmap &&
+        SUCCEEDED(wicBitmap->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 256 && h <= 256 &&
+        SUCCEEDED(wic->CreateFormatConverter(converter.Put())) &&
+        SUCCEEDED(converter->Initialize(wicBitmap.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut))) {
+        std::vector<uint32_t> pixels(size_t(w) * h);
+        if (SUCCEEDED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size() * 4), reinterpret_cast<BYTE*>(pixels.data())))) {
+            image.width = int(w);
+            image.height = int(h);
+            image.pixels = std::move(pixels);
+        }
+    }
+    DestroyIcon(icon);
+    return image;
 }
 
 // TrayIcons.Score, without the icon id (Explorer's buttons carry none that matches).
@@ -381,6 +422,30 @@ private:
             return;
         tray_detail::MaskOverflow();
         ReadPictures();
+        // Fill any icons that PrintWindow could not capture with the executable's own icon.
+        {
+            std::vector<std::wstring> missingPaths;
+            {
+                std::lock_guard<std::mutex> lock(gate);
+                missingPaths.resize(items.size());
+                for (size_t i = 0; i < items.size(); ++i) {
+                    if (items[i].image.width == 0 && !items[i].executable.empty()) {
+                        missingPaths[i] = items[i].executable;
+                    }
+                }
+            }
+            for (size_t i = 0; i < missingPaths.size(); ++i) {
+                if (Closed()) return;
+                if (missingPaths[i].empty()) continue;
+                TrayIconImage fallback = tray_detail::IconFromExecutable(missingPaths[i]);
+                if (fallback.width > 0) {
+                    std::lock_guard<std::mutex> lock(gate);
+                    if (i < items.size() && items[i].image.width == 0) {
+                        items[i].image = std::move(fallback);
+                    }
+                }
+            }
+        }
         PostMessageW(notify, message, kOpened, id);
     }
 

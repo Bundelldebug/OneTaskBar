@@ -47,9 +47,32 @@ bool Frame::Read(HWND window) {
         height = h;
     }
     bounds = next;
-    if (!PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */))
-        return false;
-    GdiFlush();
+    bool printed = PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */) != FALSE;
+    if (printed) {
+        GdiFlush();
+        // Check if PW_RENDERFULLCONTENT produced a blank/uniform surface (common on masked XAML islands);
+        // if so, retry with flag 0 as a fallback.
+        const auto* px = Pixels();
+        bool uniform = true;
+        if (px) {
+            uint32_t first = px[0] & 0xFFFFFFu;
+            int stepX = std::max(1, w / 16), stepY = std::max(1, h / 16);
+            for (int y = 0; y < h && uniform; y += stepY) {
+                for (int x = 0; x < w; x += stepX) {
+                    if ((px[size_t(y) * w + x] & 0xFFFFFFu) != first) {
+                        uniform = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if (uniform) {
+            if (PrintWindow(window, dc, 0)) GdiFlush();
+        }
+    } else {
+        if (!PrintWindow(window, dc, 0)) return false;
+        GdiFlush();
+    }
     return true;
 }
 uint64_t Frame::Hash(const RECT& button) const {
@@ -72,12 +95,13 @@ void RemoveBackground(std::vector<uint32_t>& pixels, int side) {
 // TrayIconPixels.Extract: the button's middle 82 %, background removed, cut to what is visible.
 TrayIconImage Extract(const Frame& frame, const RECT& button) {
     TrayIconImage image;
-    int width = button.right - button.left, height = button.bottom - button.top;
-    if (button.left < frame.bounds.left || button.top < frame.bounds.top || button.right > frame.bounds.right || button.bottom > frame.bounds.bottom)
+    RECT clipped{};
+    if (!IntersectRect(&clipped, &frame.bounds, &button))
         return image;
+    int width = clipped.right - clipped.left, height = clipped.bottom - clipped.top;
     int side = int(std::min(width, height) * .82);
     if (side < 8 || side > 256) return image;
-    int left = int(button.left - frame.bounds.left + (width - side) / 2.0 + .5), top = int(button.top - frame.bounds.top + (height - side) / 2.0 + .5);
+    int left = int(clipped.left - frame.bounds.left + (width - side) / 2.0 + .5), top = int(clipped.top - frame.bounds.top + (height - side) / 2.0 + .5);
     const auto* source = frame.Pixels();
     if (!source || left < 0 || top < 0 || left + side > frame.width || top + side > frame.height)
         return image;

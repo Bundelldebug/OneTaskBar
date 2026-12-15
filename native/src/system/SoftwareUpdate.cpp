@@ -18,6 +18,9 @@
 #ifndef OTB_PRODUCT
 #define OTB_PRODUCT "0.0.0"
 #endif
+#ifndef OTB_BETA
+#define OTB_BETA 0
+#endif
 
 namespace otb {
 namespace {
@@ -194,7 +197,7 @@ std::wstring Escape(const std::wstring& text) {
 
 std::wstring update::Current() { return Shown(Installed(), false); }
 std::wstring update::Detail() { return Shown(Installed(), true); }
-bool update::Beta() { return Installed().version[0] >= 10; }
+bool update::Beta() { return OTB_BETA != 0; }
 bool update::FluidAvailable() { return Installed().version[0] >= 10; }
 int update::EffectiveUi(int requested) { return FluidAvailable() ? requested : std::min(requested, 95); }
 
@@ -219,12 +222,20 @@ std::wstring update::Check(bool betas) {
     std::optional<Release> best;
     bool beta = false;
     if (betas) {
+        std::wstring latestStablePublished;
+        for (const auto& entry : json.Items()) {
+            if (entry["draft"].Bool() || entry["prerelease"].Bool()) continue;
+            std::wstring published = entry["published_at"].String();
+            if (published > latestStablePublished) latestStablePublished = std::move(published);
+        }
         for (const auto& entry : json.Items()) {
             if (entry["draft"].Bool()) continue;
+            bool isPre = entry["prerelease"].Bool();
+            if (isPre && !latestStablePublished.empty() && entry["published_at"].String() < latestStablePublished) continue;
             auto release = Read(entry);
             if (!release || !release->installer || (best && !Newer(*release, *best))) continue;
             best = release;
-            beta = entry["prerelease"].Bool();
+            beta = isPre;
         }
     } else {
         best = Read(json);

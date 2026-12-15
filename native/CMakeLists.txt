@@ -10,8 +10,14 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(OTB_VERSION "10.0.4" CACHE STRING "Native release version")
+set(OTB_VERSION "10.0.0" CACHE STRING "Native release version")
 set(OTB_BUILD_CODE "A1A1" CACHE STRING "Native release build code")
+option(OTB_BETA "Build as a beta prerelease" OFF)
+if(OTB_BETA)
+  set(OTB_BETA_FLAG 1)
+else()
+  set(OTB_BETA_FLAG 0)
+endif()
 if(NOT OTB_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
   message(FATAL_ERROR "OTB_VERSION must have three numeric components")
 endif()
@@ -30,7 +36,7 @@ target_include_directories(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${
 # twice; the boolean copy is skipped (this app never uses IReference<boolean>).
 target_compile_definitions(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 ____FIReference_1_boolean_INTERFACE_DEFINED__>)
 # The same version is used by the generated resource and the update/feature gates.
-set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/system/SoftwareUpdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "OTB_PRODUCT=\"${OTB_PRODUCT}\"")
+set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/system/SoftwareUpdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "OTB_PRODUCT=\"${OTB_PRODUCT}\"" "OTB_BETA=${OTB_BETA_FLAG}")
 target_compile_options(OneTaskBarNative PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8>)
 # No MinGW runtime DLLs next to the executable: everything the C++ runtime needs is linked in.
 target_link_options(OneTaskBarNative PRIVATE -static -static-libgcc -static-libstdc++ -municode)

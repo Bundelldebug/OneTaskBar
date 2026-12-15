@@ -24,7 +24,7 @@ if ($Executable) {
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne "$Version $BuildCode") { throw 'Verified executable version does not match this package' }
 } else {
     $built = Join-Path $native ('out\package-' + $channel)
-    & (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -OutputDirectory $built `
+    & (Join-Path $native 'Build-Native.ps1') -Version $Version -BuildCode $BuildCode -Beta:$Beta -OutputDirectory $built `
         -BuildDirectory (Join-Path $native ('.build/package-' + $channel)) | Out-Null
     $exe = Join-Path $built 'OneTaskBarNative.exe'
 }

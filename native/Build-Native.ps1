@@ -2,8 +2,9 @@
 param(
     [switch]$Clean,
     [ValidateSet('Release','Debug')][string]$Configuration = 'Release',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.4',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '10.0.0',
     [ValidatePattern('^[A-Z][0-9][A-Z][0-9]$')][string]$BuildCode = 'A1A1',
+    [switch]$Beta,
     [string]$BuildDirectory = '',
     [string]$OutputDirectory = ''
 )
@@ -30,7 +31,7 @@ if (Test-Path -LiteralPath $rustManifest) {
     if ($LASTEXITCODE -ne 0) { throw 'Rust otb_core build failed' }
 }
 New-Item -ItemType Directory -Force $build,$out|Out-Null
-& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Configuration" "-DCMAKE_CXX_COMPILER=g++" "-DCMAKE_RC_COMPILER=windres" "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DOTB_VERSION=$Version" "-DOTB_BUILD_CODE=$BuildCode"|Out-Null
+& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Configuration" "-DCMAKE_CXX_COMPILER=g++" "-DCMAKE_RC_COMPILER=windres" "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" "-DOTB_VERSION=$Version" "-DOTB_BUILD_CODE=$BuildCode" "-DOTB_BETA=$(if ($Beta) { 'ON' } else { 'OFF' })"|Out-Null
 if($LASTEXITCODE -ne 0){throw 'CMake configure failed'}
 & cmake --build $build
 if($LASTEXITCODE -ne 0){throw 'Native build failed'}

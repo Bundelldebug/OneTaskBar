@@ -1,4 +1,5 @@
 #include "settings/SettingsArt.h"
+#include "system/SoftwareUpdate.h"
 
 #include <algorithm>
 #include <map>
@@ -266,10 +267,10 @@ static void DrawVersionCard(ID2D1DeviceContext*& context, bool& fluidUi, bool& g
     piece(Box(9, 114, 112, 9), 4.5f);
     if (fluidUi) {
         D2D1_RECT_F tag = Box(80, 2, 46, 13);
-        Fill(context, tag, 6.5f, Rgb(0xFF8A3D));
+        Fill(context, tag, 6.5f, Rgb(update::Beta() ? 0xFF8A3D : 0x3B82F6));
         Com<ID2D1SolidColorBrush> brush;
         context->CreateSolidColorBrush(Rgb(0xFFFFFF), brush.Put());
-        Text::Draw(context, L"BETA", Text::Format(8.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), tag, brush.Get());
+        Text::Draw(context, update::Beta() ? L"BETA" : L"10.0", Text::Format(8.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center), tag, brush.Get());
     }
     context->SetTransform(before);
 }
