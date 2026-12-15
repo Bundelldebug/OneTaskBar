@@ -1,5 +1,26 @@
 # Shared handoff
 
+## Native 9.5.18 A1A2 (Stable) & 10.0.5 A1A2 Beta — 2026-12-15 (published & applied)
+
+Base `3d3d18b`, source commit `14e38971a1deafc4697ae9049fa3cdb83db0abc2` on `codex/release-9-5-0`. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.
+
+- **Fullscreen Start key, AI 5h/weekly limits, Companion widget layout/animation** (`8ff0fb0`):
+  - `StartKey.{h,cpp}`, `AdminSupport.cpp`, `Dock.cpp`: fixed fullscreen Start key interception using `QUNS_RUNNING_D3D_FULL_SCREEN`, `GA_ROOT`, `DWMWA_CLOAKED`, client/frame monitor coverage, `SetFullscreenActive` state tracking, and elevated helper `SendInput` to avoid UIPI blocks.
+  - `AiUsage.{h,cpp}`, `BarWidgetStudio.cpp`, `BarWidgets.cpp`, `WidgetExtraTiles.cpp`: Antigravity now displays Gemini quota only (`Antigravity · Gemini`), and all 3 services (ChatGPT/Codex, Claude, Antigravity) display both 5-hour and weekly limits.
+  - `BarWidgets.cpp`, `TopBarCompanionDispatch.cpp`: removed `balanced` forced lane shift (eliminating the empty gap between left widgets and clock) and anchored left/right wing expansion to their respective resting edges so widgets expand smoothly in the growth direction.
+- **Disappearing app icons & UI 95 Search/Start breakage** (`cbb1871`, `d274e09`):
+  - `Icons.cpp`, `Dock.cpp`: restricted `WatchShellChanges` to `SHCNE_UPDATEIMAGE | SHCNE_ASSOCCHANGED` with `RefreshStale()` (no full `Icons::Clear()` on every file event), preserved last valid bitmap via `stale` flag during reloads, and gated `InvalidateWindow` on actual `HICON` changes.
+  - `SearchPanel.{h,cpp}`, `LauncherPanel.{h,cpp}`, `LauncherReference.cpp`: fixed bottom `SharedSearchBar` rect, prevented `BeginReference()` from firing during `FluidUnfold` sheet morphs in UI 95 (which previously left the glass plate stuck at 62%×28%), and guaranteed `DrawGlass(0, 0, width, height)` on morph completion and `unfold->Hide()` in `EndUnfold()`.
+- **Rust `otb_core` expansion** (`14e3897`):
+  - Added `native/rust/otb_core/src/ai_scan.rs` (`otb_ai_scan_codex_tail`, `otb_ai_scan_claude_chunk`) and wallpaper pixel ops in `pixels.rs` (`otb_wallpaper_fill_bgra`, `otb_wallpaper_composite_pbgra`, `otb_wallpaper_average_rgb`); switched `Readability.cpp` and `TopBar.cpp` luminance sampling to thread-local `DIBSection` + Rust `otb_mean_luminance_bgra` (eliminating 256× / 64× GDI `GetPixel` kernel calls).
+  - Standalone `-O3` benchmark parity (`0` diffs): `AiUsageScan` `56.51 ms → 21.19 ms` (2.67× faster, 0 heap allocs), `Wallpaper` `21.14 ms → 19.80 ms` (1.07×), `Readability` & `TopBarLuminance` `0.000000` diff.
+- **Idle runtime measurement** (`Measure-Runtime.ps1 -Native`, 15.0s, 2 processes, `.qa-data/runtime-16eb41f986814878a1bf268f2a18203e.json`):
+  - avg CPU `0.2887%` (down 36.5% from `0.455%` in A1A1), working set `192.17 MiB`, private WS `62.77 MiB`, private bytes `162.65 MiB` (down 19.3% from `201.61 MB`). Desktop PC has no physical battery; battery savings are estimated from CPU/wake reduction.
+- **Isolated probes**: `icons` PASS (exit 0), `wallpaper` PASS (exit 0), `reference-ui` (UI 95) PASS (exit 0).
+- **Packages** (`Build-Package.ps1`, `--verify-payload` PASS, 16 files, `NotSigned`):
+  - **Stable `9.5.18 A1A2`** (`.qa-data/release-9.5.18-A1A2-20261215-122141/`): EXE `67352B42D1A270F1B1785C3EC36CFAB49E51C2249082235AF3A64E665D05875C`, Setup `54160E319E2E00A307DE132871596F08EE7D467B8F71972C2802A6E4974C9F4B`, ZIP `1BB687BD3777FB0009FAA2F073FB45C98317F8F807F2EEBCA15B5C2448A3BB00`.
+  - **Beta `10.0.5 A1A2 Beta`** (`.qa-data/release-10.0.5-A1A2-beta-20261215-122141/`): EXE `F39101EBAB69387309DDD0BEF9EE747B99B2451289AB3BA3F6D79620FFA579E3`, Setup `F34E186C2F8C99F2BF1E58A3AFF8A5E10936761F2D016EF835282BF8FC22DEDE`, ZIP `516A9F7F4B87CA55BEE6E101B4B88D770D13A5764F5C0DFDD55B72608A77C11E`.
+
 ## Velora Bar 1.0.0 — Standalone Material 3 Expressive Store Edition, 2026-12-14 (built & packaged)
 
 Derived from One TaskBar Native (`8ce6b5b`) in standalone folder [velora-bar](../velora-bar/README.md) for future paid Microsoft Store release. Pre-existing local files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `native/.build-stable/`, `native/.build-tmp.pl`) remain untouched.
