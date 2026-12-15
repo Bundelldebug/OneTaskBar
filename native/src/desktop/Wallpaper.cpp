@@ -1,4 +1,5 @@
 #include "desktop/Wallpaper.h"
+#include "core/RustCore.h"
 
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -91,28 +92,14 @@ void Wallpaper::ScaleWallpaper(auto& position, UINT& cw, UINT& ch, auto& canvas,
                 std::vector<BYTE> part(size_t(copyW) * copyH * 4);
                 WICRect area{fromX, fromY, copyW, copyH};
                 if (SUCCEEDED(converter->CopyPixels(&area, copyW * 4, UINT(part.size()), part.data())))
-                    for (int y = 0; y < copyH; ++y) {
-                        BYTE* row = canvas.data() + (size_t(toY + y) * cw + toX) * 4;
-                        const BYTE* src = part.data() + size_t(y) * copyW * 4;
-                        for (int x = 0; x < copyW * 4; x += 4) {
-                            // Over the background colour (the picture may have transparency).
-                            int a = src[x + 3];
-                            for (int c = 0; c < 3; ++c) row[x + c] = BYTE(src[x + c] + row[x + c] * (255 - a) / 255);
-                            row[x + 3] = 255;
-                        }
-                    }
+                    otb_wallpaper_composite_pbgra(canvas.data(), cw, size_t(toX), size_t(toY), part.data(), size_t(copyW), size_t(copyH));
             }
         }
     }
 }
 
 void Wallpaper::ComposeBackground(COLORREF& background, auto& canvas) {
-    for (size_t i = 0; i < canvas.size(); i += 4) {
-        canvas[i] = GetBValue(background);
-        canvas[i + 1] = GetGValue(background);
-        canvas[i + 2] = GetRValue(background);
-        canvas[i + 3] = 255;
-    }
+    otb_wallpaper_fill_bgra(canvas.data(), canvas.size() / 4, GetBValue(background), GetGValue(background), GetRValue(background));
 }
 
 Wallpaper Wallpaper::Read(const RECT& monitor) {
@@ -135,14 +122,9 @@ Wallpaper Wallpaper::Read(const RECT& monitor) {
         ScaleWallpaper(position, cw, ch, canvas, wic, frame);
     }
     // TileScheme.FromWallpaper: the average of the whole picture.
-    unsigned long long r = 0, g = 0, b = 0, n = 0;
-    for (size_t i = 0; i < canvas.size(); i += 4 * 7) {
-        b += canvas[i];
-        g += canvas[i + 1];
-        r += canvas[i + 2];
-        ++n;
-    }
-    if (n) result.average = RGB(BYTE(r / n), BYTE(g / n), BYTE(b / n));
+    uint8_t avgR = 0, avgG = 0, avgB = 0;
+    if (otb_wallpaper_average_rgb(canvas.data(), canvas.size() / 4, 7, &avgR, &avgG, &avgB))
+        result.average = RGB(avgR, avgG, avgB);
     Com<IWICBitmap> made;
     if (SUCCEEDED(wic->CreateBitmapFromMemory(cw, ch, GUID_WICPixelFormat32bppPBGRA, cw * 4, UINT(canvas.size()), canvas.data(), made.Put()))) {
         made->AddRef();

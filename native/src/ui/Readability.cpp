@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/RustCore.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -22,30 +23,53 @@ double readability::Around(const RECT& box, float scale) {
                            {box.left, box.bottom + gap, box.right, box.bottom + gap + strip}};
     HDC screen = GetDC(nullptr);
     if (!screen) return -1;
-    HDC memory = CreateCompatibleDC(screen);
-    HBITMAP bitmap = CreateCompatibleBitmap(screen, kGrid, kGrid);
-    HGDIOBJ old = SelectObject(memory, bitmap);
-    // Nearest-neighbour: a halftone shrink of a tall strip of a large screen takes tens of milliseconds.
-    SetStretchBltMode(memory, COLORONCOLOR);
-    double total = 0;
-    int count = 0;
-    for (const RECT& area : strips) {
-        RECT clipped;
-        if (!IntersectRect(&clipped, &area, &info.rcMonitor) || clipped.right - clipped.left < 10 || clipped.bottom - clipped.top < 10) continue;
-        if (!StretchBlt(memory, 0, 0, kGrid, kGrid, screen, clipped.left, clipped.top, clipped.right - clipped.left, clipped.bottom - clipped.top, SRCCOPY))
-            continue;
-        for (int y = 0; y < kGrid; ++y)
-            for (int x = 0; x < kGrid; ++x) {
-                COLORREF pixel = GetPixel(memory, x, y);
-                total += (.2126 * GetRValue(pixel) + .7152 * GetGValue(pixel) + .0722 * GetBValue(pixel)) / 255.0;
-                ++count;
+    struct Scratch {
+        HDC memory = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ old = nullptr;
+        void* bits = nullptr;
+        ~Scratch() {
+            if (memory && old) SelectObject(memory, old);
+            if (bitmap) DeleteObject(bitmap);
+            if (memory) DeleteDC(memory);
+        }
+    };
+    thread_local Scratch scratch;
+    if (!scratch.memory) {
+        scratch.memory = CreateCompatibleDC(screen);
+        if (scratch.memory) {
+            BITMAPINFO bmi{};
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = kGrid;
+            bmi.bmiHeader.biHeight = -kGrid;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
+            if (scratch.bitmap) {
+                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
+                // Nearest-neighbour: a halftone shrink of a tall strip of a large screen takes tens of milliseconds.
+                SetStretchBltMode(scratch.memory, COLORONCOLOR);
             }
+        }
     }
-    SelectObject(memory, old);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
+    double total = 0;
+    int stripsRead = 0;
+    if (scratch.memory && scratch.bitmap && scratch.bits) {
+        for (const RECT& area : strips) {
+            RECT clipped;
+            if (!IntersectRect(&clipped, &area, &info.rcMonitor) || clipped.right - clipped.left < 10 || clipped.bottom - clipped.top < 10) continue;
+            if (!StretchBlt(scratch.memory, 0, 0, kGrid, kGrid, screen, clipped.left, clipped.top, clipped.right - clipped.left, clipped.bottom - clipped.top, SRCCOPY))
+                continue;
+            double lum = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kGrid * kGrid);
+            if (lum >= 0) {
+                total += lum;
+                ++stripsRead;
+            }
+        }
+    }
     ReleaseDC(nullptr, screen);
-    return count ? total / count : -1;
+    return stripsRead ? total / stripsRead : -1;
 }
 
 int readability::At(HWND window, float scale) {

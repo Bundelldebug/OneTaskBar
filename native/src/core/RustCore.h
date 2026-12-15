@@ -55,4 +55,26 @@ int32_t otb_json_unescape_string(const uint8_t* src, size_t len, size_t start, u
                                  size_t* out_len, size_t* next_pos);
 size_t otb_json_escape_utf8(const uint8_t* src, size_t len, uint8_t* out, size_t out_cap);
 
+// Wallpaper pixel fill, alpha-over composite, and strided average RGB (native/rust/otb_core/src/pixels.rs)
+void otb_wallpaper_fill_bgra(uint8_t* dst, size_t pixel_count, uint8_t b, uint8_t g, uint8_t r);
+void otb_wallpaper_composite_pbgra(uint8_t* dst, size_t dst_w, size_t to_x, size_t to_y, const uint8_t* src,
+                                   size_t copy_w, size_t copy_h);
+int32_t otb_wallpaper_average_rgb(const uint8_t* bgra, size_t pixel_count, size_t stride_pixels, uint8_t* out_r,
+                                  uint8_t* out_g, uint8_t* out_b);
+
+// Zero-allocation AI usage JSONL telemetry scanners (native/rust/otb_core/src/ai_scan.rs)
+struct OtbCodexScan {
+    int32_t exact_5h;
+    int64_t reset_5h;
+    int32_t exact_7d;
+    int64_t reset_7d;
+    int64_t total_tokens;
+};
+struct OtbClaudeScan {
+    int64_t tokens;
+    int32_t turns;
+};
+void otb_ai_scan_codex_tail(const uint8_t* data, size_t len, int32_t want_5h, int32_t want_7d, OtbCodexScan* out);
+void otb_ai_scan_claude_chunk(const uint8_t* data, size_t len, OtbClaudeScan* out);
+
 }  // extern "C"

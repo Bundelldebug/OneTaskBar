@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/RustCore.h"
 #include "ui/Loc.h"
 #include "ui/MediaCard.h"
 
@@ -73,21 +74,6 @@ std::wstring FormatResetUnix(long long epochSeconds, bool withDate = false) {
     if (withDate) swprintf(buf, 32, L"%02d/%02d %02d:%02d", st.wMonth, st.wDay, st.wHour, st.wMinute);
     else swprintf(buf, 32, L"%02d:%02d", st.wHour, st.wMinute);
     return std::wstring(loc::Say(L"초기화 ", L"Resets ", L"リセット ", L"重置 ")) + buf;
-}
-
-long long FindJsonIntAfter(const std::string& text, size_t from, const char* key, size_t maxSpan = 220) {
-    std::string needle = std::string("\"") + key + "\"";
-    size_t pos = text.find(needle, from);
-    if (pos == std::string::npos || pos - from > maxSpan) return -1;
-    pos = text.find(':', pos + needle.size());
-    if (pos == std::string::npos || pos - from > maxSpan + 16) return -1;
-    ++pos;
-    while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
-    if (pos >= text.size() || (!isdigit(static_cast<unsigned char>(text[pos])) && text[pos] != '-')) return -1;
-    char* end = nullptr;
-    double v = strtod(text.c_str() + pos, &end);
-    if (end == text.c_str() + pos || !std::isfinite(v)) return -1;
-    return (long long)std::llround(v);
 }
 
 struct RecentFile {
@@ -162,40 +148,20 @@ Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULO
         if (in5h) ++sessions5h;
         std::string tail = ReadTail(files[i].path, 65536);
         if (tail.empty()) continue;
-        if (exact5h < 0 || exact7d < 0) {
-            size_t rl = tail.rfind("\"rate_limits\"");
-            if (rl != std::string::npos) {
-                size_t pri = tail.find("\"primary\"", rl);
-                if (pri != std::string::npos && pri - rl < 200) {
-                    long long pct = FindJsonIntAfter(tail, pri, "used_percent", 220);
-                    if (pct >= 0 && pct <= 100 && exact5h < 0) {
-                        exact5h = int(pct);
-                        reset5h = FindJsonIntAfter(tail, pri, "resets_at", 280);
-                    }
-                } else if (exact5h < 0) {
-                    long long pct = FindJsonIntAfter(tail, rl, "used_percent", 260);
-                    if (pct >= 0 && pct <= 100) {
-                        exact5h = int(pct);
-                        reset5h = FindJsonIntAfter(tail, rl, "resets_at", 320);
-                    }
-                }
-                size_t sec = tail.find("\"secondary\"", rl);
-                if (sec != std::string::npos && sec - rl < 450 && exact7d < 0) {
-                    long long pct = FindJsonIntAfter(tail, sec, "used_percent", 220);
-                    if (pct >= 0 && pct <= 100) {
-                        exact7d = int(pct);
-                        reset7d = FindJsonIntAfter(tail, sec, "resets_at", 280);
-                    }
-                }
-            }
+        OtbCodexScan scan{};
+        otb_ai_scan_codex_tail(reinterpret_cast<const uint8_t*>(tail.data()), tail.size(),
+                               exact5h < 0 ? 1 : 0, exact7d < 0 ? 1 : 0, &scan);
+        if (exact5h < 0 && scan.exact_5h >= 0) {
+            exact5h = scan.exact_5h;
+            reset5h = scan.reset_5h;
         }
-        size_t tc = tail.rfind("\"total_token_usage\"");
-        if (tc != std::string::npos) {
-            long long tot = FindJsonIntAfter(tail, tc, "total_tokens", 260);
-            if (tot > 0) {
-                tokens7d += tot;
-                if (in5h) tokens5h += tot;
-            }
+        if (exact7d < 0 && scan.exact_7d >= 0) {
+            exact7d = scan.exact_7d;
+            reset7d = scan.reset_7d;
+        }
+        if (scan.total_tokens > 0) {
+            tokens7d += scan.total_tokens;
+            if (in5h) tokens5h += scan.total_tokens;
         }
     }
     if (exact5h >= 0) {
@@ -254,20 +220,16 @@ Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, cons
     for (size_t i = 0; i < files.size() && i < 32; ++i) {
         const bool in5h = files[i].writeTicks >= cut5h;
         std::string chunk = ReadTail(files[i].path, 131072);
-        size_t pos = 0;
-        while ((pos = chunk.find("\"usage\":", pos)) != std::string::npos) {
-            long long inTok = FindJsonIntAfter(chunk, pos, "input_tokens", 160);
-            long long outTok = FindJsonIntAfter(chunk, pos, "output_tokens", 200);
-            if (inTok > 0 || outTok > 0) {
-                long long sum = std::max<long long>(0, inTok) + std::max<long long>(0, outTok);
-                tokens7d += sum;
-                ++turns7d;
-                if (in5h) {
-                    tokens5h += sum;
-                    ++turns5h;
-                }
+        if (chunk.empty()) continue;
+        OtbClaudeScan scan{};
+        otb_ai_scan_claude_chunk(reinterpret_cast<const uint8_t*>(chunk.data()), chunk.size(), &scan);
+        if (scan.turns > 0) {
+            tokens7d += scan.tokens;
+            turns7d += scan.turns;
+            if (in5h) {
+                tokens5h += scan.tokens;
+                turns5h += scan.turns;
             }
-            pos += 8;
         }
     }
     // Claude Pro/Max uses a rolling 5-hour window (~45 turns / ~400K tokens) and a 7-day weekly window (~450 turns / ~4M tokens).

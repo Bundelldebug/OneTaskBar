@@ -1134,3 +1134,116 @@ pub unsafe extern "C" fn otb_fluid_glow_extract(bgra: *const u8, pixel_count: us
     };
     fluid_pack(rr + m, gg + m, bb + m)
 }
+
+/// Fills a 32-bit BGRA canvas with a solid opaque color (B, G, R, 255).
+#[no_mangle]
+pub unsafe extern "C" fn otb_wallpaper_fill_bgra(
+    dst: *mut u8,
+    pixel_count: usize,
+    b: u8,
+    g: u8,
+    r: u8,
+) {
+    if dst.is_null() || pixel_count == 0 {
+        return;
+    }
+    let packed = u32::from_le_bytes([b, g, r, 255]);
+    if (dst as usize) % 4 == 0 {
+        let words = core::slice::from_raw_parts_mut(dst as *mut u32, pixel_count);
+        words.fill(packed);
+    } else {
+        let bytes = core::slice::from_raw_parts_mut(dst, pixel_count * 4);
+        for px in bytes.chunks_exact_mut(4) {
+            px[0] = b;
+            px[1] = g;
+            px[2] = r;
+            px[3] = 255;
+        }
+    }
+}
+
+/// Premultiplied BGRA alpha-over composite onto an opaque wallpaper canvas.
+/// Bit-exact with `dst[c] = src[c] + dst[c] * (255 - a) / 255`, `dst[3] = 255`.
+#[no_mangle]
+pub unsafe extern "C" fn otb_wallpaper_composite_pbgra(
+    dst: *mut u8,
+    dst_w: usize,
+    to_x: usize,
+    to_y: usize,
+    src: *const u8,
+    copy_w: usize,
+    copy_h: usize,
+) {
+    if dst.is_null() || src.is_null() || copy_w == 0 || copy_h == 0 {
+        return;
+    }
+    let row_bytes = copy_w * 4;
+    for y in 0..copy_h {
+        let dst_row = core::slice::from_raw_parts_mut(
+            dst.add(((to_y + y) * dst_w + to_x) * 4),
+            row_bytes,
+        );
+        let src_row = core::slice::from_raw_parts(src.add(y * row_bytes), row_bytes);
+        let mut x = 0usize;
+        while x < row_bytes {
+            let a = *src_row.get_unchecked(x + 3) as u32;
+            if a == 255 {
+                *dst_row.get_unchecked_mut(x) = *src_row.get_unchecked(x);
+                *dst_row.get_unchecked_mut(x + 1) = *src_row.get_unchecked(x + 1);
+                *dst_row.get_unchecked_mut(x + 2) = *src_row.get_unchecked(x + 2);
+                *dst_row.get_unchecked_mut(x + 3) = 255;
+            } else if a != 0 {
+                let inv = 255 - a;
+                let b0 = *dst_row.get_unchecked(x) as u32;
+                let g0 = *dst_row.get_unchecked(x + 1) as u32;
+                let r0 = *dst_row.get_unchecked(x + 2) as u32;
+                *dst_row.get_unchecked_mut(x) =
+                    (*src_row.get_unchecked(x) as u32 + (b0 * inv) / 255) as u8;
+                *dst_row.get_unchecked_mut(x + 1) =
+                    (*src_row.get_unchecked(x + 1) as u32 + (g0 * inv) / 255) as u8;
+                *dst_row.get_unchecked_mut(x + 2) =
+                    (*src_row.get_unchecked(x + 2) as u32 + (r0 * inv) / 255) as u8;
+                *dst_row.get_unchecked_mut(x + 3) = 255;
+            } else {
+                *dst_row.get_unchecked_mut(x + 3) = 255;
+            }
+            x += 4;
+        }
+    }
+}
+
+/// Computes the strided average RGB color of a BGRA wallpaper canvas.
+#[no_mangle]
+pub unsafe extern "C" fn otb_wallpaper_average_rgb(
+    bgra: *const u8,
+    pixel_count: usize,
+    stride_pixels: usize,
+    out_r: *mut u8,
+    out_g: *mut u8,
+    out_b: *mut u8,
+) -> i32 {
+    if bgra.is_null() || pixel_count == 0 || stride_pixels == 0 || out_r.is_null() || out_g.is_null() || out_b.is_null() {
+        return 0;
+    }
+    let data = core::slice::from_raw_parts(bgra, pixel_count * 4);
+    let step = stride_pixels * 4;
+    let mut r: u64 = 0;
+    let mut g: u64 = 0;
+    let mut b: u64 = 0;
+    let mut n: u64 = 0;
+    let mut i = 0usize;
+    while i < data.len() {
+        b += *data.get_unchecked(i) as u64;
+        g += *data.get_unchecked(i + 1) as u64;
+        r += *data.get_unchecked(i + 2) as u64;
+        n += 1;
+        i += step;
+    }
+    if n == 0 {
+        return 0;
+    }
+    *out_r = (r / n) as u8;
+    *out_g = (g / n) as u8;
+    *out_b = (b / n) as u8;
+    1
+}

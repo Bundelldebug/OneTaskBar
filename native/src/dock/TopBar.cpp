@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "core/Json.h"
+#include "core/RustCore.h"
 #include "gfx/FrameClock.h"
 #include "launcher/LauncherPanel.h"
 #include "shell/Pins.h"
@@ -46,30 +47,49 @@ bool OnBattery() {
 }
 
 // The mean luminance of the area shrunk to a strip (LiquidReadability.Sample).
+// Uses a thread-local 32x2 DIBSection + Rust otb_mean_luminance_bgra instead of per-call GDI allocation & 64x GetPixel.
 double Luminance(RECT area) {
     constexpr int kWide = 32, kTall = 2;
     if (area.right - area.left < 4 || area.bottom <= area.top) return -1;
     HDC screen = GetDC(nullptr);
     if (!screen) return -1;
-    HDC memory = CreateCompatibleDC(screen);
-    HBITMAP bitmap = CreateCompatibleBitmap(screen, kWide, kTall);
-    HGDIOBJ old = SelectObject(memory, bitmap);
-    SetStretchBltMode(memory, HALFTONE);
-    double total = 0;
-    int count = 0;
-    if (StretchBlt(memory, 0, 0, kWide, kTall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY))
-        for (int y = 0; y < kTall; ++y)
-            for (int x = 0; x < kWide; ++x) {
-                COLORREF c = GetPixel(memory, x, y);
-                if (c == CLR_INVALID) continue;
-                total += (.2126 * GetRValue(c) + .7152 * GetGValue(c) + .0722 * GetBValue(c)) / 255;
-                ++count;
+    struct Scratch {
+        HDC memory = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ old = nullptr;
+        void* bits = nullptr;
+        ~Scratch() {
+            if (memory && old) SelectObject(memory, old);
+            if (bitmap) DeleteObject(bitmap);
+            if (memory) DeleteDC(memory);
+        }
+    };
+    thread_local Scratch scratch;
+    if (!scratch.memory) {
+        scratch.memory = CreateCompatibleDC(screen);
+        if (scratch.memory) {
+            BITMAPINFO bmi{};
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = kWide;
+            bmi.bmiHeader.biHeight = -kTall;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
+            if (scratch.bitmap) {
+                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
+                SetStretchBltMode(scratch.memory, HALFTONE);
             }
-    SelectObject(memory, old);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
+        }
+    }
+    double result = -1;
+    if (scratch.memory && scratch.bitmap && scratch.bits) {
+        if (StretchBlt(scratch.memory, 0, 0, kWide, kTall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
+            result = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kWide * kTall);
+        }
+    }
     ReleaseDC(nullptr, screen);
-    return count ? total / count : -1;
+    return result;
 }
 
 // InputLanguage.Current: the layout of the foreground window; for Korean whether Hangul input is on.
