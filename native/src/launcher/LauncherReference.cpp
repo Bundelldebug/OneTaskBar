@@ -15,7 +15,7 @@ bool LauncherPanel::Reference95() const {
 }
 
 void LauncherPanel::BeginReference(bool reopening) {
-    const bool selected = Reference95() && !activitySource && !replacing;
+    const bool selected = Reference95() && !activitySource && !replacing && IsRectEmpty(&morphFrom) && !budded;
     if (!selected) {
         if (reference)
             surface.SetContentClip(nullptr);

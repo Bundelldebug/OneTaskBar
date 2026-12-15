@@ -474,6 +474,7 @@ bool LauncherPanel::StepUnfold(double seconds) {
     bud.carried = false;
     if (bud.take) bud.take(1);
     Motion(1, 1, .5f, .5f, 0);
+    DrawGlass(D2D1::RectF(0, 0, width, height));
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     // The outline window goes a few frames later: the compositor shows the plate after the call, and hiding at once left
@@ -626,6 +627,11 @@ void LauncherPanel::ReopenSurface(bool& reopening, const RECT& previousStatus, c
         reference=false;rising=false;rise=-1;appear=1;seamActive=true;
         seamMotion.Target(true,style::Animations(),!reopening);
         surface.SetContentClip(nullptr);
+    }else if(unfolds){
+        if(reference){
+            surface.SetContentClip(nullptr);
+            reference=false;
+        }
     }else BeginReference(reopening);
     if (statusActive || budded || (unfolds && !reopening)) {
         // The unfold moves the content itself.
@@ -857,6 +863,7 @@ void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     if (wasStatus) surface.SetPresentation(1, true);
     DeferDrawingRetirement();
     Motion(1, 1, .5f, .5f, 0);
+    DrawGlass(D2D1::RectF(0, 0, width, height));
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
     if (outside) UnhookWindowsHookEx(outside);
