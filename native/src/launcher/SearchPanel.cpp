@@ -415,7 +415,7 @@ void SearchPanel::DrawSearchField(ID2D1DeviceContext*& context, const bool& refe
     D2D1_COLOR_F& soft, const float& fieldHeight, float& fieldTop, D2D1_RECT_F& box, auto& brush) {
     if (style::Fluid()) {
         brush->SetColor(fluid_look::Card());
-        D2D1_RECT_F shown = !FromCompanionHome() && Arrived() < .5 ? fluid_look::Typing(box, Arrived()) : box;
+        D2D1_RECT_F shown = !FromCompanionHome() && !MorphedFromSheet() && Arrived() < .5 ? fluid_look::Typing(box, Arrived()) : box;
         float round = std::min(22.f, (shown.right - shown.left) / 2);
         context->FillRoundedRectangle(D2D1::RoundedRect(shown, round, round), brush.Get());
         fluid_look::Rim(context, shown, round, 1.6f, .08f, field.Focused() ? 1.f : .6f);
@@ -425,7 +425,7 @@ void SearchPanel::DrawSearchField(ID2D1DeviceContext*& context, const bool& refe
         context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(box, .5f, .5f), 21.5f, 21.5f), brush.Get(), 1);
     }
     // While the field widens out of its upright capsule, its words come out with it.
-    bool growing = !FromCompanionHome() && style::FluidMotion() && Arrived() < .5;
+    bool growing = !FromCompanionHome() && !MorphedFromSheet() && style::FluidMotion() && Arrived() < .5;
     if (growing) context->PushAxisAlignedClip(D2D1::RectF(box.left + 4, box.top, std::max(box.left + 4, fluid_look::Typing(box, Arrived()).right - 12), box.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
     if (!reference) {
         glyphs::Draw(context, "search", ink, D2D1::Point2F(box.left + 14 + 13, fieldTop + fieldHeight / 2), 18);

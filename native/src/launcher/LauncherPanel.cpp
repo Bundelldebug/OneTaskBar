@@ -489,12 +489,15 @@ bool LauncherPanel::StepUnfold(double seconds) {
 }
 
 void LauncherPanel::EndUnfold(bool release) {
+    if (unfold) {
+        FrameClock::Instance().Stop(unfold.get());
+        unfold->Hide();
+    }
     if (!budded) return;
     budded = false;
+    sheetMorphOnly = false;
     bloom = -1;
     surface.SetContentClip(nullptr);
-    FrameClock::Instance().Stop(unfold.get());
-    unfold->Hide();
     if (release && bud.release) bud.release();
     bud = Bud{};
 }

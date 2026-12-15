@@ -68,14 +68,16 @@ private:
         return true;
     }
     bool SharedSearchBar(D2D1_RECT_F& box) const override {
-        if (fieldBox.right > fieldBox.left && fieldBox.bottom > fieldBox.top) {
-            box = fieldBox;
+        if (width > 120 && height > 80) {
+            const bool reference = ReferenceSearch();
+            const float fh = reference ? 38.f : 44.f;
+            const float sw = reference ? std::min(284.f, width - 48.f) : std::max(220.f, std::min(620.f, width - 76.f));
+            const float top = height - (reference ? 8.f : 16.f) - fh;
+            box = D2D1::RectF((width - sw) * .5f, top, (width + sw) * .5f, top + fh);
             return true;
         }
-        if (width > 120) {
-            float sw = std::max(220.f, std::min(620.f, width - 76.f));
-            float top = ReferenceSearch() ? 16.f : (20.f + 36.f + 12.f + 10.f);
-            box = D2D1::RectF((width - sw) * .5f, top, (width + sw) * .5f, top + 44.f);
+        if (fieldBox.right > fieldBox.left && fieldBox.bottom > fieldBox.top) {
+            box = fieldBox;
             return true;
         }
         return false;

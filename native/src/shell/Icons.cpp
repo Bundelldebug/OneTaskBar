@@ -33,6 +33,7 @@ struct CachedIcon {
     ULONGLONG fileSize = 0;
     std::wstring resolvedPath;
     HICON windowIcon = nullptr;
+    bool stale = false;
 };
 std::map<IconKey, CachedIcon>& Cache() {
     static std::map<IconKey, CachedIcon> cache;
@@ -312,6 +313,7 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     entry.mtime = {};
     entry.fileSize = 0;
     entry.windowIcon = nullptr;
+    entry.stale = false;
     entry.resolvedPath.clear();
     if (source.rfind(L"window:", 0) == 0) {
         HWND w = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
@@ -373,10 +375,13 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     IconKey cacheKey{source, pixels, std::move(normalized), themed};
     auto& cache = Cache();
     auto found = cache.find(cacheKey);
+    Com<ID2D1Bitmap> previous;
     if (found != cache.end()) {
         ULONGLONG now = GetTickCount64();
-        if (EntryIsStale(source, found->second, now)) {
-            cache.erase(found);
+        if (found->second.stale || EntryIsStale(source, found->second, now)) {
+            previous = found->second.bitmap;
+            found->second.stale = false;
+            found->second.checkedAt = now;
         } else if (found->second.bitmap || now < found->second.retry) {
             return found->second.bitmap.Get();
         } else {
@@ -386,7 +391,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     Com<IWICBitmap> raw;
     if (!icon_loader::Take(source, pixels, false, notify, raw)) {
         if (notify)
-            return nullptr;
+            return previous.Get();
         raw = Original(source, pixels);
     }
     Com<ID2D1Bitmap> bitmap;
@@ -394,6 +399,10 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         // The C# AppIcons.Visual runs every icon through the squircle theme when the option is on.
         if (squircle < 0) squircle = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["SquircleIcons"].Bool(false) ? 1 : 0;
         bitmap = themed ? iconshape::Theme(context, raw.Get(), pixels, who, squircle == 1) : FromWic(context, raw.Get());
+    }
+    // Never replace a previously valid icon with a blank slot if reload transiently failed.
+    if (!bitmap && previous) {
+        bitmap = std::move(previous);
     }
     return FindCachedBitmap(source, cacheKey, cache, bitmap);
 }
@@ -439,15 +448,28 @@ void Icons::InvalidateWindow(HWND window) {
     if (!window) return;
     wchar_t prefix[32];
     swprintf(prefix, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(window)));
-    InvalidateSource(prefix);
+    const bool alive = IsWindow(window) != FALSE;
+    const HICON current = alive ? QueryWindowIconHandle(window) : nullptr;
+    auto& cache = Cache();
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (_wcsicmp(std::get<0>(it->first).c_str(), prefix) == 0) {
+            if (!alive) {
+                it = cache.erase(it);
+                continue;
+            }
+            if (current && current != it->second.windowIcon) {
+                it->second.stale = true;
+            }
+        }
+        ++it;
+    }
 }
 
 void Icons::InvalidateSource(const std::wstring& source) {
     if (source.empty()) return;
     auto& cache = Cache();
-    for (auto it = cache.begin(); it != cache.end();) {
-        if (_wcsicmp(std::get<0>(it->first).c_str(), source.c_str()) == 0) it = cache.erase(it);
-        else ++it;
+    for (auto& [key, entry] : cache) {
+        if (_wcsicmp(std::get<0>(key).c_str(), source.c_str()) == 0) entry.stale = true;
     }
 }
 
@@ -456,26 +478,24 @@ std::wstring Icons::ResolveUpdatedPath(const std::wstring& path) { return Resolv
 bool Icons::RefreshStale() {
     ULONGLONG now = GetTickCount64();
     auto& cache = Cache();
-    bool evicted = false;
-    for (auto it = cache.begin(); it != cache.end();) {
-        if (EntryIsStale(std::get<0>(it->first), it->second, now)) {
-            it = cache.erase(it);
-            evicted = true;
-        } else {
-            ++it;
+    bool marked = false;
+    for (auto& [key, entry] : cache) {
+        if (entry.stale || EntryIsStale(std::get<0>(key), entry, now)) {
+            entry.stale = true;
+            marked = true;
         }
     }
-    return evicted;
+    return marked;
 }
 
 ULONG Icons::WatchShellChanges(HWND target, UINT message) {
     if (!target) return 0;
     PIDLIST_ABSOLUTE desktop = nullptr;
     if (FAILED(SHGetKnownFolderIDList(FOLDERID_Desktop, 0, nullptr, &desktop)) || !desktop) return 0;
-    SHChangeNotifyEntry entry{desktop, TRUE};
+    SHChangeNotifyEntry entry{desktop, FALSE};
     ULONG reg = SHChangeNotifyRegister(target,
-                                       SHCNRF_ShellLevel | SHCNRF_InterruptLevel | SHCNRF_NewDelivery,
-                                       SHCNE_UPDATEIMAGE | SHCNE_ASSOCCHANGED | SHCNE_UPDATEITEM | SHCNE_CREATE | SHCNE_DELETE | SHCNE_RENAMEITEM,
+                                       SHCNRF_ShellLevel | SHCNRF_InterruptLevel,
+                                       SHCNE_UPDATEIMAGE | SHCNE_ASSOCCHANGED,
                                        message, 1, &entry);
     CoTaskMemFree(desktop);
     return reg;

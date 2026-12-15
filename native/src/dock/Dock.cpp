@@ -2003,10 +2003,9 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             PlaceWindow(pendingDrop.key);
             return true;
         }
-        if (wParam == 47) {  // Debounced SHChangeNotify icon/shortcut refresh.
+        if (wParam == 47) {  // Debounced SHChangeNotify icon/association refresh.
             KillTimer(apps.Handle(), 47);
-            Icons::Clear();
-            Refresh();
+            if (Icons::RefreshStale()) Refresh();
             return true;
         }
         return false;

@@ -156,6 +156,7 @@ protected:
     virtual bool OrbTarget(D2D1_RECT_F&, float&) const { return false; }
     // Search bar rectangle in panel-local DIPs, used for smooth shared-element morphing between Start, Apps and Search.
     virtual bool SharedSearchBar(D2D1_RECT_F&) const { return false; }
+    bool MorphedFromSheet() const { return bud.sheet; }
     virtual bool FluidLoading() const { return false; }
     // Something is being waited for again (a new scan).
     void RestartOrb();
