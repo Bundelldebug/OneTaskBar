@@ -1,5 +1,19 @@
 # Validation
 
+## Native launcher and panel changes 2026-12-17
+
+Local x64 build of `8c842b2` from base `3e2f24f`, OneTaskBarNative.exe SHA256 `3FE3DAA8ABBEFBED933FCB2B4C694A0E99D7AC50523A666AF3D69FF88EFA2770`. New isolated checks in `.qa-data/next-matched/summary.txt` all exited 0 (start-phone, media-art, media-logo, icons, dock-power, activity-output, reference-ui, loading, reference-motion). The Start capture shows matching 260 by 584 panes and all three previously missing pinned icons. Sample media only. Hidden launcher recovery was exercised. Original intermittent stalls, live playback and hardware transitions remain unverified.
+
+Earlier local runs under `.qa-data/` (executable SHA256)
+
+* next-check1 `CDEECDA3085711A3160CB3B89370DEA9C8B7EA03EAF7B506CE0EE9DD9392AAA5` failed icons and activity-output. Removed fallback art from unnamed empty folder slots.
+* next-check2 `4D9B7EB6CE0B48D9DDC4B78258CC5716A994DBC3AC50F48D68390635A7411BB8` passed icons. Activity-output still failed at 175% and reference-motion failed fixed-height and expansion expectations. Updated the fixture to use monitor DPI and check both compact and tall layouts.
+* next-check3 `247AED94FA154087FEE119CE9410F0942446BE2AB52A6A748AF94707CCD1DB95` passed activity-output. Reference-motion still failed during spring overshoot. Separated mid-expansion and overshoot samples.
+* next-check4 `ECCA9EB766AA856462BE986322BB5795F526B75A01E609D8F9CB5DEEF586446B` passed reference-motion, activity-output and start-phone.
+* next-check5 and next-media-final `2BBF32825F52B11DABD17CB6732D2689323D3A39E4CECEBE2D9EE49CC22C4910` at `746d8c1` passed the nine checks before the matching pane change.
+
+Issue #39 Uninstall.ps1 passed parser and mocked maintenance checks including restore failure. The wrong-directory dry run was refused as intended. No live installation, file removal, release or publication.
+
 ## Lunetra desktop details 2026-12-14
 
 Base `d5a3025`, source `4275b57a2f03bb7589511640ea9a6b7fa3ec4312`, MSVC x64. The selected recording exceeded the video tool limit. Local FFmpeg sampling covered the full 246.83 s, then narrower sequences for the calendar, dock, controls and playback card. The recording and its assets are absent from the product. The player opens centrally by request, unlike the right-side reference.
