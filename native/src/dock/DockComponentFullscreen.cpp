@@ -1,13 +1,19 @@
 #include "dock/DockDisplays.h"
 
 #include <algorithm>
+#include <dwmapi.h>
 
 namespace otb {
+HWND DockDisplays::ExternalWindow(HWND window) {
+    DWORD pid = 0;
+    if (window) GetWindowThreadProcessId(window, &pid);
+    return pid && pid != GetCurrentProcessId() ? window : nullptr;
+}
+
 bool DockDisplays::CoversComponent(HWND window, HMONITOR monitor) {
     if (!window || !IsWindowVisible(window) || IsIconic(window) || MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != monitor) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(window, &pid);
-    if (pid == GetCurrentProcessId()) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
     const auto style = GetWindowLongPtrW(window, GWL_STYLE);
     // A normal maximized captioned window still allows floating components. Borderless maximize can be true fullscreen.
     if ((style & WS_CAPTION) && (style & WS_MAXIMIZE)) return false;
@@ -40,9 +46,9 @@ void DockDisplays::WatchComponents() {
         return;
     }
     if (!componentForeground) componentForeground = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, ComponentForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
-    RefreshComponentFullscreen(GetForegroundWindow());
+    RefreshComponentFullscreen(ExternalWindow(GetForegroundWindow()));
 }
 void CALLBACK DockDisplays::ComponentForeground(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
-    if (active && window && object == OBJID_WINDOW && child == 0) active->RefreshComponentFullscreen(window);
+    if (active && window && object == OBJID_WINDOW && child == 0) active->RefreshComponentFullscreen(ExternalWindow(window));
 }
 }  // namespace otb

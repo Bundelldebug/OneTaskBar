@@ -324,7 +324,7 @@ void DockDisplays::RefreshWindows() {
 void CALLBACK DockDisplays::Moved(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) {
     if (active && window && object == OBJID_WINDOW && child == 0 && GetAncestor(window, GA_ROOT) == window) {
         active->RefreshWindows();
-        if (active->componentForeground && window == GetForegroundWindow()) active->RefreshComponentFullscreen(window);
+        if (active->componentForeground && window == GetForegroundWindow()) active->RefreshComponentFullscreen(ExternalWindow(window));
     }
 }
 

@@ -1,5 +1,6 @@
 #include "dock/DockDisplays.h"
 
+#include <shellapi.h>
 #include <filesystem>
 #include <fstream>
 
@@ -49,8 +50,33 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     ShowWindow(cover, SW_HIDE);
     manager.RefreshComponentFullscreen(cover);
     check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
-    DestroyWindow(cover);
     dock.SetDisplayParts(true, true);
+    int exits = 0;
+    auto previous = dock.fullscreenChanged;
+    dock.fullscreenChanged = [&](bool full) {
+        if (!full) ++exits;
+    };
+    auto enter = [&] {
+        ShowWindow(cover, SW_SHOWNOACTIVATE);
+        LRESULT result{};
+        dock.AppsMessage(Dock::kAppbarMessage, ABN_FULLSCREENAPP, TRUE, result);
+        dock.RecheckFullscreen(cover);
+        dock.RecheckFullscreen(nullptr);
+        check(L"Fullscreen survives temporary focus loss", dock.concealedFull && !dock.apps.Visible());
+    };
+    enter();
+    SetWindowPos(cover, nullptr, 0, 0, 320, 240, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
+    dock.RecheckFullscreen(cover);
+    check(L"Resize without shell exit restores apps and sides", !dock.concealedFull && dock.apps.Visible() &&
+          dock.start.Visible() && dock.status.Visible() && exits == 1);
+    SetWindowPos(cover, nullptr, 0, 0, screen.rcMonitor.right - screen.rcMonitor.left,
+                 screen.rcMonitor.bottom - screen.rcMonitor.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
+    enter();
+    DestroyWindow(cover);
+    PumpDisplays(900);
+    check(L"Watchdog restores dock after owner closes without shell exit", !dock.concealedFull &&
+          dock.apps.Visible() && dock.start.Visible() && dock.status.Visible() && exits == 2);
+    dock.fullscreenChanged = previous;
     bar.SetDisplayAllowed(true);
     PumpDisplays(100);
     check(L"Allowed media returns with shared media preserved", bar.shown && bar.media.active && bar.DockLine().shown);

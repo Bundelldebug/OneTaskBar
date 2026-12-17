@@ -383,6 +383,8 @@ private:
     std::function<void()> searchAction;
     std::function<void()> quickAction, noticeAction, trayAction;
     bool concealedFull = false, concealedTray = false;
+    HWND fullscreenOwner = nullptr;
+    void RecheckFullscreen(HWND foreground);
     int noticeCount = 0;
     bool hoverGrow = true, runningDots = true, seconds = true, noticeBadge = true;
     void ReadSettings();

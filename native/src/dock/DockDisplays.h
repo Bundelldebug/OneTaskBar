@@ -10,6 +10,7 @@ namespace otb {
 
 // DockDisplays.cs: selection follows device names, and a disconnected selection falls back to the primary screen.
 class DockDisplays {
+    friend class Dock;
 public:
     struct Display { HMONITOR handle = nullptr; std::wstring device; bool primary = false; std::wstring id; };
     struct Parts { Display display; bool apps = false, media = false, status = false; };
@@ -53,6 +54,7 @@ private:
     void FoldMedia(NowBar* keep);
     void WatchPlacement(bool enabled);
     void WatchComponents();
+    static HWND ExternalWindow(HWND window);
     void RefreshComponentFullscreen(HWND foreground);
     static bool CoversComponent(HWND window, HMONITOR monitor);
     static void CALLBACK ComponentForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);

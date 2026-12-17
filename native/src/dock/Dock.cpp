@@ -69,6 +69,7 @@ constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSea
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kExtraWidth = 24;
 constexpr float kHoverScale = 1.08f;
+constexpr UINT_PTR kFullscreenCheck = 0x6192;
 constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kInputTimer = 5, kBoltTimer = 6;
 constexpr UINT kInkMessage = WM_APP + 43;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
@@ -1468,9 +1469,31 @@ int Dock::HitStatus(int x) const {
     return kClock;
 }
 
+// Explorer can miss ABN_FULLSCREENAPP(FALSE) on a resize or process exit.
+void Dock::RecheckFullscreen(HWND foreground) {
+    if (!concealedFull || !displayApps) return;
+    // Start and Search temporarily take focus over the still-fullscreen app.
+    if (!foreground) foreground = fullscreenOwner;
+    if (DockDisplays::CoversComponent(foreground, Monitor())) {
+        fullscreenOwner = foreground;
+        return;
+    }
+    Conceal(false, concealedTray);
+    if (fullscreenChanged) fullscreenChanged(false);
+}
+
 void Dock::Conceal(bool fullscreen, bool tray) {
     if (tray != concealedTray && trayMirror) trayMirror(tray);
     bool was = concealedFull || concealedTray;
+    if (fullscreen != concealedFull && apps.Handle()) {
+        if (fullscreen && displayApps) {
+            fullscreenOwner = DockDisplays::ExternalWindow(GetForegroundWindow());
+            SetCoalescableTimer(apps.Handle(), kFullscreenCheck, 500, nullptr, 100);
+        } else {
+            KillTimer(apps.Handle(), kFullscreenCheck);
+            fullscreenOwner = nullptr;
+        }
+    }
     concealedFull = fullscreen;
     concealedTray = tray;
     if (this == Origin()) StartKey::SetFullscreenActive(fullscreen);
@@ -2026,6 +2049,10 @@ std::optional<bool> Dock::HandleAppShortcuts(UINT& message, LPARAM& lParam) {
 std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
     switch (message) {
     case WM_TIMER:
+        if (wParam == kFullscreenCheck) {
+            RecheckFullscreen(DockDisplays::ExternalWindow(GetForegroundWindow()));
+            return true;
+        }
         if (wParam == 0x6181) {
             return RefreshVisibleApps();
         }
@@ -2577,6 +2604,10 @@ void Dock::ReadSettings() {
 
 void Dock::SetDisplayParts(bool showApps, bool showStatus) {
     if (displayApps == showApps && displayStatus == showStatus) return;
+    if (displayApps != showApps && concealedFull) {
+        Conceal(false, concealedTray);
+        if (fullscreenChanged) fullscreenChanged(false);
+    }
     displayApps = showApps;
     displayStatus = showStatus;
     if (!displayApps) {
