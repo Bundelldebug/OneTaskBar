@@ -453,6 +453,7 @@ struct MediaCard::PlayerFrame {
     double since;
     bool arriving;
     D2D1_COLOR_F ink;
+    bool column;
 };
 
 struct MediaCard::PlayerRows {
@@ -638,15 +639,55 @@ void MediaCard::DrawOutputAndTimeline(PlayerFrame& frame, PlayerRows& rows, cons
 }
 
 void MediaCard::LayoutPlayerRows(const PlayerFrame& frame, PlayerRows& rows) {
-    rows.poster = posterEdge >= 120 && coverBitmap;
+    rows.poster = frame.column || (posterEdge >= 120 && coverBitmap);
     rows.left = frame.rect.left + 14;
     rows.right = frame.rect.right - 14;
     rows.width = rows.right - rows.left;
-    if (rows.poster) {
+    if (frame.column) {
+        // Keep the seek target and playback controls tied to the bottom
+        // while the enclosing Start panel gains or loses rows.
+        rows.keysHeight = 80;
+        rows.keysTop = frame.rect.bottom - 12 - rows.keysHeight;
+        rows.timeHeight = 60;
+        rows.timeTop = rows.keysTop - rows.timeHeight;
+        rows.labelHeight = 16;
+        rows.routeHeight = 36;
+        rows.routeTop = rows.timeTop - rows.routeHeight;
+    } else if (rows.poster) {
         SetRowPositions(frame.rect, rows);
     } else {
         CalculateRowHeights(frame.rect, frame.height, rows);
     }
+}
+
+void MediaCard::DrawColumnPoster(PlayerFrame& frame, const PlayerRows& rows, ID2D1Bitmap* logo, D2D1_RECT_F& foldKey) {
+    const auto& rect = frame.rect;
+    auto* context = frame.context;
+    const float mid = (rect.left + rect.right) / 2;
+    const float heading = rect.top + 30;
+    foldKey = D2D1::RectF(rows.right - 30, heading - 15, rows.right, heading + 15);
+    Label(context, L"미디어", 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+          D2D1::RectF(rows.left + 2, heading - 15, foldKey.left, heading + 15), frame.ink, false);
+    const float bodyTop = rect.top + 54;
+    const float space = rows.routeTop - bodyTop;
+    const float edge = std::min(rows.width - 4, space - 70);
+    const float gap = (space - edge - 58) / 3;
+    const float y = bodyTop + gap;
+    auto cover = D2D1::RectF(mid - edge / 2, y, mid + edge / 2, y + edge);
+    if (coverBitmap) draw::Cover(context, coverBitmap.Get(), cover, 20);
+    else glyphs::Draw(context, "play", WithAlpha(frame.ink, .55f), D2D1::Point2F(mid, y + edge / 2), 52);
+    if (ids.art && CanOpen(frame.media)) frame.hooks.spot(ids.art, cover);
+    const float line = cover.bottom + gap;
+    const auto& title = frame.media.title;
+    const float symbol = logo ? 23.f : 0.f;
+    const float textWidth = std::min(rows.width - symbol, TextWidth(title, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 1);
+    const float x = mid - (textWidth + symbol) / 2;
+    if (logo) context->DrawBitmap(logo, D2D1::RectF(x, line + 5, x + 19, line + 24));
+    titleLine.Draw(context, title, 17, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                   D2D1::RectF(x + symbol, line, x + symbol + textWidth, line + 29), frame.ink);
+    if (frame.media.artist.empty()) artistLine.Rest();
+    else artistLine.Draw(context, frame.media.artist, 13, DWRITE_FONT_WEIGHT_NORMAL,
+                         D2D1::RectF(rows.left, line + 30, rows.right, line + 55), WithAlpha(frame.ink, .78f));
 }
 
 void MediaCard::PaintPlayerRows(PlayerFrame& frame, const std::wstring& deviceName, auto& stage, auto& revealed) {
@@ -666,20 +707,22 @@ void MediaCard::PaintPlayerRows(PlayerFrame& frame, const std::wstring& deviceNa
         frame.context->PopLayer();
     };
 
-    DrawStillCover(frame.context, frame.rect, frame.media, frame.hooks, frame.since, stage, frame.ink, rows.poster, logo, foldKey, making);
+    if (frame.column) DrawColumnPoster(frame, rows, logo, foldKey);
+    else DrawStillCover(frame.context, frame.rect, frame.media, frame.hooks, frame.since, stage, frame.ink, rows.poster, logo, foldKey, making);
 
     DrawOutputAndTimeline(frame, rows, deviceName, stage, revealed, logo, foldKey, born);
     DrawPlaybackActions(frame, rows, stage, making, born);
 }
 
 void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, const std::wstring& deviceName, float dpiScale,
-                     const Hooks& hooks) {
+                     const Hooks& hooks, bool column) {
     // The modern dense MediaPlayerView (MediaPlayerModern, CompactMedia, no poster) in the 4 x 2 widget: margin 14 8;
     // rows {16, 24, 30, 28} plus a share of the height over 98 (.125, 0, .375, .5): the output route, the centred
     // "title · artist", the wave timeline with times under it, and shuffle at the left of previous / play / next.
     // Behind it the cover fills the card under a tone made from it (ArtworkPalette.PlayerSurface, .94).
     float height = rect.bottom - rect.top;
     DrawMediaBackground(context, rect, corner, media);
+    if (column && !coverBitmap && !style::Day()) SelectPlayerTone(context, rect, corner);
     // The Fluid UI's arrival, on opening and again for each new track: a light runs across the card, the words and the
     // wave come in behind it from the left, and the side keys part from the play key.
     double now = GetTickCount64() / 1000.0;
@@ -697,7 +740,7 @@ void MediaCard::Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float
         else body();
     };
     (void)dpiScale;  // The live context includes host DPI and every enclosing transform.
-    PlayerFrame frame{context, rect, media, hooks, height, corner, since, arriving, ControlWhite()};
+    PlayerFrame frame{context, rect, media, hooks, height, corner, since, arriving, ControlWhite(), column && height >= 400};
     PaintPlayerRows(frame, deviceName, stage, revealed);
 }
 

@@ -38,7 +38,7 @@ public:
 
     void SetExtraKeys(int art,int repeat){ids.art=art;ids.repeat=repeat;}
     void Draw(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float corner, const MediaSession::State& media, const std::wstring& output, float dpiScale,
-              const Hooks& hooks);
+              const Hooks& hooks, bool column = false);
     // PillSlider.UpdateWaveClock: grows the wave in over .26 s while the card shows a playing track and lets it settle
     // after; a 33 ms timer on `window` (the card's WaveInterval) runs while it moves. Call when what shows changes.
     void Update(HWND window, bool shown, const MediaSession::State& media);
@@ -143,6 +143,7 @@ private:
         float& reach);
     struct PlayerFrame;
     struct PlayerRows;
+    void DrawColumnPoster(PlayerFrame& frame, const PlayerRows& rows, ID2D1Bitmap* logo, D2D1_RECT_F& foldKey);
     void DrawTrackTitle(PlayerFrame& frame, const PlayerRows& rows, auto& revealed, ID2D1Bitmap* logo);
     void CalculateRowHeights(const D2D1_RECT_F& rect, float height, PlayerRows& rows);
     void DrawMediaBackground(ID2D1DeviceContext*& context, const D2D1_RECT_F& rect, float& corner, auto& media);

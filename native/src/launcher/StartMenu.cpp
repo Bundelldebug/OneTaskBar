@@ -31,7 +31,7 @@ using draw::TextWidth;
 namespace {
 
 // DIPs, from the C# StartWindow (Width 940, root margin 24 23 24 16, phone column 278).
-constexpr float kWidth = 940, kMinHeight = 620, kRadius = 32, kPhoneWidth = 278;
+constexpr float kWidth = 940, kMinHeight = 620, kRadius = 32;
 constexpr float kTop = 23, kBottomMargin = 16;
 constexpr float kSearchHeight = 44, kSearchGap = 22, kFooterHeight = 52, kFooterGap = 14;
 constexpr float kHeading = 34, kGridGap = 7, kTileHeight = 91, kRecentRow = 59, kRecentHeadingTop = 14, kRecentHeadingGap = 9;
@@ -187,7 +187,7 @@ const std::wstring& StartMenu::NameOf(const StartTile& tile) const {
 }
 
 D2D1_SIZE_F StartMenu::NaturalSize() {
-    float wantedWidth = phoneEnabled ? kWidth : kWidth - kPhoneWidth;
+    float wantedWidth = phoneEnabled ? kWidth : kWidth - sideWidth;
     const auto& list = Current();
     int shown = std::min<int>(kPerPage, int(list.size()));
     int rows = (std::max(0, shown) + kColumns - 1) / kColumns;
@@ -201,7 +201,7 @@ D2D1_SIZE_F StartMenu::NaturalSize() {
 
     homeHeight = std::max(phoneEnabled ? kMinHeight : 300.f, std::ceil(kTop + kSearchHeight + kSearchGap + body + kFooterGap + kFooterHeight + kBottomMargin));
     FitPlayback(wantedWidth);
-    if (mediaColumn) homeHeight = std::max(homeHeight, mediaHeight + 36);
+    if (mediaColumn) homeHeight = std::max(homeHeight, 502.f);
     return D2D1::SizeF(mainWidth + mediaColumn, homeHeight);
 }
 
@@ -242,7 +242,7 @@ void StartMenu::DrawStartHeader(ID2D1DeviceContext*& context, bool& wide, float&
                                                 WICBitmapPaletteTypeMedianCut)))
                 context->CreateBitmapFromWicBitmap(converter.Get(), nullptr, phoneImage.Put());
         }
-        DrawPhone(context, D2D1::RectF(width - kPhoneWidth, 18, width - 18, height - 18));
+        DrawPhone(context, SidePane(false));
     }
 }
 
@@ -320,8 +320,8 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
     const float inset = std::max(0.f, width - mainWidth);
     mainLeft = 24 + inset;
     bool wide = phoneEnabled && width - inset >= (mediaColumn ? 740.f : 830.f);
-    float right = width - (wide ? kPhoneWidth : 0) - 24;
-    if (mediaColumn && inset > 0) DrawPlayback(context, inset - mediaWidth, 18);
+    float right = width - (wide ? sideWidth : 0) - 24;
+    if (mediaColumn && inset > 0) DrawPlayback(context, SidePane(true));
 
     // The search field (LauncherSearchField with the keyboard in it).
     D2D1_RECT_F field = D2D1::RectF(mainLeft, kTop, right, kTop + kSearchHeight);
@@ -501,7 +501,7 @@ void StartMenu::DrawPhoneFrame(ID2D1DeviceContext*& context, float& centerX, flo
 
 void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) {
     // PhonePane: radius 27, the card film (no rim), padding 16 15.
-    material::Film(context, pane, 27);
+    material::Film(context, pane, sideRadius);
     D2D1_RECT_F inner = D2D1::RectF(pane.left + 16, pane.top + 15, pane.right - 16, pane.bottom - 15);
     float w = inner.right - inner.left, cx = (inner.left + inner.right) / 2;
     // Heading: "Windows와 연결" (14 semibold) and a 29x29 reload key.

@@ -83,7 +83,7 @@ private:
         if (width > 60) {
             const float inset = std::max(0.f, width - mainWidth);
             const bool wide = phoneEnabled && width - inset >= (mediaColumn ? 740.f : 830.f);
-            box = D2D1::RectF(24 + inset, 23, width - (wide ? 302.f : 24.f), 67);
+            box = D2D1::RectF(24 + inset, 23, width - (wide ? sideWidth + 24.f : 24.f), 67);
             return true;
         }
         return false;
@@ -102,8 +102,10 @@ private:
     bool Pointer(UINT message, float x, float y) override;
     void StartPlayback();
     void StopPlayback();
+    static constexpr float sideWidth = 278, sideMargin = 18, sideRadius = 27;
     void FitPlayback(float baseWidth);
-    void DrawPlayback(ID2D1DeviceContext* context, float left, float top);
+    D2D1_RECT_F SidePane(bool left) const;
+    void DrawPlayback(ID2D1DeviceContext* context, const D2D1_RECT_F& card);
     bool PlaybackMessage(UINT message, WPARAM timer);
     bool PlaybackCommand(int id);
     enum { Output = 80, Shuffle, Previous, Play, Next, Seek, Fold, Art };
@@ -113,7 +115,7 @@ private:
     MediaCard player{{Output, Shuffle, Previous, Play, Next, Seek, Fold, Art}, 89};
     bool folded = false;
     float mainLeft = 24, mainWidth = 662;
-    float mediaWidth = 0, mediaHeight = 0, mediaColumn = 0;
+    float mediaColumn = 0;
     void Wheel(int delta) override;
     input::TouchScroll TouchScrolling() const override { return input::TouchScroll::Pages; }
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;

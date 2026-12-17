@@ -62,9 +62,13 @@ void StartMenu::CheckPhoneRow(bool& passed, auto& cases, auto& start, float& ful
         start.Refit();
         SettleStart();
         const auto field = start.searchField.drawn;
-        const bool fits = start.mediaHeight >= 298 && start.height <= start.AvailableHeight() &&
-            field.left > start.mediaWidth + 18 && field.right > field.left + 350 &&
-            (step == 1 || field.right <= start.width - 278);
+        const auto media = start.SidePane(true);
+        const auto phone = start.SidePane(false);
+        const bool fits = start.mediaColumn && start.height <= start.AvailableHeight() &&
+            media.left == phone.top && media.top == phone.top && media.bottom == phone.bottom &&
+            media.right - media.left == phone.right - phone.left && media.left == start.width - phone.right &&
+            field.left > media.right && field.right > field.left + 350 &&
+            (step == 1 || field.right < phone.left);
         const auto picture = step == 1 ? L"\\start-media.png" : L"\\start-media-phone.png";
         passed = passed && fits && SaveProbeWindow(start.Handle(), DataFolder() + picture);
         row.Set("mediaFits", Json::Of(fits));

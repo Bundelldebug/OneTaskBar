@@ -3,7 +3,6 @@
 #include <algorithm>
 #include "core/Json.h"
 #include "shell/Pins.h"
-#include "ui/NowPlayerLayout.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -25,38 +24,35 @@ void StartMenu::StopPlayback() {
     playback.reset();
     audio.reset();
     track = {};
-    mediaHeight = mediaColumn = 0;
+    mediaColumn = 0;
 }
 
 void StartMenu::FitPlayback(float baseWidth) {
     mainWidth = baseWidth;
-    mediaHeight = mediaColumn = 0;
-    if (!track.active) return;
+    mediaColumn = 0;
+    if (!track.active || folded) return;
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(PlacementMonitor(), &info);
     float room = (info.rcWork.right - info.rcWork.left) / surface.Scale() - 32;
     if (style::DockVertical()) room -= style::DockReserved();
-    // Reserve the right-hand phone pane first. Give the centre grid at
-    // least 462 DIPs, reducing the poster before squeezing the app cells.
-    const float minimum = phoneEnabled && room >= 1018 ? 740.f : 462.f;
-    if (room < minimum + 278) return;
-    mediaColumn = std::clamp(room - baseWidth, 278.f, 418.f);
-    mainWidth = std::min(baseWidth, room - mediaColumn);
-    mediaWidth = mediaColumn - 18;
-    float poster = now_player::Poster(!folded, bool(track.cover), mediaWidth, AvailableHeight() - 36);
-    player.SetPoster(poster);
-    mediaHeight = now_player::Body(poster);
+    if (room < 462 + sideWidth) return;
+    mediaColumn = sideWidth;
+    mainWidth = std::min(baseWidth, room - sideWidth);
 }
 
-void StartMenu::DrawPlayback(ID2D1DeviceContext* context, float left, float top) {
-    const auto card = D2D1::RectF(left, top, left + mediaWidth, top + mediaHeight);
+D2D1_RECT_F StartMenu::SidePane(bool left) const {
+    const float right = left ? width - mainWidth : width - sideMargin;
+    return D2D1::RectF(right - (sideWidth - sideMargin), sideMargin, right, height - sideMargin);
+}
+
+void StartMenu::DrawPlayback(ID2D1DeviceContext* context, const D2D1_RECT_F& card) {
     const auto first = SpotCount();
     MediaCard::Hooks hooks;
     hooks.press = [&](int id, const D2D1_RECT_F& area, const std::function<void()>& paint) {
         Press(context, id, area, paint);
     };
     hooks.spot = [&](int id, const D2D1_RECT_F& area) { Spot(id, area); };
-    player.Draw(context, card, now_player::radius, track, audio ? audio->DeviceName() : L"", surface.Scale(), hooks);
+    player.Draw(context, card, sideRadius, track, audio ? audio->DeviceName() : L"", surface.Scale(), hooks, true);
     ClipSpots(first, D2D1::RectF(0, 0, width, height));
 }
 
@@ -88,7 +84,7 @@ bool StartMenu::PlaybackMessage(UINT message, WPARAM timer) {
 bool StartMenu::PlaybackCommand(int id) {
     if (id < Output || id > Art) return false;
     if (id == Fold) {
-        folded = !folded;
+        folded = true;
         Refit();
     } else if (id == Art && MediaCard::CanOpen(track)) {
         const auto app = track.appId;
