@@ -26,6 +26,7 @@
 #include "core/RustCore.h"
 #include "gfx/FrameClock.h"
 #include "shell/Icons.h"
+#include "shell/IconLoader.h"
 #include "system/AudioWatcher.h"
 #include "system/WindowsUpdate.h"
 #include "system/WifiWatcher.h"
@@ -231,6 +232,7 @@ Dock::Dock(bool replace, HMONITOR monitor, bool showApps, bool showStatus, std::
 }
 
 Dock::~Dock() {
+    icon_loader::Forget(apps.Handle());
     if (shellIconWatch) {
         Icons::UnwatchShellChanges(shellIconWatch);
         shellIconWatch = 0;
@@ -869,23 +871,24 @@ void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brus
     if (isWeb && !item.windows.empty() && webapp::IsBrowserExecutable(primarySource)) {
         wchar_t handle[32];
         swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
-        iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
+        iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window", true, apps.Handle());
     }
     if (!iconBitmap) {
-        iconBitmap = Icons::Get(context, primarySource, iconPixels, DockIconIdentity(item.pin));
+        iconBitmap = Icons::Get(context, primarySource, iconPixels, DockIconIdentity(item.pin), true, apps.Handle());
     }
     // Updated Electron/Squirrel or non-AppsFolder executables: try resolved executable path next (never fall back to host browser exe for a PWA).
     if (!iconBitmap && !isWeb && !item.pin.executable.empty() && primarySource != item.pin.executable)
-        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
+        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe", true, apps.Handle());
     // Web apps or apps with dynamic window icons (Electron/PWA/custom WM_SETICON): fall back to the live window icon.
     if (!iconBitmap && !item.windows.empty()) {
         wchar_t handle[32];
         swprintf(handle, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(item.windows.front())));
-        iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window");
+        iconBitmap = Icons::Get(context, handle, iconPixels, item.pin.Identity() + L"|window", true, apps.Handle());
     }
     // Final fallback for closed PWA if AppsFolder/shortcut failed: executable icon.
     if (!iconBitmap && isWeb && !item.pin.executable.empty() && primarySource != item.pin.executable)
-        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe");
+        iconBitmap = Icons::Get(context, item.pin.executable, iconPixels, item.pin.Identity() + L"|exe", true, apps.Handle());
+    if (!iconBitmap) iconBitmap = Icons::Stock(context);
     if (iconBitmap) {
         context->DrawBitmap(iconBitmap, box, fade, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     } else {
@@ -2122,6 +2125,12 @@ std::optional<bool> Dock::HandleAppButtons(UINT& message, LPARAM& lParam, LRESUL
 }
 
 bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (message == Icons::kReady) {
+        MSG pending{};
+        while (PeekMessageW(&pending, apps.Handle(), Icons::kReady, Icons::kReady, PM_REMOVE)) {}
+        if (apps.Visible()) DrawApps();
+        return true;
+    }
     if (message == shellHook) {
         return UpdateWindowAttention(w, l);
     }

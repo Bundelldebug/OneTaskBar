@@ -91,6 +91,7 @@ void QuickPanel::OpenPicker(bool value) {
     else KillTimer(window, kBlinkTimer);
     ResetPresses();
     StartEditorMotion();
+    ResizeReference();
 }
 
 void QuickPanel::ProbeEdit(int stage) {
@@ -158,24 +159,28 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
 }
 
 void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float& left, float& top) {
-    float x = left + 8, y = top + 12;
-    Label(context, L"항목 추가", 17, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(x + 8, y + 2, x + 300, y + 32), material::Text(), false);
-    y += 40;
-    searchBox = D2D1::RectF(x + 6, y, x + 314, y + 38);
-    Fill(context, searchBox, 19, Argb(0xFF, 0xF4, 0xF8, 0xF5));
-    glyphs::Draw(context, "search", Argb(0xFF, 25, 34, 30), D2D1::Point2F(searchBox.left + 23, y + 19), 17);
-    search.Draw(context, D2D1::RectF(searchBox.left + 38, y + 7, searchBox.right - 12, y + 31), 13, Argb(0xFF, 25, 34, 30), L"항목 검색",
-                Argb(0xFF, 0x58, 0x69, 0x60));
-    y += 50;
-    if (!any) {
-        Label(context, L"추가할 수 있는 항목이 없습니다", 13, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(x + 8, y, x + 312, y + 30), material::Muted(), true);
+    const float right = width - left;
+    const auto ink = material::Text();
+    Press(context, kPickClose, D2D1::RectF(left - 6, top, left + 36, top + 42), [&] {
+        glyphs::Draw(context, "back", ink, D2D1::Point2F(left + 14, top + 21), 20);
+    });
+    Label(context, L"항목 추가", 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+          D2D1::RectF(left + 42, top, right, top + 42), ink, false);
+    searchBox = D2D1::RectF(left, top + 52, right, top + 96);
+    material::Card(context, searchBox, 22);
+    glyphs::Draw(context, "search", material::Muted(), D2D1::Point2F(left + 23, top + 74), 18);
+    search.Draw(context, D2D1::RectF(left + 42, top + 62, right - 16, top + 86), 14, ink, L"항목 검색", material::Muted());
+    const float y = top + 110;
+    if (pickable.empty()) {
+        Label(context, any ? L"검색 결과가 없습니다" : L"추가할 수 있는 항목이 없습니다", 13, DWRITE_FONT_WEIGHT_NORMAL,
+              Align::Center, D2D1::RectF(left, y, right, y + pickView), material::Muted(), true);
         return;
     }
-    context->PushAxisAlignedClip(D2D1::RectF(left, y, left + 336, y + pickView), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->PushAxisAlignedClip(D2D1::RectF(left, y, right, y + pickView), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     for (size_t i = 0; i < pickable.size(); ++i) {
-        float itemLeft = x + (i % 4) * 80.f, itemTop = y + (i / 4) * 98.f - pickScroll;
-        if (itemTop + 96 < y || itemTop > y + pickView) continue;
-        D2D1_RECT_F item = D2D1::RectF(itemLeft + 1, itemTop + 1, itemLeft + 79, itemTop + 97);
+        const float itemTop = y + i * 68.f - pickScroll;
+        if (itemTop + 60 < y || itemTop > y + pickView) continue;
+        const auto item = D2D1::RectF(left, itemTop, right, itemTop + 60);
         const std::wstring& key = pickable[i];
         std::wstring title = TitleOf(key);
         const toggles::Spec* spec = toggles::Find(key);
@@ -184,11 +189,19 @@ void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float
         hit.top = std::max(hit.top, y);
         hit.bottom = std::min(hit.bottom, y + pickView);
         auto body = [&] {
-            float cx = (item.left + item.right) / 2, cy = item.top + 7 + 21.5f;
-            Fill(context, D2D1::RectF(cx - 21.5f, cy - 21.5f, cx + 21.5f, cy + 21.5f), 21.5f, Argb(0xFF, 0xF4, 0xF8, 0xF5));
-            glyphs::Draw(context, glyph, Argb(0xFF, 25, 34, 30), D2D1::Point2F(cx, cy), 24);
-            Label(context, title, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, D2D1::RectF(item.left + 1, cy + 27.5f, item.right - 1, cy + 59.5f), material::Text(), true,
-                  true);
+            material::Card(context, item, 22);
+            glyphs::Draw(context, glyph, ink, D2D1::Point2F(left + 29, itemTop + 30), 22);
+            Label(context, title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                  D2D1::RectF(left + 54, itemTop + 7, right - 90, itemTop + 31), ink, false);
+            if (const auto* slot = board.Find(key)) {
+                const auto size = order.Contains(key) ? L"1 × 1" :
+                    std::to_wstring(slot->columns) + L" × " + std::to_wstring(slot->rows);
+                Label(context, size, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                      D2D1::RectF(left + 54, itemTop + 30, right - 90, itemTop + 51), material::Muted(), false);
+            }
+            auto button = D2D1::RectF(right - 80, itemTop + 13, right - 12, itemTop + 47);
+            Fill(context, button, 17, material::OnFace());
+            Label(context, L"추가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, button, material::OnInk(), false);
         };
         if (hit.bottom > hit.top) Press(context, kPick + int(i), hit, body);
         else body();
@@ -197,8 +210,6 @@ void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float
 }
 
 void QuickPanel::DrawPicker(ID2D1DeviceContext* context) {
-    // QuickWidgetPicker in a themed menu: 320 wide, "항목 추가", the search field, four 96-high items to a row, at most
-    // 360 of them showing.
     std::wstring query = search.Shown();
     while (!query.empty() && query.back() == L' ') query.pop_back();
     while (!query.empty() && query.front() == L' ') query.erase(query.begin());
@@ -212,18 +223,11 @@ void QuickPanel::DrawPicker(ID2D1DeviceContext* context) {
                                              nullptr, 0) >= 0)
             pickable.push_back(slot.key);
     }
-    int lines = (int(pickable.size()) + 3) / 4;
-    pickRows = lines * 98.f;
-    pickView = any ? std::min(360.f, std::max(98.f, pickRows)) : 40.f;
+    float left = 18, top = 14;
+    pickRows = pickable.size() * 68.f;
+    pickView = std::max(1.f, height - top - 126);
     pickScroll = std::clamp(pickScroll, 0.f, std::max(0.f, pickRows - pickView));
-    float boxHeight = 12 + 40 + 50 + pickView + 10;
-    float left = (width - 336) / 2, bottom = boardBottom + 4, top = std::max(40.f, bottom - boxHeight);
-    pickBox = D2D1::RectF(left, top, left + 336, top + boxHeight);
-    Fill(context, pickBox, 26, Argb(0xF4, 0x1B, 0x23, 0x30));
-    Com<ID2D1SolidColorBrush> rim;
-    context->CreateSolidColorBrush(Argb(0x38, 255, 255, 255), rim.Put());
-    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(pickBox, .5f, .5f), 26, 26), rim.Get(), 1);
-    Spot(kContentEdit + 40, pickBox);  // presses inside stay here
+    pickBox = D2D1::RectF(0, 0, width, height);
     return DrawPickerSearch(context, any, left, top);
 }
 
@@ -384,7 +388,10 @@ void QuickPanel::Regroup(const std::wstring& key) {
 }
 
 bool QuickPanel::Back() {
-    if (picking) OpenPicker(false);
+    if (picking) {
+        OpenPicker(false);
+        ResizeReference();
+    }
     else if (!drag.key.empty()) EndDrag(true);
     else if (editing) SetEditing(false);
     else return false;

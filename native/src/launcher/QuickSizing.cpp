@@ -16,7 +16,7 @@ float QuickPanel::ReferenceHeight() const {
     float room = AvailableHeight();
     if (room <= 0)
         room = 900;
-    return std::min(room, std::max(320.f, natural));
+    return std::min(room, picking ? 713.f : std::max(320.f, natural));
 }
 
 void QuickPanel::ResizeReference() {

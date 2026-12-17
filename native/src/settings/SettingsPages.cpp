@@ -836,6 +836,8 @@ Section Launcher(const Writer& w) {
     std::vector<Block> rows;
     rows.push_back(Heading(L"시작과 검색"));
     rows.push_back(Pref(w, L"시작 화면에 휴대폰 영역 표시", L"끄면 휴대폰과 연결 영역 없이 시작 화면이 더 작게 열립니다", "StartPhonePanel", true));
+    rows.push_back(Pref(w, L"시작 화면에 미디어 표시", L"시작 화면 왼쪽에 나우바의 큰 미디어 플레이어를 표시합니다", "StartMenuMedia", false));
+
     rows.push_back(Choice(w, L"독의 시작 버튼", L"버튼 모양과 눌렀을 때 열 화면", "NativeStartButton", false, L"One Taskbar", L"Windows 시작"));
     rows.push_back(Choice(w, L"키보드 시작 키", L"Windows 키만 눌렀을 때 열 화면", "NativeStartKey", true, L"One Taskbar", L"Windows 시작"));
     rows.push_back(Choice(w, L"검색 버튼", L"독과 앱 화면의 검색 버튼에서 열 화면", "NativeSearch", false, L"런처 검색", L"Windows 검색"));
@@ -1230,6 +1232,7 @@ static Section AddPowerControls(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"PC 전력 실시간 표시",
                         L"배터리 없는 PC에서 위 최대 W를 기준으로 현재 사용량을 계산해 아이콘을 채웁니다. Energy Meter 센서가 있으면 그 값을, 없으면 CPU 사용률과 NVIDIA 그래픽카드 측정값으로 추정합니다",
                         "DesktopPowerLive", true));
+    rows.push_back(Pref(writer, L"전력 5초 평균 표시", L"작업표시줄과 빠른 설정의 전력(W)을 5초마다 평균값으로 갱신합니다", "PowerAverage5s", false));
     rows.push_back(PrefSlider(writer, L"전력 보정 (W)", "bolt", "PowerCalibration", 0, -300, 300, 5, L" W"));
     rows.back().detail = L"추정값에 더하거나 뺄 값입니다. 전력계나 스마트 플러그의 실제 값과 맞을 때까지 조절하세요. 노트북은 배터리가 알려 주는 값을 그대로 씁니다";
     rows.push_back(Pref(writer, L"PC 배터리 영역을 충전 아이콘으로 표시",

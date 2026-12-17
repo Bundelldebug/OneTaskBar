@@ -3,6 +3,7 @@
 #include "gfx/FrameClock.h"
 #include "core/Log.h"
 #include "PanelProbe.h"
+#include "ui/MediaCard.h"
 
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,18 @@ void StartMenu::CheckPhoneRow(bool& passed, auto& cases, auto& start, float& ful
     row.Set("widthDip", Json::Of(double(start.width)));
     row.Set("hitTargets", Json::Of(double(start.SpotCount())));
     row.Set("phoneImageHeld", Json::Of(bool(start.phone.image) || bool(start.phoneImage)));
+    if (step == 1 || step == 2) {
+        start.track = MediaCard::Sample();
+        start.Refit();
+        SettleStart();
+        const auto field = start.searchField.drawn;
+        const bool fits = start.mediaHeight >= 298 && start.height <= start.AvailableHeight() &&
+            field.left > start.mediaWidth + 18 && field.right > field.left + 350 &&
+            (step == 1 || field.right <= start.width - 278);
+        const auto picture = step == 1 ? L"\\start-media.png" : L"\\start-media-phone.png";
+        passed = passed && fits && SaveProbeWindow(start.Handle(), DataFolder() + picture);
+        row.Set("mediaFits", Json::Of(fits));
+    }
     cases.Push(std::move(row));
     passed = valid && passed;
     start.HideNow();

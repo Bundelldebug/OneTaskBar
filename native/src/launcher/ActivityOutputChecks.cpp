@@ -1,6 +1,7 @@
 #include "launcher/DetailPanel.h"
 
 #include <filesystem>
+#include <shellscalingapi.h>
 #include <fstream>
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -97,6 +98,8 @@ void DetailPanel::SetOutputFixture(auto& original) {
 void DetailPanel::CheckBottomOutput(auto& check, auto& pump, auto& detail, int& quickBack, auto& source,
     RECT& origin, RECT& panel) {
     GetWindowRect(detail.Handle(), &panel);
+    Log("activity-bounds", "source " + std::to_string(origin.top) + ".." + std::to_string(origin.bottom) +
+        ", panel " + std::to_string(panel.top) + ".." + std::to_string(panel.bottom) + ", scale " + std::to_string(detail.surface.Scale()));
     check(L"Bottom output chooser keeps source bottom instead of Quick corner", std::abs(panel.bottom - origin.bottom) <= 2);
     check(L"Output chooser remains centred over source", std::abs((panel.left + panel.right) / 2 - (origin.left + origin.right) / 2) <= 2);
     check(L"Output chooser uses source monitor", MonitorFromWindow(detail.Handle(), MONITOR_DEFAULTTONEAREST) == MonitorFromRect(&origin, MONITOR_DEFAULTTONEAREST));
@@ -105,6 +108,16 @@ void DetailPanel::CheckBottomOutput(auto& check, auto& pump, auto& detail, int& 
     check(L"Taken player has no remaining hit region", GetWindowRgn(source.Handle(), region) == NULLREGION);
     DeleteObject(region);
     SaveProbeWindow(detail.Handle(), DataFolder() + L"\\activity-output-panel.png");
+    auto sameBounds = [&] {
+        RECT current{};
+        return GetWindowRect(detail.Handle(), &current) && EqualRect(&panel, &current);
+    };
+    detail.Pressed(kAppVolumes);
+    pump(450);
+    check(L"App volume retains output window position and dimensions", detail.appsPage && sameBounds());
+    detail.Pressed(kBack);
+    pump(450);
+    check(L"Output returns in the original window", !detail.appsPage && sameBounds());
     detail.Pressed(kBack);
     pump(700);
     check(L"Output back returns to player without Quick panel", !detail.Visible() && !source.outputOrigin->Active() && source.Expanded() && quickBack == 0);
@@ -122,7 +135,9 @@ void DetailPanel::CheckOwnOutput(auto& check, auto& pump) {
     {
         MONITORINFO screen{sizeof(screen)};
         GetMonitorInfoW(style::DockMonitor(), &screen);
-        const float height = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (GetDpiForWindow(GetDesktopWindow()) / 96.f);
+        UINT dpiX = 96, dpiY = 96;
+        GetDpiForMonitor(style::DockMonitor(), MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
+        const float height = (screen.rcMonitor.bottom - screen.rcMonitor.top) / (dpiY / 96.f);
         DetailPanel detail;
         int quickBack = 0;
         detail.back = [&] { ++quickBack; };

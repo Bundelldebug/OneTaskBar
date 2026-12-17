@@ -1,4 +1,5 @@
 #include "dock/Dock.h"
+#include "custom/Power.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "gfx/FrameClock.h"
@@ -145,6 +146,7 @@ bool Dock::CheckPower() {
         checks.Push(std::move(row));
         passed = ok && passed;
     };
+    record(L"Five-second windows weight elapsed time, ignore duplicate frames and reset on source change", custom::CheckPowerWindow());
     return CheckPowerChanges(original, fixture, passed, checks, record);
 }
 }  // namespace otb

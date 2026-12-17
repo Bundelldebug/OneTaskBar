@@ -319,7 +319,8 @@ Com<ID2D1Bitmap> Tile(IWICBitmapSource* source, int pixels, std::optional<D2D1_C
 
 // AppIconShape.Automatic.
 Com<ID2D1Bitmap> Automatic(IWICBitmapSource* source, int pixels, bool compact, const Analysis& analysis, const std::vector<BYTE>& data) {
-    if (analysis.box) {
+    if (analysis.box && analysis.box->right > analysis.box->left && analysis.box->bottom > analysis.box->top &&
+        std::abs((analysis.box->right - analysis.box->left) - (analysis.box->bottom - analysis.box->top)) <= 5) {
         // Filled: the square artwork becomes the tile and reaches 4 % past the outline.
         const float reach = 96 * 1.04f;
         D2D1_RECT_F box = *analysis.box;
@@ -332,8 +333,28 @@ Com<ID2D1Bitmap> Automatic(IWICBitmapSource* source, int pixels, bool compact, c
         float y = 50 + ((64 - size.height * sample) / 2 - (box.top + bh / 2)) * scale;
         return RenderTile(source, pixels, analysis.edge ? *analysis.edge : Background(data), D2D1::RectF(x, y, x + drawnWidth, y + drawnHeight));
     }
-    if (analysis.edge) return Tile(source, pixels, analysis.edge, compact ? 92 : 100);
-    return Tile(source, pixels, std::nullopt, analysis.fullArtwork ? (compact ? 92 : 100) : (compact ? 72 : 78));
+    // Fit transparent marks by ink coverage and optical centre. Keep a safe
+    // inset for broad shapes and enlarge sparse strokes without cropping.
+    if (data.size() < 64 * 64 * 4) return Tile(source, pixels, analysis.edge, 78);
+    double mass = 0, mx = 0, my = 0;
+    for (int i = 0; i < 4096; ++i) {
+        double alpha = data[i * 4 + 3] / 255.;
+        mass += alpha;
+        mx += alpha * (i % 64 + .5);
+        my += alpha * (i / 64 + .5);
+    }
+    const auto size = SizeOf(source);
+    const float coverage = float(mass / 4096.);
+    const float extent = analysis.edge || analysis.fullArtwork ? (compact ? 90.f : 94.f)
+        : std::clamp(93.f - coverage * 29.f - (compact ? 2.f : 0.f), 72.f, 90.f);
+    const float scale = extent / std::max(size.width, size.height);
+    auto centre = [mass](double moment) {
+        return 50.f + (mass ? std::clamp(float((32 - moment / mass) * .55), -3.f, 3.f) : 0.f);
+    };
+    float x = centre(mx), y = centre(my);
+    float dx = size.width * scale / 2, dy = size.height * scale / 2;
+    return RenderTile(source, pixels, analysis.edge ? *analysis.edge : Background(data),
+                      D2D1::RectF(x - dx, y - dy, x + dx, y + dy));
 }
 
 }  // namespace

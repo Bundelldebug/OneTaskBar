@@ -1007,9 +1007,8 @@ void DetailPanel::ShowApps(bool on) {
     volumeRect = D2D1_RECT_F{};
     ResetPresses();
     // Another list in the same panel: the ring makes it, from the button that asked for it.
-    if (Reference95()) {
-        Replace();
-    }
+    // Both pages share the output sheet. Replacing its HWND bounds here resets the
+    // origin of a completed Fluid unfold while the composition visual stays in place.
     Recreate(PressedPoint());
     Render();
 }

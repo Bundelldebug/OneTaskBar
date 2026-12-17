@@ -7,7 +7,7 @@
 #include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
 #include "ui/Style.h"
-#include "launcher/LauncherPanel.h"
+#include "launcher/AdaptiveLauncher.h"
 #include "launcher/TileDrag.h"
 #include "shell/StartData.h"
 #include "ui/ScrollView.h"
@@ -17,7 +17,7 @@ namespace otb {
 // The native all-apps screen (the C# DrawerWindow, non-Dex): a 720 x 680 glass panel with the "앱" title and a close
 // pill, the apps and folders of the C# app screen in six columns (scrolled with the wheel), the search field and the
 // app count below.
-class AppDrawer : public LauncherPanel {
+class AppDrawer : public AdaptiveLauncher {
 public:
     AppDrawer();
     ~AppDrawer() override;
@@ -46,7 +46,7 @@ private:
     };
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override { return DexReference() ? D2D1::SizeF(656, 604) : D2D1::SizeF(720, 680); }
+    D2D1_SIZE_F NaturalSize() override;
     void Content(ID2D1DeviceContext* context) override;
     void DrawReferenceGrid(ID2D1DeviceContext* context);
     bool SolidPlate(D2D1_COLOR_F& color) const override;
@@ -73,6 +73,7 @@ private:
     void Context(int id) override;
     bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
     void Leaving() override {
+        EndLayout();
         drag.Cancel();
         CommitName();
     }

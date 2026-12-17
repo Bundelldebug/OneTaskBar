@@ -324,6 +324,10 @@ struct ShellSession {
         DetailPanel* page = detail.get();
         detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
         // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
+        start->openOutput = [page, menu = start.get()] {
+            menu->HideNow();
+            page->OpenHomePage(L"sound", RECT{}, [menu] { menu->Open(); });
+        };
         quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
         quick->showAppVolumes = [panel, page] {
             page->OpenPage(L"sound", panel);
@@ -1216,7 +1220,7 @@ struct ShellSession {
         if (key == "UIVersion" || key == "UITheme" || key == "LiquidGlass" || key == "Blur" || key == "FluidGlow" || key == "FluidGlowColor" || key == "FluidIconGlow" ||
             key == "NativeStartButton" || key == "Animations" || key == "DockScalePercent" || key == "DockSpacing" || key == "DockEdgeGap" ||
             key == "DockStartGap" || key == "DockInputLanguage" || key == "DockChargingColor" || key == "ShowDesktopButton" || key == "DockPowerWatts" || key == "QuickPowerWatts" ||
-            key == "QuickPowerChargeOnly" || key == "DesktopPowerLive" || key == "DesktopChargeIcon" || key == "PowerCalibration" ||
+            key == "QuickPowerChargeOnly" || key == "PowerAverage5s" || key == "DesktopPowerLive" || key == "DesktopChargeIcon" || key == "PowerCalibration" ||
             key == "ChargeTransitionMs" || key == "DockOutline" || key == "PanelOutline" || key == "ClickShowsPreview" ||
             key == "RoundMaximizedWindows" || key == "MediaBesideTray" || key == "StartIconWindows" || key == "FluidMotion" || key == "FluidMotionSpeed" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
             key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockAlignLeft" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {

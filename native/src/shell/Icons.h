@@ -16,8 +16,11 @@ namespace otb {
 // bitmap comes back when there is nothing to cut.
 Com<IWICBitmap> TrimIconPadding(Com<IWICBitmap> source);
 
+struct StartTile;
 class Icons {
 public:
+    static ID2D1Bitmap* Tile(ID2D1DeviceContext* context, const StartTile& tile, int pixels, HWND notify);
+    static ID2D1Bitmap* Stock(ID2D1DeviceContext* context, bool document = false);
     static constexpr UINT kReady = WM_APP + 225;
     // A panel supplies its HWND for nonblocking loads. kReady requests a new draw.
     // `identity` is the C# AppIconTheme.Identity of the app (AppID, else target, else executable); empty means the source's.

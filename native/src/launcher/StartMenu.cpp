@@ -32,7 +32,7 @@ namespace {
 
 // DIPs, from the C# StartWindow (Width 940, root margin 24 23 24 16, phone column 278).
 constexpr float kWidth = 940, kMinHeight = 620, kRadius = 32, kPhoneWidth = 278;
-constexpr float kLeft = 24, kTop = 23, kBottomMargin = 16;
+constexpr float kTop = 23, kBottomMargin = 16;
 constexpr float kSearchHeight = 44, kSearchGap = 22, kFooterHeight = 52, kFooterGap = 14;
 constexpr float kHeading = 34, kGridGap = 7, kTileHeight = 91, kRecentRow = 59, kRecentHeadingTop = 14, kRecentHeadingGap = 9;
 constexpr float kPagination = 28;
@@ -43,7 +43,7 @@ const wchar_t* kPhoneRoutes[] = {L"messages", L"calling", L"photos", L"filetrans
 
 }  // namespace
 
-StartMenu::StartMenu() : LauncherPanel(L"One TaskBar · start menu", kRadius) {
+StartMenu::StartMenu() : AdaptiveLauncher(L"One TaskBar · start menu", kRadius) {
     searchField.redraw = [this] {
         if (surface.Visible()) Render();
     };
@@ -92,6 +92,8 @@ void StartMenu::Warm() {
 }
 
 void StartMenu::Load() {
+    EndLayout();
+    StartPlayback();
     tiles = LoadStartTiles();
     names.clear();
     auto catalog = LoadCatalogNames();
@@ -142,7 +144,7 @@ void StartMenu::OpenFolder(const std::wstring& key) {
     folderName.Show(key, title);
     page = 0;
     ResetPresses();
-    Render();
+    Refit();
 }
 
 void StartMenu::CommitName() {
@@ -169,7 +171,7 @@ void StartMenu::ReloadTiles() {
     OpenFolder(kept);
     int pages = int(Current().size() + kPerPage - 1) / kPerPage;
     page = std::clamp(shownPage, 0, std::max(0, pages - 1));
-    if (surface.Visible()) Replace();
+    if (surface.Visible()) Refit();
 }
 
 const std::vector<StartTile>& StartMenu::Current() const {
@@ -184,46 +186,51 @@ const std::wstring& StartMenu::NameOf(const StartTile& tile) const {
     return found != names.end() ? found->second : tile.name;
 }
 
-D2D1_SIZE_F StartMenu::Preferred() {
+D2D1_SIZE_F StartMenu::NaturalSize() {
     float wantedWidth = phoneEnabled ? kWidth : kWidth - kPhoneWidth;
-    // StartWindow.PreferredHomeHeight: the content's height, with room for at least four rows of recent items. An open
-    // folder keeps the home height.
-    if (!openFolder.empty()) return D2D1::SizeF(wantedWidth, homeHeight);
     const auto& list = Current();
     int shown = std::min<int>(kPerPage, int(list.size()));
     int rows = (std::max(0, shown) + kColumns - 1) / kColumns;
     float body = kHeading + kGridGap + rows * kTileHeight + (list.size() > size_t(kPerPage) ? kPagination : 0);
     int recentRows = (std::min<int>(kRecentShown, int(recent.size())) + 1) / 2;
-    float recentHeight = std::max(recentRows * kRecentRow + 3.f, 4 * (56 + 3) + 3.f);
-    body += kRecentHeadingTop + kHeading + kRecentHeadingGap + recentHeight;
-    homeHeight = std::max(kMinHeight, std::ceil(kTop + kSearchHeight + kSearchGap + body + kFooterGap + kFooterHeight + kBottomMargin));
-    return D2D1::SizeF(wantedWidth, homeHeight);
+    if (!rows) body += 44;
+    if (openFolder.empty()) {
+        body += kRecentHeadingTop + kHeading + kRecentHeadingGap + std::max(1, recentRows) * kRecentRow + 3;
+    }
+    if (moreRecent) body = kRecentHeadingTop + kHeading + kRecentHeadingGap + std::min(7, (int(recent.size()) + 1) / 2) * kRecentRow;
+
+    homeHeight = std::max(phoneEnabled ? kMinHeight : 300.f, std::ceil(kTop + kSearchHeight + kSearchGap + body + kFooterGap + kFooterHeight + kBottomMargin));
+    FitPlayback(wantedWidth);
+    if (mediaColumn) homeHeight = std::max(homeHeight, mediaHeight + 36);
+    return D2D1::SizeF(mainWidth + mediaColumn, homeHeight);
 }
 
 void StartMenu::DrawStartHeader(ID2D1DeviceContext*& context, bool& wide, float& right, float& y) {
     if (openFolder.empty() && !moreRecent) {
         y += kRecentHeadingTop;
-        Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading),
+        Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(mainLeft + 8, y, right - 8, y + kHeading),
               material::Text(), false);
         std::wstring more = L"더 보기  ›";
         float pill = TextWidth(more, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
         D2D1_RECT_F action = D2D1::RectF(right - 8 - pill, y + 1.5f, right - 8, y + 32.5f);
         // Enabled only with more than eight records; otherwise drawn at 45 %.
-        float enabled = recent.size() > size_t(kRecentShown) ? 1.f : .45f;
+        int capacity = std::max(0, int((height - kBottomMargin - kFooterHeight - y - kHeading - kRecentHeadingGap) / kRecentRow)) * 2;
+        int visible = std::min(kRecentShown, capacity);
+        float enabled = recent.empty() ? .45f : 1.f;
         Press(context, kRecentMore, action, [&] {
             material::Card(context, action, 15.5f, enabled);
             Label(context, more, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, action, material::Text(enabled), false);
         }, 15.5f);
         y += kHeading + kRecentHeadingGap;
-        float half = (right - kLeft) / 2;
-        for (int i = 0; i < int(recent.size()) && i < kRecentShown; ++i) {
-            float x = kLeft + (i % 2) * half, top = y + (i / 2) * kRecentRow;
+        float half = (right - mainLeft) / 2;
+        for (int i = 0; i < int(recent.size()) && i < visible; ++i) {
+            float x = mainLeft + (i % 2) * half, top = y + (i / 2) * kRecentRow;
             D2D1_RECT_F button = D2D1::RectF(x + 1, top + 1, x + half - 1, top + 57);
             Press(context, kRecent + i, button, [&] { DrawRecent(context, recent[i], button); });
         }
         if (recent.empty() && !documents.Loading())
             Label(context, L"Windows에서 기록한 최근 항목이 여기에 표시됩니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(kLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
+                  D2D1::RectF(mainLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
     }
 
     // The phone column (278 wide, 18 from the edges) when the menu is wide enough (830 DIP).
@@ -244,7 +251,7 @@ void StartMenu::DrawFolderBack(ID2D1DeviceContext*& context, float& right, float
         DrawRecentPage(context, y, right);
     } else if (openFolder.empty()) {
         // "고정됨" with the "모든 앱  ›" pill (Paint.Action: 11 pt, 12 DIP sides, 31 high, the card face).
-        Label(context, L"고정됨", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading),
+        Label(context, L"고정됨", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(mainLeft + 8, y, right - 8, y + kHeading),
               material::Text(), false);
         std::wstring all = L"모든 앱  ›";
         float pill = TextWidth(all, 13, DWRITE_FONT_WEIGHT_NORMAL) + 24;
@@ -256,9 +263,9 @@ void StartMenu::DrawFolderBack(ID2D1DeviceContext*& context, float& right, float
         y += kHeading;
     } else {
         // The folder heading: a 40 back key and the folder's name (18 pt semibold).
-        D2D1_RECT_F back = D2D1::RectF(kLeft, y, kLeft + 40, y + 40);
-        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(kLeft + 20, y + 20), 20); });
-        D2D1_RECT_F nameBox = D2D1::RectF(kLeft + 46, y, right, y + 40);
+        D2D1_RECT_F back = D2D1::RectF(mainLeft, y, mainLeft + 40, y + 40);
+        Press(context, kFolderBack, back, [&] { glyphs::Draw(context, "back", material::Text(), D2D1::Point2F(mainLeft + 20, y + 20), 20); });
+        D2D1_RECT_F nameBox = D2D1::RectF(mainLeft + 46, y, right, y + 40);
         folderName.Draw(context, nameBox);
         Spot(kFolderName, nameBox);
         y += 40;
@@ -268,9 +275,9 @@ void StartMenu::DrawFolderBack(ID2D1DeviceContext*& context, float& right, float
 void StartMenu::DrawUserFooter(ID2D1DeviceContext*& context, float& right) {
     // Footer: the user key (its glyph only; the owner asked for no name) on the left, four 40x40 tools on the right.
     float footer = height - kBottomMargin - kFooterHeight;
-    D2D1_RECT_F user = D2D1::RectF(kLeft, footer, kLeft + 44, footer + kFooterHeight);
+    D2D1_RECT_F user = D2D1::RectF(mainLeft, footer, mainLeft + 44, footer + kFooterHeight);
     Press(context, kUser, user, [&] {
-        glyphs::Draw(context, "user", material::Text(), D2D1::Point2F(kLeft + 12 + 10, footer + kFooterHeight / 2), 20);
+        glyphs::Draw(context, "user", material::Text(), D2D1::Point2F(mainLeft + 12 + 10, footer + kFooterHeight / 2), 20);
     });
     static const char* tools[] = {"folder", "phone", "home", "power"};
     for (int i = 0; i < 4; ++i) {
@@ -282,38 +289,42 @@ void StartMenu::DrawUserFooter(ID2D1DeviceContext*& context, float& right) {
 
 void StartMenu::DrawStartPage(ID2D1DeviceContext*& context, float& right, float& y, auto& list) {
     if (!moreRecent) y += kGridGap;
-    float cell = (right - kLeft) / kColumns;
-    drag.Begin(L"start-pins.json", openFolder, D2D1::RectF(kLeft, y, right, y + (kPerPage / kColumns) * kTileHeight),
-               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(kLeft, y - kGridGap - 40, right, y - kGridGap));
+    float cell = (right - mainLeft) / kColumns;
+    drag.Begin(L"start-pins.json", openFolder, D2D1::RectF(mainLeft, y, right, y + (kPerPage / kColumns) * kTileHeight),
+               openFolder.empty() ? D2D1::RectF() : D2D1::RectF(mainLeft, y - kGridGap - 40, right, y - kGridGap));
     int first = page * kPerPage;
     for (int i = first; i < int(list.size()) && i < first + kPerPage; ++i) {
         int slot = i - first;
-        float x = kLeft + (slot % kColumns) * cell, top = y + (slot / kColumns) * kTileHeight;
+        float x = mainLeft + (slot % kColumns) * cell, top = y + (slot / kColumns) * kTileHeight;
         D2D1_RECT_F button = D2D1::RectF(x + 1, top + 1, x + cell - 1, top + kTileHeight - 1);
         drag.Slot(list[i].key, list[i].Folder(), button);
         drag.Draw(context, list[i].key, [&] { Press(context, kTiles + i, button, [&] { DrawTile(context, list[i], button); }); });
     }
     if (list.empty() && !moreRecent)
         Label(context, L"앱을 우클릭해 시작 화면에 고정해 보세요.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(kLeft, y, right, y + 40), material::Muted(), true, true);
+              D2D1::RectF(mainLeft, y, right, y + 40), material::Muted(), true, true);
+    if (list.empty() && !moreRecent) y += 44;
     int shown = std::min<int>(kPerPage, int(list.size()) - first);
     y += ((std::max(0, shown) + kColumns - 1) / kColumns) * kTileHeight;
     if (list.size() > size_t(kPerPage)) {
         int pages = int(list.size() + kPerPage - 1) / kPerPage;
         Label(context, std::to_wstring(page + 1) + L" / " + std::to_wstring(pages), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
-              D2D1::RectF(kLeft, y, right, y + kPagination), material::Muted(), false);
+              D2D1::RectF(mainLeft, y, right, y + kPagination), material::Muted(), false);
         y += kPagination;
     }
 }
 
 void StartMenu::Content(ID2D1DeviceContext* context) {
-    bool wide = phoneEnabled && width >= 830;
-    float right = width - (wide ? kPhoneWidth : 0) - kLeft;
-    Com<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(material::Text(), brush.Put());
+    // Slide the player in from the left. Search, drag slots, folder names,
+    // recent rows and the footer all share the same moving left edge.
+    const float inset = std::max(0.f, width - mainWidth);
+    mainLeft = 24 + inset;
+    bool wide = phoneEnabled && width - inset >= (mediaColumn ? 740.f : 830.f);
+    float right = width - (wide ? kPhoneWidth : 0) - 24;
+    if (mediaColumn && inset > 0) DrawPlayback(context, inset - mediaWidth, 18);
 
     // The search field (LauncherSearchField with the keyboard in it).
-    D2D1_RECT_F field = D2D1::RectF(kLeft, kTop, right, kTop + kSearchHeight);
+    D2D1_RECT_F field = D2D1::RectF(mainLeft, kTop, right, kTop + kSearchHeight);
     searchField.Draw(context, field, Arrived());
     Spot(kSearch, field);
 
@@ -333,7 +344,7 @@ void StartMenu::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     D2D1_RECT_F icon = D2D1::RectF(cx - 20, button.top + 7, cx + 20, button.top + 47);
     if (tile.Folder()) {
         DrawFolderIcon(context, tile, icon, surface.Scale(), surface.Handle());
-    } else if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(40 * surface.Scale() + .5f), tile.Identity(), true, surface.Handle())) {
+    } else if (auto* bitmap = Icons::Tile(context, tile, int(40 * surface.Scale() + .5f), surface.Handle())) {
         context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     Label(context, NameOf(tile), 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Center,
@@ -344,12 +355,12 @@ void StartMenu::ShowRecent(bool value) {
     moreRecent = value;
     recentRow = 0;
     ResetPresses();
-    Render();
+    Refit();
 }
 
 void StartMenu::DrawRecentPage(ID2D1DeviceContext* context, float top, float right) {
     float y = top + kRecentHeadingTop;
-    Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(kLeft + 8, y, right - 8, y + kHeading), material::Text(), false);
+    Label(context, L"최근 항목", 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading, D2D1::RectF(mainLeft + 8, y, right - 8, y + kHeading), material::Text(), false);
     std::wstring back = L"‹  뒤로";
     float pill = TextWidth(back, 11, DWRITE_FONT_WEIGHT_NORMAL) + 24;
     D2D1_RECT_F action = D2D1::RectF(right - 8 - pill, y + 1.5f, right - 8, y + 32.5f);
@@ -361,15 +372,15 @@ void StartMenu::DrawRecentPage(ID2D1DeviceContext* context, float top, float rig
     // Whole rows down to the footer; the wheel moves by a row.
     float bottom = height - kBottomMargin - kFooterHeight - kFooterGap;
     recentRows = std::max(1, int((bottom - y) / kRecentRow));
-    float half = (right - kLeft) / 2;
+    float half = (right - mainLeft) / 2;
     for (int i = recentRow * 2; i < int(recent.size()) && i < (recentRow + recentRows) * 2; ++i) {
-        float x = kLeft + (i % 2) * half, itemTop = y + (i / 2 - recentRow) * kRecentRow;
+        float x = mainLeft + (i % 2) * half, itemTop = y + (i / 2 - recentRow) * kRecentRow;
         D2D1_RECT_F button = D2D1::RectF(x + 1, itemTop + 1, x + half - 1, itemTop + 57);
         Press(context, kRecent + i, button, [&] { DrawRecent(context, recent[i], button); });
     }
     if (recent.empty())
         Label(context, L"Windows에서 기록한 최근 항목이 여기에 표시됩니다.", 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(kLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
+              D2D1::RectF(mainLeft + 9, y + 12, right - 9, y + 40), material::Muted(), true, true);
 }
 
 void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, const D2D1_RECT_F& button) {
@@ -381,8 +392,10 @@ void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, 
     float scale = surface.Scale();
     if (auto* picture = Icons::Thumbnail(context, item.path, 128, surface.Handle())) {
         draw::Cover(context, picture, thumb, 6);
-    } else if (auto* icon = Icons::Get(context, item.path, int(30 * scale + .5f), L"", true, surface.Handle())) {
-        context->DrawBitmap(icon, D2D1::RectF(thumb.left, cy - 15, thumb.left + 30, cy + 15), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    } else {
+        auto* icon = Icons::Get(context, item.path, int(30 * scale + .5f), L"", true, surface.Handle());
+        if (!icon) icon = Icons::Stock(context, true);
+        if (icon) context->DrawBitmap(icon, D2D1::RectF(thumb.left, cy - 15, thumb.left + 30, cy + 15), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     FILETIME local;
     SYSTEMTIME when{};
@@ -526,8 +539,9 @@ void StartMenu::DrawPhone(ID2D1DeviceContext* context, const D2D1_RECT_F& pane) 
 }
 
 bool StartMenu::Enabled(int id) const {
+    if (id >= Output && id <= Art) return player.Enabled(id, track);
     if (id >= kPhoneShortcut && id < kPhoneShortcut + 4) return phone.actions.count(kPhoneRoutes[id - kPhoneShortcut]) > 0;
-    if (id == kRecentMore) return moreRecent || recent.size() > size_t(kRecentShown);
+    if (id == kRecentMore) return moreRecent || !recent.empty();
     return true;
 }
 
@@ -562,10 +576,11 @@ void StartMenu::Wheel(int delta) {
 }
 
 bool StartMenu::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
+    if (PlaybackMessage(message, w)) return true;
     if (message == WM_CAPTURECHANGED) drag.Cancel();
     if (message == kRecentMessage) {
         if (documents.Take(recent) && Visible())
-            Render();
+            Refit();
         return true;
     }
     if (folderName.Message(surface.Handle(), message, w, l, result)) {
@@ -702,6 +717,7 @@ bool StartMenu::HandleStartNavigation(int& id) {
 }
 
 void StartMenu::Pressed(int id) {
+    if (PlaybackCommand(id)) return;
     if (SelectStartTile(id)) return;
     if (id >= kPhoneShortcut && id < kPhoneShortcut + 4) {
         return FindPhoneRoute(id);

@@ -105,8 +105,23 @@ private:
         AppDrawer drawer;
         drawer.Open();
         PumpReferenceUi(650);
-        check(L"DeX drawer uses the compact604-height grid and208 search", drawer.height == 604 && drawer.searchField.drawn.right - drawer.searchField.drawn.left == 208);
+        PopulateDrawerApps(drawer);
+        drawer.Refit();
+        PumpReferenceUi(400);
+        check(L"Two DeX rows fit a compact drawer with 208 DIP search", drawer.height == 300 &&
+              drawer.searchField.drawn.right - drawer.searchField.drawn.left == 208);
+        for (int n = 17; n <= 64; ++n)
+            drawer.tiles.push_back({L"fixture-app-" + std::to_wstring(n), L"Fixture " + std::to_wstring(n)});
+        drawer.Refilter();
+        drawer.Refit();
+        PumpReferenceUi(400);
+        check(L"Eight rows grow to the 604 DIP limit and scroll", drawer.height == 604 && drawer.scrollMax > 0);
         check(L"DeX drawer captured", shot(drawer, L"dex-apps"));
+        ShowWindow(drawer.Handle(), SW_HIDE);
+        drawer.Toggle();
+        PumpReferenceUi(650);
+        check(L"An externally hidden launcher reopens on the first request",
+              drawer.Visible() && IsWindowVisible(drawer.Handle()));
         drawer.HideNow();
     }
 
@@ -145,6 +160,23 @@ private:
         PumpReferenceUi(350);
         check(L"Add picker retains its searchable visible hit target", quick.picking && quick.searchBox.right > quick.searchBox.left && quick.pickBox.bottom <= quick.height);
         check(L"Add picker captured", shot(quick, L"picker"));
+        bool pickerOnly = true;
+        for (const auto& spot : quick.spots)
+            if (spot.id == QuickPanel::kEdit || spot.id == QuickPanel::kAddItem) pickerOnly = false;
+        check(L"Picker replaces the entire board and footer", pickerOnly && quick.pickBox.top == 0 &&
+              quick.pickBox.bottom == quick.height && !quick.pickable.empty());
+        if (!quick.pickable.empty()) {
+            const auto key = quick.pickable.front();
+            int last = 0;
+            for (const auto& slot : quick.board.Items())
+                if (!slot.hidden) last = std::max(last, slot.y + slot.rows);
+            quick.Pressed(QuickPanel::kPick);
+            PumpReferenceUi(600);
+            const auto* item = quick.board.Find(key);
+            check(L"Picker appends the chosen item below all existing rows", !quick.picking && quick.editing &&
+                  item && !item->hidden && item->y == last && quick.scroll + quick.viewHeight >= quick.boardHeight - 1);
+            check(L"New last row captured", shot(quick, L"added"));
+        }
         quick.HideNow();
         check(L"Hidden Quick releases editor and sheet motion", !FrameClock::Instance().Running(&quick) && !FrameClock::Instance().Running(&quick.editorMotion));
     }
@@ -449,7 +481,14 @@ private:
     }
 
     static void CheckDetailOutline(auto& check, auto& shot, auto& detail, RECT& source, const float& dpi) {
+        // At .28 the spring can already overshoot. Check both the expanding
+        // face and the overshoot, when the inner content is capped at full size.
         detail.bloom = .28;
+        detail.ShowUnfoldFrame();
+        const auto peak = detail.activityContentPose;
+        check(L"Output content stays within its final bounds during overshoot",
+              peak.top >= 0 && peak.bottom <= detail.height + .01f && peak.bottom > peak.top);
+        detail.bloom = .21;
         detail.ShowUnfoldFrame();
         const auto outline = detail.unfold->Shape();
         const auto pose = detail.activityContentPose;
@@ -459,6 +498,8 @@ private:
             const float scale = (pose.right - pose.left) / detail.width;
             cut->FillContainsPoint(D2D1::Point2F((pose.left + pose.right) / 2, pose.bottom - 20 * scale), nullptr, &insetInside);
         }
+        Log("detail-pose", "outline " + std::to_string(outline.top) + ".." + std::to_string(outline.bottom) +
+            ", pose " + std::to_string(pose.top) + ".." + std::to_string(pose.bottom) + ", inset " + std::to_string(insetInside));
         check(L"The complete rounded black card fits inside its intermediate outline", pose.bottom > pose.top && pose.bottom - pose.top < detail.height && insetInside);
         check(L"DeX output inset-card intermediate frame captured", shot(detail, L"dex-output-middle"));
         detail.Animate();
@@ -496,7 +537,7 @@ private:
         check(L"Arriving icons remain clipped inside the growing plate", outside == RGB(0x93, 0xBD, 0xC5));
         drawer.Animate();
         PumpReferenceUi(650);
-        check(L"Apps use the dense reference size", drawer.width == 656 && drawer.height == 604);
+        check(L"Apps fit two dense rows without an empty lower page", drawer.width == 656 && drawer.height == 300);
     }
 
     static void CheckQuickPixels(auto& check, QuickPanel& quick) {

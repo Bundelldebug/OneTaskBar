@@ -170,21 +170,22 @@ private:
     std::map<Key, Decoded> ready;
 };
 
-Loader& Reader() {
-    static Loader reader;
-    return reader;
+Loader& Reader(bool thumbnail = false) {
+    // Slow document thumbnail providers must not block visible app icons.
+    static Loader reader, previews;
+    return thumbnail ? previews : reader;
 }
 }
 
 bool Take(const std::wstring& source, int pixels, bool thumbnail, HWND notify, Com<IWICBitmap>& bitmap) {
-    return Reader().Read({source, pixels, thumbnail}, notify, &bitmap);
+    return Reader(thumbnail).Read({source, pixels, thumbnail}, notify, &bitmap);
 }
 
 void Prefetch(const std::wstring& source, int pixels) {
     Reader().Read({source, pixels, false}, nullptr, nullptr);
 }
 
-void Forget(HWND window) { Reader().Forget(window); }
-void Clear() { Reader().Clear(); }
-void Stop() { Reader().Stop(); }
+void Forget(HWND window) { Reader().Forget(window); Reader(true).Forget(window); }
+void Clear() { Reader().Clear(); Reader(true).Clear(); }
+void Stop() { Reader().Stop(); Reader(true).Stop(); }
 }

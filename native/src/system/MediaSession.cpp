@@ -469,6 +469,7 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
 static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId) {
     {
         std::lock_guard<std::mutex> lock(shared->gate);
+        if (!shared->alive) return;
         shared->session = session;
         if (!session) {
             unsigned version = shared->state.version;
@@ -495,7 +496,14 @@ static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId)
     session->add_PlaybackInfoChanged(onPlayback.Get(), &b);
     session->add_TimelinePropertiesChanged(onTimeline.Get(), &c);
     {
-        std::lock_guard<std::mutex> lock(shared->gate);
+        std::unique_lock<std::mutex> lock(shared->gate);
+        if (!shared->alive || shared->session.Get() != session.Get()) {
+            lock.unlock();
+            session->remove_MediaPropertiesChanged(a);
+            session->remove_PlaybackInfoChanged(b);
+            session->remove_TimelinePropertiesChanged(c);
+            return;
+        }
         shared->propertiesToken = a;
         shared->playbackToken = b;
         shared->timelineToken = c;
@@ -562,7 +570,12 @@ MediaSession::MediaSession(HWND target) : shared(std::make_shared<Shared>()) {
         EventToken token{};
         manager->add_CurrentSessionChanged(onCurrent.Get(), &token);
         {
-            std::lock_guard<std::mutex> lock(s->gate);
+            std::unique_lock<std::mutex> lock(s->gate);
+            if (!s->alive) {
+                lock.unlock();
+                manager->remove_CurrentSessionChanged(token);
+                return;
+            }
             s->manager = manager;
             s->currentToken = token;
         }
@@ -571,17 +584,21 @@ MediaSession::MediaSession(HWND target) : shared(std::make_shared<Shared>()) {
 }
 
 MediaSession::~MediaSession() {
-    std::lock_guard<std::mutex> lock(shared->gate);
+    // Revocation may wait for an in-flight callback which also acquires gate.
+    // Detach the owner first and invoke WinRT after releasing the lock.
+    std::unique_lock<std::mutex> lock(shared->gate);
     shared->alive = false;
-    if (shared->session) {
-        shared->session->remove_MediaPropertiesChanged(shared->propertiesToken);
-        shared->session->remove_PlaybackInfoChanged(shared->playbackToken);
-        shared->session->remove_TimelinePropertiesChanged(shared->timelineToken);
+    auto session = std::move(shared->session);
+    auto manager = std::move(shared->manager);
+    const auto properties = shared->propertiesToken, playback = shared->playbackToken;
+    const auto timeline = shared->timelineToken, current = shared->currentToken;
+    lock.unlock();
+    if (session) {
+        session->remove_MediaPropertiesChanged(properties);
+        session->remove_PlaybackInfoChanged(playback);
+        session->remove_TimelinePropertiesChanged(timeline);
     }
-    if (shared->manager) shared->manager->remove_CurrentSessionChanged(shared->currentToken);
-    shared->session.Reset();
-    shared->manager.Reset();
-    shared->state.cover.Reset();
+    if (manager) manager->remove_CurrentSessionChanged(current);
 }
 
 MediaSession::State MediaSession::Read() const {

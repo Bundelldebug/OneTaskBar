@@ -189,7 +189,62 @@ double ReadNvidia() {
 }
 }  // namespace
 
+namespace {
+bool averagePower = false;
+// Integrate the last known sensor value by elapsed time. Extra paints never weight a sample twice.
+struct PowerWindow {
+    ULONGLONG start = 0, last = 0;
+    double sum = 0, previous = 0, shown = 0;
+    int source = 0;
+
+    double Read(double value, int key = 0, ULONGLONG now = GetTickCount64()) {
+        if (!averagePower || !std::isfinite(value)) {
+            *this = {};
+            return value;
+        }
+        if (!last || source != key || now - last > 5000) {
+            start = last = now;
+            source = key;
+            sum = 0;
+            previous = shown = value;
+        }
+        if (now - start >= 5000) {
+            sum += previous * (start + 5000 - last);
+            shown = sum / 5000;
+            start += 5000;
+            last = start;
+            sum = 0;
+        }
+        sum += previous * (now - last);
+        previous = value;
+        last = now;
+        return shown;
+    }
+};
+PowerWindow drawAverage, flowAverage;
+}
+
+bool CheckPowerWindow() {
+    const bool saved = averagePower;
+    averagePower = true;
+    PowerWindow window;
+    const bool ok = window.Read(10, 1, 1000) == 10 &&
+                    window.Read(20, 1, 2000) == 10 &&
+                    window.Read(20, 1, 2000) == 10 &&
+                    window.Read(30, 1, 5999) == 10 &&
+                    std::abs(window.Read(30, 1, 6000) - 18.002) < .00001 &&
+                    window.Read(40, 1, 11000) == 30 && window.Read(60, 2, 11001) == 60;
+    averagePower = saved;
+    return ok;
+}
+
 void ReloadPower(const Json& s) {
+    const bool enabled = s["PowerAverage5s"].Bool(false);
+    if (enabled != averagePower) {
+        drawAverage = {};
+        flowAverage = {};
+        averagePower = enabled;
+    }
     power.dockWatts = s["DockPowerWatts"].Bool(false);
     power.quickWatts = s["QuickPowerWatts"].Bool(false);
     power.quickChargeOnly = s["QuickPowerChargeOnly"].Bool(false);
@@ -216,7 +271,7 @@ double BatteryFlow() {
             flowBusy = false;
         });
     }
-    return flowCached;
+    return flowAverage.Read(flowCached);
 }
 
 namespace {
@@ -248,7 +303,7 @@ double SystemDraw(int maximum) {
             composed = cpu + gpu;
         }
     }
-    return composed;
+    return drawAverage.Read(composed, maximum);
 }
 }  // namespace
 

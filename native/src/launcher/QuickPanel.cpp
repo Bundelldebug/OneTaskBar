@@ -295,7 +295,7 @@ void QuickPanel::PlaceQuickFooter(ID2D1DeviceContext*& context, float& kHeader, 
         boardTop += 66;
     }
     DrawBoard(context);
-    if (picking) DrawPicker(context);
+
 }
 
 void QuickPanel::DrawMiddleAction(ID2D1DeviceContext*& context, auto& tools, bool& classic, float& tool, auto& id,
@@ -343,6 +343,10 @@ void QuickPanel::DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer
 }
 
 void QuickPanel::Content(ID2D1DeviceContext* context) {
+    if (picking) {
+        DrawPicker(context);
+        return;
+    }
     if (Reference95() && editing) {
         DrawReferenceEditor(context);
         return;
@@ -855,12 +859,24 @@ bool QuickPanel::SelectBoardItem(int& id, auto& shown) {
         if (index >= pickable.size()) return true;
         // QuickGridSurface.CreatePicker: a grouped toggle comes out of the group; anything else is shown again.
         std::wstring key = pickable[index];
+        int bottom = 0;
+        for (const auto& slot : board.Items())
+            if (!slot.hidden) bottom = std::max(bottom, slot.y + slot.rows);
         OpenPicker(false);
         if (order.Contains(key)) {
             ExtractMember(key, nullptr);
         } else {
             board.SetHidden(key, false);
-            board.Save();
+        }
+        board.Move(key, 0, bottom);
+        board.Save();
+        scroll = (bottom + QuickLayout::kMaximumHeight) * rowStep; // Clamped after layout.
+        if (style::Animations()) {
+            auto& frame = frames[key];
+            frame = FrameMotion{};
+            frame.now = frame.to = D2D1::RectF(width / 2 - 12, bottom * rowStep + 36,
+                                               width / 2 + 12, bottom * rowStep + 60);
+            animateFrames = true;
         }
         ResizeReference();
         Render();
@@ -1075,6 +1091,7 @@ bool QuickPanel::Pointer(UINT message, float x, float y) {
         return true;
     }
     if ((editing || picking) && style::Version() >= 90 && EditPointer(message, x, y)) return true;
+    if (picking) return false;
     auto along = [this](int which, float px, float py) { return which < 2 && vertical[which] ? py : px; };
     if (message == WM_LBUTTONDOWN) {
         return HandleSoundPointer(x, y, along);

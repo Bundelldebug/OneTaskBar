@@ -71,7 +71,7 @@ LauncherPanel::~LauncherPanel() {
 }
 
 void LauncherPanel::Toggle() {
-    if (Visible()) Close();
+    if (Visible() && IsWindowVisible(surface.Handle()) && !IsIconic(surface.Handle())) Close();
     else Open();
 }
 
@@ -688,8 +688,14 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
 
 bool LauncherPanel::RevealPanelSurface() {
     KillTimer(surface.Handle(), kDrawingTimer);
-    if (!surface.Visible()) surface.SetScenePresentation(1, true);
-    if (fade >= 0) HideNow();
+    // Win+D, display changes and shell recovery can hide a tool window
+    // outside Surface::Hide. Retire that stale pose before the next open.
+    if (fade >= 0 || (surface.Visible() && (!IsWindowVisible(surface.Handle()) || IsIconic(surface.Handle()))))
+        HideNow();
+    if (!surface.Visible()) {
+        surface.SetScenePresentation(1, true);
+        surface.SetPresentation(1, true);
+    }
     if (surface.Visible() && !closing) {
         fixedNext={};dockStatusNext={};
         topNext = 0;

@@ -19,6 +19,7 @@
 #include "core/RustCore.h"
 #include "shell/PackageLogo.h"
 #include "shell/Pins.h"
+#include "shell/StartData.h"
 #include "ui/IconShape.h"
 
 namespace otb {
@@ -55,12 +56,12 @@ bool SameTime(const FILETIME& a, const FILETIME& b) {
 }
 
 HICON QueryWindowIconHandle(HWND window) {
-    if (!IsWindow(window)) return nullptr;
+    if (!IsWindow(window) || IsHungAppWindow(window)) return nullptr;
     DWORD_PTR result = 0;
-    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 60, &result) && result)
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 12, &result) && result)
         return reinterpret_cast<HICON>(result);
     if (HICON cls = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON))) return cls;
-    if (SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 60, &result) && result)
+    if (SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 12, &result) && result)
         return reinterpret_cast<HICON>(result);
     return nullptr;
 }
@@ -131,6 +132,23 @@ std::wstring WindowProcessPath(HWND window) {
     return result;
 }
 
+// Some shell providers return S_OK with a fully transparent DIB. Let the
+// HICON path reconstruct its mask instead of caching an invisible success.
+static bool VisiblePixels(IWICImagingFactory* wic, IWICBitmap* bitmap) {
+    if (!bitmap) return false;
+    UINT w = 0, h = 0;
+    Com<IWICFormatConverter> bgra;
+    if (FAILED(bitmap->GetSize(&w, &h)) || !w || !h || w > 4096 || h > 4096 ||
+        FAILED(wic->CreateFormatConverter(bgra.Put())) ||
+        FAILED(bgra->Initialize(bitmap, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut)))
+        return false;
+    std::vector<BYTE> pixels(size_t(w) * h * 4);
+    if (FAILED(bgra->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) return false;
+    for (size_t i = 3; i < pixels.size(); i += 4)
+        if (pixels[i] >= 16) return true;
+    return false;
+}
+
 static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
     Com<IWICImagingFactory> wic = CreateWicFactory();
     if (!wic) return bitmap;
@@ -147,6 +165,7 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
         }
         if (icon) wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
         if (!bitmap && IsWindow(window)) {
             std::wstring exe = WindowProcessPath(window);
             if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap);
@@ -162,6 +181,7 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             (SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_RESIZETOFIT | SIIGBF_ICONONLY, &handle)) && handle)) {
             wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
             DeleteObject(handle);
+            if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
         }
     }
     if (!bitmap && file) {
@@ -232,7 +252,8 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
             UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
             if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
                 SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
-                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())))
+                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())) &&
+                VisiblePixels(factory.Get(), bitmap.Get()))
                 return bitmap;
         }
         bitmap = {};
@@ -247,7 +268,12 @@ Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
             return bitmap;
         }
     }
-    return DecodeIconBitmap(source, pixels, bitmap);
+    auto decoded = DecodeIconBitmap(source, pixels, bitmap);
+    if (decoded) {
+        auto factory = CreateWicFactory();
+        if (!factory || !VisiblePixels(factory.Get(), decoded.Get())) return {};
+    }
+    return decoded;
 }
 
 Com<IWICBitmap> LoadWic(const std::wstring& source, int pixels) { return TrimIconPadding(LoadRaw(source, pixels)); }
@@ -489,6 +515,34 @@ ID2D1Bitmap* Icons::Thumbnail(ID2D1DeviceContext* context, const std::wstring& p
     return bitmap.Get();
 }
 
+ID2D1Bitmap* Icons::Stock(ID2D1DeviceContext* context, bool document) {
+    auto& entry = Cache()[IconKey{document ? L"shell:stock-document" : L"shell:stock-app", 0, L"", false}];
+    if (!entry.bitmap) {
+        Com<IWICBitmap> bitmap;
+        auto wic = CreateWicFactory();
+        HICON icon = LoadIconW(nullptr, IDI_APPLICATION);
+        SHSTOCKICONINFO info{sizeof(info)};
+        if (document && SUCCEEDED(SHGetStockIconInfo(SIID_DOCNOASSOC, SHGSI_ICON | SHGSI_LARGEICON, &info)))
+            icon = info.hIcon;
+        if (wic && icon && SUCCEEDED(wic->CreateBitmapFromHICON(icon, bitmap.Put())))
+            entry.bitmap = FromWic(context, bitmap.Get());
+        if (info.hIcon) DestroyIcon(info.hIcon);
+    }
+    return entry.bitmap.Get();
+}
+
+ID2D1Bitmap* Icons::Tile(ID2D1DeviceContext* context, const StartTile& tile, int pixels, HWND notify) {
+    const auto source = tile.IconSource();
+    if (source.empty() && tile.name.empty()) return nullptr;
+    const auto identity = tile.Identity();
+    if (auto* bitmap = Get(context, source, pixels, identity, true, notify)) return bitmap;
+    if (!tile.target.empty() && tile.target != source)
+        if (auto* bitmap = Get(context, tile.target, pixels, identity, true, notify)) return bitmap;
+    if (!tile.executable.empty() && tile.executable != source && tile.executable != tile.target)
+        if (auto* bitmap = Get(context, tile.executable, pixels, identity, true, notify)) return bitmap;
+    return Stock(context);
+}
+
 void Icons::Clear() {
     live_view::ClearAppearance();
     squircle = -1;
@@ -504,7 +558,7 @@ void Icons::InvalidateWindow(HWND window) {
     wchar_t prefix[32];
     swprintf(prefix, 32, L"window:%llx", static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(window)));
     const bool alive = IsWindow(window) != FALSE;
-    const HICON current = alive ? QueryWindowIconHandle(window) : nullptr;
+    HICON current = nullptr;
     auto& cache = Cache();
     for (auto it = cache.begin(); it != cache.end();) {
         if (_wcsicmp(std::get<0>(it->first).c_str(), prefix) == 0) {
@@ -512,6 +566,12 @@ void Icons::InvalidateWindow(HWND window) {
                 it = cache.erase(it);
                 continue;
             }
+            if (GetTickCount64() - it->second.checkedAt < 250) {
+                ++it;
+                continue;
+            }
+            it->second.checkedAt = GetTickCount64();
+            if (!current) current = QueryWindowIconHandle(window);
             if (current && current != it->second.windowIcon) {
                 it->second.stale = true;
             }
@@ -535,7 +595,9 @@ bool Icons::RefreshStale() {
     auto& cache = Cache();
     bool marked = false;
     for (auto& [key, entry] : cache) {
-        if (entry.stale || EntryIsStale(std::get<0>(key), entry, now)) {
+        // File and package stamps are checked on use. A shell broadcast must
+        // not synchronously walk every document and network path ever shown.
+        if (entry.stale || (std::get<0>(key).starts_with(L"window:") && EntryIsStale(std::get<0>(key), entry, now))) {
             entry.stale = true;
             marked = true;
         }

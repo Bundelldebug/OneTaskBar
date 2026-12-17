@@ -55,7 +55,6 @@ void QuickPanel::DrawReferenceEditor(ID2D1DeviceContext* context) {
     Press(context, kResetBoard, reset, [&] {
         draw::Label(context, L"배치 초기화", 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Center, reset, soft, false);
     });
-    if (picking) DrawPicker(context);
 }
 
 }  // namespace otb

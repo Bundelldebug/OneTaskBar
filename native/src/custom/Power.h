@@ -22,6 +22,7 @@ void ReloadPower(const Json& settings);
 void StopPower();
 
 // Battery power in watts: positive charging, negative discharging; NaN when the driver does not report it.
+bool CheckPowerWindow();
 double BatteryFlow();
 // Watts a battery-less PC draws now (calibrated), or -1 (no maximum entered or live display off).
 double DesktopDraw(int maximum);

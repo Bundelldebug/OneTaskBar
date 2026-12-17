@@ -6,8 +6,10 @@
 
 #include "launcher/FolderName.h"
 #include "launcher/LauncherField.h"
-#include "launcher/LauncherPanel.h"
+#include "launcher/AdaptiveLauncher.h"
 #include "ui/DockLook.h"
+#include "ui/MediaCard.h"
+#include "system/AudioWatcher.h"
 #include "launcher/TileDrag.h"
 #include "shell/PhoneCompanion.h"
 #include "shell/StartData.h"
@@ -18,9 +20,11 @@ namespace otb {
 // The native Start menu (the C# StartWindow): a 940-wide glass panel above the dock with the search field, the pinned
 // apps (six columns, eighteen to a page, folders), the recent documents, a footer (user folder, documents, phone,
 // settings, power) and on the right the Phone Link pane.
-class StartMenu : public LauncherPanel {
+class StartMenu : public AdaptiveLauncher {
 public:
     StartMenu();
+    ~StartMenu() override;
+    std::function<void()> openOutput;
     // "모든 앱  ›" and the search field hand over to these.
     void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
     void SetSettings(std::function<void()> action) { settings = std::move(action); }
@@ -59,7 +63,7 @@ private:
     };
 
     void Load() override;
-    D2D1_SIZE_F Preferred() override;
+    D2D1_SIZE_F NaturalSize() override;
     bool TunedPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, float radius) const override {
         return dock_look::PaintStart(context, shape, radius);
     }
@@ -77,7 +81,9 @@ private:
             return true;
         }
         if (width > 60) {
-            box = D2D1::RectF(24.f, 20.f, width - 24.f, 64.f);
+            const float inset = std::max(0.f, width - mainWidth);
+            const bool wide = phoneEnabled && width - inset >= (mediaColumn ? 740.f : 830.f);
+            box = D2D1::RectF(24 + inset, 23, width - (wide ? 302.f : 24.f), 67);
             return true;
         }
         return false;
@@ -89,10 +95,25 @@ private:
     bool Plain(int id) const override { return id == kSearch || id == kFolderName; }
     bool Back() override;
     void Leaving() override {
+        EndLayout();
         drag.Cancel();
         CommitName();
     }
-    bool Pointer(UINT message, float x, float y) override { return drag.Pointer(message, x, y); }
+    bool Pointer(UINT message, float x, float y) override;
+    void StartPlayback();
+    void StopPlayback();
+    void FitPlayback(float baseWidth);
+    void DrawPlayback(ID2D1DeviceContext* context, float left, float top);
+    bool PlaybackMessage(UINT message, WPARAM timer);
+    bool PlaybackCommand(int id);
+    enum { Output = 80, Shuffle, Previous, Play, Next, Seek, Fold, Art };
+    std::unique_ptr<MediaSession> playback;
+    std::unique_ptr<AudioWatcher> audio;
+    MediaSession::State track;
+    MediaCard player{{Output, Shuffle, Previous, Play, Next, Seek, Fold, Art}, 89};
+    bool folded = false;
+    float mainLeft = 24, mainWidth = 662;
+    float mediaWidth = 0, mediaHeight = 0, mediaColumn = 0;
     void Wheel(int delta) override;
     input::TouchScroll TouchScrolling() const override { return input::TouchScroll::Pages; }
     bool Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) override;

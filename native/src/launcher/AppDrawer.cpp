@@ -30,7 +30,7 @@ constexpr float kCellHeight = 112;
 constexpr int kColumns = 6;
 }  // namespace
 
-AppDrawer::AppDrawer() : LauncherPanel(L"One TaskBar · apps", 32) {
+AppDrawer::AppDrawer() : AdaptiveLauncher(L"One TaskBar · apps", 32) {
     searchField.redraw = [this] {
         if (surface.Visible()) Render();
     };
@@ -108,6 +108,7 @@ void AppDrawer::AppsChanged() {
 }
 
 void AppDrawer::Load() {
+    EndLayout();
     if (opened) opened();
     tiles = LoadAppScreen();
     ResolveNames();
@@ -143,7 +144,7 @@ void AppDrawer::OpenFolder(const std::wstring& key) {
     offset.value = 0;
     scrollTarget = 0;
     ResetPresses();
-    Render();
+    Refit();
 }
 
 void AppDrawer::CommitName() {
@@ -185,7 +186,7 @@ void AppDrawer::ReloadTiles() {
     offset = Tween{};
     offset.value = scrollTarget = scroll;
     ResetPresses();
-    Render();
+    Refit();
 }
 
 bool AppDrawer::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
@@ -306,6 +307,18 @@ void AppDrawer::DrawDrawerHeader(ID2D1DeviceContext*& context, float& right, flo
     }
 }
 
+D2D1_SIZE_F AppDrawer::NaturalSize() {
+    const bool dex = DexReference();
+    const int columns = dex ? 8 : kColumns;
+    const int rows = (int(Current().size()) + columns - 1) / columns;
+    const bool hiddenRow = HiddenPresent() > 0 || showHidden;
+    float header = dex ? 70.f : 186.f;
+    if (dex && hiddenRow) header += 32;
+    if (!openFolder.empty()) header += dex ? 44 : 50;
+    const float natural = header + std::max(1, rows) * (dex ? 84.f : kCellHeight);
+    return D2D1::SizeF(dex ? 656.f : 720.f, std::clamp(natural, 300.f, dex ? 604.f : 680.f));
+}
+
 void AppDrawer::Content(ID2D1DeviceContext* context) {
     if (DexReference()) {
         DrawReferenceGrid(context);
@@ -353,7 +366,7 @@ void AppDrawer::DrawTile(ID2D1DeviceContext* context, const StartTile& tile, con
     if (tile.Folder()) {
         DrawFolderIcon(context, tile, icon, scale, surface.Handle());
     } else {
-        if (auto* bitmap = Icons::Get(context, tile.IconSource(), int(edge * scale + .5f), tile.Identity(), true, surface.Handle()))
+        if (auto* bitmap = Icons::Tile(context, tile, int(edge * scale + .5f), surface.Handle()))
             context->DrawBitmap(bitmap, icon, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     float labelTop = icon.bottom + (dexReference ? 3.f : reference ? 4.f : 7.f);
@@ -396,7 +409,7 @@ void AppDrawer::HandleDrawerAction(int& id) {
     case kHiddenToggle:
         showHidden = !showHidden;
         Refilter();
-        Render();
+        Refit();
         break;
     case kFolderBack:
         Back();
