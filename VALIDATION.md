@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.0 A1A2 release 2026-12-17
+
+Final 78181be exe SHA256 1D47CF6C9150E0386EB8E49EA9CD6BD891B2E65BDFABD14D6B4E360E72E242BF. Fresh .qa-data/a1a2-test/summary.txt passed display-parts, dock-power, icons, start-phone, activity-output and reference-ui. Owned popup and simulated appbar entry cover resize, temporary focus loss and destroy without an exit message. No exclusive game or physical secondary monitor check.
+
+Native Test-NativeSession Fresh via tools/Measure-Runtime.ps1, 20s main and guard, both restored owner. PowerShell Core could not load System.Web, default Windows PowerShell policy blocked scripts. Windows PowerShell with process-local RemoteSigned worked.
+* .qa-data/a1a2-base/summary.json, interim build on 8e7e6c1 SHA256 AAED4BD80C4DED9C70F0A863E9D9EC1AABFDB43A99745D9DDD85FFDA28E5D739, CPU 0.2732%, final working set 163.78 MiB, private WS 66.77 MiB, private bytes 175.75 MiB.
+* After timer coalescing and cleanup on display role changes, .qa-data/a1a2-final/summary.json, CPU 0.2874%, final working set 161.51 MiB, private WS 64.77 MiB, private bytes 177.08 MiB. No measured idle CPU improvement. Fullscreen-only timer inactive during idle.
+* .qa-data/release-10.0.0-A1A2 verified setup extraction, 16 files, product version and hashes. GitHub SHA256 for setup 768D2B26142A773B16E941EF4D6CDEEB15CA992F6E7854437770FFA90DBD2DE8 and ZIP FB32432BFFA8DFB36923D177668E2B85D672010B633EDF6A68CA2E043516BAC3 matched local files. Public stable tag points to 78181be.
+
 ## Native launcher and panel changes 2026-12-17
 
 Local x64 build of `8c842b2` from base `3e2f24f`, OneTaskBarNative.exe SHA256 `3FE3DAA8ABBEFBED933FCB2B4C694A0E99D7AC50523A666AF3D69FF88EFA2770`. New isolated checks in `.qa-data/next-matched/summary.txt` all exited 0 (start-phone, media-art, media-logo, icons, dock-power, activity-output, reference-ui, loading, reference-motion). The Start capture shows matching 260 by 584 panes and all three previously missing pinned icons. Sample media only. Hidden launcher recovery was exercised. Original intermittent stalls, live playback and hardware transitions remain unverified.

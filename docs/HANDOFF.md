@@ -1,5 +1,10 @@
 # Shared handoff
 
+## 10.0.0 A1A2 stable published 2026-12-17
+
+Owner requested recovery after closing or leaving fullscreen and A1A2 publication. Base 8e7e6c1, release commit 78181be on codex/release-9-5-0. GitHub latest verified at https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A2 with all three asset digests checked. Dock.cpp/.h, DockDisplays.cpp/.h and DockComponentFullscreen.cpp revalidate the foreground cover only while concealed for fullscreen. DockDisplayChecks.cpp exercises missing shell exit notifications. Native CMake, build and packaging defaults and docs/RELEASE_NOTES_10.0.0-A1A2.md updated. See VALIDATION.md for measurements.
+The isolated runtime runner restored the installed A1A1 development build. A1A2 installation was not part of this release request. Next live checks are exclusive games and multi-monitor changes. Existing unrelated working tree changes remain untouched.
+
 ## Native next version development — 2026-12-17
 
 Owner-requested local install at 14:29 KST. Installed source 8c842b2 as 10.0.0 A1A1 using the verified payload with -PreserveStartup -NoShortcut. Installed SHA256 3FE3DAA8ABBEFBED933FCB2B4C694A0E99D7AC50523A666AF3D69FF88EFA2770 matches VALIDATION.md. Both installed processes responded after restart. Backup native-20261217-142932-741. No publication.
