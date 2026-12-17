@@ -2,12 +2,14 @@
 
 ## Native next version development — 2026-12-17
 
+Owner-requested local install at 14:29 KST. Installed source 8c842b2 as 10.0.0 A1A1 using the verified payload with -PreserveStartup -NoShortcut. Installed SHA256 3FE3DAA8ABBEFBED933FCB2B4C694A0E99D7AC50523A666AF3D69FF88EFA2770 matches VALIDATION.md. Both installed processes responded after restart. Backup native-20261217-142932-741. No publication.
+
 Base `3e2f24f` on `codex/release-9-5-0`. Local work only. The pre-existing changes in .gitignore, AGENTS.md and CLAUDE.md and the untracked native build files remain outside this work. No release number was requested.
 
 * Source `746d8c1` covers the owner's eight requests. Native shell Icons/IconLoader, Dock, FolderIcon, StartMenu, AppDrawer, SearchPanel and IconShape now reject transparent shell images, isolate thumbnail loading, fall back to other sources and size marks by visible coverage. LauncherPanel, FramePacer and MediaSession address hidden surfaces and blocking calls. DetailPanel retains its output host on app-volume navigation.
 * AdaptiveLauncher animates size changes. StartMedia uses the Now Bar MediaCard on the left of Start only. The owner's latest direction reserves the right for Phone Link and requires both panes to be the same size. The earlier compact player and all-apps media experiment were superseded. SettingsPages, ShellSession and custom/Power add opt-in StartMenuMedia and PowerAverage5s. QuickEdit, QuickPanel, QuickReference and QuickSizing replace the overlay with a full-page picker and append the item at the bottom.
 * Follow-up `8c842b2` shares StartMenu side pane geometry with the MediaCard column layout. StartMenuChecks covers simultaneous display. Nine isolated checks passed in `.qa-data/next-matched/summary.txt`. Next, check active playback and output switching with a live media session on a narrow display.
-* Issue #39 changes native/packaging/Uninstall.ps1. It waits for stop and restore, handles owned menu and admin integrations and keeps the uninstall registration until file cleanup succeeds. Test a packaged install with these integrations enabled in a disposable Windows profile before release. No installation, live uninstall, public issue change or publication was requested.
+* Issue #39 changes native/packaging/Uninstall.ps1. It waits for stop and restore, handles owned menu and admin integrations and keeps the uninstall registration until file cleanup succeeds. Test a packaged install with these integrations enabled in a disposable Windows profile before release. No live uninstall, public issue change or publication was requested.
 * Next validation should stress rapid panel switching during display reconnects and hung shell providers. The original intermittent freeze has no deterministic reproduction. See root VALIDATION.md for local probes and remaining coverage.
 
 ## Native 10.0.0 A1A1 (Stable — Beta graduated) — 2026-12-15 (published & applied)
