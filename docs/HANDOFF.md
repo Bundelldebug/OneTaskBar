@@ -2,7 +2,7 @@
 
 ## Native A1A3 development build, 2026-12-19
 
-Base 19b48e3, source 574fa06. Local 10.0.0 A1A3 built with -BuildCode A1A3. SHA256 7DD6D9EED487CB01A74E32203A9F2D49B02E857222F7FC96B79710DB89B56198. No release or install. Existing agent instructions, ignore file and untracked build files untouched.
+Base 19b48e3, source 574fa06. Local 10.0.0 A1A3 built with -BuildCode A1A3. SHA256 7DD6D9EED487CB01A74E32203A9F2D49B02E857222F7FC96B79710DB89B56198. Installed at owner request on 2026-12-19 at 12:54 KST. Both app and guard responding, installed hash verified. Backup and report in .qa-data/a13-install-verified/. No publication. Existing agent instructions, ignore file and untracked build files untouched.
 
 The five requested changes cover Dock/ShellSession/SettingsPages and LocNative (opt-in HideBorderlessFullscreen on the existing badge tick), ActivityChips/LiveSourceView/LiveActivityDrop/Island/TopBar (independent loading frames), Icons/ExecutableIcon and launcher/search (WIC from executable resources), TrayIcons/TrayPixels (retries, bounded remembered images and native fallback), and DesktopWidgets/WidgetHost/WidgetPresent (hide and retry after lost drawing resources). See git show --stat 574fa06 for the full file list.
 
