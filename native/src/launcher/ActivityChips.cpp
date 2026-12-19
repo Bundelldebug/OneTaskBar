@@ -496,9 +496,7 @@ void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
     // Animate at 30fps while a spinning Prism disc or an AI response loading bar is visible.
     auto needsLiveBar = [](const activity::Item& item) {
         using K = activity::Kind;
-        return item.kind == K::PrismOverride || item.kind == K::Claude || item.kind == K::Antigravity ||
-               item.kind == K::ChatGPT || item.kind == K::Gemini || item.kind == K::Strata ||
-               item.kind == K::LMStudio || item.kind == K::OpenCode || item.kind == K::Bixby;
+        return item.kind == K::PrismOverride || live_view::LoadingBar(item);
     };
     bool disc = std::any_of(items.begin(), items.end(), needsLiveBar);
     if (disc) SetTimer(surface->Handle(), kDiscTimer, 33, nullptr);
@@ -557,6 +555,7 @@ void ActivityChips::Refresh() {
         grow = growAcross = growDown = 0;
         folding = false;
         KillTimer(surface->Handle(), kClock);
+        KillTimer(surface->Handle(), kDiscTimer);
         PlaceWindow();
         Paint();
         Animate();
@@ -574,6 +573,7 @@ void ActivityChips::Refresh() {
             shown = false;
         }
         KillTimer(surface->Handle(), kClock);
+        KillTimer(surface->Handle(), kDiscTimer);
         return;
     }
     ReconcileRunningItems(autoExpandBudsKey);
@@ -1348,10 +1348,7 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     if (!small) {
         PaintChipContents(context, item, box, fullRight, slot, face, pill, disc, words);
         // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
-        using K = activity::Kind;
-        const bool aiLoading = (item.kind == K::Claude || item.kind == K::Antigravity || item.kind == K::ChatGPT ||
-                                item.kind == K::Gemini || item.kind == K::Strata || item.kind == K::LMStudio ||
-                                item.kind == K::OpenCode || item.kind == K::Bixby) && item.progress < 0;
+        const bool aiLoading = live_view::LoadingBar(item);
         if (aiLoading && (box.right - box.left) > 80.f) {
             const float trackL = box.left + 16.f, trackR = box.right - 16.f;
             const float trackW = std::max(1.f, trackR - trackL);
@@ -2182,8 +2179,11 @@ std::optional<bool> ActivityChips::HandleChipTimer(UINT& message, WPARAM& wParam
             OpenChipSource();
         }
         if (wParam == kClock) Tick();
-        if (wParam == 7 && shown) Paint();
-        if (wParam == kDiscTimer && shown && open < 0) Paint();
+        // The expansion spring already paints every frame. Once settled the
+        // open loading bar still needs frames between 500 ms activity ticks.
+        if (shown && (wParam == 7 || (wParam == kDiscTimer && !cardScrolling)) &&
+            !FrameClock::Instance().Running(this) && !FrameClock::Instance().Running(&growTime))
+            Paint();
         if (wParam == 3) {
             KillTimer(surface->Handle(), 3);
             if (shown) Paint();

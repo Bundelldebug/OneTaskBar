@@ -1,5 +1,6 @@
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
+#include "shell/ExecutableIcon.h"
 #include "ui/LiveActivityView.h"
 
 #include <shellapi.h>
@@ -174,6 +175,12 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
     }
     bool file = source.rfind(L"shell:", 0) != 0;
     std::wstring actual = file ? ResolveFreshSource(source) : source;
+    // A shell provider can return the generic application icon as a success.
+    // Read the program's own icon without allocating an HICON or a screen DC.
+    if (file && actual.size() > 4 && _wcsicmp(actual.c_str() + actual.size() - 4, L".exe") == 0) {
+        auto embedded = ExecutableIcon(wic.Get(), actual, pixels);
+        if (embedded && VisiblePixels(wic.Get(), embedded.Get())) return embedded;
+    }
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;
     if (SUCCEEDED(SHCreateItemFromParsingName(actual.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid()))) {
@@ -358,6 +365,9 @@ std::wstring RunningProgram(const std::wstring& leaf) {
 }  // namespace
 
 Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
+    // A path saved in an AppID slot is not a shell namespace identifier.
+    if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.size() > 19 && source[18] == L':' && source[19] == L'\\')
+        return LoadWic(source.substr(17), pixels);
     auto raw = LoadWic(source, pixels);
     // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
     // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
@@ -540,6 +550,18 @@ ID2D1Bitmap* Icons::Tile(ID2D1DeviceContext* context, const StartTile& tile, int
         if (auto* bitmap = Get(context, tile.target, pixels, identity, true, notify)) return bitmap;
     if (!tile.executable.empty() && tile.executable != source && tile.executable != tile.target)
         if (auto* bitmap = Get(context, tile.executable, pixels, identity, true, notify)) return bitmap;
+    // Only the tile presenter can substitute a small folder preview. Get()
+    // returns null until the requested resolution is actually ready.
+    if (notify && !source.empty()) {
+        auto who = identity.empty() ? (source.starts_with(L"shell:AppsFolder\\") ? source.substr(17) : source) : identity;
+        std::transform(who.begin(), who.end(), who.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+        auto& cache = Cache();
+        auto it = cache.lower_bound(IconKey{source, 0, L"", false});
+        for (; it != cache.end() && std::get<0>(it->first) == source; ++it) {
+            if (it->second.bitmap && !it->second.stale && std::get<2>(it->first) == who && std::get<3>(it->first))
+                return it->second.bitmap.Get();
+        }
+    }
     return Stock(context);
 }
 

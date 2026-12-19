@@ -4,6 +4,8 @@
 namespace otb::loc {
 
 extern const Word kNative[] = {
+    {L"테두리 없는 전체화면에서 작업표시줄 숨기기", L"Hide the taskbar in borderless fullscreen", L"ボーダーレス全画面でタスクバーを隠す", L"无边框全屏时隐藏任务栏"},
+    {L"게임이나 앱이 모니터 전체를 덮으면 해당 화면의 작업표시줄을 숨깁니다", L"Hide the taskbar on the display covered by a game or app.", L"ゲームやアプリが画面全体を覆うと、その画面のタスクバーを隠します", L"游戏或应用占满显示器时隐藏该屏幕的任务栏"},
     {L"상단바 홈", L"Top bar home", L"トップバーのホーム", L"顶栏主页"},
     {L"업데이트 후 종료", L"Update and shut down", L"更新してシャットダウン", L"更新并关机"},
     {L"업데이트 후 다시 시작", L"Update and restart", L"更新して再起動", L"更新并重启"},

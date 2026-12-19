@@ -51,6 +51,18 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     manager.RefreshComponentFullscreen(cover);
     check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
     dock.SetDisplayParts(true, true);
+    const bool savedOption = dock.hideBorderless;
+    SetWindowLongPtrW(cover, GWL_EXSTYLE, 0);
+    ShowWindow(cover, SW_SHOWNOACTIVATE);
+    dock.hideBorderless = false;
+    dock.RecheckFullscreen(cover);
+    check(L"Borderless detection is optional", !dock.concealedFull);
+    dock.hideBorderless = true;
+    dock.RecheckFullscreen(cover);
+    check(L"Borderless entry without shell notification", dock.concealedFull && !dock.apps.Visible());
+    ShowWindow(cover, SW_HIDE);
+    dock.RecheckFullscreen(cover);
+    dock.hideBorderless = savedOption;
     int exits = 0;
     auto previous = dock.fullscreenChanged;
     dock.fullscreenChanged = [&](bool full) {

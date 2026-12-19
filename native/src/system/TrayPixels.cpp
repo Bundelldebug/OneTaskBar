@@ -31,6 +31,7 @@ bool Frame::Read(HWND window) {
     if (w != width || h != height || !bitmap) {
         Clear();
         dc = CreateCompatibleDC(nullptr);
+        if (!dc) return false;
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(info.bmiHeader);
         info.bmiHeader.biWidth = w;
@@ -43,6 +44,10 @@ bool Frame::Read(HWND window) {
             return false;
         }
         previous = SelectObject(dc, bitmap);
+        if (!previous || previous == HGDI_ERROR) {
+            Clear();
+            return false;
+        }
         width = w;
         height = h;
     }

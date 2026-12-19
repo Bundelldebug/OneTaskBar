@@ -228,6 +228,7 @@ private:
     void CheckAutoHide();
     void Present(bool show);
     void ApplyPresence();
+    bool hideBorderless = false;
     bool autoHide = false, away = false, menuOpen = false, fullRevealed = false;
     HWND edge = nullptr;
     ULONG shellIconWatch = 0;

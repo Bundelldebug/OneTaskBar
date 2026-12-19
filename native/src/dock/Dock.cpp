@@ -1471,7 +1471,15 @@ int Dock::HitStatus(int x) const {
 
 // Explorer can miss ABN_FULLSCREENAPP(FALSE) on a resize or process exit.
 void Dock::RecheckFullscreen(HWND foreground) {
-    if (!concealedFull || !displayApps) return;
+    if (!displayApps) return;
+    if (!concealedFull) {
+        if (!hideBorderless || !foreground || !DockDisplays::CoversComponent(foreground, Monitor())) return;
+        if (GetWindowLongPtrW(foreground, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return;
+        Conceal(true, concealedTray);
+        fullscreenOwner = foreground;
+        if (fullscreenChanged) fullscreenChanged(true);
+        return;
+    }
     // Start and Search temporarily take focus over the still-fullscreen app.
     if (!foreground) foreground = fullscreenOwner;
     if (DockDisplays::CoversComponent(foreground, Monitor())) {
@@ -2057,6 +2065,9 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             return RefreshVisibleApps();
         }
         if (wParam == 41) {
+            // Reuse the existing badge tick for games that resize without an appbar event.
+            if (hideBorderless && !concealedFull && displayApps)
+                RecheckFullscreen(DockDisplays::ExternalWindow(GetForegroundWindow()));
             return RefreshFlashingApps();
         }
         if (wParam == 7) {
@@ -2545,6 +2556,7 @@ void Dock::LoadDockOptions(auto& settings) {
     duoPhase = -1;
     searchButton = settings["DockSearchButton"].Bool(true);
     desktopsButton = settings["DockDesktopsButton"].Bool(true);
+    hideBorderless = settings["HideBorderlessFullscreen"].Bool(false);
     behindDock = settings["MaximizedBehindDock"].Bool(false);
     systemStart = settings["NativeStartButton"].Bool(false);
     MONITORINFO display{sizeof(display)};

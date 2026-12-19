@@ -233,6 +233,14 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
     Pump(2500);  // the load and the network rates need a second reading
     step("default shown apart", widgets.size() >= 6 && apart());
     pictures(L"default");
+    if (!widgets.empty()) {
+        auto& sample = *widgets.front();
+        sample.target.Reset();
+        Paint(sample);
+        step("lost target hides the input window", sample.retryDrawing && !IsWindowVisible(sample.window));
+        Pump(1350);
+        step("retry recreates the layered widget", !sample.retryDrawing && sample.target && IsWindowVisible(sample.window));
+    }
 
     VerifySelection(step, pictures, again, apart);
 

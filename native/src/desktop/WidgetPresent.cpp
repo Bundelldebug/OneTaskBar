@@ -23,6 +23,14 @@ namespace {
 
 constexpr UINT_PTR kTimer = 1;
 
+void RetryDrawing(auto& widget) {
+    // An empty layered child must not intercept clicks on the desktop.
+    if (!widget.retryDrawing) ShowWindow(widget.window, SW_HIDE);
+    widget.retryDrawing = true;
+    widget.ReleaseDrawing();
+    SetTimer(widget.window, kTimer, 1000, nullptr);
+}
+
 D2D1_COLOR_F Argb(int a, int r, int g, int b) { return D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f); }
 
 Com<ID2D1LinearGradientBrush> Gradient(ID2D1DeviceContext* context, std::initializer_list<D2D1_GRADIENT_STOP> stops, D2D1_POINT_2F from, D2D1_POINT_2F to) {
@@ -216,14 +224,15 @@ bool DesktopWidgets::DrawWidgetHeader(auto& widget, float& scale) {
     header.bmiHeader.biPlanes = 1;
     header.bmiHeader.biBitCount = 32;
     widget.bitmap = CreateDIBSection(widget.memory, &header, DIB_RGB_COLORS, &widget.bits, nullptr, 0);
+    if (!widget.memory || !widget.bitmap || !widget.bits) return true;
     widget.old = SelectObject(widget.memory, widget.bitmap);
+    if (!widget.old || widget.old == HGDI_ERROR) return true;
     D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * scale, 96 * scale);
     Graphics::Instance().D2DFactory()->CreateDCRenderTarget(&properties, widget.target.Put());
     if (!widget.target) return true;
     RECT whole{0, 0, widget.pw, widget.ph};
-    widget.target->BindDC(widget.memory, &whole);
-    return false;
+    return FAILED(widget.target->BindDC(widget.memory, &whole));
 }
 
 void DesktopWidgets::DrawSelectionState(auto& tile, auto& picked, auto& kind, auto& top, auto& bottom) {
@@ -269,12 +278,11 @@ void DesktopWidgets::DrawWidgetContent(auto& widget, float& width, float& height
     if (FAILED(context->EndDraw())) {
         // A lost target: the next draw makes everything again.
         context.Reset();
-        widget.ReleaseDrawing();
-        SetTimer(widget.window, kTimer, 1000, nullptr);
+        RetryDrawing(widget);
         return;
     }
     Present(widget);
-    SetTimer(widget.window, kTimer, tile.NextChange(now), nullptr);
+    if (!widget.retryDrawing) SetTimer(widget.window, kTimer, tile.NextChange(now), nullptr);
 }
 
 void DesktopWidgets::DrawCardHitArea(D2D1_RECT_F& card, auto& context) {
@@ -392,16 +400,12 @@ void DesktopWidgets::Paint(Widget& widget) {
     const Wallpaper& wallpaper = screen.wallpaper;
     float w = widget.width, h = widget.height;
     ++widget.painted;
-    if (!widget.memory) {
-        if (DrawWidgetHeader(widget, scale)) return;
-    }
-    if (!widget.target) return;
-    if (!widget.face) {
-        if (DrawWidgetFace(widget, scale, w, h)) return;
-    }
+    if ((!widget.memory && DrawWidgetHeader(widget, scale)) || !widget.target ||
+        (!widget.face && DrawWidgetFace(widget, scale, w, h)))
+        return RetryDrawing(widget);
     Com<ID2D1DeviceContext> context;
     widget.face->QueryInterface(__uuidof(ID2D1DeviceContext), context.PutVoid());
-    if (!context) return;
+    if (!context) return RetryDrawing(widget);
     WidgetTile& tile = widget.tile;
     // DesktopWidgetView.Shape: a pill for one-row wide tiles, else radius 28.
     float radius = tile.Pill() ? std::min(w, h) / 2 : 28.f;
@@ -455,10 +459,10 @@ void DesktopWidgets::Present(Widget& widget) {
     if (!widget.target || !widget.face || !widget.window) return;
     Com<ID2D1Bitmap> face;
     widget.face->GetBitmap(face.Put());
-    if (!face) return;
+    if (!face) return RetryDrawing(widget);
     Com<ID2D1DeviceContext> context;
     widget.target->QueryInterface(__uuidof(ID2D1DeviceContext), context.PutVoid());
-    if (!context) return;
+    if (!context) return RetryDrawing(widget);
     float w = widget.width, h = widget.height;
     float radius = widget.tile.Pill() ? std::min(w, h) / 2 : 28.f;
     D2D1_RECT_F card = D2D1::RectF(0, 0, w, h);
@@ -474,14 +478,25 @@ void DesktopWidgets::Present(Widget& widget) {
     if (FAILED(context->EndDraw())) {
         context.Reset();
         face.Reset();
-        widget.ReleaseDrawing();
-        SetTimer(widget.window, kTimer, 1000, nullptr);
+        RetryDrawing(widget);
         return;
     }
     POINT origin{0, 0};
     SIZE size{widget.pw, widget.ph};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(widget.window, nullptr, nullptr, &size, widget.memory, &origin, 0, &blend, ULW_ALPHA);
+    if (widget.delay <= 0 && widget.appear >= 1) {
+        // A bare card has a 1/255 hit layer even when its content failed.
+        const auto* pixels = static_cast<const uint32_t*>(widget.bits);
+        if (!pixels || std::none_of(pixels, pixels + size_t(widget.pw) * widget.ph,
+                                    [](uint32_t pixel) { return (pixel >> 24) > 1; }))
+            return RetryDrawing(widget);
+    }
+    if (!UpdateLayeredWindow(widget.window, nullptr, nullptr, &size, widget.memory, &origin, 0, &blend, ULW_ALPHA))
+        return RetryDrawing(widget);
+    if (widget.retryDrawing) {
+        widget.retryDrawing = false;
+        ShowWindow(widget.window, SW_SHOWNOACTIVATE);
+    }
 }
 
 void DesktopWidgets::Animate(Widget& widget) {

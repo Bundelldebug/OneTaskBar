@@ -18,6 +18,10 @@
 #include <filesystem>
 #include <fstream>
 
+namespace otb::tray_detail {
+TrayIconImage IconFromExecutable(const std::wstring& executable);
+}
+
 namespace otb::pinned_checks {
 struct Fixture {
     unsigned left = 0, context = 0;
@@ -421,6 +425,12 @@ bool PinnedTraySource::Check() {
         checks.Push(std::move(entry));
         passed = passed && ok;
     };
+    wchar_t executable[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, executable, MAX_PATH);
+    const auto fallback = tray_detail::IconFromExecutable(executable);
+    record(L"Missing overflow capture can use visible executable pixels",
+           fallback.width && fallback.height && std::any_of(fallback.pixels.begin(), fallback.pixels.end(),
+               [](uint32_t pixel) { return (pixel >> 24) >= 16; }));
     return ExerciseClassicTray(passed, checks, record);
 }
 }

@@ -338,7 +338,7 @@ void DesktopWidgets::HandleWidgetPointer(HWND& window, LPARAM& lParam, auto& wid
 
 void DesktopWidgets::UpdateWidgetPress(HWND& window, auto& widget) {
     // Nobody sees a covered widget: a live one looks again later instead of drawing.
-    if (Live(widget->tile.family) && (widget->owner->assumeCovered || CoveredBy(window))) {
+    if (!widget->retryDrawing && Live(widget->tile.family) && (widget->owner->assumeCovered || CoveredBy(window))) {
         SYSTEMTIME now;
         GetLocalTime(&now);
         SetTimer(window, kTimer, widget->tile.NextChange(now), nullptr);

@@ -5,6 +5,7 @@
 #include "launcher/FolderIcon.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
+#include "shell/ExecutableIcon.h"
 #include "shell/Pins.h"
 #include "shell/DataStore.h"
 #include "gfx/Surface.h"
@@ -118,6 +119,13 @@ static void CheckAutomaticFolder(auto& record, auto& context, auto& executable, 
 }
 
 static void CheckIconRequest(auto& record, auto& context, auto& executable) {
+    auto* wic = Graphics::Instance().Wic();
+    const auto initial = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    bool decoded = true;
+    for (int i = 0; i < 64; ++i)
+        decoded &= bool(ExecutableIcon(wic, executable, 32 + i));
+    record(L"Repeated embedded icon decoding keeps GDI usage bounded",
+           decoded && GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= initial + 3);
     // Use the actual shell loader. Repeated renders must share a decode and a single signal.
     HWND target = CreateWindowW(L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
     auto request = [&] { return Icons::Get(context.Get(), executable, 48, L"fixture:red", true, target); };

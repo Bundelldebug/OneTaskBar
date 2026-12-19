@@ -1,4 +1,5 @@
 #include "settings/SettingsWindow.h"
+#include "ui/FluidLook.h"
 #include "settings/SettingsLayout.h"
 #include "shell/DataStore.h"
 #include "ui/Loc.h"
@@ -26,6 +27,9 @@ void SettingsWindow::CheckVersionPreview(auto& record, auto& click, auto& find) 
         categories = find(sections[size_t(index)].name, index) && categories;
     }
     record(L"Every visible category can be found and opened", categories);
+    record(L"Borderless fullscreen option is indexed", std::any_of(settingIndex.begin(), settingIndex.end(), [](const auto& hit) {
+        return hit.block && hit.block->title == L"테두리 없는 전체화면에서 작업표시줄 숨기기";
+    }));
     const int layout = SectionIndex(L"화면 구성");
     const int top = SectionIndex(L"상단바와 아일랜드");
     const int widgetsTop = SectionIndex(L"상단 상태 표시줄 위젯");
@@ -91,7 +95,7 @@ bool SettingsWindow::FindControlBounds(auto& key) {
     // The real page deliberately withholds input while an outgoing sheet is visible.
     // Wait only for the finite transition; a missing target after it settles is a failure.
     const auto until = GetTickCount64() + 1200;
-    while ((previous >= 0 || (style::Fluid() && style::Animations() && view.arrival < .4)) &&
+    while ((previous >= 0 || (style::Fluid() && style::Animations() && view.arrival < fluid_look::kArriveSeconds)) &&
            GetTickCount64() < until && FrameClock::Instance().Active()) {
         Sleep(8);
         FrameClock::Instance().Tick();

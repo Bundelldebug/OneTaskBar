@@ -160,6 +160,10 @@ static void DrawSourceBar(ID2D1DeviceContext*& context, auto& item, const D2D1_R
     }
 }
 
+bool LoadingBar(const activity::Item& item) {
+    return item.progress < 0 && IsAiActivity(item.kind);
+}
+
 void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
                 const std::function<void(const D2D1_RECT_F&, Action)>& key) {
     const auto ink = Ink(item);

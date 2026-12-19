@@ -13,6 +13,8 @@
 #include <cwctype>
 #include <deque>
 #include <mutex>
+#include <map>
+#include "shell/ExecutableIcon.h"
 #include <thread>
 
 #include "core/Com.h"
@@ -195,32 +197,35 @@ std::vector<Saved> ReadSaved() {
 TrayIconImage IconFromExecutable(const std::wstring& executable) {
     TrayIconImage image;
     if (executable.empty()) return image;
-    HICON icon = nullptr;
-    UINT id = 0;
-    if (PrivateExtractIconsW(executable.c_str(), 0, 48, 48, &icon, &id, 1, 0) != 1 || !icon) {
-        SHFILEINFOW sfi{};
-        if (SHGetFileInfoW(executable.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
-            icon = sfi.hIcon;
-        }
-    }
-    if (!icon) return image;
     Com<IWICImagingFactory> wic;
-    Com<IWICBitmap> wicBitmap;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid()))) return image;
+    auto wicBitmap = ExecutableIcon(wic.Get(), executable, 48);
+    if (!wicBitmap) {
+        HICON icon = nullptr;
+        UINT id = 0;
+        if (PrivateExtractIconsW(executable.c_str(), 0, 48, 48, &icon, &id, 1, 0) != 1 || !icon) {
+            SHFILEINFOW sfi{};
+            if (SHGetFileInfoW(executable.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON))
+                icon = sfi.hIcon;
+        }
+        if (!icon) return image;
+        wic->CreateBitmapFromHICON(icon, wicBitmap.Put());
+        DestroyIcon(icon);
+    }
     Com<IWICFormatConverter> converter;
     UINT w = 0, h = 0;
-    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), wic.PutVoid())) &&
-        wic && SUCCEEDED(wic->CreateBitmapFromHICON(icon, wicBitmap.Put())) && wicBitmap &&
+    if (wicBitmap &&
         SUCCEEDED(wicBitmap->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 256 && h <= 256 &&
         SUCCEEDED(wic->CreateFormatConverter(converter.Put())) &&
         SUCCEEDED(converter->Initialize(wicBitmap.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeMedianCut))) {
         std::vector<uint32_t> pixels(size_t(w) * h);
-        if (SUCCEEDED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size() * 4), reinterpret_cast<BYTE*>(pixels.data())))) {
+        if (SUCCEEDED(converter->CopyPixels(nullptr, w * 4, UINT(pixels.size() * 4), reinterpret_cast<BYTE*>(pixels.data()))) &&
+            std::any_of(pixels.begin(), pixels.end(), [](uint32_t pixel) { return (pixel >> 24) >= 16; })) {
             image.width = int(w);
             image.height = int(h);
             image.pixels = std::move(pixels);
         }
     }
-    DestroyIcon(icon);
     return image;
 }
 
@@ -366,9 +371,25 @@ struct TraySession::State {
         return ended;
     }
 
+    // Sessions can overlap while the old worker finishes. Never associate
+    // pictures by index because Explorer reorders the buttons.
+    static void Remember(TrayIconItem& item) {
+        static std::mutex cacheGate;
+        static std::map<std::pair<std::wstring, std::wstring>, TrayIconImage> pictures;
+        if (item.name.empty()) return;
+        std::lock_guard lock(cacheGate);
+        const auto key = std::make_pair(item.executable, item.name);
+        if (item.image.width) {
+            if (pictures.size() >= 96 && !pictures.count(key)) pictures.erase(pictures.begin());
+            pictures[key] = item.image;
+        } else if (auto found = pictures.find(key); found != pictures.end()) {
+            item.image = found->second;
+        }
+    }
+
+    tray_detail::Frame frame;
     // Names and pictures as they are now; true when something changed.
     bool ReadPictures() {
-        tray_detail::Frame frame;
         if (!frame.Read(tray_detail::Overflow())) return false;
         bool changed = false;
         for (size_t i = 0; i < elements.size(); ++i) {
@@ -386,6 +407,7 @@ struct TraySession::State {
             }
             if (image.width && !(image == items[i].image)) {
                 items[i].image = std::move(image);
+                Remember(items[i]);
                 changed = true;
             }
         }
@@ -421,7 +443,12 @@ private:
         if (Closed())
             return;
         tray_detail::MaskOverflow();
-        ReadPictures();
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (attempt) Sleep(55);
+            if (Closed()) return;
+            ReadPictures();
+            if (std::all_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) break;
+        }
         // Fill any icons that PrintWindow could not capture with the executable's own icon.
         {
             std::vector<std::wstring> missingPaths;
@@ -429,6 +456,7 @@ private:
                 std::lock_guard<std::mutex> lock(gate);
                 missingPaths.resize(items.size());
                 for (size_t i = 0; i < items.size(); ++i) {
+                    if (!items[i].image.width) Remember(items[i]);
                     if (items[i].image.width == 0 && !items[i].executable.empty()) {
                         missingPaths[i] = items[i].executable;
                     }
@@ -445,6 +473,14 @@ private:
                     }
                 }
             }
+        }
+        if (Closed()) return;
+        if (std::none_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) {
+            // Keep the real overflow available instead of presenting a grid of identical placeholders.
+            keep = true;
+            tray_detail::UnmaskOverflow();
+            PostMessageW(notify, message, kGone, id);
+            return;
         }
         PostMessageW(notify, message, kOpened, id);
     }
@@ -515,6 +551,7 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
             if (HWND overflow = tray_detail::Overflow()) ShowWindow(overflow, SW_HIDE);
             tray_detail::UnmaskOverflow();
         }
+        shared->frame.Clear();
         shared->elements.clear();
         shared->automation.Reset();
         if (SUCCEEDED(ready)) CoUninitialize();

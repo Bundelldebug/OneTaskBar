@@ -1,4 +1,5 @@
 #include "dock/TopBar.h"
+#include <algorithm>
 #include "dock/CompanionAppearance.h"
 #include "dock/CompanionHomeContent.h"
 #include "gfx/FrameClock.h"
@@ -66,6 +67,12 @@ void TopBar::SyncHomeStack(bool animate) {
         room=((mi.rcWork.bottom-referenceY)/glance->Scale()-90)/scale;
     const float edge=now_player::Poster(homeLargeCover,bool(media.cover),inner/scale,std::min(room,now_player::controls+(referenceLimit>=610?225.f:166.f)));
     homeStack.Sync(glanceRows,activities,animate,edge,scale);
+    constexpr UINT_PTR kHomeLoading = 0x4149;
+    const bool loading = std::any_of(homeStack.cards.begin(), homeStack.cards.end(), [](const auto& card) {
+        return card.source && live_view::LoadingBar(*card.source);
+    });
+    if (loading) SetTimer(glance->Handle(), kHomeLoading, 33, nullptr);
+    else KillTimer(glance->Handle(), kHomeLoading);
     return SyncSourceOrder(animate);
 }
 void TopBar::DrawStackItem(ID2D1DeviceContext*& context, auto& card, D2D1_RECT_F& local, auto& spot) {

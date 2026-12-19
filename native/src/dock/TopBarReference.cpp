@@ -15,6 +15,7 @@
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
 #include "ui/Loc.h"
+#include "ui/LiveActivityView.h"
 #include "ui/Style.h"
 
 #include <algorithm>
@@ -25,7 +26,7 @@ namespace otb {
 namespace {
 constexpr float kTop = 8, kHeight = 34;
 constexpr int kReferenceClock = 1;
-constexpr UINT_PTR kHomeLeave = 83;
+constexpr UINT_PTR kHomeLeave = 83, kHomeLoading = 0x4149;
 
 void Round(ID2D1DeviceContext* c, D2D1_RECT_F r, float radius, D2D1_COLOR_F ink) {
     if (r.right <= r.left || r.bottom <= r.top) return;
@@ -200,6 +201,7 @@ void TopBar::AnimateReferenceHome(bool& open, bool& immediate) {
         referencePressed=false;
         SetTimer(glance->Handle(),kHomeLeave,65,nullptr);
     }
+    if (!open) KillTimer(glance->Handle(), kHomeLoading);
     referenceHome.Target(open,style::Animations()&&!immediate);
     if(!referenceHome.moving){
         if(open)DrawReferenceHome();
@@ -547,6 +549,14 @@ bool TopBar::ReleaseNoticeSwipe() {
 std::optional<bool> TopBar::BeginHomeInput(UINT& message, WPARAM& wParam, LPARAM& lParam) {
     if(message==Radios::kRadioMessage){if(HomeInMotion())DrawReferenceHome();return true;}
     if(message==WM_TIMER&&wParam==referencePlayer.Timer()){if(referencePlayer.Tick(glance->Handle(),referenceHome.goal>0,media))DrawReferenceHome();return true;}
+    if (message == WM_TIMER && wParam == kHomeLoading) {
+        if (referenceHome.goal <= 0 || homeDetailFade > 0 || !IsWindowVisible(glance->Handle())) {
+            KillTimer(glance->Handle(), kHomeLoading);
+        } else if (!referenceHome.moving && !homeStack.Moving()) {
+            DrawReferenceHome();
+        }
+        return true;
+    }
     if(message==WM_TIMER && wParam==kHomeLeave){
         POINT at{};GetCursorPos(&at);
         const bool down=(GetAsyncKeyState(VK_LBUTTON)&0x8000) || (GetAsyncKeyState(VK_RBUTTON)&0x8000);

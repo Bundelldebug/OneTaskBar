@@ -11,7 +11,7 @@ LiveActivityDrop::LiveActivityDrop() : LauncherPanel(L"One TaskBar · live activ
     activity::Watch(Handle());
 }
 LiveActivityDrop::~LiveActivityDrop() {
-    KillTimer(Handle(), 13);
+    Leaving();
     activity::Unwatch(Handle());
 }
 bool LiveActivityDrop::TunedPlate(ID2D1DeviceContext* dc,const D2D1_RECT_F& box,float)const{
@@ -31,7 +31,12 @@ void LiveActivityDrop::Show(const activity::Item& value, float center, LiveActiv
         if(companionPixels<=0)HideNow();
         Open();
     }
+    CompanionResumed();
+}
+void LiveActivityDrop::CompanionResumed() {
     SetTimer(Handle(), 13, 500, nullptr);
+    if (live_view::LoadingBar(item)) SetTimer(Handle(), 14, 33, nullptr);
+    else KillTimer(Handle(), 14);
 }
 D2D1_SIZE_F LiveActivityDrop::Preferred() {
     if (live_view::BudsHasImage(item)) return D2D1::SizeF(380, 212);
@@ -83,16 +88,26 @@ void LiveActivityDrop::Refresh() {
     const auto key = activity::Key(item);
     for (const auto& current : activity::List()) {
         if (activity::Key(current) != key) continue;
+        const bool changed = live_view::LoadingBar(item) != live_view::LoadingBar(current);
         item = current;
+        if (changed) CompanionResumed();
         Render();
         return;
     }
     Close();
 }
 bool LiveActivityDrop::Extra(UINT message, WPARAM w, LPARAM, LRESULT&) {
+    if (message == WM_TIMER && w == 14) {
+        if (Visible()) Render();
+        else KillTimer(Handle(), 14);
+        return true;
+    }
     if (message != activity::kChangedMessage && !(message == WM_TIMER && w == 13)) return false;
     if (Visible()) Refresh();
     return true;
 }
-void LiveActivityDrop::Leaving() { KillTimer(Handle(), 13); }
+void LiveActivityDrop::Leaving() {
+    KillTimer(Handle(), 13);
+    KillTimer(Handle(), 14);
+}
 }  // namespace otb

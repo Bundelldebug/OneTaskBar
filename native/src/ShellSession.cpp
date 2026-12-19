@@ -1223,7 +1223,7 @@ struct ShellSession {
             key == "QuickPowerChargeOnly" || key == "PowerAverage5s" || key == "DesktopPowerLive" || key == "DesktopChargeIcon" || key == "PowerCalibration" ||
             key == "ChargeTransitionMs" || key == "DockOutline" || key == "PanelOutline" || key == "ClickShowsPreview" ||
             key == "RoundMaximizedWindows" || key == "MediaBesideTray" || key == "StartIconWindows" || key == "FluidMotion" || key == "FluidMotionSpeed" || key == "SliderValueNumbers" || key == "DockSearchButton" ||
-            key == "DockDesktopsButton" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockAlignLeft" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
+            key == "DockDesktopsButton" || key == "HideBorderlessFullscreen" || key == "MaximizedBehindDock" || key == "DockEdge" || key == "DockAlignLeft" || key == "DockMonitor" || key == "DesktopPowerWatts" || key == "DuoStatusIcon" || key == "Language") {
             style::Reload();
             media->Reload();
             owner->ApplySettings();

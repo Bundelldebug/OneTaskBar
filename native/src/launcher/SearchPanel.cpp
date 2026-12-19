@@ -466,7 +466,7 @@ void SearchPanel::DrawReferenceEdge(ID2D1DeviceContext*& context, const bool& re
     D2D1_RECT_F icon = D2D1::RectF(cx - edge / 2, bounds.top + 7, cx + edge / 2, bounds.top + 7 + edge);
     const int pixels = int(edge * scale + .5f);
     auto* bitmap = Icons::Get(context, app->Source(), pixels, app->appId, true, surface.Handle());
-    if (!bitmap && !app->launchTarget.empty() && !app->appId.empty())
+    if (!bitmap && !app->launchTarget.empty() && !app->appId.empty() && app->appId.find(L':') == std::wstring::npos)
         bitmap = Icons::Get(context, L"shell:AppsFolder\\" + app->appId, pixels, app->appId, true, surface.Handle());
     if (!bitmap) bitmap = Icons::Stock(context);
     if (bitmap)

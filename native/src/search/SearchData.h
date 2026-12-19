@@ -11,7 +11,11 @@ struct CatalogApp {
     std::wstring name, appId;
     std::wstring search;  // name plus the Korean aliases, for matching
     std::wstring launchTarget;  // observed standalone executables are opened directly
-    std::wstring Source() const { return launchTarget.empty() ? L"shell:AppsFolder\\" + appId : launchTarget; }
+    std::wstring Source() const {
+        if (!launchTarget.empty()) return launchTarget;
+        if (appId.size() > 2 && appId[1] == L':' && appId[2] == L'\\') return appId;
+        return L"shell:AppsFolder\\" + appId;
+    }
 };
 
 std::vector<CatalogApp> LoadCatalog();

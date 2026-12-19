@@ -90,6 +90,29 @@ bool TopBar::CheckClockSources(auto& original, auto& fixture, bool& passed, auto
         check(L"The next source opens on the replacement host", tap(1) && bar.activityDrop && bar.activityDrop->Handle() != old && bar.activityDrop->SourceKey() == activity::Key(items.back()));
         CheckRetainedSource(fixture, check, bar, tap, items, old);
     }
+    {
+        activity::Item ai;
+        ai.kind = activity::Kind::ChatGPT;
+        ai.title = L"AI";
+        ai.progress = -1;
+        ai.running = true;
+        LiveActivityDrop loading;
+        loading.Show(ai, float(GetSystemMetrics(SM_CXSCREEN)) / 2);
+        int frames = 0;
+        const auto until = GetTickCount64() + 390;
+        while (GetTickCount64() < until) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.hwnd == loading.Handle() && message.message == WM_TIMER && message.wParam == 14)
+                    ++frames;
+                DispatchMessageW(&message);
+            }
+            Sleep(3);
+        }
+        check(L"AI loading card receives multiple ticks before its first data refresh", frames >= 5 && loading.Visible());
+        check(L"Loading card captured", SaveProbeWindow(loading.Handle(), DataFolder() + L"\\loading-card.png"));
+        loading.HideNow();
+    }
     activity::Probe(false);
     activity::Shutdown();
     LauncherPanel::KeepOnDeactivate(false);
@@ -98,7 +121,7 @@ bool TopBar::CheckClockSources(auto& original, auto& fixture, bool& passed, auto
     Json report = Json::Object();
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
-    report.Set("scope", Json::Of(std::wstring(L"Own topbar pointer messages and synthetic Clock state; no global input, source invocation or live settings writes")));
+    report.Set("scope", Json::Of(std::wstring(L"Own topbar pointer messages and synthetic Clock and AI loading state; no global input, source invocation or live settings writes")));
     std::ofstream(std::filesystem::path(DataFolder()) / L"topbar-live-cards.json") << report.Serialize();
     return passed;
 }

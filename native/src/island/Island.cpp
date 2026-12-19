@@ -274,6 +274,10 @@ void Island::UpdateClocks() {
                  (content.kind == Kind::Card && content.source == Source::Media));
     // The squircle pill has no bars; only its card's waves move.
     if (squircled) bars = bars && content.kind == Kind::Card;
+    if (content.kind == Kind::Card && style::Animations()) {
+        const auto* currentItem = Activity(content.source);
+        if (currentItem && live_view::LoadingBar(*currentItem)) bars = true;
+    }
     UINT wantBars = bars ? 33 : 0;
     if (wantBars != barsPeriod) {
         barsPeriod = wantBars;

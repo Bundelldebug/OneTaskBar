@@ -395,6 +395,7 @@ void StartMenu::DrawRecent(ID2D1DeviceContext* context, const RecentItem& item, 
     } else {
         auto* icon = Icons::Get(context, item.path, int(30 * scale + .5f), L"", true, surface.Handle());
         if (!icon) icon = Icons::Stock(context, true);
+        if (!icon) glyphs::Draw(context, "folder", material::Text(), D2D1::Point2F(thumb.left + 15, cy), 24);
         if (icon) context->DrawBitmap(icon, D2D1::RectF(thumb.left, cy - 15, thumb.left + 30, cy + 15), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
     FILETIME local;
