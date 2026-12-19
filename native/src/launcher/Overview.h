@@ -57,6 +57,7 @@ private:
     };
     enum Hot : int { kNone = -1, kBack = 1, kAdd, kPrevious, kNext, kDismiss, kSwitch, kRemove, kDesktop = 100, kCard = 400, kClose = 600 };
 
+    static float ContentHeight(const MONITORINFO& info, float scale, float dockBelow);
     void Open();
     void Read();
     void Capture(const GUID& desktop, const RECT& monitor);

@@ -178,6 +178,14 @@ void Overview::ProbeShow() {
     Open();
 }
 
+float Overview::ContentHeight(const MONITORINFO& info, float scale, float dockBelow) {
+    // Work area and dock both start at the screen edge. Count their overlap
+    // once, including while the dock is floating or temporarily auto-hidden.
+    const float full = (info.rcMonitor.bottom - info.rcMonitor.top) / scale;
+    const float workBottom = (info.rcWork.bottom - info.rcMonitor.top) / scale;
+    return std::min(workBottom, full - dockBelow);
+}
+
 void Overview::Open() {
     style::Reload();
     if (prepare) prepare();
@@ -198,8 +206,10 @@ void Overview::Open() {
     scrollStrip = 0;
     surface.Place(monitor.left, monitor.top, monitor.right - monitor.left, monitor.bottom - monitor.top);
     width = (monitor.right - monitor.left) / surface.Scale();
-    height = (monitor.bottom - monitor.top) / surface.Scale();
-    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, height);
+    // Keep glass edge to edge. The grid, footer and hit boxes share the
+    // usable height, so the last row cannot slide underneath the buttons.
+    height = ContentHeight(info, surface.Scale(), style::DockBelow());
+    D2D1_RECT_F shape = D2D1::RectF(0, 0, width, (monitor.bottom - monitor.top) / surface.Scale());
     surface.SetGlassShape(shape, 0);
     surface.DrawPlate([&](ID2D1DeviceContext* context) { material::GlassPlate(context, shape, 0, false, 1); });
     Arrange();

@@ -168,6 +168,47 @@ private:
 
 public:
 
+    void OverviewFooter() {
+        Overview view;
+        view.probing = true;
+        view.desktops.resize(2);
+        view.desktops[0].name = L"Desktop 1";
+        view.desktops[1].name = L"Desktop 2";
+        MONITORINFO info{sizeof(info)};
+        info.rcMonitor = {0, 0, 2560, 1440};
+        info.rcWork = {0, 0, 2560, 1372};
+        Check(L"Overview counts the bottom dock reservation only once",
+              Overview::ContentHeight(info, 1, 68) == 1372);
+        info.rcMonitor = {-1920, -240, 0, 840};
+        info.rcWork = info.rcMonitor;
+        Check(L"Floating dock clears the footer on a scaled secondary monitor",
+              Overview::ContentHeight(info, 1.5f, 84) == 636);
+        info.rcWork.bottom -= 150;
+        Check(L"Overview respects a larger work area inset",
+              Overview::ContentHeight(info, 1.5f, 42) == 620);
+        info.rcMonitor = info.rcWork = {0, 0, 960, 640};
+        Check(L"Side docks do not consume bottom space", Overview::ContentHeight(info, 1, 0) == 640);
+        view.width = 960;
+        view.height = Overview::ContentHeight(info, 1, 68);
+        const float scale = view.surface.Scale();
+        view.surface.Place(80, 80, int(view.width * scale), int(640 * scale));
+        view.surface.Show();
+        for (double phase : {0., 1.}) {
+            view.progress = phase;
+            view.Render();
+            int clear = 0;
+            for (const auto& [box, id] : view.spots) {
+                if (id != Overview::kRemove && id != Overview::kSwitch && id != Overview::kDismiss) continue;
+                if (box.bottom <= 572 && (phase == 0 ||
+                    view.HitTest((box.left + box.right) / 2, (box.top + box.bottom) / 2) == id)) ++clear;
+            }
+            Check(phase == 0 ? L"All entering actions clear the dock" : L"All settled actions are clickable above the dock", clear == 3);
+        }
+        DeliverReferenceShell(100);
+        Check(L"Overview footer captured", SaveProbeWindow(view.Handle(), DataFolder() + L"\\overview-footer.png"));
+        view.HideNow();
+    }
+
     void OverviewMotion() {
         Overview view;
         MONITORINFO info{sizeof(info)};
@@ -200,6 +241,7 @@ bool RunReferenceShellChecks(Json& checks) {
     ReferenceShellChecks fixture{checks};
     fixture.SafeArea();
     fixture.OverviewMotion();
+    fixture.OverviewFooter();
     return fixture.passed;
 }
 }
