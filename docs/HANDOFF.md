@@ -1,5 +1,10 @@
 # Shared handoff
 
+## Native A1A4 desktop overview fix, 2026-12-19
+
+Base eb401b7, source 5c706c9. Overview.cpp/.h keeps the glass full-screen and limits the grid, footer and hit targets to the space above the dock or larger Windows work-area inset. ReferenceShellChecks.cpp adds seven passing checks including 2560x1440, scaled monitor, floating dock and clickable actions. Reference motion passed 152/153 in .qa-data/a14overview-reference-motion. The unrelated two-row app drawer size assertion also failed on the previous A1A3 binary (145/146 in .qa-data/a13baselineoverview-reference-motion). Actual game and multi-display sessions remain untested.
+Installed 10.0.0 A1A4 at 13:11 KST, SHA256 BE234564C47D1BFC07EC1292F7F44EB4E171B7AC2329C80097A7A40B4C87BA58. Both installed processes responded. Backup and report under .qa-data/a14overview-install. No publication.
+
 ## Native A1A3 development build, 2026-12-19
 
 Base 19b48e3, source 574fa06. Local 10.0.0 A1A3 built with -BuildCode A1A3. SHA256 7DD6D9EED487CB01A74E32203A9F2D49B02E857222F7FC96B79710DB89B56198. Installed at owner request on 2026-12-19 at 12:54 KST. Both app and guard responding, installed hash verified. Backup and report in .qa-data/a13-install-verified/. No publication. Existing agent instructions, ignore file and untracked build files untouched.
