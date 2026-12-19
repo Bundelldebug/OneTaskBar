@@ -1,5 +1,15 @@
 # Shared handoff
 
+## Native A1A3 development build, 2026-12-19
+
+Base 19b48e3, source 574fa06. Local 10.0.0 A1A3 built with -BuildCode A1A3. SHA256 7DD6D9EED487CB01A74E32203A9F2D49B02E857222F7FC96B79710DB89B56198. No release or install. Existing agent instructions, ignore file and untracked build files untouched.
+
+The five requested changes cover Dock/ShellSession/SettingsPages and LocNative (opt-in HideBorderlessFullscreen on the existing badge tick), ActivityChips/LiveSourceView/LiveActivityDrop/Island/TopBar (independent loading frames), Icons/ExecutableIcon and launcher/search (WIC from executable resources), TrayIcons/TrayPixels (retries, bounded remembered images and native fallback), and DesktopWidgets/WidgetHost/WidgetPresent (hide and retry after lost drawing resources). See git show --stat 574fa06 for the full file list.
+
+Isolated reports under .qa-data/a13verified-{display-parts,chips,live-cards,icons,pinned-tray,options,widgets}. All seven passed on the hash above. Earlier options runs clicked at 400 ms before 480 ms arrival completed. The probe now uses the view's actual duration. The a13final-icons run caught preview substitution violating the async completion contract. Moved that behavior into Tile only. An additional local read-only check decoded visible embedded icon pixels for seven installed programs from the supplied examples.
+
+Open issue for extended validation: running pre-update process measured 9999 GDI objects. No allocation source proven. Track counts through long sessions, Explorer restarts and sleep/resume. Verify live overflow and game transitions on multiple displays. The isolated tests exercise synthetic tray capture, executable fallback, widget target loss, card timer dispatch and owned-window coverage. They do not demonstrate long-term resource stability or physical game performance.
+
 ## 10.0.0 A1A2 stable published 2026-12-17
 
 Owner requested recovery after closing or leaving fullscreen and A1A2 publication. Base 8e7e6c1, release commit 78181be on codex/release-9-5-0. GitHub latest verified at https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A2 with all three asset digests checked. Dock.cpp/.h, DockDisplays.cpp/.h and DockComponentFullscreen.cpp revalidate the foreground cover only while concealed for fullscreen. DockDisplayChecks.cpp exercises missing shell exit notifications. Native CMake, build and packaging defaults and docs/RELEASE_NOTES_10.0.0-A1A2.md updated. See VALIDATION.md for measurements.
