@@ -1,5 +1,9 @@
 # Shared handoff
 
+## 10.0.0 A1A4 stable published 2026-12-19
+
+Owner requested GitHub publication. Release 287fd4d on codex/release-9-5-0 from base 1bbef09 updates native build/package defaults and release notes. Latest stable https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A4 points to that SHA. Verified all three GitHub asset hashes against the local release directory before and after publication. Installed executable unchanged. See VALIDATION.md for measurements and outstanding app drawer and long-session checks.
+
 ## Native A1A4 desktop overview fix, 2026-12-19
 
 Base eb401b7, source 5c706c9. Overview.cpp/.h keeps the glass full-screen and limits the grid, footer and hit targets to the space above the dock or larger Windows work-area inset. ReferenceShellChecks.cpp adds seven passing checks including 2560x1440, scaled monitor, floating dock and clickable actions. Reference motion passed 152/153 in .qa-data/a14overview-reference-motion. The unrelated two-row app drawer size assertion also failed on the previous A1A3 binary (145/146 in .qa-data/a13baselineoverview-reference-motion). Actual game and multi-display sessions remain untested.
