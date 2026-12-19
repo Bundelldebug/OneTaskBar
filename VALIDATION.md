@@ -1,5 +1,11 @@
 # Validation
 
+## Native 10.0.0 A1A4 release 2026-12-19
+
+Native source 5c706c9, installed and packaged binary BE234564C47D1BFC07EC1292F7F44EB4E171B7AC2329C80097A7A40B4C87BA58. See docs/HANDOFF.md for separate A1A3 and A1A4 checks. All seven overview additions passed. The unrelated app drawer height/width assertion failed on both binaries. Long-session GDI growth remains unverified.
+
+Two 20 s tools/Measure-Runtime.ps1 samples on installed UI 9.5 with guard, panels closed, no playback. .qa-data/a14-before.json and a14-after.json recorded CPU 0.6160% and 0.5292%, mean working set 208.72 and 208.56 MiB, mean private working set 92.18 and 92.27 MiB. Review found no sustained growth in this interval. Borderless detection reuses the badge timer, the overview uses layout arithmetic only and the tray frame is reused during refresh. No executable changes between samples or inferred speedup. .qa-data/release-10.0.0-A1A4/verification.json passed extraction and comparison of 16 files.
+
 ## Native 10.0.0 A1A2 release 2026-12-17
 
 Final 78181be exe SHA256 1D47CF6C9150E0386EB8E49EA9CD6BD891B2E65BDFABD14D6B4E360E72E242BF. Fresh .qa-data/a1a2-test/summary.txt passed display-parts, dock-power, icons, start-phone, activity-output and reference-ui. Owned popup and simulated appbar entry cover resize, temporary focus loss and destroy without an exit message. No exclusive game or physical secondary monitor check.
