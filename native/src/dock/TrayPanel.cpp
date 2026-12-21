@@ -133,7 +133,7 @@ void TrayPanel::Present() {
 // Motion.Launcher: it grows from .965 about its bottom, 12 up, and fades in; out it shrinks and fades.
 void TrayPanel::Animate(float to, bool out) {
     leaving = out;
-    shown.Start(to, out ? .145 : .34, 1);
+    shown.Start(to, out ? .12 : .19, 1);
     auto apply = [this] {
         float t = std::clamp(shown.value, 0.f, 1.f), shift = (under ? -1 : 1) * 12 * (1 - t);
         surface.SetContentMotion(t, .965f + .035f * t, .5f, under ? 0.f : 1.f, shift);

@@ -909,6 +909,9 @@ struct ShellSession {
             }
         };
         if (island) island->RefreshSafeArea();
+        if (control) control->maintainWidgets = [&widgets = widgets] {
+            if (widgets) widgets->MaintainHost();
+        };
         if (control) control->desktopChanged = [&widgets = widgets, &top = top, &displays = displays, &island = island] {
             if (island) island->Refresh();
             if (displays) displays->Rebuild();
@@ -1640,6 +1643,7 @@ struct ShellSession {
             control->switchKey = nullptr;
             control->taskViewKey = nullptr;
             control->desktopChanged = nullptr;
+            control->maintainWidgets = nullptr;
             control->trayShown = nullptr;
             control->openSettings = nullptr;
             control->notificationsLinked = nullptr;

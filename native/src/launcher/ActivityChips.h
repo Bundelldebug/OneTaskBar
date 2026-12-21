@@ -229,6 +229,8 @@ private:
     // the opened card's name and detail run like the media player's title when longer than their room.
     Marquee cardTitle, cardDetail;
     bool cardScrolling = false;
+    bool discTimer = false;
+    void SetDiscTimer(bool active);
     activity::Kind lastCardKind = activity::Kind::Timer;
     int cardKeys = 0;           // the open card's keys at its last drawing,
     float cardLastKey = 0;      // and its rightmost key's middle from the card's left (where the folding orb starts)

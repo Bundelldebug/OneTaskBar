@@ -3,6 +3,7 @@
 
 #include "shell/AdminSupport.h"
 #include "shell/Takeover.h"
+#include "ui/Style.h"
 
 namespace otb {
 
@@ -87,6 +88,7 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
     case WM_TIMER:
         if (wParam == kKeepTimer) {
             takeover::Maintain();
+            if (maintainWidgets) maintainWidgets();
             if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
                 admin::EnsureRunning();
         } else if (wParam == kDesktopTimer) {
@@ -111,6 +113,7 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
 LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     if (taskbarCreated && message == taskbarCreated) {
         takeover::Maintain();
+        SetTimer(window, kDesktopTimer, 800, nullptr);
         return 0;
     }
     if (auto handled = DispatchShellControl(message, w, l)) return *handled;
@@ -122,7 +125,15 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     case kSettingsMessage:
         if (openSettings) openSettings();
         return 0;
+    case WM_POWERBROADCAST:
+        if (w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
+            SetTimer(window, kDesktopTimer, 800, nullptr);
+            if (!style::Animations()) style::Reload();
+        }
+        return TRUE;
     case WM_SETTINGCHANGE:
+        if (w == SPI_SETCLIENTAREAANIMATION) style::Reload();
+        [[fallthrough]];
     case WM_DISPLAYCHANGE:
         // Several arrive together: one rebuild a moment after the last.
         if (message == WM_DISPLAYCHANGE || w == SPI_SETDESKWALLPAPER || w == SPI_SETWORKAREA) SetTimer(window, kDesktopTimer, 800, nullptr);

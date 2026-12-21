@@ -76,6 +76,17 @@ void ActivityChips::CheckClockRelease(auto& check, auto& pump) {
             return CheckClockBox(view, id, up);
         };
         pump(450);
+        if (!view.items.empty() && !view.stack) {
+            auto& motion = view.motions[activity::Key(view.items.front())];
+            motion.appear = 0;
+            motion.appearTime = FrameClock::Paced() - 2;
+            bool moving = false;
+            double seconds = .1;
+            view.StepMotions(seconds, moving);
+            check(L"Delayed first frame preserves chip arrival", moving && motion.appear > 0 && motion.appear < .5f);
+            view.Animate();
+            pump(450);
+        }
         CheckChipRefresh(check, pump, view, commands, opened, last, press);
         check(L"Release after long press cannot expand", opened == 1 && !view.Expanded());
         const auto moving = press(kChip, false);

@@ -29,6 +29,7 @@ public:
     void Start(bool beside = false);
     // The widgets read their file and the wallpaper again.
     void Rebuild();
+    void MaintainHost();
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
     // The widget gallery (C# DesktopWidgetGallery); `anchor`: where the desktop menu was opened. False when widgets
@@ -50,6 +51,7 @@ public:
     struct Widget;
 
 private:
+    bool retryHost = false;
     // WidgetPresent.cpp: Paint draws the card again, Present composes it, Animate runs its motion until it settles.
     void Paint(Widget& widget);
     void Present(Widget& widget);

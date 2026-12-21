@@ -82,6 +82,8 @@
 #include "ui/Style.h"
 #include "ui/Text.h"
 
+namespace otb { bool CheckLiveTray(); }
+
 using namespace otb;
 
 namespace {
@@ -123,11 +125,11 @@ int ProbeStartPhone() {
     return passed ? 0 : 1;
 }
 
-int ProbePinnedTray() {
+int ProbePinnedTray(bool live = false) {
     RoInitialize(RO_INIT_SINGLETHREADED);
     Graphics::Instance().Create();
     wc::Compositor::Instance().Create();
-    bool passed = PinnedTraySource::Check();
+    bool passed = live ? CheckLiveTray() : PinnedTraySource::Check();
     Icons::Clear();
     wc::Compositor::Instance().Release();
     Graphics::Instance().Release();
@@ -279,6 +281,7 @@ std::optional<int> ProbeCoreFeatures(const std::wstring& arguments) {
     if (arguments.find(L"--rows-test") != std::wstring::npos) return ProbeRows();
     if (arguments.find(L"--services-test") != std::wstring::npos) return ProbeServices();
     if (arguments.find(L"--start-phone-test") != std::wstring::npos) return ProbeStartPhone();
+    if (arguments.find(L"--live-tray-test") != std::wstring::npos) return ProbePinnedTray(true);
     if (arguments.find(L"--pinned-tray-test") != std::wstring::npos) return ProbePinnedTray();
     if (arguments.find(L"--power-cadence-test") != std::wstring::npos) return ProbePowerCadence();
     if (arguments.find(L"--nowbar-reference-test") != std::wstring::npos) return ProbeNowbarReference();

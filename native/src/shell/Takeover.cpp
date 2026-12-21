@@ -167,8 +167,8 @@ void takeover::Reveal(bool show) {
         Maintain();
         return;
     }
+    // Leave auto-hide intact during fallback so maximized windows keep their bounds.
     for (HWND window : Taskbars()) Unmask(window);
-    SetBarState(UINT(Saved()) & ~UINT(ABS_AUTOHIDE));
 }
 
 bool takeover::InUse() {

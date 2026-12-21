@@ -116,8 +116,8 @@ bool Press(IUIAutomationElement* element, bool chevron) {
     return false;
 }
 
-bool PressChevron(IUIAutomation* automation) {
-    for (auto& button : Buttons(automation, FindWindowW(L"Shell_TrayWnd", nullptr))) {
+bool PressChevron(IUIAutomation* automation, HWND root) {
+    for (auto& button : Buttons(automation, root)) {
         BSTR value = nullptr;
         std::wstring id = SUCCEEDED(button->get_CurrentAutomationId(&value)) ? Taken(value) : L"";
         if (id.rfind(L"Appid: ", 0) == 0) continue;
@@ -139,25 +139,17 @@ bool WaitOverflow(int tries) {
 bool OpenOverflow(IUIAutomation* automation) {
     if (Overflow()) return true;
     MaskOverflow();
-    if (PressChevron(automation) && WaitOverflow(100)) return true;
-    // A taskbar that hides itself may have no chevron in its tree: it is told to stay for a moment (still transparent).
-    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
-    APPBARDATA data{sizeof(data)};
-    data.hWnd = bar;
-    UINT state = UINT(SHAppBarMessage(ABM_GETSTATE, &data));
-    if (!bar || !(state & ABS_AUTOHIDE)) return false;
-    data.lParam = LPARAM(state & ~UINT(ABS_AUTOHIDE));
-    SHAppBarMessage(ABM_SETSTATE, &data);
-    bool pressed = false;
-    for (int i = 0; i < 20 && !pressed; ++i) {
-        pressed = PressChevron(automation);
-        if (!pressed) Sleep(25);
+    // Changing Explorer auto-hide even briefly resizes the desktop work area.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) Sleep(35);
+        if (Overflow()) return true;
+        HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (!bar) continue;
+        HWND area = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
+        if ((area && PressChevron(automation, area)) || PressChevron(automation, bar))
+            return WaitOverflow(100);
     }
-    bool opened = pressed && WaitOverflow(60);
-    data.lParam = LPARAM(state);
-    SHAppBarMessage(ABM_SETSTATE, &data);
-    takeover::Maintain();
-    return opened;
+    return false;
 }
 
 std::wstring Normalize(const std::wstring& value) {
@@ -432,19 +424,22 @@ private:
                 }
             }
         }
+        // Reuse a complete matching set immediately. Periodic capture updates changing badges.
+        for (auto& item : loaded) Remember(item);
         {
             std::lock_guard lock(gate);
             if (ended)
                 return;
             items = std::move(loaded);
         }
-        // Its opening animation over, so the pictures are whole.
-        Sleep(120);
-        if (Closed())
+        if (std::all_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) {
+            PostMessageW(notify, message, kOpened, id);
             return;
+        }
         tray_detail::MaskOverflow();
-        for (int attempt = 0; attempt < 3; ++attempt) {
-            if (attempt) Sleep(55);
+        // A cold Explorer may still be composing. Retry only while pictures are missing.
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            if (attempt) Sleep(35 * attempt);
             if (Closed()) return;
             ReadPictures();
             if (std::all_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) break;

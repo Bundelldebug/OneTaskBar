@@ -488,6 +488,17 @@ void ActivityChips::ReadChipOrder() {
     }
 }
 
+// Resetting a Win32 timer on every source refresh can postpone its next frame indefinitely.
+void ActivityChips::SetDiscTimer(bool active) {
+    if (active == discTimer) return;
+    if (active) {
+        discTimer = SetTimer(surface->Handle(), kDiscTimer, 33, nullptr) != 0;
+    } else {
+        KillTimer(surface->Handle(), kDiscTimer);
+        discTimer = false;
+    }
+}
+
 void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
     bool running = false;
     for (size_t i = 0; i < chips.size(); ++i) running = running || items[i].running;
@@ -499,8 +510,7 @@ void ActivityChips::ReconcileRunningItems(std::wstring& autoExpandBudsKey) {
         return item.kind == K::PrismOverride || live_view::LoadingBar(item);
     };
     bool disc = std::any_of(items.begin(), items.end(), needsLiveBar);
-    if (disc) SetTimer(surface->Handle(), kDiscTimer, 33, nullptr);
-    else KillTimer(surface->Handle(), kDiscTimer);
+    SetDiscTimer(disc);
     PlaceWindow();
     Paint();
     if (!shown) {
@@ -549,31 +559,32 @@ void ActivityChips::Refresh() {
     if (open >= 0) {
         RestoreOpenActivity();
     }
-    if (!wanted && !leaving.empty() && shown) {
-        // the last ones leave before the window goes (StepMotions hides it).
+    if (!wanted) {
+        CancelHold();
+        if (outside) UnhookWindowsHookEx(outside);
+        outside = nullptr;
+        if (hooked == this) hooked = nullptr;
         open = -1;
         grow = growAcross = growDown = 0;
         folding = false;
         KillTimer(surface->Handle(), kClock);
-        KillTimer(surface->Handle(), kDiscTimer);
-        PlaceWindow();
-        Paint();
-        Animate();
-        return;
-    }
-    if (!wanted) {
-        if (shown) {
-            open = -1;
-            grow = growAcross = growDown = 0;
-            folding = false;
+        SetDiscTimer(false);
+        KillTimer(surface->Handle(), 7);
+        cardScrolling = false;
+        FrameClock::Instance().Stop(&growTime);
+        FrameClock::Instance().Stop(&revealFrames);
+        pendingOpen.clear();
+        if (shown && !leaving.empty() && style::Animations()) {
+            PlaceWindow();
+            Paint();
+            Animate();
+        } else if (shown) {
+            leaving.clear();
             FrameClock::Instance().Stop(this);
-            FrameClock::Instance().Stop(&growTime);
             animating = false;
             surface->Hide();
             shown = false;
         }
-        KillTimer(surface->Handle(), kClock);
-        KillTimer(surface->Handle(), kDiscTimer);
         return;
     }
     ReconcileRunningItems(autoExpandBudsKey);
@@ -1637,7 +1648,7 @@ void ActivityChips::StepCardSpring(auto& settle) {
     // both ways; Fluid: opening widens first and then rises, folding drops first and then narrows. Neither swings
     // past its end, so a folding card never comes back out of its chip. The app's animation speed is in `seconds`.
     FrameClock::Instance().Run(&growTime, [this, settle](double seconds) {
-        growTime += seconds * style::Pace();
+        growTime += std::min(seconds, 1.0 / 30) * style::Pace();
         auto spring = [](double time, double omega) { return time <= 0 ? 0.0 : 1 - (1 + omega * time) * std::exp(-omega * time); };
         double t = growTime, across = spring(t, 36), down = across;
         bool opening = growTo > 0;
@@ -1692,7 +1703,7 @@ void ActivityChips::AnimateCard() {
     StepCardSpring(settle);
 }
 
-void ActivityChips::RemoveDepartedChips(double& seconds, bool& moving, bool& fluid, double& pace) {
+void ActivityChips::RemoveDepartedChips(double& seconds, bool& moving, bool& fluid, double&) {
     // Fluid's edge light runs for its first .8 s.
     double now = FrameClock::Paced();
     for (const auto& [id, motion] : motions)
@@ -1712,7 +1723,7 @@ void ActivityChips::RemoveDepartedChips(double& seconds, bool& moving, bool& flu
     }
     // the leaving ones finish; with nothing left the window goes.
     {
-        double length = (fluid ? .4 : .25) / pace;
+        double length = fluid ? .4 : .25;
         leaving.erase(std::remove_if(leaving.begin(), leaving.end(), [&](const Leaving& gone) { return now - gone.start >= length; }), leaving.end());
         if (!leaving.empty()) moving = true;
         else if (chips.empty() && shown) PostMessageW(surface->Handle(), kHideNow, 0, 0);
@@ -1727,7 +1738,15 @@ void ActivityChips::RemoveDepartedChips(double& seconds, bool& moving, bool& flu
 void ActivityChips::StepChipAppearance(double& seconds, bool& moving, bool& fluid, double& pace, auto& motion) {
     if ((motion.appear < 1 || motion.appearSpeed != 0) && !stack) {
         // the media capsule's spring (omega 36 plain, the across 30 in Fluid), timed from its arrival.
-        double t = FrameClock::Paced() - motion.appearTime, omega = fluid ? 30 : 36;
+        // Cold icons and first composition can outlast the spring. Start at the first
+        // delivered frame even if the previous frame preceded a display transition.
+        const double now = FrameClock::Paced();
+        double t = now - motion.appearTime;
+        if (motion.appear == 0 && t > .016) {
+            t = .016;
+            motion.appearTime = now - t;
+        }
+        const double omega = fluid ? 30 : 36;
         float k = float(t <= 0 ? 0 : 1 - (1 + omega * t) * std::exp(-omega * t));
         motion.appearSpeed = 0;
         if (k > .998f) motion.appear = 1;
@@ -1824,9 +1843,8 @@ void ActivityChips::Animate() {
     FrameClock::Instance().Run(this, [this](double seconds) {
         bool moving = false;
         StepMotions(seconds, moving);
-        if (shown && !chips.empty()) {
-            FrameDraw(true);
-        }
+        if (shown && (!chips.empty() || !leaving.empty()))
+            FrameDraw(!chips.empty());
         if (!moving) animating = false;
         return moving;
     });

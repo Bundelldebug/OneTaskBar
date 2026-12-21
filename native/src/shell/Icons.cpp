@@ -29,6 +29,7 @@ namespace {
 using IconKey = std::tuple<std::wstring, int, std::wstring, bool>;
 struct CachedIcon {
     Com<ID2D1Bitmap> bitmap;
+    int misses = 0;
     ULONGLONG retry = 0;
     ULONGLONG checkedAt = 0;
     FILETIME mtime{};
@@ -165,7 +166,8 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
             if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
         }
-        if (icon) wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        if (icon && icon != LoadIconW(nullptr, IDI_APPLICATION))
+            wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
         if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
         if (!bitmap && IsWindow(window)) {
             std::wstring exe = WindowProcessPath(window);
@@ -178,6 +180,8 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
     // A shell provider can return the generic application icon as a success.
     // Read the program's own icon without allocating an HICON or a screen DC.
     if (file && actual.size() > 4 && _wcsicmp(actual.c_str() + actual.size() - 4, L".exe") == 0) {
+        // The shell can synthesize a stock picture even before the program exists.
+        if (GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
         auto embedded = ExecutableIcon(wic.Get(), actual, pixels);
         if (embedded && VisiblePixels(wic.Get(), embedded.Get())) return embedded;
     }
@@ -368,31 +372,26 @@ Com<IWICBitmap> Icons::Original(const std::wstring& source, int pixels) {
     // A path saved in an AppID slot is not a shell namespace identifier.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.size() > 19 && source[18] == L':' && source[19] == L'\\')
         return LoadWic(source.substr(17), pixels);
-    auto raw = LoadWic(source, pixels);
     // an app known only by its program's name ("shell:AppsFolder\\whale.exe", as some browsers name
     // themselves to media and notifications): the icon of that program while it runs, else of the name itself.
-    if (!raw) {
+    {
         std::wstring leaf = source.rfind(L"shell:AppsFolder\\", 0) == 0 ? source.substr(17) : source;
         if (leaf.size() > 4 && leaf.find(L'\\') == std::wstring::npos && _wcsicmp(leaf.c_str() + leaf.size() - 4, L".exe") == 0) {
             std::wstring path = RunningProgram(leaf);
-            if (!path.empty()) raw = LoadWic(path, pixels);
+            if (!path.empty()) {
+                if (auto app = LoadWic(path, pixels)) return app;
+            }
         }
     }
-    return raw;
+    return LoadWic(source, pixels);
 }
 
 ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey, auto& cache, auto& bitmap) {
-    // Back off on a missing icon after 5 seconds, then a minute and eventually ten minutes.
-    static std::map<std::wstring, int> misses;
-    ULONGLONG wait = 0;
-    if (!bitmap) {
-        int count = ++misses[source];
-        if (count == 1) Log("icons", "no icon for " + Narrow(source));
-        wait = count <= 1 ? 5000 : count == 2 ? 60000 : 600000;
-    } else {
-        misses.erase(source);
-    }
+    // A missing source at sign-in must not penalize all sizes and future sessions.
     auto& entry = cache[std::move(cacheKey)];
+    if (!bitmap && !entry.misses) Log("icons", "no icon for " + Narrow(source));
+    entry.misses = bitmap ? 0 : std::min(5, entry.misses + 1);
+    const ULONGLONG wait = 500ULL << entry.misses;
     entry.bitmap = std::move(bitmap);
     entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
     entry.checkedAt = GetTickCount64();
@@ -473,7 +472,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
         } else if (found->second.bitmap || now < found->second.retry) {
             return found->second.bitmap.Get();
         } else {
-            cache.erase(found);
+            found->second.refreshing = true;
         }
     }
     Com<IWICBitmap> raw;
@@ -619,6 +618,10 @@ bool Icons::RefreshStale() {
     for (auto& [key, entry] : cache) {
         // File and package stamps are checked on use. A shell broadcast must
         // not synchronously walk every document and network path ever shown.
+        if (!entry.bitmap && entry.retry && now >= entry.retry && !entry.refreshing) {
+            entry.retry = 0;
+            marked = true;
+        }
         if (entry.stale || (std::get<0>(key).starts_with(L"window:") && EntryIsStale(std::get<0>(key), entry, now))) {
             entry.stale = true;
             marked = true;

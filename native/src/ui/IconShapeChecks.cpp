@@ -198,7 +198,8 @@ static void CheckMissingIcon(auto& record, auto& context, std::wstring& latePath
     bool initiallyMissing = Icons::Get(context.Get(), latePath, 48) == nullptr;
     bool copied = CopyFileW(executable, latePath.c_str(), FALSE);
     bool boundedRetry = copied && Icons::Get(context.Get(), latePath, 48) == nullptr;
-    Pump(5150);
+    Pump(1250);
+    record(L"Idle dock receives a retry signal after sign-in", Icons::RefreshStale());
     record(L"A missing icon is retried after becoming available without clearing all icons",
            initiallyMissing && boundedRetry && Icons::Get(context.Get(), latePath, 48));
 }

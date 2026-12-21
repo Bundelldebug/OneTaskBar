@@ -242,6 +242,27 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
         step("retry recreates the layered widget", !sample.retryDrawing && sample.target && IsWindowVisible(sample.window));
     }
 
+    if (!widgets.empty()) {
+        const auto count = widgets.size();
+        auto& sample = *widgets.front();
+        const auto x = sample.px, y = sample.py;
+        SetWindowPos(sample.window, nullptr, 7, 9, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_HIDEWINDOW);
+        MaintainHost();
+        RECT actual{};
+        step("restore hidden and displaced child", IsWindowVisible(sample.window) &&
+             GetWindowRect(sample.window, &actual) && actual.left == x && actual.top == y);
+        sample.held = sample.dragging = true;
+        sample.x += 35;
+        SendMessageW(sample.window, WM_CAPTURECHANGED, 0, 0);
+        Pump(500);
+        RECT cancelled{};
+        step("interrupted drag preserves saved position", !widgets.empty() &&
+             GetWindowRect(widgets.front()->window, &cancelled) && cancelled.left == x && cancelled.top == y);
+        if (!widgets.empty()) DestroyWindow(widgets.front()->window);
+        MaintainHost();
+        step("replace destroyed desktop child at saved position", widgets.size() == count &&
+             IsWindowVisible(widgets.front()->window) && widgets.front()->px == x && widgets.front()->py == y);
+    }
     VerifySelection(step, pictures, again, apart);
 
     CheckWidgetKinds(step, pictures, again);

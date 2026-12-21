@@ -160,6 +160,7 @@ bool DesktopWidgets::PrepareScreenWidgets(HWND& view, auto& slot, auto& widget) 
     widget->window = CreateWindowExW(WS_EX_LAYERED, kClass, L"One TaskBar · 바탕화면 위젯", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, at.x, at.y, widget->pw, widget->ph, view,
                                      nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!widget->window) {
+        retryHost = true;
         Log("widgets", "window refused " + std::to_string(GetLastError()));
         return true;
     }
@@ -214,6 +215,7 @@ void DesktopWidgets::CreateWidgetSlot(auto& settings, HWND& view) {
 }
 
 void DesktopWidgets::Start(bool probing) {
+    retryHost = false;
     beside = probing;
     if (!beside && ClassicRunning()) return;
     // The C# settings: DesktopWidgets on; the widgets of the primary monitor from desktop-widgets.json.
@@ -221,13 +223,44 @@ void DesktopWidgets::Start(bool probing) {
     if (!settings["DesktopWidgets"].Bool(false)) return;
     HWND view = DesktopView();
     if (!view) {
+        retryHost = true;
         Log("widgets", "no desktop view");
         return;
     }
     screens = ReadWidgetScreens();
-    if (screens.empty()) return;
+    if (screens.empty()) {
+        retryHost = true;
+        return;
+    }
     ReadWidgetProfile(settings);
     CreateWidgetSlot(settings, view);
+}
+
+// Explorer can recreate the desktop independently of display notifications.
+void DesktopWidgets::MaintainHost() {
+    if (beside || (widgets.empty() && !retryHost)) return;
+    for (const auto& widget : widgets)
+        if (widget->held || widget->dragging) return;
+    HWND view = widgets.empty() ? nullptr : GetParent(widgets.front()->window);
+    if (retryHost || !view) {
+        if (DesktopView()) Rebuild();
+        return;
+    }
+    for (const auto& widget : widgets) {
+        HWND child = widget->window;
+        if (!child || GetParent(child) != view || GetWindowLongPtrW(child, GWLP_USERDATA) != reinterpret_cast<LONG_PTR>(widget.get())) {
+            Rebuild();
+            return;
+        }
+        if (widget->retryDrawing) continue;
+        RECT actual{};
+        if (!GetWindowRect(child, &actual)) continue;
+        bool moved = actual.left != widget->px || actual.top != widget->py;
+        if (!moved && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) continue;
+        POINT at{widget->px, widget->py};
+        MapWindowPoints(nullptr, view, &at, 1);
+        SetWindowPos(child, HWND_TOP, at.x, at.y, widget->pw, widget->ph, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
 }
 
 // The widget's pixels from its place on its monitor.
@@ -361,13 +394,11 @@ void DesktopWidgets::HandleWidgetDrag(HWND& window, auto& widget) {
 }
 
 void DesktopWidgets::ReleaseWidgetPress(auto& widget) {
-    bool dropped = widget->held && widget->dragging, held = widget->held;
+    bool cancelled = widget->held && widget->dragging, held = widget->held;
     widget->held = widget->dragging = false;
     if (held) widget->owner->Press(*widget, false);
-    if (dropped) {
-        if (widget->selected && widget->owner->Selection().size() > 1) widget->owner->DropGroup();
-        else widget->owner->Drop(*widget);
-    }
+    // Only button-up commits a move. Capture loss can mean sleep or Explorer teardown.
+    if (cancelled) widget->owner->RebuildSoon();
     return;
 }
 
@@ -410,6 +441,12 @@ std::optional<LRESULT> DesktopWidgets::HandleWidgetEvents(UINT& message, HWND& w
 LRESULT CALLBACK DesktopWidgets::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* widget = reinterpret_cast<Widget*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (!widget) return DefWindowProcW(window, message, w, l);
+    if (message == WM_NCDESTROY) {
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        widget->window = nullptr;
+        widget->held = widget->dragging = false;
+        return DefWindowProcW(window, message, w, l);
+    }
     if (widget->touch.Message(message, w, l))
         return 0;
     if (auto handled = HandleWidgetEvents(message, window, w, widget)) return *handled;

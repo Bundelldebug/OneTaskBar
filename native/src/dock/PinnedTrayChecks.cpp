@@ -412,6 +412,39 @@ bool PinnedTraySource::ExerciseClassicTray(bool& passed, auto& checks, auto& rec
     return FinishTrayReport(passed, checks, root, host, source);
 }
 
+// Opt-in live Explorer check. Never invoke an app icon or save its name or pixels.
+bool CheckLiveTray() {
+    if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) return false;
+    for (auto name : {L"TopLevelWindowForOverflowXamlIsland", L"NotifyIconOverflowWindow"})
+        if (IsWindowVisible(FindWindowW(name, nullptr))) return false;
+    RECT work{};
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) return false;
+    RECT anchor{work.right - 180, work.bottom - 48, work.right - 148, work.bottom};
+    TrayPanel panel;
+    bool failed = false, stable = true;
+    panel.failed = [&] { failed = true; };
+    auto sample = [&] {
+        pinned_checks::Pump(5);
+        RECT current{};
+        if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &current, 0) || !EqualRect(&work, &current)) stable = false;
+    };
+    for (int round = 0; round < 3; ++round) {
+        const auto start = GetTickCount64();
+        panel.Toggle(anchor, false);
+        while (!failed && !panel.Visible() && GetTickCount64() - start < 3500) sample();
+        const auto elapsed = GetTickCount64() - start;
+        const auto count = panel.Count();
+        for (int i = 0; i < 60; ++i) sample();
+        const bool visible = panel.Visible();
+        panel.Close();
+        for (int i = 0; i < 45; ++i) sample();
+        Log("live-tray", "openMs=" + std::to_string(elapsed) + " count=" + std::to_string(count) +
+            " stable=" + std::to_string(stable) + " visible=" + std::to_string(visible));
+        if (!count || failed || !visible || !stable) return false;
+    }
+    return true;
+}
+
 bool PinnedTraySource::Check() {
     using namespace pinned_checks;
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0))
