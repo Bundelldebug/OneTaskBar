@@ -705,7 +705,15 @@ void NoticePanel::Wheel(int delta) {
 }
 
 void NoticePanel::RefreshNoticeCount() {
-    if (feed && !probe) notices = feed->Read();
+    if (feed && !probe) {
+        notices = feed->Read();
+        // Old raw WIC addresses can be reused by a later notification.
+        std::erase_if(logos, [&](const auto& pair) {
+            return std::none_of(notices.items.begin(), notices.items.end(), [&](const auto& item) {
+                return pair.first == item.logo.Get() || pair.first == item.Face().Get() || pair.first == item.artwork.Get();
+            });
+        });
+    }
     if (snapshot && !probe) snapshot(notices);
     int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
     // a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
@@ -782,7 +790,13 @@ std::optional<bool> NoticePanel::HandleNotificationEvent(UINT& message, WPARAM& 
 std::optional<bool> NoticePanel::HandleNoticeSurface(UINT& message, WPARAM& wParam) {
     switch (message) {
     case WM_SHOWWINDOW:
-        if (!wParam) player.Stop(surface.Handle());
+        if (!wParam) {
+            player.Stop(surface.Handle());
+            session.reset();
+            if (!probe) media = {};
+            logos.clear();
+            logoContext = nullptr;
+        }
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open.
         // DockHost.RefreshNoticeDot: the badge is gone while the centre is open. and what it showed is
         // seen, so it does not come back when it closes.

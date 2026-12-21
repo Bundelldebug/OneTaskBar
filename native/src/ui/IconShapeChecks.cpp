@@ -236,6 +236,18 @@ static void CheckAppIdentity(Json& fixture, auto& record, auto& context) {
         Icons::Clear();
         CheckIconCorners(record, context);
         CheckMissingIcon(record, context, latePath, executable, red, blue);
+        Icons::Clear();
+        auto oldest = Hold(Icons::Get(context.Get(), executable, 48, L"fixture:cold"));
+        Sleep(20);
+        for (int i = 0; i < 180; ++i)
+            Icons::Get(context.Get(), executable, 48, L"fixture:page" + std::to_wstring(i));
+        Sleep(20);
+        auto recent = Hold(Icons::Get(context.Get(), executable, 48, L"fixture:hot"));
+        Icons::ReleaseIdle();
+        auto reloaded = Hold(Icons::Get(context.Get(), executable, 48, L"fixture:cold"));
+        record(L"Idle cache retains recent artwork and retires older pages",
+               recent && oldest && Icons::Get(context.Get(), executable, 48, L"fixture:hot") == recent.Get() &&
+               reloaded && reloaded.Get() != oldest.Get());
     } else {
         record(L"Own graphics context available", false);
     }

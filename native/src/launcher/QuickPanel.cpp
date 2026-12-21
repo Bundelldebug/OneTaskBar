@@ -1297,7 +1297,11 @@ std::optional<bool> QuickPanel::HandleQuickDeviceChange(UINT& message, WPARAM& w
 }
 
 bool QuickPanel::Extra(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
-    if (message == WM_SHOWWINDOW && !w) player.Stop(surface.Handle());
+    if (message == WM_SHOWWINDOW && !w) {
+        player.Stop(surface.Handle());
+        session.reset();
+        if (!probeMedia) media = {};
+    }
     // Edit mode: a right click on a toggle that stands alone offers to put it into the group, on a grouped one to take
     // it out (the C# context menus).
     if (message == WM_RBUTTONUP && editing && !picking) {

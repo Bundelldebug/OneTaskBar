@@ -7,6 +7,8 @@
 #include <winstring.h>
 
 #include <algorithm>
+#include <condition_variable>
+#include <chrono>
 #include <cstdlib>
 #include <functional>
 #include <mutex>
@@ -139,10 +141,13 @@ using namespace media;
 using namespace winrt;
 
 struct MediaSession::Shared {
-    HWND target;
+    std::vector<HWND> targets;
+    std::condition_variable changed;
+    unsigned generation = 0;
     mutable std::mutex gate;
     State state;
     bool alive = true;
+    ULONGLONG connectingUntil = 0;
     Com<IManager> manager;
     Com<ISession> session;
     EventToken currentToken{}, propertiesToken{}, playbackToken{}, timelineToken{};
@@ -159,7 +164,9 @@ struct MediaSession::Shared {
     // before its thumbnail); bareTicket names that wait, and a cover arriving meanwhile cancels it.
     unsigned bareTicket = 0;
     void Post() {
-        if (alive) PostMessageW(target, kMediaMessage, 0, 0);
+        if (!alive) return;
+        for (HWND target : targets)
+            if (target) PostMessageW(target, kMediaMessage, 0, 0);
     }
 };
 
@@ -196,14 +203,15 @@ Com<IWICBitmapSource> Picture(IStream* stream, UINT longest) {
 // C# SystemServices with ArtworkUpgradeSchedule: the large cover is looked for now and, as the browser may write its
 // history late, 2 and 6 seconds later.
 void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wstring& key, const std::wstring& appId, const std::wstring& title) {
-    std::thread([shared, key, appId, title] {
+    std::thread([shared, key, appId, title, generation = shared->generation] {
         HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         // also 15 and 40 s after (Whale often writes the visit down late).
         for (DWORD wait : {0u, 2000u, 4000u, 9000u, 25000u}) {
-            Sleep(wait);
             {
-                std::lock_guard<std::mutex> lock(shared->gate);
-                if (!shared->alive || shared->sharpKey != key) break;
+                std::unique_lock lock(shared->gate);
+                if (shared->changed.wait_for(lock, std::chrono::milliseconds(wait), [&] {
+                    return !shared->alive || shared->generation != generation || shared->sharpKey != key;
+                })) break;
             }
             std::vector<unsigned char> bytes = youtube::Read(appId, title);
             if (bytes.empty()) continue;
@@ -214,8 +222,9 @@ void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wst
             UINT w = 0, h = 0;
             if (!picture || FAILED(picture->GetSize(&w, &h)) || w < 480 || h < 270) continue;
             std::lock_guard<std::mutex> lock(shared->gate);
-            if (shared->sharpKey == key) {
+            if (shared->alive && shared->generation == generation && shared->sharpKey == key) {
                 shared->sharpCover = picture;
+                shared->changed.notify_all();
                 shared->state.cover = picture;
                 ++shared->bareTicket;
                 ++shared->state.version;
@@ -232,13 +241,21 @@ void Sharpen(const std::shared_ptr<MediaSession::Shared>& shared, const std::wst
 unsigned long long PixelHash(IWICBitmapSource* picture) {
     UINT w = 0, h = 0;
     if (!picture || FAILED(picture->GetSize(&w, &h)) || !w || !h) return 0;
-    std::vector<BYTE> pixels(size_t(w) * h * 4);
-    if (FAILED(picture->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) return 0;
+    // Keep the sampling offsets of the full-image hash without a second cover-sized buffer.
+    constexpr UINT rows = 32;
+    const UINT stride = w * 4;
+    std::vector<BYTE> pixels(stride * std::min(rows, h));
     unsigned long long hash = 1469598103934665603ULL ^ ((unsigned long long)w << 32 | h);
-    size_t step = std::max<size_t>(1, pixels.size() / 65536);
-    for (size_t i = 0; i < pixels.size(); i += step) {
-        hash ^= pixels[i];
-        hash *= 1099511628211ULL;
+    const size_t step = std::max<size_t>(1, size_t(stride) * h / 65536);
+    size_t next = 0;
+    for (UINT y = 0; y < h; y += rows) {
+        WICRect rect{0, int(y), int(w), int(std::min(rows, h - y))};
+        if (FAILED(picture->CopyPixels(&rect, stride, UINT(pixels.size()), pixels.data()))) return 0;
+        const size_t start = size_t(y) * stride;
+        for (; next < start + size_t(rect.Height) * stride; next += step) {
+            hash ^= pixels[next - start];
+            hash *= 1099511628211ULL;
+        }
     }
     return hash;
 }
@@ -251,9 +268,13 @@ void Decode(const std::shared_ptr<MediaSession::Shared>& shared, unsigned reques
     if (FAILED(reference->OpenReadAsync(opening.Put()))) return;
     Await(opening.Get(), IID_AsyncStreamHandler, [shared, request](IInspectable* stream) {
         if (!stream) return;
+        {
+            std::lock_guard lock(shared->gate);
+            if (!shared->alive || request != shared->request || shared->sharpCover) return;
+        }
         Com<IStream> classic;
         if (FAILED(CreateStreamOverRandomAccessStream(stream, __uuidof(IStream), classic.PutVoid()))) return;
-        Com<IWICBitmapSource> picture = Picture(classic.Get(), 0);
+        Com<IWICBitmapSource> picture = Picture(classic.Get(), 1280);
         if (!picture) return;
         unsigned long long hash = PixelHash(picture.Get());
         std::lock_guard<std::mutex> lock(shared->gate);
@@ -338,6 +359,7 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
         ReadTimeline(session, next, start, end);
     }
     std::lock_guard<std::mutex> lock(shared->gate);
+    if (!shared->alive || session.Get() != shared->session.Get()) return;
     auto& state = shared->state;
     shared->start = start;
     shared->end = end;
@@ -365,24 +387,21 @@ void ReadPlayback(const std::shared_ptr<MediaSession::Shared>& shared) {
 
 void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared);
 
-static void RefreshChangedTrack(auto& shared, const std::wstring& key, bool& newTrack) {
+static void RefreshChangedTrack(auto& shared, bool newTrack) {
     // a browser that goes on to the next track by itself names it first and changes the picture a
     // moment later, without saying so: the picture is read again 0.5, 1.5, 3 and 6 s on.
     if (newTrack) {
-        std::weak_ptr<MediaSession::Shared> weak = shared;
-        std::thread([weak, key] {
+        std::thread([shared, generation = shared->generation] {
             HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             for (DWORD wait : {500u, 1000u, 1500u, 3000u}) {
-                Sleep(wait);
-                auto alive = weak.lock();
-                if (!alive) break;
                 {
-                    std::lock_guard<std::mutex> lock(alive->gate);
-                    if (!alive->alive || alive->trackKey != key || alive->sharpCover) break;
+                    std::unique_lock lock(shared->gate);
+                    if (shared->changed.wait_for(lock, std::chrono::milliseconds(wait), [&] {
+                        return !shared->alive || shared->generation != generation || shared->sharpCover;
+                    })) break;
                 }
-                ReadProperties(alive);
+                ReadProperties(shared);
             }
-            Sleep(1500);  // the last read finishes first
             if (SUCCEEDED(init)) CoUninitialize();
         }).detach();
     }
@@ -411,7 +430,7 @@ static void ApplyMediaProperties(auto& shared, auto& request, auto& properties, 
     properties->get_Thumbnail(thumbnail.Put());
     {
         std::lock_guard<std::mutex> lock(shared->gate);
-        if (request != shared->request) {
+        if (!shared->alive || request != shared->request) {
             WindowsDeleteString(title);
             WindowsDeleteString(artist);
             return;
@@ -434,13 +453,15 @@ static void ApplyMediaProperties(auto& shared, auto& request, auto& properties, 
         }
         bool newTrack = key != shared->trackKey;
         if (newTrack) {
+            ++shared->generation;
+            shared->changed.notify_all();
             shared->trackKey = key;
             shared->titleAt = GetTickCount64();
         }
         ++shared->state.version;
         shared->Post();
         if (fresh) Sharpen(shared, key, app, name);
-        RefreshChangedTrack(shared, key, newTrack);
+        RefreshChangedTrack(shared, newTrack);
     }
     Decode(shared, request, thumbnail.Get());
 }
@@ -470,6 +491,14 @@ static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId)
     {
         std::lock_guard<std::mutex> lock(shared->gate);
         if (!shared->alive) return;
+        ++shared->request;
+        ++shared->bareTicket;
+        ++shared->generation;
+        shared->changed.notify_all();
+        shared->sharpKey.clear();
+        shared->trackKey.clear();
+        shared->sharpCover.Reset();
+        shared->coverHash = 0;
         shared->session = session;
         if (!session) {
             unsigned version = shared->state.version;
@@ -545,8 +574,35 @@ void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
 
 }  // namespace
 
-MediaSession::MediaSession(HWND target) : shared(std::make_shared<Shared>()) {
-    shared->target = target;
+MediaSession::MediaSession(HWND window) : MediaSession(window, false) {}
+
+MediaSession::MediaSession(HWND window, bool fixture) : target(window) {
+    // All panels watch the same Windows current session. The weak slot does not
+    // prolong the service or its artwork beyond the last subscribed window.
+    static std::mutex registry;
+    static std::weak_ptr<Shared> channels[2];
+    {
+        std::lock_guard registryLock(registry);
+        auto& channel = channels[fixture ? 1 : 0];
+        if (auto existing = channel.lock()) {
+            std::lock_guard lock(existing->gate);
+            if (existing->alive) {
+                shared = existing;
+                shared->targets.push_back(target);
+                if (target && shared->state.version) PostMessageW(target, kMediaMessage, 0, 0);
+                if (fixture || shared->manager || GetTickCount64() < shared->connectingUntil) return;
+                // A failed Windows request at sign-in must not poison later panels.
+                shared->connectingUntil = GetTickCount64() + 15000;
+            }
+        }
+        if (!shared) {
+            shared = std::make_shared<Shared>();
+            shared->targets.push_back(target);
+            shared->connectingUntil = GetTickCount64() + 15000;
+            channel = shared;
+        }
+    }
+    if (fixture) return;
     HSTRING_HEADER header;
     HSTRING name;
     const wchar_t* className = L"Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager";
@@ -571,7 +627,7 @@ MediaSession::MediaSession(HWND target) : shared(std::make_shared<Shared>()) {
         manager->add_CurrentSessionChanged(onCurrent.Get(), &token);
         {
             std::unique_lock<std::mutex> lock(s->gate);
-            if (!s->alive) {
+            if (!s->alive || s->manager) {
                 lock.unlock();
                 manager->remove_CurrentSessionChanged(token);
                 return;
@@ -587,7 +643,14 @@ MediaSession::~MediaSession() {
     // Revocation may wait for an in-flight callback which also acquires gate.
     // Detach the owner first and invoke WinRT after releasing the lock.
     std::unique_lock<std::mutex> lock(shared->gate);
+    auto found = std::find(shared->targets.begin(), shared->targets.end(), target);
+    if (found != shared->targets.end()) shared->targets.erase(found);
+    if (!shared->targets.empty()) return;
     shared->alive = false;
+    ++shared->request;
+    shared->changed.notify_all();
+    shared->sharpCover.Reset();
+    shared->state.cover.Reset();
     auto session = std::move(shared->session);
     auto manager = std::move(shared->manager);
     const auto properties = shared->propertiesToken, playback = shared->playbackToken;
@@ -599,6 +662,41 @@ MediaSession::~MediaSession() {
         session->remove_TimelinePropertiesChanged(timeline);
     }
     if (manager) manager->remove_CurrentSessionChanged(current);
+}
+
+bool MediaSession::CheckSharing() {
+    // Use a separate channel without a Windows media manager or personal content.
+    std::weak_ptr<Shared> retired;
+    {
+        std::vector<std::unique_ptr<MediaSession>> readers;
+        for (int i = 0; i < 5; ++i)
+            readers.emplace_back(new MediaSession(nullptr, true));
+        auto source = readers.front()->shared;
+        retired = source;
+        if (source->targets.size() != 5) return false;
+        for (const auto& reader : readers)
+            if (reader->shared != source) return false;
+        Com<IWICImagingFactory> factory;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                    __uuidof(IWICImagingFactory), factory.PutVoid()))) return false;
+        for (unsigned track = 1; track <= 60; ++track) {
+            Com<IWICBitmap> cover;
+            if (FAILED(factory->CreateBitmap(1280, 720, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, cover.Put())))
+                return false;
+            source->state.cover = cover.As<IWICBitmapSource>();
+            source->state.version = track;
+            if (!PixelHash(source->state.cover.Get())) return false;
+            for (const auto& reader : readers) {
+                auto state = reader->Read();
+                if (state.cover.Get() != source->state.cover.Get() || state.version != track) return false;
+            }
+        }
+        readers.erase(readers.begin());
+        if (!source->alive || source->targets.size() != 4 || !readers.back()->Read().cover) return false;
+        readers.clear();
+        if (source->alive || source->state.cover || !source->targets.empty()) return false;
+    }
+    return retired.expired();
 }
 
 MediaSession::State MediaSession::Read() const {

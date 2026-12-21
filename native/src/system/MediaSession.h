@@ -33,6 +33,9 @@ public:
 
     explicit MediaSession(HWND target);
     ~MediaSession();
+    MediaSession(const MediaSession&) = delete;
+    MediaSession& operator=(const MediaSession&) = delete;
+    static bool CheckSharing();
     State Read() const;
     void PlayPause();
     void Next();
@@ -44,6 +47,8 @@ public:
     struct Shared;
 
 private:
+    MediaSession(HWND target, bool fixture);
+    HWND target;
     std::shared_ptr<Shared> shared;
 };
 

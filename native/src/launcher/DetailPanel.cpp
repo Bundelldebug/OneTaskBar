@@ -1405,6 +1405,15 @@ std::optional<bool> DetailPanel::HandleDetailVisibility(UINT& message, WPARAM& w
     case WM_SHOWWINDOW:
         if(wParam && expandedHomeRoute && !holdingHomeSource){holdingHomeSource=true;if(homeSourceOwnership)homeSourceOwnership(true);}
         if(!wParam && holdingHomeSource){holdingHomeSource=false;if(homeSourceOwnership)homeSourceOwnership(false);}
+        if (!wParam) {
+            session.reset();
+            media = {};
+            coverSource.Reset();
+            coverBitmap.Reset();
+            coverContext = nullptr;
+            appVolumes.clear();
+            outputs.clear();
+        }
         if (!wParam && scan) {
             // DetailWindow: hiding the page stops its scan.
             scan->cancel = true;

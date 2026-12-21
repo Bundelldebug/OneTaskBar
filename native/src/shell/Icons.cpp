@@ -29,6 +29,7 @@ namespace {
 using IconKey = std::tuple<std::wstring, int, std::wstring, bool>;
 struct CachedIcon {
     Com<ID2D1Bitmap> bitmap;
+    ULONGLONG lastUsed = 0;
     int misses = 0;
     ULONGLONG retry = 0;
     ULONGLONG checkedAt = 0;
@@ -394,7 +395,7 @@ ID2D1Bitmap * Icons::FindCachedBitmap(const std::wstring& source, auto& cacheKey
     const ULONGLONG wait = 500ULL << entry.misses;
     entry.bitmap = std::move(bitmap);
     entry.retry = entry.bitmap ? 0 : GetTickCount64() + wait;
-    entry.checkedAt = GetTickCount64();
+    entry.lastUsed = entry.checkedAt = GetTickCount64();
     entry.mtime = {};
     entry.fileSize = 0;
     entry.windowIcon = nullptr;
@@ -464,6 +465,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     Com<ID2D1Bitmap> previous;
     if (found != cache.end()) {
         ULONGLONG now = GetTickCount64();
+        found->second.lastUsed = now;
         if (found->second.stale || found->second.refreshing || EntryIsStale(source, found->second, now)) {
             previous = found->second.bitmap;
             found->second.stale = false;
@@ -564,6 +566,51 @@ ID2D1Bitmap* Icons::Tile(ID2D1DeviceContext* context, const StartTile& tile, int
     return Stock(context);
 }
 
+namespace {
+void RetireOldIcons(size_t limit, size_t budget) {
+    auto& cache = Cache();
+    if (cache.size() <= limit) {
+        size_t bytes = 0;
+        for (const auto& entry : cache) {
+            if (!entry.second.bitmap) continue;
+            const auto size = entry.second.bitmap->GetPixelSize();
+            bytes += size_t(size.width) * size.height * 4;
+        }
+        if (bytes <= budget) return;
+    }
+    using Iterator = decltype(cache.begin());
+    struct Candidate {
+        Iterator entry;
+        size_t bytes;
+    };
+    size_t total = 0;
+    std::vector<Candidate> oldest;
+    for (auto it = cache.begin(); it != cache.end(); ++it) {
+        const auto& item = it->second;
+        if (std::get<0>(it->first).starts_with(L"shell:stock-")) continue;
+        const auto size = item.bitmap ? item.bitmap->GetPixelSize() : D2D1_SIZE_U{};
+        const auto bytes = size_t(size.width) * size.height * 4;
+        total += bytes;
+        oldest.push_back({it, bytes});
+    }
+    if (total <= budget && cache.size() <= limit) return;
+    std::sort(oldest.begin(), oldest.end(), [](const auto& a, const auto& b) {
+        return a.entry->second.lastUsed < b.entry->second.lastUsed;
+    });
+    for (const auto& item : oldest) {
+        if (total <= budget && cache.size() <= limit) break;
+        total -= item.bytes;
+        cache.erase(item.entry);
+    }
+}
+}  // namespace
+
+void Icons::ReleaseIdle() {
+    RetireOldIcons(160, 8 * 1024 * 1024);
+    thumbnails.clear();
+    thumbnailOrder.clear();
+}
+
 void Icons::Clear() {
     live_view::ClearAppearance();
     squircle = -1;
@@ -612,6 +659,8 @@ void Icons::InvalidateSource(const std::wstring& source) {
 std::wstring Icons::ResolveUpdatedPath(const std::wstring& path) { return ResolveFreshSource(path); }
 
 bool Icons::RefreshStale() {
+    // A long-running session can visit thousands of paths without closing a panel.
+    if (Cache().size() > 512) RetireOldIcons(384, 24 * 1024 * 1024);
     ULONGLONG now = GetTickCount64();
     auto& cache = Cache();
     bool marked = false;

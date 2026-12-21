@@ -4,6 +4,7 @@
 
 #include "core/Log.h"
 #include "shell/IconLoader.h"
+#include "shell/Icons.h"
 #include "gfx/WinComp.h"
 #include "gfx/BackdropEffect.h"
 #include "ui/BudsSymbol.h"
@@ -62,6 +63,8 @@ void Graphics::RestSoon() {
 
 void Graphics::Rest() {
     if (!d3d) return;
+    Icons::ReleaseIdle();
+    if (d2dDevice) d2dDevice->ClearResources(4000);
     wc::Compositor::Instance().Trim();
     Com<ID3D11DeviceContext> context;
     d3d->GetImmediateContext(context.Put());

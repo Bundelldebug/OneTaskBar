@@ -39,6 +39,7 @@ void MediaCard::RenderArtworkFixture(auto& record, auto& a, auto& player, auto& 
 bool MediaCard::CheckLargeArtwork(auto& checks, bool& passed, auto& record, auto& b, auto& a) {
     Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, b.Put());
     if (!a || !b) return false;
+    record(L"Five listeners share 60 covers and release the last one on detach", MediaSession::CheckSharing());
     MediaCard player{{1, 2, 3, 4, 5, 6}, 11};
     auto state = Sample();
     // A realistic large cover, not a tiny sample that would conceal hidden-image retention.

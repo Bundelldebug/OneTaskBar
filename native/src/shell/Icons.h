@@ -33,6 +33,8 @@ public:
     // Decodes these (source, pixel size) icons on a background thread so a later Get finds them ready.
     static void Prefetch(const std::vector<std::pair<std::wstring, int>>& wanted);
     static void Clear();
+    // Called between draws, never while a presenter is using a borrowed bitmap.
+    static void ReleaseIdle();
     // Evicts cached icons for a specific window (e.g., Electron/PWA dynamic WM_SETICON or HSHELL_REDRAW).
     static void InvalidateWindow(HWND window);
     // Evicts cached entries matching a source path/AppID.
