@@ -1,5 +1,11 @@
 # Shared handoff
 
+## Native 10.0.0 A1A5 development, 2026-12-21
+
+Owner requested reliable live activity animation and icons at sign-in and on battery, faster tray without work-area jumps, stable desktop widgets and testing on this PC. Base 3a2cbdd. Source cf0f0a4 fixes delayed arrival, last-chip departure, icon retry, Explorer overflow and widget recovery. Source 077f5ab changes adaptive ink buffer ownership to stop a reproduced GDI leak. Source ceefb8b avoids rebuilding widgets on unchanged work-area broadcasts. See git diff --stat 3a2cbdd..ceefb8b -- native for files including the live-tray probe and regression checks.
+Installed native 10.0.0 A1A5 at 12:54 KST with Apply-VerifiedNative, SHA256 55E9DE3FA9C39186F29B317F4983AA624BB9899757EC1237F0FD3F564E319E65. Original A1A4 backup in .qa-data/a15-install/previous.exe. All 12 final UI 95 modes passed. At 17:16 the same app and guard were responding, GDI 77 and all eight widget rectangles identical to the initial samples. See VALIDATION.md for private report paths, intermediate findings and remaining limits. No push or publication.
+Next verify a physical battery session and cold boot, real Explorer restart and monitor reconnect. Repeat comparable private-memory samples over a longer active session. Preserve existing unrelated edits and untracked build folders.
+
 ## 10.0.0 A1A4 stable published 2026-12-19
 
 Owner requested GitHub publication. Release 287fd4d on codex/release-9-5-0 from base 1bbef09 updates native build/package defaults and release notes. Latest stable https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A4 points to that SHA. Verified all three GitHub asset hashes against the local release directory before and after publication. Installed executable unchanged. See VALIDATION.md for measurements and outstanding app drawer and long-session checks.
