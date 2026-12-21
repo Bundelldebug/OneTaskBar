@@ -24,6 +24,7 @@
 #include "core/Json.h"
 #include "core/Log.h"
 #include "core/RustCore.h"
+#include "core/ThreadLocal.h"
 #include "gfx/FrameClock.h"
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
@@ -1139,8 +1140,6 @@ D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
 double dock_look::SampleLuminance(RECT area) {
     constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
-    HDC screen = GetDC(nullptr);
-    if (!screen) return -1;
     struct Scratch {
         HDC memory = nullptr;
         HBITMAP bitmap = nullptr;
@@ -1152,7 +1151,12 @@ double dock_look::SampleLuminance(RECT area) {
             if (memory) DeleteDC(memory);
         }
     };
-    thread_local Scratch scratch;
+    // The sampling worker may exit immediately after this call. Own the DIB and DC
+    // through Windows FLS so emulated TLS teardown cannot invalidate their owner.
+    static ThreadLocal<Scratch> storage;
+    auto& scratch = storage.Get();
+    HDC screen = GetDC(nullptr);
+    if (!screen) return -1;
     if (!scratch.memory) {
         scratch.memory = CreateCompatibleDC(screen);
         if (scratch.memory) {

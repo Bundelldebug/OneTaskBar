@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/RustCore.h"
+#include "core/ThreadLocal.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -21,8 +22,6 @@ double readability::Around(const RECT& box, float scale) {
                            {box.right + gap, box.top, box.right + gap + strip, box.bottom},
                            {box.left, box.top - gap - strip, box.right, box.top - gap},
                            {box.left, box.bottom + gap, box.right, box.bottom + gap + strip}};
-    HDC screen = GetDC(nullptr);
-    if (!screen) return -1;
     struct Scratch {
         HDC memory = nullptr;
         HBITMAP bitmap = nullptr;
@@ -34,7 +33,12 @@ double readability::Around(const RECT& box, float scale) {
             if (memory) DeleteDC(memory);
         }
     };
-    thread_local Scratch scratch;
+    // The sampling worker may exit immediately after this call. Own the DIB and DC
+    // through Windows FLS so emulated TLS teardown cannot invalidate their owner.
+    static ThreadLocal<Scratch> storage;
+    auto& scratch = storage.Get();
+    HDC screen = GetDC(nullptr);
+    if (!screen) return -1;
     if (!scratch.memory) {
         scratch.memory = CreateCompatibleDC(screen);
         if (scratch.memory) {

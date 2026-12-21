@@ -1,5 +1,6 @@
 #include "core/ThreadLocalChecks.h"
 #include "core/ThreadLocal.h"
+#include "ui/DockLook.h"
 
 #include <atomic>
 #include <filesystem>
@@ -89,7 +90,21 @@ bool CheckThreadLifetime() {
         CheckUnusedStorage(check, failures);
     }
     check(L"Releasing the slot cleans up its remaining current value", created == destroyed);
+    // Match the production sampling lifetime: a fresh worker per ink update.
+    unsigned sampled = 0;
+    auto sample = [&] {
+        if (dock_look::SampleLuminance(RECT{0, 0, 32, 8}) >= 0) ++sampled;
+    };
+    std::thread(sample).join();
+    const auto before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (int i = 0; i < 64; ++i)
+        std::thread(sample).join();
+    const auto after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    check(L"All ink workers read the desktop", sampled == 65);
+    check(L"Retired ink workers release their bitmap and DC", after <= before + 2);
     Json report = Json::Object();
+    report.Set("gdiBefore", Json::Of(double(before)));
+    report.Set("gdiAfter", Json::Of(double(after)));
     report.Set("passed", Json::Of(passed));
     report.Set("checks", std::move(checks));
     report.Set("created", Json::Of(double(created)));
