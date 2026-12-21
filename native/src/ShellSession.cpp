@@ -912,10 +912,10 @@ struct ShellSession {
         if (control) control->maintainWidgets = [&widgets = widgets] {
             if (widgets) widgets->MaintainHost();
         };
-        if (control) control->desktopChanged = [&widgets = widgets, &top = top, &displays = displays, &island = island] {
+        if (control) control->desktopChanged = [&widgets = widgets, &top = top, &displays = displays, &island = island](bool force) {
             if (island) island->Refresh();
             if (displays) displays->Rebuild();
-            if (widgets) widgets->Rebuild();
+            if (widgets) widgets->RefreshDisplays(force);
             if (top) top->Refresh();
         };
     }

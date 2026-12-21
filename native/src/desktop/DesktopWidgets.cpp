@@ -236,6 +236,23 @@ void DesktopWidgets::Start(bool probing) {
     CreateWidgetSlot(settings, view);
 }
 
+// AppBar registration often broadcasts the work area we already used at startup.
+void DesktopWidgets::RefreshDisplays(bool force) {
+    if (!force && !screens.empty() && !retryHost) {
+        const auto next = ReadWidgetScreens();
+        const bool same = next.size() == screens.size() &&
+            std::equal(next.begin(), next.end(), screens.begin(), [](const auto& a, const auto& b) {
+                return a.id == b.id && a.device == b.device && a.scale == b.scale &&
+                       EqualRect(&a.bounds, &b.bounds) && EqualRect(&a.work, &b.work);
+            });
+        if (same) {
+            MaintainHost();
+            return;
+        }
+    }
+    Rebuild();
+}
+
 // Explorer can recreate the desktop independently of display notifications.
 void DesktopWidgets::MaintainHost() {
     if (beside || (widgets.empty() && !retryHost)) return;

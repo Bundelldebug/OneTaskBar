@@ -244,6 +244,10 @@ std::string DesktopWidgets::Check(const std::wstring& folder, const std::functio
 
     if (!widgets.empty()) {
         const auto count = widgets.size();
+        const HWND original = widgets.front()->window;
+        RefreshDisplays(false);
+        step("unchanged work area keeps the existing child", widgets.size() == count && widgets.front()->window == original);
+        if (widgets.empty()) return report;
         auto& sample = *widgets.front();
         const auto x = sample.px, y = sample.py;
         SetWindowPos(sample.window, nullptr, 7, 9, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_HIDEWINDOW);

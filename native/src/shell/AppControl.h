@@ -27,7 +27,7 @@ public:
     // Win+Tab.
     std::function<void()> taskViewKey;
     // The wallpaper, display or work area changed.
-    std::function<void()> desktopChanged;
+    std::function<void(bool)> desktopChanged;
     std::function<void()> maintainWidgets;
     // The Windows taskbar was shown or hidden again (ShowTray).
     std::function<void(bool shown)> trayShown;
@@ -55,6 +55,7 @@ private:
     bool replace = false, tray = false;
     ULONGLONG trayUsed = 0;
     UINT taskbarCreated = 0;
+    bool refreshDesktop = false;
     std::unique_ptr<StartKey> keys;
 
     void TrackTrayUsage();

@@ -30,6 +30,7 @@ public:
     // The widgets read their file and the wallpaper again.
     void Rebuild();
     void MaintainHost();
+    void RefreshDisplays(bool force);
     // --panel-probe: each widget's picture as native-widget-<family>.png in `folder`; the count saved.
     int SavePictures(const std::wstring& folder) const;
     // The widget gallery (C# DesktopWidgetGallery); `anchor`: where the desktop menu was opened. False when widgets

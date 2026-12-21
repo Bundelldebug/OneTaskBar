@@ -93,7 +93,9 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
                 admin::EnsureRunning();
         } else if (wParam == kDesktopTimer) {
             KillTimer(window, kDesktopTimer);
-            if (desktopChanged) desktopChanged();
+            const bool force = refreshDesktop;
+            refreshDesktop = false;
+            if (desktopChanged) desktopChanged(force);
         } else if (wParam == kTrayTimer) {
             TrackTrayUsage();
         }
@@ -113,6 +115,7 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
 LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     if (taskbarCreated && message == taskbarCreated) {
         takeover::Maintain();
+        refreshDesktop = true;
         SetTimer(window, kDesktopTimer, 800, nullptr);
         return 0;
     }
@@ -127,6 +130,7 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         return 0;
     case WM_POWERBROADCAST:
         if (w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
+            refreshDesktop = true;
             SetTimer(window, kDesktopTimer, 800, nullptr);
             if (!style::Animations()) style::Reload();
         }
@@ -136,7 +140,10 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         [[fallthrough]];
     case WM_DISPLAYCHANGE:
         // Several arrive together: one rebuild a moment after the last.
-        if (message == WM_DISPLAYCHANGE || w == SPI_SETDESKWALLPAPER || w == SPI_SETWORKAREA) SetTimer(window, kDesktopTimer, 800, nullptr);
+        if (message == WM_DISPLAYCHANGE || w == SPI_SETDESKWALLPAPER)
+            refreshDesktop = true;
+        if (refreshDesktop || w == SPI_SETWORKAREA)
+            SetTimer(window, kDesktopTimer, 800, nullptr);
         return 0;
     case WM_CLOSE:
         PostQuitMessage(0);
