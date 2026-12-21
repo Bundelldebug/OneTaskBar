@@ -1,5 +1,9 @@
 # Shared handoff
 
+## Native 10.0.0 A1A5 memory and release, 2026-12-21
+
+Owner requested additional long-session memory fixes, real PC optimization and publication. Base 5cace53. Source 89dc803, SHA256 D744DA2F82537D5871F060B14B4D1812907CE652B58EB7671574BA0796FC602D. Changed native/src/system/MediaSession, launcher/{QuickPanel,DetailPanel,NoticePanel}, gfx/Graphics, shell/Icons, ui/{MediaArtworkChecks,IconShapeChecks}, build defaults in native/{Build-Native.ps1,CMakeLists.txt,packaging/Build-Package.ps1} and docs/RELEASE_NOTES_10.0.0-A1A5.md. Share media per process, retire stale work and hidden resources, bound the dormant icon cache, allow manager re-connection after sign-in. Local measurements in VALIDATION.md. Passed 15 UI 95 modes and Used. Installed and verified main and guard, backup .qa-data/m15-install/previous.exe. Published v10.0.0-A1A5 as latest stable at 89dc803 with all three asset hashes verified. Next compare matched multi-hour memory and idle CPU, test physical battery, cold boot, Explorer restart and display reconnect.
+
 ## Native 10.0.0 A1A5 development, 2026-12-21
 
 Owner requested reliable live activity animation and icons at sign-in and on battery, faster tray without work-area jumps, stable desktop widgets and testing on this PC. Base 3a2cbdd. Source cf0f0a4 fixes delayed arrival, last-chip departure, icon retry, Explorer overflow and widget recovery. Source 077f5ab changes adaptive ink buffer ownership to stop a reproduced GDI leak. Source ceefb8b avoids rebuilding widgets on unchanged work-area broadcasts. See git diff --stat 3a2cbdd..ceefb8b -- native for files including the live-tray probe and regression checks.
