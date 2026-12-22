@@ -113,6 +113,7 @@ public:
     void FlightBump(double progress, POINT source);
     // --panel-probe: plays the sample track, then opens.
     void ProbeShow(bool open, bool cover = true);
+    void ProbeOutput();
     static bool CheckOrder();
     static bool CheckReference();
     // Its settings changed.

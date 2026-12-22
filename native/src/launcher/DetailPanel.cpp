@@ -97,6 +97,7 @@ DetailPanel::~DetailPanel() {
 
 void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
     HideNow(); // release the prior Home footprint before switching route
+    LeaveStartRoute();
     expandedHomeRoute=false;homeReturn={};
     page = name;
     if (from) OpenReplacing(*from);
@@ -105,6 +106,7 @@ void DetailPanel::OpenPage(const std::wstring& name, LauncherPanel* from) {
 
 void DetailPanel::OpenHomePage(const std::wstring& name,const RECT& anchor,std::function<void()> returnHome) {
     HideNow(); // clears any prior status anchor before setting the Home seam
+    LeaveStartRoute();
     expandedHomeRoute=!IsRectEmpty(&anchor);page=name;
     homeReturn=std::move(returnHome);
     if(!IsRectEmpty(&anchor))FromStatusCapsule(anchor);
@@ -172,6 +174,12 @@ bool DetailPanel::CheckHomeReturn() {
 }
 
 bool DetailPanel::ReturnHome(){
+    if (startRoute && startReturn) {
+        auto returnStart = std::move(startReturn);
+        startReturn = {};
+        returnStart();
+        return true;
+    }
     if(!homeReturn)return false;
     auto returnToOwner=std::move(homeReturn);
     homeReturn={};
@@ -181,8 +189,28 @@ bool DetailPanel::ReturnHome(){
     return true;
 }
 
+void DetailPanel::LeaveStartRoute() {
+    if (startRoute) leftAnchor = {};
+    startRoute = false;
+    startReturn = {};
+}
+
+void DetailPanel::OpenFromStart(LauncherPanel& start, std::function<void()> returnStart) {
+    HideNow();
+    LeaveStartRoute();
+    expandedHomeRoute = false;
+    homeReturn = {};
+    page = L"sound";
+    startRoute = true;
+    startReturn = std::move(returnStart);
+    startHeight = start.Extent().height;
+    leftAnchor = start.leftAnchor;
+    OpenReplacing(start);
+}
+
 void DetailPanel::OpenOutput(const Bud& source) {
-    if(expandedHomeRoute)HideNow();
+    if(expandedHomeRoute || startRoute)HideNow();
+    LeaveStartRoute();
     expandedHomeRoute=false;homeReturn={};
     page = L"sound";
     OpenAtActivity(source);
@@ -255,10 +283,13 @@ D2D1_SIZE_F DetailPanel::Preferred() {
     GetMonitorInfoW(monitor, &info);
     float sh = (info.rcMonitor.bottom - info.rcMonitor.top) / surface.Scale();
     float preferred = Reference95() ? (page == L"sound" ? 692.f : 696.f) : kHeight;
+    // In Start's place it keeps Start's top and bottom edges, so only the sides move.
+    if (startRoute) preferred = std::max(480.f, startHeight);
     return D2D1::SizeF(kWidth, std::min(preferred, std::max(320.f, sh - 100)));
 }
 
-D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F&) {
+D2D1_POINT_2F DetailPanel::Position(float w, float h, float sw, float sh, const D2D1_RECT_F& work) {
+    if (startRoute) return LauncherPanel::Position(w, h, sw, sh, work);
     // DockGeometry.Popup, as quick settings.
     float x = sw - w - 12, y = sh - h - (style::DockVertical() ? 0.f : style::DockReserved()) - 8;
     return D2D1::Point2F(std::max(12.f, std::min(sw - w - 12, x)), std::max(12.f, std::min(sh - h - 12, y)));

@@ -69,6 +69,7 @@ void Surface::CreateSurfaceWindow(bool& glass) {
     Check(target->put_Root(AsVisual(root).Get()), "put_Root");
     // Bitmap and geometric clip edges inherit antialiasing, including during fractional panel motion.
     Check(AsVisual(root)->put_BorderMode(wc::C::CompositionBorderMode_Soft), "visual soft borders");
+    ApplyRootOpacity();
     if (glass) {
         // The live blur sits on the visual itself (inside a mask brush it does not blur); its shape is a geometric clip.
         auto blur = comp.HostBackdrop();
@@ -264,8 +265,9 @@ void Surface::SetContentClip(ID2D1Geometry* outline) {
 
 void Surface::Show() {
     if (shown) return;
-    ShowWindow(window, SW_SHOWNOACTIVATE);
     shown = true;
+    ApplyRootOpacity();
+    ShowWindow(window, SW_SHOWNOACTIVATE);
     if (raised) raised(window);
 }
 
@@ -284,6 +286,7 @@ void Surface::Hide() {
     }
     ShowWindow(window, SW_HIDE);
     shown = false;
+    ApplyRootOpacity();
     Graphics::Instance().RestSoon();
 }
 
@@ -512,6 +515,12 @@ bool Surface::ElasticContains(POINT p)const{
     float dx=(p.x-std::clamp(float(p.x),input.left+rx,input.right-rx))/rx,dy=(p.y-std::clamp(float(p.y),input.top+ry,input.bottom-ry))/ry;
     return dx*dx+dy*dy<=1;
 }
+// Showing a window and committing its visuals reach DWM separately: a window that comes back would show
+// the picture it was hidden with for one frame. While hidden the tree therefore stays empty.
+void Surface::ApplyRootOpacity() {
+    if (auto visual = AsVisual(root)) visual->put_Opacity(shown ? presentationOpacity * sceneOpacity : 0.f);
+}
+
 void Surface::SetScenePresentation(float opacity, bool receive) {
     const float alpha = std::clamp(opacity, 0.f, 1.f);
     if (sceneOpacity == alpha && sceneInput == receive) return;
@@ -522,13 +531,13 @@ void Surface::SetScenePresentation(float opacity, bool receive) {
         touch.Cancel();
         if (GetCapture() == window) ReleaseCapture();
     }
-    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
+    ApplyRootOpacity();
 }
 
 void Surface::SetPresentation(float opacity, bool receive) {
     const bool wasDrawn = presentationOpacity > .01f;
     presentationOpacity = std::clamp(opacity, 0.f, 1.f);
-    if (auto visual = AsVisual(root)) visual->put_Opacity(presentationOpacity * sceneOpacity);
+    ApplyRootOpacity();
     if (acceptsInput == receive && wasDrawn == (presentationOpacity > .01f)) return;
     acceptsInput = receive;
     if (smoothViewport) {

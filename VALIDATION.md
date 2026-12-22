@@ -1,5 +1,11 @@
 # Validation
 
+## Native 10.0.0 A1A6 output page in Start's place, 2026-12-22
+
+Base 2fe680e plus this stage, SHA256 F15CA3D89B8FA20DD71A531E9C5B60563DC33C788F52FDEBF860BA8186BE7770. Private reports in `.qa-data/a16`. Filmed at 60 fps on copied data: UI 95 start, launchers, quick, notices and player on the preceding build 0F0368CB, which differs only in the settings scene of the film code; UI 95 settings and UI 100 start on the final build. The seven Start / output checks passed in UI 95 and UI 100 (same top and bottom, inside Start's place, back returns to the same place, early turn, close, other openings unchanged). Frames read before and after: the old picture on reopening and the dark flash at the end of a change are gone.
+
+Twenty isolated UI 95 probes on the final build (`p-*`): 19 passed (activity-output, reference-ui, render-quality, start-phone, loading, touch, island, island-order, island-reference, nowbar-order, nowbar-reference, notice, hud, flight, fullscreen, preferences, drop, loc, media-art). `reference-motion` failed only "Apps fit two dense rows without an empty lower page", the app drawer assertion already failing in A1A3 and A1A4. Popup contrast was measured from one frame over the film backdrop. The first settings film changed pages through a probe path without the page slide; it was refilmed through the real one. No idle CPU or memory measurement, no real input, no other display.
+
 ## Native 10.0.0 A1A5 memory pass, 2026-12-21
 
 Base 5cace53, previous installed ceefb8b SHA256 55E9DE3FA9C39186F29B317F4983AA624BB9899757EC1237F0FD3F564E319E65. Private commit grew over hours despite stable GDI counts. Of 60 logged 1280x720 cover events, 11 groups of five occurred within a second per group. Multiple concurrent MediaSession managers could independently upgrade, decode and hold the same cover. This does not attribute the entire observed rise to artwork. Local reports under .qa-data/. Installed m15base.json after extended use, 20 s, main + guard CPU 0.3013%, average working set / private working set / private commit in MiB 159.08 / 43.70 / 276.22.

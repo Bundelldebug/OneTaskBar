@@ -700,6 +700,7 @@ bool MediaSession::CheckSharing() {
 }
 
 MediaSession::State MediaSession::Read() const {
+    if (sample) return *sample;
     std::lock_guard<std::mutex> lock(shared->gate);
     return shared->state;
 }

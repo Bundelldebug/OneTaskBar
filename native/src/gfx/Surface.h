@@ -117,6 +117,7 @@ private:
     bool smoothViewport = false;
     Com<ID2D1Geometry> multiInputOutline;
     float presentationOpacity = 1, sceneOpacity = 1;
+    void ApplyRootOpacity();
     bool sceneInput = true;
     Com<wc::C::ICompositionTarget> target;
     Com<wc::C::IContainerVisual> root, inkViewport;

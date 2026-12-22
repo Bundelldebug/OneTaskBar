@@ -25,6 +25,9 @@ public:
     StartMenu();
     ~StartMenu() override;
     std::function<void()> openOutput;
+    // Comes back in the place of a page that had taken its outline over, on the pin page or folder it was left at.
+    void ReturnFrom(LauncherPanel& page);
+    static bool CheckOutputReturn();
     // "모든 앱  ›" and the search field hand over to these.
     void SetAllApps(std::function<void()> action) { allApps = std::move(action); }
     void SetSettings(std::function<void()> action) { settings = std::move(action); }
@@ -63,6 +66,7 @@ private:
     };
 
     void Load() override;
+    void LoadHome();
     D2D1_SIZE_F NaturalSize() override;
     bool TunedPlate(ID2D1DeviceContext* context, const D2D1_RECT_F& shape, float radius) const override {
         return dock_look::PaintStart(context, shape, radius);
@@ -113,7 +117,7 @@ private:
     std::unique_ptr<AudioWatcher> audio;
     MediaSession::State track;
     MediaCard player{{Output, Shuffle, Previous, Play, Next, Seek, Fold, Art}, 89};
-    bool folded = false;
+    bool folded = false, resuming = false;
     float mainLeft = 24, mainWidth = 662;
     float mediaColumn = 0;
     void Wheel(int delta) override;

@@ -25,4 +25,8 @@ Bud NowBar::OutputOrigin() {
     });
     return outputOrigin->From(source, style::DockAtTop() || style::DockVertical() ? Bud::Attachment::Top : Bud::Attachment::Bottom);
 }
+
+void NowBar::ProbeOutput() {
+    if (openOutput) openOutput(OutputOrigin());
+}
 }  // namespace otb

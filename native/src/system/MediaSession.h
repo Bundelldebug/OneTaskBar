@@ -37,6 +37,8 @@ public:
     MediaSession& operator=(const MediaSession&) = delete;
     static bool CheckSharing();
     State Read() const;
+    // The motion film: every reader sees this track instead of the system's. Null outside that probe.
+    static inline const State* sample = nullptr;
     void PlayPause();
     void Next();
     void Previous();

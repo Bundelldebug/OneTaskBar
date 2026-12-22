@@ -77,6 +77,7 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     edge = (bar - around.top) / scale;
     surface.Place(around.left, around.top, around.right - around.left, around.bottom - around.top);
     Frame(0);
+    Fade(1);
     surface.Show();
 }
 

@@ -45,6 +45,9 @@ public:
     std::function<void(const RECT&)> homeFootprintChanged;
     void OpenHomePage(const std::wstring& name,const RECT& anchor,std::function<void()> returnHome);
     void OpenOutput(const Bud& source);
+    // Start's media card: Start's outline changes into the sound page where Start stands; back changes it into Start again.
+    void OpenFromStart(LauncherPanel& start, std::function<void()> returnStart);
+    bool OverStart() const { return startRoute && Visible(); }
     static bool CheckActivityOutput();
     static bool CheckHomeReturn();
     static bool CheckHomeGeometry(const RECT& source,const std::wstring& name,std::string& report,
@@ -120,6 +123,10 @@ private:
 
     std::function<void()> homeReturn;
     bool ReturnHome();
+    bool startRoute = false;
+    float startHeight = 0;
+    std::function<void()> startReturn;
+    void LeaveStartRoute();
     bool expandedHomeRoute=false,holdingHomeSource=false;
     bool FromExpandedHome()const override{return expandedHomeRoute;}
     void StatusFaceVisible(const RECT&, const RECT& visible) override {

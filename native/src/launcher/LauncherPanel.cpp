@@ -430,6 +430,7 @@ void LauncherPanel::ShowUnfoldFrame() {
     unfold->ring = ringAt;
     unfold->ringAmount = !ringActive ? 0.f : orbMorph < 0 ? 1.f : float(std::max(0.0, 1 - orbMorph / .12));
     float taken = unfold->Frame(bloom);
+    ClipLeaving();
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
@@ -441,7 +442,11 @@ void LauncherPanel::ShowUnfoldFrame() {
         surface.SetContentClip(nullptr);
     }
     if (!(activitySource && !style::Fluid())) {
-        float contentFade = sheetMorphOnly ? float(Smooth(.22, .40, bloom)) : float(Smooth(.14, .3, bloom));
+        // Without a search bar carried across, the new content comes in while the old one still goes: no empty glass between.
+        const bool carriesNothing = sheetMorphOnly && !unfold->hasSearchBar;
+        float contentFade = carriesNothing   ? float(Smooth(.08, .28, bloom))
+                            : sheetMorphOnly ? float(Smooth(.22, .40, bloom))
+                                             : float(Smooth(.14, .3, bloom));
         Motion(contentFade, 1, .5f, .5f, 0);
     }
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
@@ -469,6 +474,7 @@ bool LauncherPanel::StepUnfold(double seconds) {
     if (sheetMorphOnly) {
         budded = false;
         sheetMorphOnly = false;
+        sheetOpened = true;
     }
     surface.SetContentClip(nullptr);
     bud.carried = false;
@@ -477,6 +483,8 @@ bool LauncherPanel::StepUnfold(double seconds) {
     DrawGlass(D2D1::RectF(0, 0, width, height));
     surface.SetPlateOpacity(1);
     surface.SetBackdropOpacity(1);
+    // Both in one composition commit: with the two glasses over each other the panel darkened for a moment.
+    unfold->Fade(0);
     // The outline window goes a few frames later: the compositor shows the plate after the call, and hiding at once left
     // a frame with neither.
     // By the clock: the frame clock runs a copy of each step, so a count kept in the step itself would be lost.
@@ -536,7 +544,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         return;
     }
     style::Reload();
-    if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || style == Style::Launcher)) {
+    if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || style == Style::Launcher || old.style == Style::Launcher)) {
         // Carry the dock part (in Fluid) and morph the 2D panel outline + shared search bar smoothly across Start/Apps/Search.
         auto held = old.bud.release;
         old.bud.take = nullptr;
@@ -561,10 +569,30 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         if (held && !bud.take) held();
         old.EndUnfold(false);
         old.FadeAway();
+        leaving = &old;
+        leavingLife = old.life;
+        ClipLeaving();
         SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         return;
     }
     return ReplacePanelBounds(old);
+}
+
+void LauncherPanel::ClipLeaving() {
+    if (!leaving) return;
+    if (leavingLife.expired() || leaving->fade < 0 || !sheetMorphOnly || !unfold) {
+        leaving = nullptr;
+        return;
+    }
+    const auto shape = unfold->Shape();
+    const float scale = surface.Scale(), theirs = leaving->surface.Scale();
+    auto x = [&](float at) { return (panelScreen.left + at * scale - leaving->panelScreen.left) / theirs; };
+    auto y = [&](float at) { return (panelScreen.top + at * scale - leaving->panelScreen.top) / theirs + leaving->originY; };
+    const float corner = unfold->Corner() * scale / theirs;
+    Com<ID2D1RoundedRectangleGeometry> outline;
+    Graphics::Instance().D2DFactory()->CreateRoundedRectangleGeometry(
+        D2D1::RoundedRect(D2D1::RectF(x(shape.left), y(shape.top), x(shape.right), y(shape.bottom)), corner, corner), outline.Put());
+    if (outline) leaving->surface.SetContentClip(outline.Get());
 }
 
 void LauncherPanel::FadeAway() {
@@ -723,6 +751,7 @@ void LauncherPanel::UpdateStatusButton(bool& reopening) {
 void LauncherPanel::Open() {
     if (RevealPanelSurface()) return;
     bool reopening=surface.Visible()&&closing;
+    if (!reopening) sheetOpened = false;
     const bool noActivate=openWithoutFocus;openWithoutFocus=false;seamHoverReturn=false;
     closing = false;
     leave = -1;
@@ -818,6 +847,12 @@ void LauncherPanel::Close() {
         FoldToSource();
     } else if (reference) {
         referencePhase.Start(0, std::max(.08, .24 * referencePhase.value), 1);
+    } else if (sheetOpened && Reference95()) {
+        // Opened by taking another panel's outline over: it leaves as one opened from the dock does, glass and content together.
+        reference = true;
+        referencePhase = Tween{};
+        referencePhase.value = 1;
+        referencePhase.Start(0, .24, 1);
     } else if (style == Style::Launcher) {
         // LauncherMotion.Run(closing): 160 ms to 0 opacity, .99 and 7 DIP lower.
         opacity.Start(0, .16, 1);
@@ -855,13 +890,14 @@ void LauncherPanel::HidePanelSurface(const bool& wasStatus) {
     EndUnfold(true);
     ReleaseActivity();
     keepOnce = false;
+    const bool faded = fade >= 0;
     fade = -1;
     replacing = false;
     closing = false;
     leave = -1;
     appear = 1;
     rise = -1;
-    if (reference) surface.SetContentClip(nullptr);
+    if (reference || faded) surface.SetContentClip(nullptr);
     reference = false;
     referencePhase = Tween{};
     surface.Hide();
@@ -984,6 +1020,7 @@ std::optional<bool> LauncherPanel::StepSurfaceMotion(double& seconds) {
         if (fade < 1) return true;
         fade = -1;
         surface.Hide();
+        surface.SetContentClip(nullptr);
         DeferDrawingRetirement();
         Motion(1, 1, .5f, .5f, 0);
         surface.SetPlateOpacity(1);

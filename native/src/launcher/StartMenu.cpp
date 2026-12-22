@@ -1,5 +1,6 @@
 #include "launcher/StartMenu.h"
 #include "system/WindowsUpdate.h"
+#include "ui/Style.h"
 #include "ui/Loc.h"
 
 #define SECURITY_WIN32
@@ -94,6 +95,32 @@ void StartMenu::Warm() {
 void StartMenu::Load() {
     EndLayout();
     StartPlayback();
+    if (!resuming) LoadHome();
+    documents.Refresh(surface.Handle(), kRecentMessage);
+    phoneEnabled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["StartPhonePanel"].Bool(true);
+    if (phoneEnabled) {
+        phone = ReadPhone();
+    } else {
+        phone = PhoneSnapshot{};
+        ClearPhone();
+    }
+    phoneImage = {};
+    searchField.Reset(surface.Handle());
+}
+
+void StartMenu::ReturnFrom(LauncherPanel& page) {
+    resuming = true;
+    if (style::Animations()) {
+        OpenReplacing(page);
+    } else {
+        // The media state is shared while the page still holds it: Start opens with its media column at once.
+        Open();
+        page.HideNow();
+    }
+    resuming = false;
+}
+
+void StartMenu::LoadHome() {
     tiles = LoadStartTiles();
     names.clear();
     auto catalog = LoadCatalogNames();
@@ -110,17 +137,7 @@ void StartMenu::Load() {
     };
     resolve(tiles);
     recent.clear();
-    documents.Refresh(surface.Handle(), kRecentMessage);
     moreRecent = false;
-    phoneEnabled = Json::ReadFile(LegacyDataFolder() + L"\\settings.json")["StartPhonePanel"].Bool(true);
-    if (phoneEnabled) {
-        phone = ReadPhone();
-    } else {
-        phone = PhoneSnapshot{};
-        ClearPhone();
-    }
-    phoneImage = {};
-    searchField.Reset(surface.Handle());
     openFolder.clear();
     folderName.Show(L"", L"");
     page = 0;

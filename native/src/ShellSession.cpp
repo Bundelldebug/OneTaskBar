@@ -19,6 +19,7 @@
 #include "custom/FirstRun.h"
 #include "core/Log.h"
 #include "PanelProbe.h"
+#include "MotionFilm.h"
 #include "shell/WindowActivation.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
@@ -277,12 +278,16 @@ struct ShellSession {
         auto showApps = OpenAppsAction();
         auto openSearch = SearchAction();
         // The start piece closes whichever launcher panel is open; the search button toggles the search.
-        dock->SetStartAction([menu, apps, finder] {
+        dock->SetStartAction([menu, apps, finder, &detail = detail] {
             if (WindowsOwns("NativeStartButton")) {
                 menu->HideNow();
                 apps->HideNow();
                 finder->HideNow();
                 StartKey::SystemStart();
+                return;
+            }
+            if (detail && detail->OverStart()) {
+                detail->Close();
                 return;
             }
             if (apps->Visible()) {
@@ -322,11 +327,12 @@ struct ShellSession {
         // ShowDetail: a quick settings page takes the panel's place; its back key brings quick settings again.
         detail.reset(new DetailPanel());
         DetailPanel* page = detail.get();
-        detail->SetOwnedArea([owner](POINT point) { return owner->StatusContains(point); });
+        detail->SetOwnedArea([owner, page](POINT point) {
+            return owner->StatusContains(point) || (page->OverStart() && owner->StartContains(point));
+        });
         // In UI 9.5 quick settings and its pages are one panel: each takes the other's outline over (PanelMorph.Replace).
         start->openOutput = [page, menu = start.get()] {
-            menu->HideNow();
-            page->OpenHomePage(L"sound", RECT{}, [menu] { menu->Open(); });
+            page->OpenFromStart(*menu, [page, menu] { menu->ReturnFrom(*page); });
         };
         quick->showDetail = [panel, page](const std::wstring& name) { page->OpenPage(name, panel); };
         quick->showAppVolumes = [panel, page] {
@@ -925,10 +931,11 @@ struct ShellSession {
         auto* menu = start.get();
         auto* apps = drawer.get();
         auto* finder = search.get();
+        auto* page = detail.get();
         auto openSearch = SearchAction();
         // The Windows key and Win+S / Win+Q open this app's Start and search (including over fullscreen apps,
         // smoothly revealing the bottom dock while the panel is open and gliding it away when closed).
-        control->startKey = [menu, apps, finder, openSearch, owner](bool searching) {
+        control->startKey = [menu, apps, finder, page, openSearch, owner](bool searching) {
             if (searching) {
                 if (finder->Visible()) {
                     finder->Close();
@@ -938,6 +945,8 @@ struct ShellSession {
                 }
             } else if (apps->Visible()) {
                 apps->Close();
+            } else if (page && page->OverStart()) {
+                page->Close();
             } else if (menu->Visible()) {
                 menu->Close();
             } else {
@@ -1618,6 +1627,10 @@ struct ShellSession {
         != std::wstring::npos) {
                        startup::RunDockProbe(*dock);
                    } else if (start && drawer && arguments.find(L"--panel-probe") != std::wstring::npos) {
+                       if (GetEnvironmentVariableW(L"ONETASKBAR_PROBE_MOTIONS", nullptr, 0)) {
+                           RunMotionFilm(FilmCast{*start, *drawer, *search, *quick, *detail, *notice, *calendar, *banners, *nowBar, *settings, *dock});
+                           return 0;
+                       }
                        if (top) RunTopProbe(*top);
                        // ONETASKBAR_PROBE_TOP: the top bar alone.
                        if (!GetEnvironmentVariableW(L"ONETASKBAR_PROBE_TOP", nullptr, 0)) RunPanelProbe(*start, *drawer, *search, *quick, *detail, *notice, *banners, *nowBar, *widgets, dock.get());

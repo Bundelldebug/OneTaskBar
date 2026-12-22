@@ -36,6 +36,7 @@ public:
     std::function<void(std::function<void(const std::wstring&, bool done)> report)> install;
     // --panel-probe: shows a page scrolled to `scroll`, in the dark or light palette (-1 follows the setting).
     bool ProbePage(int index, float scroll);
+    void ProbeChoose(int index) { Choose(index); }
     int ProbePages() const { return int(sections.size()); }
     Json ProbeControls();  // messages to this own fixture window only, isolated data required
     Json ProbeNavigation();

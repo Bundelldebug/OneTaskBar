@@ -51,6 +51,8 @@ public:
     void OpenAtActivity(const Bud& source);
     bool Visible() const { return surface.Visible() && !closing && fade < 0; }
     HWND Handle() const { return surface.Handle(); }
+    // The panel's own size in DIPs, for one that takes its place.
+    D2D1_SIZE_F Extent() const { return D2D1::SizeF(width, height); }
     bool VisibleFootprint(RECT& rect) const;
     bool VisibleAt(POINT at) const{return surface.ElasticContains(at);}
     // Points the owner treats as its own (the dock button that opens it), so pressing them does not count as outside.
@@ -227,6 +229,11 @@ private:
     void DrawGlass(const D2D1_RECT_F& shape, float corner = -1);
     void Motion(float opacity, float scale, float originX, float originYFraction, float shift);
     void FadeAway();
+    // While a sheet takes another panel's outline over, that panel's fading content is cut by the moving outline.
+    void ClipLeaving();
+    LauncherPanel* leaving = nullptr;
+    std::weak_ptr<int> leavingLife;
+    std::shared_ptr<int> life = std::make_shared<int>(0);
     void Animate();
     bool StepMotion(double seconds);
     void BeginReference(bool reopening);
@@ -271,6 +278,7 @@ private:
     RECT searchMorphFrom{};
     bool hasSearchMorph = false;
     bool sheetMorphOnly = false;
+    bool sheetOpened = false;  // this opening took another panel's outline over and has arrived
     double fade = -1;
     Com<IWICBitmap> rimStill;  // LiquidRefraction: the edge read from the screen before the panel appeared
     int legibility = 0;      // readability::Level while the Fluid UI is chosen
