@@ -97,7 +97,7 @@ void SettingsWindow::RestorePageScroll() {
     focused = nullptr;
     view = ViewState{};
     view.arrival = style::Fluid() && style::Animations() ? 0 : 2;
-    opening = style::Fluid() && style::Animations() ? 0 : 1;
+    opening = style::Animations() ? 0 : 1;
     closing = -1;
     shownOpacity = -1;
     spots.clear();
@@ -530,10 +530,10 @@ void SettingsWindow::Animate() {
             }
             moving = true;
         }
-        if (style::Fluid() && style::Animations()) {
+        if (style::Animations()) {
             opening = std::min(1.0, opening + seconds * style::Pace());
-            view.arrival = std::min(2.0, view.arrival + seconds * style::Pace());
-            moving = moving || opening < .2 || view.arrival < 1.1;
+            view.arrival = style::Fluid() ? std::min(2.0, view.arrival + seconds * style::Pace()) : 2;
+            moving = moving || opening < .3 || view.arrival < 1.1;
         } else {
             opening = 1;
             view.arrival = 2;

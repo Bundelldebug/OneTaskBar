@@ -129,6 +129,9 @@ struct NoticeBanners::Banner {
     ULONGLONG expires = 0;
     float x = 0, y = 0, width = 370, height = 98;
     double progress = 0, from = 0, to = 1, elapsed = 0;
+    bool arriving = false;  // its own way in or out runs
+    Tween slide{0, 0, 0, 0, 1, 0};  // DIPs from where it stands to its new place in the stack
+    double brightness = -1;  // of the screen around it
     bool closing = false, hovered = false, tracking = false;
     bool compact = false;  // Galaxy Connect's small popup
     D2D1_RECT_F closeKey{};
@@ -143,6 +146,7 @@ struct NoticeBanners::Banner {
     void Move() {
         // The card itself moves: 8 DIP to the right when hidden.
         const auto& monitor = placement;
+        const float y = this->y + slide.value;
         float scale = surface.Scale(), shown = float(std::clamp(progress, 0.0, 1.0));
         if (unfold) {
             // The outline does the moving; the card stays at its place.
@@ -299,7 +303,13 @@ void NoticeBanners::PaintBannerFace(auto& banner, float& height, float& width, D
         return;
     }
     if (!pill) {
-        material::GlassPlate(context, shape, banner->compact ? 22.f : kRadius, true, legibility);
+        const float round = banner->compact ? 22.f : kRadius;
+        material::GlassPlate(context, shape, round, true, legibility);
+        // The words are always light: over a bright screen the glass darkens until they can be read (4.5:1).
+        const float bright = float(std::clamp((banner->brightness - .25) / .5, 0.0, 1.0));
+        Com<ID2D1SolidColorBrush> shade;
+        context->CreateSolidColorBrush(D2D1::ColorF(.055f, .062f, .078f, .55f * bright), shade.Put());
+        if (shade && bright > 0) context->FillRoundedRectangle(D2D1::RoundedRect(shape, round, round), shade.Get());
         return;
     }
     Com<ID2D1SolidColorBrush> face;
@@ -349,6 +359,10 @@ void NoticeBanners::Paint(Banner* banner) {
     // UI 9.5: the panels' own glass (PanelMaterial.PopupSurface with the Glass95 rim), as quick settings.
     int legibility = readability::At(surface.Handle(), surface.Scale());
     banner->legibility = legibility;
+    RECT place{};
+    GetWindowRect(surface.Handle(), &place);
+    const double around = style::Fluid() ? -1 : readability::Around(place, scale);
+    if (around >= 0) banner->brightness = around;
     bool pill = style::Fluid();
     surface.SetBackdropHidden(bool(banner->still));
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
@@ -433,6 +447,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     banner->placement = monitor;
     float s = banner->surface.Scale();
     bool resized = banner->width != width || banner->height != height || !banner->surface.Visible();
+    const float stood = banner->y + banner->slide.value;
     banner->x = float(x);
     banner->y = float(y);
     banner->width = float(width);
@@ -463,6 +478,14 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
         banner->surface.Show();
         Animate(banner, true);
     } else {
+        // Room was made for another one, or one has gone: it glides to its new place.
+        if (style::Animations() && !banner->unfold && std::abs(stood - banner->y) > .5f &&
+            (!banner->slide.Moving() || std::abs(stood - banner->slide.value - banner->y) > .5f)) {
+            banner->slide = Tween{0, 0, 0, 0, 1, 0};
+            banner->slide.value = stood - banner->y;
+            banner->slide.Start(0, .3, 1);
+            FrameClock::Instance().Run(banner, [this, banner](double seconds) { return AnimateBannerSurface(banner, seconds); });
+        }
         banner->Move();
     }
 }
@@ -495,6 +518,11 @@ void NoticeBanners::Layout() {
 }
 
 bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
+    banner->slide.Step(seconds * style::Pace());
+    if (!banner->arriving) {
+        banner->Move();
+        return banner->slide.Moving();
+    }
     banner->elapsed += seconds * style::Pace();
     bool unfolding = banner->unfold != nullptr;
     double length = unfolding ? (banner->to == 1 ? FluidUnfold::kTotal : FluidUnfold::kCloseSeconds) : banner->to == 1 ? .28 : .16;
@@ -508,6 +536,7 @@ bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
     }
     banner->Move();
     if (t < 1) return true;
+    banner->arriving = false;
     if (unfolding) {
         banner->progress = banner->to;
         if (banner->to == 1) {
@@ -526,8 +555,9 @@ bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
             visible.erase(found);
             Layout();
         }
+        return false;
     }
-    return false;
+    return banner->slide.Moving();
 }
 
 void NoticeBanners::Animate(Banner* banner, bool in) {
@@ -535,6 +565,7 @@ void NoticeBanners::Animate(Banner* banner, bool in) {
     banner->from = banner->progress;
     banner->to = in ? 1 : 0;
     banner->elapsed = 0;
+    banner->arriving = true;
     if (banner->unfold) {
         RECT card;
         GetWindowRect(banner->surface.Handle(), &card);

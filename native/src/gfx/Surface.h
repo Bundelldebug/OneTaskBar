@@ -27,6 +27,10 @@ public:
 
     // Places the window in screen pixels and resizes the drawing surfaces when the size changes.
     void Place(int x, int y, int width, int height);
+    // Which point of the window keeps its place on the screen when the size changes (0..1; the foot of a panel over the
+    // dock is 1 down). Windows moves the window before the new picture arrives: without it the old picture hangs at the
+    // top left for a frame and what stands at the foot jumps up. The owner sets the input area again after each Place.
+    void SetAnchor(float x, float y);
     // told whenever a surface puts itself on top (placed or shown), so an open Now Bar can stay over the
     // dock pieces that keep raising themselves.
     static inline std::function<void(HWND)> raised;
@@ -58,6 +62,8 @@ public:
     // Makes DWM read the live backdrop again, shortly after a window that lay under this one went away: it can keep the
     // picture it took with that window still there (the tint and saturation then show twice).
     void Resample();
+    // The same at once, driven by the caller's frames: one call moves the window a pixel aside, the next one back.
+    void Nudge() { if (shown && backdrop) StepResample(); }
     // The part of the window that takes the pointer, in DIPs; outside it clicks reach what is underneath.
     void SetInputArea(const D2D1_RECT_F& area,float corner=0);
     void SetPresentation(float opacity, bool acceptsInput);
@@ -120,7 +126,9 @@ private:
     void ApplyRootOpacity();
     bool sceneInput = true;
     Com<wc::C::ICompositionTarget> target;
-    Com<wc::C::IContainerVisual> root, inkViewport;
+    Com<wc::C::IContainerVisual> stage, root, inkViewport;
+    float anchorX = 0, anchorY = 0;
+    void HoldAnchor();
     Layer content, plate;
     Com<wc::C::ISpriteVisual> backdrop;
     D2D1_RECT_F glassShape{};

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -307,9 +308,29 @@ double SystemDraw(int maximum) {
 }
 }  // namespace
 
+namespace {
+// The dock, quick settings and the power page show one reading, taken once in each second of the clock: a panel drawn
+// at the display's rate must neither count through values nor differ from the dock.
+template <typename Read>
+double OncePerSecond(int key, Read read) {
+    static std::mutex lock;
+    static std::map<int, std::pair<ULONGLONG, double>> kept;
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    const ULONGLONG second = ((ULONGLONG(now.dwHighDateTime) << 32) | now.dwLowDateTime) / 10000000;
+    std::lock_guard<std::mutex> hold(lock);
+    auto& [at, value] = kept[key];
+    if (at != second) {
+        at = second;
+        value = read();
+    }
+    return value;
+}
+}  // namespace
+
 double DesktopDraw(int maximum) {
     if (maximum <= 0 || !power.desktopLive) return -1;
-    return std::max(0.0, std::round(SystemDraw(maximum) + power.calibration));
+    return OncePerSecond(0, [&] { return std::max(0.0, std::round(SystemDraw(maximum) + power.calibration)); });
 }
 
 double LaptopDraw(bool connected, int maximum) {
@@ -318,9 +339,11 @@ double LaptopDraw(bool connected, int maximum) {
     if (!connected) return std::isnan(flow) ? -1 : std::fabs(flow);
     // on the charger: what the laptop runs on (bypass, the battery left alone when full), plus what goes into the battery.
     // Without the Energy Meter sensor this is an estimate from the load (`maximum`: DesktopPowerWatts, else 65 W).
-    const double system = SystemDraw(maximum > 0 ? maximum : 65);
-    const double charging = std::isnan(flow) ? 0 : std::max(0.0, flow);
-    return std::max(0.0, std::round((system + charging + power.calibration) * 10) / 10);
+    return OncePerSecond(1, [&] {
+        const double system = SystemDraw(maximum > 0 ? maximum : 65);
+        const double charging = std::isnan(flow) ? 0 : std::max(0.0, flow);
+        return std::max(0.0, std::round((system + charging + power.calibration) * 10) / 10);
+    });
 }
 
 void StopPower() {

@@ -1,5 +1,15 @@
 # Shared handoff
 
+## Native 10.0.0 A1A6 development: the 12 audited motion defects fixed, 2026-12-22
+
+Owner: fix all 12 reported items ("12가지 모두"), and rename the squircle island option to "삼성 헤드라인". Base b838cb7, local only, no push or publication. Installed SHA256 D7DCE5CD3F553D076DC1E08EC55BC95FE97442247C34E3C33119C4340799CE67, app and guard running (`.qa-data/a16/applied-12`).
+- One sheet of glass now carries every UI 95 panel swap (`LauncherPanel::OpenReplacing`, `FluidUnfold`): it lies under the leaving panel, crossfades the plate colour, carries the shared search field, and the arrived panel re-reads its backdrop in the next two frames (`Surface::Nudge`). Rows no longer wait for the Fluid row arrival outside Fluid motion.
+- `Surface::SetAnchor` keeps a panel's foot still while its window grows (quick settings expand, Now Bar's first frame). Now Bar and the output page crossfade.
+- Start keeps the last recent list and reserves its rows, so it opens in one step. Settings opens and closes with motion in every UI version while animations are on. An older popup glides when a second arrives; popup glass darkens over a bright backdrop.
+- Watts are read once a second and shared by the dock, quick settings and the power page (`custom/Power.cpp`).
+- "삼성 헤드라인" / "Samsung Headline" is only the displayed name; the key stays `SquircleIsland`.
+- Not covered: real clicks, second monitor, DeX, top bar, idle CPU and memory. Small sender text on a popup over the brightest test backdrop measured 4.4:1.
+
 ## Native 10.0.0 A1A6 development: output page in Start's place, UI audit, 2026-12-22
 
 Owner request: (1) the output button of Start's media card must turn the Start window itself into the output page, animated, with back returning to Start; (2) find awkward UI and animation and report them with photos and videos. Base 2fe680e, local only, no push or publication.
@@ -7,7 +17,7 @@ Owner request: (1) the output button of Start's media card must turn the Start w
 - Two shared defects that showed in that transition are fixed: hidden windows keep an empty composition tree (`Surface::ApplyRootOpacity`; before, a returning window showed its old picture for one frame), and the moving glass no longer overlaps the arrived glass at the end; such a panel closes with glass and content together.
 - Tool: `native/tools/Record-Motions.ps1` with `MotionFilm.cpp` (`ONETASKBAR_PROBE_MOTIONS`, parts start, launchers, quick, notices, player, settings) films scenes over an own backdrop and checks the Start / output route.
 - Installed on this PC: SHA256 F15CA3D89B8FA20DD71A531E9C5B60563DC33C788F52FDEBF860BA8186BE7770, app and guard running (`.qa-data/a16/applied`). Checks and the known failure are in VALIDATION.md.
-- Item 2 report (private, contains device and file names): `.qa-data/a16/UI-점검-보고서.html`. **Reported, not fixed, waiting for the owner's choice:** search to Start sticks out of the glass; quick settings / notifications swap loses its glass; quick settings / subpage dark frame and header outside the glass; Now Bar capsule jumps up on the first expand frame; Now Bar / output content smears and pops; empty glass between Start, apps and search; quick settings bottom edge hops on expand; watts recomputed on every draw and different from the dock; settings window opens and closes without motion in UI 95; older popup jumps when a second arrives; popup text contrast 2.3 to 3.5:1 on a light background; Start grows in two steps.
+- Item 2 report (private, contains device and file names): `.qa-data/a16/UI-점검-보고서.html`. **Reported here, fixed in the section above:** search to Start sticks out of the glass; quick settings / notifications swap loses its glass; quick settings / subpage dark frame and header outside the glass; Now Bar capsule jumps up on the first expand frame; Now Bar / output content smears and pops; empty glass between Start, apps and search; quick settings bottom edge hops on expand; watts recomputed on every draw and different from the dock; settings window opens and closes without motion in UI 95; older popup jumps when a second arrives; popup text contrast 2.3 to 3.5:1 on a light background; Start grows in two steps.
 - Not covered: real clicks, second monitor, top bar, island, DeX, desktop widgets, fullscreen media.
 
 ## Native 10.0.0 A1A5 memory and release, 2026-12-21

@@ -78,6 +78,7 @@ void FluidUnfold::Begin(const RECT& box, float corner, const Bud* bud, int level
     surface.Place(around.left, around.top, around.right - around.left, around.bottom - around.top);
     Frame(0);
     Fade(1);
+    if (below) SetWindowPos(surface.Handle(), below, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     surface.Show();
 }
 
@@ -191,12 +192,21 @@ float FluidUnfold::UpdatePanelShape(double& at) {
     drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
     drawn = Squircle(shape, drawnCorner, 2.6);
     surface.DrawPlate([&](ID2D1DeviceContext* context) {
-        if (solid) {
+        const float changed = fromSheet ? Smooth(.02, .22, at) : 1.f;
+        auto fill = [&](D2D1_COLOR_F colour, float share) {
+            if (share <= 0) return;
+            colour.a *= share;
             Com<ID2D1SolidColorBrush> brush;
-            context->CreateSolidColorBrush(plainColour, brush.Put());
+            context->CreateSolidColorBrush(colour, brush.Put());
             if (brush && drawn) context->FillGeometry(drawn.Get(), brush.Get());
-        } else material::GlassPlate(context, shape, drawnCorner, true, legibility);
-        if (fromSheet && hasSearchBar) {
+        };
+        if (!solid || changed < 1) material::GlassPlate(context, shape, drawnCorner, true, legibility);
+        if (fromSolid && fromSheet) fill(fromColour, solid ? 1.f : 1 - changed);
+        if (solid) fill(plainColour, changed);
+        if (fromSheet && hasSearchBar && drawBar) {
+            drawBar(context, D2D1::RectF(Mix(searchStart.left, searchEnd.left, k), Mix(searchStart.top, searchEnd.top, k),
+                                         Mix(searchStart.right, searchEnd.right, k), Mix(searchStart.bottom, searchEnd.bottom, k)));
+        } else if (fromSheet && hasSearchBar) {
             float alpha = 1.f - Smooth(.30, .44, at);
             if (alpha > .01f) {
                 D2D1_RECT_F bar = D2D1::RectF(

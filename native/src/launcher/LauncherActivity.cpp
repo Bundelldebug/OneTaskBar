@@ -63,7 +63,7 @@ void LauncherPanel::PoseActivityContent() {
             D2D1::Matrix3x2F::Translation(-x, -y) * D2D1::Matrix3x2F::Scale(1 / scale, 1 / scale), mapped.Put());
         if (mapped) surface.SetContentClip(mapped.Get());
     }
-    const float alpha = std::clamp(float((bloom - .14) / .16), 0.f, 1.f);
+    const float alpha = std::clamp(float((bloom - .06) / .16), 0.f, 1.f);
     const float eased = alpha * alpha * (3 - 2 * alpha);
     Motion(eased, scale, originX, originY, 0);
 }

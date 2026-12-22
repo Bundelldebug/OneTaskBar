@@ -28,6 +28,7 @@ every UI version. State: `[x]` ported, `[~]` partly, `[ ]` missing. "Ported" mea
 
 ## Launcher (`StartWindow.cs`, `SearchWindow.cs`)
 - [x] Native addition: the output button of Start's media card turns Start into the output page in place; back returns to Start
+- [x] Native motion pass: panel swaps on one sheet of glass, steady panel feet, settings open/close motion, gliding popups; the squircle island option is named "삼성 헤드라인"
 - [~] Start: pins, pages, folders, recents, phone pane. Drag reorder and folder drops (data test and preview shots; no real drag tried). Missing: sizes
 - [~] All apps: tree, folders, hide. Drag reorder and folder drops (same); Windows Start menu and automatic folders; the installed apps are read again at start and when the screen opens (new apps join, removed ones leave)
 - [x] Search: apps, settings, files (Windows Search index, folder walk as fallback), web, the C# settings catalog

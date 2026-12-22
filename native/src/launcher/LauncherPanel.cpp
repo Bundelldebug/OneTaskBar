@@ -191,6 +191,21 @@ void LauncherPanel::ResolveButtonWorkArea(MONITORINFO& info, float& scale, float
         at = D2D1::Point2F(style::dockEdge == 0 ? work.left : work.right - width, std::clamp(at.y, work.top, work.bottom - height));
 }
 
+// While the size changes, the side the panel stands on keeps its place.
+void LauncherPanel::HoldPanelFoot(const MONITORINFO&) {
+    if (statusActive || seamActive || CompanionAnchorWidth() > 0) {
+        surface.SetAnchor(0, 0);
+        return;
+    }
+    float x = .5f, y = topSide || style::DockAtTop() ? 0.f : 1.f;
+    if (activitySource) y = activityBud.attachment == Bud::Attachment::Top ? 0.f : 1.f;
+    else if (topSide == 1) x = 0;
+    else if (topSide == 2) x = 1;
+    else if (style::DockVertical()) x = style::dockEdge == 0 ? 0.f : 1.f;
+    else if (RECT button{}; leftAnchor && leftAnchor(button)) x = 0;
+    surface.SetAnchor(x, y);
+}
+
 void LauncherPanel::Place() {
     surface.SetSmoothViewport(statusSpringActive || (CompanionAnchorWidth() > 0 && !activitySource));
     HMONITOR monitor = PlacementMonitor();
@@ -224,6 +239,7 @@ void LauncherPanel::Place() {
     PlaceTallPanel(info, scale, at, windowTop, tall);
     const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*scale)):0;
     seamPadding=guard/scale;surface.ResetElasticPose();
+    HoldPanelFoot(info);
     surface.Place(info.rcMonitor.left + int(at.x*scale+.5f)-guard,info.rcMonitor.top+int(windowTop*scale+.5f),
                   int(width*scale+.5f)+guard*2,int(tall*scale+.5f)+(guard?int(std::ceil(height*scale*.10f)):0));
     if (!statusSpringActive) surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
@@ -367,6 +383,8 @@ void LauncherPanel::BeginUnfold() {
     if (activitySource) {
         bud = activityBud;
         bud.release = nullptr;  // the source lease also covers disabled motion and destruction
+    } else if (!style::FluidMotion()) {
+        // Only one panel turning into another: the dock gives nothing up.
     } else if (topSide) bud.source = TopPart();
     else if (!budPlan || !budPlan(this, bud)) bud = Bud{};
     if (!IsRectEmpty(&morphFrom)) {
@@ -378,7 +396,11 @@ void LauncherPanel::BeginUnfold() {
     FrameClock::Instance().Stop(unfold.get());
     unfold->plain = !style::FluidMotion();
     unfold->solid = SolidPlate(unfold->plainColour);
+    unfold->below = bud.sheet ? sheetUnder : nullptr;
+    unfold->fromSolid = bud.sheet && sheetFromSolid;
+    unfold->fromColour = sheetFromColour;
     unfold->hasSearchBar = false;
+    unfold->drawBar = nullptr;
     if (bud.sheet && hasSearchMorph) {
         D2D1_RECT_F destLocal{};
         if (SharedSearchBar(destLocal) && destLocal.right > destLocal.left && destLocal.bottom > destLocal.top) {
@@ -390,6 +412,11 @@ void LauncherPanel::BeginUnfold() {
                 panelScreen.left + LONG(std::lround(destLocal.right * sc)),
                 panelScreen.top + LONG(std::lround(destLocal.bottom * sc))};
             unfold->hasSearchBar = true;
+            unfold->drawBar = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& at) {
+                const size_t kept = spots.size();
+                DrawSharedBar(context, at);
+                spots.erase(spots.begin() + ptrdiff_t(kept), spots.end());
+            };
         }
     }
     budded = true;
@@ -431,6 +458,11 @@ void LauncherPanel::ShowUnfoldFrame() {
     unfold->ringAmount = !ringActive ? 0.f : orbMorph < 0 ? 1.f : float(std::max(0.0, 1 - orbMorph / .12));
     float taken = unfold->Frame(bloom);
     ClipLeaving();
+    if (activitySource && !style::Fluid()) {
+        // The player gives way to the page and comes back in a crossfade: its glass neither covers it at once nor pops.
+        unfold->Fade(float(Smooth(0, .1, bloom)));
+        taken = float(Smooth(.03, .15, bloom));
+    }
     // A part another panel already took stays taken while this one opens.
     if (bud.take) bud.take(bud.carried && !closing ? 1.f : taken);
     // Only on the way back is the content cut by the shrinking sheet; on the way in the ring makes it in its place.
@@ -442,11 +474,8 @@ void LauncherPanel::ShowUnfoldFrame() {
         surface.SetContentClip(nullptr);
     }
     if (!(activitySource && !style::Fluid())) {
-        // Without a search bar carried across, the new content comes in while the old one still goes: no empty glass between.
-        const bool carriesNothing = sheetMorphOnly && !unfold->hasSearchBar;
-        float contentFade = carriesNothing   ? float(Smooth(.08, .28, bloom))
-                            : sheetMorphOnly ? float(Smooth(.22, .40, bloom))
-                                             : float(Smooth(.14, .3, bloom));
+        // The new content comes in while the old one still goes: no empty glass between.
+        float contentFade = sheetMorphOnly ? float(Smooth(.05, .25, bloom)) : float(Smooth(.14, .3, bloom));
         Motion(contentFade, 1, .5f, .5f, 0);
     }
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
@@ -466,15 +495,17 @@ bool LauncherPanel::StepUnfold(double seconds) {
         return true;
     }
     // Quick settings and the notification centre unfold more slowly (the owner found theirs too quick to follow).
-    bloom = std::min(FluidUnfold::kTotal, bloom + seconds * (RingFromTop() ? .66 : 1));
+    bloom = std::min(FluidUnfold::kTotal, bloom + seconds * (RingFromTop() && style::FluidMotion() ? .66 : 1));
     ShowUnfoldFrame();
     if (bloom < FluidUnfold::kTotal) return true;
     // The outline has arrived: the panel takes its own glass back.
     bloom = -1;
     if (sheetMorphOnly) {
+        const bool carried = unfold->hasSearchBar;
         budded = false;
         sheetMorphOnly = false;
         sheetOpened = true;
+        if (carried) Render();  // its own field again, at the same place
     }
     surface.SetContentClip(nullptr);
     bud.carried = false;
@@ -488,10 +519,15 @@ bool LauncherPanel::StepUnfold(double seconds) {
     // The outline window goes a few frames later: the compositor shows the plate after the call, and hiding at once left
     // a frame with neither.
     // By the clock: the frame clock runs a copy of each step, so a count kept in the step itself would be lost.
-    FrameClock::Instance().Run(unfold.get(), [this, since = GetTickCount64()](double) {
+    FrameClock::Instance().Run(unfold.get(), [this, since = GetTickCount64(), nudges = std::make_shared<int>(0)](double) {
+        // Its backdrop still holds the outline that lay under it, which shows as a darker panel: read it anew with the
+        // very next frames instead of after the outline window has gone.
+        if (*nudges < 2) {
+            ++*nudges;
+            surface.Nudge();
+        }
         if (GetTickCount64() - since < 60) return true;
         unfold->Hide();
-        surface.Resample();
         return false;
     });
     return false;
@@ -544,14 +580,16 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         return;
     }
     style::Reload();
-    if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || style == Style::Launcher || old.style == Style::Launcher)) {
+    if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || Reference95() || style == Style::Launcher || old.style == Style::Launcher)) {
         // Carry the dock part (in Fluid) and morph the 2D panel outline + shared search bar smoothly across Start/Apps/Search.
         auto held = old.bud.release;
         old.bud.take = nullptr;
         old.bud.release = nullptr;
         old.keepOnce = true;
         morphFrom = old.panelScreen;
+        sheetUnder = old.surface.Handle();
         hasSearchMorph = false;
+        sheetFromSolid = !style::Fluid() && old.SolidPlate(sheetFromColour);
         D2D1_RECT_F oldBar{};
         if (old.SharedSearchBar(oldBar) && oldBar.right > oldBar.left && oldBar.bottom > oldBar.top) {
             float os = old.surface.Scale();
@@ -564,11 +602,16 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         }
         Open();
         morphFrom = RECT{};
+        sheetUnder = nullptr;
         hasSearchMorph = false;
         // (Giving back does nothing once another panel holds the part.)
         if (held && !bud.take) held();
         old.EndUnfold(false);
         old.FadeAway();
+        if (BarCarried()) {
+            old.barGiven = true;
+            old.Render();
+        }
         leaving = &old;
         leavingLife = old.life;
         ClipLeaving();
@@ -614,6 +657,7 @@ void LauncherPanel::FadeAway() {
 void LauncherPanel::StartPanelRise(bool& unfolds) {
     rising = !replacePending && (style == Style::Rise || (style == Style::Appear && !style::Glass95()));
     rise = rising && style::Animations() ? 0 : -1;
+    barGiven = false;
     Load();
     loadedAt = GetTickCount64();
     Place();
@@ -685,7 +729,10 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
     }
     ULONGLONG drawFrom = GetTickCount64();
     Render();
-    if (unfolds && !reopening) BeginUnfold();
+    if (unfolds && !reopening) {
+        BeginUnfold();
+        if (BarCarried()) Render();
+    }
     else StepMotion(0);
     ULONGLONG showFrom = GetTickCount64();
     if(dockStatus.Live())dockStatus.dock->ClaimStatusFace(this);
@@ -1311,7 +1358,7 @@ void LauncherPanel::RevealRow(ID2D1DeviceContext* context, int index, const std:
         context->SetTransform(outer);
         return;
     }
-    if (budded && !closing && arriving != -2) {
+    if (budded && style::FluidMotion() && !closing && arriving != -2) {
         // The Fluid UI: the words that are not made by the ring come up out of nothing, a row after a row.
         float t = arriving < 0 ? 0.f : float(std::clamp((arriving - .03 * std::min(index, 8)) / .32, 0.0, 1.0));
         if (index < 2 && arriving >= 0) t = std::max(t, .01f);

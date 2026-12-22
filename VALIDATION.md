@@ -1,5 +1,13 @@
 # Validation
 
+## Native 10.0.0 A1A6 twelve motion defects, 2026-12-22
+
+Base b838cb7 plus this stage. Private reports in `.qa-data/a16`. Final and installed SHA256 D7DCE5CD3F553D076DC1E08EC55BC95FE97442247C34E3C33119C4340799CE67.
+- 26 isolated UI 95 probes (`q-*`) ran on the preceding build ED0E39DC: 24 passed. `reference-motion` failed only the known "Apps fit two dense rows without an empty lower page". `options` failed six settings search checks, a regression of this stage (presses were ignored for the first 0.12 s after opening); the installed b838cb7 build passed it. Fixed, and on the final build `options`, `preferences`, `loc` and `reference-ui` pass (`s-*`). The other probes were not repeated on the final build, which differs by that fix and the renamed setting.
+- Films at 60 fps on copied data (`fix2-*` UI 95 all six parts, `fix2fluid-*` UI 100 start, quick, player), on builds before the final one: all finished, seven Start / output checks pass in both versions. A frame scan for one to three frame flashes flagged about ten in the first UI 95 launchers and quick films and only two in quick-close afterwards, which are the closing fade. It also flags Fluid's light sweep and other scenes with fast motion; not every flagged frame was examined.
+- Popup text over a light backdrop: title 7.7 to 8.1, body 5.6 to 5.9, sender 4.4 to 5.2 to 1 (before 2.3 to 3.5).
+- Not run: real clicks, second monitor, idle CPU and memory.
+
 ## Native 10.0.0 A1A6 output page in Start's place, 2026-12-22
 
 Base 2fe680e plus this stage, SHA256 F15CA3D89B8FA20DD71A531E9C5B60563DC33C788F52FDEBF860BA8186BE7770. Private reports in `.qa-data/a16`. Filmed at 60 fps on copied data: UI 95 start, launchers, quick, notices and player on the preceding build 0F0368CB, which differs only in the settings scene of the film code; UI 95 settings and UI 100 start on the final build. The seven Start / output checks passed in UI 95 and UI 100 (same top and bottom, inside Start's place, back returns to the same place, early turn, close, other openings unchanged). Frames read before and after: the old picture on reopening and the dark flash at the end of a change are gone.

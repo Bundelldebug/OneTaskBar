@@ -158,6 +158,9 @@ protected:
     virtual bool OrbTarget(D2D1_RECT_F&, float&) const { return false; }
     // Search bar rectangle in panel-local DIPs, used for smooth shared-element morphing between Start, Apps and Search.
     virtual bool SharedSearchBar(D2D1_RECT_F&) const { return false; }
+    // Draws that field at `box` while it travels between two panels; the panel leaves it out of its content meanwhile.
+    virtual void DrawSharedBar(ID2D1DeviceContext*, const D2D1_RECT_F&) {}
+    bool BarCarried() const { return barGiven || (budded && sheetMorphOnly && unfold && unfold->hasSearchBar && !closing); }
     bool MorphedFromSheet() const { return bud.sheet; }
     virtual bool FluidLoading() const { return false; }
     // Something is being waited for again (a new scan).
@@ -278,6 +281,10 @@ private:
     RECT searchMorphFrom{};
     bool hasSearchMorph = false;
     bool sheetMorphOnly = false;
+    HWND sheetUnder = nullptr;  // the panel this one replaces, while it opens
+    bool barGiven = false;  // the field has gone over to the panel replacing this one
+    bool sheetFromSolid = false;
+    D2D1_COLOR_F sheetFromColour{};
     bool sheetOpened = false;  // this opening took another panel's outline over and has arrived
     double fade = -1;
     Com<IWICBitmap> rimStill;  // LiquidRefraction: the edge read from the screen before the panel appeared
@@ -359,6 +366,7 @@ private:
     void FindStatusAnchor(MONITORINFO& info, float& scale, float& sw, float& left, float& top, float& right, float& bottom,
         D2D1_RECT_F& work, D2D1_POINT_2F& at);
     void ResolveReplacementScreen(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall);
+    void HoldPanelFoot(const MONITORINFO& info);
     void TrackPanelScreen(float& scale);
     void PlaceTallPanel(MONITORINFO& info, float& scale, D2D1_POINT_2F& at, float& windowTop, float& tall);
     void MirrorPanelFoot(float& sh, float& top, float& bottom, bool& mirrored);

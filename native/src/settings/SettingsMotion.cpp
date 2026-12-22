@@ -34,7 +34,7 @@ void SettingsWindow::PreparePlate() {
 
 void SettingsWindow::ShowMotion() {
     float opacity = 1, scale = 1, liftY = 0;
-    if (style::Fluid() && style::Animations()) {
+    if (style::Animations()) {
         if (closing >= 0) {
             float t = Ease(closing / .18);
             opacity = closeFrom * (1 - t);
@@ -48,7 +48,7 @@ void SettingsWindow::ShowMotion() {
             liftY = 14.f * (1.f - spring);
         }
     }
-    bool animating = style::Fluid() && style::Animations() && (closing >= 0 || opening < .26);
+    bool animating = style::Animations() && (closing >= 0 || opening < .26);
     if (!animating && opacity == shownOpacity)
         return;
     shownOpacity = opacity;
@@ -60,7 +60,7 @@ void SettingsWindow::ShowMotion() {
 void SettingsWindow::Dismiss() {
     if (!surface.Visible())
         return;
-    if (!style::Fluid() || !style::Animations()) {
+    if (!style::Animations()) {
         Hide();
         return;
     }

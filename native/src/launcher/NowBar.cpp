@@ -523,7 +523,7 @@ bool NowBar::RetargetExpansion(auto& spring, double& across, double& t, double& 
                   float(from.w + (target.w - from.w) * across), float(from.h + (target.h - from.h) * down)};
     double since = (FrameClock::Paced() - fadeAt) * style::Pace();
     const double compactTime = referenceStyle ? expanded ? since / .16 : (since - .08) / .25 : since / (expanded ? .09 : .16);
-    const double playerTime = referenceStyle ? expanded ? (since - .07) / .24 : since / .15 : since / (expanded ? .21 : .09);
+    const double playerTime = referenceStyle ? expanded ? (since - .03) / .19 : since / .15 : since / (expanded ? .21 : .09);
     compactFade = compactFrom + ((expanded ? 0.f : 1.f) - compactFrom) * float(Smooth(compactTime));
     playerFade = playerFrom + ((expanded ? 1.f : 0.f) - playerFrom) * float(Smooth(playerTime));
     Place();
@@ -724,6 +724,11 @@ void NowBar::Place() {
     Box next{std::floor(left * scale) / scale, std::floor(top * scale) / scale, 0, 0};
     next.w = std::ceil(right * scale) / scale - next.x;
     next.h = std::ceil(bottom * scale) / scale - next.y;
+    // The capsule keeps its place while the window grows to hold the player, and while it shrinks again.
+    const float spareX = std::max(folded.x + folded.w, opened.x + opened.w) - std::min(folded.x, opened.x) - folded.w;
+    const float spareY = std::max(folded.y + folded.h, opened.y + opened.h) - std::min(folded.y, opened.y) - folded.h;
+    surface->SetAnchor(spareX > 1 ? std::clamp((folded.x - std::min(folded.x, opened.x)) / spareX, 0.f, 1.f) : 0.f,
+                       spareY > 1 ? std::clamp((folded.y - std::min(folded.y, opened.y)) / spareY, 0.f, 1.f) : 0.f);
     if (next.x != host.x || next.y != host.y || next.w != host.w || next.h != host.h) {
         host = next;
         surface->Place(info.rcMonitor.left + int(host.x * scale + .5f), info.rcMonitor.top + int(host.y * scale + .5f), int(host.w * scale + .5f), int(host.h * scale + .5f));

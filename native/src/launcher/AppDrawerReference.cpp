@@ -61,7 +61,10 @@ void AppDrawer::DrawReferenceColumns(ID2D1DeviceContext*& context, D2D1_COLOR_F&
     ClipSpots(firstSpot, view);
     float searchWidth = std::min(208.f, width - 64);
     D2D1_RECT_F field = D2D1::RectF((width - searchWidth) / 2, searchTop, (width + searchWidth) / 2, searchTop + 34);
-    RevealRow(context, 7, [&] { searchField.Draw(context, field, Arrived(), true); });
+    RevealRow(context, 7, [&] {
+        if (BarCarried()) searchField.drawn = field;
+        else searchField.Draw(context, field, Arrived(), true);
+    });
     Spot(kSearch, field);
     std::wstring count = std::to_wstring(openFolder.empty() ? LeafCount() : int(list.size()));
     draw::Label(context, count, 10, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, D2D1::RectF(22, searchTop + 8, field.left - 8, searchTop + 26), soft, false);

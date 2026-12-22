@@ -67,6 +67,7 @@ private:
         corner = (box.bottom - box.top) / 2;
         return true;
     }
+    void DrawSharedBar(ID2D1DeviceContext* context, const D2D1_RECT_F& box) override;
     bool SharedSearchBar(D2D1_RECT_F& box) const override {
         if (width > 120 && height > 80) {
             const bool reference = ReferenceSearch();

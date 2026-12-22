@@ -136,7 +136,7 @@ void StartMenu::LoadHome() {
         }
     };
     resolve(tiles);
-    recent.clear();
+    // The last list stays until the new one is read: the menu opens at its full height and holds what it shows.
     moreRecent = false;
     openFolder.clear();
     folderName.Show(L"", L"");
@@ -209,7 +209,9 @@ D2D1_SIZE_F StartMenu::NaturalSize() {
     int shown = std::min<int>(kPerPage, int(list.size()));
     int rows = (std::max(0, shown) + kColumns - 1) / kColumns;
     float body = kHeading + kGridGap + rows * kTileHeight + (list.size() > size_t(kPerPage) ? kPagination : 0);
-    int recentRows = (std::min<int>(kRecentShown, int(recent.size())) + 1) / 2;
+    // Nothing read yet (the first opening): room for a full list, so the menu does not grow a second time.
+    const int listed = recent.empty() && documents.Loading() ? kRecentShown : int(recent.size());
+    int recentRows = (std::min(kRecentShown, listed) + 1) / 2;
     if (!rows) body += 44;
     if (openFolder.empty()) {
         body += kRecentHeadingTop + kHeading + kRecentHeadingGap + std::max(1, recentRows) * kRecentRow + 3;
@@ -342,7 +344,8 @@ void StartMenu::Content(ID2D1DeviceContext* context) {
 
     // The search field (LauncherSearchField with the keyboard in it).
     D2D1_RECT_F field = D2D1::RectF(mainLeft, kTop, right, kTop + kSearchHeight);
-    searchField.Draw(context, field, Arrived());
+    if (BarCarried()) searchField.drawn = field;
+    else searchField.Draw(context, field, Arrived());
     Spot(kSearch, field);
 
     float y = kTop + kSearchHeight + kSearchGap;

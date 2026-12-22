@@ -14,6 +14,25 @@
 #include "core/Log.h"
 #include "ui/Shapes.h"
 
+namespace otb::anchor {
+// Windows.UI.Composition.IVisual2, which the toolchain's header only names (order and id read from Windows.UI.winmd).
+struct IVisual2 : IInspectable {
+    virtual HRESULT STDMETHODCALLTYPE get_ParentForTransform(IInspectable** value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_ParentForTransform(IInspectable* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_RelativeOffsetAdjustment(ABI::Windows::Foundation::Numerics::Vector3* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_RelativeOffsetAdjustment(ABI::Windows::Foundation::Numerics::Vector3 value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_RelativeSizeAdjustment(ABI::Windows::Foundation::Numerics::Vector2* value) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_RelativeSizeAdjustment(ABI::Windows::Foundation::Numerics::Vector2 value) = 0;
+};
+constexpr GUID kVisual2{0x3052B611, 0x56C3, 0x4C3E, {0x8B, 0xF3, 0xF6, 0xE1, 0xAD, 0x47, 0x3F, 0x06}};
+
+otb::Com<IVisual2> Of(IUnknown* visual) {
+    otb::Com<IVisual2> out;
+    if (visual) visual->QueryInterface(kVisual2, out.PutVoid());
+    return out;
+}
+}  // namespace otb::anchor
+
 namespace otb {
 
 namespace {
@@ -66,7 +85,11 @@ void Surface::CreateSurfaceWindow(bool& glass) {
     Check(interop->CreateDesktopWindowTarget(window, TRUE, raw.Put()), "CreateDesktopWindowTarget");
     Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
     Check(comp.Get()->CreateContainerVisual(root.Put()), "CreateContainerVisual");
-    Check(target->put_Root(AsVisual(root).Get()), "put_Root");
+    // The stage follows the window's own size, whenever Windows applies it; the root is held to a point of it.
+    Check(comp.Get()->CreateContainerVisual(stage.Put()), "CreateContainerVisual");
+    if (auto whole = anchor::Of(stage.Get())) whole->put_RelativeSizeAdjustment(wc::N::Vector2{1, 1});
+    Check(target->put_Root(AsVisual(stage).Get()), "put_Root");
+    AddChild(stage.Get(), AsVisual(root).Get());
     // Bitmap and geometric clip edges inherit antialiasing, including during fractional panel motion.
     Check(AsVisual(root)->put_BorderMode(wc::C::CompositionBorderMode_Soft), "visual soft borders");
     ApplyRootOpacity();
@@ -110,6 +133,7 @@ Surface::~Surface() {
     backdrop.Reset();
     inkViewport.Reset();
     root.Reset();
+    stage.Reset();
     target.Reset();
     if (window) DestroyWindow(window);
 }
@@ -222,17 +246,41 @@ void Surface::StepResample() {
     else KillTimer(window, kResampleTimer);
 }
 
+void Surface::SetAnchor(float x, float y) {
+    if (elasticActive) x = y = 0;
+    if (std::abs(x - anchorX) < .0005f && std::abs(y - anchorY) < .0005f) return;
+    anchorX = x;
+    anchorY = y;
+    HoldAnchor();
+}
+
+void Surface::HoldAnchor() {
+    auto visual = AsVisual(root);
+    auto relative = anchor::Of(root.Get());
+    if (!visual || !relative) return;
+    relative->put_RelativeOffsetAdjustment(wc::N::Vector3{anchorX, anchorY, 0});
+    visual->put_Offset(wc::N::Vector3{-anchorX * pixelWidth, -anchorY * pixelHeight, 0});
+}
+
 void Surface::Place(int x, int y, int width, int height) {
     // A new place replaces a resample under way.
     KillTimer(window, kResampleTimer);
     nudged = false;
     placing = true;
+    const bool held = anchorX > 0 || anchorY > 0;
+    if (held && shown && (width != pixelWidth || height != pixelHeight)) {
+        // The old region would cut the picture at its new place until the owner sets the next one.
+        HRGN whole = CreateRectRgn(0, 0, std::max(width, pixelWidth), std::max(height, pixelHeight));
+        if (whole && !SetWindowRgn(window, whole, FALSE)) DeleteObject(whole);
+        input = {-1, -1, -1, -1};
+    }
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
     placing = false;
     if (raised) raised(window);
     if (width == pixelWidth && height == pixelHeight) return;
     pixelWidth = width;
     pixelHeight = height;
+    if (held) HoldAnchor();
     Resize(content);
     Resize(plate);
     wc::N::Vector2 size{float(width), float(height)};
@@ -478,6 +526,7 @@ void Surface::ElasticPose(float x,float y,float w,float h,float designW,float de
     if(designW<=0 || designH<=0 || w<=0 || h<=0)return;
     float sx=w/designW,sy=h/designH;
     if(elasticActive && !IsRectEmpty(&input) && x==elasticX && y==elasticY && sx==elasticSX && sy==elasticSY)return;
+    SetAnchor(0,0);
     elasticActive=true;elasticX=x;elasticY=y;elasticSX=sx;elasticSY=sy;
     if(auto visual=AsVisual(root)){
         visual->put_CenterPoint(wc::N::Vector3{0,0,0});

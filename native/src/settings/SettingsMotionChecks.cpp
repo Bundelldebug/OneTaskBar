@@ -87,7 +87,7 @@ void SettingsWindow::CheckSearchTransition(auto& fixture, auto& record, auto& wi
     capture(L"settings-dark");
     record(L"Dark mode uses light text", window.palette.text.r > .8f && window.palette.text.g > .8f);
     window.Dismiss();
-    record(L"Fluid dismissal animates only when supported", fluid ? window.surface.Visible() && window.closing >= 0 : !window.surface.Visible());
+    record(L"Dismissal animates while transitions are on", style::Animations() ? window.surface.Visible() && window.closing >= 0 : !window.surface.Visible());
     Advance(280);
 }
 

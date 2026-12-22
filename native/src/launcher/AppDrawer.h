@@ -55,6 +55,11 @@ private:
         corner = (box.bottom - box.top) / 2;
         return true;
     }
+    void DrawSharedBar(ID2D1DeviceContext* context, const D2D1_RECT_F& box) override {
+        const auto own = searchField.drawn;
+        searchField.Draw(context, box, 100, DexReference());
+        searchField.drawn = own;
+    }
     bool SharedSearchBar(D2D1_RECT_F& box) const override {
         if (searchField.drawn.right > searchField.drawn.left && searchField.drawn.bottom > searchField.drawn.top) {
             box = searchField.drawn;

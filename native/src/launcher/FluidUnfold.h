@@ -45,9 +45,16 @@ public:
     // A UI9.5 source-sheet morph uses plain panel material, without the Fluid field/ring.
     bool plain = false, solid = false;
     D2D1_COLOR_F plainColour{};
+    // The replaced panel's own solid surface, giving way to this one's.
+    bool fromSolid = false;
+    D2D1_COLOR_F fromColour{};
     // Shared-element search bar morph between Start Menu, All Apps and Search (screen pixels).
     bool hasSearchBar = false;
     RECT searchFrom{}, searchTo{};
+    // The new panel's own field, drawn at the moving bar's place, so nothing changes when the panel takes it back.
+    std::function<void(ID2D1DeviceContext*, const D2D1_RECT_F&)> drawBar;
+    // The replaced panel: the outline goes in under it, so the glass never blurs that panel's fading picture.
+    HWND below = nullptr;
     float PillContent(double at) const;
     // The panel's ring (panel DIPs): where it starts, and, once the panel draws it itself (`ringTaken`), where it is
     // now and how much of it there is. The sheet is only carved where the ring is.

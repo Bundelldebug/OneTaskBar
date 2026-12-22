@@ -659,7 +659,7 @@ Section Island(const Writer& w) {
     rows.push_back(Heading(L"다이나믹 아일랜드"));
     rows.push_back(Pref(w, L"다이나믹 아일랜드", L"미디어·새 알림과 충전·음량·밝기를 표시합니다. 위쪽 작업표시줄에서는 화면 아래에 표시합니다",
                         "DynamicIsland", false));
-    Block squircle = Pref(w, L"스퀘어클 아일랜드", L"아일랜드를 스퀘어클 모양과 움직임으로 바꿉니다. 다른 활동은 양옆의 괄호를 누르거나 휠을 돌려 넘깁니다", "SquircleIsland", false);
+    Block squircle = Pref(w, L"삼성 헤드라인", L"아일랜드를 스퀘어클 모양과 움직임으로 바꿉니다. 다른 활동은 양옆의 괄호를 누르거나 휠을 돌려 넘깁니다", "SquircleIsland", false);
     squircle.visible = [w] { return w.prefs().Flag("DynamicIsland", false); };
     rows.push_back(squircle);
     rows.push_back(Heading(L"상단 상태 표시줄"));

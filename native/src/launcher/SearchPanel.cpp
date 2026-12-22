@@ -634,6 +634,18 @@ void SearchPanel::DrawSearchItem(ID2D1DeviceContext*& context, const bool& refer
     }
 }
 
+void SearchPanel::DrawSharedBar(ID2D1DeviceContext* context, const D2D1_RECT_F& at) {
+    const bool reference = ReferenceSearch();
+    const auto ink = reference && !style::Dark() ? D2D1::ColorF(0x20262E) : material::Text();
+    auto soft = reference ? ink : material::Muted();
+    if (reference) soft.a = .58f;
+    Com<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
+    D2D1_RECT_F box = at;
+    float top = at.top;
+    DrawSearchField(context, reference, ink, soft, at.bottom - at.top, top, box, brush);
+}
+
 void SearchPanel::Content(ID2D1DeviceContext* context) {
     const bool reference = ReferenceSearch();
     const bool upperFinder=IsOwnedStatusFace();
@@ -653,7 +665,7 @@ void SearchPanel::Content(ID2D1DeviceContext* context) {
     fieldBox = box;
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(upperFinder ? quick_look::FlatInactive() : reference ? (style::Dark() ? D2D1::ColorF(0x343943) : D2D1::ColorF(0xFFFFFF, .94f)) : material::Wash(0x20 / 255.f), brush.Put());
-    DrawSearchField(context, reference, ink, soft, fieldHeight, fieldTop, box, brush);
+    if (!BarCarried()) DrawSearchField(context, reference, ink, soft, fieldHeight, fieldTop, box, brush);
 
     // The cards, scrolled between the header and the field.
     float cardsWidth = reference ? width - 24 : std::max(240.f, std::min(1000.f, width - 84));
