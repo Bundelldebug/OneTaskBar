@@ -1,5 +1,14 @@
 # Validation
 
+## Native 10.0.0 A1A6 release, 2026-12-22
+
+Source da21d3e, SHA256 6DF6948C1746429B9D8CB17150B3BEB29391C875AAB2ABCAB5F1EF41A6BBBEF4. Private reports in `.qa-data/a16`.
+- 61 isolated modes each at UI 95 and UI 100 (`rel/`): 120 of 122 pass. Both failures are `reference-motion` "Apps fit two dense rows without an empty lower page", known since A1A3. `activation` and `clock-inspect` were not run. An earlier matrix on B819A962 was stopped when #40 came in (`rel-stopped`). `topbar-output` failed there and on D7DCE5CD because probe bars ignore the device event; only the check was changed.
+- Normal sessions at UI 95, owner restored each time: Runtime Fresh and Used, Recovery, Panels Full (55 pictures, no stall line).
+- CPU, share of 16 logical processors, main and guard, no media: Fresh before 0.380 % (40 s), after 0.141 % (30 s). Installed before 0.438 %, after 0.117 % (20 s each). An instrumented pair measured 8.2 and 2.0 % of one core. Memory about the same (working set 160 MiB). Used with playback 0.591 %, 213 / 89 / 293 MiB, no like-for-like earlier sample today. Results depend on which AI apps are open.
+- #40 against the real Explorer tray: one run had the quiet press do nothing and the fallback opened 29 icons in 843 ms; forced fallback 500 and 609 ms, with the work area moving in some samples, so those `live-tray` runs report failure on their stability check. Five normal runs each of the new and previous build: 78 to 312 ms, work area stable.
+- Package: 16 files match in setup and zip, NotSigned, Defender found no threats. Setup F79012233A0036D80B7ECFECB0DE17256D89258FAE75D6BB736B8B0789D76E7B, zip FE4A9B88E5B95DE2FD349D339889C4D4F342E7A4CC4F702277701001B91E2D87. No real install, update or uninstall was run.
+
 ## Native 10.0.0 A1A6 twelve motion defects, 2026-12-22
 
 Base b838cb7 plus this stage. Private reports in `.qa-data/a16`. Final and installed SHA256 D7DCE5CD3F553D076DC1E08EC55BC95FE97442247C34E3C33119C4340799CE67.

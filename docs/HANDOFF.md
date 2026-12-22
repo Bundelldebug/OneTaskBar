@@ -1,5 +1,12 @@
 # Shared handoff
 
+## Native 10.0.0 A1A6 stable published and applied, 2026-12-22
+
+Owner asked to optimize, publish and apply, and to fix the new issue #40. Published https://github.com/Bundelldebug/OneTaskBar/releases/tag/v10.0.0-A1A6 (latest, unsigned) from da21d3e; downloaded assets match the checksums. The same exe is installed here, SHA256 6DF6948C1746429B9D8CB17150B3BEB29391C875AAB2ABCAB5F1EF41A6BBBEF4, app and guard running (`.qa-data/a16/applied-release`). `main` was not updated, no issue was commented on or closed.
+- CPU: `custom/AssistantActivities.cpp` walked up the UI Automation tree for every button of an open AI app every 3 s; it now does so only for stop / cancel buttons. Same decision, order changed.
+- #40: A1A5 removed the tray fallback for a hidden taskbar whose chevron is missing or does nothing, so the app gave the Windows taskbar back. `takeover::HoldOut` holds the taskbar out, still transparent, only after the quiet press fails (`system/TrayIcons.cpp`). The work area can move for that moment.
+- Next: hear from the #40 reporter. Open: AI app answer detection was not watched with a real answer after the change; two-row app list check in `reference-motion` still fails; real install or update, second monitor and battery not tried.
+
 ## Native 10.0.0 A1A6 development: the 12 audited motion defects fixed, 2026-12-22
 
 Owner: fix all 12 reported items ("12가지 모두"), and rename the squircle island option to "삼성 헤드라인". Base b838cb7, local only, no push or publication. Installed SHA256 D7DCE5CD3F553D076DC1E08EC55BC95FE97442247C34E3C33119C4340799CE67, app and guard running (`.qa-data/a16/applied-12`).

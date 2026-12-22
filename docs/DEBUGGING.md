@@ -91,6 +91,8 @@ Native touch/drag: start at `native/src/ui/TouchInput.*`, then `gfx/Surface.cpp`
 Use `Test-NativeProbe.ps1 -Mode touch`; settings touch controls are also in `-Mode options`. Packet replay is not
 physical-digitizer verification. Input handlers must use the active contact position/button, not just the mouse cursor.
 
+Native tray chevron gives the Windows taskbar back: `[tray]` lines in native.log, `tray_detail::OpenOverflow`, `takeover::HoldOut`; force the fallback in a probe with `ONETASKBAR_TRAY_HOLD`. Background CPU at rest: per-thread times in `tools/Measure-Runtime.ps1`, then `custom/LiveSources.cpp` and `custom/AssistantActivities.cpp`.
+
 Native panel swap shows a dark, empty or doubled frame: `LauncherPanel::OpenReplacing` / `BeginUnfold` / `ShowUnfoldFrame`, `FluidUnfold` (`below`, `fromSolid`, `drawBar`), `Surface::Nudge`. A panel's foot hops while it grows: `Surface::SetAnchor`. Film it with `native/tools/Record-Motions.ps1`.
 
 Native output page over Start: `StartMenu` media card, `DetailPanel::OpenFromStart` / `ReturnHome`, `StartMenu::ReturnFrom`,
