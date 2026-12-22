@@ -119,8 +119,9 @@ static bool HasDictationText(auto& automation, bool& agent, auto& desktop, auto&
         if (Contains(text, {L"stop generating", L"stop responding", L"stop response", L"stop streaming", L"cancel response", L"cancel generation", L"stop agent", L"cancel agent",
                             L"생성 중지", L"응답 중지", L"답변 중지", L"생성중지", L"응답중지", L"생성 중단", L"응답 중단", L"生成を停止", L"応答を停止", L"停止生成", L"停止回答"})) return true;
         const bool generic = text == L"stop" || text == L"중지" || text == L"停止";
-        const bool chat = Contains(id, {L"chat", L"agent", L"response", L"generat", L"composer"}) || InComposer(automation, button.Get());
-        if (chat && (generic || text == L"cancel" || text == L"취소" || Contains(id, {L"cancel", L"stop"}))) return true;
+        if (!generic && text != L"cancel" && text != L"취소" && !Contains(id, {L"cancel", L"stop"})) continue;
+        // Asked last: walking up the tree is a call into the other program for every step.
+        if (Contains(id, {L"chat", L"agent", L"response", L"generat", L"composer"}) || InComposer(automation, button.Get())) return true;
     }
     return false;
 }
