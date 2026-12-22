@@ -25,6 +25,9 @@ bool AutoHide();
 void SetAutoHide(bool value);
 // Shows the Windows taskbar for a while (the tray icons), or hides it again.
 void Reveal(bool show);
+// Keeps an auto-hidden taskbar out for a moment, still transparent, so Explorer builds its buttons; false puts it back.
+// The work area changes meanwhile, so it is only for when nothing else works. One caller at a time.
+void HoldOut(bool on);
 // True while the pointer or the keyboard is with the shown taskbar, its overflow or one of its menus.
 bool InUse();
 // Starts this program as `--guard <process id>`: it waits for this process to end and restores if state is still saved.

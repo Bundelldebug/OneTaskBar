@@ -2,6 +2,7 @@
 
 #include <shellapi.h>
 
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -98,6 +99,7 @@ bool Save(UINT state) {
 }
 
 bool revealed = false;
+std::atomic<bool> heldOut{false};  // set by the tray's worker, read by Maintain on the UI thread
 
 }  // namespace
 
@@ -122,7 +124,7 @@ void takeover::Take() {
 
 void takeover::Maintain() {
     if (revealed || Saved() < 0) return;
-    if (!(BarState() & ABS_AUTOHIDE)) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
+    if (!heldOut && !(BarState() & ABS_AUTOHIDE)) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
     for (HWND window : Taskbars()) Mask(window);
 }
 
@@ -169,6 +171,23 @@ void takeover::Reveal(bool show) {
     }
     // Leave auto-hide intact during fallback so maximized windows keep their bounds.
     for (HWND window : Taskbars()) Unmask(window);
+}
+
+void takeover::HoldOut(bool on) {
+    static UINT before = 0;
+    static bool taken = false;
+    if (on) {
+        before = BarState();
+        taken = Saved() >= 0;
+        if (!(before & ABS_AUTOHIDE)) return;
+        heldOut = true;
+        SetBarState(before & ~UINT(ABS_AUTOHIDE));
+        return;
+    }
+    if (!heldOut.exchange(false)) return;
+    // Taken over: as Maintain keeps it, or left alone when the app has given the taskbar back meanwhile.
+    if (!taken) SetBarState(before);
+    else if (Saved() >= 0) SetBarState(UINT(Saved()) | ABS_AUTOHIDE);
 }
 
 bool takeover::InUse() {

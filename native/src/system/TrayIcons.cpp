@@ -135,21 +135,45 @@ bool WaitOverflow(int tries) {
     return false;
 }
 
+bool PressTaskbarChevron(IUIAutomation* automation) {
+    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!bar) return false;
+    HWND area = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
+    return (area && PressChevron(automation, area)) || PressChevron(automation, bar);
+}
+
 // ExplorerBridge.OpenTray.
 bool OpenOverflow(IUIAutomation* automation) {
+    static std::mutex one;  // sessions overlap while an old worker finishes
+    std::lock_guard lock(one);
     if (Overflow()) return true;
     MaskOverflow();
-    // Changing Explorer auto-hide even briefly resizes the desktop work area.
-    for (int attempt = 0; attempt < 3; ++attempt) {
+    // Changing Explorer auto-hide even briefly resizes the desktop work area: first without.
+    const bool probe = GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0) &&
+                       GetEnvironmentVariableW(L"ONETASKBAR_TRAY_HOLD", nullptr, 0);
+    for (int attempt = 0; attempt < 3 && !probe; ++attempt) {
         if (attempt) Sleep(35);
         if (Overflow()) return true;
-        HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
-        if (!bar) continue;
-        HWND area = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
-        if ((area && PressChevron(automation, area)) || PressChevron(automation, bar))
-            return WaitOverflow(100);
+        if (PressTaskbarChevron(automation)) {
+            if (WaitOverflow(60)) return true;
+            break;
+        }
     }
-    return false;
+    // On some PCs a hidden taskbar has no chevron, or one that does nothing (issue 40): it comes out, still
+    // transparent, for as long as the press takes.
+    takeover::HoldOut(true);
+    bool opened = false;
+    for (int i = 0; i < 20 && !opened; ++i) {
+        if (i) Sleep(25);
+        if (Overflow()) opened = true;
+        else if (PressTaskbarChevron(automation)) {
+            opened = WaitOverflow(60);
+            break;
+        }
+    }
+    takeover::HoldOut(false);
+    Log("tray", opened ? "overflow opened with the taskbar held out" : "overflow did not open");
+    return opened;
 }
 
 std::wstring Normalize(const std::wstring& value) {

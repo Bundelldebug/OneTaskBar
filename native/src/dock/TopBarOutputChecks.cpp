@@ -1,3 +1,4 @@
+#include <utility>
 #include "dock/TopBar.h"
 #include "dock/MediaDrop.h"
 #include "system/AudioWatcher.h"
@@ -33,7 +34,10 @@ void PumpOutput(MediaDrop* drop, DWORD minimum = 150) {
 
 void TopBar::CheckExistingAudioRoute(auto& check, auto& bar, int& opened) {
     LRESULT result = 0;
+    // A probe bar ignores the device event; this check is about that very path, which only reads the endpoint.
+    const bool probing = std::exchange(bar.probe, false);
     bar.Message(false, AudioWatcher::kDeviceMessage, 0, 0, result);
+    bar.probe = probing;
     check(L"Existing audio device event refreshes the card", bar.drop->Output() == bar.audio->DeviceName());
     RECT bounds{};
     GetWindowRect(bar.drop->Handle(), &bounds);
