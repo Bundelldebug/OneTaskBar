@@ -5,7 +5,7 @@
 Base 9d6d054 plus this stage, installed SHA256 A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7. Private reports in `.qa-data/a17/g-*`, `m6-*`.
 - UI 95 `display-parts` 46 of 46 (new: overlay over and after a game, captioned window as large as the screen, dock hidden from outside), `work-area`, `dock-edges`, `dock-row-motion`, `options`, `render-quality`, `pinned-tray`, `start-key`, `loc`, `rows`, `thread-lifetime` exit 0. The other modes were not repeated.
 - The section below was measured on 3CED88A5, which also wrote timing lines to its log. Clean build, one run each: 28 of 1703 late in Start / all apps / search / player, 33 of 1476 in quick settings / notifications / popups, 43 frames for the quick settings unfold, 10 ms for the power page call. CPU without media, panels closed, 15 s: 0.07 %.
-- Seen in the owner's log on this build with the updated helper: Start from the Windows key over an administrator game, window brought forward, administrator window closed without a prompt, dock back after the game. Not confirmed: the other in-game points, the update notice, the owner's original dock case.
+- Seen in the owner's log on this build with the updated helper: Start from the Windows key over an administrator game, window brought forward, administrator window closed without a prompt, dock back after the game. The owner then confirmed the whole in-game list, the dock included, on this build (2026-12-23). Not seen: the update notice.
 
 ## Native 10.0.0 A1A7 start key, helper and motion, 2026-12-23
 
