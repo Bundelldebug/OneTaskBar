@@ -1,6 +1,7 @@
 #include "dock/CompanionClock.h"
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
+#include "dock/CompanionFullscreen.h"
 #include "system/WindowsUpdate.h"
 #include "ui/ScreenLuminance.h"
 #include "dock/UpdateMenu.h"
@@ -881,7 +882,9 @@ std::optional<bool> TopBar::HandleTopSystemEvent(UINT& message, bool& isLeft, WP
     case kBarMessage:
         if (wParam == ABN_FULLSCREENAPP) {
             if (style::companionBar) ObserveFullscreen(GetForegroundWindow());
-            else Conceal(lParam != 0);
+            // As the dock does; an app that covers the screen a moment later is passed on by the dock.
+            else if (!lParam || companion_fullscreen::CoversMonitor(GetForegroundWindow(), style::DockMonitor()))
+                Conceal(lParam != 0);
         }
         else if (wParam == ABN_POSCHANGED) Reserve(true);
         return true;

@@ -1,5 +1,9 @@
 # Validation
 
+## Native 10.0.0 A1A7 dock while minimising, 2026-12-23
+
+Installed F45AED54D24438421E5A3DC849CF349638D5756B56A2E7855A4BED778888C247. UI 95 `display-parts` (new: false report, late cover, end), `work-area`, `topbar-art`, `dock-edges` exit 0; also `flight`, `fullscreen`, `dock-row-motion`, `topbar-power`, `island-order` and UI 100 `display-parts` exit 0; the rest was not repeated. Of 45 recorded departures in the owner's log 39 had no fullscreen app in front, 21 of them a maximized captioned Chromium window; the other 6 were a game (5) and a test window. None is logged since this build started, over a few minutes. Minimising an own test window did not reproduce the loss on the earlier build. Not run: a real fullscreen game or video on this build, second monitor.
+
 ## Native 10.0.0 A1A7 review fixes, 2026-12-23
 
 Installed 690FD5F885851856FFE7FF84E57A85A7F996F382CA5C9EABF877DF3A91B98D22 (source cc528fd). Private reports in `.qa-data/a19`.

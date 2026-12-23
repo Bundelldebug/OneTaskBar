@@ -75,7 +75,7 @@ constexpr float kHeight = 44, kItem = kAppPitch, kIcon = 30, kSearchX = 10, kSea
 constexpr float kTrailing = 22, kDividerGap = 6, kStartSize = 40, kStartGap = 12, kBottom = 12;
 constexpr float kRadius = 22, kStatusInset = 7, kTrayWidth = 32, kExtraWidth = 24;
 constexpr float kHoverScale = 1.08f;
-constexpr UINT_PTR kFullscreenCheck = 0x6192;
+constexpr UINT_PTR kFullscreenCheck = 0x6192, kCoverPending = 0x6193;
 constexpr UINT_PTR kClockTimer = 1, kWifiTimer = 2, kInkTimer = 3, kInputTimer = 5, kBoltTimer = 6;
 constexpr UINT kInkMessage = WM_APP + 43;
 // The status pill's left columns (the right ones follow its width, Dock::Layout).
@@ -2121,6 +2121,10 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             RecheckFullscreen(DockDisplays::ExternalWindow(GetForegroundWindow()));
             return true;
         }
+        if (wParam == kCoverPending) {
+            LookForCover(DockDisplays::ExternalWindow(GetForegroundWindow()));
+            return true;
+        }
         if (wParam == 0x6181) {
             return RefreshVisibleApps();
         }
@@ -2198,24 +2202,24 @@ std::optional<bool> Dock::HandleAppButtons(UINT& message, LPARAM& lParam, LRESUL
     return std::nullopt;
 }
 
-void Dock::FullscreenAppChanged(bool entered) {
-    if (entered && MediaFlight::Active()) {
-        // Ignore spurious fullscreen notifications triggered by our own maximized Live Activity flight plane.
-        HWND front = GetForegroundWindow();
-        DWORD frontPid = 0;
-        if (front) GetWindowThreadProcessId(front, &frontPid);
-        if (!front || frontPid == GetCurrentProcessId()) return;
-        RECT box{};
-        MONITORINFO mon{sizeof(mon)};
-        const auto st = GetWindowLongPtrW(front, GWL_STYLE);
-        bool captionedMax = (st & WS_CAPTION) && (st & WS_MAXIMIZE);
-        bool realFull = !captionedMax && GetWindowRect(front, &box) && GetMonitorInfoW(Monitor(), &mon) &&
-                        box.left <= mon.rcMonitor.left && box.top <= mon.rcMonitor.top &&
-                        box.right >= mon.rcMonitor.right && box.bottom >= mon.rcMonitor.bottom;
-        if (!realFull) return;
+// Explorer also reports fullscreen when a maximized window is minimised and the desktop is left in front, or while the
+// taskbar or its overflow is: only a window that covers this screen sends the dock away.
+void Dock::FullscreenAppChanged(bool entered, HWND front) {
+    if (entered && !(front && !DockDisplays::Passing(front) && DockDisplays::CoversComponent(front, Monitor()))) {
+        // The app itself may only now be coming to the front or taking its size, and is not reported again.
+        coverLooks = 15;
+        SetTimer(apps.Handle(), kCoverPending, 100, nullptr);
+        return;
     }
+    coverLooks = 0;
+    KillTimer(apps.Handle(), kCoverPending);
     Conceal(entered, concealedTray);
     if (fullscreenChanged) fullscreenChanged(entered);
+}
+
+void Dock::LookForCover(HWND front) {
+    if (front && !DockDisplays::Passing(front) && DockDisplays::CoversComponent(front, Monitor())) FullscreenAppChanged(true, front);
+    else if (--coverLooks <= 0) KillTimer(apps.Handle(), kCoverPending);
 }
 
 bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
@@ -2237,7 +2241,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Layout();
             DrawApps();
         }
-        if (w == ABN_FULLSCREENAPP) FullscreenAppChanged(l != 0);
+        if (w == ABN_FULLSCREENAPP) FullscreenAppChanged(l != 0, DockDisplays::ExternalWindow(GetForegroundWindow()));
         return true;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:

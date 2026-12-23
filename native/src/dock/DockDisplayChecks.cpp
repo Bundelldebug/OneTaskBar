@@ -87,7 +87,25 @@ void DockDisplays::CheckWindowedCover(auto& check, auto& dock, HWND cover, const
     check(L"A dock hidden from outside is shown again", IsWindowVisible(dock.apps.Handle()));
 }
 
+// A maximized window minimised: Explorer reports fullscreen with the desktop, its taskbar or nothing in front.
+void DockDisplays::CheckFalseReports(auto& check, auto& dock, HWND cover) {
+    ShowWindow(cover, SW_SHOWNOACTIVATE);
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
+    bool stayed = true;
+    for (HWND front : {FindWindowW(L"Progman", nullptr), FindWindowW(L"Shell_TrayWnd", nullptr), HWND(nullptr), cover}) {
+        dock.FullscreenAppChanged(true, front);
+        stayed = stayed && !dock.concealedFull && dock.apps.Visible() && dock.start.Visible() && dock.status.Visible();
+    }
+    check(L"A fullscreen report without a fullscreen app keeps the dock", stayed);
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    dock.LookForCover(cover);
+    check(L"An app that covers the screen a moment later still sends it away", dock.concealedFull && !dock.apps.Visible() && dock.coverLooks == 0);
+    dock.FullscreenAppChanged(false, nullptr);
+    check(L"Its end brings the dock back", !dock.concealedFull && dock.apps.Visible());
+}
+
 void DockDisplays::CheckFullscreenExits(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen) {
+    CheckFalseReports(check, dock, cover);
     int exits = 0;
     auto previous = dock.fullscreenChanged;
     dock.fullscreenChanged = [&](bool full) {
@@ -95,8 +113,7 @@ void DockDisplays::CheckFullscreenExits(auto& check, auto& dock, HWND cover, con
     };
     auto enter = [&] {
         ShowWindow(cover, SW_SHOWNOACTIVATE);
-        LRESULT result{};
-        dock.AppsMessage(Dock::kAppbarMessage, ABN_FULLSCREENAPP, TRUE, result);
+        dock.FullscreenAppChanged(true, cover);
         dock.RecheckFullscreen(cover);
         dock.RecheckFullscreen(nullptr);
         check(L"Fullscreen survives temporary focus loss", dock.concealedFull && !dock.apps.Visible());

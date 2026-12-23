@@ -1,5 +1,9 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 development: dock gone when a maximized window is minimised, 2026-12-23
+
+Owner report. Explorer sends ABN_FULLSCREENAPP(TRUE) with no fullscreen app (desktop, its taskbar or tray overflow, or a captioned maximized window in front); the dock believed it and came back only at the next check, up to half a second later. `Dock::FullscreenAppChanged` and the plain top bar now leave only for a window that covers the screen; `Dock::LookForCover` looks for 1.5 s in case the app comes to the front later. Installed SHA256 F45AED54D24438421E5A3DC849CF349638D5756B56A2E7855A4BED778888C247 (`.qa-data/a20/applied`), local only. Next: the owner's confirmation.
+
 ## Native 10.0.0 A1A7 development: the five review problems fixed, 2026-12-23
 
 Owner: fix all five problems of the production review. Base fcd08e2, local only, no push or publication. Commits 4fb7361, 7dc746b, cc528fd. Installed SHA256 690FD5F885851856FFE7FF84E57A85A7F996F382CA5C9EABF877DF3A91B98D22, app, guard and updated helper running (`.qa-data/a19/applied-2`). What differs from the review's proposed fixes, and why, is in the table at the top of [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md).

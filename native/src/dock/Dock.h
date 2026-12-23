@@ -264,7 +264,9 @@ private:
     const void* takenBy = nullptr;
     const void* planned = nullptr;  // the panel that planned last: only it moves the dock
     bool AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
-    void FullscreenAppChanged(bool entered);
+    void FullscreenAppChanged(bool entered, HWND front);
+    void LookForCover(HWND front);
+    int coverLooks = 0;  // looks left after a fullscreen report nothing on the screen explained
     bool HandleAppDelays(WPARAM wParam);
     bool StartMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);

@@ -85,6 +85,7 @@ private:
     static void CheckBorderless(auto& check, auto& dock, HWND cover);
     static void CheckLeftOverlay(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen, int& exits);
     static void CheckWindowedCover(auto& check, auto& dock, HWND cover, const MONITORINFO& screen, int& exits);
+    static void CheckFalseReports(auto& check, auto& dock, HWND cover);
     static void CheckFullscreenExits(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen);
     static void CheckRevealedDock(auto& check, auto& dock);
     static bool SetDisplayFixture(bool& passed, auto& checks, auto& check, auto& original);
