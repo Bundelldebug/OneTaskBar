@@ -1,5 +1,13 @@
 # Validation
 
+## Native 10.0.0 A1A7 steadier CPU and refactor, 2026-12-23
+
+Before: A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7 (e06c81b). After and installed: E21ABA540F55ECF26C92F18E1652F7EA7F17F228550A04A9A3B20C168B099A09 (source 5b94c2c). Private reports in `.qa-data/a18`.
+- The same 71 isolated probe runs on both builds (61 at UI 95, 10 at UI 100): before 68, after 69 pass. All 1,542 individually reported checks in 46 reports have the same result. `reference-motion` fails at both UI versions on both builds with the known "Apps fit two dense rows without an empty lower page". `widgets` failed "arrival settles" once on the earlier build and passed on the new one; cause not looked into. The five standalone programs in `native/tests` pass on both sources.
+- CPU cycles per 250 ms, app, guard and started `nvidia-smi` together, 30 s, two alternating rounds in the owner's session while a Claude answer was animating: mean 66.1 and 66.9 before, 42.6 and 43.3 after; 95th percentile 229 and 221 before, 84 and 87 after; highest 368 and 266 before, 114 and 116 after (Mcycles).
+- Processor package power did not differ measurably: 32.9 and 32.8 W before, 32.5 and 32.7 W after (whole PC). An earlier round by processor time instead of cycles (`compare.txt`) showed no clear difference in the app itself and did not count `nvidia-smi`; its 15.6 ms clock is too coarse for this.
+- Not run: `activation`, `clock-inspect`, full panel sessions, UI 100 for the other modes, a real game, real clicks, second monitor, a PC without an NVIDIA card, battery use.
+
 ## Native 10.0.0 A1A7 dock after a game, 2026-12-23
 
 Base 9d6d054 plus this stage, installed SHA256 A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7. Private reports in `.qa-data/a17/g-*`, `m6-*`.

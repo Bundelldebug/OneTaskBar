@@ -1,5 +1,13 @@
 # Shared handoff
 
+## Native 10.0.0 A1A7 development: steadier CPU, refactor and production review, 2026-12-23
+
+Owner request: (1) no CPU spikes and less power, (2) refactor for readability with identical behaviour, (3) a production approval review. Base e06c81b, local only, no push or publication. Commits e557580, e52ff98, 5b94c2c. Installed SHA256 E21ABA540F55ECF26C92F18E1652F7EA7F17F228550A04A9A3B20C168B099A09 (`.qa-data/a18/cyc-after-2`).
+- CPU: the graphics card's power is read in-process instead of starting `nvidia-smi` every 3 s, the taskbar clock's per-second rename no longer starts a tray scan, the Claude stop button is looked at directly when known, and background readers start in different seconds (`custom/Power`, `system/PinnedTray*`, `custom/LiveSources`, `core/WorkProfile`).
+- Refactor: 93 functions over 40 lines split, 0 left; unused code listed before removal; public names and signatures kept. Tables in [NATIVE_REFACTOR_2026-12-23.md](NATIVE_REFACTOR_2026-12-23.md).
+- Review: [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md). Five problems with their fixes, all older than this work. **None is fixed**: the owner asked for unchanged behaviour. Order: lost graphics device never rebuilt, administrator helper obeys any program, Google Tasks sync deletes local items, a crash is not followed by a restart, window listing on the UI thread.
+- Next: the owner chooses which review items to fix. Checks and measurements in VALIDATION.md.
+
 ## Native 10.0.0 A1A7 development: dock staying away after a game, 2026-12-23
 
 Owner report on 3CED88A5: Windows' own Start still opened in a game, and the dock stayed away with the game in a window or closed. Base 9d6d054, local only. Installed SHA256 A1D0C7AC8680ED3193EB0E4BBC837E46A26ACBF7402C575E07F0C6055BA82ED7, app and guard running (`.qa-data/a17/applied2`).

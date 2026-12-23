@@ -144,3 +144,7 @@
 | [Material.cpp](../native/src/ui/Material.cpp) | 삭제 `FluidEdge` | 쓰이지 않는 코드 제거 | 낮음 |
 | [Readability.cpp](../native/src/ui/Readability.cpp) | 분리 `Around` (61) | 밝기 재는 비트맵을 공용 코드로 | 중간 |
 | [ScreenLuminance.cpp](../native/src/ui/ScreenLuminance.cpp) | 새 함수 `PrepareScratch`, `ScreenLuminance` | 작업표시줄, 상단바, 패널에 세 벌 있던 화면 밝기 재기를 한 곳에 | 중간 |
+
+## 검사 결과
+
+작업 전 `A1D0C7AC…`과 작업 후 `E21ABA54…`에 같은 검사를 돌렸다. 개별 검사 1,542개의 결과가 모두 같다. 격리 실행 71개 중 작업 전 68개, 작업 후 69개가 통과했다. 양쪽에서 똑같이 실패한 `reference-motion` 2개는 A1A3부터 알려진 앱 목록 높이 검사다. `native/tests`의 독립 프로그램 5개도 양쪽 모두 통과했다. 자세한 내용과 돌리지 않은 검사는 [검증 기록](../VALIDATION.md)에 있다.
