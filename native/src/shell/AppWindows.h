@@ -15,6 +15,13 @@ struct AppWindow {
     unsigned long long started = 0;  // process creation time (FILETIME ticks), 0 when unknown
 };
 
+// What does not change while a process lives; empty when it cannot be asked.
+struct ProcessFacts {
+    std::wstring executable, appId;
+    unsigned long long started = 0;
+};
+ProcessFacts ReadProcessFacts(DWORD process);
+
 // Metadata for one top-level HWND (including a packaged app inside its frame), without enumerating peers.
 AppWindow WindowIdentity(HWND window);
 bool SameWindowInstance(HWND window, const std::wstring& executable, unsigned long long started);

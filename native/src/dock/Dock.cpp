@@ -23,6 +23,7 @@
 #include <cwctype>
 #include <map>
 #include "core/Background.h"
+#include "shell/WindowTable.h"
 #include "core/Json.h"
 #include "core/Log.h"
 #include "core/RustCore.h"
@@ -396,7 +397,8 @@ void Dock::Refresh() {
     // A dragged row is not rebuilt under the pointer; the drop refreshes it.
     if (!dragKey.empty()) return;
     foreground = GetForegroundWindow();
-    auto windows = ListAppWindows();
+    shownWindows = window_table::Latest();
+    const auto& windows = *shownWindows;
     std::vector<Item> next;
     for (const auto& pin : pins) next.push_back(Item{pin, {}, true});
     for (const auto& window : windows) {
@@ -2020,8 +2022,8 @@ bool Dock::UpdateWindowAttention(WPARAM& wParam, LPARAM& lParam) {
         programs.erase(about);
         if (wParam == HSHELL_WINDOWDESTROYED) Icons::InvalidateWindow(about);
     }
-    // Window created, destroyed, activated or retitled: refresh once, after the burst.
-    PostMessageW(apps.Handle(), kRefreshMessage, 0, 0);
+    // Window created, destroyed, activated or retitled: read once, after the burst, away from this thread.
+    window_table::Request(apps.Handle(), kRefreshMessage);
     return false;
 }
 
@@ -2144,7 +2146,10 @@ std::optional<bool> Dock::HandleAppHover(UINT& message, WPARAM& wParam, LPARAM& 
     case kRefreshMessage: {
         MSG pending;
         while (PeekMessageW(&pending, apps.Handle(), kRefreshMessage, kRefreshMessage, PM_REMOVE)) {}
-        Refresh();
+        // The same windows in the same order: only what their icons say may have changed.
+        const bool same = displayApps && dragKey.empty() && launching.empty() && shownWindows == window_table::Latest() && foreground == GetForegroundWindow();
+        if (same) DrawApps();
+        else Refresh();
         return true;
     }
     case WM_MOUSEMOVE: {

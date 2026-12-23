@@ -1,6 +1,7 @@
 #include "shell/AppWindows.h"
 #include "shell/WindowActivation.h"
 #include "shell/AdminSupport.h"
+#include "shell/WindowTable.h"
 
 #include <appmodel.h>
 #include <dwmapi.h>
@@ -47,41 +48,6 @@ std::wstring AppIdOf(HWND window) {
     return result;
 }
 
-std::wstring ExecutableOf(DWORD process) {
-    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-    if (!handle) return {};
-    wchar_t path[MAX_PATH * 2];
-    DWORD size = ARRAYSIZE(path);
-    std::wstring result;
-    if (QueryFullProcessImageNameW(handle, 0, path, &size)) result.assign(path, size);
-    CloseHandle(handle);
-    return result;
-}
-
-unsigned long long StartedOf(DWORD process) {
-    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-    if (!handle) return 0;
-    FILETIME created{}, exited{}, kernel{}, user{};
-    unsigned long long result = 0;
-    if (GetProcessTimes(handle, &created, &exited, &kernel, &user))
-        result = (unsigned long long)created.dwHighDateTime << 32 | created.dwLowDateTime;
-    CloseHandle(handle);
-    return result;
-}
-
-// Packaged apps often keep their AppUserModelID on the process rather than on the window.
-std::wstring ProcessAppId(DWORD process) {
-    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
-    if (!handle) return {};
-    // APPLICATION_USER_MODEL_ID_MAX_LENGTH in the Windows SDK; MinGW's appmodel.h leaves it out.
-    wchar_t id[130];
-    UINT32 length = ARRAYSIZE(id);
-    std::wstring result;
-    if (GetApplicationUserModelId(handle, &length, id) == ERROR_SUCCESS) result = id;
-    CloseHandle(handle);
-    return result;
-}
-
 // A UWP window is an ApplicationFrameHost frame around the app's own CoreWindow; the app is the CoreWindow's process.
 DWORD AppProcessOf(HWND window) {
     DWORD process = 0;
@@ -108,6 +74,25 @@ DWORD AppProcessOf(HWND window) {
 }
 
 }  // namespace
+
+ProcessFacts ReadProcessFacts(DWORD process) {
+    ProcessFacts facts;
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) return facts;
+    wchar_t path[2048];
+    DWORD size = ARRAYSIZE(path);
+    if (QueryFullProcessImageNameW(handle, 0, path, &size)) facts.executable.assign(path, size);
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(handle, &created, &exited, &kernel, &user))
+        facts.started = (unsigned long long)created.dwHighDateTime << 32 | created.dwLowDateTime;
+    // Packaged apps often keep their AppUserModelID on the process rather than on the window.
+    // APPLICATION_USER_MODEL_ID_MAX_LENGTH in the Windows SDK; MinGW's appmodel.h leaves it out.
+    wchar_t id[130];
+    UINT32 length = ARRAYSIZE(id);
+    if (GetApplicationUserModelId(handle, &length, id) == ERROR_SUCCESS) facts.appId = id;
+    CloseHandle(handle);
+    return facts;
+}
 
 AppWindow WindowIdentity(HWND window) {
     AppWindow result;
@@ -148,11 +133,11 @@ std::vector<AppWindow> ListAppWindows(bool allDesktops) {
             item.title.resize(length + 1);
             GetWindowTextW(window, item.title.data(), length + 1);
             item.title.resize(length);
-            DWORD process = AppProcessOf(window);
+            const ProcessFacts facts = window_table::Facts(window, AppProcessOf(window));
             item.appId = AppIdOf(window);
-            if (item.appId.empty()) item.appId = ProcessAppId(process);
-            item.executable = ExecutableOf(process);
-            item.started = StartedOf(process);
+            if (item.appId.empty()) item.appId = facts.appId;
+            item.executable = facts.executable;
+            item.started = facts.started;
             found->windows.push_back(std::move(item));
             return TRUE;
         },

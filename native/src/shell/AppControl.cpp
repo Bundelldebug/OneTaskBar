@@ -2,6 +2,7 @@
 #include "gfx/FrameClock.h"
 
 #include "shell/AdminSupport.h"
+#include "shell/AdminTrust.h"
 #include "shell/Recovery.h"
 #include "shell/Takeover.h"
 #include "ui/Style.h"
@@ -107,6 +108,8 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
             recovery::RaiseFault();
         }
         return 0;
+    case admin::trust::kConfirm:
+        return admin::trust::Answer(UINT(wParam), reinterpret_cast<HWND>(lParam));
     case admin::kRemoteKey:
         return StartKey::Remote(DWORD(wParam), int(lParam));
     case kWidgetsMessage:

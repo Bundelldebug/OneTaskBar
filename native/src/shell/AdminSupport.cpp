@@ -9,6 +9,7 @@
 
 #include "core/Background.h"
 #include "core/Log.h"
+#include "shell/AdminTrust.h"
 #include "shell/AppControl.h"
 #include "shell/LogonTask.h"
 #include "shell/OutsideRun.h"
@@ -22,8 +23,8 @@ constexpr wchar_t kTask[] = L"OneTaskBar.Native.Admin";
 constexpr wchar_t kHelperClass[] = L"OneTaskBar.Native.AdminHelper";
 constexpr UINT kActivate = WM_APP + 1, kMinimize = WM_APP + 2, kQuit = WM_APP + 3, kVersion = WM_APP + 4, kAltHeld = WM_APP + 5, kCloseWindow = WM_APP + 6;
 // Raised whenever the helper learns something. Earlier helpers answer 0. 1: keeps the Windows key back, takes the
-// foreground, tells of Alt, closes windows.
-constexpr int kHelperVersion = 1;
+// foreground, tells of Alt, closes windows. 2: works for this app only (shell/AdminTrust).
+constexpr int kHelperVersion = 2;
 constexpr ULONG_PTR kOwn = 0x4F54424B;  // the mark StartKey's own hook leaves alone
 
 std::atomic<int> registered{-1};
@@ -56,13 +57,13 @@ bool Ask(UINT message, HWND window) {
     DWORD process = 0;
     GetWindowThreadProcessId(helper, &process);
     AllowSetForegroundWindow(process);
-    DWORD_PTR answer = 0;
-    return SendMessageTimeoutW(helper, message, reinterpret_cast<WPARAM>(window), 0, SMTO_ABORTIFHUNG, 240, &answer) && answer == 1;
+    return trust::Request(helper, message, window);
 }
 
 // ---- the helper process ----
 
 HHOOK hook = nullptr;
+std::wstring program;  // the app file this helper was registered for
 bool switching = false;
 HWND cachedWindow = nullptr;
 bool cachedElevated = false;
@@ -144,7 +145,7 @@ LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
                           (GetAsyncKeyState(VK_CONTROL) < 0 ? kControl : 0) | (win ? kWin : 0) | kCanSend;
             DWORD_PTR answer = 0;
             const DWORD kept = heldWin;
-            HWND app = FindWindowW(AppControl::kClass, nullptr);
+            HWND app = trust::App(program);
             if (app && SendMessageTimeoutW(app, kRemoteKey, data->vkCode, bits, SMTO_ABORTIFHUNG, 80, &answer)) {
                 switching = (answer & kSwitcherUp) != 0;
                 // An earlier answer came too late and Windows was told of the Windows key after all: it has to hear of its
@@ -182,6 +183,8 @@ bool TakeFront(HWND target) {
 
 LRESULT CALLBACK HelperProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     HWND target = reinterpret_cast<HWND>(w);
+    const bool request = message == kActivate || message == kMinimize || message == kCloseWindow || message == kAltHeld || message == kQuit;
+    if (request && !trust::Confirmed(program, message, target)) return 0;
     switch (message) {
     case kActivate:
         if (!IsWindow(target)) return 0;
@@ -204,7 +207,7 @@ LRESULT CALLBACK HelperProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
         return 1;
     case WM_TIMER:
         // With the app gone for a while there is nothing to help, and the file must be free for an update.
-        if (FindWindowW(AppControl::kClass, nullptr)) appSeen = GetTickCount64();
+        if (trust::App(program)) appSeen = GetTickCount64();
         else if (GetTickCount64() - appSeen > 20000) PostQuitMessage(0);
         return 0;
     default:
@@ -222,7 +225,8 @@ bool Register(bool on) {
         DWORD process = 0;
         GetWindowThreadProcessId(running, &process);
         HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, process);
-        PostMessageW(running, kQuit, 0, 0);
+        // Not kQuit, which is the app's to ask; a close from below administrator rights does not arrive.
+        PostMessageW(running, WM_CLOSE, 0, 0);
         if (handle) {
             WaitForSingleObject(handle, 3000);
             CloseHandle(handle);
@@ -231,11 +235,12 @@ bool Register(bool on) {
     if (on) {
         wchar_t self[MAX_PATH];
         CreateDirectoryW(folder.c_str(), nullptr);
-        if (!GetModuleFileNameW(nullptr, self, MAX_PATH) || !CopyFileW(self, helper.c_str(), FALSE)) return false;
+        if (!GetModuleFileNameW(nullptr, self, MAX_PATH) || !CopyFileW(self, helper.c_str(), FALSE) || !trust::Keep(folder, self)) return false;
         return logon::RegisterElevated(kTask, helper, L"--admin-helper");
     }
     bool removed = !logon::Exists(kTask) || logon::Remove(kTask);
     DeleteFileW(helper.c_str());
+    trust::Forget(folder);
     RemoveDirectoryW(folder.c_str());
     return removed;
 }
@@ -336,7 +341,7 @@ void EnsureRunning() {
 }
 
 void Quit() {
-    if (HWND helper = Helper()) PostMessageW(helper, kQuit, 0, 0);
+    Ask(kQuit, nullptr);
 }
 
 bool Elevated(HWND window) {
@@ -405,6 +410,7 @@ int RunHelper() {
     if (!SelfElevated()) return 2;
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\OneTaskBar.Native.AdminHelper");
     if (!single || GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    program = trust::Program(HelperFolder());
     WNDCLASSW type{};
     type.lpfnWndProc = &HelperProcedure;
     type.hInstance = GetModuleHandleW(nullptr);

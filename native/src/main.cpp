@@ -18,6 +18,7 @@
 #include "core/Log.h"
 #include "shell/Recovery.h"
 #include "shell/WindowActivation.h"
+#include "shell/WindowTable.h"
 #include "gfx/FrameClock.h"
 #include "gfx/FramePacer.h"
 #include "gfx/Surface.h"
@@ -440,6 +441,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
     struct LiveShutdown {
         ~LiveShutdown() {
             clipboard_history::Stop();
+            window_table::Stop();
             custom::StopLive();
             custom::StopInputIndicator();
             custom::StopPower();

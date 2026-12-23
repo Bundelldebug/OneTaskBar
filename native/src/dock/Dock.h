@@ -372,6 +372,7 @@ private:
     std::set<std::wstring> alertSeen;       // taskbar badges seen with the window in front
     bool badgeLoaded = false;
     mutable std::map<HWND, std::wstring> programs;
+    std::shared_ptr<const std::vector<AppWindow>> shownWindows;  // the list the row was made from
     std::wstring ProgramOf(const Item& item) const;
     int volume = 0;
     bool muted = false;

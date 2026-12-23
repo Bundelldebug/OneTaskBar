@@ -1,5 +1,7 @@
 #include "core/Background.h"
+#include "shell/AdminTrust.h"
 #include "shell/Recovery.h"
+#include "shell/WindowTable.h"
 #include "system/ReminderSync.h"
 #include "StartupCommands.h"
 #include <windows.h>
@@ -1110,6 +1112,8 @@ std::optional<int> ProbeWindowsAndServices(const std::wstring& arguments) {
     if (arguments.find(L"--nowbar-ink-test") != std::wstring::npos) return ProbeNowbarInk();
     if (arguments.find(L"--hud-test") != std::wstring::npos) return ProbeHud();
     if (arguments.find(L"--reminder-sync-test") != std::wstring::npos) return google_tasks::ReminderSyncSelfTest() ? 0 : 1;
+    if (arguments.find(L"--admin-trust-test") != std::wstring::npos) return admin::trust::SelfTest() ? 0 : 1;
+    if (arguments.find(L"--window-table-test") != std::wstring::npos) return window_table::SelfTest() ? 0 : 1;
     if (arguments.find(L"--recovery-test") != std::wstring::npos) return recovery::SelfTest() && background::SelfTest() ? 0 : 1;
     if (arguments.find(L"--loc-test") != std::wstring::npos) return ProbeLoc();
     if (arguments.find(L"--launch-test") != std::wstring::npos) return ProbeLaunch();
