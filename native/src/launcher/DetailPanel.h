@@ -205,6 +205,7 @@ private:
     void DrawOutputList(ID2D1DeviceContext*& context, auto& fill, auto& ink, auto& soft,
         const D2D1_RECT_F& card, const D2D1_RECT_F& view);
     bool SelectVolumeApp(int& id);
+    void ChoosePlan(size_t index);
     bool SelectDevice(int& id);
     bool CompletePeerScan(LPARAM& lParam);
     bool HandleConnectionError(LPARAM& lParam);

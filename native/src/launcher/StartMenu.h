@@ -178,6 +178,8 @@ private:
     void ActivatePhoneScreen(int& id);
     static void CheckPhoneRow(bool& passed, auto& cases, auto& start, float& fullWidth, float& compactWidth,
         size_t& fullSpots, size_t& compactSpots, int& step);
+    static Json PhoneRow(StartMenu& start, int step, ULONGLONG openMs, bool valid);
+    static void CheckMediaPane(StartMenu& start, int step, bool& passed, Json& row);
     bool HandleStartNavigation(int& id);
 };
 

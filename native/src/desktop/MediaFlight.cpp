@@ -277,18 +277,8 @@ bool MediaFlight::FindTarget(HWND window, HMONITOR on, RECT& rect, HWND& owner) 
     return hooks.targetForWindow ? hooks.targetForWindow(window, on, rect, owner) : hooks.target(on, rect, owner);
 }
 
-bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
-    if (flying) Land();
-    if (!plane || !thumbnail) return false;
-    // Opening out again uses the picture taken as it folded.
-    if (restoring && pictures[0].pixels.empty()) return false;
-    KillTimer(messages, kPulseTimer);
-    restore = restoring;
-    windowBounds = seen.bounds;
-    capsuleBounds = capsule;
-    elapsed = settled = 0;
-    waiting = 1;
-    opened = false;
+// The window the picture flies in: around both places, within the desktop.
+void MediaFlight::PlaceHost(const RECT& capsule) {
     UnionRect(&host, &windowBounds, &capsule);
     int room = int(std::min<LONG>(96, std::max(windowBounds.right - windowBounds.left, windowBounds.bottom - windowBounds.top) / 12));
     InflateRect(&host, room, room);
@@ -314,6 +304,21 @@ bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
             }
         }
     }
+}
+
+bool MediaFlight::Begin(bool restoring, const RECT& capsule, HWND recipient) {
+    if (flying) Land();
+    if (!plane || !thumbnail) return false;
+    // Opening out again uses the picture taken as it folded.
+    if (restoring && pictures[0].pixels.empty()) return false;
+    KillTimer(messages, kPulseTimer);
+    restore = restoring;
+    windowBounds = seen.bounds;
+    capsuleBounds = capsule;
+    elapsed = settled = 0;
+    waiting = 1;
+    opened = false;
+    PlaceHost(capsule);
     slowest = 0;
     plane->Place(host.left, host.top, host.right - host.left, host.bottom - host.top);
     if (!restoring && !Capture()) {

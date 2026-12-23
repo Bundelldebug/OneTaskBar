@@ -12,6 +12,7 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <thread>
 
 #include "core/Json.h"
@@ -115,37 +116,8 @@ std::wstring LinkNotifications(NoticePanel* notices) {
     return L"Windows 확인을 기다립니다";
 }
 
-static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& value, auto& widgets) {
-    if (name == "icon-editor") {
-        if (app.iconEditor) app.iconEditor();
-        return L"";
-    }
-    if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
-    if (name == "notification-access") return LinkNotifications(app.notices);
-    if (name == "remove-classic") return RemoveClassic(app.window);
-    if (name == "sound-notification") return Preview("NotificationSoundFile");
-    if (name == "sound-charge") return Preview("ChargeSoundFile");
-    const auto widgetMonitor = [&] {
-        Json prefs;
-        data::Load(L"settings.json", prefs);
-        return prefs["WidgetSettingsMonitor"].String();
-    };
-    if (name == "widgets-add") {
-        if (!widgets) return L"바탕화면 위젯이 꺼져 있습니다";
-        const auto screens = ReadWidgetScreens();
-        int screen = FindWidgetScreen(screens, widgetMonitor());
-        if (screen < 0) {
-            return L"연결되지 않은 디스플레이";
-        }
-        const RECT work = screens[size_t(screen)].work;
-        return widgets->OpenGallery(POINT{(work.left + work.right) / 2, (work.top + work.bottom) / 2}) ? L"" : L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
-    }
-    if (name == "widgets-arrange") return widgets && widgets->ArrangeNow(widgetMonitor()) ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
-    if (name == "widgets-default") return widgets && widgets->ResetDefault(widgetMonitor()) ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
-    if (name == "fullscreen-media") {
-        if (app.fullscreenMedia) app.fullscreenMedia();
-        return L"";
-    }
+// Nothing when the name is not one of the reminders' actions.
+static std::optional<std::wstring> ApplyReminderAction(auto& app, const std::string& name) {
     if (name == "reminders-add") {
         HWND owner = app.window ? app.window->Handle() : nullptr;
         if (google_tasks::PromptAdd(owner)) {
@@ -181,6 +153,41 @@ static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& v
         if (app.window) app.window->Reload();
         return L"Google Tasks 연결을 해제했습니다";
     }
+    return std::nullopt;
+}
+
+static std::wstring ApplyWidgetAction(auto& app, const std::string& name, int& value, auto& widgets) {
+    if (name == "icon-editor") {
+        if (app.iconEditor) app.iconEditor();
+        return L"";
+    }
+    if (name == "wallpaper-apply") return ApplyWallpaper(app.window);
+    if (name == "notification-access") return LinkNotifications(app.notices);
+    if (name == "remove-classic") return RemoveClassic(app.window);
+    if (name == "sound-notification") return Preview("NotificationSoundFile");
+    if (name == "sound-charge") return Preview("ChargeSoundFile");
+    const auto widgetMonitor = [&] {
+        Json prefs;
+        data::Load(L"settings.json", prefs);
+        return prefs["WidgetSettingsMonitor"].String();
+    };
+    if (name == "widgets-add") {
+        if (!widgets) return L"바탕화면 위젯이 꺼져 있습니다";
+        const auto screens = ReadWidgetScreens();
+        int screen = FindWidgetScreen(screens, widgetMonitor());
+        if (screen < 0) {
+            return L"연결되지 않은 디스플레이";
+        }
+        const RECT work = screens[size_t(screen)].work;
+        return widgets->OpenGallery(POINT{(work.left + work.right) / 2, (work.top + work.bottom) / 2}) ? L"" : L"C# One TaskBar이 실행 중이라 저장하지 않습니다";
+    }
+    if (name == "widgets-arrange") return widgets && widgets->ArrangeNow(widgetMonitor()) ? L"위젯을 정리했습니다" : L"바탕화면 위젯이 꺼져 있습니다";
+    if (name == "widgets-default") return widgets && widgets->ResetDefault(widgetMonitor()) ? L"기본 배치로 바꿨습니다" : L"바탕화면 위젯이 꺼져 있습니다";
+    if (name == "fullscreen-media") {
+        if (app.fullscreenMedia) app.fullscreenMedia();
+        return L"";
+    }
+    if (auto done = ApplyReminderAction(app, name)) return *done;
     if (name == "releases") shell::Open(L"https://github.com/Bundelldebug/OneTaskBar/releases");
     if (name == "feedback") shell::Open(update::FeedbackAddress(value).c_str());
     return L"";

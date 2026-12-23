@@ -23,6 +23,36 @@ void SettleStart() {
 }
 }
 
+Json StartMenu::PhoneRow(StartMenu& start, int step, ULONGLONG openMs, bool valid) {
+    Json row = Json::Object();
+    row.Set("phase", Json::Of(double(step)));
+    row.Set("openMs", Json::Of(double(openMs)));
+    row.Set("recentSettled", Json::Of(!start.documents.Loading()));
+    row.Set("passed", Json::Of(valid));
+    row.Set("phoneEnabled", Json::Of(start.phoneEnabled));
+    row.Set("widthDip", Json::Of(double(start.width)));
+    row.Set("hitTargets", Json::Of(double(start.SpotCount())));
+    row.Set("phoneImageHeld", Json::Of(bool(start.phone.image) || bool(start.phoneImage)));
+    return row;
+}
+
+void StartMenu::CheckMediaPane(StartMenu& start, int step, bool& passed, Json& row) {
+    start.track = MediaCard::Sample();
+    start.Refit();
+    SettleStart();
+    const auto field = start.searchField.drawn;
+    const auto media = start.SidePane(true);
+    const auto phone = start.SidePane(false);
+    const bool fits = start.mediaColumn && start.height <= start.AvailableHeight() &&
+        media.left == phone.top && media.top == phone.top && media.bottom == phone.bottom &&
+        media.right - media.left == phone.right - phone.left && media.left == start.width - phone.right &&
+        field.left > media.right && field.right > field.left + 350 &&
+        (step == 1 || field.right < phone.left);
+    const auto picture = step == 1 ? L"\\start-media.png" : L"\\start-media-phone.png";
+    passed = passed && fits && SaveProbeWindow(start.Handle(), DataFolder() + picture);
+    row.Set("mediaFits", Json::Of(fits));
+}
+
 void StartMenu::CheckPhoneRow(bool& passed, auto& cases, auto& start, float& fullWidth, float& compactWidth,
     size_t& fullSpots, size_t& compactSpots, int& step) {
     const auto before = GetTickCount64();
@@ -48,30 +78,9 @@ void StartMenu::CheckPhoneRow(bool& passed, auto& cases, auto& start, float& ful
     }
     const wchar_t* name = step == 0 ? L"start-phone-default.png" : step == 1 ? L"start-phone-off.png" : L"start-phone-on.png";
     valid = SaveProbeWindow(start.Handle(), DataFolder() + L"\\" + name) && valid;
-    Json row = Json::Object();
-    row.Set("phase", Json::Of(double(step)));
-    row.Set("openMs", Json::Of(double(openMs)));
-    row.Set("recentSettled", Json::Of(!start.documents.Loading()));
-    row.Set("passed", Json::Of(valid));
-    row.Set("phoneEnabled", Json::Of(start.phoneEnabled));
-    row.Set("widthDip", Json::Of(double(start.width)));
-    row.Set("hitTargets", Json::Of(double(start.SpotCount())));
-    row.Set("phoneImageHeld", Json::Of(bool(start.phone.image) || bool(start.phoneImage)));
+    Json row = PhoneRow(start, step, openMs, valid);
     if (step == 1 || step == 2) {
-        start.track = MediaCard::Sample();
-        start.Refit();
-        SettleStart();
-        const auto field = start.searchField.drawn;
-        const auto media = start.SidePane(true);
-        const auto phone = start.SidePane(false);
-        const bool fits = start.mediaColumn && start.height <= start.AvailableHeight() &&
-            media.left == phone.top && media.top == phone.top && media.bottom == phone.bottom &&
-            media.right - media.left == phone.right - phone.left && media.left == start.width - phone.right &&
-            field.left > media.right && field.right > field.left + 350 &&
-            (step == 1 || field.right < phone.left);
-        const auto picture = step == 1 ? L"\\start-media.png" : L"\\start-media-phone.png";
-        passed = passed && fits && SaveProbeWindow(start.Handle(), DataFolder() + picture);
-        row.Set("mediaFits", Json::Of(fits));
+        CheckMediaPane(start, step, passed, row);
     }
     cases.Push(std::move(row));
     passed = valid && passed;

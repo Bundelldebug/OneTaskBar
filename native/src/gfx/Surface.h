@@ -146,6 +146,7 @@ private:
 
     static void ApplySuggestedBounds(LPARAM& lParam, auto& self);
     void CreateSurfaceWindow(bool& glass);
+    void CreateTarget();
     static void CheckCardColor(auto& record, bool& stoleFocus, auto& card);
     static void CheckSurfaceDpi(auto& samples, auto& record, bool& stoleFocus, auto& card, auto& visual,
         float& scale);

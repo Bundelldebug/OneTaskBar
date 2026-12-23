@@ -473,11 +473,14 @@ private:
     static void CheckIntermediateNotice(auto& expect, auto& bar, HWND& center, const RECT& first, const float& small,
         RECT& hostMid, RECT& hostAtStart);
     void PlaceTopPill(MONITORINFO& info, float& scale, float& wide);
+    void PlaceTopWindows(const MONITORINFO& info, float scale, float wide, float pill, float rightWidth);
     void DrawTopNetwork(ID2D1DeviceContext*& context, float& centerY, auto& part, D2D1_RECT_F& capsule);
     void DrawNoticeCapsule(ID2D1DeviceContext*& context, float& centerY, D2D1_RECT_F& capsule);
     void DrawActivityTitle(ID2D1DeviceContext*& context, float& centerY, auto& part, float& x);
     void DrawTopChevron(ID2D1DeviceContext*& context, float& centerY, float& half, auto& part, float& x);
     void DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float& half, D2D1_COLOR_F& tint, D2D1_COLOR_F& lit);
+    void DrawTopGlyph(ID2D1DeviceContext* context, const Part& part, float inset, float centerY, float half, D2D1_COLOR_F fill,
+                      const char* glyph);
     void PressDropTarget();
     void PrepareCompanionPanel(int& id);
     void OpenCalendarCapsule();

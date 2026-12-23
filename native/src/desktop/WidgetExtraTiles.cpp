@@ -276,6 +276,40 @@ void WidgetTile::DrawSystem(ID2D1DeviceContext* context, const TileScheme& schem
     return DrawSystemMetrics(context, scheme, h, w);
 }
 
+void WidgetTile::DrawAiUsageRow(ID2D1DeviceContext* context, const TileScheme& scheme, const auto& e, ID2D1SolidColorBrush* brush, float padX,
+                                float ry, float rowH) {
+    const float w = Width();
+    const D2D1_COLOR_F dot = scheme.monochrome ? scheme.ink : D2D1::ColorF(e.color, 1.f);
+    if (brush) {
+        brush->SetColor(dot);
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(padX + 4.f, ry + 9.f), 4.f, 4.f), brush);
+    }
+    std::wstring pctText = L"5h " + std::to_wstring(e.usedPercent) + L"% · " +
+                           std::wstring(loc::T(L"주")) + L" " + std::to_wstring(e.weeklyPercent) + L"%";
+    Label(context, e.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+          D2D1::RectF(padX + 13.f, ry, w - padX - 82.f, ry + 18.f), scheme.ink, false);
+    Label(context, pctText, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+          D2D1::RectF(w - padX - 88.f, ry, w - padX, ry + 18.f), dot, false);
+    const float barY = ry + 19.f;
+    if (brush) {
+        brush->SetColor(scheme.track);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, w - padX, barY + 4.f), 2.f, 2.f), brush);
+        brush->SetColor(dot);
+        float fill5h = std::max(4.f, (w - padX * 2.f) * float(std::clamp(e.usedPercent, 0, 100)) / 100.f);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, padX + fill5h, barY + 4.f), 2.f, 2.f), brush);
+        const float weekY = barY + 6.f;
+        brush->SetColor(scheme.track);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, weekY, w - padX, weekY + 4.f), 2.f, 2.f), brush);
+        brush->SetColor(D2D1::ColorF(dot.r, dot.g, dot.b, 0.72f));
+        float fill7d = std::max(4.f, (w - padX * 2.f) * float(std::clamp(e.weeklyPercent, 0, 100)) / 100.f);
+        context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, weekY, padX + fill7d, weekY + 4.f), 2.f, 2.f), brush);
+    }
+    if (rows >= 2 && rowH >= 46.f) {
+        Label(context, e.detail, 9.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(padX, barY + 12.f, w - padX, ry + rowH - 1.f), scheme.muted, false);
+    }
+}
+
 void WidgetTile::DrawAiUsage(ID2D1DeviceContext* context, const TileScheme& scheme) {
     float w = Width(), h = Height();
     auto list = ai_usage::Snapshot();
@@ -298,37 +332,7 @@ void WidgetTile::DrawAiUsage(ID2D1DeviceContext* context, const TileScheme& sche
     Com<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(scheme.ink, brush.Put());
     for (size_t i = 0; i < count; ++i) {
-        const auto& e = list[i];
-        const float ry = y + float(i) * rowH;
-        const D2D1_COLOR_F dot = scheme.monochrome ? scheme.ink : D2D1::ColorF(e.color, 1.f);
-        if (brush) {
-            brush->SetColor(dot);
-            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(padX + 4.f, ry + 9.f), 4.f, 4.f), brush.Get());
-        }
-        std::wstring pctText = L"5h " + std::to_wstring(e.usedPercent) + L"% · " +
-                               std::wstring(loc::T(L"주")) + L" " + std::to_wstring(e.weeklyPercent) + L"%";
-        Label(context, e.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-              D2D1::RectF(padX + 13.f, ry, w - padX - 82.f, ry + 18.f), scheme.ink, false);
-        Label(context, pctText, 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
-              D2D1::RectF(w - padX - 88.f, ry, w - padX, ry + 18.f), dot, false);
-        const float barY = ry + 19.f;
-        if (brush) {
-            brush->SetColor(scheme.track);
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, w - padX, barY + 4.f), 2.f, 2.f), brush.Get());
-            brush->SetColor(dot);
-            float fill5h = std::max(4.f, (w - padX * 2.f) * float(std::clamp(e.usedPercent, 0, 100)) / 100.f);
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, barY, padX + fill5h, barY + 4.f), 2.f, 2.f), brush.Get());
-            const float weekY = barY + 6.f;
-            brush->SetColor(scheme.track);
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, weekY, w - padX, weekY + 4.f), 2.f, 2.f), brush.Get());
-            brush->SetColor(D2D1::ColorF(dot.r, dot.g, dot.b, 0.72f));
-            float fill7d = std::max(4.f, (w - padX * 2.f) * float(std::clamp(e.weeklyPercent, 0, 100)) / 100.f);
-            context->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(padX, weekY, padX + fill7d, weekY + 4.f), 2.f, 2.f), brush.Get());
-        }
-        if (tall && rowH >= 46.f) {
-            Label(context, e.detail, 9.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                  D2D1::RectF(padX, barY + 12.f, w - padX, ry + rowH - 1.f), scheme.muted, false);
-        }
+        DrawAiUsageRow(context, scheme, list[i], brush.Get(), padX, y + float(i) * rowH, rowH);
     }
 }
 

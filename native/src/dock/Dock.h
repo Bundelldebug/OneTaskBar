@@ -25,6 +25,10 @@
 
 namespace otb {
 
+namespace data {
+struct AppRef;
+}
+
 class AudioWatcher;
 
 // The apps pill's slots (DIPs): the first item, the step, and the extra gap before apps that are not pinned.
@@ -260,12 +264,16 @@ private:
     const void* takenBy = nullptr;
     const void* planned = nullptr;  // the panel that planned last: only it moves the dock
     bool AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
+    void FullscreenAppChanged(bool entered);
+    bool HandleAppDelays(WPARAM wParam);
     bool StartMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     bool StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitItem(int x) const;
     float ItemX(size_t index) const;
     int HitStatus(int x) const;
     void ClickStatus(int part);
+    void WatchCover(bool fullscreen);
+    void RunShortcut(const std::wstring& key);
     void ReadWifi();
     void SampleInk();
     void UseInk(const double* values);
@@ -320,6 +328,7 @@ private:
     std::unique_ptr<Surface> ghost;
     // WindowPicker.Menu: the right-click menu of an app.
     void AppMenu(Item item);
+    void NameRunningApp(const Item& item, data::AppRef& ref);
     void ScheduleClock();
     void Reserve(int heightPixels);
 
@@ -439,6 +448,7 @@ private:
     static void CheckLowerBounds(auto& record, auto& closeTo, auto& dock, RECT& bounds, float& scale, bool& saved,
         MONITORINFO& where);
     void PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTaken, auto& part);
+    void PaintQuickStatus(ID2D1DeviceContext* context, float left, float centre);
     void PaintStatusTime(ID2D1DeviceContext*& context, const bool& clockTaken, auto& brush, auto& part);
     void PaintStatusPress(ID2D1DeviceContext*& context, int& index, float& centreX, auto& body);
     void PaintStatusDot(ID2D1DeviceContext*& context, const bool& clockTaken);
@@ -464,6 +474,9 @@ private:
     bool UpdateWifiStatus();
     void LoadDockOptions(auto& settings);
     void MatchPinnedApps(auto& next, auto& window);
+    Item* OwnerById(auto& next, auto& window);
+    Item* OwnerByProgram(auto& next, auto& window, bool winWeb);
+    Item* OwnerRunning(auto& next, auto& window, bool winWeb);
     void ApplyRuntimeOrder(auto& next);
     void MeasureStatusClock(float& screenWidth);
     void PlaceStartPiece(MONITORINFO& info, float& scale, float& statusX, float& x, int& height, const bool& atTop,

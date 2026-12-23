@@ -5,6 +5,7 @@
 
 #include "core/RustCore.h"
 #include "core/ThreadLocal.h"
+#include "ui/ScreenLuminance.h"
 #include "ui/Style.h"
 
 namespace otb {
@@ -22,41 +23,14 @@ double readability::Around(const RECT& box, float scale) {
                            {box.right + gap, box.top, box.right + gap + strip, box.bottom},
                            {box.left, box.top - gap - strip, box.right, box.top - gap},
                            {box.left, box.bottom + gap, box.right, box.bottom + gap + strip}};
-    struct Scratch {
-        HDC memory = nullptr;
-        HBITMAP bitmap = nullptr;
-        HGDIOBJ old = nullptr;
-        void* bits = nullptr;
-        ~Scratch() {
-            if (memory && old) SelectObject(memory, old);
-            if (bitmap) DeleteObject(bitmap);
-            if (memory) DeleteDC(memory);
-        }
-    };
     // The sampling worker may exit immediately after this call. Own the DIB and DC
     // through Windows FLS so emulated TLS teardown cannot invalidate their owner.
-    static ThreadLocal<Scratch> storage;
+    static ThreadLocal<LuminanceScratch> storage;
     auto& scratch = storage.Get();
     HDC screen = GetDC(nullptr);
     if (!screen) return -1;
-    if (!scratch.memory) {
-        scratch.memory = CreateCompatibleDC(screen);
-        if (scratch.memory) {
-            BITMAPINFO bmi{};
-            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bmi.bmiHeader.biWidth = kGrid;
-            bmi.bmiHeader.biHeight = -kGrid;
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = BI_RGB;
-            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
-            if (scratch.bitmap) {
-                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
-                // Nearest-neighbour: a halftone shrink of a tall strip of a large screen takes tens of milliseconds.
-                SetStretchBltMode(scratch.memory, COLORONCOLOR);
-            }
-        }
-    }
+    // Nearest-neighbour: a halftone shrink of a tall strip of a large screen takes tens of milliseconds.
+    PrepareScratch(scratch, screen, kGrid, kGrid, COLORONCOLOR);
     double total = 0;
     int stripsRead = 0;
     if (scratch.memory && scratch.bitmap && scratch.bits) {

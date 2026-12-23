@@ -53,6 +53,8 @@ private:
     void PaintCompact(Banner* banner, ID2D1DeviceContext* context, ID2D1Bitmap* picture);
     void LayoutCompact();
     void Present(Banner* banner, int x, int y, int width, int height);
+    void ReadStill(Banner* banner, const MONITORINFO& monitor, int x, int y, int width, int height);
+    void GlideFrom(Banner* banner, float stood);
     void Animate(Banner* banner, bool in);
     void Close(Banner* banner, bool animate);
     void Purge();
@@ -70,6 +72,7 @@ private:
         D2D1_COLOR_F& title, D2D1_COLOR_F& words, auto& entry, size_t& count, ID2D1DeviceContext*& context,
         auto& picture);
     bool AnimateBannerSurface(auto& banner, double& seconds);
+    void Park(Banner* banner);
     static bool CheckOrdinaryBanner(bool& passed, auto& expect, auto& feed, RECT& area);
     static void CheckIslandRoute(auto& expect, auto& host, auto& feed, auto& firstNotice, auto& secondNotice, auto& thirdNotice, auto& updated);
     static bool ExerciseHomeFeed(bool& passed, auto& expect, auto& settings, auto& host, const HWND& center,

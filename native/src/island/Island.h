@@ -178,6 +178,7 @@ private:
     bool Step(double seconds);
     void Render();
     void UpdateClocks();
+    void UpdateBars();
     void Press(float x, float y);
     void CancelHold();
     POINT heldAt{};

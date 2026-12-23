@@ -270,13 +270,7 @@ struct ShellSession {
         drawer->Warm();
     }
 
-    void ConnectDockButtons() {
-        auto* owner = dock.get();
-        auto* menu = start.get();
-        auto* apps = drawer.get();
-        auto* finder = search.get();
-        auto showApps = OpenAppsAction();
-        auto openSearch = SearchAction();
+    void ConnectStartButton(auto* menu, auto* apps, auto* finder) {
         // The start piece closes whichever launcher panel is open; the search button toggles the search.
         dock->SetStartAction([menu, apps, finder, &detail = detail] {
             if (WindowsOwns("NativeStartButton")) {
@@ -300,6 +294,16 @@ struct ShellSession {
             }
             menu->Toggle();
         });
+    }
+
+    void ConnectDockButtons() {
+        auto* owner = dock.get();
+        auto* menu = start.get();
+        auto* apps = drawer.get();
+        auto* finder = search.get();
+        auto showApps = OpenAppsAction();
+        auto openSearch = SearchAction();
+        ConnectStartButton(menu, apps, finder);
         dock->appsAction = [apps, showApps] {
             if (apps->Visible()) apps->Close();
             else showApps();

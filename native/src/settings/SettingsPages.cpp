@@ -1098,6 +1098,45 @@ static void AddBarWidgetRows(auto& writer, auto& rows) {
     rows.push_back(Pref(writer, L"나우바 윤곽선", L"미디어 플레이어와 다른 나우바 항목 가장자리에 얇은 윤곽선을 그립니다", "NowBarOutline", true));
 }
 
+static std::wstring Trimmed(std::wstring text) {
+    while (!text.empty() && (text.front() == L' ' || text.front() == L'\t')) text.erase(text.begin());
+    while (!text.empty() && (text.back() == L' ' || text.back() == L'\t')) text.pop_back();
+    return text;
+}
+
+static void AddReminderRows(auto& writer, auto& rows) {
+    rows.push_back(Heading(L"리마인더 · Google Tasks"));
+    Block remStatus = Note(L"", 15, 4, 15, 6);
+    remStatus.text = [] { return google_tasks::StatusText(); };
+    remStatus.muted = false;
+    rows.push_back(remStatus);
+    rows.push_back(Buttons({L"새 리마인더 추가", L"지금 동기화"}, [writer](int button) {
+        writer.Act(button == 0 ? "reminders-add" : "reminders-sync");
+    }, 12, 2, 12, 6));
+    rows.push_back(Buttons({L"Google Tasks 연결", L"연결 해제"}, [writer](int button) {
+        writer.Act(button == 0 ? "reminders-connect" : "reminders-disconnect");
+    }, 12, 2, 12, 8));
+    rows.push_back(Note(L"Google Tasks와 양방향 동기화하려면 Google Cloud Console에서 데스크톱 앱 OAuth 2.0 클라이언트 ID를 발급받아 아래에 입력한 뒤 'Google Tasks 연결'을 누르세요. 토큰은 Windows DPAPI로 암호화해 로컬에만 저장됩니다.", 15, 2, 15, 6));
+    Block clientId{Kind::Input};
+    clientId.title = L"Client ID 저장";
+    clientId.text = [writer] { return writer.prefs().Text("GoogleTasksClientId"); };
+    clientId.submit = [writer](const std::wstring& value) {
+        const std::wstring trimmed = Trimmed(value);
+        writer.Set("GoogleTasksClientId", trimmed);
+        writer.context.status(trimmed.empty() ? L"Client ID를 지웠습니다" : L"Google Tasks Client ID를 저장했습니다");
+    };
+    rows.push_back(clientId);
+    Block clientSecret{Kind::Input};
+    clientSecret.title = L"Client Secret 저장";
+    clientSecret.text = [writer] { return writer.prefs().Text("GoogleTasksClientSecret"); };
+    clientSecret.submit = [writer](const std::wstring& value) {
+        const std::wstring trimmed = Trimmed(value);
+        writer.Set("GoogleTasksClientSecret", trimmed);
+        writer.context.status(trimmed.empty() ? L"Client Secret을 지웠습니다" : L"Google Tasks Client Secret을 저장했습니다");
+    };
+    rows.push_back(clientSecret);
+}
+
 static Section AddDualClockZone(auto& writer, auto& rows) {
     rows.push_back(Heading(L"시계"));
     rows.push_back(TextCombo(writer, L"듀얼 시계 도시", "DualClockZone", L"GMT Standard Time",
@@ -1126,40 +1165,7 @@ static Section AddDualClockZone(auto& writer, auto& rows) {
     found.text = [line] { return *line; };
     rows.push_back(found);
 
-    rows.push_back(Heading(L"리마인더 · Google Tasks"));
-    Block remStatus = Note(L"", 15, 4, 15, 6);
-    remStatus.text = [] { return google_tasks::StatusText(); };
-    remStatus.muted = false;
-    rows.push_back(remStatus);
-    rows.push_back(Buttons({L"새 리마인더 추가", L"지금 동기화"}, [writer](int button) {
-        writer.Act(button == 0 ? "reminders-add" : "reminders-sync");
-    }, 12, 2, 12, 6));
-    rows.push_back(Buttons({L"Google Tasks 연결", L"연결 해제"}, [writer](int button) {
-        writer.Act(button == 0 ? "reminders-connect" : "reminders-disconnect");
-    }, 12, 2, 12, 8));
-    rows.push_back(Note(L"Google Tasks와 양방향 동기화하려면 Google Cloud Console에서 데스크톱 앱 OAuth 2.0 클라이언트 ID를 발급받아 아래에 입력한 뒤 'Google Tasks 연결'을 누르세요. 토큰은 Windows DPAPI로 암호화해 로컬에만 저장됩니다.", 15, 2, 15, 6));
-    Block clientId{Kind::Input};
-    clientId.title = L"Client ID 저장";
-    clientId.text = [writer] { return writer.prefs().Text("GoogleTasksClientId"); };
-    clientId.submit = [writer](const std::wstring& value) {
-        std::wstring trimmed = value;
-        while (!trimmed.empty() && (trimmed.front() == L' ' || trimmed.front() == L'\t')) trimmed.erase(trimmed.begin());
-        while (!trimmed.empty() && (trimmed.back() == L' ' || trimmed.back() == L'\t')) trimmed.pop_back();
-        writer.Set("GoogleTasksClientId", trimmed);
-        writer.context.status(trimmed.empty() ? L"Client ID를 지웠습니다" : L"Google Tasks Client ID를 저장했습니다");
-    };
-    rows.push_back(clientId);
-    Block clientSecret{Kind::Input};
-    clientSecret.title = L"Client Secret 저장";
-    clientSecret.text = [writer] { return writer.prefs().Text("GoogleTasksClientSecret"); };
-    clientSecret.submit = [writer](const std::wstring& value) {
-        std::wstring trimmed = value;
-        while (!trimmed.empty() && (trimmed.front() == L' ' || trimmed.front() == L'\t')) trimmed.erase(trimmed.begin());
-        while (!trimmed.empty() && (trimmed.back() == L' ' || trimmed.back() == L'\t')) trimmed.pop_back();
-        writer.Set("GoogleTasksClientSecret", trimmed);
-        writer.context.status(trimmed.empty() ? L"Client Secret을 지웠습니다" : L"Google Tasks Client Secret을 저장했습니다");
-    };
-    rows.push_back(clientSecret);
+    AddReminderRows(writer, rows);
     return {L"라이브 액티비티", "play", std::move(rows)};
 }
 

@@ -152,40 +152,22 @@ static bool VisiblePixels(IWICImagingFactory* wic, IWICBitmap* bitmap) {
     return false;
 }
 
-static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
-    Com<IWICImagingFactory> wic = CreateWicFactory();
-    if (!wic) return bitmap;
-    // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
-    if (source.rfind(L"window:", 0) == 0) {
-        HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
-        DWORD_PTR result = 0;
-        HICON icon = nullptr;
-        if (IsWindow(window)) {
-            if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
-            if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON));
-            if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
-            if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
-            if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
-        }
-        if (icon && icon != LoadIconW(nullptr, IDI_APPLICATION))
-            wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
-        if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
-        if (!bitmap && IsWindow(window)) {
-            std::wstring exe = WindowProcessPath(window);
-            if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap);
-        }
-        return bitmap;
+// The icon a window gives itself; the window owns it.
+static HICON WindowIcon(HWND window) {
+    DWORD_PTR result = 0;
+    HICON icon = nullptr;
+    if (IsWindow(window)) {
+        if (SendMessageTimeoutW(window, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+        if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICON));
+        if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL2, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+        if (!icon && SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &result) && result) icon = reinterpret_cast<HICON>(result);
+        if (!icon) icon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
     }
-    bool file = source.rfind(L"shell:", 0) != 0;
-    std::wstring actual = file ? ResolveFreshSource(source) : source;
-    // A shell provider can return the generic application icon as a success.
-    // Read the program's own icon without allocating an HICON or a screen DC.
-    if (file && actual.size() > 4 && _wcsicmp(actual.c_str() + actual.size() - 4, L".exe") == 0) {
-        // The shell can synthesize a stock picture even before the program exists.
-        if (GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
-        auto embedded = ExecutableIcon(wic.Get(), actual, pixels);
-        if (embedded && VisiblePixels(wic.Get(), embedded.Get())) return embedded;
-    }
+    return icon;
+}
+
+// The picture the shell shows for a path or an apps-folder item.
+static void ReadShellPicture(IWICImagingFactory* wic, const std::wstring& actual, int pixels, Com<IWICBitmap>& bitmap) {
     Com<IShellItemImageFactory> factory;
     HBITMAP handle = nullptr;
     if (SUCCEEDED(SHCreateItemFromParsingName(actual.c_str(), nullptr, __uuidof(IShellItemImageFactory), factory.PutVoid()))) {
@@ -193,9 +175,13 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             (SUCCEEDED(factory->GetImage(SIZE{pixels, pixels}, SIIGBF_RESIZETOFIT | SIIGBF_ICONONLY, &handle)) && handle)) {
             wic->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapUseAlpha, bitmap.Put());
             DeleteObject(handle);
-            if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
+            if (bitmap && !VisiblePixels(wic, bitmap.Get())) bitmap.Reset();
         }
     }
+}
+
+// The older ways to an icon, each tried only while there is no picture yet.
+static void ReadShellIcon(IWICImagingFactory* wic, const std::wstring& actual, bool file, int pixels, Com<IWICBitmap>& bitmap) {
     if (!bitmap && file) {
         HICON icon = nullptr;
         UINT id = 0;
@@ -223,6 +209,36 @@ static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels,
             CoTaskMemFree(pidl);
         }
     }
+}
+
+static Com<IWICBitmap> DecodeIconBitmap(const std::wstring& source, int& pixels, auto& bitmap) {
+    Com<IWICImagingFactory> wic = CreateWicFactory();
+    if (!wic) return bitmap;
+    // "window:<handle>": the icon a window gives itself (a web app's window carries its site's icon).
+    if (source.rfind(L"window:", 0) == 0) {
+        HWND window = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(std::wcstoull(source.c_str() + 7, nullptr, 16)));
+        HICON icon = WindowIcon(window);
+        if (icon && icon != LoadIconW(nullptr, IDI_APPLICATION))
+            wic->CreateBitmapFromHICON(icon, bitmap.Put());  // the window owns the icon
+        if (bitmap && !VisiblePixels(wic.Get(), bitmap.Get())) bitmap.Reset();
+        if (!bitmap && IsWindow(window)) {
+            std::wstring exe = WindowProcessPath(window);
+            if (!exe.empty()) return DecodeIconBitmap(exe, pixels, bitmap);
+        }
+        return bitmap;
+    }
+    bool file = source.rfind(L"shell:", 0) != 0;
+    std::wstring actual = file ? ResolveFreshSource(source) : source;
+    // A shell provider can return the generic application icon as a success.
+    // Read the program's own icon without allocating an HICON or a screen DC.
+    if (file && actual.size() > 4 && _wcsicmp(actual.c_str() + actual.size() - 4, L".exe") == 0) {
+        // The shell can synthesize a stock picture even before the program exists.
+        if (GetFileAttributesW(actual.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
+        auto embedded = ExecutableIcon(wic.Get(), actual, pixels);
+        if (embedded && VisiblePixels(wic.Get(), embedded.Get())) return embedded;
+    }
+    ReadShellPicture(wic.Get(), actual, pixels, bitmap);
+    ReadShellIcon(wic.Get(), actual, file, pixels, bitmap);
     return bitmap;
 }
 
@@ -246,29 +262,35 @@ static void LoadFactoryImage(const std::wstring& source, int& pixels, auto& bitm
 }
 
 // The same icon as Load, as a device-independent WIC bitmap, for the prefetch worker.
+// A packaged app's own unplated logo, scaled as AppIcons does with TaskbarLogo; false when it has none to show.
+static bool ReadPackageLogo(const std::wstring& source, int pixels, Com<IWICBitmap>& bitmap) {
+    std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICImagingFactory> factory = CreateWicFactory();
+    UINT w = 0, h = 0;
+    if (factory && !logo.empty() &&
+        SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+        SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
+        // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
+        Com<IWICBitmapScaler> scaler;
+        UINT sw = std::min(w, UINT(std::max(160, pixels)));
+        UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
+        if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
+            SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
+            SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())) &&
+            VisiblePixels(factory.Get(), bitmap.Get()))
+            return true;
+    }
+    bitmap = {};
+    return false;
+}
+
 Com<IWICBitmap> LoadRaw(const std::wstring& source, int pixels) {
     Com<IWICBitmap> bitmap;
     // A packaged app: its own unplated logo first, as AppIcons does with TaskbarLogo before the shell icon.
     if (source.rfind(L"shell:AppsFolder\\", 0) == 0 && source.find(L'!') != std::wstring::npos) {
-        std::wstring logo = PackageLogoFile(source.substr(17), std::max(160, pixels));
-        Com<IWICBitmapDecoder> decoder;
-        Com<IWICBitmapFrameDecode> frame;
-        Com<IWICImagingFactory> factory = CreateWicFactory();
-        UINT w = 0, h = 0;
-        if (factory && !logo.empty() &&
-            SUCCEEDED(factory->CreateDecoderFromFilename(logo.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
-            SUCCEEDED(decoder->GetFrame(0, frame.Put())) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h) {
-            // TaskbarLogo decodes at 160 px wide (DecodePixelWidth); the theme samples that picture, not the file.
-            Com<IWICBitmapScaler> scaler;
-            UINT sw = std::min(w, UINT(std::max(160, pixels)));
-            UINT sh = std::max(1u, UINT((unsigned long long)h * sw / w));
-            if (SUCCEEDED(factory->CreateBitmapScaler(scaler.Put())) &&
-                SUCCEEDED(scaler->Initialize(frame.Get(), sw, sh, WICBitmapInterpolationModeFant)) &&
-                SUCCEEDED(factory->CreateBitmapFromSource(scaler.Get(), WICBitmapCacheOnLoad, bitmap.Put())) &&
-                VisiblePixels(factory.Get(), bitmap.Get()))
-                return bitmap;
-        }
-        bitmap = {};
+        if (ReadPackageLogo(source, pixels, bitmap)) return bitmap;
     }
     // a picture file (an album cover): decoded as a picture, its middle square scaled to the size, not the file type's icon.
     {
@@ -452,6 +474,25 @@ bool EntryIsStale(const std::wstring& source, CachedIcon& entry, ULONGLONG now) 
 }
 }  // namespace
 
+// True when the kept picture answers the request; otherwise the entry is marked as being read again.
+static bool AnswersFromCache(const std::wstring& source, std::map<IconKey, CachedIcon>& cache, std::map<IconKey, CachedIcon>::iterator found, Com<ID2D1Bitmap>& previous) {
+    if (found != cache.end()) {
+        const ULONGLONG now = GetTickCount64();
+        found->second.lastUsed = now;
+        if (found->second.stale || found->second.refreshing || EntryIsStale(source, found->second, now)) {
+            previous = found->second.bitmap;
+            found->second.stale = false;
+            found->second.refreshing = true;
+            found->second.checkedAt = now;
+        } else if (found->second.bitmap || now < found->second.retry) {
+            return true;
+        } else {
+            found->second.refreshing = true;
+        }
+    }
+    return false;
+}
+
 ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source, int pixels, const std::wstring& identity,
                         bool themed, HWND notify) {
     if (source.empty())
@@ -463,20 +504,7 @@ ID2D1Bitmap* Icons::Get(ID2D1DeviceContext* context, const std::wstring& source,
     auto& cache = Cache();
     auto found = cache.find(cacheKey);
     Com<ID2D1Bitmap> previous;
-    if (found != cache.end()) {
-        ULONGLONG now = GetTickCount64();
-        found->second.lastUsed = now;
-        if (found->second.stale || found->second.refreshing || EntryIsStale(source, found->second, now)) {
-            previous = found->second.bitmap;
-            found->second.stale = false;
-            found->second.refreshing = true;
-            found->second.checkedAt = now;
-        } else if (found->second.bitmap || now < found->second.retry) {
-            return found->second.bitmap.Get();
-        } else {
-            found->second.refreshing = true;
-        }
-    }
+    if (AnswersFromCache(source, cache, found, previous)) return found->second.bitmap.Get();
     Com<IWICBitmap> raw;
     if (!icon_loader::Take(source, pixels, false, notify, raw)) {
         if (notify)

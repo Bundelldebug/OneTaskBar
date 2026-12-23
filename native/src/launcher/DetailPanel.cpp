@@ -1279,6 +1279,16 @@ void DetailPanel::SelectPeer(int index, bool menu) {
     }).detach();
 }
 
+void DetailPanel::ChoosePlan(size_t index) {
+    if (index < plans.size()) {
+        if (!powermode::SetPlan(plans[index].id)) status = L"전원 관리 옵션을 바꾸지 못했습니다.";
+        else
+            for (size_t i = 0; i < plans.size(); ++i) plans[i].current = i == index;
+        LoadPower();
+        Render();
+    }
+}
+
 bool DetailPanel::SelectVolumeApp(int& id) {
     if (id >= kAppMutes) {
         size_t index = id - kAppMutes;
@@ -1291,13 +1301,7 @@ bool DetailPanel::SelectVolumeApp(int& id) {
     }
     if (id >= kPlans) {
         size_t index = id - kPlans;
-        if (index < plans.size()) {
-            if (!powermode::SetPlan(plans[index].id)) status = L"전원 관리 옵션을 바꾸지 못했습니다.";
-            else
-                for (size_t i = 0; i < plans.size(); ++i) plans[i].current = i == index;
-            LoadPower();
-            Render();
-        }
+        ChoosePlan(index);
         return true;
     }
     if (id >= kModes) {

@@ -704,6 +704,18 @@ void NoticePanel::Wheel(int delta) {
     Render();
 }
 
+// a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
+static void TellNewest(const auto& items) {
+    static INT64 newest = 0;
+    INT64 top = newest;
+    for (const auto& item : items)
+        if (item.created > newest) {
+            if (newest) custom::NoteNotification(item.appId);
+            top = std::max(top, item.created);
+        }
+    newest = top;
+}
+
 void NoticePanel::RefreshNoticeCount() {
     if (feed && !probe) {
         notices = feed->Read();
@@ -716,17 +728,7 @@ void NoticePanel::RefreshNoticeCount() {
     }
     if (snapshot && !probe) snapshot(notices);
     int count = notices.access == NotificationFeed::Access::Allowed ? int(notices.items.size()) : 0;
-    // a notification newer than the last read tells the Now Bar an app finished (Claude's answer).
-    {
-        static INT64 newest = 0;
-        INT64 top = newest;
-        for (const auto& item : notices.items)
-            if (item.created > newest) {
-                if (newest) custom::NoteNotification(item.appId);
-                top = std::max(top, item.created);
-            }
-        newest = top;
-    }
+    TellNewest(notices.items);
     if (count != lastTotal) {
         lastTotal = count;
         Log("notifications", "count " + std::to_string(count));

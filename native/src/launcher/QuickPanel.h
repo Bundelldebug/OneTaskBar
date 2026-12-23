@@ -235,6 +235,7 @@ private:
     void DrawClassicLabel(ID2D1DeviceContext*& context, auto& action, const std::wstring& key, const char*& icon,
         const wchar_t*& title, const D2D1_RECT_F& box);
     void DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float& left, float& top);
+    void DrawPickItem(ID2D1DeviceContext* context, size_t i, float itemTop, float y, float left, float right, const D2D1_COLOR_F& ink);
     bool HandleToggleDrag(float& x, float& y);
     bool HitTestQuickAction(auto& over);
     bool DragQuickScroll();
@@ -246,6 +247,7 @@ private:
     void DrawMiddleAction(ID2D1DeviceContext*& context, auto& tools, bool& classic, float& tool, auto& id, auto& glyph,
         D2D1_RECT_F& key);
     void BuildQuickTools(auto& tools);
+    void DrawQuickClock(ID2D1DeviceContext* context, float headerTop, float kHeader, float clockRight);
     void DrawQuickTool(ID2D1DeviceContext*& context, float& kHeader, float& headerRight, float& headerTop,
         auto& tools, bool& classic);
     void DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer);
@@ -257,6 +259,7 @@ private:
     bool DrawDraggedToggle(bool& tall, float& size, float& clipTop, float& clipBottom, int& index, float& centerX, float& centerY);
     void ResolveShortcut(const std::wstring& key);
     bool SelectBoardItem(int& id, auto& shown);
+    void AddPicked(size_t index);
     bool SelectVisibleItem(int& id, auto& shown);
     void SelectQuickKey(int& id);
     bool HandleSoundPointer(float& x, float& y, auto& along);

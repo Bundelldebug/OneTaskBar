@@ -487,28 +487,32 @@ void ReadProperties(const std::shared_ptr<MediaSession::Shared>& shared) {
     });
 }
 
-static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId) {
-    {
-        std::lock_guard<std::mutex> lock(shared->gate);
-        if (!shared->alive) return;
-        ++shared->request;
-        ++shared->bareTicket;
-        ++shared->generation;
-        shared->changed.notify_all();
-        shared->sharpKey.clear();
-        shared->trackKey.clear();
-        shared->sharpCover.Reset();
-        shared->coverHash = 0;
-        shared->session = session;
-        if (!session) {
-            unsigned version = shared->state.version;
-            shared->state = MediaSession::State();
-            shared->state.version = version;
-        }
-        shared->state.appId = appId;
-        ++shared->state.version;
-        shared->Post();
+// What was shown belongs to the session before. False when the service is ending.
+static bool BeginSession(auto& shared, auto& session, const std::wstring& appId) {
+    std::lock_guard<std::mutex> lock(shared->gate);
+    if (!shared->alive) return false;
+    ++shared->request;
+    ++shared->bareTicket;
+    ++shared->generation;
+    shared->changed.notify_all();
+    shared->sharpKey.clear();
+    shared->trackKey.clear();
+    shared->sharpCover.Reset();
+    shared->coverHash = 0;
+    shared->session = session;
+    if (!session) {
+        unsigned version = shared->state.version;
+        shared->state = MediaSession::State();
+        shared->state.version = version;
     }
+    shared->state.appId = appId;
+    ++shared->state.version;
+    shared->Post();
+    return true;
+}
+
+static void SubscribeToSession(auto& shared, auto& session, std::wstring& appId) {
+    if (!BeginSession(shared, session, appId)) return;
     if (!session) return;
     std::weak_ptr<MediaSession::Shared> weak = shared;
     Com<IUnknown> onProperties(new Delegate(IID_PropertiesChangedHandler, [weak](IInspectable*, IInspectable*) {
@@ -576,11 +580,10 @@ void Attach(const std::shared_ptr<MediaSession::Shared>& shared) {
 
 MediaSession::MediaSession(HWND window) : MediaSession(window, false) {}
 
-MediaSession::MediaSession(HWND window, bool fixture) : target(window) {
-    // All panels watch the same Windows current session. The weak slot does not
-    // prolong the service or its artwork beyond the last subscribed window.
+// Joins the panels that already watch, or starts a new watch. False when there is nothing more to ask Windows for.
+static bool JoinWatchers(std::shared_ptr<MediaSession::Shared>& shared, HWND target, bool fixture) {
     static std::mutex registry;
-    static std::weak_ptr<Shared> channels[2];
+    static std::weak_ptr<MediaSession::Shared> channels[2];
     {
         std::lock_guard registryLock(registry);
         auto& channel = channels[fixture ? 1 : 0];
@@ -589,20 +592,50 @@ MediaSession::MediaSession(HWND window, bool fixture) : target(window) {
             if (existing->alive) {
                 shared = existing;
                 shared->targets.push_back(target);
-                if (target && shared->state.version) PostMessageW(target, kMediaMessage, 0, 0);
-                if (fixture || shared->manager || GetTickCount64() < shared->connectingUntil) return;
+                if (target && shared->state.version) PostMessageW(target, MediaSession::kMediaMessage, 0, 0);
+                if (fixture || shared->manager || GetTickCount64() < shared->connectingUntil) return false;
                 // A failed Windows request at sign-in must not poison later panels.
                 shared->connectingUntil = GetTickCount64() + 15000;
             }
         }
         if (!shared) {
-            shared = std::make_shared<Shared>();
+            shared = std::make_shared<MediaSession::Shared>();
             shared->targets.push_back(target);
             shared->connectingUntil = GetTickCount64() + 15000;
             channel = shared;
         }
     }
-    if (fixture) return;
+    return !fixture;
+}
+
+// Windows' session manager arrived: its current session is followed from now on.
+static void FollowManager(const std::weak_ptr<MediaSession::Shared>& weak, IInspectable* result) {
+    auto s = weak.lock();
+    if (!s || !result) return;
+    Com<IManager> manager(reinterpret_cast<IManager*>(result));
+    result->AddRef();
+    Com<IUnknown> onCurrent(new Delegate(IID_CurrentChangedHandler, [weak](IInspectable*, IInspectable*) {
+        if (auto s2 = weak.lock()) Attach(s2);
+    }));
+    EventToken token{};
+    manager->add_CurrentSessionChanged(onCurrent.Get(), &token);
+    {
+        std::unique_lock<std::mutex> lock(s->gate);
+        if (!s->alive || s->manager) {
+            lock.unlock();
+            manager->remove_CurrentSessionChanged(token);
+            return;
+        }
+        s->manager = manager;
+        s->currentToken = token;
+    }
+    Attach(s);
+}
+
+MediaSession::MediaSession(HWND window, bool fixture) : target(window) {
+    // All panels watch the same Windows current session. The weak slot does not
+    // prolong the service or its artwork beyond the last subscribed window.
+    if (!JoinWatchers(shared, target, fixture)) return;
     HSTRING_HEADER header;
     HSTRING name;
     const wchar_t* className = L"Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager";
@@ -616,26 +649,7 @@ MediaSession::MediaSession(HWND window, bool fixture) : target(window) {
     if (FAILED(statics->RequestAsync(request.Put()))) return;
     std::weak_ptr<Shared> weak = shared;
     Await(request.Get(), IID_AsyncManagerHandler, [weak](IInspectable* result) {
-        auto s = weak.lock();
-        if (!s || !result) return;
-        Com<IManager> manager(reinterpret_cast<IManager*>(result));
-        result->AddRef();
-        Com<IUnknown> onCurrent(new Delegate(IID_CurrentChangedHandler, [weak](IInspectable*, IInspectable*) {
-            if (auto s2 = weak.lock()) Attach(s2);
-        }));
-        EventToken token{};
-        manager->add_CurrentSessionChanged(onCurrent.Get(), &token);
-        {
-            std::unique_lock<std::mutex> lock(s->gate);
-            if (!s->alive || s->manager) {
-                lock.unlock();
-                manager->remove_CurrentSessionChanged(token);
-                return;
-            }
-            s->manager = manager;
-            s->currentToken = token;
-        }
-        Attach(s);
+        FollowManager(weak, result);
     });
 }
 

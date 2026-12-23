@@ -71,6 +71,30 @@ private:
         detail.HideNow();
     }
 
+    static void CheckDrawerRows(auto& check, auto& shot) {
+        AppDrawer drawer;
+        drawer.Open();
+        PumpReferenceUi(650);
+        PopulateDrawerApps(drawer);
+        drawer.Refit();
+        PumpReferenceUi(400);
+        check(L"Two DeX rows fit a compact drawer with 208 DIP search", drawer.height == 300 &&
+              drawer.searchField.drawn.right - drawer.searchField.drawn.left == 208);
+        for (int n = 17; n <= 64; ++n)
+            drawer.tiles.push_back({L"fixture-app-" + std::to_wstring(n), L"Fixture " + std::to_wstring(n)});
+        drawer.Refilter();
+        drawer.Refit();
+        PumpReferenceUi(400);
+        check(L"Eight rows grow to the 604 DIP limit and scroll", drawer.height == 604 && drawer.scrollMax > 0);
+        check(L"DeX drawer captured", shot(drawer, L"dex-apps"));
+        ShowWindow(drawer.Handle(), SW_HIDE);
+        drawer.Toggle();
+        PumpReferenceUi(650);
+        check(L"An externally hidden launcher reopens on the first request",
+              drawer.Visible() && IsWindowVisible(drawer.Handle()));
+        drawer.HideNow();
+    }
+
     static void CheckFinderSelection(auto& check, auto& shot, SearchPanel& search) {
         check(L"Finder keeps the284x38 bottom field", search.fieldBox.right - search.fieldBox.left == 284 && search.fieldBox.bottom - search.fieldBox.top == 38);
         size_t appCount = 0;
@@ -102,27 +126,27 @@ private:
         search.HideNow();
         check(L"Hiding Finder retires scrolling and pending file work", !FrameClock::Instance().Running(&search.offset) && search.field.Focused() == false &&
               (!search.fileCancel || search.fileCancel->load()));
-        AppDrawer drawer;
-        drawer.Open();
-        PumpReferenceUi(650);
-        PopulateDrawerApps(drawer);
-        drawer.Refit();
-        PumpReferenceUi(400);
-        check(L"Two DeX rows fit a compact drawer with 208 DIP search", drawer.height == 300 &&
-              drawer.searchField.drawn.right - drawer.searchField.drawn.left == 208);
-        for (int n = 17; n <= 64; ++n)
-            drawer.tiles.push_back({L"fixture-app-" + std::to_wstring(n), L"Fixture " + std::to_wstring(n)});
-        drawer.Refilter();
-        drawer.Refit();
-        PumpReferenceUi(400);
-        check(L"Eight rows grow to the 604 DIP limit and scroll", drawer.height == 604 && drawer.scrollMax > 0);
-        check(L"DeX drawer captured", shot(drawer, L"dex-apps"));
-        ShowWindow(drawer.Handle(), SW_HIDE);
-        drawer.Toggle();
-        PumpReferenceUi(650);
-        check(L"An externally hidden launcher reopens on the first request",
-              drawer.Visible() && IsWindowVisible(drawer.Handle()));
-        drawer.HideNow();
+        CheckDrawerRows(check, shot);
+    }
+
+    static void CheckPickerAdds(auto& check, auto& shot, QuickPanel& quick) {
+        bool pickerOnly = true;
+        for (const auto& spot : quick.spots)
+            if (spot.id == QuickPanel::kEdit || spot.id == QuickPanel::kAddItem) pickerOnly = false;
+        check(L"Picker replaces the entire board and footer", pickerOnly && quick.pickBox.top == 0 &&
+              quick.pickBox.bottom == quick.height && !quick.pickable.empty());
+        if (!quick.pickable.empty()) {
+            const auto key = quick.pickable.front();
+            int last = 0;
+            for (const auto& slot : quick.board.Items())
+                if (!slot.hidden) last = std::max(last, slot.y + slot.rows);
+            quick.Pressed(QuickPanel::kPick);
+            PumpReferenceUi(600);
+            const auto* item = quick.board.Find(key);
+            check(L"Picker appends the chosen item below all existing rows", !quick.picking && quick.editing &&
+                  item && !item->hidden && item->y == last && quick.scroll + quick.viewHeight >= quick.boardHeight - 1);
+            check(L"New last row captured", shot(quick, L"added"));
+        }
     }
 
     static void CheckQuickLayout(auto& check, auto& shot, QuickPanel& quick, RECT& quickBounds) {
@@ -160,23 +184,7 @@ private:
         PumpReferenceUi(350);
         check(L"Add picker retains its searchable visible hit target", quick.picking && quick.searchBox.right > quick.searchBox.left && quick.pickBox.bottom <= quick.height);
         check(L"Add picker captured", shot(quick, L"picker"));
-        bool pickerOnly = true;
-        for (const auto& spot : quick.spots)
-            if (spot.id == QuickPanel::kEdit || spot.id == QuickPanel::kAddItem) pickerOnly = false;
-        check(L"Picker replaces the entire board and footer", pickerOnly && quick.pickBox.top == 0 &&
-              quick.pickBox.bottom == quick.height && !quick.pickable.empty());
-        if (!quick.pickable.empty()) {
-            const auto key = quick.pickable.front();
-            int last = 0;
-            for (const auto& slot : quick.board.Items())
-                if (!slot.hidden) last = std::max(last, slot.y + slot.rows);
-            quick.Pressed(QuickPanel::kPick);
-            PumpReferenceUi(600);
-            const auto* item = quick.board.Find(key);
-            check(L"Picker appends the chosen item below all existing rows", !quick.picking && quick.editing &&
-                  item && !item->hidden && item->y == last && quick.scroll + quick.viewHeight >= quick.boardHeight - 1);
-            check(L"New last row captured", shot(quick, L"added"));
-        }
+        CheckPickerAdds(check, shot, quick);
         quick.HideNow();
         check(L"Hidden Quick releases editor and sheet motion", !FrameClock::Instance().Running(&quick) && !FrameClock::Instance().Running(&quick.editorMotion));
     }

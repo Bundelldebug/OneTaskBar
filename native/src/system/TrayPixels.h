@@ -10,6 +10,7 @@ public:
     Frame(const Frame&) = delete;
     Frame& operator=(const Frame&) = delete;
     bool Read(HWND window);
+    bool Prepare(int w, int h);
     uint64_t Hash(const RECT& button) const;
     RECT bounds{};
     int width = 0, height = 0;

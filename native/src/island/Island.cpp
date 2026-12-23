@@ -262,12 +262,7 @@ void Island::Refresh() {
     RefreshSafeArea();
 }
 
-void Island::UpdateClocks() {
-    if (outputOrigin && outputOrigin->Active()) {
-        for (UINT_PTR timer : {kBars, kClock, kScroll}) KillTimer(surface.Handle(), timer);
-        barsPeriod = clockPeriod = 0;
-        return;
-    }
+void Island::UpdateBars() {
     // The playing bars: thirty frames a second look the same as more and cost far less.
     bool bars = media.active && media.playing && style::Animations() &&
                 ((content.kind == Kind::Compact && (content.source == Source::Media || std::find(neighbours.begin(), neighbours.end(), Source::Media) != neighbours.end())) ||
@@ -284,6 +279,15 @@ void Island::UpdateClocks() {
         if (wantBars) SetTimer(surface.Handle(), kBars, wantBars, nullptr);
         else KillTimer(surface.Handle(), kBars);
     }
+}
+
+void Island::UpdateClocks() {
+    if (outputOrigin && outputOrigin->Active()) {
+        for (UINT_PTR timer : {kBars, kClock, kScroll}) KillTimer(surface.Handle(), timer);
+        barsPeriod = clockPeriod = 0;
+        return;
+    }
+    UpdateBars();
     // The running times.
     UINT clock = 0;
     const activity::Item* item = Activity(content.source);

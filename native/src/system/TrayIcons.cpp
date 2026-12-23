@@ -430,12 +430,34 @@ struct TraySession::State {
         return changed;
     }
 
-private:
-    void ReadTrayItem(auto& loaded) {
-        if (elements.empty()) {
-            PostMessageW(notify, message, kFailed, id);
-            return;
+    // Waits for one task or refresh and does it. False when the session ended.
+    bool RunNext() {
+        std::function<void()> task;
+        {
+            std::unique_lock lock(gate);
+            wake.wait(lock, [&] { return !tasks.empty() || refresh || ended; });
+            // The press queued just before closing takes precedence over periodic artwork.
+            if (!tasks.empty()) {
+                task = std::move(tasks.front());
+                tasks.pop_front();
+            } else if (ended) {
+                return false;
+            } else {
+                refresh = false;
+            }
         }
+        if (task)
+            task();
+        else if (!tray_detail::Overflow())
+            PostMessageW(notify, message, kGone, id);
+        else if (ReadPictures())
+            PostMessageW(notify, message, kUpdated, id);
+        return true;
+    }
+
+private:
+    // Windows remembers each icon's program under the words it had: the best match names the item's.
+    static void FindPrograms(auto& loaded) {
         auto saved = tray_detail::ReadSaved();
         for (auto& item : loaded) {
             std::wstring plain = tray_detail::Normalize(item.name);
@@ -448,6 +470,43 @@ private:
                 }
             }
         }
+    }
+
+    // Icons that PrintWindow could not capture get their program's own icon. False when the session closed meanwhile.
+    bool FillMissingPictures() {
+        {
+            std::vector<std::wstring> missingPaths;
+            {
+                std::lock_guard<std::mutex> lock(gate);
+                missingPaths.resize(items.size());
+                for (size_t i = 0; i < items.size(); ++i) {
+                    if (!items[i].image.width) Remember(items[i]);
+                    if (items[i].image.width == 0 && !items[i].executable.empty()) {
+                        missingPaths[i] = items[i].executable;
+                    }
+                }
+            }
+            for (size_t i = 0; i < missingPaths.size(); ++i) {
+                if (Closed()) return false;
+                if (missingPaths[i].empty()) continue;
+                TrayIconImage fallback = tray_detail::IconFromExecutable(missingPaths[i]);
+                if (fallback.width > 0) {
+                    std::lock_guard<std::mutex> lock(gate);
+                    if (i < items.size() && items[i].image.width == 0) {
+                        items[i].image = std::move(fallback);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    void ReadTrayItem(auto& loaded) {
+        if (elements.empty()) {
+            PostMessageW(notify, message, kFailed, id);
+            return;
+        }
+        FindPrograms(loaded);
         // Reuse a complete matching set immediately. Periodic capture updates changing badges.
         for (auto& item : loaded) Remember(item);
         {
@@ -468,31 +527,7 @@ private:
             ReadPictures();
             if (std::all_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) break;
         }
-        // Fill any icons that PrintWindow could not capture with the executable's own icon.
-        {
-            std::vector<std::wstring> missingPaths;
-            {
-                std::lock_guard<std::mutex> lock(gate);
-                missingPaths.resize(items.size());
-                for (size_t i = 0; i < items.size(); ++i) {
-                    if (!items[i].image.width) Remember(items[i]);
-                    if (items[i].image.width == 0 && !items[i].executable.empty()) {
-                        missingPaths[i] = items[i].executable;
-                    }
-                }
-            }
-            for (size_t i = 0; i < missingPaths.size(); ++i) {
-                if (Closed()) return;
-                if (missingPaths[i].empty()) continue;
-                TrayIconImage fallback = tray_detail::IconFromExecutable(missingPaths[i]);
-                if (fallback.width > 0) {
-                    std::lock_guard<std::mutex> lock(gate);
-                    if (i < items.size() && items[i].image.width == 0) {
-                        items[i].image = std::move(fallback);
-                    }
-                }
-            }
-        }
+        if (!FillMissingPictures()) return;
         if (Closed()) return;
         if (std::none_of(items.begin(), items.end(), [](const auto& item) { return item.image.width > 0; })) {
             // Keep the real overflow available instead of presenting a grid of identical placeholders.
@@ -543,27 +578,7 @@ TraySession::TraySession(HWND notify, UINT message, LPARAM id) : state(std::make
         HRESULT ready = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (SUCCEEDED(ready))
             shared->automation = CreateAutomationClient();
-        for (;;) {
-            std::function<void()> task;
-            {
-                std::unique_lock lock(shared->gate);
-                shared->wake.wait(lock, [&] { return !shared->tasks.empty() || shared->refresh || shared->ended; });
-                // The press queued just before closing takes precedence over periodic artwork.
-                if (!shared->tasks.empty()) {
-                    task = std::move(shared->tasks.front());
-                    shared->tasks.pop_front();
-                } else if (shared->ended) {
-                    break;
-                } else {
-                    shared->refresh = false;
-                }
-            }
-            if (task)
-                task();
-            else if (!tray_detail::Overflow())
-                PostMessageW(shared->notify, shared->message, kGone, shared->id);
-            else if (shared->ReadPictures())
-                PostMessageW(shared->notify, shared->message, kUpdated, shared->id);
+        while (shared->RunNext()) {
         }
         // The overflow closes with the session, except under a menu the user is on.
         if (!shared->keep) {

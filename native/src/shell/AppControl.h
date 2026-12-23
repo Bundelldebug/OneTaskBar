@@ -49,6 +49,7 @@ public:
 private:
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l);
     LRESULT Message(UINT message, WPARAM w, LPARAM l);
+    LRESULT Resumed(WPARAM event);
     void EndTray();
 
     HWND window = nullptr;

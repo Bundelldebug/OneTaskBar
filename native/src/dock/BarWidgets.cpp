@@ -492,6 +492,15 @@ void BarWidgets::Measure() {
     if (!pills.empty()) total -= Studio() ? 8.f : kGap;
 }
 
+// The curated bank shows two, one or none of its extras depending on the room; a change of that needs a new layout.
+bool BarWidgets::CuratedStageChanged(const RECT& old, const RECT& next) const {
+    const auto stage=[&](const RECT& area) {
+        const float room=(area.right-area.left)/strip.Scale();
+        return room+.01f>=curatedFullWidth ? 2 : room+.01f>=curatedPriorityWidth ? 1 : 0;
+    };
+    return stage(old)!=stage(next) || (stage(next)==0 && old.right-old.left!=next.right-next.left);
+}
+
 void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail) {
     if (!Studio() || !lane) return;
     RECT next{};
@@ -520,11 +529,7 @@ void BarWidgets::FollowCompanionLane(const RECT& fixedControls, const RECT& fixe
     next.bottom=old.bottom;
     if (EqualRect(&old, &next) && !fixedChanged) return;
     if(Curated() && !card.Visible()){
-        const auto stage=[&](const RECT& area) {
-            const float room=(area.right-area.left)/strip.Scale();
-            return room+.01f>=curatedFullWidth ? 2 : room+.01f>=curatedPriorityWidth ? 1 : 0;
-        };
-        if(stage(old)!=stage(next) || (stage(next)==0 && old.right-old.left!=next.right-next.left)){
+        if (CuratedStageChanged(old, next)) {
             Place();
             return;
         }
@@ -991,6 +996,18 @@ void BarWidgets::MeasureStudioLane(size_t& index, const float& scale, const int&
     }
 }
 
+// The host window keeps to its monitor; a card that would leave it on the right moves in.
+void BarWidgets::FitStudioHost(const RECT& screen, int w, int h, int y, int shownWidth, int padding, int& x, int& hostLeft, int& hostRight) {
+    if (hostRight > int(screen.right)) {
+        int shift = hostRight - int(screen.right);
+        x = std::max(int(screen.left) + padding, x - shift);
+        studioBox = {x, y, x + shownWidth, y + h};
+        hostLeft = std::max(int(screen.left), std::min({x, int(studioAnchor.left), int(studioRestAnchor.left)}) - padding);
+        hostRight = std::min(int(screen.right), std::max({x + shownWidth, x + w, int(studioAnchor.right), int(studioRestAnchor.right)}) + padding);
+    }
+    hostLeft = std::max(int(screen.left), hostLeft);
+}
+
 void BarWidgets::PlaceStudioBounds(size_t& index, const std::string& kind, const RECT& pressed) {
     opened = int(index);
     folding = false;
@@ -1023,14 +1040,7 @@ void BarWidgets::PlaceStudioBounds(size_t& index, const std::string& kind, const
     int hostLeft=studioCard ? std::min({x,int(studioAnchor.left),int(studioRestAnchor.left)})-padding : x;
     int hostRight=studioCard ? std::max({x+shownWidth,x+w,int(studioAnchor.right),int(studioRestAnchor.right)})+padding : x+w;
     if (studioCard) {
-        if (hostRight > int(info.rcMonitor.right)) {
-            int shift = hostRight - int(info.rcMonitor.right);
-            x = std::max(int(info.rcMonitor.left) + padding, x - shift);
-            studioBox = {x, y, x + shownWidth, y + h};
-            hostLeft = std::max(int(info.rcMonitor.left), std::min({x, int(studioAnchor.left), int(studioRestAnchor.left)}) - padding);
-            hostRight = std::min(int(info.rcMonitor.right), std::max({x + shownWidth, x + w, int(studioAnchor.right), int(studioRestAnchor.right)}) + padding);
-        }
-        hostLeft = std::max(int(info.rcMonitor.left), hostLeft);
+        FitStudioHost(info.rcMonitor, w, h, y, shownWidth, padding, x, hostLeft, hostRight);
     }
     studioPad=(x-hostLeft)/scale;
     card.ResetElasticPose();
@@ -1316,6 +1326,21 @@ void BarWidgets::DrawEmptyCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, 
     label(loc::T(L"달력 열기"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
 }
 
+void BarWidgets::DrawReminderCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label) {
+    auto items = google_tasks::List();
+    label(google_tasks::Connected() ? loc::T(L"리마인더 · Google Tasks") : loc::T(L"리마인더"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
+    if (items.empty()) {
+        label(loc::T(L"할 일 없음"), 22, DWRITE_FONT_WEIGHT_BOLD, big, White());
+    } else {
+        label(items[0].title, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(18, 38, kCardWidth - 18, 66), White());
+        if (items.size() > 1) {
+            std::wstring second = items[1].title + (items.size() > 2 ? L" 외 " + std::to_wstring(items.size() - 2) + L"개" : L"");
+            label(second, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
+        }
+    }
+    label(loc::T(L"눌러서 리마인더 추가"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+}
+
 void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& context) {
     const D2D1_RECT_F head = D2D1::RectF(18, 14, kCardWidth - 18, 32);
     const D2D1_RECT_F big = D2D1::RectF(18, 34, kCardWidth - 18, 74);
@@ -1349,18 +1374,7 @@ void BarWidgets::DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& 
     } else if (kind == "battery") {
         DrawTrackInk(context, head, big, line, foot, text, label);
     } else if (kind == "reminders") {
-        auto items = google_tasks::List();
-        label(google_tasks::Connected() ? loc::T(L"리마인더 · Google Tasks") : loc::T(L"리마인더"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, material::Muted());
-        if (items.empty()) {
-            label(loc::T(L"할 일 없음"), 22, DWRITE_FONT_WEIGHT_BOLD, big, White());
-        } else {
-            label(items[0].title, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(18, 38, kCardWidth - 18, 66), White());
-            if (items.size() > 1) {
-                std::wstring second = items[1].title + (items.size() > 2 ? L" 외 " + std::to_wstring(items.size() - 2) + L"개" : L"");
-                label(second, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, line, White(.75f));
-            }
-        }
-        label(loc::T(L"눌러서 리마인더 추가"), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, foot, White(.5f));
+        DrawReminderCard(head, big, line, foot, label);
     } else if (kind == "world") {
         DrawEmptyCard(head, big, line, foot, text, label);
     } else {

@@ -116,29 +116,14 @@ std::string ReadTail(const std::wstring& path, size_t maxBytes) {
     return buf;
 }
 
-Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULONGLONG nowTicks) {
-    Entry e;
-    e.service = Service::ChatGPT;
-    e.name = L"ChatGPT";
-    e.color = 0x10A37F;
-    const bool hasChatGptPkg = HasPackageFamily(L"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0");
-    const bool hasCodexPkg = HasPackageFamily(L"OpenAI.Codex_2p2nqsd0c76g0");
-    const std::wstring codexDir = profile + L"\\.codex";
-    const std::wstring openaiDir = localApp + L"\\OpenAI";
-    const std::wstring chatgptExe = localApp + L"\\Programs\\ChatGPT\\ChatGPT.exe";
-    e.installed = hasChatGptPkg || hasCodexPkg || PathExists(codexDir) || PathExists(openaiDir) || PathExists(chatgptExe);
-    if (!e.installed) return e;
-    if (hasChatGptPkg) e.launchAppId = L"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!App";
-    else if (hasCodexPkg) e.launchAppId = L"OpenAI.Codex_2p2nqsd0c76g0!App";
-    else if (PathExists(chatgptExe)) e.launchExe = chatgptExe;
+// What the newest session logs say of the two windows: an exact share where Codex wrote one, else tokens and sessions.
+struct CodexTotals {
+    int exact5h, exact7d;
+    long long reset5h, reset7d, tokens5h, tokens7d;
+    int sessions5h, sessions7d;
+};
 
-    // Inspect recent user-owned Codex session rollout JSONL logs for exact rate_limits or 5h token activity.
-    const ULONGLONG cut5h = nowTicks > 5ULL * 3600ULL * 10000000ULL ? nowTicks - 5ULL * 3600ULL * 10000000ULL : 0;
-    const ULONGLONG cut7d = nowTicks > 7ULL * 86400ULL * 10000000ULL ? nowTicks - 7ULL * 86400ULL * 10000000ULL : 0;
-    std::vector<RecentFile> files;
-    CollectRecentFiles(codexDir + L"\\sessions", L".jsonl", cut7d, 4, files);
-    std::sort(files.begin(), files.end(), [](const RecentFile& a, const RecentFile& b) { return a.writeTicks > b.writeTicks; });
-
+static CodexTotals ReadCodexTotals(const std::vector<RecentFile>& files, ULONGLONG cut5h) {
     int exact5h = -1, exact7d = -1;
     long long reset5h = 0, reset7d = 0;
     long long tokens5h = 0, tokens7d = 0;
@@ -164,35 +149,96 @@ Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULO
             if (in5h) tokens5h += scan.total_tokens;
         }
     }
-    if (exact5h >= 0) {
-        e.usedPercent = exact5h;
+    return {exact5h, exact7d, reset5h, reset7d, tokens5h, tokens7d, sessions5h, sessions7d};
+}
+
+static void FillFiveHours(Entry& e, const CodexTotals& codex) {
+    if (codex.exact5h >= 0) {
+        e.usedPercent = codex.exact5h;
         e.exactLimit = true;
-        e.summary = std::to_wstring(exact5h) + L"%";
-        std::wstring rst = FormatResetUnix(reset5h, false);
-        e.detail = L"5h · " + (!rst.empty() ? rst : (tokens5h > 0 ? FormatTokens(tokens5h) : std::wstring(loc::T(L"한도"))));
+        e.summary = std::to_wstring(codex.exact5h) + L"%";
+        std::wstring rst = FormatResetUnix(codex.reset5h, false);
+        e.detail = L"5h · " + (!rst.empty() ? rst : (codex.tokens5h > 0 ? FormatTokens(codex.tokens5h) : std::wstring(loc::T(L"한도"))));
     } else {
-        int est = tokens5h > 0 ? int(std::min<long long>(100, tokens5h / 15000)) : std::min(100, sessions5h * 12);
+        int est = codex.tokens5h > 0 ? int(std::min<long long>(100, codex.tokens5h / 15000)) : std::min(100, codex.sessions5h * 12);
         e.usedPercent = std::clamp(est, 0, 100);
         e.summary = std::to_wstring(e.usedPercent) + L"%";
-        e.detail = tokens5h > 0 ? (L"5h · " + FormatTokens(tokens5h))
-                 : sessions5h > 0 ? (std::wstring(loc::T(L"5h · 세션 ")) + std::to_wstring(sessions5h))
+        e.detail = codex.tokens5h > 0 ? (L"5h · " + FormatTokens(codex.tokens5h))
+                 : codex.sessions5h > 0 ? (std::wstring(loc::T(L"5h · 세션 ")) + std::to_wstring(codex.sessions5h))
                  : std::wstring(loc::T(L"5h · 대기 중"));
     }
-    if (exact7d >= 0) {
-        e.weeklyPercent = exact7d;
+}
+
+static void FillWeek(Entry& e, const CodexTotals& codex) {
+    if (codex.exact7d >= 0) {
+        e.weeklyPercent = codex.exact7d;
         e.exactWeekly = true;
-        e.weeklySummary = std::to_wstring(exact7d) + L"%";
-        std::wstring rst = FormatResetUnix(reset7d, true);
-        e.weeklyDetail = std::wstring(loc::T(L"주간 · ")) + (!rst.empty() ? rst : (tokens7d > 0 ? FormatTokens(tokens7d) : std::wstring(loc::T(L"한도"))));
+        e.weeklySummary = std::to_wstring(codex.exact7d) + L"%";
+        std::wstring rst = FormatResetUnix(codex.reset7d, true);
+        e.weeklyDetail = std::wstring(loc::T(L"주간 · ")) + (!rst.empty() ? rst : (codex.tokens7d > 0 ? FormatTokens(codex.tokens7d) : std::wstring(loc::T(L"한도"))));
     } else {
-        int estW = tokens7d > 0 ? int(std::min<long long>(100, tokens7d / 150000)) : std::min(100, sessions7d * 4);
+        int estW = codex.tokens7d > 0 ? int(std::min<long long>(100, codex.tokens7d / 150000)) : std::min(100, codex.sessions7d * 4);
         e.weeklyPercent = std::clamp(estW, 0, 100);
         e.weeklySummary = std::to_wstring(e.weeklyPercent) + L"%";
-        e.weeklyDetail = tokens7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + FormatTokens(tokens7d))
-                       : sessions7d > 0 ? (std::wstring(loc::T(L"주간 · 세션 ")) + std::to_wstring(sessions7d))
+        e.weeklyDetail = codex.tokens7d > 0 ? (std::wstring(loc::T(L"주간 · ")) + FormatTokens(codex.tokens7d))
+                       : codex.sessions7d > 0 ? (std::wstring(loc::T(L"주간 · 세션 ")) + std::to_wstring(codex.sessions7d))
                        : std::wstring(loc::T(L"주간 · 대기 중"));
     }
+}
+
+Entry ScanChatGPT(const std::wstring& profile, const std::wstring& localApp, ULONGLONG nowTicks) {
+    Entry e;
+    e.service = Service::ChatGPT;
+    e.name = L"ChatGPT";
+    e.color = 0x10A37F;
+    const bool hasChatGptPkg = HasPackageFamily(L"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0");
+    const bool hasCodexPkg = HasPackageFamily(L"OpenAI.Codex_2p2nqsd0c76g0");
+    const std::wstring codexDir = profile + L"\\.codex";
+    const std::wstring openaiDir = localApp + L"\\OpenAI";
+    const std::wstring chatgptExe = localApp + L"\\Programs\\ChatGPT\\ChatGPT.exe";
+    e.installed = hasChatGptPkg || hasCodexPkg || PathExists(codexDir) || PathExists(openaiDir) || PathExists(chatgptExe);
+    if (!e.installed) return e;
+    if (hasChatGptPkg) e.launchAppId = L"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!App";
+    else if (hasCodexPkg) e.launchAppId = L"OpenAI.Codex_2p2nqsd0c76g0!App";
+    else if (PathExists(chatgptExe)) e.launchExe = chatgptExe;
+
+    // Inspect recent user-owned Codex session rollout JSONL logs for exact rate_limits or 5h token activity.
+    const ULONGLONG cut5h = nowTicks > 5ULL * 3600ULL * 10000000ULL ? nowTicks - 5ULL * 3600ULL * 10000000ULL : 0;
+    const ULONGLONG cut7d = nowTicks > 7ULL * 86400ULL * 10000000ULL ? nowTicks - 7ULL * 86400ULL * 10000000ULL : 0;
+    std::vector<RecentFile> files;
+    CollectRecentFiles(codexDir + L"\\sessions", L".jsonl", cut7d, 4, files);
+    std::sort(files.begin(), files.end(), [](const RecentFile& a, const RecentFile& b) { return a.writeTicks > b.writeTicks; });
+
+    const CodexTotals codex = ReadCodexTotals(files, cut5h);
+    FillFiveHours(e, codex);
+    FillWeek(e, codex);
     return e;
+}
+
+struct ClaudeTotals {
+    long long tokens5h, tokens7d;
+    int turns5h, turns7d;
+};
+
+static ClaudeTotals ReadClaudeTotals(const std::vector<RecentFile>& files, ULONGLONG cut5h) {
+    long long tokens5h = 0, tokens7d = 0;
+    int turns5h = 0, turns7d = 0;
+    for (size_t i = 0; i < files.size() && i < 32; ++i) {
+        const bool in5h = files[i].writeTicks >= cut5h;
+        std::string chunk = ReadTail(files[i].path, 131072);
+        if (chunk.empty()) continue;
+        OtbClaudeScan scan{};
+        otb_ai_scan_claude_chunk(reinterpret_cast<const uint8_t*>(chunk.data()), chunk.size(), &scan);
+        if (scan.turns > 0) {
+            tokens7d += scan.tokens;
+            turns7d += scan.turns;
+            if (in5h) {
+                tokens5h += scan.tokens;
+                turns5h += scan.turns;
+            }
+        }
+    }
+    return {tokens5h, tokens7d, turns5h, turns7d};
 }
 
 Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, const std::wstring& appData, ULONGLONG nowTicks) {
@@ -215,23 +261,7 @@ Entry ScanClaude(const std::wstring& profile, const std::wstring& localApp, cons
     CollectRecentFiles(claudeHome + L"\\projects", L".jsonl", cut7d, 3, files);
     std::sort(files.begin(), files.end(), [](const RecentFile& a, const RecentFile& b) { return a.writeTicks > b.writeTicks; });
 
-    long long tokens5h = 0, tokens7d = 0;
-    int turns5h = 0, turns7d = 0;
-    for (size_t i = 0; i < files.size() && i < 32; ++i) {
-        const bool in5h = files[i].writeTicks >= cut5h;
-        std::string chunk = ReadTail(files[i].path, 131072);
-        if (chunk.empty()) continue;
-        OtbClaudeScan scan{};
-        otb_ai_scan_claude_chunk(reinterpret_cast<const uint8_t*>(chunk.data()), chunk.size(), &scan);
-        if (scan.turns > 0) {
-            tokens7d += scan.tokens;
-            turns7d += scan.turns;
-            if (in5h) {
-                tokens5h += scan.tokens;
-                turns5h += scan.turns;
-            }
-        }
-    }
+    const auto [tokens5h, tokens7d, turns5h, turns7d] = ReadClaudeTotals(files, cut5h);
     // Claude Pro/Max uses a rolling 5-hour window (~45 turns / ~400K tokens) and a 7-day weekly window (~450 turns / ~4M tokens).
     e.usedPercent = std::clamp(std::max(turns5h * 100 / 45, int(tokens5h / 4000)), 0, 100);
     e.summary = std::to_wstring(e.usedPercent) + L"%";

@@ -84,6 +84,7 @@ private:
     bool Hold(HWND window);
     void Let();
     bool Begin(bool restoring, const RECT& capsule, HWND recipient);
+    void PlaceHost(const RECT& capsule);
     void Frame(double progress);
     void Hide();
     // Shows the thumbnail where the window was, above everything, and reads that picture back.

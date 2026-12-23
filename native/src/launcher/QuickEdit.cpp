@@ -158,6 +158,34 @@ void QuickPanel::DrawEditFrame(ID2D1DeviceContext* context, const QuickSlot& slo
     }
 }
 
+void QuickPanel::DrawPickItem(ID2D1DeviceContext* context, size_t i, float itemTop, float y, float left, float right, const D2D1_COLOR_F& ink) {
+    const auto item = D2D1::RectF(left, itemTop, right, itemTop + 60);
+    const std::wstring& key = pickable[i];
+    std::wstring title = TitleOf(key);
+    const toggles::Spec* spec = toggles::Find(key);
+    const char* glyph = spec ? spec->icon : key == L"brightness" ? "brightness" : key == L"volume" ? "volume" : key == L"media" ? "play" : "apps";
+    D2D1_RECT_F hit = item;
+    hit.top = std::max(hit.top, y);
+    hit.bottom = std::min(hit.bottom, y + pickView);
+    auto body = [&] {
+        material::Card(context, item, 22);
+        glyphs::Draw(context, glyph, ink, D2D1::Point2F(left + 29, itemTop + 30), 22);
+        Label(context, title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(left + 54, itemTop + 7, right - 90, itemTop + 31), ink, false);
+        if (const auto* slot = board.Find(key)) {
+            const auto size = order.Contains(key) ? L"1 × 1" :
+                std::to_wstring(slot->columns) + L" × " + std::to_wstring(slot->rows);
+            Label(context, size, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+                  D2D1::RectF(left + 54, itemTop + 30, right - 90, itemTop + 51), material::Muted(), false);
+        }
+        auto button = D2D1::RectF(right - 80, itemTop + 13, right - 12, itemTop + 47);
+        Fill(context, button, 17, material::OnFace());
+        Label(context, L"추가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, button, material::OnInk(), false);
+    };
+    if (hit.bottom > hit.top) Press(context, kPick + int(i), hit, body);
+    else body();
+}
+
 void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float& left, float& top) {
     const float right = width - left;
     const auto ink = material::Text();
@@ -180,31 +208,7 @@ void QuickPanel::DrawPickerSearch(ID2D1DeviceContext*& context, bool& any, float
     for (size_t i = 0; i < pickable.size(); ++i) {
         const float itemTop = y + i * 68.f - pickScroll;
         if (itemTop + 60 < y || itemTop > y + pickView) continue;
-        const auto item = D2D1::RectF(left, itemTop, right, itemTop + 60);
-        const std::wstring& key = pickable[i];
-        std::wstring title = TitleOf(key);
-        const toggles::Spec* spec = toggles::Find(key);
-        const char* glyph = spec ? spec->icon : key == L"brightness" ? "brightness" : key == L"volume" ? "volume" : key == L"media" ? "play" : "apps";
-        D2D1_RECT_F hit = item;
-        hit.top = std::max(hit.top, y);
-        hit.bottom = std::min(hit.bottom, y + pickView);
-        auto body = [&] {
-            material::Card(context, item, 22);
-            glyphs::Draw(context, glyph, ink, D2D1::Point2F(left + 29, itemTop + 30), 22);
-            Label(context, title, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                  D2D1::RectF(left + 54, itemTop + 7, right - 90, itemTop + 31), ink, false);
-            if (const auto* slot = board.Find(key)) {
-                const auto size = order.Contains(key) ? L"1 × 1" :
-                    std::to_wstring(slot->columns) + L" × " + std::to_wstring(slot->rows);
-                Label(context, size, 11, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-                      D2D1::RectF(left + 54, itemTop + 30, right - 90, itemTop + 51), material::Muted(), false);
-            }
-            auto button = D2D1::RectF(right - 80, itemTop + 13, right - 12, itemTop + 47);
-            Fill(context, button, 17, material::OnFace());
-            Label(context, L"추가", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, button, material::OnInk(), false);
-        };
-        if (hit.bottom > hit.top) Press(context, kPick + int(i), hit, body);
-        else body();
+        DrawPickItem(context, i, itemTop, y, left, right, ink);
     }
     context->PopAxisAlignedClip();
 }

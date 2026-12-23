@@ -18,6 +18,50 @@ void Frame::Clear() {
     bits = nullptr;
     width = height = 0;
 }
+// A picture of this size to print into, kept until the window's size changes.
+bool Frame::Prepare(int w, int h) {
+    Clear();
+    dc = CreateCompatibleDC(nullptr);
+    if (!dc) return false;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap) {
+        Clear();
+        return false;
+    }
+    previous = SelectObject(dc, bitmap);
+    if (!previous || previous == HGDI_ERROR) {
+        Clear();
+        return false;
+    }
+    width = w;
+    height = h;
+    return true;
+}
+
+// PW_RENDERFULLCONTENT can give a blank picture (common on masked XAML islands).
+static bool Uniform(const uint32_t* px, int w, int h) {
+    bool uniform = true;
+    if (px) {
+        uint32_t first = px[0] & 0xFFFFFFu;
+        int stepX = std::max(1, w / 16), stepY = std::max(1, h / 16);
+        for (int y = 0; y < h && uniform; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                if ((px[size_t(y) * w + x] & 0xFFFFFFu) != first) {
+                    uniform = false;
+                    break;
+                }
+            }
+        }
+    }
+    return uniform;
+}
+
 bool Frame::Read(HWND window) {
     RECT next{};
     if (!window || !GetWindowRect(window, &next))
@@ -29,27 +73,7 @@ bool Frame::Read(HWND window) {
     if (w < 1 || h < 1 || w > 16384 || h > 16384 || size_t(w) * h > 16 * 1024 * 1024)
         return false;
     if (w != width || h != height || !bitmap) {
-        Clear();
-        dc = CreateCompatibleDC(nullptr);
-        if (!dc) return false;
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!bitmap) {
-            Clear();
-            return false;
-        }
-        previous = SelectObject(dc, bitmap);
-        if (!previous || previous == HGDI_ERROR) {
-            Clear();
-            return false;
-        }
-        width = w;
-        height = h;
+        if (!Prepare(w, h)) return false;
     }
     bounds = next;
     bool printed = PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */) != FALSE;
@@ -58,19 +82,7 @@ bool Frame::Read(HWND window) {
         // Check if PW_RENDERFULLCONTENT produced a blank/uniform surface (common on masked XAML islands);
         // if so, retry with flag 0 as a fallback.
         const auto* px = Pixels();
-        bool uniform = true;
-        if (px) {
-            uint32_t first = px[0] & 0xFFFFFFu;
-            int stepX = std::max(1, w / 16), stepY = std::max(1, h / 16);
-            for (int y = 0; y < h && uniform; y += stepY) {
-                for (int x = 0; x < w; x += stepX) {
-                    if ((px[size_t(y) * w + x] & 0xFFFFFFu) != first) {
-                        uniform = false;
-                        break;
-                    }
-                }
-            }
-        }
+        const bool uniform = Uniform(px, w, h);
         if (uniform) {
             if (PrintWindow(window, dc, 0)) GdiFlush();
         }

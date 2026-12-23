@@ -60,31 +60,36 @@ void WindowPreviews::CancelMotion() {
     surface.SetPresentation(1, true);
 }
 
+// A Snap Group keeps its panes' pictures when the same windows were shown before.
+void WindowPreviews::MatchGroupTile(Tile& t, auto& previous, float direction) {
+    auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {
+        if (!old.isGroup || old.panes.size() != t.panes.size()) return false;
+        for (size_t k = 0; k < t.panes.size(); ++k)
+            if (old.panes[k].source != t.panes[k].source) return false;
+        return true;
+    });
+    if (match != previous.end()) {
+        t.from = match->box;
+        t.fromAlpha = match->alpha;
+        for (size_t k = 0; k < t.panes.size(); ++k) {
+            t.panes[k].thumbnail = match->panes[k].thumbnail;
+            t.panes[k].sourceSize = match->panes[k].sourceSize;
+            match->panes[k].thumbnail = nullptr;
+        }
+        previous.erase(match);
+    } else {
+        t.from = Offset(t.box, 18 * direction, 3);
+        t.fromAlpha = 0;
+        Bind(t);
+    }
+}
+
 void WindowPreviews::MatchMorphBounds(auto& previous, bool& animate, const float& direction) {
     // Keep the actual image handles for survivors. A quick A -> B -> A finds A even among the fading tiles.
     for (auto& t : tiles) {
         t.to = t.box;
         if (t.isGroup) {
-            auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {
-                if (!old.isGroup || old.panes.size() != t.panes.size()) return false;
-                for (size_t k = 0; k < t.panes.size(); ++k)
-                    if (old.panes[k].source != t.panes[k].source) return false;
-                return true;
-            });
-            if (match != previous.end()) {
-                t.from = match->box;
-                t.fromAlpha = match->alpha;
-                for (size_t k = 0; k < t.panes.size(); ++k) {
-                    t.panes[k].thumbnail = match->panes[k].thumbnail;
-                    t.panes[k].sourceSize = match->panes[k].sourceSize;
-                    match->panes[k].thumbnail = nullptr;
-                }
-                previous.erase(match);
-            } else {
-                t.from = Offset(t.box, 18 * direction, 3);
-                t.fromAlpha = 0;
-                Bind(t);
-            }
+            MatchGroupTile(t, previous, direction);
             continue;
         }
         auto match = std::find_if(previous.begin(), previous.end(), [&](const Tile& old) {return !old.isGroup && old.source == t.source;});

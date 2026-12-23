@@ -140,6 +140,73 @@ void WindowPreviews::Open() {
     SetTimer(surface.Handle(), kRefreshTimer, 700, nullptr);
 }
 
+// Natural per-tile width from each window's (or Snap Group's) real dimensions and aspect ratio.
+std::vector<float> WindowPreviews::DesiredWidths(const RECT& workArea) const {
+    std::vector<float> desiredWidths(sources.size() + snapGroups.size(), 260.f);
+    for (size_t i = 0; i < sources.size() + snapGroups.size(); ++i) {
+        if (i < sources.size()) {
+            desiredWidths[i] = DesiredTileWidth(WindowPreviewDimensions(sources[i]), workArea);
+        } else {
+            const auto& grp = snapGroups[i - sources.size()];
+            SIZE gsz{std::max<LONG>(1, grp.workArea.right - grp.workArea.left),
+                     std::max<LONG>(1, grp.workArea.bottom - grp.workArea.top)};
+            desiredWidths[i] = DesiredTileWidth(gsz, workArea);
+        }
+    }
+    return desiredWidths;
+}
+
+void WindowPreviews::FillGroupTile(Tile& tile, const snap_groups::Group& grp) {
+    tile.isGroup = true;
+    tile.group = grp;
+    std::wstring label = loc::T(L"그룹");
+    std::wstring joined;
+    for (const auto& m : grp.members) {
+        std::wstring t = Title(m.handle);
+        if (t.empty()) t = m.title;
+        if (t.size() > 18) t = t.substr(0, 17) + L"…";
+        if (!t.empty()) {
+            if (!joined.empty()) joined += L" + ";
+            joined += t;
+        }
+    }
+    tile.title = joined.empty() ? label : (label + L" · " + joined);
+    const float ww = std::max(1.f, float(grp.workArea.right - grp.workArea.left));
+    const float wh = std::max(1.f, float(grp.workArea.bottom - grp.workArea.top));
+    for (const auto& m : grp.members) {
+        GroupPane p;
+        p.source = m.handle;
+        p.norm = D2D1::RectF(
+            std::clamp(float(m.rect.left - grp.workArea.left) / ww, 0.f, 1.f),
+            std::clamp(float(m.rect.top - grp.workArea.top) / wh, 0.f, 1.f),
+            std::clamp(float(m.rect.right - grp.workArea.left) / ww, 0.f, 1.f),
+            std::clamp(float(m.rect.bottom - grp.workArea.top) / wh, 0.f, 1.f));
+        tile.panes.push_back(p);
+    }
+}
+
+void WindowPreviews::PlaceTiles(const std::vector<float>& desiredWidths, size_t startIdx, size_t endIdx, float shrink) {
+    // Margin 12,9,12,12; the title row 22 high with 7 below; tiles 4 apart each side, each a 26 title row over the image.
+    float left = 12, top = 9 + 22 + 7;
+    for (size_t i = startIdx; i < endIdx; ++i) {
+        Tile tile;
+        const float tw = std::clamp(desiredWidths[i] * shrink, 100.f, 300.f);
+        float x = left + 4;
+        tile.box = D2D1::RectF(x, top, x + tw, kHeight - 12);
+        tile.close = D2D1::RectF(tile.box.right - 24, top + 1, tile.box.right, top + 25);
+        tile.image = D2D1::RectF(x + 4, top + 26 + 4, x + tw - 4, kHeight - 12 - 4);
+        if (i < sources.size()) {
+            tile.source = sources[i];
+            tile.title = Title(sources[i]);
+            if (tile.title.empty()) tile.title = name;
+        } else {
+            FillGroupTile(tile, snapGroups[i - sources.size()]);
+        }
+        tiles.push_back(std::move(tile));
+        left += tw + 8;
+    }
+}
+
 void WindowPreviews::BuildPreviewPage() {
     closingSent = false;
     closeFade = leaveFade = 1;
@@ -155,18 +222,7 @@ void WindowPreviews::BuildPreviewPage() {
     GetMonitorInfoW(screen, &work);
     surface.UseMonitorDpi(screen);
     const float available = (work.rcWork.right - work.rcWork.left - 24) / surface.Scale() - 24;
-    // Compute natural per-tile width based on each window's (or Snap Group's) real dimensions & aspect ratio.
-    std::vector<float> desiredWidths(totalCount, 260.f);
-    for (size_t i = 0; i < totalCount; ++i) {
-        if (i < sources.size()) {
-            desiredWidths[i] = DesiredTileWidth(WindowPreviewDimensions(sources[i]), work.rcWork);
-        } else {
-            const auto& grp = snapGroups[i - sources.size()];
-            SIZE gsz{std::max<LONG>(1, grp.workArea.right - grp.workArea.left),
-                     std::max<LONG>(1, grp.workArea.bottom - grp.workArea.top)};
-            desiredWidths[i] = DesiredTileWidth(gsz, work.rcWork);
-        }
-    }
+    const std::vector<float> desiredWidths = DesiredWidths(work.rcWork);
     {
         int count = int(totalCount);
         int fit = std::max(1, int(std::floor(available / (126 + 8))));
@@ -180,51 +236,7 @@ void WindowPreviews::BuildPreviewPage() {
     float sumDesired = 0.f;
     for (size_t i = startIdx; i < endIdx; ++i) sumDesired += desiredWidths[i] + 8.f;
     const float shrink = (sumDesired > available && sumDesired > 0.f) ? (available / sumDesired) : 1.f;
-    // Margin 12,9,12,12; the title row 22 high with 7 below; tiles 4 apart each side, each a 26 title row over the image.
-    float left = 12, top = 9 + 22 + 7;
-    for (size_t i = startIdx; i < endIdx; ++i) {
-        Tile tile;
-        const float tw = std::clamp(desiredWidths[i] * shrink, 100.f, 300.f);
-        float x = left + 4;
-        tile.box = D2D1::RectF(x, top, x + tw, kHeight - 12);
-        tile.close = D2D1::RectF(tile.box.right - 24, top + 1, tile.box.right, top + 25);
-        tile.image = D2D1::RectF(x + 4, top + 26 + 4, x + tw - 4, kHeight - 12 - 4);
-        if (i < sources.size()) {
-            tile.source = sources[i];
-            tile.title = Title(sources[i]);
-            if (tile.title.empty()) tile.title = name;
-        } else {
-            const auto& grp = snapGroups[i - sources.size()];
-            tile.isGroup = true;
-            tile.group = grp;
-            std::wstring label = loc::T(L"그룹");
-            std::wstring joined;
-            for (const auto& m : grp.members) {
-                std::wstring t = Title(m.handle);
-                if (t.empty()) t = m.title;
-                if (t.size() > 18) t = t.substr(0, 17) + L"…";
-                if (!t.empty()) {
-                    if (!joined.empty()) joined += L" + ";
-                    joined += t;
-                }
-            }
-            tile.title = joined.empty() ? label : (label + L" · " + joined);
-            const float ww = std::max(1.f, float(grp.workArea.right - grp.workArea.left));
-            const float wh = std::max(1.f, float(grp.workArea.bottom - grp.workArea.top));
-            for (const auto& m : grp.members) {
-                GroupPane p;
-                p.source = m.handle;
-                p.norm = D2D1::RectF(
-                    std::clamp(float(m.rect.left - grp.workArea.left) / ww, 0.f, 1.f),
-                    std::clamp(float(m.rect.top - grp.workArea.top) / wh, 0.f, 1.f),
-                    std::clamp(float(m.rect.right - grp.workArea.left) / ww, 0.f, 1.f),
-                    std::clamp(float(m.rect.bottom - grp.workArea.top) / wh, 0.f, 1.f));
-                tile.panes.push_back(p);
-            }
-        }
-        tiles.push_back(std::move(tile));
-        left += tw + 8;
-    }
+    PlaceTiles(desiredWidths, startIdx, endIdx, shrink);
 }
 
 void WindowPreviews::Rebuild() {
@@ -267,73 +279,81 @@ void WindowPreviews::Release() {
     for (auto& tile : ghosts) Unregister(tile);
 }
 
-void WindowPreviews::UpdateThumbnails() {
+// Where the picture goes, cut to the plate, and how much of the source shows for it.
+DWM_THUMBNAIL_PROPERTIES WindowPreviews::ThumbnailPlace(const SIZE& srcSize, const D2D1_RECT_F& destDip, float alpha) const {
     const float scale = surface.Scale();
-    auto updateOne = [&](HTHUMBNAIL thumb, SIZE& srcSize, RECT& lastImg, RECT& lastCrop, BYTE& lastOp, bool& pub,
-                         float alpha, const D2D1_RECT_F& destDip) {
-        if (!thumb) return;
-        if (srcSize.cx <= 0 || srcSize.cy <= 0) {
-            if (FAILED(DwmQueryThumbnailSourceSize(thumb, &srcSize)) || srcSize.cx <= 0 || srcSize.cy <= 0) return;
+    const float w = destDip.right - destDip.left, h = destDip.bottom - destDip.top;
+    const float factor = std::min(w / srcSize.cx, h / srcSize.cy);
+    const float fw = factor * srcSize.cx, fh = factor * srcSize.cy;
+    DWM_THUMBNAIL_PROPERTIES props{};
+    props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
+    props.rcDestination = RECT{LONG(std::lround((destDip.left + (w - fw) / 2) * scale)),
+                               LONG(std::lround((destDip.top + (h - fh) / 2) * scale)),
+                               LONG(std::lround((destDip.left + (w + fw) / 2) * scale)),
+                               LONG(std::lround((destDip.top + (h + fh) / 2) * scale))};
+    const RECT full = props.rcDestination;
+    const RECT plate{0, 0, LONG(std::lround(width * scale)), LONG(std::lround(kHeight * scale))};
+    RECT part{};
+    const bool inPlate = IntersectRect(&part, &full, &plate) != FALSE;
+    props.rcSource = {0, 0, srcSize.cx, srcSize.cy};
+    if (inPlate && !EqualRect(&part, &full)) {
+        const LONG span = full.right - full.left;
+        if (span > 0) {
+            props.rcSource.left = MulDiv(part.left - full.left, srcSize.cx, span);
+            props.rcSource.right = MulDiv(part.right - full.left, srcSize.cx, span);
+            props.rcDestination = part;
         }
-        const float w = destDip.right - destDip.left, h = destDip.bottom - destDip.top;
-        if (w <= 1 || h <= 1) return;
-        const float factor = std::min(w / srcSize.cx, h / srcSize.cy);
-        const float fw = factor * srcSize.cx, fh = factor * srcSize.cy;
-        DWM_THUMBNAIL_PROPERTIES props{};
-        props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY;
-        props.rcDestination = RECT{LONG(std::lround((destDip.left + (w - fw) / 2) * scale)),
-                                   LONG(std::lround((destDip.top + (h - fh) / 2) * scale)),
-                                   LONG(std::lround((destDip.left + (w + fw) / 2) * scale)),
-                                   LONG(std::lround((destDip.top + (h + fh) / 2) * scale))};
-        const RECT full = props.rcDestination;
-        const RECT plate{0, 0, LONG(std::lround(width * scale)), LONG(std::lround(kHeight * scale))};
-        RECT part{};
-        const bool inPlate = IntersectRect(&part, &full, &plate) != FALSE;
-        props.rcSource = {0, 0, srcSize.cx, srcSize.cy};
-        if (inPlate && !EqualRect(&part, &full)) {
-            const LONG span = full.right - full.left;
-            if (span > 0) {
-                props.rcSource.left = MulDiv(part.left - full.left, srcSize.cx, span);
-                props.rcSource.right = MulDiv(part.right - full.left, srcSize.cx, span);
-                props.rcDestination = part;
-            }
-        }
-        props.opacity = inPlate ? BYTE(255 * std::clamp(alpha * leaveFade * arrival.Head(), 0.f, 1.f)) : 0;
-        props.fVisible = props.opacity > 0;
-        props.fSourceClientAreaOnly = TRUE;
-        if (pub && props.opacity == lastOp && EqualRect(&lastImg, &props.rcDestination) && EqualRect(&lastCrop, &props.rcSource)) return;
-        if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb, &props))) {
-            lastImg = props.rcDestination;
-            lastCrop = props.rcSource;
-            lastOp = props.opacity;
-            pub = true;
-        }
-    };
-    auto update = [&](Tile& tile) {
-        const float alpha = TileAlpha(tile);
-        if (!tile.isGroup) {
-            updateOne(tile.thumbnail, tile.sourceSize, tile.lastImage, tile.lastCrop, tile.lastOpacity, tile.published, alpha, tile.image);
-            return;
-        }
-        const float iw = tile.image.right - tile.image.left - 6.f;
-        const float ih = tile.image.bottom - tile.image.top - 6.f;
-        const float ww = std::max(1.f, float(tile.group.workArea.right - tile.group.workArea.left));
-        const float wh = std::max(1.f, float(tile.group.workArea.bottom - tile.group.workArea.top));
-        const float fit = std::min(iw / ww, ih / wh);
-        const float cw = ww * fit, ch = wh * fit;
-        const float ox = tile.image.left + 3.f + (iw - cw) / 2.f;
-        const float oy = tile.image.top + 3.f + (ih - ch) / 2.f;
-        for (auto& pane : tile.panes) {
-            const D2D1_RECT_F slot = D2D1::RectF(
-                ox + pane.norm.left * cw + 1.5f,
-                oy + pane.norm.top * ch + 1.5f,
-                ox + pane.norm.right * cw - 1.5f,
-                oy + pane.norm.bottom * ch - 1.5f);
-            updateOne(pane.thumbnail, pane.sourceSize, pane.lastImage, pane.lastCrop, pane.lastOpacity, pane.published, alpha, slot);
-        }
-    };
-    for (auto& tile : ghosts) update(tile);
-    for (auto& tile : tiles) update(tile);
+    }
+    props.opacity = inPlate ? BYTE(255 * std::clamp(alpha * leaveFade * arrival.Head(), 0.f, 1.f)) : 0;
+    props.fVisible = props.opacity > 0;
+    props.fSourceClientAreaOnly = TRUE;
+    return props;
+}
+
+void WindowPreviews::PlaceThumbnail(HTHUMBNAIL thumb, SIZE& srcSize, RECT& lastImg, RECT& lastCrop, BYTE& lastOp, bool& pub,
+                                    float alpha, const D2D1_RECT_F& destDip) {
+    if (!thumb) return;
+    if (srcSize.cx <= 0 || srcSize.cy <= 0) {
+        if (FAILED(DwmQueryThumbnailSourceSize(thumb, &srcSize)) || srcSize.cx <= 0 || srcSize.cy <= 0) return;
+    }
+    if (destDip.right - destDip.left <= 1 || destDip.bottom - destDip.top <= 1) return;
+    const DWM_THUMBNAIL_PROPERTIES props = ThumbnailPlace(srcSize, destDip, alpha);
+    if (pub && props.opacity == lastOp && EqualRect(&lastImg, &props.rcDestination) && EqualRect(&lastCrop, &props.rcSource)) return;
+    if (SUCCEEDED(DwmUpdateThumbnailProperties(thumb, &props))) {
+        lastImg = props.rcDestination;
+        lastCrop = props.rcSource;
+        lastOp = props.opacity;
+        pub = true;
+    }
+}
+
+void WindowPreviews::PlaceTileThumbnails(Tile& tile) {
+    const float alpha = TileAlpha(tile);
+    if (!tile.isGroup) {
+        PlaceThumbnail(tile.thumbnail, tile.sourceSize, tile.lastImage, tile.lastCrop, tile.lastOpacity, tile.published, alpha, tile.image);
+        return;
+    }
+    const float iw = tile.image.right - tile.image.left - 6.f;
+    const float ih = tile.image.bottom - tile.image.top - 6.f;
+    const float ww = std::max(1.f, float(tile.group.workArea.right - tile.group.workArea.left));
+    const float wh = std::max(1.f, float(tile.group.workArea.bottom - tile.group.workArea.top));
+    const float fit = std::min(iw / ww, ih / wh);
+    const float cw = ww * fit, ch = wh * fit;
+    const float ox = tile.image.left + 3.f + (iw - cw) / 2.f;
+    const float oy = tile.image.top + 3.f + (ih - ch) / 2.f;
+    for (auto& pane : tile.panes) {
+        const D2D1_RECT_F slot = D2D1::RectF(
+            ox + pane.norm.left * cw + 1.5f,
+            oy + pane.norm.top * ch + 1.5f,
+            ox + pane.norm.right * cw - 1.5f,
+            oy + pane.norm.bottom * ch - 1.5f);
+        PlaceThumbnail(pane.thumbnail, pane.sourceSize, pane.lastImage, pane.lastCrop, pane.lastOpacity, pane.published, alpha, slot);
+    }
+}
+
+void WindowPreviews::UpdateThumbnails() {
+    for (auto& tile : ghosts) PlaceTileThumbnails(tile);
+    for (auto& tile : tiles) PlaceTileThumbnails(tile);
 }
 
 void WindowPreviews::DrawPreviewTile(ID2D1DeviceContext*& context, auto& brush) {

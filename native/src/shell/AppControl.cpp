@@ -114,6 +114,16 @@ std::optional<LRESULT> AppControl::DispatchShellControl(UINT& message, WPARAM& w
     return std::nullopt;
 }
 
+// Windows woke up: the desktop is built again a moment later.
+LRESULT AppControl::Resumed(WPARAM event) {
+    if (event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND) {
+        refreshDesktop = true;
+        SetTimer(window, kDesktopTimer, 800, nullptr);
+        if (!style::Animations()) style::Reload();
+    }
+    return TRUE;
+}
+
 LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
     if (taskbarCreated && message == taskbarCreated) {
         takeover::Maintain();
@@ -131,12 +141,7 @@ LRESULT AppControl::Message(UINT message, WPARAM w, LPARAM l) {
         if (openSettings) openSettings();
         return 0;
     case WM_POWERBROADCAST:
-        if (w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
-            refreshDesktop = true;
-            SetTimer(window, kDesktopTimer, 800, nullptr);
-            if (!style::Animations()) style::Reload();
-        }
-        return TRUE;
+        return Resumed(w);
     case WM_SETTINGCHANGE:
         if (w == SPI_SETCLIENTAREAANIMATION) style::Reload();
         [[fallthrough]];

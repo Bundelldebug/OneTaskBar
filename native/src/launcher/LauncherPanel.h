@@ -224,6 +224,14 @@ private:
     void Place();
     // The Fluid arrival: begins at Open, steps in StepMotion and ends (or is dropped) here.
     void BeginUnfold();
+    void CarrySearchBar();
+    void ClearOwnMotion();
+    void CloseStatusFace();
+    void OpenFromStatusOf(LauncherPanel& old);
+    void TakeSearchBarOf(LauncherPanel& old);
+    void PlaceWindow(const MONITORINFO& info, float scale, D2D1_POINT_2F at, float windowTop, float tall);
+    void LogOpening(ULONGLONG began, ULONGLONG stillFrom, ULONGLONG drawFrom, ULONGLONG showFrom) const;
+    void HideOutlineSoon();
     bool StepUnfold(double seconds);
     void ShowUnfoldFrame();
     void EndUnfold(bool release);

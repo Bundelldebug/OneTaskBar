@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <initializer_list>
 #include <string>
 
 namespace otb {
@@ -52,6 +53,18 @@ private:
     static bool TrackHeldKey(bool down, DWORD key, bool modifiers);
     static bool Take(DWORD key, bool down, DWORD scan, bool extended);
     static void HandleTabChord();
+    static bool GiveChord(DWORD key, DWORD scan, bool extended, bool modifiers);
+
+    // One key event of a check: the modifiers come with it, not from the keyboard in use.
+    struct CheckedPress {
+        DWORD key;
+        bool down;
+        int modifiers;
+    };
+    // (name, over a fullscreen window, what the helper can do, the keys, the answers expected, what is posted)
+    using PlayRemote = std::function<void(const char*, bool, int, std::initializer_list<CheckedPress>, std::initializer_list<int>, const char*)>;
+    static void CheckHelperKeys(const PlayRemote& play);
+    static bool CheckOwnKeys(std::string& sent, std::string& report);
 };
 
 }  // namespace otb

@@ -52,6 +52,7 @@ private:
     void Right(ID2D1DeviceContext* context);
     // A page's title and card at `scroll`, into `spots`; returns the height of the whole page.
     float Page(ID2D1DeviceContext* context, int index, float scroll, std::vector<settings::Spot>& spots);
+    void PaintHero(ID2D1DeviceContext* context, const settings::Section& section, const D2D1_RECT_F& heroBox, const D2D1_RECT_F& area);
     void DropDown(ID2D1DeviceContext* context);
     void Edges(ID2D1DeviceContext* context, const D2D1_RECT_F& view, float offset, float extent);
     const std::vector<int>& Matches() const;
@@ -140,6 +141,7 @@ private:
     void MatchSearchTerm(auto& variants);
     void AddSearchHit(auto& variants);
     void CheckVersionPreview(auto& record, auto& click, auto& find);
+    void CheckSearchReturn(auto& record, auto& click, int layout);
     Json CheckRemovedService(auto& checks, auto& original, auto& record, auto& click, auto& find,
         const int& launcher);
     bool FindControlBounds(auto& key);

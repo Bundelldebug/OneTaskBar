@@ -47,6 +47,7 @@ public:
     float MinimumLane() const { return kinds.empty() ? 0.f : kinds.size() == 1 ? 82.f : 132.f; }
     void LowerLaneChanged();
     void FollowCompanionLane(const RECT& fixedControls, const RECT& fixedDetail = {});
+    bool CuratedStageChanged(const RECT& old, const RECT& next) const;
     void CloseForPeer();
     void SetUpperFullscreenPresentation(float opacity, bool interactive, bool parked);
     void ReflowFromTopPanel(const RECT& visible);
@@ -214,6 +215,7 @@ private:
     void DrawEmptyCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line,
         const D2D1_RECT_F& foot, auto& text, auto& label);
     void DrawStorageLabel(const std::string& kind, ID2D1DeviceContext*& context);
+    void DrawReminderCard(const D2D1_RECT_F& head, const D2D1_RECT_F& big, const D2D1_RECT_F& line, const D2D1_RECT_F& foot, auto& label);
     static void CheckWorldRate(auto& expect, auto& topBar, auto& captured, auto& stripSource, auto& weatherSource);
     static void CheckWorldColor(auto& expect, auto& topBar, auto& settleUpper, auto& choose);
     static void CheckWorldLayout(auto& expect, auto& topBar, auto& captured);
@@ -247,6 +249,7 @@ private:
     void MeasureStudioLane(size_t& index, const float& scale, const int& w, const int& pillCentre, const int& gap,
         int& shownWidth, int& x);
     void PlaceStudioBounds(size_t& index, const std::string& kind, const RECT& pressed);
+    void FitStudioHost(const RECT& screen, int w, int h, int y, int shownWidth, int padding, int& x, int& hostLeft, int& hostRight);
     void RetargetStudioPill(const std::string& kind);
     void RememberStudioAnchor(size_t& index);
     void StartStudioMotion(size_t& index);
@@ -256,6 +259,9 @@ private:
     void DrawStudioNames(auto& canvas, const float& height, const float& width, bool& active);
     bool DrawStudioBattery(auto& canvas, const float& width, auto& translate, auto& row, bool& valid, bool& disk, double& n);
     bool HandleStudioAction(float& x, float& y, const std::string& kind);
+    bool PressStudioFocus(float x, float y);
+    bool PressStudioAiUsage(float y);
+    bool PressStudioReminder(float y);
     static void CheckLowerDock(auto& expect, RECT& intersection);
     static bool CheckLowerPager(bool& ok, auto& expect, RECT& intersection, Json& original);
     static void CheckLowerLane(auto& expect, RECT& lane, RECT& intersection);
@@ -284,6 +290,7 @@ private:
     static void CheckWorldOrder(auto& check, auto& left, const double& pace, const RECT& stableWeather);
     static void CheckWeatherShift(auto& check, auto& left, auto& right, auto& send, auto& current);
     static void CheckMonitorPlacement(std::string& report, auto& check, auto& fixture);
+    static void CheckCuratedLanes(auto& check, const BarWidgets& left, const BarWidgets& right);
     static void CheckWorldFocus(auto& check);
     static void CheckWeatherPills(auto& expect, auto& pump, auto& topBar, auto& captured, const RECT& region);
     static void CheckSystemPills(auto& expect, RECT& work, RECT& upper, auto& topBar);
@@ -295,6 +302,9 @@ private:
     void DrawStudioTimer(auto& canvas, const float& width, auto& translate, auto& hero, auto& row);
     void DrawStudioDetails(ID2D1DeviceContext*& ctx, const std::string& kind, auto& canvas, const float& w,
         const float& height, auto& translate);
+    void DrawStudioAiUsage(ID2D1DeviceContext* ctx, auto& canvas, float w, auto& translate);
+    void DrawStudioReminders(ID2D1DeviceContext* ctx, auto& canvas, float w, auto& translate);
+    void DrawStudioMedia(ID2D1DeviceContext* ctx, auto& canvas, float w, auto& translate);
     static bool ExerciseLowerWidgets(bool& passed, auto& expect, auto& lowerKey, RECT& controlsLane, auto& lower,
         auto& originalOrder, auto& saved, auto& upperUnchanged, auto& changeMaster);
     static bool CheckLowerControls(bool& ok, auto& expect, Json& original);

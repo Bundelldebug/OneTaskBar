@@ -269,6 +269,7 @@ private:
     void ActivateOpenItem(int& id);
     void ReleasePressedChip(int& id, int& was);
     void CollectChipMedia(std::wstring& autoExpandBudsKey);
+    void RetireRow();
     void ReadChipOrder();
     void ReconcileRunningItems(std::wstring& autoExpandBudsKey);
     void RestoreOpenActivity();
@@ -297,6 +298,7 @@ private:
         auto& reachedAt, int& index, float& bloom);
     void PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
         float& alpha, float& x, auto& key, auto& orb);
+    void DrawRecordingCard(const D2D1_COLOR_F& light, ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha);
     void PaintChipContents(ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, int& slot,
         auto& face, const bool& pill, D2D1_RECT_F& disc, float& words);
     void DrawKeyBloom(ID2D1DeviceContext*& context, const double& atNow, D2D1_POINT_2F& centre, float& growth, float& bloom,
@@ -321,6 +323,7 @@ private:
         auto& press);
     static LPARAM CheckClockBox(auto& view, int& id, bool& up);
     static void CheckClockRelease(auto& check, auto& pump);
+    static void CheckHoldRelease(auto& check, auto& pump, ActivityChips& view, auto& press, const int& opened);
     std::optional<bool> HandleChipPress(UINT& message, LPARAM& lParam, LRESULT& result, float& scale, float& x, auto& hit);
     std::optional<bool> HandleChipMove(UINT& message, WPARAM& wParam, LPARAM& lParam, float& scale);
     std::optional<bool> HandleChipRelease(UINT& message, LPARAM& lParam, auto& hit);

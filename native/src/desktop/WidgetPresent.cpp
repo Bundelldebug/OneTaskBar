@@ -455,6 +455,12 @@ void DesktopWidgets::SetWidgetCorners(auto& widget, auto& face, auto& context, f
     context->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
+// A bare card has a 1/255 hit layer even when its content failed.
+static bool DrewNothing(const auto& widget) {
+    const auto* pixels = static_cast<const uint32_t*>(widget.bits);
+    return !pixels || std::none_of(pixels, pixels + size_t(widget.pw) * widget.ph, [](uint32_t pixel) { return (pixel >> 24) > 1; });
+}
+
 void DesktopWidgets::Present(Widget& widget) {
     if (!widget.target || !widget.face || !widget.window) return;
     Com<ID2D1Bitmap> face;
@@ -484,13 +490,7 @@ void DesktopWidgets::Present(Widget& widget) {
     POINT origin{0, 0};
     SIZE size{widget.pw, widget.ph};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    if (widget.delay <= 0 && widget.appear >= 1) {
-        // A bare card has a 1/255 hit layer even when its content failed.
-        const auto* pixels = static_cast<const uint32_t*>(widget.bits);
-        if (!pixels || std::none_of(pixels, pixels + size_t(widget.pw) * widget.ph,
-                                    [](uint32_t pixel) { return (pixel >> 24) > 1; }))
-            return RetryDrawing(widget);
-    }
+    if (widget.delay <= 0 && widget.appear >= 1 && DrewNothing(widget)) return RetryDrawing(widget);
     if (!UpdateLayeredWindow(widget.window, nullptr, nullptr, &size, widget.memory, &origin, 0, &blend, ULW_ALPHA))
         return RetryDrawing(widget);
     if (widget.retryDrawing) {

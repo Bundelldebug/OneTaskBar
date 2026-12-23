@@ -2,6 +2,8 @@
 #include "custom/MaximizedArea.h"
 #include "dock/TopBar.h"
 #include "system/WindowsUpdate.h"
+#include "ui/ScreenLuminance.h"
+#include "dock/UpdateMenu.h"
 #include "ui/GlassMenu.h"
 #include "dock/MediaDrop.h"
 #include "dock/LiveActivityDrop.h"
@@ -50,50 +52,11 @@ bool OnBattery() {
 // The mean luminance of the area shrunk to a strip (LiquidReadability.Sample).
 // Uses a thread-local 32x2 DIBSection + Rust otb_mean_luminance_bgra instead of per-call GDI allocation & 64x GetPixel.
 double Luminance(RECT area) {
-    constexpr int kWide = 32, kTall = 2;
     if (area.right - area.left < 4 || area.bottom <= area.top) return -1;
-    struct Scratch {
-        HDC memory = nullptr;
-        HBITMAP bitmap = nullptr;
-        HGDIOBJ old = nullptr;
-        void* bits = nullptr;
-        ~Scratch() {
-            if (memory && old) SelectObject(memory, old);
-            if (bitmap) DeleteObject(bitmap);
-            if (memory) DeleteDC(memory);
-        }
-    };
     // The sampling worker may exit immediately after this call. Own the DIB and DC
     // through Windows FLS so emulated TLS teardown cannot invalidate their owner.
-    static ThreadLocal<Scratch> storage;
-    auto& scratch = storage.Get();
-    HDC screen = GetDC(nullptr);
-    if (!screen) return -1;
-    if (!scratch.memory) {
-        scratch.memory = CreateCompatibleDC(screen);
-        if (scratch.memory) {
-            BITMAPINFO bmi{};
-            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bmi.bmiHeader.biWidth = kWide;
-            bmi.bmiHeader.biHeight = -kTall;
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = BI_RGB;
-            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
-            if (scratch.bitmap) {
-                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
-                SetStretchBltMode(scratch.memory, HALFTONE);
-            }
-        }
-    }
-    double result = -1;
-    if (scratch.memory && scratch.bitmap && scratch.bits) {
-        if (StretchBlt(scratch.memory, 0, 0, kWide, kTall, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
-            result = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kWide * kTall);
-        }
-    }
-    ReleaseDC(nullptr, screen);
-    return result;
+    static ThreadLocal<LuminanceScratch> storage;
+    return ScreenLuminance(area, 32, 2, storage.Get());
 }
 
 // InputLanguage.Current: the layout of the foreground window; for Korean whether Hangul input is on.
@@ -241,6 +204,14 @@ D2D1_COLOR_F TopBar::Ink(int side, float alpha) const {
     return Light(side) ? D2D1::ColorF(0xF7FAFC, alpha) : D2D1::ColorF(0x10151C, alpha);
 }
 
+void TopBar::PlaceTopWindows(const MONITORINFO& info, float scale, float wide, float pill, float rightWidth) {
+    int top = info.rcMonitor.top, band = int(Height() * scale + .5f);
+    left->Place(info.rcMonitor.left + int(6 * scale + .5f), top, int((pill + 8) * scale + .5f), band);
+    right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * scale + .5f), top, int(rightWidth * scale + .5f), band);
+    left->SetInputArea(D2D1::RectF(0,0,pill+8,Height()));
+    right->SetInputArea(D2D1::RectF(0,0,rightWidth,Height()));
+}
+
 void TopBar::PlaceTopPill(MONITORINFO& info, float& scale, float& wide) {
     // Left: a button padded 2 around the capsule (8, the time, 8, the date, 8).
     float pill = 8 + draw::TextWidth(clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD) + 8 + draw::TextWidth(date, DateSize(), DWRITE_FONT_WEIGHT_NORMAL) + 8;
@@ -273,11 +244,7 @@ void TopBar::PlaceTopPill(MONITORINFO& info, float& scale, float& wide) {
     add(kStatus, statusSize);
     float rightWidth = x + 4;
 
-    int top = info.rcMonitor.top, band = int(Height() * scale + .5f);
-    left->Place(info.rcMonitor.left + int(6 * scale + .5f), top, int((pill + 8) * scale + .5f), band);
-    right->Place(info.rcMonitor.left + int((wide - rightWidth - 6) * scale + .5f), top, int(rightWidth * scale + .5f), band);
-    left->SetInputArea(D2D1::RectF(0,0,pill+8,Height()));
-    right->SetInputArea(D2D1::RectF(0,0,rightWidth,Height()));
+    PlaceTopWindows(info, scale, wide, pill, rightWidth);
     LayoutGlance(info.rcMonitor);
     DrawLeft();
     DrawRight();
@@ -411,6 +378,12 @@ void TopBar::DrawTopChevron(ID2D1DeviceContext*& context, float& centerY, float&
     return;
 }
 
+void TopBar::DrawTopGlyph(ID2D1DeviceContext* context, const Part& part, float inset, float centerY, float half, D2D1_COLOR_F fill,
+                          const char* glyph) {
+    Capsule(context, D2D1::RectF(part.left + inset, centerY - half, part.left + part.width - inset, centerY + half), fill);
+    glyphs::Draw(context, glyph, Ink(1), D2D1::Point2F(part.left + part.width / 2, centerY), 15);
+}
+
 void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float& half, D2D1_COLOR_F& tint, D2D1_COLOR_F& lit) {
     for (const Part& part : parts) {
         if (DrawActivityPart(context, part, centerY)) continue;
@@ -420,13 +393,11 @@ void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float&
         case kClock:
             draw::Label(context, clock, ClockSize(), DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, D2D1::RectF(x, 0, x + part.width, Height()), Ink(1), false);
             break;
-        case kChip: {
+        case kChip:
             DrawActivityTitle(context, centerY, part, x);
             break;
-        }
         case kCapture:
-            Capsule(context, D2D1::RectF(x + 4, centerY - half, x + part.width - 4, centerY + half), over ? tint : D2D1::ColorF(0, .012f));
-            glyphs::Draw(context, "dex-capture", Ink(1), D2D1::Point2F(x + part.width / 2, centerY), 15);
+            DrawTopGlyph(context, part, 4, centerY, half, over ? tint : D2D1::ColorF(0, .012f), "dex-capture");
             break;
         case kLanguage:
             Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? tint : D2D1::ColorF(0, .012f));
@@ -438,15 +409,12 @@ void TopBar::DrawDexCapture(ID2D1DeviceContext*& context, float& centerY, float&
             DrawNoticeCapsule(context, centerY, capsule);
             break;
         }
-        case kTray: {
+        case kTray:
             DrawTopChevron(context, centerY, half, part, x);
             break;
-        }
-        case kUpdate: {
-            Capsule(context, D2D1::RectF(x + 2, centerY - half, x + part.width - 2, centerY + half), over ? lit : D2D1::ColorF(0, .012f));
-            glyphs::Draw(context, "windows-update", Ink(1), D2D1::Point2F(x + part.width / 2, centerY), 15);
+        case kUpdate:
+            DrawTopGlyph(context, part, 2, centerY, half, over ? lit : D2D1::ColorF(0, .012f), "windows-update");
             break;
-        }
         case kStatus: {
             D2D1_RECT_F capsule = D2D1::RectF(x + 3, centerY - half, x + part.width - 3, centerY + half);
             Capsule(context, capsule, over ? lit : tint);
@@ -726,23 +694,9 @@ void TopBar::HandleTopAction(int& id) {
     case kTray:
         if (openTray) openTray();
         break;
-    case kUpdate: {
-        POINT at{};
-        input::PointerPosition(&at);
-        int choice = glass_menu::Run({{1, loc::T(L"업데이트 후 다시 시작"), "windows-update"},
-                                      {2, loc::T(L"업데이트 후 종료"), "power"},
-                                      {},
-                                      {3, loc::T(L"Windows 업데이트 열기"), "settings"}},
-                                     at);
-        if (choice == 1) {
-            winupdate::RestartWithUpdate();
-        } else if (choice == 2) {
-            winupdate::ShutdownWithUpdate();
-        } else if (choice == 3) {
-            winupdate::OpenSettings();
-        }
+    case kUpdate:
+        update_menu::Do(update_menu::Ask());
         break;
-    }
     case kWorldClock:
         activity::OpenClock();
         break;

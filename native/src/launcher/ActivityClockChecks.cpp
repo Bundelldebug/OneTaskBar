@@ -63,6 +63,19 @@ LPARAM ActivityChips::CheckClockBox(auto& view, int& id, bool& up) {
     return LPARAM(-1);
 }
 
+void ActivityChips::CheckHoldRelease(auto& check, auto& pump, ActivityChips& view, auto& press, const int& opened) {
+    check(L"Release after long press cannot expand", opened == 1 && !view.Expanded());
+    const auto moving = press(kChip, false);
+    SendMessageW(view.Handle(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(2000, 2000));
+    pump(600);
+    SendMessageW(view.Handle(), WM_CANCELMODE, 0, 0);
+    check(L"Moving finger cancels long press", moving != -1 && opened == 1 && view.heldIndex == -1);
+    press(kChip, false);
+    view.Fold();
+    pump(600);
+    check(L"Retired hold cannot open an app", opened == 1 && view.heldIndex == -1);
+}
+
 void ActivityChips::CheckClockRelease(auto& check, auto& pump) {
     {
         HMONITOR monitor = MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
@@ -88,16 +101,7 @@ void ActivityChips::CheckClockRelease(auto& check, auto& pump) {
             pump(450);
         }
         CheckChipRefresh(check, pump, view, commands, opened, last, press);
-        check(L"Release after long press cannot expand", opened == 1 && !view.Expanded());
-        const auto moving = press(kChip, false);
-        SendMessageW(view.Handle(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(2000, 2000));
-        pump(600);
-        SendMessageW(view.Handle(), WM_CANCELMODE, 0, 0);
-        check(L"Moving finger cancels long press", moving != -1 && opened == 1 && view.heldIndex == -1);
-        press(kChip, false);
-        view.Fold();
-        pump(600);
-        check(L"Retired hold cannot open an app", opened == 1 && view.heldIndex == -1);
+        CheckHoldRelease(check, pump, view, press, opened);
         view.ProbeOpen(1);
         pump(500);
         check(L"Stopwatch exposes lap control", press(kLap) != -1 && commands == 3 && last == activity::Control::Lap);

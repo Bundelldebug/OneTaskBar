@@ -71,6 +71,18 @@ static void CheckUnusedStorage(auto& check, auto& failures) {
     storage.Get();
 }
 
+static void WriteLifetimeReport(bool passed, Json& checks, DWORD before, DWORD after) {
+    Json report = Json::Object();
+    report.Set("gdiBefore", Json::Of(double(before)));
+    report.Set("gdiAfter", Json::Of(double(after)));
+    report.Set("passed", Json::Of(passed));
+    report.Set("checks", std::move(checks));
+    report.Set("created", Json::Of(double(created)));
+    report.Set("destroyed", Json::Of(double(destroyed)));
+    report.Set("scope", Json::Of(std::wstring(L"Owned thread-lifetime stress, 1024 workers, explicit reset and real vector/string destruction; no global input or live settings")));
+    std::ofstream(std::filesystem::path(DataFolder()) / L"thread-lifetime.json", std::ios::binary) << report.Serialize();
+}
+
 bool CheckThreadLifetime() {
     if (!GetEnvironmentVariableW(L"ONETASKBAR_DATA_FOLDER", nullptr, 0)) {
         return false;
@@ -102,15 +114,7 @@ bool CheckThreadLifetime() {
     const auto after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
     check(L"All ink workers read the desktop", sampled == 65);
     check(L"Retired ink workers release their bitmap and DC", after <= before + 2);
-    Json report = Json::Object();
-    report.Set("gdiBefore", Json::Of(double(before)));
-    report.Set("gdiAfter", Json::Of(double(after)));
-    report.Set("passed", Json::Of(passed));
-    report.Set("checks", std::move(checks));
-    report.Set("created", Json::Of(double(created)));
-    report.Set("destroyed", Json::Of(double(destroyed)));
-    report.Set("scope", Json::Of(std::wstring(L"Owned thread-lifetime stress, 1024 workers, explicit reset and real vector/string destruction; no global input or live settings")));
-    std::ofstream(std::filesystem::path(DataFolder()) / L"thread-lifetime.json", std::ios::binary) << report.Serialize();
+    WriteLifetimeReport(passed, checks, before, after);
     return passed;
 }
 }

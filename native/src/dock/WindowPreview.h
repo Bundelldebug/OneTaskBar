@@ -82,6 +82,10 @@ private:
     void Release();
     void Render();
     void UpdateThumbnails();
+    DWM_THUMBNAIL_PROPERTIES ThumbnailPlace(const SIZE& srcSize, const D2D1_RECT_F& destDip, float alpha) const;
+    void PlaceThumbnail(HTHUMBNAIL thumb, SIZE& srcSize, RECT& lastImg, RECT& lastCrop, BYTE& lastOp, bool& pub, float alpha,
+                        const D2D1_RECT_F& destDip);
+    void PlaceTileThumbnails(Tile& tile);
     bool Message(UINT message, WPARAM w, LPARAM l, LRESULT& result);
     int HitTile(float x, float y, bool& onClose) const;
 
@@ -108,10 +112,14 @@ private:
     int pages = 1;
 
     void BuildPreviewPage();
+    std::vector<float> DesiredWidths(const RECT& workArea) const;
+    void FillGroupTile(Tile& tile, const snap_groups::Group& grp);
+    void PlaceTiles(const std::vector<float>& desiredWidths, size_t startIdx, size_t endIdx, float shrink);
     void DrawPreviewTile(ID2D1DeviceContext*& context, auto& brush);
     bool TrackPreviewClose(float& x, float& y);
     bool SwitchPreviewPage(LRESULT& result, float& x, float& y);
     void MatchMorphBounds(auto& previous, bool& animate, const float& direction);
+    void MatchGroupTile(Tile& t, auto& previous, float direction);
     std::optional<bool> HandlePreviewEvents(UINT& message, WPARAM& wParam, float& x, float& y);
 };
 

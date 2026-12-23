@@ -344,6 +344,27 @@ void QuickPanel::DrawConnectionLevel(ID2D1DeviceContext*& context, float& footer
     }
 }
 
+// Match NoticePanel: H:mm:ss at28 semibold, localized date at12 below, centred in a66-DIP header.
+void QuickPanel::DrawQuickClock(ID2D1DeviceContext* context, float headerTop, float kHeader, float clockRight) {
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    wchar_t time[32];
+    swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
+    const std::wstring date = loc::Date(now, L"M월 d일 dddd");
+    const float headerLeft = 25;
+    float clockHeight = draw::TextHeight(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
+    float dateHeight = draw::TextHeight(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
+    float blockTop = quick_look::HeaderStart(headerTop,kHeader,clockHeight,dateHeight);
+    float clockWidth = std::max(TextWidth(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
+    D2D1_RECT_F clock = D2D1::RectF(headerLeft, blockTop, std::min(clockRight, headerLeft + clockWidth), blockTop + clockHeight + dateHeight);
+    Press(context, kClock, clock, [&] {
+        Label(context, time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+              D2D1::RectF(headerLeft, blockTop, clockRight, blockTop + clockHeight), material::Text(), false, true);
+        Label(context, date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+              D2D1::RectF(headerLeft, blockTop + clockHeight, clockRight, blockTop + clockHeight + dateHeight), material::Muted(), false, true);
+    });
+}
+
 void QuickPanel::Content(ID2D1DeviceContext* context) {
     if (picking) {
         DrawPicker(context);
@@ -355,27 +376,10 @@ void QuickPanel::Content(ID2D1DeviceContext* context) {
     }
     float kHeader = 66, kHeaderGap = style::Glass95() ? 10.f : 12.f;
     float right = width - kRight;
-    // Match NoticePanel: H:mm:ss at28 semibold, localized date at12 below, centred in a66-DIP header.
-    SYSTEMTIME now;
-    GetLocalTime(&now);
     bool reference = style::Glass95();
-    wchar_t time[32];
-    swprintf(time, ARRAYSIZE(time), L"%d:%02d:%02d", now.wHour, now.wMinute, now.wSecond);
-    const std::wstring date = loc::Date(now, L"M월 d일 dddd");
-    float headerTop = 22, headerLeft = 25, headerRight = right - 2;
-    float clockHeight = draw::TextHeight(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300, 60);
-    float dateHeight = draw::TextHeight(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, 300, 40);
-    float blockTop = quick_look::HeaderStart(headerTop,kHeader,clockHeight,dateHeight);
+    float headerTop = 22, headerRight = right - 2;
     float actionsWidth = (reference ? 3.f : 2.f) * 32 + (samsungSettings.empty() ? 0.f : 32.f);
-    float clockRight = headerRight - actionsWidth - 4;
-    float clockWidth = std::max(TextWidth(time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), TextWidth(date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL)) + 2;
-    D2D1_RECT_F clock = D2D1::RectF(headerLeft, blockTop, std::min(clockRight, headerLeft + clockWidth), blockTop + clockHeight + dateHeight);
-    Press(context, kClock, clock, [&] {
-        Label(context, time, quick_look::kClockSize, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-              D2D1::RectF(headerLeft, blockTop, clockRight, blockTop + clockHeight), material::Text(), false, true);
-        Label(context, date, quick_look::kDateSize, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(headerLeft, blockTop + clockHeight, clockRight, blockTop + clockHeight + dateHeight), material::Muted(), false, true);
-    });
+    DrawQuickClock(context, headerTop, kHeader, headerRight - actionsWidth - 4);
     std::vector<std::pair<int, const char*>> tools;
     if (reference) tools.emplace_back(kEdit, "edit");
     BuildQuickTools(tools);
@@ -799,11 +803,7 @@ void QuickPanel::Shortcut(const std::wstring& key) {
     return ResolveShortcut(key);
 }
 
-void QuickPanel::PowerMenu() {
-    // QuickWindow.BuildPowerMenu: shut down, restart, sleep, lock, then "배터리 및 전원" (the power page).
-    // Include update-and-shutdown / update-and-restart when Windows Update requires a restart.
-    POINT at;
-    input::PointerPosition(&at);
+static std::vector<GlassMenuItem> PowerItems() {
     std::vector<GlassMenuItem> items;
     if (winupdate::RestartPending()) {
         items.push_back({6, loc::T(L"업데이트 후 종료"), "windows-update"});
@@ -816,7 +816,29 @@ void QuickPanel::PowerMenu() {
     items.push_back({1, L"잠금", "lock"});
     items.push_back({});
     items.push_back({5, L"배터리 및 전원", "battery"});
-    int choice = glass_menu::Run(items, at);
+    return items;
+}
+
+// Windows asks for the privilege to be switched on first.
+static void EndWindows(UINT flags) {
+    HANDLE token;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+        TOKEN_PRIVILEGES privileges{};
+        privileges.PrivilegeCount = 1;
+        LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &privileges.Privileges[0].Luid);
+        privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(token, FALSE, &privileges, 0, nullptr, nullptr);
+        CloseHandle(token);
+    }
+    ExitWindowsEx(flags, SHTDN_REASON_FLAG_PLANNED);
+}
+
+void QuickPanel::PowerMenu() {
+    // QuickWindow.BuildPowerMenu: shut down, restart, sleep, lock, then "배터리 및 전원" (the power page).
+    // Include update-and-shutdown / update-and-restart when Windows Update requires a restart.
+    POINT at;
+    input::PointerPosition(&at);
+    int choice = glass_menu::Run(PowerItems(), at);
     if (!choice) return;
     if (choice == 5) {
         if (showDetail) showDetail(L"power");
@@ -832,16 +854,7 @@ void QuickPanel::PowerMenu() {
     } else if (choice == 7) {
         winupdate::RestartWithUpdate();
     } else {
-        HANDLE token;
-        if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
-            TOKEN_PRIVILEGES privileges{};
-            privileges.PrivilegeCount = 1;
-            LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &privileges.Privileges[0].Luid);
-            privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-            AdjustTokenPrivileges(token, FALSE, &privileges, 0, nullptr, nullptr);
-            CloseHandle(token);
-        }
-        ExitWindowsEx(choice == 3 ? EWX_SHUTDOWN | EWX_POWEROFF : EWX_REBOOT, SHTDN_REASON_FLAG_PLANNED);
+        EndWindows(choice == 3 ? EWX_SHUTDOWN | EWX_POWEROFF : EWX_REBOOT);
     }
 }
 
@@ -855,33 +868,36 @@ bool QuickPanel::Enabled(int id) const {
     return player.Enabled(id, media);
 }
 
+void QuickPanel::AddPicked(size_t index) {
+    if (index >= pickable.size()) return;
+    // QuickGridSurface.CreatePicker: a grouped toggle comes out of the group; anything else is shown again.
+    std::wstring key = pickable[index];
+    int bottom = 0;
+    for (const auto& slot : board.Items())
+        if (!slot.hidden) bottom = std::max(bottom, slot.y + slot.rows);
+    OpenPicker(false);
+    if (order.Contains(key)) {
+        ExtractMember(key, nullptr);
+    } else {
+        board.SetHidden(key, false);
+    }
+    board.Move(key, 0, bottom);
+    board.Save();
+    scroll = (bottom + QuickLayout::kMaximumHeight) * rowStep; // Clamped after layout.
+    if (style::Animations()) {
+        auto& frame = frames[key];
+        frame = FrameMotion{};
+        frame.now = frame.to = D2D1::RectF(width / 2 - 12, bottom * rowStep + 36,
+                                           width / 2 + 12, bottom * rowStep + 60);
+        animateFrames = true;
+    }
+    ResizeReference();
+    Render();
+}
+
 bool QuickPanel::SelectBoardItem(int& id, auto& shown) {
     if (id >= kPick) {
-        size_t index = id - kPick;
-        if (index >= pickable.size()) return true;
-        // QuickGridSurface.CreatePicker: a grouped toggle comes out of the group; anything else is shown again.
-        std::wstring key = pickable[index];
-        int bottom = 0;
-        for (const auto& slot : board.Items())
-            if (!slot.hidden) bottom = std::max(bottom, slot.y + slot.rows);
-        OpenPicker(false);
-        if (order.Contains(key)) {
-            ExtractMember(key, nullptr);
-        } else {
-            board.SetHidden(key, false);
-        }
-        board.Move(key, 0, bottom);
-        board.Save();
-        scroll = (bottom + QuickLayout::kMaximumHeight) * rowStep; // Clamped after layout.
-        if (style::Animations()) {
-            auto& frame = frames[key];
-            frame = FrameMotion{};
-            frame.now = frame.to = D2D1::RectF(width / 2 - 12, bottom * rowStep + 36,
-                                               width / 2 + 12, bottom * rowStep + 60);
-            animateFrames = true;
-        }
-        ResizeReference();
-        Render();
+        AddPicked(size_t(id - kPick));
         return true;
     }
     if (id >= kRemove) {

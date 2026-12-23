@@ -23,33 +23,24 @@ void PumpDisplays(DWORD duration) {
     } while (GetTickCount64() < end);
 }
 }  // namespace
-void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, auto& manager, auto& chips) {
-    check(L"Standalone status shows without dock or reservation", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible() && dock.reservedBand == 0);
-    PumpDisplays(100);
-    check(L"Standalone status scene captured", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\display-status-only.png"));
+void DockDisplays::CheckRevealedDock(auto& check, auto& dock) {
+    // Start opened over the game, then an icon of the dock pressed: the press closes Start.
     dock.Conceal(true, false);
+    dock.RevealFullscreen();
+    dock.fullRevealAt = dock.usedAt = 0;
+    GetCursorPos(&dock.restPoint);
+    dock.pointerMovedAt = 0;
+    dock.pressed = 0;
+    dock.CheckAutoHide();
+    check(L"Dock stays over a game until a pressed icon is let go", dock.fullRevealed && !dock.away);
+    dock.pressed = -1;
+    dock.usedAt = 0;
+    dock.CheckAutoHide();
+    check(L"Dock leaves the game again after the press", !dock.fullRevealed && dock.away);
     dock.Conceal(false, false);
-    check(L"Standalone status returns without resurrecting apps", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible());
-    WNDCLASSW coverType{};
-    coverType.lpfnWndProc = DefWindowProcW;
-    coverType.hInstance = GetModuleHandleW(nullptr);
-    coverType.lpszClassName = L"OneTaskBar.ComponentFullscreenFixture";
-    RegisterClassW(&coverType);
-    MONITORINFO screen{sizeof(screen)};
-    GetMonitorInfoW(dock.Monitor(), &screen);
-    HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned component cover", WS_POPUP,
-                                 screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
-                                 screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
-    ShowWindow(cover, SW_SHOWNOACTIVATE);
-    manager.RefreshComponentFullscreen(cover);
-    check(L"Component-only host hides behind a fullscreen owner without an appbar", dock.concealedFull && !dock.status.Visible());
-    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
-    check(L"Ordinary captioned maximize is not mistaken for fullscreen", !CoversComponent(cover, dock.Monitor()));
-    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_MAXIMIZE | WS_VISIBLE);
-    check(L"Borderless maximize still counts as a fullscreen cover", CoversComponent(cover, dock.Monitor()));
-    ShowWindow(cover, SW_HIDE);
-    manager.RefreshComponentFullscreen(cover);
-    check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
+}
+
+void DockDisplays::CheckBorderless(auto& check, auto& dock, HWND cover) {
     dock.SetDisplayParts(true, true);
     const bool savedOption = dock.hideBorderless;
     SetWindowLongPtrW(cover, GWL_EXSTYLE, 0);
@@ -63,6 +54,40 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     ShowWindow(cover, SW_HIDE);
     dock.RecheckFullscreen(cover);
     dock.hideBorderless = savedOption;
+}
+
+static HWND ShowCover(const WNDCLASSW& coverType, const RECT& screen, const wchar_t* title) {
+    HWND cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, title, WS_POPUP,
+                                 screen.left, screen.top, screen.right - screen.left,
+                                 screen.bottom - screen.top, nullptr, nullptr, coverType.hInstance, nullptr);
+    ShowWindow(cover, SW_SHOWNOACTIVATE);
+    return cover;
+}
+
+void DockDisplays::CheckLeftOverlay(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen, int& exits) {
+    // The game closed while Windows' own Start (or an overlay) still lies over the whole screen.
+    HWND overlay = ShowCover(coverType, screen.rcMonitor, L"Owned overlay");
+    dock.RecheckFullscreen(overlay);
+    check(L"An overlay over a game leaves the dock away", dock.concealedFull);
+    ShowWindow(cover, SW_HIDE);
+    dock.RecheckFullscreen(overlay);
+    check(L"An overlay left after the game does not hold the dock away", !dock.concealedFull && dock.apps.Visible() && exits == 2);
+    DestroyWindow(overlay);
+}
+
+void DockDisplays::CheckWindowedCover(auto& check, auto& dock, HWND cover, const MONITORINFO& screen, int& exits) {
+    // The game put into a window as large as the screen: the frame covers it, the picture does not.
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    SetWindowPos(cover, nullptr, screen.rcMonitor.left - 8, screen.rcMonitor.top - 8, screen.rcMonitor.right - screen.rcMonitor.left + 16,
+                 screen.rcMonitor.bottom - screen.rcMonitor.top + 16, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    dock.RecheckFullscreen(cover);
+    check(L"A captioned window as large as the screen brings the dock back", !dock.concealedFull && dock.apps.Visible() && exits == 3);
+    ShowWindow(dock.apps.Handle(), SW_HIDE);
+    dock.KeepShown();
+    check(L"A dock hidden from outside is shown again", IsWindowVisible(dock.apps.Handle()));
+}
+
+void DockDisplays::CheckFullscreenExits(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen) {
     int exits = 0;
     auto previous = dock.fullscreenChanged;
     dock.fullscreenChanged = [&](bool full) {
@@ -84,26 +109,9 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     SetWindowPos(cover, nullptr, 0, 0, screen.rcMonitor.right - screen.rcMonitor.left,
                  screen.rcMonitor.bottom - screen.rcMonitor.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
     enter();
-    // The game closed while Windows' own Start (or an overlay) still lies over the whole screen.
-    HWND overlay = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, coverType.lpszClassName, L"Owned overlay", WS_POPUP, screen.rcMonitor.left, screen.rcMonitor.top,
-                                   screen.rcMonitor.right - screen.rcMonitor.left, screen.rcMonitor.bottom - screen.rcMonitor.top, nullptr, nullptr, coverType.hInstance, nullptr);
-    ShowWindow(overlay, SW_SHOWNOACTIVATE);
-    dock.RecheckFullscreen(overlay);
-    check(L"An overlay over a game leaves the dock away", dock.concealedFull);
-    ShowWindow(cover, SW_HIDE);
-    dock.RecheckFullscreen(overlay);
-    check(L"An overlay left after the game does not hold the dock away", !dock.concealedFull && dock.apps.Visible() && exits == 2);
-    DestroyWindow(overlay);
+    CheckLeftOverlay(check, dock, cover, coverType, screen, exits);
     enter();
-    // The game put into a window as large as the screen: the frame covers it, the picture does not.
-    SetWindowLongPtrW(cover, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-    SetWindowPos(cover, nullptr, screen.rcMonitor.left - 8, screen.rcMonitor.top - 8, screen.rcMonitor.right - screen.rcMonitor.left + 16,
-                 screen.rcMonitor.bottom - screen.rcMonitor.top + 16, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    dock.RecheckFullscreen(cover);
-    check(L"A captioned window as large as the screen brings the dock back", !dock.concealedFull && dock.apps.Visible() && exits == 3);
-    ShowWindow(dock.apps.Handle(), SW_HIDE);
-    dock.KeepShown();
-    check(L"A dock hidden from outside is shown again", IsWindowVisible(dock.apps.Handle()));
+    CheckWindowedCover(check, dock, cover, screen, exits);
     SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_VISIBLE);
     SetWindowPos(cover, nullptr, screen.rcMonitor.left, screen.rcMonitor.top, screen.rcMonitor.right - screen.rcMonitor.left,
                  screen.rcMonitor.bottom - screen.rcMonitor.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
@@ -113,22 +121,37 @@ void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, aut
     check(L"Watchdog restores dock after owner closes without shell exit", !dock.concealedFull &&
           dock.apps.Visible() && dock.start.Visible() && dock.status.Visible() && exits == 4);
     dock.fullscreenChanged = previous;
+}
+
+void DockDisplays::CheckStandaloneStatus(auto& check, auto& dock, auto& bar, auto& manager, auto& chips) {
+    check(L"Standalone status shows without dock or reservation", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible() && dock.reservedBand == 0);
+    PumpDisplays(100);
+    check(L"Standalone status scene captured", SaveProbeWindow(dock.status.Handle(), DataFolder() + L"\\display-status-only.png"));
+    dock.Conceal(true, false);
+    dock.Conceal(false, false);
+    check(L"Standalone status returns without resurrecting apps", dock.status.Visible() && !dock.apps.Visible() && !dock.start.Visible());
+    WNDCLASSW coverType{};
+    coverType.lpfnWndProc = DefWindowProcW;
+    coverType.hInstance = GetModuleHandleW(nullptr);
+    coverType.lpszClassName = L"OneTaskBar.ComponentFullscreenFixture";
+    RegisterClassW(&coverType);
+    MONITORINFO screen{sizeof(screen)};
+    GetMonitorInfoW(dock.Monitor(), &screen);
+    HWND cover = ShowCover(coverType, screen.rcMonitor, L"Owned component cover");
+    manager.RefreshComponentFullscreen(cover);
+    check(L"Component-only host hides behind a fullscreen owner without an appbar", dock.concealedFull && !dock.status.Visible());
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_CAPTION | WS_MAXIMIZE | WS_VISIBLE);
+    check(L"Ordinary captioned maximize is not mistaken for fullscreen", !CoversComponent(cover, dock.Monitor()));
+    SetWindowLongPtrW(cover, GWL_STYLE, WS_POPUP | WS_MAXIMIZE | WS_VISIBLE);
+    check(L"Borderless maximize still counts as a fullscreen cover", CoversComponent(cover, dock.Monitor()));
+    ShowWindow(cover, SW_HIDE);
+    manager.RefreshComponentFullscreen(cover);
+    check(L"Hidden fullscreen owner restores component-only status", !dock.concealedFull && dock.status.Visible() && !dock.apps.Visible());
+    CheckBorderless(check, dock, cover);
+    CheckFullscreenExits(check, dock, cover, coverType, screen);
     Surface drawn(L"One TaskBar check, only drawn", true, false);
     check(L"A surface that is only drawn lets the pointer through to the dock", SendMessageW(drawn.Handle(), WM_NCHITTEST, 0, 0) == HTTRANSPARENT);
-    // Start opened over the game, then an icon of the dock pressed: the press closes Start.
-    dock.Conceal(true, false);
-    dock.RevealFullscreen();
-    dock.fullRevealAt = dock.usedAt = 0;
-    GetCursorPos(&dock.restPoint);
-    dock.pointerMovedAt = 0;
-    dock.pressed = 0;
-    dock.CheckAutoHide();
-    check(L"Dock stays over a game until a pressed icon is let go", dock.fullRevealed && !dock.away);
-    dock.pressed = -1;
-    dock.usedAt = 0;
-    dock.CheckAutoHide();
-    check(L"Dock leaves the game again after the press", !dock.fullRevealed && dock.away);
-    dock.Conceal(false, false);
+    CheckRevealedDock(check, dock);
     bar.SetDisplayAllowed(true);
     PumpDisplays(100);
     check(L"Allowed media returns with shared media preserved", bar.shown && bar.media.active && bar.DockLine().shown);

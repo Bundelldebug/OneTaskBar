@@ -66,6 +66,14 @@ void RemoveChild(wc::C::IContainerVisual* parent, wc::C::IVisual* child) {
 }
 }  // namespace
 
+void Surface::CreateTarget() {
+    Com<wc::ICompositorDesktopInterop> interop;
+    Check(wc::Compositor::Instance().Get()->QueryInterface(wc::IID_CompositorDesktopInterop, interop.PutVoid()), "ICompositorDesktopInterop");
+    Com<IUnknown> raw;
+    Check(interop->CreateDesktopWindowTarget(window, TRUE, raw.Put()), "CreateDesktopWindowTarget");
+    Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
+}
+
 void Surface::CreateSurfaceWindow(bool& glass) {
     if (!window) throw HrError{HRESULT_FROM_WIN32(GetLastError()), "CreateWindowEx"};
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
@@ -79,11 +87,7 @@ void Surface::CreateSurfaceWindow(bool& glass) {
         backdropResult = DwmSetWindowAttribute(window, 17 /* DWMWA_USE_HOSTBACKDROPBRUSH */, &use, sizeof(use));
     }
     auto& comp = wc::Compositor::Instance();
-    Com<wc::ICompositorDesktopInterop> interop;
-    Check(comp.Get()->QueryInterface(wc::IID_CompositorDesktopInterop, interop.PutVoid()), "ICompositorDesktopInterop");
-    Com<IUnknown> raw;
-    Check(interop->CreateDesktopWindowTarget(window, TRUE, raw.Put()), "CreateDesktopWindowTarget");
-    Check(raw->QueryInterface(__uuidof(wc::C::ICompositionTarget), target.PutVoid()), "ICompositionTarget");
+    CreateTarget();
     Check(comp.Get()->CreateContainerVisual(root.Put()), "CreateContainerVisual");
     // The stage follows the window's own size, whenever Windows applies it; the root is held to a point of it.
     Check(comp.Get()->CreateContainerVisual(stage.Put()), "CreateContainerVisual");

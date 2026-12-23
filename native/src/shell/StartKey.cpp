@@ -274,6 +274,26 @@ void StartKey::HandleTabChord() {
 }
 
 // Every key but the switcher's; true when it must not reach Windows.
+// A shortcut after all (Win+G, Win+Shift+S): the Windows key kept back goes down first, then this key again.
+bool StartKey::GiveChord(DWORD key, DWORD scan, bool extended, bool modifiers) {
+    withheld = false;
+    if (key == 'L' && !modifiers) {
+        // Windows takes this one only from the keyboard itself.
+        held = 0;
+        if (probe) *probe += "lock ";
+        else LockWorkStation();
+        return true;
+    }
+    if (remote >= 0) {
+        asked |= admin::kSendChord;
+    } else {
+        INPUT again = Key(WORD(key), false, extended);
+        again.ki.wScan = WORD(scan);
+        Send({Key(WORD(held), false, true), again});
+    }
+    return true;
+}
+
 bool StartKey::Take(DWORD key, bool down, DWORD scan, bool extended) {
     const bool modifiers = Down(VK_SHIFT) || Down(VK_CONTROL) || Down(VK_MENU);
     if (key == VK_LWIN || key == VK_RWIN) return TrackHeldKey(down, key, modifiers);
@@ -308,23 +328,7 @@ bool StartKey::Take(DWORD key, bool down, DWORD scan, bool extended) {
         return true;
     }
     if (!withheld) return false;
-    // A shortcut after all (Win+G, Win+Shift+S): the Windows key goes down first, then this key again.
-    withheld = false;
-    if (key == 'L' && !modifiers) {
-        // Windows takes this one only from the keyboard itself.
-        held = 0;
-        if (probe) *probe += "lock ";
-        else LockWorkStation();
-        return true;
-    }
-    if (remote >= 0) {
-        asked |= admin::kSendChord;
-    } else {
-        INPUT again = Key(WORD(key), false, extended);
-        again.ki.wScan = WORD(scan);
-        Send({Key(WORD(held), false, true), again});
-    }
-    return true;
+    return GiveChord(key, scan, extended, modifiers);
 }
 
 LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
@@ -338,31 +342,8 @@ LRESULT CALLBACK StartKey::Hook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
-bool StartKey::Check(std::string& report) {
-    const bool start = takeStart, search = takeSearch, view = taskView, strip = switcher, full = probeFull;
-    std::string sent;
-    probe = &sent;
-    held = 0;
-    solo = withheld = searchHeld = tabHeld = false;
-    takeStart = takeSearch = taskView = switcher = false;
-    bool passed = true;
-    // One key at a time from the helper's side (no key of this PC is read): what is sent and what is answered.
-    struct Press {
-        DWORD key;
-        bool down;
-        int modifiers;
-    };
-    auto play = [&](const char* name, bool fullscreen, int abilities, std::initializer_list<Press> presses, std::initializer_list<int> answers,
-                    const char* posted) {
-        probeFull = fullscreen;
-        sent.clear();
-        bool ok = true;
-        auto answer = answers.begin();
-        for (const Press& press : presses) ok = Remote(press.key, abilities | press.modifiers | (press.down ? admin::kDown : 0)) == *answer++ && ok;
-        ok = ok && sent == posted && !held && !withheld;
-        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
-        passed = passed && ok;
-    };
+// One key at a time from the helper's side (no key of this PC is read): what is sent and what is answered.
+void StartKey::CheckHelperKeys(const PlayRemote& play) {
     using namespace admin;
     constexpr int keep = kSwallow | kWithheld;
     play("fullscreen Win alone never reaches Windows", true, kCanSend, {{VK_LWIN, true, 0}, {VK_LWIN, true, kWin}, {VK_LWIN, false, kWin}},
@@ -385,12 +366,16 @@ bool StartKey::Check(std::string& report) {
     takeStart = true;
     play("over a windowed administrator app the helper sends the release", false, kCanSend, {{VK_LWIN, true, 0}, {VK_LWIN, false, kWin}},
          {0, kSwallow | kSendWinUp}, "start ");
+}
+
+bool StartKey::CheckOwnKeys(std::string& sent, std::string& report) {
     // The hook's own way, without the helper.
-    auto own = [&](const char* name, std::initializer_list<Press> presses, const char* expected) {
+    bool passed = true;
+    auto own = [&](const char* name, std::initializer_list<CheckedPress> presses, const char* expected) {
         probeFull = true;
         sent.clear();
         bool ok = true;
-        for (const Press& press : presses) {
+        for (const CheckedPress& press : presses) {
             // The modifiers come from the press, not from the keyboard in use.
             remote = press.modifiers;
             const bool plain = !Down(VK_SHIFT) && !Down(VK_CONTROL) && !Down(VK_MENU);
@@ -403,6 +388,30 @@ bool StartKey::Check(std::string& report) {
         passed = passed && ok;
     };
     own("without the helper the key is kept from Windows too", {{VK_LWIN, true, 0}, {VK_LWIN, false, 0}}, "232v 232^ start ");
+    return passed;
+}
+
+bool StartKey::Check(std::string& report) {
+    const bool start = takeStart, search = takeSearch, view = taskView, strip = switcher, full = probeFull;
+    std::string sent;
+    probe = &sent;
+    held = 0;
+    solo = withheld = searchHeld = tabHeld = false;
+    takeStart = takeSearch = taskView = switcher = false;
+    bool passed = true;
+    const PlayRemote play = [&](const char* name, bool fullscreen, int abilities, std::initializer_list<CheckedPress> presses, std::initializer_list<int> answers,
+                    const char* posted) {
+        probeFull = fullscreen;
+        sent.clear();
+        bool ok = true;
+        auto answer = answers.begin();
+        for (const CheckedPress& press : presses) ok = Remote(press.key, abilities | press.modifiers | (press.down ? admin::kDown : 0)) == *answer++ && ok;
+        ok = ok && sent == posted && !held && !withheld;
+        report += std::string(ok ? "PASS " : "FAIL ") + name + "\n";
+        passed = passed && ok;
+    };
+    CheckHelperKeys(play);
+    passed = CheckOwnKeys(sent, report) && passed;
     probe = nullptr;
     takeStart = start;
     takeSearch = search;

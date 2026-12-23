@@ -269,6 +269,16 @@ void BarWidgets::CheckWeatherShift(auto& check, auto& left, auto& right, auto& s
     right.Hide();
 }
 
+void BarWidgets::CheckCuratedLanes(auto& check, const BarWidgets& left, const BarWidgets& right) {
+    const bool rightCurated =
+        right.kinds == std::vector<std::string>{"system"} ||
+        right.kinds == std::vector<std::string>{"system", "ai-usage"} ||
+        right.kinds == std::vector<std::string>{"ai-usage", "system"};
+    check(left.strip.Visible() && right.strip.Visible() &&
+          left.kinds==std::vector<std::string>{"weather","world"} && rightCurated,
+          "companion ignores stored sides and shows the curated Weather, World and System");
+}
+
 void BarWidgets::CheckMonitorPlacement(std::string& report, auto& check, auto& fixture) {
     MONITORINFO display{sizeof(display)};
     GetMonitorInfoW(style::DockMonitor(),&display);
@@ -281,13 +291,7 @@ void BarWidgets::CheckMonitorPlacement(std::string& report, auto& check, auto& f
         left.PairWith(right);
         left.probe=right.probe=true;
         left.Reload(); right.Reload();
-        const bool rightCurated =
-            right.kinds == std::vector<std::string>{"system"} ||
-            right.kinds == std::vector<std::string>{"system", "ai-usage"} ||
-            right.kinds == std::vector<std::string>{"ai-usage", "system"};
-        check(left.strip.Visible() && right.strip.Visible() &&
-              left.kinds==std::vector<std::string>{"weather","world"} && rightCurated,
-              "companion ignores stored sides and shows the curated Weather, World and System");
+        CheckCuratedLanes(check, left, right);
         int saves=0;
         left.layoutEdited=right.layoutEdited=[&]{++saves;};
         auto point=[](const BarWidgets& bar,const std::string& kind,double fraction) {

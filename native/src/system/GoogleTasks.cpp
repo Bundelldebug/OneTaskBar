@@ -311,19 +311,7 @@ void CompleteOnGoogle(const std::wstring& googleId) {
     }).detach();
 }
 
-std::wstring PerformSync() {
-    Tokens tok;
-    if (!EnsureAccessToken(tok)) {
-        return loc::T(L"Google Tasks에 연결되어 있지 않습니다");
-    }
-    std::wstring hdr = L"Authorization: Bearer " + Widen(tok.access) + L"\r\n";
-    DWORD code = 0;
-    std::string resp;
-    if (!HttpRequest(L"GET", L"tasks.googleapis.com", L"/tasks/v1/lists/@default/tasks?showCompleted=false&maxResults=50",
-                     hdr, "", code, resp) || code != 200) {
-        return loc::T(L"Google Tasks 동기화 실패 (HTTP ") + std::to_wstring(code) + L")";
-    }
-    Json remote = Json::Parse(resp);
+static std::vector<Reminder> ReadRemoteItems(const Json& remote) {
     std::vector<Reminder> remoteItems;
     for (const auto& t : remote["items"].Items()) {
         if (t["status"].String() == L"completed" || t["deleted"].Bool(false)) continue;
@@ -333,7 +321,11 @@ std::wstring PerformSync() {
         if (due.size() >= 10) due = due.substr(0, 10);
         remoteItems.push_back(Reminder{MakeId(), t["id"].String(), title, due, false});
     }
+    return remoteItems;
+}
 
+// Google's list becomes the local one; what exists only here is kept and given back to be sent.
+static std::vector<Reminder> MergeWithLocal(std::vector<Reminder>& remoteItems) {
     std::vector<Reminder> toPush;
     {
         std::lock_guard lock(storeGate);
@@ -359,6 +351,25 @@ std::wstring PerformSync() {
         }
         SaveAllLocked(merged);
     }
+    return toPush;
+}
+
+std::wstring PerformSync() {
+    Tokens tok;
+    if (!EnsureAccessToken(tok)) {
+        return loc::T(L"Google Tasks에 연결되어 있지 않습니다");
+    }
+    std::wstring hdr = L"Authorization: Bearer " + Widen(tok.access) + L"\r\n";
+    DWORD code = 0;
+    std::string resp;
+    if (!HttpRequest(L"GET", L"tasks.googleapis.com", L"/tasks/v1/lists/@default/tasks?showCompleted=false&maxResults=50",
+                     hdr, "", code, resp) || code != 200) {
+        return loc::T(L"Google Tasks 동기화 실패 (HTTP ") + std::to_wstring(code) + L")";
+    }
+    Json remote = Json::Parse(resp);
+    std::vector<Reminder> remoteItems = ReadRemoteItems(remote);
+
+    const std::vector<Reminder> toPush = MergeWithLocal(remoteItems);
     for (const auto& item : toPush) PushNewToGoogle(item);
     return loc::T(L"Google Tasks 동기화 완료 (") + std::to_wstring(remoteItems.size() + toPush.size()) + loc::T(L"개)");
 }
@@ -371,6 +382,23 @@ struct PromptData {
     HWND editTitle = nullptr, editDue = nullptr;
 };
 
+static void CreatePromptControls(HWND hwnd, PromptData* d) {
+    HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    auto mk = [&](const wchar_t* cls, const wchar_t* text, DWORD st, int x, int y, int w_, int h_, int id) {
+        HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | st, x, y, w_, h_, hwnd,
+                                 reinterpret_cast<HMENU>(INT_PTR(id)), nullptr, nullptr);
+        SendMessageW(c, WM_SETFONT, WPARAM(font), TRUE);
+        return c;
+    };
+    mk(L"STATIC", loc::T(L"할 일 내용").c_str(), 0, 16, 14, 300, 18, 100);
+    d->editTitle = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 36, 308, 26, 101);
+    mk(L"STATIC", loc::T(L"마감일 (선택, 예: 2026-12-20)").c_str(), 0, 16, 72, 300, 18, 102);
+    d->editDue = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 94, 160, 26, 103);
+    mk(L"BUTTON", loc::T(L"추가").c_str(), WS_TABSTOP | BS_DEFPUSHBUTTON, 174, 134, 72, 28, IDOK);
+    mk(L"BUTTON", loc::T(L"취소").c_str(), WS_TABSTOP, 252, 134, 72, 28, IDCANCEL);
+    SetFocus(d->editTitle);
+}
+
 LRESULT CALLBACK PromptProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     auto* d = reinterpret_cast<PromptData*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
@@ -378,20 +406,7 @@ LRESULT CALLBACK PromptProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(l);
         d = reinterpret_cast<PromptData*>(cs->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(d));
-        HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        auto mk = [&](const wchar_t* cls, const wchar_t* text, DWORD st, int x, int y, int w_, int h_, int id) {
-            HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | st, x, y, w_, h_, hwnd,
-                                     reinterpret_cast<HMENU>(INT_PTR(id)), nullptr, nullptr);
-            SendMessageW(c, WM_SETFONT, WPARAM(font), TRUE);
-            return c;
-        };
-        mk(L"STATIC", loc::T(L"할 일 내용").c_str(), 0, 16, 14, 300, 18, 100);
-        d->editTitle = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 36, 308, 26, 101);
-        mk(L"STATIC", loc::T(L"마감일 (선택, 예: 2026-12-20)").c_str(), 0, 16, 72, 300, 18, 102);
-        d->editDue = mk(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 94, 160, 26, 103);
-        mk(L"BUTTON", loc::T(L"추가").c_str(), WS_TABSTOP | BS_DEFPUSHBUTTON, 174, 134, 72, 28, IDOK);
-        mk(L"BUTTON", loc::T(L"취소").c_str(), WS_TABSTOP, 252, 134, 72, 28, IDCANCEL);
-        SetFocus(d->editTitle);
+        CreatePromptControls(hwnd, d);
         return 0;
     }
     case WM_COMMAND:
@@ -529,6 +544,127 @@ void SyncAsync(std::function<void(std::wstring)> onDone) {
     }).detach();
 }
 
+static void OpenConsentPage(const std::string& clientId, const std::string& redirectUri, const std::string& challenge) {
+    std::string authUrl = "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + UrlEncode(clientId) +
+                          "&redirect_uri=" + UrlEncode(redirectUri) +
+                          "&response_type=code&scope=" + UrlEncode("https://www.googleapis.com/auth/tasks") +
+                          "&code_challenge=" + UrlEncode(challenge) +
+                          "&code_challenge_method=S256&access_type=offline&prompt=consent";
+    ShellExecuteW(nullptr, L"open", Widen(authUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+static std::string ReadAuthCode(SOCKET client) {
+    std::string authCode;
+    char reqBuf[4096]{};
+    int n = recv(client, reqBuf, sizeof(reqBuf) - 1, 0);
+    if (n > 0) {
+        std::string req(reqBuf, size_t(n));
+        size_t cpos = req.find("code=");
+        if (cpos != std::string::npos) {
+            cpos += 5;
+            size_t cend = req.find_first_of("& \r\n", cpos);
+            authCode = UrlDecode(req.substr(cpos, cend == std::string::npos ? std::string::npos : cend - cpos));
+        }
+    }
+    return authCode;
+}
+
+// The one-time code becomes the kept tokens, and the first sync follows. Returns what to tell the owner.
+static std::wstring FinishConnect(const std::string& authCode, const std::string& verifier, const std::string& redirectUri,
+                                  const std::string& clientId, const std::string& clientSecret) {
+    std::wstring result;
+    if (authCode.empty()) {
+        result = loc::T(L"Google 로그인이 취소되었거나 시간 초과되었습니다");
+    } else {
+        std::string form = "code=" + UrlEncode(authCode) +
+                           "&client_id=" + UrlEncode(clientId) +
+                           "&redirect_uri=" + UrlEncode(redirectUri) +
+                           "&code_verifier=" + UrlEncode(verifier) +
+                           "&grant_type=authorization_code";
+        if (!clientSecret.empty()) form += "&client_secret=" + UrlEncode(clientSecret);
+        DWORD httpCode = 0;
+        std::string resp;
+        if (HttpRequest(L"POST", L"oauth2.googleapis.com", L"/token",
+                        L"Content-Type: application/x-www-form-urlencoded\r\n", form, httpCode, resp) && httpCode == 200) {
+            Json j = Json::Parse(resp);
+            Tokens t;
+            t.access = Narrow(j["access_token"].String());
+            t.refresh = Narrow(j["refresh_token"].String());
+            t.expiresAt = (long long)std::time(nullptr) + (long long)j["expires_in"].Number(3500);
+            if (!t.access.empty() && SaveTokens(t)) {
+                result = PerformSync();
+            } else {
+                result = loc::T(L"Google Tasks 토큰을 저장하지 못했습니다");
+            }
+        } else {
+            result = loc::T(L"Google 토큰 교환 실패 (HTTP ") + std::to_wstring(httpCode) + L")";
+        }
+    }
+    return result;
+}
+
+// Waits two minutes at most for the browser to come back with the one-time code; empty without one.
+static std::string AwaitAuthCode(SOCKET srv) {
+    fd_set rfds{};
+    FD_ZERO(&rfds);
+    FD_SET(srv, &rfds);
+    timeval tv{120, 0};
+    std::string authCode;
+    if (select(0, &rfds, nullptr, nullptr, &tv) > 0) {
+        SOCKET cli = accept(srv, nullptr, nullptr);
+        if (cli != INVALID_SOCKET) {
+            authCode = ReadAuthCode(cli);
+            const char* html = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
+                               "<html><body style='font-family:sans-serif;text-align:center;margin-top:60px'>"
+                               "<h2>One TaskBar · Google Tasks 연결 완료</h2><p>이 브라우저 창을 닫으셔도 됩니다.</p></body></html>";
+            send(cli, html, int(strlen(html)), 0);
+            closesocket(cli);
+        }
+    }
+    return authCode;
+}
+
+static void Connect(const std::string& clientId, const std::string& clientSecret, const std::function<void(std::wstring)>& cb) {
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        if (cb) cb(loc::T(L"로컬 OAuth 수신 소켓을 시작하지 못했습니다"));
+        return;
+    }
+    SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (srv == INVALID_SOCKET || bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(srv, 1) != 0) {
+        if (srv != INVALID_SOCKET) closesocket(srv);
+        WSACleanup();
+        if (cb) cb(loc::T(L"OAuth 리다이렉트 포트를 열지 못했습니다"));
+        return;
+    }
+    int addrLen = sizeof(addr);
+    getsockname(srv, reinterpret_cast<sockaddr*>(&addr), &addrLen);
+    int port = ntohs(addr.sin_port);
+    std::string redirectUri = "http://127.0.0.1:" + std::to_string(port);
+
+    unsigned char rnd[32]{};
+    BCryptGenRandom(nullptr, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    std::string verifier = Base64Url(rnd, sizeof(rnd));
+    std::string challenge = Sha256Base64Url(verifier);
+
+    OpenConsentPage(clientId, redirectUri, challenge);
+
+    const std::string authCode = AwaitAuthCode(srv);
+    closesocket(srv);
+    WSACleanup();
+
+    const std::wstring result = FinishConnect(authCode, verifier, redirectUri, clientId, clientSecret);
+    {
+        std::lock_guard lock(syncGate);
+        lastStatus = result;
+    }
+    if (cb) cb(result);
+}
+
 void BeginConnect(std::function<void(std::wstring)> onDone) {
     std::string clientId, clientSecret;
     ReadOAuthConfig(clientId, clientSecret);
@@ -542,101 +678,7 @@ void BeginConnect(std::function<void(std::wstring)> onDone) {
         return;
     }
     std::thread([clientId, clientSecret, cb = std::move(onDone)] {
-        WSADATA wsa{};
-        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-            if (cb) cb(loc::T(L"로컬 OAuth 수신 소켓을 시작하지 못했습니다"));
-            return;
-        }
-        SOCKET srv = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        addr.sin_port = 0;
-        if (srv == INVALID_SOCKET || bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(srv, 1) != 0) {
-            if (srv != INVALID_SOCKET) closesocket(srv);
-            WSACleanup();
-            if (cb) cb(loc::T(L"OAuth 리다이렉트 포트를 열지 못했습니다"));
-            return;
-        }
-        int addrLen = sizeof(addr);
-        getsockname(srv, reinterpret_cast<sockaddr*>(&addr), &addrLen);
-        int port = ntohs(addr.sin_port);
-        std::string redirectUri = "http://127.0.0.1:" + std::to_string(port);
-
-        unsigned char rnd[32]{};
-        BCryptGenRandom(nullptr, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-        std::string verifier = Base64Url(rnd, sizeof(rnd));
-        std::string challenge = Sha256Base64Url(verifier);
-
-        std::string authUrl = "https://accounts.google.com/o/oauth2/v2/auth?client_id=" + UrlEncode(clientId) +
-                              "&redirect_uri=" + UrlEncode(redirectUri) +
-                              "&response_type=code&scope=" + UrlEncode("https://www.googleapis.com/auth/tasks") +
-                              "&code_challenge=" + UrlEncode(challenge) +
-                              "&code_challenge_method=S256&access_type=offline&prompt=consent";
-        ShellExecuteW(nullptr, L"open", Widen(authUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-
-        fd_set rfds{};
-        FD_ZERO(&rfds);
-        FD_SET(srv, &rfds);
-        timeval tv{120, 0};
-        std::string authCode;
-        if (select(0, &rfds, nullptr, nullptr, &tv) > 0) {
-            SOCKET cli = accept(srv, nullptr, nullptr);
-            if (cli != INVALID_SOCKET) {
-                char reqBuf[4096]{};
-                int n = recv(cli, reqBuf, sizeof(reqBuf) - 1, 0);
-                if (n > 0) {
-                    std::string req(reqBuf, size_t(n));
-                    size_t cpos = req.find("code=");
-                    if (cpos != std::string::npos) {
-                        cpos += 5;
-                        size_t cend = req.find_first_of("& \r\n", cpos);
-                        authCode = UrlDecode(req.substr(cpos, cend == std::string::npos ? std::string::npos : cend - cpos));
-                    }
-                }
-                const char* html = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
-                                   "<html><body style='font-family:sans-serif;text-align:center;margin-top:60px'>"
-                                   "<h2>One TaskBar · Google Tasks 연결 완료</h2><p>이 브라우저 창을 닫으셔도 됩니다.</p></body></html>";
-                send(cli, html, int(strlen(html)), 0);
-                closesocket(cli);
-            }
-        }
-        closesocket(srv);
-        WSACleanup();
-
-        std::wstring result;
-        if (authCode.empty()) {
-            result = loc::T(L"Google 로그인이 취소되었거나 시간 초과되었습니다");
-        } else {
-            std::string form = "code=" + UrlEncode(authCode) +
-                               "&client_id=" + UrlEncode(clientId) +
-                               "&redirect_uri=" + UrlEncode(redirectUri) +
-                               "&code_verifier=" + UrlEncode(verifier) +
-                               "&grant_type=authorization_code";
-            if (!clientSecret.empty()) form += "&client_secret=" + UrlEncode(clientSecret);
-            DWORD httpCode = 0;
-            std::string resp;
-            if (HttpRequest(L"POST", L"oauth2.googleapis.com", L"/token",
-                            L"Content-Type: application/x-www-form-urlencoded\r\n", form, httpCode, resp) && httpCode == 200) {
-                Json j = Json::Parse(resp);
-                Tokens t;
-                t.access = Narrow(j["access_token"].String());
-                t.refresh = Narrow(j["refresh_token"].String());
-                t.expiresAt = (long long)std::time(nullptr) + (long long)j["expires_in"].Number(3500);
-                if (!t.access.empty() && SaveTokens(t)) {
-                    result = PerformSync();
-                } else {
-                    result = loc::T(L"Google Tasks 토큰을 저장하지 못했습니다");
-                }
-            } else {
-                result = loc::T(L"Google 토큰 교환 실패 (HTTP ") + std::to_wstring(httpCode) + L")";
-            }
-        }
-        {
-            std::lock_guard lock(syncGate);
-            lastStatus = result;
-        }
-        if (cb) cb(result);
+        Connect(clientId, clientSecret, cb);
     }).detach();
 }
 

@@ -39,6 +39,45 @@ bool WidgetTile::Scroll(int steps) {
     return true;
 }
 
+void WidgetTile::DrawTodoHeader(ID2D1DeviceContext* context, const TileScheme& scheme, ID2D1SolidColorBrush* ink, float left, float right, float& top) {
+    std::wstring header = loc::T(L"리마인더");
+    Label(context, header, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+          D2D1::RectF(left, top, right - 54.f, top + 24), scheme.ink, false);
+    if (google_tasks::Connected() && ink) {
+        ink->SetColor(D2D1::ColorF(0x34A853, 0.95f));
+        context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(right - 56.f, top + 12.f), 3.2f, 3.2f), ink);
+        ink->SetColor(scheme.ink);
+    }
+    D2D1_RECT_F addBox = D2D1::RectF(right - 48.f, top + 2.f, right, top + 22.f);
+    if (ink) {
+        ink->SetColor(D2D1::ColorF(scheme.ink.r, scheme.ink.g, scheme.ink.b, 0.14f));
+        context->FillRoundedRectangle(D2D1::RoundedRect(addBox, 10.f, 10.f), ink);
+        ink->SetColor(scheme.ink);
+    }
+    Label(context, L"+ 추가", 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, addBox, scheme.ink, false);
+    spots.push_back(Spot{addBox, 299});
+    top += 28.f;
+}
+
+void WidgetTile::DrawTodoRow(ID2D1DeviceContext* context, const TileScheme& scheme, ID2D1SolidColorBrush* ink, const google_tasks::Reminder& item,
+                             int index, const D2D1_RECT_F& line) {
+    const float left = line.left, right = line.right, y = line.top, bottom = line.bottom;
+    const float middle = y + (bottom - y) / 2;
+    if (ink) {
+        ink->SetColor(scheme.ink);
+        context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(left + 7.5f, middle), 6.5f, 6.5f), ink, 1.4f);
+    }
+    spots.push_back(Spot{D2D1::RectF(left, y, left + 18, bottom), 200 + index});
+    std::wstring due = ShortDue(item.dueIso);
+    float textRight = due.empty() ? right : right - 38.f;
+    Label(context, item.title, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
+          D2D1::RectF(left + 22, y, textRight, bottom), scheme.ink, false);
+    if (!due.empty()) {
+        Label(context, due, 10.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
+              D2D1::RectF(textRight + 2.f, y, right, bottom), scheme.muted, false);
+    }
+}
+
 void WidgetTile::DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme) {
     float w = Width(), h = Height();
     bool tall = rows == 2;
@@ -46,23 +85,7 @@ void WidgetTile::DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme)
     Com<ID2D1SolidColorBrush> ink;
     context->CreateSolidColorBrush(scheme.ink, ink.Put());
     if (tall) {
-        std::wstring header = loc::T(L"리마인더");
-        Label(context, header, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-              D2D1::RectF(left, top, right - 54.f, top + 24), scheme.ink, false);
-        if (google_tasks::Connected() && ink) {
-            ink->SetColor(D2D1::ColorF(0x34A853, 0.95f));
-            context->FillEllipse(D2D1::Ellipse(D2D1::Point2F(right - 56.f, top + 12.f), 3.2f, 3.2f), ink.Get());
-            ink->SetColor(scheme.ink);
-        }
-        D2D1_RECT_F addBox = D2D1::RectF(right - 48.f, top + 2.f, right, top + 22.f);
-        if (ink) {
-            ink->SetColor(D2D1::ColorF(scheme.ink.r, scheme.ink.g, scheme.ink.b, 0.14f));
-            context->FillRoundedRectangle(D2D1::RoundedRect(addBox, 10.f, 10.f), ink.Get());
-            ink->SetColor(scheme.ink);
-        }
-        Label(context, L"+ 추가", 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, addBox, scheme.ink, false);
-        spots.push_back(Spot{addBox, 299});
-        top += 28.f;
+        DrawTodoHeader(context, scheme, ink.Get(), left, right, top);
     }
     std::vector<google_tasks::Reminder> items = google_tasks::List();
     float textHeight = TextHeight(L"가", 12, DWRITE_FONT_WEIGHT_NORMAL, 100, 40), row = std::max(15.f, textHeight) + 5.f;
@@ -82,21 +105,7 @@ void WidgetTile::DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme)
     float y = tall ? top : std::max(top, (top + bottom - shown * row) / 2);
     context->PushAxisAlignedClip(D2D1::RectF(0, top, w, bottom), D2D1_ANTIALIAS_MODE_ALIASED);
     for (int i = listFirst; i < int(items.size()) && y < bottom; ++i, y += row) {
-        const auto& item = items[size_t(i)];
-        float middle = y + row / 2;
-        if (ink) {
-            ink->SetColor(scheme.ink);
-            context->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(left + 7.5f, middle), 6.5f, 6.5f), ink.Get(), 1.4f);
-        }
-        spots.push_back(Spot{D2D1::RectF(left, y, left + 18, y + row), 200 + i});
-        std::wstring due = ShortDue(item.dueIso);
-        float textRight = due.empty() ? right : right - 38.f;
-        Label(context, item.title, 12, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading,
-              D2D1::RectF(left + 22, y, textRight, y + row), scheme.ink, false);
-        if (!due.empty()) {
-            Label(context, due, 10.f, DWRITE_FONT_WEIGHT_NORMAL, Align::Trailing,
-                  D2D1::RectF(textRight + 2.f, y, right, y + row), scheme.muted, false);
-        }
+        DrawTodoRow(context, scheme, ink.Get(), items[size_t(i)], i, D2D1::RectF(left, y, right, y + row));
     }
     context->PopAxisAlignedClip();
 }

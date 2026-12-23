@@ -12,6 +12,16 @@ namespace otb {
 using namespace settings;
 using namespace settings::layout;
 
+void SettingsWindow::CheckSearchReturn(auto& record, auto& click, int layout) {
+    search.SetText(L"시계 초 표시");
+    Search();
+    const int oldPage = page;
+    const bool searchStayed = oldPage == layout;
+    if (!settingMatches.empty()) click({&kEntryKey, 1000});
+    record(L"Search results retain context until chosen, and then restore the root navigation",
+           searchStayed && page != oldPage && query.empty() && matching.size() == 7);
+}
+
 void SettingsWindow::CheckVersionPreview(auto& record, auto& click, auto& find) {
     Search();
     ProbePage(SectionIndex(L"UI 버전"), 0);
@@ -45,13 +55,7 @@ void SettingsWindow::CheckVersionPreview(auto& record, auto& click, auto& find) 
     const bool escape = returned && page == top;
     SendMessageW(Handle(), WM_SYSKEYDOWN, VK_LEFT, 1L << 29);
     record(L"Back button, Escape and Alt+Left each return one level", escape && page == layout);
-    search.SetText(L"시계 초 표시");
-    Search();
-    const int oldPage = page;
-    const bool searchStayed = oldPage == layout;
-    if (!settingMatches.empty()) click({&kEntryKey, 1000});
-    record(L"Search results retain context until chosen, and then restore the root navigation",
-           searchStayed && page != oldPage && query.empty() && matching.size() == 7);
+    CheckSearchReturn(record, click, layout);
 }
 
 Json SettingsWindow::CheckRemovedService(auto& checks, auto& original, auto& record, auto& click, auto& find,

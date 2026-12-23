@@ -348,6 +348,18 @@ void NoticeBanners::PaintBannerIcon(float& width, float& height, D2D1_RECT_F& sh
               true);
 }
 
+// The sender's logo, else the installed app's icon.
+static ID2D1Bitmap* BannerPicture(ID2D1DeviceContext* context, const auto& entry, float scale, Com<ID2D1Bitmap>& made) {
+    ID2D1Bitmap* picture = nullptr;
+    if (entry.Face()) {
+        context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
+        picture = made.Get();
+    } else if (!entry.appId.empty()) {
+        picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * scale + .5f));
+    }
+    return picture;
+}
+
 void NoticeBanners::Paint(Banner* banner) {
     // The card: #E6101216 with a .7 #36FFFFFF rim; the icon (32) in a 45 column, 4 down; the app (11, "· 알림 N개"),
     // the title (14 semibold, up to 39 high, 5 above and 3 below) and the body (12, up to 34 high); padding 17 14 33 13;
@@ -373,15 +385,8 @@ void NoticeBanners::Paint(Banner* banner) {
     const auto& entry = banner->Entry();
     size_t count = banner->entries.size();
     surface.Draw([&](ID2D1DeviceContext* context) {
-        // The sender's logo, else the installed app's icon.
         Com<ID2D1Bitmap> made;
-        ID2D1Bitmap* picture = nullptr;
-        if (entry.Face()) {
-            context->CreateBitmapFromWicBitmap(entry.Face().Get(), nullptr, reinterpret_cast<ID2D1Bitmap1**>(made.Put()));
-            picture = made.Get();
-        } else if (!entry.appId.empty()) {
-            picture = Icons::Get(context, L"shell:AppsFolder\\" + entry.appId, int(32 * scale + .5f));
-        }
+        ID2D1Bitmap* picture = BannerPicture(context, entry, scale, made);
         if (banner->compact) {
             PaintCompact(banner, context, picture);
             return;
@@ -442,6 +447,29 @@ void NoticeBanners::LayoutCompact() {
     for (Banner* banner : overflow) Close(banner, false);
 }
 
+void NoticeBanners::ReadStill(Banner* banner, const MONITORINFO& monitor, int x, int y, int width, int height) {
+    const float scale = banner->surface.Scale();
+    banner->still.Reset();
+    if (!banner->compact && refraction::Enabled()) {
+        RECT place{monitor.rcMonitor.left + int((x + 8) * scale + .5f), monitor.rcMonitor.top + int(y * scale + .5f), 0, 0};
+        place.right = place.left + int(width * scale + .5f);
+        place.bottom = place.top + int(height * scale + .5f);
+        // Light words need the dark tint; the Fluid light mode has dark words.
+        banner->still = refraction::Still(place, std::min(banner->Corner(), height / 2.f) * scale, scale, !style::Day(), false);
+    }
+}
+
+void NoticeBanners::GlideFrom(Banner* banner, float stood) {
+    // Room was made for another one, or one has gone: it glides to its new place.
+    if (style::Animations() && !banner->unfold && std::abs(stood - banner->y) > .5f &&
+        (!banner->slide.Moving() || std::abs(stood - banner->slide.value - banner->y) > .5f)) {
+        banner->slide = Tween{0, 0, 0, 0, 1, 0};
+        banner->slide.value = stood - banner->y;
+        banner->slide.Start(0, .3, 1);
+        FrameClock::Instance().Run(banner, [this, banner](double seconds) { return AnimateBannerSurface(banner, seconds); });
+    }
+}
+
 void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height) {
     MONITORINFO monitor = Primary();
     banner->placement = monitor;
@@ -454,16 +482,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
     banner->height = float(height);
     if (resized)
         banner->surface.Place(monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(y * s + .5f), int(width * s + .5f), int(height * s + .5f));
-    if (!banner->surface.Visible()) {
-        banner->still.Reset();
-        if (!banner->compact && refraction::Enabled()) {
-            RECT place{monitor.rcMonitor.left + int((x + 8) * s + .5f), monitor.rcMonitor.top + int(y * s + .5f), 0, 0};
-            place.right = place.left + int(width * s + .5f);
-            place.bottom = place.top + int(height * s + .5f);
-            // Light words need the dark tint; the Fluid light mode has dark words.
-            banner->still = refraction::Still(place, std::min(banner->Corner(), height / 2.f) * s, s, !style::Day(), false);
-        }
-    }
+    if (!banner->surface.Visible()) ReadStill(banner, monitor, x, y, width, height);
     Paint(banner);
     if (!banner->surface.Visible()) {
         banner->progress = 0;
@@ -478,14 +497,7 @@ void NoticeBanners::Present(Banner* banner, int x, int y, int width, int height)
         banner->surface.Show();
         Animate(banner, true);
     } else {
-        // Room was made for another one, or one has gone: it glides to its new place.
-        if (style::Animations() && !banner->unfold && std::abs(stood - banner->y) > .5f &&
-            (!banner->slide.Moving() || std::abs(stood - banner->slide.value - banner->y) > .5f)) {
-            banner->slide = Tween{0, 0, 0, 0, 1, 0};
-            banner->slide.value = stood - banner->y;
-            banner->slide.Start(0, .3, 1);
-            FrameClock::Instance().Run(banner, [this, banner](double seconds) { return AnimateBannerSurface(banner, seconds); });
-        }
+        GlideFrom(banner, stood);
         banner->Move();
     }
 }
@@ -515,6 +527,16 @@ void NoticeBanners::Layout() {
     }
     for (Banner* banner : overflow) Close(banner, false);
     if (!visible.empty()) LayoutCompact();
+}
+
+// Parked; freed on the next snapshot, outside this step.
+void NoticeBanners::Park(Banner* banner) {
+    auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
+    if (found != visible.end()) {
+        retired.push_back(std::move(*found));
+        visible.erase(found);
+        Layout();
+    }
 }
 
 bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
@@ -548,13 +570,7 @@ bool NoticeBanners::AnimateBannerSurface(auto& banner, double& seconds) {
     }
     if (banner->to == 0) {
         banner->surface.Hide();
-        // Parked; freed on the next snapshot, outside this step.
-        auto found = std::find_if(visible.begin(), visible.end(), [&](const auto& item) { return item.get() == banner; });
-        if (found != visible.end()) {
-            retired.push_back(std::move(*found));
-            visible.erase(found);
-            Layout();
-        }
+        Park(banner);
         return false;
     }
     return banner->slide.Moving();

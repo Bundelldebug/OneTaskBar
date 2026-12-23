@@ -208,6 +208,17 @@ void LauncherPanel::HoldPanelFoot(const MONITORINFO&) {
     surface.SetAnchor(x, y);
 }
 
+void LauncherPanel::PlaceWindow(const MONITORINFO& info, float scale, D2D1_POINT_2F at, float windowTop, float tall) {
+    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*scale)):0;
+    seamPadding=guard/scale;surface.ResetElasticPose();
+    HoldPanelFoot(info);
+    surface.Place(info.rcMonitor.left + int(at.x*scale+.5f)-guard,info.rcMonitor.top+int(windowTop*scale+.5f),
+                  int(width*scale+.5f)+guard*2,int(tall*scale+.5f)+(guard?int(std::ceil(height*scale*.10f)):0));
+    if (!statusSpringActive) surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
+    panelScreen.left = info.rcMonitor.left + int(at.x * scale + .5f);
+    panelScreen.top = info.rcMonitor.top + int(at.y * scale + .5f);
+}
+
 void LauncherPanel::Place() {
     surface.SetSmoothViewport(statusSpringActive || (CompanionAnchorWidth() > 0 && !activitySource));
     HMONITOR monitor = PlacementMonitor();
@@ -239,14 +250,7 @@ void LauncherPanel::Place() {
     replacing = false;
     float windowTop = at.y, tall = height;
     PlaceTallPanel(info, scale, at, windowTop, tall);
-    const int guard=CompanionAnchorWidth()>0 && !activitySource?int(std::ceil(9*scale)):0;
-    seamPadding=guard/scale;surface.ResetElasticPose();
-    HoldPanelFoot(info);
-    surface.Place(info.rcMonitor.left + int(at.x*scale+.5f)-guard,info.rcMonitor.top+int(windowTop*scale+.5f),
-                  int(width*scale+.5f)+guard*2,int(tall*scale+.5f)+(guard?int(std::ceil(height*scale*.10f)):0));
-    if (!statusSpringActive) surface.SetInputArea(D2D1::RectF(0, originY, width, originY + height));
-    panelScreen.left = info.rcMonitor.left + int(at.x * scale + .5f);
-    panelScreen.top = info.rcMonitor.top + int(at.y * scale + .5f);
+    PlaceWindow(info, scale, at, windowTop, tall);
     TrackPanelScreen(scale);
 }
 
@@ -389,6 +393,45 @@ void LauncherPanel::BeginBudRing() {
     ShowUnfoldFrame();
 }
 
+// The search field both panels show travels with the outline.
+void LauncherPanel::CarrySearchBar() {
+    if (bud.sheet && hasSearchMorph) {
+        D2D1_RECT_F destLocal{};
+        if (SharedSearchBar(destLocal) && destLocal.right > destLocal.left && destLocal.bottom > destLocal.top) {
+            float sc = surface.Scale();
+            unfold->searchFrom = searchMorphFrom;
+            unfold->searchTo = RECT{
+                panelScreen.left + LONG(std::lround(destLocal.left * sc)),
+                panelScreen.top + LONG(std::lround(destLocal.top * sc)),
+                panelScreen.left + LONG(std::lround(destLocal.right * sc)),
+                panelScreen.top + LONG(std::lround(destLocal.bottom * sc))};
+            unfold->hasSearchBar = true;
+            unfold->drawBar = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& at) {
+                const size_t kept = spots.size();
+                DrawSharedBar(context, at);
+                spots.erase(spots.begin() + ptrdiff_t(kept), spots.end());
+            };
+        }
+    }
+}
+
+void LauncherPanel::ClearOwnMotion() {
+    // The unfold moves the content itself. A fade left from a close without one would otherwise be applied again by
+    // the next frame of the panel's own motion, leaving only its glass on the screen.
+    opacity = Tween{};
+    scale = Tween{};
+    shift = Tween{};
+    shift.from = shift.to = shift.value = 0;
+    bloom = 0;
+    arriving = -1;
+    orbSpun = 0;
+    orbMorph = -1;
+    orbTucked = FluidLoading();
+    rising = false;
+    rise = -1;
+    appear = 1;
+}
+
 void LauncherPanel::BeginUnfold() {
     bud = Bud{};
     // Under the top bar the drop comes out of the bar where it was pressed; the dock below gives nothing up.
@@ -413,40 +456,10 @@ void LauncherPanel::BeginUnfold() {
     unfold->fromColour = sheetFromColour;
     unfold->hasSearchBar = false;
     unfold->drawBar = nullptr;
-    if (bud.sheet && hasSearchMorph) {
-        D2D1_RECT_F destLocal{};
-        if (SharedSearchBar(destLocal) && destLocal.right > destLocal.left && destLocal.bottom > destLocal.top) {
-            float sc = surface.Scale();
-            unfold->searchFrom = searchMorphFrom;
-            unfold->searchTo = RECT{
-                panelScreen.left + LONG(std::lround(destLocal.left * sc)),
-                panelScreen.top + LONG(std::lround(destLocal.top * sc)),
-                panelScreen.left + LONG(std::lround(destLocal.right * sc)),
-                panelScreen.top + LONG(std::lround(destLocal.bottom * sc))};
-            unfold->hasSearchBar = true;
-            unfold->drawBar = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& at) {
-                const size_t kept = spots.size();
-                DrawSharedBar(context, at);
-                spots.erase(spots.begin() + ptrdiff_t(kept), spots.end());
-            };
-        }
-    }
+    CarrySearchBar();
     budded = true;
     sheetMorphOnly = bud.sheet && !style::FluidMotion() && !activitySource;
-    // The unfold moves the content itself. A fade left from a close without one would otherwise be applied again by
-    // the next frame of the panel's own motion, leaving only its glass on the screen.
-    opacity = Tween{};
-    scale = Tween{};
-    shift = Tween{};
-    shift.from = shift.to = shift.value = 0;
-    bloom = 0;
-    arriving = -1;
-    orbSpun = 0;
-    orbMorph = -1;
-    orbTucked = FluidLoading();
-    rising = false;
-    rise = -1;
-    appear = 1;
+    ClearOwnMotion();
     surface.SetPlateOpacity(0);
     surface.SetBackdropOpacity(0);
     unfold->light = [this](ID2D1DeviceContext* context, const D2D1_RECT_F& box, float corner) { Lights(context, box, corner); };
@@ -493,6 +506,23 @@ void LauncherPanel::ShowUnfoldFrame() {
     if (!closing && arriving < 0 && arriving != -2 && bloom >= .22) arriving = 0;
 }
 
+void LauncherPanel::HideOutlineSoon() {
+    // The outline window goes a few frames later: the compositor shows the plate after the call, and hiding at once left
+    // a frame with neither.
+    // By the clock: the frame clock runs a copy of each step, so a count kept in the step itself would be lost.
+    FrameClock::Instance().Run(unfold.get(), [this, since = GetTickCount64(), nudges = std::make_shared<int>(0)](double) {
+        // Its backdrop still holds the outline that lay under it, which shows as a darker panel: read it anew with the
+        // very next frames instead of after the outline window has gone.
+        if (*nudges < 2) {
+            ++*nudges;
+            surface.Nudge();
+        }
+        if (GetTickCount64() - since < 60) return true;
+        unfold->Hide();
+        return false;
+    });
+}
+
 bool LauncherPanel::StepUnfold(double seconds) {
     if (closing) {
         folding += seconds;
@@ -528,20 +558,7 @@ bool LauncherPanel::StepUnfold(double seconds) {
     surface.SetBackdropOpacity(1);
     // Both in one composition commit: with the two glasses over each other the panel darkened for a moment.
     unfold->Fade(0);
-    // The outline window goes a few frames later: the compositor shows the plate after the call, and hiding at once left
-    // a frame with neither.
-    // By the clock: the frame clock runs a copy of each step, so a count kept in the step itself would be lost.
-    FrameClock::Instance().Run(unfold.get(), [this, since = GetTickCount64(), nudges = std::make_shared<int>(0)](double) {
-        // Its backdrop still holds the outline that lay under it, which shows as a darker panel: read it anew with the
-        // very next frames instead of after the outline window has gone.
-        if (*nudges < 2) {
-            ++*nudges;
-            surface.Nudge();
-        }
-        if (GetTickCount64() - since < 60) return true;
-        unfold->Hide();
-        return false;
-    });
+    HideOutlineSoon();
     return false;
 }
 
@@ -579,18 +596,33 @@ void LauncherPanel::ReplacePanelBounds(auto& old) {
     SetWindowPos(old.surface.Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
+// The replaced panel stood in the place of a piece of the bar: this one opens out of the same piece.
+void LauncherPanel::OpenFromStatusOf(LauncherPanel& old) {
+    if(old.dockStatus.Live())FromDockStatus(*old.dockStatus.dock);
+    else if(old.fixed.Live())FromFixedCapsule(*old.fixed.bar,old.fixed.id,old.statusButton);
+    else if (old.statusSpringActive) FromStatusCapsule(old.statusButton);
+    else FromStatusButton(old.statusButton);
+    old.Close();
+    Open();
+}
+
+void LauncherPanel::TakeSearchBarOf(LauncherPanel& old) {
+    D2D1_RECT_F oldBar{};
+    if (old.SharedSearchBar(oldBar) && oldBar.right > oldBar.left && oldBar.bottom > oldBar.top) {
+        float os = old.surface.Scale();
+        searchMorphFrom = RECT{
+            old.panelScreen.left + LONG(std::lround(oldBar.left * os)),
+            old.panelScreen.top + LONG(std::lround(oldBar.top * os)),
+            old.panelScreen.left + LONG(std::lround(oldBar.right * os)),
+            old.panelScreen.top + LONG(std::lround(oldBar.bottom * os))};
+        hasSearchMorph = true;
+    }
+}
+
 void LauncherPanel::OpenReplacing(LauncherPanel& old) {
     rimStill.Reset();
     topNext = old.topSide;
-    if(old.statusActive){
-        if(old.dockStatus.Live())FromDockStatus(*old.dockStatus.dock);
-        else if(old.fixed.Live())FromFixedCapsule(*old.fixed.bar,old.fixed.id,old.statusButton);
-        else if (old.statusSpringActive) FromStatusCapsule(old.statusButton);
-        else FromStatusButton(old.statusButton);
-        old.Close();
-        Open();
-        return;
-    }
+    if(old.statusActive)return OpenFromStatusOf(old);
     style::Reload();
     if (style::Animations() && old.surface.Visible() && (style::FluidMotion() || Reference95() || style == Style::Launcher || old.style == Style::Launcher)) {
         // Carry the dock part (in Fluid) and morph the 2D panel outline + shared search bar smoothly across Start/Apps/Search.
@@ -602,16 +634,7 @@ void LauncherPanel::OpenReplacing(LauncherPanel& old) {
         sheetUnder = old.surface.Handle();
         hasSearchMorph = false;
         sheetFromSolid = !style::Fluid() && old.SolidPlate(sheetFromColour);
-        D2D1_RECT_F oldBar{};
-        if (old.SharedSearchBar(oldBar) && oldBar.right > oldBar.left && oldBar.bottom > oldBar.top) {
-            float os = old.surface.Scale();
-            searchMorphFrom = RECT{
-                old.panelScreen.left + LONG(std::lround(oldBar.left * os)),
-                old.panelScreen.top + LONG(std::lround(oldBar.top * os)),
-                old.panelScreen.left + LONG(std::lround(oldBar.right * os)),
-                old.panelScreen.top + LONG(std::lround(oldBar.bottom * os))};
-            hasSearchMorph = true;
-        }
+        TakeSearchBarOf(old);
         Open();
         morphFrom = RECT{};
         sheetUnder = nullptr;
@@ -730,6 +753,20 @@ void LauncherPanel::ReopenSurface(bool& reopening, const RECT& previousStatus, c
     }
 }
 
+// which panel, and where a slow opening spent its time.
+void LauncherPanel::LogOpening(ULONGLONG began, ULONGLONG stillFrom, ULONGLONG drawFrom, ULONGLONG showFrom) const {
+    ULONGLONG total = GetTickCount64() - began;
+    wchar_t title[80] = L"";
+    GetWindowTextW(surface.Handle(), title, 80);
+    std::string name = Narrow(title);
+    if (name.rfind("One TaskBar · ", 0) == 0) name = name.substr(strlen("One TaskBar · "));
+    std::string line = "open " + name + " " + std::to_string(total) + " ms";
+    if (total >= 150)
+        line += " (content " + std::to_string(loadedAt - began) + ", backdrop " + std::to_string(drawFrom - stillFrom) + ", draw " +
+                std::to_string(showFrom - drawFrom) + ", show " + std::to_string(GetTickCount64() - showFrom) + ")";
+    Log("panel", line);
+}
+
 void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, ULONGLONG& began, const bool& elastic,
     bool& unfolds, ULONGLONG& stillFrom) {
     if (!reopening && !elastic && !statusActive) {
@@ -761,19 +798,7 @@ void LauncherPanel::PlacePanelSurface(bool& reopening, const bool& noActivate, U
     }
     if(reopening && elastic)CompanionResumed();
     if (style::Fluid()) SetTimer(surface.Handle(), kReadTimer, 2000, nullptr);
-    // which panel, and where a slow opening spent its time.
-    {
-        ULONGLONG total = GetTickCount64() - began;
-        wchar_t title[80] = L"";
-        GetWindowTextW(surface.Handle(), title, 80);
-        std::string name = Narrow(title);
-        if (name.rfind("One TaskBar · ", 0) == 0) name = name.substr(strlen("One TaskBar · "));
-        std::string line = "open " + name + " " + std::to_string(total) + " ms";
-        if (total >= 150)
-            line += " (content " + std::to_string(loadedAt - began) + ", backdrop " + std::to_string(drawFrom - stillFrom) + ", draw " +
-                    std::to_string(showFrom - drawFrom) + ", show " + std::to_string(GetTickCount64() - showFrom) + ")";
-        Log("panel", line);
-    }
+    LogOpening(began, stillFrom, drawFrom, showFrom);
 }
 
 bool LauncherPanel::RevealPanelSurface() {
@@ -885,6 +910,16 @@ void LauncherPanel::AnimatePanelClose() {
     rise = -1;
 }
 
+void LauncherPanel::CloseStatusFace() {
+    if (statusSpringActive) {
+        statusMotion.Target(false, true);
+        surface.SetPresentation(1, IsOwnedStatusFace());
+    } else statusReveal.Start(0, .145, 1);
+    if(outside)UnhookWindowsHookEx(outside);
+    outside=nullptr;
+    Animate();
+}
+
 void LauncherPanel::Close() {
     if (!surface.Visible() || closing) return;
     if (!style::Animations()) {
@@ -894,16 +929,7 @@ void LauncherPanel::Close() {
     Leaving();
     closing=true;
     KillTimer(surface.Handle(),kReadTimer);
-    if(statusActive){
-        if (statusSpringActive) {
-            statusMotion.Target(false, true);
-            surface.SetPresentation(1, IsOwnedStatusFace());
-        } else statusReveal.Start(0, .145, 1);
-        if(outside)UnhookWindowsHookEx(outside);
-        outside=nullptr;
-        Animate();
-        return;
-    }
+    if(statusActive)return CloseStatusFace();
     if(seamActive){seamMotion.Target(false,style::Animations());Animate();return;}
     if (budded) {
         FoldToSource();

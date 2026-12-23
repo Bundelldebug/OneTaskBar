@@ -17,6 +17,10 @@
 
 namespace otb {
 
+namespace google_tasks {
+struct Reminder;
+}
+
 // C# TileScheme: the colours of a tile. Glass widgets take theirs from the wallpaper (Tinted: a deep shade of its own
 // hue on a bright picture, a pale one on a dark one); the weather card is navy with white words.
 struct TileScheme {
@@ -109,11 +113,16 @@ private:
     void DrawAnalog(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawDual(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawTodo(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawTodoHeader(ID2D1DeviceContext* context, const TileScheme& scheme, ID2D1SolidColorBrush* ink, float left, float right, float& top);
+    void DrawTodoRow(ID2D1DeviceContext* context, const TileScheme& scheme, ID2D1SolidColorBrush* ink, const google_tasks::Reminder& item, int index,
+                     const D2D1_RECT_F& line);
     void DrawBriefing(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawDate(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawProgress(ID2D1DeviceContext* context, const TileScheme& scheme, const SYSTEMTIME& now);
     void DrawSystem(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawAiUsage(ID2D1DeviceContext* context, const TileScheme& scheme);
+    void DrawAiUsageRow(ID2D1DeviceContext* context, const TileScheme& scheme, const auto& e, ID2D1SolidColorBrush* brush, float padX,
+                        float ry, float rowH);
     void DrawNetwork(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawStorage(ID2D1DeviceContext* context, const TileScheme& scheme);
     void DrawApps(ID2D1DeviceContext* context, const TileScheme& scheme);

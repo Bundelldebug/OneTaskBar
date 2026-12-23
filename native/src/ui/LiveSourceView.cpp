@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include "custom/LiveSources.h"
 #include "ui/Draw.h"
 #include "ui/Glyphs.h"
@@ -74,6 +75,30 @@ struct ActionButton {
     bool primary = false;
 };
 
+void CollectPrivacyActions(const activity::Item& item, std::vector<ActionButton>& buttons) {
+    auto named = [&](std::initializer_list<const wchar_t*> names) {
+        for (const auto* name : names) if (item.title.find(name) != std::wstring::npos) return true;
+        return false;
+    };
+    if (named({L"마이크", L"Microphone", L"マイク", L"麦克风"}))
+        buttons.push_back({Action::Microphone, "microphone", custom::MicrophoneMuted() ? L"마이크 켜기" : L"마이크 끄기", custom::MicrophoneMuted()});
+    if (named({L"카메라", L"amera", L"カメラ", L"摄像头"}))
+        buttons.push_back({Action::Camera, "camera-share", custom::CameraBlocked() ? L"카메라 켜기" : L"카메라 끄기", custom::CameraBlocked()});
+    buttons.push_back({Action::Close, "close", L"숨기기"});
+}
+
+// The source's own way back, for the kinds that have one.
+std::optional<ActionButton> OpenAction(activity::Kind kind) {
+    using K = activity::Kind;
+    if (IsAiActivity(kind)) return ActionButton{Action::Open, "apps", L"대화 보기", false, false, true};
+    if (kind == K::Transfer) return ActionButton{Action::Open, "folder", L"다운로드 열기", false, false, true};
+    if (kind == K::Steam) return ActionButton{Action::Open, "apps", L"Steam 열기", false, false, true};
+    if (kind == K::Phone) return ActionButton{Action::Open, "call", L"통화 열기", false, false, true};
+    if (kind == K::Quiet) return ActionButton{Action::Open, "notification", L"방해 금지 끄기", false, false, true};
+    if (kind == K::QuickShare) return ActionButton{Action::Open, "apps", L"공유 보기", false, false, true};
+    return std::nullopt;
+}
+
 void CollectActions(const activity::Item& item, std::vector<ActionButton>& buttons) {
     using K = activity::Kind;
     if (item.kind == K::Call) {
@@ -82,58 +107,17 @@ void CollectActions(const activity::Item& item, std::vector<ActionButton>& butto
         buttons.push_back({Action::Leave, "call", L"통화 종료", false, true});
         return;
     }
-    if (item.kind == K::Privacy) {
-        auto named = [&](std::initializer_list<const wchar_t*> names) {
-            for (const auto* name : names) if (item.title.find(name) != std::wstring::npos) return true;
-            return false;
-        };
-        if (named({L"마이크", L"Microphone", L"マイク", L"麦克风"}))
-            buttons.push_back({Action::Microphone, "microphone", custom::MicrophoneMuted() ? L"마이크 켜기" : L"마이크 끄기", custom::MicrophoneMuted()});
-        if (named({L"카메라", L"amera", L"カメラ", L"摄像头"}))
-            buttons.push_back({Action::Camera, "camera-share", custom::CameraBlocked() ? L"카메라 켜기" : L"카메라 끄기", custom::CameraBlocked()});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (IsAiActivity(item.kind)) {
-        buttons.push_back({Action::Open, "apps", L"대화 보기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (item.kind == K::Transfer) {
-        buttons.push_back({Action::Open, "folder", L"다운로드 열기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (item.kind == K::Steam) {
-        buttons.push_back({Action::Open, "apps", L"Steam 열기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (item.kind == K::Phone) {
-        buttons.push_back({Action::Open, "call", L"통화 열기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (item.kind == K::Quiet) {
-        buttons.push_back({Action::Open, "notification", L"방해 금지 끄기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
+    if (item.kind == K::Privacy) return CollectPrivacyActions(item, buttons);
     if (item.kind == K::Focus) {
         buttons.push_back({Action::Close, "close", L"집중 종료", false, true});
         return;
     }
-    if (item.kind == K::QuickShare) {
-        buttons.push_back({Action::Open, "apps", L"공유 보기", false, false, true});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    if (custom::CanKeepLive(item.kind)) {
+    if (auto open = OpenAction(item.kind))
+        buttons.push_back(*open);
+    else if (custom::CanKeepLive(item.kind))
         buttons.push_back({Action::Keep, "pin", custom::LiveKept(item.kind) ? L"고정 해제" : L"고정", custom::LiveKept(item.kind)});
-        buttons.push_back({Action::Close, "close", L"숨기기"});
-        return;
-    }
-    buttons.push_back({Action::Open, "apps", L"앱 열기", false, false, true});
+    else
+        buttons.push_back({Action::Open, "apps", L"앱 열기", false, false, true});
     buttons.push_back({Action::Close, "close", L"숨기기"});
 }
 
@@ -164,6 +148,38 @@ bool LoadingBar(const activity::Item& item) {
     return item.progress < 0 && IsAiActivity(item.kind);
 }
 
+static void DrawActionButton(ID2D1DeviceContext* context, const ActionButton& button, const D2D1_RECT_F& rect, UINT accentHex, const D2D1_COLOR_F& ink) {
+    Com<ID2D1SolidColorBrush> brush;
+    D2D1_COLOR_F fill = button.danger ? D2D1::ColorF(0xD93B4B, .92f)
+                      : button.active ? D2D1::ColorF(0xE04F5F, .85f)
+                      : button.primary ? D2D1::ColorF(accentHex, .34f)
+                      : D2D1::ColorF(1, 1, 1, .14f);
+    if (SUCCEEDED(context->CreateSolidColorBrush(fill, brush.Put())))
+        context->FillRoundedRectangle(D2D1::RoundedRect(rect, 16.f, 16.f), brush.Get());
+    const std::wstring text = loc::T(button.label);
+    const float textW = draw::TextWidth(text, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    const bool showGlyph = ((rect.right - rect.left) >= textW + 30.f);
+    const float cy = (rect.top + rect.bottom) * .5f;
+    if (showGlyph) {
+        const float totalW = 14.f + 6.f + textW;
+        const float startX = (rect.left + rect.right - totalW) * .5f;
+        glyphs::Draw(context, button.glyph, ink, D2D1::Point2F(startX + 7.f, cy), 13.f);
+        draw::Label(context, text, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                    D2D1::RectF(startX + 20.f, rect.top, rect.right - 6.f, rect.bottom), ink, false);
+    } else {
+        draw::Label(context, text, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
+                    D2D1::RectF(rect.left + 4.f, rect.top, rect.right - 4.f, rect.bottom), ink, false);
+    }
+}
+
+static void DrawStatusTag(ID2D1DeviceContext* context, const std::wstring& tag, const D2D1_RECT_F& tagBox, UINT accentHex, const D2D1_COLOR_F& ink) {
+    Com<ID2D1SolidColorBrush> tagBrush;
+    D2D1_COLOR_F tagBg = D2D1::ColorF(accentHex, .22f);
+    if (SUCCEEDED(context->CreateSolidColorBrush(tagBg, tagBrush.Put())))
+        context->FillRoundedRectangle(D2D1::RoundedRect(tagBox, 9.f, 9.f), tagBrush.Get());
+    draw::Label(context, tag, 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, tagBox, ink, false);
+}
+
 void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box,
                 const std::function<void(const D2D1_RECT_F&, Action)>& key) {
     const auto ink = Ink(item);
@@ -173,13 +189,7 @@ void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D
     const std::wstring tag = loc::T(StatusTag(item.kind));
     const float tagW = std::min(110.f, draw::TextWidth(tag, 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 16.f);
     const D2D1_RECT_F tagBox = D2D1::RectF(box.right - 14.f - tagW, box.top + 14.f, box.right - 14.f, box.top + 32.f);
-    {
-        Com<ID2D1SolidColorBrush> tagBrush;
-        D2D1_COLOR_F tagBg = D2D1::ColorF(accentHex, .22f);
-        if (SUCCEEDED(context->CreateSolidColorBrush(tagBg, tagBrush.Put())))
-            context->FillRoundedRectangle(D2D1::RoundedRect(tagBox, 9.f, 9.f), tagBrush.Get());
-        draw::Label(context, tag, 10.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, tagBox, ink, false);
-    }
+    DrawStatusTag(context, tag, tagBox, accentHex, ink);
     const float titleRight = tagBox.left - 8.f;
     draw::Label(context, Title(item), 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
                 D2D1::RectF(box.left + 58, box.top + 11, titleRight, box.top + 34), ink, false);
@@ -206,27 +216,7 @@ void SourceCard(ID2D1DeviceContext* context, const activity::Item& item, const D
         const auto& button = buttons[i];
         const float lx = rowLeft + float(i) * (btnW + gap);
         const D2D1_RECT_F rect = D2D1::RectF(lx, btnTop, lx + btnW, btnBot);
-        Com<ID2D1SolidColorBrush> brush;
-        D2D1_COLOR_F fill = button.danger ? D2D1::ColorF(0xD93B4B, .92f)
-                          : button.active ? D2D1::ColorF(0xE04F5F, .85f)
-                          : button.primary ? D2D1::ColorF(accentHex, .34f)
-                          : D2D1::ColorF(1, 1, 1, .14f);
-        if (SUCCEEDED(context->CreateSolidColorBrush(fill, brush.Put())))
-            context->FillRoundedRectangle(D2D1::RoundedRect(rect, 16.f, 16.f), brush.Get());
-        const std::wstring text = loc::T(button.label);
-        const float textW = draw::TextWidth(text, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        const bool showGlyph = (btnW >= textW + 30.f);
-        const float cy = (rect.top + rect.bottom) * .5f;
-        if (showGlyph) {
-            const float totalW = 14.f + 6.f + textW;
-            const float startX = (rect.left + rect.right - totalW) * .5f;
-            glyphs::Draw(context, button.glyph, ink, D2D1::Point2F(startX + 7.f, cy), 13.f);
-            draw::Label(context, text, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                        D2D1::RectF(startX + 20.f, rect.top, rect.right - 6.f, rect.bottom), ink, false);
-        } else {
-            draw::Label(context, text, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center,
-                        D2D1::RectF(rect.left + 4.f, rect.top, rect.right - 4.f, rect.bottom), ink, false);
-        }
+        DrawActionButton(context, button, rect, accentHex, ink);
         key(rect, button.action);
     }
 }

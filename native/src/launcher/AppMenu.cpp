@@ -148,12 +148,8 @@ std::wstring LocalWindowsAppsDir() {
     return dir;
 }
 
-std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
-    size_t bang = appId.find(L'!');
-    if (bang == std::wstring::npos || bang == 0 || bang + 1 >= appId.size()) return {};
-    std::wstring family = appId.substr(0, bang);
-    std::wstring entryId = appId.substr(bang + 1);
-
+// The install folder of the family's first package; empty when it cannot be found.
+std::wstring PackageFolder(const std::wstring& family) {
     HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
     if (!k32) return {};
     using GetPkgsFn = LONG(WINAPI*)(PCWSTR, UINT32*, PWSTR*, UINT32*, WCHAR*);
@@ -175,10 +171,42 @@ std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
     if (getPath(names[0], &pathLen, pkgDir.data()) != ERROR_SUCCESS) return {};
     while (!pkgDir.empty() && pkgDir.back() == L'\0') pkgDir.pop_back();
     if (pkgDir.empty()) return {};
+    return pkgDir;
+}
 
+// The program an <Application> starts: its AppExecutionAlias inside %LOCALAPPDATA%\Microsoft\WindowsApps when declared,
+// because WindowsApps package folders often deny direct non-alias elevation, else its Executable. Only files that exist.
+std::wstring ManifestProgram(const std::string& openTag, const std::string& block, const std::wstring& windowsApps, const std::wstring& pkgDir) {
+    size_t aliasPos = 0;
+    while (!windowsApps.empty() && (aliasPos = block.find("ExecutionAlias", aliasPos)) != std::string::npos) {
+        size_t aliasEnd = block.find('>', aliasPos);
+        if (aliasEnd == std::string::npos) break;
+        std::wstring alias = ExtractXmlAttr(block.substr(aliasPos, aliasEnd - aliasPos + 1), "Alias");
+        aliasPos = aliasEnd + 1;
+        if (alias.empty()) continue;
+        std::wstring candidate = ResolveExistingFile(windowsApps + alias);
+        if (!candidate.empty()) return candidate;
+    }
+    std::wstring executable = ExtractXmlAttr(openTag, "Executable");
+    return executable.empty() ? std::wstring() : ResolveExistingFile(pkgDir + L"\\" + executable);
+}
+
+std::string ManifestText(const std::wstring& pkgDir) {
     std::ifstream in((pkgDir + L"\\AppxManifest.xml").c_str(), std::ios::binary);
     if (!in) return {};
-    std::string xml((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
+    size_t bang = appId.find(L'!');
+    if (bang == std::wstring::npos || bang == 0 || bang + 1 >= appId.size()) return {};
+    std::wstring family = appId.substr(0, bang);
+    std::wstring entryId = appId.substr(bang + 1);
+
+    const std::wstring pkgDir = PackageFolder(family);
+    if (pkgDir.empty()) return {};
+
+    const std::string xml = ManifestText(pkgDir);
     if (xml.empty()) return {};
 
     std::wstring windowsApps = LocalWindowsAppsDir();
@@ -203,31 +231,10 @@ std::wstring ResolvePackagedAppExecutable(const std::wstring& appId) {
             continue;
         }
 
-        // Prefer AppExecutionAlias inside %LOCALAPPDATA%\Microsoft\WindowsApps when declared,
-        // because WindowsApps package folders often deny direct non-alias elevation.
-        size_t aliasPos = 0;
-        while (!windowsApps.empty() && (aliasPos = block.find("ExecutionAlias", aliasPos)) != std::string::npos) {
-            size_t aliasEnd = block.find('>', aliasPos);
-            if (aliasEnd == std::string::npos) break;
-            std::wstring alias = ExtractXmlAttr(block.substr(aliasPos, aliasEnd - aliasPos + 1), "Alias");
-            aliasPos = aliasEnd + 1;
-            if (!alias.empty()) {
-                std::wstring candidate = ResolveExistingFile(windowsApps + alias);
-                if (!candidate.empty()) {
-                    if (idMatches) return candidate;
-                    if (fallbackExe.empty()) fallbackExe = candidate;
-                }
-            }
-        }
-
-        std::wstring exeAttr = ExtractXmlAttr(openTag, "Executable");
-        if (!exeAttr.empty()) {
-            std::wstring candidate = ResolveExistingFile(pkgDir + L"\\" + exeAttr);
-            if (!candidate.empty()) {
-                if (idMatches) return candidate;
-                if (fallbackExe.empty()) fallbackExe = candidate;
-            }
-        }
+        const std::wstring candidate = ManifestProgram(openTag, block, windowsApps, pkgDir);
+        if (candidate.empty()) continue;
+        if (idMatches) return candidate;
+        if (fallbackExe.empty()) fallbackExe = candidate;
     }
     return fallbackExe;
 }
@@ -344,22 +351,25 @@ static int ExecuteAppMenuChoice(auto& tile, bool*& changed, auto& ref, bool& onS
     }
 }
 
-int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
-    data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
-    bool writable = data::Writable(), onStart = data::StartPinned(ref), onDock = false;
+static bool OnDock(const StartTile& tile) {
     const bool tileWeb = webapp::IsWebApp(tile.appId, tile.target, tile.executable);
     for (const auto& pin : LoadDockPins()) {
         const bool pinWeb = webapp::IsWebApp(pin.appId, pin.target, pin.executable);
         if (tileWeb || pinWeb) {
             if (Same(pin.key, tile.key) ||
                 webapp::SameWebApp(pin.appId, pin.target, pin.executable, tile.appId, tile.target, tile.executable)) {
-                onDock = true;
+                return true;
             }
             continue;
         }
-        if (Same(pin.key, tile.key) || Same(pin.Identity(), tile.Identity())) onDock = true;
+        if (Same(pin.key, tile.key) || Same(pin.Identity(), tile.Identity())) return true;
     }
+    return false;
+}
+
+static std::vector<HWND> WindowsOf(const StartTile& tile) {
     std::vector<HWND> windows;
+    const bool tileWeb = webapp::IsWebApp(tile.appId, tile.target, tile.executable);
     for (const auto& window : ListAppWindows()) {
         const bool winWeb = webapp::IsWebApp(window.appId, L"", window.executable);
         if (tileWeb || winWeb) {
@@ -371,6 +381,13 @@ int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, b
         }
         if (Same(window.appId, tile.appId) || Same(window.executable, tile.executable)) windows.push_back(window.handle);
     }
+    return windows;
+}
+
+int RunAppMenu(const StartTile& tile, const std::vector<GlassMenuItem>& extra, bool* changed) {
+    data::AppRef ref{tile.key, tile.name, tile.appId, tile.target, tile.executable};
+    bool writable = data::Writable(), onStart = data::StartPinned(ref), onDock = OnDock(tile);
+    std::vector<HWND> windows = WindowsOf(tile);
     std::wstring program = !tile.target.empty() ? tile.target : tile.executable;
     HWND firstWindow = windows.empty() ? nullptr : windows.front();
     std::wstring elevated = ResolveElevationTarget(tile.appId, tile.target, tile.executable, firstWindow);

@@ -106,6 +106,69 @@ bool GroupStillValid(const Group& group) {
 
 }  // namespace
 
+// The top-most window `first` and up to three more behind it that do not overlap one another.
+static std::vector<size_t> ChooseTiles(const std::vector<Member>& pool, const std::vector<bool>& used, size_t first, int64_t& totalArea) {
+    std::vector<size_t> chosen{first};
+    for (size_t j = first + 1; j < pool.size() && chosen.size() < 4; ++j) {
+        if (used[j]) continue;
+        bool fits = true;
+        for (size_t idx : chosen) {
+            if (!NonOverlapping(pool[idx].rect, pool[j].rect)) {
+                fits = false;
+                break;
+            }
+        }
+        if (fits) {
+            chosen.push_back(j);
+            totalArea += Area(pool[j].rect);
+        }
+    }
+    return chosen;
+}
+
+// Every member lies against at least one other member.
+static bool AllConnected(const std::vector<Member>& pool, const std::vector<size_t>& chosen) {
+    for (size_t a = 0; a < chosen.size(); ++a) {
+        bool touches = false;
+        for (size_t b = 0; b < chosen.size(); ++b) {
+            if (a != b && Adjacent(pool[chosen[a]].rect, pool[chosen[b]].rect)) {
+                touches = true;
+                break;
+            }
+        }
+        if (!touches) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static Group MakeGroup(const RECT& work, const std::vector<Member>& pool, const std::vector<size_t>& chosen, std::vector<bool>& used) {
+    Group group;
+    group.workArea = work;
+    for (size_t idx : chosen) {
+        used[idx] = true;
+        group.members.push_back(pool[idx]);
+    }
+    // Sort members left-to-right, top-to-bottom for stable thumbnail ordering.
+    std::sort(group.members.begin(), group.members.end(), [](const Member& a, const Member& b) {
+        if (std::abs(a.rect.left - b.rect.left) > kSnapGap) return a.rect.left < b.rect.left;
+        return a.rect.top < b.rect.top;
+    });
+    return group;
+}
+
+static std::vector<Member> SnappedOn(const RECT& work, const std::vector<Member>& candidates) {
+    std::vector<Member> pool;
+    for (const auto& c : candidates) {
+        if (!EqualRect(&c.workArea, &work)) continue;
+        if (!InsideWork(c.rect, work) || !TouchesWorkEdge(c.rect, work)) continue;
+        if (double(Area(c.rect)) / double(Area(work)) >= 0.90) continue;
+        pool.push_back(c);
+    }
+    return pool;
+}
+
 std::vector<Group> Detect(const std::vector<Member>& candidates) {
     std::vector<Group> groups;
     // Partition candidates by workArea rectangle (same monitor).
@@ -121,73 +184,27 @@ std::vector<Group> Detect(const std::vector<Member>& candidates) {
     }
 
     for (const RECT& work : areas) {
-        std::vector<Member> pool;
-        for (const auto& c : candidates) {
-            if (!EqualRect(&c.workArea, &work)) continue;
-            if (!InsideWork(c.rect, work) || !TouchesWorkEdge(c.rect, work)) continue;
-            if (double(Area(c.rect)) / double(Area(work)) >= 0.90) continue;
-            pool.push_back(c);
-        }
+        const std::vector<Member> pool = SnappedOn(work, candidates);
         if (pool.size() < 2) continue;
 
         // Greedy Z-order tiling: pick top-most non-overlapping snapped members (2..4) covering >= 78% of workArea.
         std::vector<bool> used(pool.size(), false);
         for (size_t i = 0; i < pool.size(); ++i) {
             if (used[i]) continue;
-            std::vector<size_t> chosen{i};
             int64_t totalArea = Area(pool[i].rect);
-            for (size_t j = i + 1; j < pool.size() && chosen.size() < 4; ++j) {
-                if (used[j]) continue;
-                bool fits = true;
-                for (size_t idx : chosen) {
-                    if (!NonOverlapping(pool[idx].rect, pool[j].rect)) {
-                        fits = false;
-                        break;
-                    }
-                }
-                if (fits) {
-                    chosen.push_back(j);
-                    totalArea += Area(pool[j].rect);
-                }
-            }
+            std::vector<size_t> chosen = ChooseTiles(pool, used, i, totalArea);
             if (chosen.size() < 2) continue;
             if (double(totalArea) / double(Area(work)) < kMinCoverage) continue;
             // Verify every member is adjacent to at least one other member in the group.
-            bool connected = true;
-            for (size_t a = 0; a < chosen.size(); ++a) {
-                bool touches = false;
-                for (size_t b = 0; b < chosen.size(); ++b) {
-                    if (a != b && Adjacent(pool[chosen[a]].rect, pool[chosen[b]].rect)) {
-                        touches = true;
-                        break;
-                    }
-                }
-                if (!touches) {
-                    connected = false;
-                    break;
-                }
-            }
-            if (!connected) continue;
+            if (!AllConnected(pool, chosen)) continue;
 
-            Group g;
-            g.workArea = work;
-            for (size_t idx : chosen) {
-                used[idx] = true;
-                g.members.push_back(pool[idx]);
-            }
-            // Sort members left-to-right, top-to-bottom for stable thumbnail ordering.
-            std::sort(g.members.begin(), g.members.end(), [](const Member& a, const Member& b) {
-                if (std::abs(a.rect.left - b.rect.left) > kSnapGap) return a.rect.left < b.rect.left;
-                return a.rect.top < b.rect.top;
-            });
-            groups.push_back(std::move(g));
+            groups.push_back(MakeGroup(work, pool, chosen, used));
         }
     }
     return groups;
 }
 
-void Observe() {
-    auto windows = ListAppWindows(false);
+static std::vector<Member> SnapCandidates(const std::vector<AppWindow>& windows) {
     std::vector<Member> candidates;
     candidates.reserve(windows.size());
     for (const auto& w : windows) {
@@ -199,17 +216,11 @@ void Observe() {
         if (!mon || !GetMonitorInfoW(mon, &mi)) continue;
         candidates.push_back(Member{w.handle, w.title, r, mi.rcWork});
     }
-    std::vector<Group> fresh = Detect(candidates);
+    return candidates;
+}
 
-    std::lock_guard<std::mutex> lock(cacheGate);
-    // Prune invalid remembered groups and update titles.
-    remembered.erase(std::remove_if(remembered.begin(), remembered.end(), [](const Group& g) { return !GroupStillValid(g); }), remembered.end());
-    for (auto& g : remembered) {
-        for (auto& m : g.members) {
-            std::wstring t = WindowTitle(m.handle);
-            if (!t.empty()) m.title = std::move(t);
-        }
-    }
+// A fresh group takes the place of the remembered one with the same windows, or of every one it shares a window with.
+static void Remember(std::vector<Group>& fresh) {
     for (auto& g : fresh) {
         auto it = std::find_if(remembered.begin(), remembered.end(), [&](const Group& old) { return SameMemberSet(old, g); });
         if (it != remembered.end()) {
@@ -227,6 +238,23 @@ void Observe() {
             remembered.push_back(std::move(g));
         }
     }
+}
+
+void Observe() {
+    auto windows = ListAppWindows(false);
+    const std::vector<Member> candidates = SnapCandidates(windows);
+    std::vector<Group> fresh = Detect(candidates);
+
+    std::lock_guard<std::mutex> lock(cacheGate);
+    // Prune invalid remembered groups and update titles.
+    remembered.erase(std::remove_if(remembered.begin(), remembered.end(), [](const Group& g) { return !GroupStillValid(g); }), remembered.end());
+    for (auto& g : remembered) {
+        for (auto& m : g.members) {
+            std::wstring t = WindowTitle(m.handle);
+            if (!t.empty()) m.title = std::move(t);
+        }
+    }
+    Remember(fresh);
 }
 
 std::vector<Group> GroupsFor(const std::vector<HWND>& appWindows) {

@@ -106,18 +106,12 @@ const char* InferRowIcon(const std::wstring& title, const char* fallback) {
 }
 
 // Explanatory diagrams, not controls. All geometry is local and uses the active settings palette.
-void SectionPreview(ID2D1DeviceContext* c, const char* icon, const D2D1_RECT_F& b, const Palette& p) {
-    if (!c || !icon) return;
-    const std::string_view id(icon);
-    const float x = b.left, y = b.top;
-    const D2D1_COLOR_F badge = BadgeColor(icon);
+static void DrawSectionSketch(ID2D1DeviceContext* c, std::string_view id, float x, float y, D2D1_COLOR_F badge, const Palette& p) {
     D2D1_COLOR_F soft = badge;
     soft.a = .20f;
     auto bar = [&](float dx, float dy, float w, float h, D2D1_COLOR_F color) {
         Fill(c, Box(x + dx, y + dy, w, h), std::min(5.f, h / 2), color);
     };
-    Fill(c, b, 12, p.card);
-    Stroke(c, b, 12, p.stroke, 1);
     if (id == "desktops" || id == "apps") {
         bar(8, 6, 64, 5, badge);
         bar(10, 15, 27, 13, soft);
@@ -152,6 +146,85 @@ void SectionPreview(ID2D1DeviceContext* c, const char* icon, const D2D1_RECT_F& 
     }
 }
 
+void SectionPreview(ID2D1DeviceContext* c, const char* icon, const D2D1_RECT_F& b, const Palette& p) {
+    if (!c || !icon) return;
+    const std::string_view id(icon);
+    const float x = b.left, y = b.top;
+    const D2D1_COLOR_F badge = BadgeColor(icon);
+    Fill(c, b, 12, p.card);
+    Stroke(c, b, 12, p.stroke, 1);
+    DrawSectionSketch(c, id, x, y, badge, p);
+}
+
+static const wchar_t* PageHint(std::string_view id) {
+    if (id == "desktops") return L"하단 독 · 상단바 · 위젯 배치 미리보기";
+    if (id == "apps" || id == "search") return L"시작 메뉴 · 앱 서랍 · 빠른 검색 전환";
+    if (id == "photo" || id == "motion") return L"테마 · 투명도 · 플루이드 모션 스타일";
+    if (id == "notification") return L"알림 배너 · 스택 · 라이브 액티비티";
+    if (id == "play" || id == "music") return L"미디어 카드 · 전체화면 · 라이브 제어";
+    if (id == "battery") return L"배터리 상태 · 전원 옵션 · 업데이트";
+    return L"핵심 기능을 한눈에 확인하고 빠르게 설정하세요";
+}
+
+static D2D1_COLOR_F MockDot(int index) {
+    constexpr UINT colors[] = {0x38BDF8, 0xF97316, 0x22C55E, 0xA855F7, 0xF43F5E};
+    return Rgb(colors[index % 5]);
+}
+
+static void DrawDesktopMock(ID2D1DeviceContext* c, float mx, float my, float mw, float mh) {
+    // Top status pills + floating dock with colorful app icons.
+    Fill(c, Box(mx + 12, my + 8, 38, 10), 5, Hex(0xCCFFFFFF));
+    Fill(c, Box(mx + mw / 2 - 22, my + 8, 44, 10), 5, Hex(0xE6FFFFFF));
+    Fill(c, Box(mx + mw - 50, my + 8, 38, 10), 5, Hex(0xCCFFFFFF));
+    Fill(c, Box(mx + 22, my + mh - 23, mw - 44, 16), 8, Hex(0xD91E2430));
+    for (int i = 0; i < 5; ++i) Fill(c, Box(mx + 34 + i * 27, my + mh - 20, 11, 11), 3.5f, MockDot(i));
+}
+
+static void DrawLauncherMock(ID2D1DeviceContext* c, float mx, float my, float mw, float mh) {
+    // Search pill at top + 4x2 app icon grid.
+    Fill(c, Box(mx + 30, my + 10, mw - 60, 14), 7, Hex(0xEBFFFFFF));
+    Disc(c, mx + 39, my + 17, 3.2f, Rgb(0x4F46E5));
+    Fill(c, Box(mx + 22, my + 29, mw - 44, 41), 9, Hex(0x33FFFFFF));
+    for (int r = 0; r < 2; ++r)
+        for (int col = 0; col < 5; ++col)
+            Fill(c, Box(mx + 32 + col * 27, my + 34 + r * 17, 12, 12), 4, MockDot(r * 2 + col));
+}
+
+static void DrawPlayerMock(ID2D1DeviceContext* c, float mx, float my, float mw, float mh) {
+    // Live activity pill + rich media player card with album art and progress bar.
+    Fill(c, Box(mx + 14, my + 12, mw - 28, 54), 12, Hex(0xCC141923));
+    Gradient(c, Box(mx + 22, my + 20, 36, 36), 8, D2D1::Point2F(mx + 22, my + 20), D2D1::Point2F(mx + 58, my + 56), Rgb(0xF43F5E), Rgb(0xFB923C));
+    Fill(c, Box(mx + 66, my + 23, 76, 6), 3, Hex(0xEBFFFFFF));
+    Fill(c, Box(mx + 66, my + 34, 52, 4), 2, Hex(0x99FFFFFF));
+    Fill(c, Box(mx + 66, my + 48, 102, 4), 2, Hex(0x44FFFFFF));
+    Fill(c, Box(mx + 66, my + 48, 66, 4), 2, Rgb(0xFB7185));
+}
+
+static void DrawNoticeMock(ID2D1DeviceContext* c, float mx, float my, float mw, float mh) {
+    // Stacked glass notification cards with colored app dots.
+    for (int i = 0; i < 3; ++i) {
+        float ry = my + 9 + i * 21;
+        Fill(c, Box(mx + 14, ry, mw - 28, 17), 7, Hex(i == 0 ? 0xEBFFFFFF : 0xB8FFFFFF));
+        Disc(c, mx + 25, ry + 8.5f, 4.5f, MockDot(i));
+        Fill(c, Box(mx + 35, ry + 5, 84 - i * 14, 3.5f), 1.7f, Rgb(0x1E293B, .8f));
+        Fill(c, Box(mx + 35, ry + 11, 56, 2.5f), 1.2f, Rgb(0x64748B, .7f));
+    }
+}
+
+static void DrawControlsMock(ID2D1DeviceContext* c, float mx, float my, float mw, D2D1_COLOR_F accent) {
+    // Quick Settings / Appearance / General mini cards & toggle switches.
+    Fill(c, Box(mx + 12, my + 11, 82, 24), 10, Hex(0xE6FFFFFF));
+    Fill(c, Box(mx + 102, my + 11, 82, 24), 10, Hex(0x55FFFFFF));
+    Disc(c, mx + 25, my + 23, 6.5f, accent);
+    Fill(c, Box(mx + 37, my + 20, 44, 5), 2.5f, Rgb(0x1E293B, .8f));
+    Fill(c, Box(mx + 12, my + 43, mw - 24, 24), 10, Hex(0xCC1E2430));
+    Fill(c, Box(mx + 22, my + 52, 104, 6), 3, Hex(0x44FFFFFF));
+    Fill(c, Box(mx + 22, my + 52, 72, 6), 3, accent);
+    Disc(c, mx + 94, my + 55, 5.5f, Rgb(0xFFFFFF));
+    Fill(c, Box(mx + 144, my + 49, 28, 12), 6, Rgb(0x10B981));
+    Disc(c, mx + 165, my + 55, 4.5f, Rgb(0xFFFFFF));
+}
+
 float PageHeroPreview(ID2D1DeviceContext* c, const char* icon, const std::wstring& pageName, const D2D1_RECT_F& b, const Palette& p) {
     constexpr float kHeroH = 104.f;
     if (!c) return kHeroH;
@@ -170,15 +243,7 @@ float PageHeroPreview(ID2D1DeviceContext* c, const char* icon, const std::wstrin
     const float textW = std::max(80.f, w - 304.f);
     Words(c, pageName, 17, DWRITE_FONT_WEIGHT_BOLD, Align::Leading, Box(x + 76, y + 22, textW, 26), p.text);
     const std::string_view id(icon ? icon : "");
-    const wchar_t* hint =
-        (id == "desktops") ? L"하단 독 · 상단바 · 위젯 배치 미리보기" :
-        (id == "apps" || id == "search") ? L"시작 메뉴 · 앱 서랍 · 빠른 검색 전환" :
-        (id == "photo" || id == "motion") ? L"테마 · 투명도 · 플루이드 모션 스타일" :
-        (id == "notification") ? L"알림 배너 · 스택 · 라이브 액티비티" :
-        (id == "play" || id == "music") ? L"미디어 카드 · 전체화면 · 라이브 제어" :
-        (id == "battery") ? L"배터리 상태 · 전원 옵션 · 업데이트" :
-        L"핵심 기능을 한눈에 확인하고 빠르게 설정하세요";
-    Words(c, hint, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, Box(x + 76, y + 50, textW, 30), p.muted);
+    Words(c, PageHint(id), 12.5f, DWRITE_FONT_WEIGHT_NORMAL, Align::Leading, Box(x + 76, y + 50, textW, 30), p.muted);
 
     // Right: Crisp miniature visual mockup illustration (196 x 78) tailored to the page category.
     const float mx = x + w - 214, my = y + 13, mw = 196, mh = 78;
@@ -187,53 +252,11 @@ float PageHeroPreview(ID2D1DeviceContext* c, const char* icon, const std::wstrin
     skyA.a = .85f;
     D2D1_COLOR_F skyB = Rgb(0x1E293B, .92f);
     Gradient(c, mock, 14, D2D1::Point2F(mx, my), D2D1::Point2F(mx + mw, my + mh), skyA, skyB);
-    const D2D1_COLOR_F dotColors[] = {Rgb(0x38BDF8), Rgb(0xF97316), Rgb(0x22C55E), Rgb(0xA855F7), Rgb(0xF43F5E)};
-
-    if (id == "desktops" || id == "home" || id == "settings") {
-        // Top status pills + floating dock with colorful app icons.
-        Fill(c, Box(mx + 12, my + 8, 38, 10), 5, Hex(0xCCFFFFFF));
-        Fill(c, Box(mx + mw / 2 - 22, my + 8, 44, 10), 5, Hex(0xE6FFFFFF));
-        Fill(c, Box(mx + mw - 50, my + 8, 38, 10), 5, Hex(0xCCFFFFFF));
-        Fill(c, Box(mx + 22, my + mh - 23, mw - 44, 16), 8, Hex(0xD91E2430));
-        for (int i = 0; i < 5; ++i) Fill(c, Box(mx + 34 + i * 27, my + mh - 20, 11, 11), 3.5f, dotColors[i]);
-    } else if (id == "apps" || id == "search") {
-        // Search pill at top + 4x2 app icon grid.
-        Fill(c, Box(mx + 30, my + 10, mw - 60, 14), 7, Hex(0xEBFFFFFF));
-        Disc(c, mx + 39, my + 17, 3.2f, Rgb(0x4F46E5));
-        Fill(c, Box(mx + 22, my + 29, mw - 44, 41), 9, Hex(0x33FFFFFF));
-        for (int r = 0; r < 2; ++r)
-            for (int col = 0; col < 5; ++col)
-                Fill(c, Box(mx + 32 + col * 27, my + 34 + r * 17, 12, 12), 4, dotColors[(r * 2 + col) % 5]);
-    } else if (id == "play" || id == "music") {
-        // Live activity pill + rich media player card with album art and progress bar.
-        Fill(c, Box(mx + 14, my + 12, mw - 28, 54), 12, Hex(0xCC141923));
-        Gradient(c, Box(mx + 22, my + 20, 36, 36), 8, D2D1::Point2F(mx + 22, my + 20), D2D1::Point2F(mx + 58, my + 56), Rgb(0xF43F5E), Rgb(0xFB923C));
-        Fill(c, Box(mx + 66, my + 23, 76, 6), 3, Hex(0xEBFFFFFF));
-        Fill(c, Box(mx + 66, my + 34, 52, 4), 2, Hex(0x99FFFFFF));
-        Fill(c, Box(mx + 66, my + 48, 102, 4), 2, Hex(0x44FFFFFF));
-        Fill(c, Box(mx + 66, my + 48, 66, 4), 2, Rgb(0xFB7185));
-    } else if (id == "notification") {
-        // Stacked glass notification cards with colored app dots.
-        for (int i = 0; i < 3; ++i) {
-            float ry = my + 9 + i * 21;
-            Fill(c, Box(mx + 14, ry, mw - 28, 17), 7, Hex(i == 0 ? 0xEBFFFFFF : 0xB8FFFFFF));
-            Disc(c, mx + 25, ry + 8.5f, 4.5f, dotColors[i]);
-            Fill(c, Box(mx + 35, ry + 5, 84 - i * 14, 3.5f), 1.7f, Rgb(0x1E293B, .8f));
-            Fill(c, Box(mx + 35, ry + 11, 56, 2.5f), 1.2f, Rgb(0x64748B, .7f));
-        }
-    } else {
-        // Quick Settings / Appearance / General mini cards & toggle switches.
-        Fill(c, Box(mx + 12, my + 11, 82, 24), 10, Hex(0xE6FFFFFF));
-        Fill(c, Box(mx + 102, my + 11, 82, 24), 10, Hex(0x55FFFFFF));
-        Disc(c, mx + 25, my + 23, 6.5f, accent);
-        Fill(c, Box(mx + 37, my + 20, 44, 5), 2.5f, Rgb(0x1E293B, .8f));
-        Fill(c, Box(mx + 12, my + 43, mw - 24, 24), 10, Hex(0xCC1E2430));
-        Fill(c, Box(mx + 22, my + 52, 104, 6), 3, Hex(0x44FFFFFF));
-        Fill(c, Box(mx + 22, my + 52, 72, 6), 3, accent);
-        Disc(c, mx + 94, my + 55, 5.5f, Rgb(0xFFFFFF));
-        Fill(c, Box(mx + 144, my + 49, 28, 12), 6, Rgb(0x10B981));
-        Disc(c, mx + 165, my + 55, 4.5f, Rgb(0xFFFFFF));
-    }
+    if (id == "desktops" || id == "home" || id == "settings") DrawDesktopMock(c, mx, my, mw, mh);
+    else if (id == "apps" || id == "search") DrawLauncherMock(c, mx, my, mw, mh);
+    else if (id == "play" || id == "music") DrawPlayerMock(c, mx, my, mw, mh);
+    else if (id == "notification") DrawNoticeMock(c, mx, my, mw, mh);
+    else DrawControlsMock(c, mx, my, mw, accent);
     return kHeroH;
 }
 

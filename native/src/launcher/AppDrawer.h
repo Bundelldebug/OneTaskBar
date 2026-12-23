@@ -126,6 +126,7 @@ private:
     void HandleDrawerAction(int& id);
     void DrawReferenceCell(ID2D1DeviceContext*& context, auto& list, size_t& index, D2D1_RECT_F& cell, bool& dim);
     void DrawReferenceColumns(ID2D1DeviceContext*& context, D2D1_COLOR_F& soft, float& top, float& right);
+    void DrawReferenceFooter(ID2D1DeviceContext* context, float searchTop, const D2D1_COLOR_F& soft);
 };
 
 }  // namespace otb

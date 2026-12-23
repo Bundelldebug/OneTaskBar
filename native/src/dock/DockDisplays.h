@@ -82,6 +82,11 @@ private:
         auto& filledCapacity);
     static void CheckStartAlignment(auto& capacityScenes, auto& check);
     static void CheckStandaloneStatus(auto& check, auto& dock, auto& bar, auto& manager, auto& chips);
+    static void CheckBorderless(auto& check, auto& dock, HWND cover);
+    static void CheckLeftOverlay(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen, int& exits);
+    static void CheckWindowedCover(auto& check, auto& dock, HWND cover, const MONITORINFO& screen, int& exits);
+    static void CheckFullscreenExits(auto& check, auto& dock, HWND cover, const WNDCLASSW& coverType, const MONITORINFO& screen);
+    static void CheckRevealedDock(auto& check, auto& dock);
     static bool SetDisplayFixture(bool& passed, auto& checks, auto& check, auto& original);
     static void CheckLegacyRouting(auto& check);
     static void CheckStatusPolicy(auto& check, auto& dock, auto& bar, auto& chips);

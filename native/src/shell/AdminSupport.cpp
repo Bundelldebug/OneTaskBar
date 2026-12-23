@@ -110,6 +110,24 @@ void SendFor(DWORD_PTR answer, const KBDLLHOOKSTRUCT& data, DWORD win) {
 // Alt+Tab and the Windows key are handed to the app, and only while an administrator window has the keyboard; every
 // other key goes to that window untouched. While the app's switcher is up, or the Windows key is kept back, every key
 // is sent.
+// The app did not answer: what was kept back is given to Windows now, unless it is only being let go.
+static bool ReleaseUnanswered(const KBDLLHOOKSTRUCT& data, bool winKey, bool down, DWORD kept) {
+    switching = false;
+    if (kept) {
+        if (winKey && !down) {
+            heldWin = 0;
+            return true;
+        }
+        if (winKey) return true;
+        if (down) {
+            heldWin = 0;
+            SendFor(kSendChord, data, kept);
+            return true;
+        }
+    }
+    return false;
+}
+
 LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         auto* data = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
@@ -138,20 +156,7 @@ LRESULT CALLBACK Hook(int code, WPARAM w, LPARAM l) {
                 SendFor(answer, *data, kept);
                 if (answer & kSwallow) return 1;
             } else {
-                switching = false;
-                // No answer: what was kept back is given to Windows now, unless it is only being let go.
-                if (kept) {
-                    if (winKey && !down) {
-                        heldWin = 0;
-                        return 1;
-                    }
-                    if (winKey) return 1;
-                    if (down) {
-                        heldWin = 0;
-                        SendFor(kSendChord, *data, kept);
-                        return 1;
-                    }
-                }
+                if (ReleaseUnanswered(*data, winKey, down, kept)) return 1;
             }
         }
     }

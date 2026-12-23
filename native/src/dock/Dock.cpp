@@ -30,6 +30,8 @@
 #include "shell/Icons.h"
 #include "shell/IconLoader.h"
 #include "system/AudioWatcher.h"
+#include "ui/ScreenLuminance.h"
+#include "dock/UpdateMenu.h"
 #include "system/WindowsUpdate.h"
 #include "system/WifiWatcher.h"
 #include "ui/BatteryPill.h"
@@ -266,9 +268,8 @@ void Dock::ReloadPins() {
     if (pinsMirror) pinsMirror();
 }
 
-void Dock::MatchPinnedApps(auto& next, auto& window) {
+Dock::Item* Dock::OwnerById(auto& next, auto& window) {
     Item* owner = nullptr;
-    const bool winWeb = webapp::IsWebApp(window.appId, L"", window.executable);
     // Pass 1: exact AppUserModelID or canonical browser PWA ID match (Issue 37).
     // Always takes precedence over executable matching so a pinned PWA never steals browser windows or vice versa.
     for (auto& item : next) {
@@ -285,42 +286,60 @@ void Dock::MatchPinnedApps(auto& next, auto& window) {
             break;
         }
     }
-    // Pass 2: executable / File Explorer match for non-web-app entries only.
-    if (!owner) {
-        for (auto& item : next) {
-            const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
-            if (pinWeb || winWeb) continue;
-            const bool sameExe = !item.pin.executable.empty() &&
-                                 (Lower(item.pin.executable) == Lower(window.executable) ||
-                                  Lower(Icons::ResolveUpdatedPath(item.pin.executable)) == Lower(window.executable));
-            const bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
-            if (sameExe || explorer) {
+    return owner;
+}
+
+Dock::Item* Dock::OwnerByProgram(auto& next, auto& window, bool winWeb) {
+    Item* owner = nullptr;
+    for (auto& item : next) {
+        const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+        if (pinWeb || winWeb) continue;
+        const bool sameExe = !item.pin.executable.empty() &&
+                             (Lower(item.pin.executable) == Lower(window.executable) ||
+                              Lower(Icons::ResolveUpdatedPath(item.pin.executable)) == Lower(window.executable));
+        const bool explorer = item.pinned && custom::IsExplorer(window.appId, window.executable) && custom::IsExplorerPin(item.pin);
+        if (sameExe || explorer) {
+            owner = &item;
+            if (!window.executable.empty() && !item.pin.executable.empty() && Lower(item.pin.executable) != Lower(window.executable)) {
+                item.pin.executable = window.executable;
+            }
+            break;
+        }
+    }
+    return owner;
+}
+
+Dock::Item* Dock::OwnerRunning(auto& next, auto& window, bool winWeb) {
+    Item* owner = nullptr;
+    for (auto& item : next) {
+        if (item.pinned) continue;
+        const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+        if (pinWeb || winWeb) {
+            if (webapp::SameWebApp(item.pin.appId, item.pin.target, item.pin.executable,
+                                   window.appId, L"", window.executable)) {
                 owner = &item;
-                if (!window.executable.empty() && !item.pin.executable.empty() && Lower(item.pin.executable) != Lower(window.executable)) {
-                    item.pin.executable = window.executable;
-                }
                 break;
             }
+            continue;
         }
+        if (Lower(item.pin.executable) == Lower(window.executable) && Lower(item.pin.appId) == Lower(window.appId)) {
+            owner = &item;
+            break;
+        }
+    }
+    return owner;
+}
+
+void Dock::MatchPinnedApps(auto& next, auto& window) {
+    const bool winWeb = webapp::IsWebApp(window.appId, L"", window.executable);
+    Item* owner = OwnerById(next, window);
+    // Pass 2: executable / File Explorer match for non-web-app entries only.
+    if (!owner) {
+        owner = OwnerByProgram(next, window, winWeb);
     }
     if (!owner) {
         // A running app that is not pinned goes after the pins, one item per app.
-        for (auto& item : next) {
-            if (item.pinned) continue;
-            const bool pinWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
-            if (pinWeb || winWeb) {
-                if (webapp::SameWebApp(item.pin.appId, item.pin.target, item.pin.executable,
-                                       window.appId, L"", window.executable)) {
-                    owner = &item;
-                    break;
-                }
-                continue;
-            }
-            if (Lower(item.pin.executable) == Lower(window.executable) && Lower(item.pin.appId) == Lower(window.appId)) {
-                owner = &item;
-                break;
-            }
-        }
+        owner = OwnerRunning(next, window, winWeb);
     }
     if (!owner) {
         Pin pin;
@@ -848,24 +867,26 @@ bool Dock::AppSignalsChanged() const {
     return false;
 }
 
+static void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float fade) {
+    float phase = float(GetTickCount64() % 1800) / 1800.f;
+    float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
+    D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
+                                  {1.f, D2D1::ColorF(0xFF3B30, 0)}};
+    Com<ID2D1GradientStopCollection> collection;
+    Com<ID2D1RadialGradientBrush> glow;
+    context->CreateGradientStopCollection(stops, 3, collection.Put());
+    D2D1_POINT_2F middlePoint = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    float reach = (box.right - box.left) * (.78f + .12f * pulse);
+    if (collection)
+        context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(middlePoint, D2D1::Point2F(0, 0), reach, reach), collection.Get(), glow.Put());
+    if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
+}
+
 void Dock::DrawPinnedItem(float& scale, ID2D1DeviceContext*& context, auto& brush, auto& item, float& fade,
     D2D1_RECT_F& box) {
     // a window of it asks for attention — a red glow behind it, slowly rising and falling.
     bool attention = std::any_of(item.windows.begin(), item.windows.end(), [this](HWND window) { return flashing.count(window) > 0; });
-    if (attention) {
-        float phase = float(GetTickCount64() % 1800) / 1800.f;
-        float pulse = .5f + .5f * std::sin(phase * 6.2831853f);
-        D2D1_GRADIENT_STOP stops[] = {{0.f, D2D1::ColorF(0xFF3B30, (.55f + .35f * pulse) * fade)}, {.6f, D2D1::ColorF(0xFF3B30, (.25f + .2f * pulse) * fade)},
-                                      {1.f, D2D1::ColorF(0xFF3B30, 0)}};
-        Com<ID2D1GradientStopCollection> collection;
-        Com<ID2D1RadialGradientBrush> glow;
-        context->CreateGradientStopCollection(stops, 3, collection.Put());
-        D2D1_POINT_2F middlePoint = D2D1::Point2F((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-        float reach = (box.right - box.left) * (.78f + .12f * pulse);
-        if (collection)
-            context->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(middlePoint, D2D1::Point2F(0, 0), reach, reach), collection.Get(), glow.Put());
-        if (glow) context->FillEllipse(D2D1::Ellipse(middlePoint, reach, reach), glow.Get());
-    }
+    if (attention) DrawAttention(context, box, fade);
     const int iconPixels = int(kIcon * kHoverScale * scale + .5f);
     const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
     std::wstring primarySource = DockIconSource(item.pin);
@@ -1139,50 +1160,11 @@ D2D1_COLOR_F dock_look::Ink(float dark, float alpha) {
 // LiquidReadability.Sample: the mean luminance of the area shrunk to 8x8 (HALFTONE StretchBlt from the screen).
 // Uses a thread-local 32-bit DIBSection + Rust otb_mean_luminance_bgra instead of per-call GDI allocation & 64x GetPixel.
 double dock_look::SampleLuminance(RECT area) {
-    constexpr int kGrid = 8;
     if (area.right - area.left < 4 || area.bottom - area.top < 2) return -1;
-    struct Scratch {
-        HDC memory = nullptr;
-        HBITMAP bitmap = nullptr;
-        HGDIOBJ old = nullptr;
-        void* bits = nullptr;
-        ~Scratch() {
-            if (memory && old) SelectObject(memory, old);
-            if (bitmap) DeleteObject(bitmap);
-            if (memory) DeleteDC(memory);
-        }
-    };
     // The sampling worker may exit immediately after this call. Own the DIB and DC
     // through Windows FLS so emulated TLS teardown cannot invalidate their owner.
-    static ThreadLocal<Scratch> storage;
-    auto& scratch = storage.Get();
-    HDC screen = GetDC(nullptr);
-    if (!screen) return -1;
-    if (!scratch.memory) {
-        scratch.memory = CreateCompatibleDC(screen);
-        if (scratch.memory) {
-            BITMAPINFO bmi{};
-            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bmi.bmiHeader.biWidth = kGrid;
-            bmi.bmiHeader.biHeight = -kGrid;
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = BI_RGB;
-            scratch.bitmap = CreateDIBSection(scratch.memory, &bmi, DIB_RGB_COLORS, &scratch.bits, nullptr, 0);
-            if (scratch.bitmap) {
-                scratch.old = SelectObject(scratch.memory, scratch.bitmap);
-                SetStretchBltMode(scratch.memory, HALFTONE);
-            }
-        }
-    }
-    double result = -1;
-    if (scratch.memory && scratch.bitmap && scratch.bits) {
-        if (StretchBlt(scratch.memory, 0, 0, kGrid, kGrid, screen, area.left, area.top, area.right - area.left, area.bottom - area.top, SRCCOPY)) {
-            result = otb_mean_luminance_bgra(static_cast<const uint8_t*>(scratch.bits), kGrid * kGrid);
-        }
-    }
-    ReleaseDC(nullptr, screen);
-    return result;
+    static ThreadLocal<LuminanceScratch> storage;
+    return ScreenLuminance(area, 8, 8, storage.Get());
 }
 
 void Dock::SampleInk() {
@@ -1232,16 +1214,9 @@ void Dock::DrawStatus() {
     });
 }
 
-void Dock::PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTaken, auto& part) {
-    if (updateWidth > 0) {
-        float ux = updateX + updateWidth / 2;
-        part(kUpdate, ux, [&] { glyphs::Draw(context, "windows-update", Ink(), D2D1::Point2F(ux, kHeight / 2), 18); });
-    }
-    // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
-    float quickWidth = inputX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
-    if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
+void Dock::PaintQuickStatus(ID2D1DeviceContext* context, float left, float centre) {
     if (duoStatus) {
-        DrawDuo(context, quickX + quickWidth / 2);
+        DrawDuo(context, centre);
         return;
     }
     if (network.present) {
@@ -1255,6 +1230,17 @@ void Dock::PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTa
     }
     const char* sound = muted || volume <= 0 ? "mute" : volume <= 33 ? "volume-low" : "volume";
     glyphs::Draw(context, sound, Ink(), D2D1::Point2F(left + 2 + 22 + 10 + 9.5f, kHeight / 2), 19);
+}
+
+void Dock::PaintWirelessStatus(ID2D1DeviceContext*& context, const bool& quickTaken, auto& part) {
+    if (updateWidth > 0) {
+        float ux = updateX + updateWidth / 2;
+        part(kUpdate, ux, [&] { glyphs::Draw(context, "windows-update", Ink(), D2D1::Point2F(ux, kHeight / 2), 18); });
+    }
+    // Quick settings: Wi-Fi 22 (margin 2 | 10) and volume 19 side by side, centred in the column.
+    float quickWidth = inputX - quickX, group = 2 + 22 + 10 + 19, left = quickX + (quickWidth - group) / 2;
+    if (!quickTaken) part(kQuick, quickX + quickWidth / 2, [&] {
+    PaintQuickStatus(context, left, quickX + quickWidth / 2);
     });
     bool connected = false;
     int battery = ReadBattery(connected);
@@ -1525,20 +1511,25 @@ void Dock::RecheckFullscreen(HWND foreground) {
     if (fullscreenChanged) fullscreenChanged(false);
 }
 
+// Who covers the screen is written down and, while something does, looked at again twice a second.
+void Dock::WatchCover(bool fullscreen) {
+    if (fullscreen && displayApps) {
+        fullscreenOwner = DockDisplays::ExternalWindow(GetForegroundWindow());
+        LogCover(true, fullscreenOwner);
+        if (fullscreenOwner && DockDisplays::Passing(fullscreenOwner)) fullscreenOwner = nullptr;
+        SetCoalescableTimer(apps.Handle(), kFullscreenCheck, 500, nullptr, 100);
+    } else {
+        KillTimer(apps.Handle(), kFullscreenCheck);
+        if (displayApps) LogCover(false, DockDisplays::ExternalWindow(GetForegroundWindow()));
+        fullscreenOwner = nullptr;
+    }
+}
+
 void Dock::Conceal(bool fullscreen, bool tray) {
     if (tray != concealedTray && trayMirror) trayMirror(tray);
     bool was = concealedFull || concealedTray;
     if (fullscreen != concealedFull && apps.Handle()) {
-        if (fullscreen && displayApps) {
-            fullscreenOwner = DockDisplays::ExternalWindow(GetForegroundWindow());
-            LogCover(true, fullscreenOwner);
-            if (fullscreenOwner && DockDisplays::Passing(fullscreenOwner)) fullscreenOwner = nullptr;
-            SetCoalescableTimer(apps.Handle(), kFullscreenCheck, 500, nullptr, 100);
-        } else {
-            KillTimer(apps.Handle(), kFullscreenCheck);
-            if (displayApps) LogCover(false, DockDisplays::ExternalWindow(GetForegroundWindow()));
-            fullscreenOwner = nullptr;
-        }
+        WatchCover(fullscreen);
     }
     concealedFull = fullscreen;
     concealedTray = tray;
@@ -1574,28 +1565,26 @@ void Dock::Conceal(bool fullscreen, bool tray) {
     }
 }
 
+void Dock::RunShortcut(const std::wstring& key) {
+    // ShellController.ShowDesktop toggles the desktop like Win+D.
+    if (key == L"desktop") SendWinKey('D');
+    else if (key == L"cast") SendWinKey('K');
+    else if (key == L"capture") ShellExecuteW(nullptr, L"open", L"ms-screenclip:", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (key == L"manager") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (key == L"touch-keyboard") ShellExecuteW(nullptr, L"open", L"C:\\Program Files\\Common Files\\microsoft shared\\ink\\TabTip.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    else if (shortcut) shortcut(key);
+}
+
 void Dock::ClickStatus(int part) {
     if (part == kTray && trayAction) {
         trayAction();
         return;
     }
     if (part == kUpdate) {
-        POINT at{};
-        input::PointerPosition(&at);
         menuOpen = true;
-        int choice = glass_menu::Run({{1, loc::T(L"업데이트 후 다시 시작"), "windows-update"},
-                                      {2, loc::T(L"업데이트 후 종료"), "power"},
-                                      {},
-                                      {3, loc::T(L"Windows 업데이트 열기"), "settings"}},
-                                     at);
+        const int choice = update_menu::Ask();
         menuOpen = false;
-        if (choice == 1) {
-            winupdate::RestartWithUpdate();
-        } else if (choice == 2) {
-            winupdate::ShutdownWithUpdate();
-        } else if (choice == 3) {
-            winupdate::OpenSettings();
-        }
+        update_menu::Do(choice);
         return;
     }
     if ((part == kQuick || part == kPower) && quickAction) {
@@ -1619,14 +1608,7 @@ void Dock::ClickStatus(int part) {
         return;
     }
     if (part >= kExtra && part - kExtra < int(extras.size())) {
-        const std::wstring& key = extras[size_t(part - kExtra)];
-        // ShellController.ShowDesktop toggles the desktop like Win+D.
-        if (key == L"desktop") SendWinKey('D');
-        else if (key == L"cast") SendWinKey('K');
-        else if (key == L"capture") ShellExecuteW(nullptr, L"open", L"ms-screenclip:", nullptr, nullptr, SW_SHOWNORMAL);
-        else if (key == L"manager") ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
-        else if (key == L"touch-keyboard") ShellExecuteW(nullptr, L"open", L"C:\\Program Files\\Common Files\\microsoft shared\\ink\\TabTip.exe", nullptr, nullptr, SW_SHOWNORMAL);
-        else if (shortcut) shortcut(key);
+        RunShortcut(extras[size_t(part - kExtra)]);
     }
     // Tray, quick settings and the notification centre come with their native panels.
 }
@@ -1755,30 +1737,34 @@ void Dock::AddPinnedActions(auto& entries, auto& places) {
     if (!entries.empty()) entries.push_back({});
 }
 
+void Dock::NameRunningApp(const Item& item, data::AppRef& ref) {
+    // A running app's item carries its window title: the stored name is the app's (the catalog's, else the
+    // program's description, else its file name). For a browser PWA, keep its shortcut/app name rather than
+    // overwriting it with the host browser's name (Issue 37).
+    const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
+    if (isWeb && ref.target.empty()) {
+        std::wstring lnk = webapp::FindStartMenuShortcut(item.pin.appId, item.pin.executable);
+        if (!lnk.empty()) {
+            ref.target = lnk;
+            size_t slash = lnk.find_last_of(L"\\/");
+            std::wstring stem = slash == std::wstring::npos ? lnk : lnk.substr(slash + 1);
+            if (size_t dot = stem.find_last_of(L'.'); dot != std::wstring::npos) stem.resize(dot);
+            if (!stem.empty()) ref.name = stem;
+        }
+    }
+    auto names = LoadCatalogNames();
+    auto found = names.find(Lower(item.pin.appId.empty() ? item.pin.executable : item.pin.appId));
+    if (found != names.end()) ref.name = found->second;
+    else if (!isWeb && !item.pin.executable.empty()) ref.name = ProgramName(item.pin.executable);
+}
+
 void Dock::AppMenu(Item item) {
     // WindowPicker.Menu (dock: no window list, no administrator entry): open anew, the Start and dock pins, Task
     // Manager, and "창 닫기" while it has windows. The pins change the C# data files, so they are available only while
     // the C# app is not running (shell/DataStore).
     data::AppRef ref{item.pin.key, item.pin.name, item.pin.appId, item.pin.target, item.pin.executable};
     if (!item.pinned) {
-        // A running app's item carries its window title: the stored name is the app's (the catalog's, else the
-        // program's description, else its file name). For a browser PWA, keep its shortcut/app name rather than
-        // overwriting it with the host browser's name (Issue 37).
-        const bool isWeb = webapp::IsWebApp(item.pin.appId, item.pin.target, item.pin.executable);
-        if (isWeb && ref.target.empty()) {
-            std::wstring lnk = webapp::FindStartMenuShortcut(item.pin.appId, item.pin.executable);
-            if (!lnk.empty()) {
-                ref.target = lnk;
-                size_t slash = lnk.find_last_of(L"\\/");
-                std::wstring stem = slash == std::wstring::npos ? lnk : lnk.substr(slash + 1);
-                if (size_t dot = stem.find_last_of(L'.'); dot != std::wstring::npos) stem.resize(dot);
-                if (!stem.empty()) ref.name = stem;
-            }
-        }
-        auto names = LoadCatalogNames();
-        auto found = names.find(Lower(item.pin.appId.empty() ? item.pin.executable : item.pin.appId));
-        if (found != names.end()) ref.name = found->second;
-        else if (!isWeb && !item.pin.executable.empty()) ref.name = ProgramName(item.pin.executable);
+        NameRunningApp(item, ref);
     }
     bool onStart = data::StartPinned(ref), writable = data::Writable();
     // File Explorer's pinned and frequent folders, or Whale's new-window tasks, before the usual entries.
@@ -2092,6 +2078,39 @@ std::optional<bool> Dock::HandleAppShortcuts(UINT& message, LPARAM& lParam) {
     return std::nullopt;
 }
 
+// Timers that run once: something happens a moment after the last event.
+bool Dock::HandleAppDelays(WPARAM wParam) {
+    if (wParam == 7) {
+        KillTimer(apps.Handle(), 7);
+        Refresh();
+        return true;
+    }
+    if (wParam == kAutoHideTimer) {
+        CheckAutoHide();
+        return true;
+    }
+    if (wParam == kMoreTimer) {
+        KillTimer(apps.Handle(), kMoreTimer);
+        if (hover == kMoreSlot && !(overflow && overflow->Visible())) ToggleOverflow();
+        return true;
+    }
+    if (wParam == kTipTimer) {
+        KillTimer(apps.Handle(), kTipTimer);
+        ShowTip();
+        return true;
+    }
+    if (wParam == 0x6175) {  // kPlaceTimer (DockDrag.cpp): waiting for a dropped app's window.
+        PlaceWindow(pendingDrop.key);
+        return true;
+    }
+    if (wParam == 47) {  // Debounced SHChangeNotify icon/association refresh.
+        KillTimer(apps.Handle(), 47);
+        if (Icons::RefreshStale()) Refresh();
+        return true;
+    }
+    return false;
+}
+
 std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
     switch (message) {
     case WM_TIMER:
@@ -2109,35 +2128,7 @@ std::optional<bool> Dock::HandleAppTimers(UINT& message, WPARAM& wParam) {
             KeepShown();
             return RefreshFlashingApps();
         }
-        if (wParam == 7) {
-            KillTimer(apps.Handle(), 7);
-            Refresh();
-            return true;
-        }
-        if (wParam == kAutoHideTimer) {
-            CheckAutoHide();
-            return true;
-        }
-        if (wParam == kMoreTimer) {
-            KillTimer(apps.Handle(), kMoreTimer);
-            if (hover == kMoreSlot && !(overflow && overflow->Visible())) ToggleOverflow();
-            return true;
-        }
-        if (wParam == kTipTimer) {
-            KillTimer(apps.Handle(), kTipTimer);
-            ShowTip();
-            return true;
-        }
-        if (wParam == 0x6175) {  // kPlaceTimer (DockDrag.cpp): waiting for a dropped app's window.
-            PlaceWindow(pendingDrop.key);
-            return true;
-        }
-        if (wParam == 47) {  // Debounced SHChangeNotify icon/association refresh.
-            KillTimer(apps.Handle(), 47);
-            if (Icons::RefreshStale()) Refresh();
-            return true;
-        }
-        return false;
+        return HandleAppDelays(wParam);
     }
     return std::nullopt;
 }
@@ -2201,6 +2192,26 @@ std::optional<bool> Dock::HandleAppButtons(UINT& message, LPARAM& lParam, LRESUL
     return std::nullopt;
 }
 
+void Dock::FullscreenAppChanged(bool entered) {
+    if (entered && MediaFlight::Active()) {
+        // Ignore spurious fullscreen notifications triggered by our own maximized Live Activity flight plane.
+        HWND front = GetForegroundWindow();
+        DWORD frontPid = 0;
+        if (front) GetWindowThreadProcessId(front, &frontPid);
+        if (!front || frontPid == GetCurrentProcessId()) return;
+        RECT box{};
+        MONITORINFO mon{sizeof(mon)};
+        const auto st = GetWindowLongPtrW(front, GWL_STYLE);
+        bool captionedMax = (st & WS_CAPTION) && (st & WS_MAXIMIZE);
+        bool realFull = !captionedMax && GetWindowRect(front, &box) && GetMonitorInfoW(Monitor(), &mon) &&
+                        box.left <= mon.rcMonitor.left && box.top <= mon.rcMonitor.top &&
+                        box.right >= mon.rcMonitor.right && box.bottom >= mon.rcMonitor.bottom;
+        if (!realFull) return;
+    }
+    Conceal(entered, concealedTray);
+    if (fullscreenChanged) fullscreenChanged(entered);
+}
+
 bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
     if (message == Icons::kReady) {
         MSG pending{};
@@ -2208,9 +2219,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
         if (apps.Visible()) DrawApps();
         return true;
     }
-    if (message == shellHook) {
-        return UpdateWindowAttention(w, l);
-    }
+    if (message == shellHook) return UpdateWindowAttention(w, l);
     if (auto handled = HandleAppShortcuts(message, l)) return *handled;
     if (auto handled = HandleAppTimers(message, w)) return *handled;
     if (auto handled = HandleAppHover(message, w, l)) return *handled;
@@ -2222,25 +2231,7 @@ bool Dock::AppsMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result) {
             Layout();
             DrawApps();
         }
-        if (w == ABN_FULLSCREENAPP) {
-            if (l != 0 && MediaFlight::Active()) {
-                // Ignore spurious fullscreen notifications triggered by our own maximized Live Activity flight plane.
-                HWND front = GetForegroundWindow();
-                DWORD frontPid = 0;
-                if (front) GetWindowThreadProcessId(front, &frontPid);
-                if (!front || frontPid == GetCurrentProcessId()) return true;
-                RECT box{};
-                MONITORINFO mon{sizeof(mon)};
-                const auto st = GetWindowLongPtrW(front, GWL_STYLE);
-                bool captionedMax = (st & WS_CAPTION) && (st & WS_MAXIMIZE);
-                bool realFull = !captionedMax && GetWindowRect(front, &box) && GetMonitorInfoW(Monitor(), &mon) &&
-                                box.left <= mon.rcMonitor.left && box.top <= mon.rcMonitor.top &&
-                                box.right >= mon.rcMonitor.right && box.bottom >= mon.rcMonitor.bottom;
-                if (!realFull) return true;
-            }
-            Conceal(l != 0, concealedTray);
-            if (fullscreenChanged) fullscreenChanged(l != 0);
-        }
+        if (w == ABN_FULLSCREENAPP) FullscreenAppChanged(l != 0);
         return true;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
@@ -2573,13 +2564,10 @@ bool Dock::StatusMessage(UINT message, WPARAM w, LPARAM l, LRESULT&) {
     case AudioWatcher::kDeviceMessage:
         audio->Rebind();
         return true;
-    case WifiWatcher::kWifiMessage: {
+    case WifiWatcher::kWifiMessage:
         return UpdateWifiStatus();
-    }
     case WM_POWERBROADCAST:
-        {
-            UpdateBatteryState();
-        }
+        UpdateBatteryState();
         DrawStatus();
         return false;
     default:

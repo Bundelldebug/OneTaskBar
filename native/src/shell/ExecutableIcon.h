@@ -9,6 +9,30 @@
 namespace otb {
 // Map only resources. Rebuild a one-image ICO in memory so WIC handles both
 // compressed PNG frames and legacy colour/mask frames without GDI objects.
+// One RT_ICON picture wrapped into a one-entry .ico file and decoded.
+inline Com<IWICBitmap> DecodeIconResource(IWICImagingFactory* wic, const BYTE* directoryEntry, const BYTE* image, DWORD size) {
+    const DWORD offset = 22;
+    std::vector<BYTE> ico(offset + size);
+    ico[2] = ico[4] = 1;
+    std::memcpy(ico.data() + 6, directoryEntry, 8);
+    std::memcpy(ico.data() + 14, &size, 4);
+    std::memcpy(ico.data() + 18, &offset, 4);
+    std::memcpy(ico.data() + offset, image, size);
+    Com<IWICStream> stream;
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    Com<IWICBitmap> bitmap;
+    if (SUCCEEDED(wic->CreateStream(stream.Put())) &&
+        SUCCEEDED(stream->InitializeFromMemory(ico.data(), DWORD(ico.size()))) &&
+        SUCCEEDED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
+        SUCCEEDED(decoder->GetFrame(0, frame.Put()))) {
+        UINT w = 0, h = 0;
+        if (SUCCEEDED(frame->GetSize(&w, &h)) && w && h && w <= 256 && h <= 256)
+            wic->CreateBitmapFromSource(frame.Get(), WICBitmapCacheOnLoad, bitmap.Put());
+    }
+    return bitmap;
+}
+
 inline Com<IWICBitmap> ExecutableIcon(IWICImagingFactory* wic, const std::wstring& path, int pixels) {
     if (!wic || path.size() < 3 || path[1] != L':' || path[2] != L'\\') return {};
     struct Mapping {
@@ -44,27 +68,9 @@ inline Com<IWICBitmap> ExecutableIcon(IWICImagingFactory* wic, const std::wstrin
     }
     HRSRC icon = FindResourceW(file.module, MAKEINTRESOURCEW(word(best + 12)), RT_ICON);
     if (!icon) return {};
-    DWORD size = SizeofResource(file.module, icon), offset = 22;
+    DWORD size = SizeofResource(file.module, icon);
     const auto* image = bytes(icon);
     if (!size || size > 4 * 1024 * 1024 || !image) return {};
-    std::vector<BYTE> ico(offset + size);
-    ico[2] = ico[4] = 1;
-    std::memcpy(ico.data() + 6, best, 8);
-    std::memcpy(ico.data() + 14, &size, 4);
-    std::memcpy(ico.data() + 18, &offset, 4);
-    std::memcpy(ico.data() + offset, image, size);
-    Com<IWICStream> stream;
-    Com<IWICBitmapDecoder> decoder;
-    Com<IWICBitmapFrameDecode> frame;
-    Com<IWICBitmap> bitmap;
-    if (SUCCEEDED(wic->CreateStream(stream.Put())) &&
-        SUCCEEDED(stream->InitializeFromMemory(ico.data(), DWORD(ico.size()))) &&
-        SUCCEEDED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, decoder.Put())) &&
-        SUCCEEDED(decoder->GetFrame(0, frame.Put()))) {
-        UINT w = 0, h = 0;
-        if (SUCCEEDED(frame->GetSize(&w, &h)) && w && h && w <= 256 && h <= 256)
-            wic->CreateBitmapFromSource(frame.Get(), WICBitmapCacheOnLoad, bitmap.Put());
-    }
-    return bitmap;
+    return DecodeIconResource(wic, best, image, size);
 }
 }

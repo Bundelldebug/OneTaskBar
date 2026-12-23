@@ -547,6 +547,35 @@ void ActivityChips::RestoreOpenActivity() {
     }
 }
 
+// Nothing is left to show: the last chip shrinks away, then the window goes.
+void ActivityChips::RetireRow() {
+    CancelHold();
+    if (outside) UnhookWindowsHookEx(outside);
+    outside = nullptr;
+    if (hooked == this) hooked = nullptr;
+    open = -1;
+    grow = growAcross = growDown = 0;
+    folding = false;
+    KillTimer(surface->Handle(), kClock);
+    SetDiscTimer(false);
+    KillTimer(surface->Handle(), 7);
+    cardScrolling = false;
+    FrameClock::Instance().Stop(&growTime);
+    FrameClock::Instance().Stop(&revealFrames);
+    pendingOpen.clear();
+    if (shown && !leaving.empty() && style::Animations()) {
+        PlaceWindow();
+        Paint();
+        Animate();
+    } else if (shown) {
+        leaving.clear();
+        FrameClock::Instance().Stop(this);
+        animating = false;
+        surface->Hide();
+        shown = false;
+    }
+}
+
 void ActivityChips::Refresh() {
     ReadChipOrder();
     // A newly come item: in one bar it is turned to — or, while the media plays there, it peeks out from under it.
@@ -560,31 +589,7 @@ void ActivityChips::Refresh() {
         RestoreOpenActivity();
     }
     if (!wanted) {
-        CancelHold();
-        if (outside) UnhookWindowsHookEx(outside);
-        outside = nullptr;
-        if (hooked == this) hooked = nullptr;
-        open = -1;
-        grow = growAcross = growDown = 0;
-        folding = false;
-        KillTimer(surface->Handle(), kClock);
-        SetDiscTimer(false);
-        KillTimer(surface->Handle(), 7);
-        cardScrolling = false;
-        FrameClock::Instance().Stop(&growTime);
-        FrameClock::Instance().Stop(&revealFrames);
-        pendingOpen.clear();
-        if (shown && !leaving.empty() && style::Animations()) {
-            PlaceWindow();
-            Paint();
-            Animate();
-        } else if (shown) {
-            leaving.clear();
-            FrameClock::Instance().Stop(this);
-            animating = false;
-            surface->Hide();
-            shown = false;
-        }
+        RetireRow();
         return;
     }
     ReconcileRunningItems(autoExpandBudsKey);
@@ -1189,6 +1194,17 @@ float ActivityChips::ComputeKeyGrowth(const double& atNow, const bool& reveal, c
     return float(from0 + (1 - from0) * back);
 }
 
+void ActivityChips::DrawRecordingCard(const D2D1_COLOR_F& light, ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, float alpha) {
+    const D2D1_RECT_F stopBtn = D2D1::RectF(box.left + 14, box.bottom - 42, box.left + 128, box.bottom - 12);
+    Fill(context, stopBtn, 15, Rgb(0xD93B4B, pressed == kStop ? .72f : .95f));
+    draw::Label(context, loc::T(L"녹화 중지"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, stopBtn, light, false);
+    spots.push_back(Spot{stopBtn, kStop});
+    draw::Label(context, loc::T(L"화면 녹화 중"), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
+                D2D1::RectF(box.left + 16, box.top + 14, box.right - 110, box.top + 38), Rgb(0xFFFFFF, alpha), false);
+    draw::Label(context, activity::Text(item, false), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
+                D2D1::RectF(box.right - 120, box.top + 12, box.right - 16, box.top + 42), Rgb(0xFF453A, alpha), false);
+}
+
 void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box,
     float& alpha, float& x, auto& key, auto& orb) {
     D2D1_COLOR_F orange = Rgb(0xFF9F0A);
@@ -1208,14 +1224,7 @@ void ActivityChips::PaintCardActions(const D2D1_COLOR_F& light, ID2D1DeviceConte
         return;
     }
     if (item.kind == activity::Kind::Recording) {
-        const D2D1_RECT_F stopBtn = D2D1::RectF(box.left + 14, box.bottom - 42, box.left + 128, box.bottom - 12);
-        Fill(context, stopBtn, 15, Rgb(0xD93B4B, pressed == kStop ? .72f : .95f));
-        draw::Label(context, loc::T(L"녹화 중지"), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Center, stopBtn, light, false);
-        spots.push_back(Spot{stopBtn, kStop});
-        draw::Label(context, loc::T(L"화면 녹화 중"), 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Leading,
-                    D2D1::RectF(box.left + 16, box.top + 14, box.right - 110, box.top + 38), Rgb(0xFFFFFF, alpha), false);
-        draw::Label(context, activity::Text(item, false), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Trailing,
-                    D2D1::RectF(box.right - 120, box.top + 12, box.right - 16, box.top + 42), Rgb(0xFF453A, alpha), false);
+        DrawRecordingCard(light, context, item, box, alpha);
         return;
     } else {
         const float mid = (box.left + box.right) * .5f;
@@ -1328,6 +1337,24 @@ void ActivityChips::DrawChipSymbol(const D2D1_COLOR_F& light, ID2D1DeviceContext
     else if (progress >= 0) Ring(context, centre, 16.5f, progress, accent);
 }
 
+static void DrawChipLoading(ID2D1DeviceContext* context, const activity::Item& item, const D2D1_RECT_F& box, const D2D1_COLOR_F& accent) {
+    // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
+    const bool aiLoading = live_view::LoadingBar(item);
+    if (aiLoading && (box.right - box.left) > 80.f) {
+        const float trackL = box.left + 16.f, trackR = box.right - 16.f;
+        const float trackW = std::max(1.f, trackR - trackL);
+        const float trackY = box.bottom - 4.f;
+        Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(0xFFFFFF, .16f));
+        const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
+        const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
+        const float segW = trackW * .34f;
+        const float cx = trackL - segW * .5f + (trackW + segW) * eased;
+        const float sL = std::max(trackL, cx - segW * .5f);
+        const float sR = std::min(trackR, cx + segW * .5f);
+        if (sR > sL + 1.f) Fill(context, D2D1::RectF(sL, trackY, sR, trackY + 2.5f), 1.25f, accent);
+    }
+}
+
 void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F& light, const bool& fluid,
     ID2D1DeviceContext*& context, auto& item, D2D1_RECT_F& box, float& fullRight, float& alpha, double& since, int& slot) {
     context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
@@ -1358,21 +1385,7 @@ void ActivityChips::DrawChipFace(const D2D1_COLOR_F& ground, const D2D1_COLOR_F&
     DrawChipSymbol(light, context, item, box, radius, pill, copied, clock, accent, disc, centre);
     if (!small) {
         PaintChipContents(context, item, box, fullRight, slot, face, pill, disc, words);
-        // Animated bar loading sweep along the bottom edge while an AI assistant is generating a response.
-        const bool aiLoading = live_view::LoadingBar(item);
-        if (aiLoading && (box.right - box.left) > 80.f) {
-            const float trackL = box.left + 16.f, trackR = box.right - 16.f;
-            const float trackW = std::max(1.f, trackR - trackL);
-            const float trackY = box.bottom - 4.f;
-            Fill(context, D2D1::RectF(trackL, trackY, trackR, trackY + 2.5f), 1.25f, Rgb(0xFFFFFF, .16f));
-            const double phase = std::fmod(double(GetTickCount64()) / 1250.0, 1.0);
-            const float eased = float(phase < .5 ? 2.0 * phase * phase : 1.0 - std::pow(-2.0 * phase + 2.0, 2.0) / 2.0);
-            const float segW = trackW * .34f;
-            const float cx = trackL - segW * .5f + (trackW + segW) * eased;
-            const float sL = std::max(trackL, cx - segW * .5f);
-            const float sR = std::min(trackR, cx + segW * .5f);
-            if (sR > sL + 1.f) Fill(context, D2D1::RectF(sL, trackY, sR, trackY + 2.5f), 1.25f, accent);
-        }
+        DrawChipLoading(context, item, box, accent);
     }
     // Fluid: a light runs along the edge as it arrives.
     if (slot >= 0 && fluid && since < .8) fluid_look::Sweep(context, box, radius, float(since / .8));

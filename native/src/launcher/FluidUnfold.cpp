@@ -122,6 +122,39 @@ float FluidUnfold::PillFrame(double at) {
     return std::clamp(leave, 0.f, 1.f);
 }
 
+void FluidUnfold::DrawArrivalSearchBar(ID2D1DeviceContext* context, double at) {
+    float mk = Spring(0, .38, at, .86);
+    float alpha = Smooth(0, .06, at) * (1.f - Smooth(.30, .44, at));
+    if (alpha > .01f) {
+        D2D1_RECT_F bar = D2D1::RectF(
+            Mix(searchStart.left, searchEnd.left, mk), Mix(searchStart.top, searchEnd.top, mk),
+            Mix(searchStart.right, searchEnd.right, mk), Mix(searchStart.bottom, searchEnd.bottom, mk));
+        float bh = std::max(4.f, bar.bottom - bar.top);
+        float br = std::min(22.f, bh * .5f);
+        Com<ID2D1SolidColorBrush> fill;
+        D2D1_COLOR_F bg = fluid_look::Card();
+        bg.a *= alpha;
+        if (SUCCEEDED(context->CreateSolidColorBrush(bg, fill.Put())))
+            context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), fill.Get());
+        fluid_look::Rim(context, bar, br, 1.5f, float(at) * 1.1f, alpha * .9f);
+        glyphs::Draw(context, "search", material::Text(alpha * .85f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
+    }
+}
+
+// The groove is only where the ring is: in the edge it is near, as deep as it is near, and gone with it.
+fluid_look::Sheet FluidUnfold::Grooved(const D2D1_RECT_F& shape, float corner, D2D1_POINT_2F at2, double at) const {
+    fluid_look::Sheet sheet;
+    sheet.box = shape;
+    sheet.corner = corner;
+    float off[4] = {at2.y - shape.top, at2.x - shape.left, shape.right - at2.x, shape.bottom - at2.y};
+    int nearest = int(std::min_element(off, off + 4) - off);
+    float depth = std::clamp(34 - std::max(off[nearest], 11.f), 0.f, 23.f) * (ringTaken ? ringAmount : 1.f);
+    sheet.edge = nearest;
+    sheet.depth = depth * Smooth(80, 170, std::min(shape.right - shape.left, shape.bottom - shape.top)) * (1 - Smooth(.38, .46, at));
+    sheet.at = nearest == 0 || nearest == 3 ? at2.x : at2.y;
+    return sheet;
+}
+
 void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F& shape, float& corner, D2D1_POINT_2F& drop) {
     if (shape.bottom - shape.top < 2) shape.bottom = shape.top + 2;
     float w = shape.right - shape.left, h = shape.bottom - shape.top;
@@ -134,16 +167,7 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         float in = Smooth(.12, .22, at);
         at2 = D2D1::Point2F(Mix(drop.x, home.x, in), Mix(drop.y, home.y, in));
     }
-    // The groove is only where the ring is: in the edge it is near, as deep as it is near, and gone with it.
-    fluid_look::Sheet sheet;
-    sheet.box = shape;
-    sheet.corner = corner;
-    float off[4] = {at2.y - shape.top, at2.x - shape.left, shape.right - at2.x, shape.bottom - at2.y};
-    int nearest = int(std::min_element(off, off + 4) - off);
-    float depth = std::clamp(34 - std::max(off[nearest], 11.f), 0.f, 23.f) * (ringTaken ? ringAmount : 1.f);
-    sheet.edge = nearest;
-    sheet.depth = depth * Smooth(80, 170, std::min(w, h)) * (1 - Smooth(.38, .46, at));
-    sheet.at = nearest == 0 || nearest == 3 ? at2.x : at2.y;
+    const fluid_look::Sheet sheet = Grooved(shape, corner, at2, at);
 
     drawnShape = D2D1::RectF(shape.left - panel.left, shape.top - panel.top, shape.right - panel.left, shape.bottom - panel.top);
     drawnCorner = corner;
@@ -163,25 +187,30 @@ void FluidUnfold::ApplyArrivalShape(double& at, D2D1_POINT_2F& home, D2D1_RECT_F
         if (sweep > 0 && sweep < 1) fluid_look::Sweep(context, shape, corner, sweep);
         if (light) light(context, shape, corner);
         if (fromSheet && hasSearchBar) {
-            float mk = Spring(0, .38, at, .86);
-            float alpha = Smooth(0, .06, at) * (1.f - Smooth(.30, .44, at));
-            if (alpha > .01f) {
-                D2D1_RECT_F bar = D2D1::RectF(
-                    Mix(searchStart.left, searchEnd.left, mk), Mix(searchStart.top, searchEnd.top, mk),
-                    Mix(searchStart.right, searchEnd.right, mk), Mix(searchStart.bottom, searchEnd.bottom, mk));
-                float bh = std::max(4.f, bar.bottom - bar.top);
-                float br = std::min(22.f, bh * .5f);
-                Com<ID2D1SolidColorBrush> fill;
-                D2D1_COLOR_F bg = fluid_look::Card();
-                bg.a *= alpha;
-                if (SUCCEEDED(context->CreateSolidColorBrush(bg, fill.Put())))
-                    context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), fill.Get());
-                fluid_look::Rim(context, bar, br, 1.5f, float(at) * 1.1f, alpha * .9f);
-                glyphs::Draw(context, "search", material::Text(alpha * .85f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
-            }
+            DrawArrivalSearchBar(context, at);
         }
         if (!ringTaken) fluid_look::Orb(context, at2, std::min(12.f, std::min(w, h) * .32f), float(at) * 2.4f, ringHome ? Smooth(.16, .26, at) : Smooth(.01, .06, at));
     });
+}
+
+void FluidUnfold::DrawPlainSearchBar(ID2D1DeviceContext* context, double at, float k) {
+    float alpha = 1.f - Smooth(.30, .44, at);
+    if (alpha > .01f) {
+        D2D1_RECT_F bar = D2D1::RectF(
+            Mix(searchStart.left, searchEnd.left, k), Mix(searchStart.top, searchEnd.top, k),
+            Mix(searchStart.right, searchEnd.right, k), Mix(searchStart.bottom, searchEnd.bottom, k));
+        float bh = std::max(4.f, bar.bottom - bar.top);
+        float br = std::min(22.f, bh * .5f);
+        Com<ID2D1SolidColorBrush> brush;
+        D2D1_COLOR_F fillCol = style::Day() ? D2D1::ColorF(1, 1, 1, .72f * alpha) : D2D1::ColorF(1, 1, 1, .09f * alpha);
+        if (SUCCEEDED(context->CreateSolidColorBrush(fillCol, brush.Put()))) {
+            context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), brush.Get());
+            D2D1_COLOR_F rimCol = D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1.f, .65f * alpha);
+            brush->SetColor(rimCol);
+            context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bar, .5f, .5f), std::max(1.f, br - .5f), std::max(1.f, br - .5f)), brush.Get(), 1.1f);
+        }
+        glyphs::Draw(context, "search", material::Text(alpha * .82f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
+    }
 }
 
 float FluidUnfold::UpdatePanelShape(double& at) {
@@ -207,23 +236,7 @@ float FluidUnfold::UpdatePanelShape(double& at) {
             drawBar(context, D2D1::RectF(Mix(searchStart.left, searchEnd.left, k), Mix(searchStart.top, searchEnd.top, k),
                                          Mix(searchStart.right, searchEnd.right, k), Mix(searchStart.bottom, searchEnd.bottom, k)));
         } else if (fromSheet && hasSearchBar) {
-            float alpha = 1.f - Smooth(.30, .44, at);
-            if (alpha > .01f) {
-                D2D1_RECT_F bar = D2D1::RectF(
-                    Mix(searchStart.left, searchEnd.left, k), Mix(searchStart.top, searchEnd.top, k),
-                    Mix(searchStart.right, searchEnd.right, k), Mix(searchStart.bottom, searchEnd.bottom, k));
-                float bh = std::max(4.f, bar.bottom - bar.top);
-                float br = std::min(22.f, bh * .5f);
-                Com<ID2D1SolidColorBrush> brush;
-                D2D1_COLOR_F fillCol = style::Day() ? D2D1::ColorF(1, 1, 1, .72f * alpha) : D2D1::ColorF(1, 1, 1, .09f * alpha);
-                if (SUCCEEDED(context->CreateSolidColorBrush(fillCol, brush.Put()))) {
-                    context->FillRoundedRectangle(D2D1::RoundedRect(bar, br, br), brush.Get());
-                    D2D1_COLOR_F rimCol = D2D1::ColorF(0x8D / 255.f, 0xB7 / 255.f, 1.f, .65f * alpha);
-                    brush->SetColor(rimCol);
-                    context->DrawRoundedRectangle(D2D1::RoundedRect(draw::Inset(bar, .5f, .5f), std::max(1.f, br - .5f), std::max(1.f, br - .5f)), brush.Get(), 1.1f);
-                }
-                glyphs::Draw(context, "search", material::Text(alpha * .82f), D2D1::Point2F(bar.left + 24.f, (bar.top + bar.bottom) * .5f), 17.f);
-            }
+            DrawPlainSearchBar(context, at, k);
         }
     });
     if (drawn) surface.SetGlassOutline(drawn.Get());
@@ -231,9 +244,7 @@ float FluidUnfold::UpdatePanelShape(double& at) {
 }
 
 float FluidUnfold::Frame(double at) {
-    if (plain) {
-        return UpdatePanelShape(at);
-    }
+    if (plain) return UpdatePanelShape(at);
     if (pill) return PillFrame(at);
     // Out of the dock part comes only a drop with the ring in it. It rises clear of the bar and opens into the panel
     // there: nothing wider than the part ever hangs on it. A sheet taking another's place changes shape straight over.

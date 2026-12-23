@@ -46,6 +46,8 @@ public:
     bool CheckDisplays();
     // --widgets-test on a copy of the data (WidgetChecks.cpp); `shootScreen` saves a picture of the screen.
     std::string Check(const std::wstring& folder, const std::function<void(const std::wstring&)>& shootScreen);
+    void CheckLostTarget(auto& step);
+    bool CheckDesktopChild(auto& step);
     // The search tile opens this (the native search panel).
     std::function<void()> openSearch;
 

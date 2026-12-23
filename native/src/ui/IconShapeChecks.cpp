@@ -204,6 +204,24 @@ static void CheckMissingIcon(auto& record, auto& context, std::wstring& latePath
            initiallyMissing && boundedRetry && Icons::Get(context.Get(), latePath, 48));
 }
 
+static void CheckUnthemed(Json& fixture, auto& record, auto& context, const wchar_t* executable, auto& red) {
+    auto plainA = Icons::Get(context.Get(), executable, 64, L"fixture:red", false);
+    auto plainB = Icons::Get(context.Get(), executable, 64, L"fixture:blue", false);
+    record(L"Plain shell icons share their own unthemed cache", plainA && plainA == plainB && plainA != red.Get());
+    auto plainPixels = Pixels(plainA, 64);
+    auto originalIcon = Icons::Original(executable, 64);
+    auto automatic = originalIcon ? Theme(context.Get(), originalIcon.Get(), 64, L"fixture:auto", true) : Com<ID2D1Bitmap>();
+    record(L"Automatic theme produces a reusable app bitmap", bool(automatic));
+    fixture.Set("SquircleIcons", Json::Of(false));
+    bool disabled = data::Save(L"settings.json", fixture);
+    Icons::Clear();
+    auto off = Icons::Get(context.Get(), executable, 64, L"fixture:blue");
+    record(L"Turning squircle off restores the original artwork", disabled && !plainPixels.empty() && Pixels(off, 64) == plainPixels);
+    fixture.Set("SquircleIcons", Json::Of(true));
+    record(L"Squircle fixture restored", data::Save(L"settings.json", fixture));
+    Icons::Clear();
+}
+
 static void CheckAppIdentity(Json& fixture, auto& record, auto& context) {
     Graphics::Instance().D2D()->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.Put());
     std::wstring latePath = LegacyDataFolder() + L"\\native-late-icon-fixture.exe";
@@ -219,21 +237,7 @@ static void CheckAppIdentity(Json& fixture, auto& record, auto& context) {
                a[edge + 2] > a[edge] + 80 && b[edge] > b[edge + 2] + 80);
         record(L"The same identity ignoring case reuses its bitmap", red && redAgain == red.Get());
         CheckIconRequest(record, context, executable);
-        auto plainA = Icons::Get(context.Get(), executable, 64, L"fixture:red", false);
-        auto plainB = Icons::Get(context.Get(), executable, 64, L"fixture:blue", false);
-        record(L"Plain shell icons share their own unthemed cache", plainA && plainA == plainB && plainA != red.Get());
-        auto plainPixels = Pixels(plainA, 64);
-        auto originalIcon = Icons::Original(executable, 64);
-        auto automatic = originalIcon ? Theme(context.Get(), originalIcon.Get(), 64, L"fixture:auto", true) : Com<ID2D1Bitmap>();
-        record(L"Automatic theme produces a reusable app bitmap", bool(automatic));
-        fixture.Set("SquircleIcons", Json::Of(false));
-        bool disabled = data::Save(L"settings.json", fixture);
-        Icons::Clear();
-        auto off = Icons::Get(context.Get(), executable, 64, L"fixture:blue");
-        record(L"Turning squircle off restores the original artwork", disabled && !plainPixels.empty() && Pixels(off, 64) == plainPixels);
-        fixture.Set("SquircleIcons", Json::Of(true));
-        record(L"Squircle fixture restored", data::Save(L"settings.json", fixture));
-        Icons::Clear();
+        CheckUnthemed(fixture, record, context, executable, red);
         CheckIconCorners(record, context);
         CheckMissingIcon(record, context, latePath, executable, red, blue);
         Icons::Clear();

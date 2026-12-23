@@ -32,6 +32,11 @@ void PumpOutput(MediaDrop* drop, DWORD minimum = 150) {
 }
 }  // namespace
 
+static void PressAt(HWND window, LPARAM at) {
+    SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, at);
+    SendMessageW(window, WM_LBUTTONUP, 0, at);
+}
+
 void TopBar::CheckExistingAudioRoute(auto& check, auto& bar, int& opened) {
     LRESULT result = 0;
     // A probe bar ignores the device event; this check is about that very path, which only reads the endpoint.
@@ -43,8 +48,7 @@ void TopBar::CheckExistingAudioRoute(auto& check, auto& bar, int& opened) {
     GetWindowRect(bar.drop->Handle(), &bounds);
     const float scale = (bounds.right - bounds.left) / 464.f;
     LPARAM at = MAKELPARAM(int(430 * scale), int(25 * scale));
-    SendMessageW(bar.drop->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, at);
-    SendMessageW(bar.drop->Handle(), WM_LBUTTONUP, 0, at);
+    PressAt(bar.drop->Handle(), at);
     check(L"Output button keeps its existing sound selector route", opened == 1);
     bar.CloseMedia();
     check(L"Closed card is hidden", !bar.drop->Visible());
@@ -59,8 +63,7 @@ void TopBar::CheckExistingAudioRoute(auto& check, auto& bar, int& opened) {
     PumpOutput(bar.drop.get(), 700);
     bar.drop->source = nullptr;
     GetWindowRect(bar.drop->Handle(), &bounds);
-    SendMessageW(bar.drop->Handle(), WM_LBUTTONDOWN, MK_LBUTTON, at);
-    SendMessageW(bar.drop->Handle(), WM_LBUTTONUP, 0, at);
+    PressAt(bar.drop->Handle(), at);
     if (style::Version() == 95) {
         check(L"DeX95 output receives the real player rectangle and permits a narrower sheet", sourceOpened == 1 &&
               EqualRect(&source.source, &bounds) && source.attachment == Bud::Attachment::Top && !source.keepSourceWidth);
