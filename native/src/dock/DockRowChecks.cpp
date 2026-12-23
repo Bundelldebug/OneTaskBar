@@ -35,7 +35,7 @@ void Dock::CheckPreviewShapes(auto& check, auto& pump, auto& previews, const REC
         return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"One TaskBar shape test", WS_POPUP | WS_CAPTION | WS_VISIBLE, 20, 20, w, h,
                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     };
-    OutsideClick::ignored = true;
+    OutsideClick::ignored = previews.heldOpen = true;
     HWND wide = window(1200, 600), tall = window(420, 900), small = window(200, 150);
     previews.ShowNow(L"shapes", L"Shapes", {wide, tall, small}, button);
     pump(700);

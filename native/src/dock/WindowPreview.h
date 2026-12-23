@@ -43,6 +43,7 @@ public:
     void ProbeShow(const std::wstring& name, const std::vector<HWND>& windows, const RECT& button);
 
 private:
+    bool heldOpen = false;  // checks: the pointer of whoever uses the PC does not close them
     OutsideClick outside;  // a press elsewhere closes them
     struct GroupPane {
         HWND source = nullptr;

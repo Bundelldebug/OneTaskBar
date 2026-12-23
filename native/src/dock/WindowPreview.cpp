@@ -345,7 +345,7 @@ std::optional<bool> WindowPreviews::HandlePreviewEvents(UINT& message, WPARAM& w
         } else if (wParam == kHideTimer) {
             KillTimer(surface.Handle(), kHideTimer);
             POINT cursor{};
-            if (!overPopup && !(GetCursorPos(&cursor) && PtInRect(&anchor, cursor))) Disappear();
+            if (!heldOpen && !overPopup && !(GetCursorPos(&cursor) && PtInRect(&anchor, cursor))) Disappear();
         } else if (wParam == kRefreshTimer) {
             bool gone = std::any_of(sources.begin(), sources.end(), [](HWND window) { return !IsWindow(window); });
             if (gone || (progress >= 1 && !closing && ShapesChanged())) Rebuild();
